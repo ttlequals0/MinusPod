@@ -105,7 +105,7 @@ def _one_pass(real_unload=False):
     """Run one dispatcher pass and return the idle-unload mock."""
     calls = {'n': 0}
 
-    def claim(queued, running):
+    def claim(queued, running, lane):
         calls['n'] += 1  # stop after this pass
         return 'skipped'
 
@@ -146,7 +146,7 @@ def test_idle_branch_unloads_only_after_the_timer(feed, loaded, monkeypatch, cap
 
 
 def test_idle_check_runs_while_a_run_is_active(feed):
-    run_id = ProcessingQueue().acquire(SLUG, 'ep0', limit=99)
+    run_id = ProcessingQueue().acquire(SLUG, 'ep0', main_limit=99)
     try:
         idle = _one_pass()
     finally:
@@ -167,7 +167,7 @@ def idle_setting():
 def test_unload_fires_after_configured_seconds_with_active_run(feed, loaded, idle_setting, monkeypatch):
     state, _unload = loaded
     idle_setting(60)
-    run_id = ProcessingQueue().acquire(SLUG, 'ep0', limit=99)
+    run_id = ProcessingQueue().acquire(SLUG, 'ep0', main_limit=99)
     try:
         monkeypatch.setattr(transcriber_mod.local, '_last_local_decode_at', time.monotonic() - 30)
         assert unload_whisper_if_idle() is False
@@ -231,7 +231,7 @@ def test_single_slot_run_in_flight_is_joined_promptly_with_idle_checks(feed, mon
     finished = threading.Event()
     alive_at_check = []
 
-    def claim(queued, running):
+    def claim(queued, running, lane):
         worker.start()
         running.add(worker)
         return 'started'
@@ -240,19 +240,23 @@ def test_single_slot_run_in_flight_is_joined_promptly_with_idle_checks(feed, mon
         alive_at_check.append(worker.is_alive())
         if len(alive_at_check) >= 3:
             release.set()
-            worker.join()
+            if worker.ident:
+                worker.join()
             finished.set()
         return False
 
     stop = MagicMock()
     stop.is_set.side_effect = finished.is_set
+    slept_while_alive = []
+    stop.wait.side_effect = lambda timeout=None: slept_while_alive.append(worker.is_alive())
     pool = WhisperPool(lambda: {'enabled': False, 'backend': 'openai-api',
                                 'max_requests': 4, 'max_episodes': 1})
     with patch.object(background, 'shutdown_event', stop), \
          patch.object(background, 'get_pool', lambda: pool), \
+         patch.object(background.db, 'has_claimable_queued_episode', lambda *a, **kw: True), \
          patch.object(background.db, 'claim_next_queued_episode', lambda **kw: next(claims, None)), \
          patch.object(transcriber_mod.local, 'unload_whisper_if_idle', idle), \
          patch.object(background, '_run_claimed_episode', claim):
         background.background_queue_processor()
     assert True in alive_at_check
-    stop.wait.assert_not_called()
+    assert True not in slept_while_alive

@@ -87,7 +87,7 @@ def _db(chapters_mode=None, chapters_enabled=None, upstream_chapters_url=None):
 
 def _run(monkeypatch, db, publisher_chapters, generator_chapters=None, podcast_row=None,
          original_duration=None, fetch_return=None, run_stats=None, markers=None,
-         generator_error=None, generator_setup_error=None):
+         generator_error=None, generator_setup_error=None, **assets_kwargs):
     """Invoke the real _generate_assets with all IO seams mocked, returning
     (storage_mock, probe_mock, generator_class_mock, embed_mock, fetch_mock)."""
     storage_mock = MagicMock()
@@ -125,7 +125,7 @@ def _run(monkeypatch, db, publisher_chapters, generator_chapters=None, podcast_r
         podcast_name='Pod', episode_title='Title', regenerate_chapters=True,
         audio_path='/tmp/fake-processed.mp3', audio_duration=100.0,
         podcast_row=podcast_row, original_duration=original_duration,
-        run_stats=run_stats, markers=markers,
+        run_stats=run_stats, markers=markers, **assets_kwargs,
     )
     return storage_mock, probe_mock, generator_class, embed_mock, fetch_mock
 
@@ -144,7 +144,7 @@ def test_auto_preserves_publisher_chapters_no_llm_no_embed(monkeypatch):
     fetch_mock.assert_not_called()
     db.save_processing_assets.assert_called_once_with(
         'testslug', 'ep1',
-        {'final_segments': [], 'transcript_source': None, 'chapters': {'version': '1.2.0', 'chapters': [
+        {'final_segments': [], 'chapters': {'version': '1.2.0', 'chapters': [
             # startTime floors at 1, not 0 (some podcast apps require it).
             {'startTime': 1, 'title': 'Intro'},
             {'startTime': 100, 'title': 'Chapter 2'},
@@ -547,7 +547,7 @@ def test_auto_fetches_upstream_when_embedded_short_and_url_present(monkeypatch):
     generator_class.return_value.generate_chapters.assert_not_called()
     db.save_processing_assets.assert_called_once_with(
         'testslug', 'ep1',
-        {'final_segments': [], 'transcript_source': None, 'chapters': {'version': '1.2.0', 'chapters': [
+        {'final_segments': [], 'chapters': {'version': '1.2.0', 'chapters': [
             {'startTime': 5, 'title': 'Cold Open'},
             {'startTime': 50, 'img': 'https://cdn.example.com/2.jpg',
              'url': 'https://example.com/chapter2', 'title': 'Chapter 2'},
@@ -639,3 +639,70 @@ def test_markers_not_passed_when_upstream_json_preserved(monkeypatch):
 
     fetch_mock.assert_called_once()
     generator_class.return_value.generate_chapters.assert_not_called()
+
+
+# ---------- publisher assets in Skip ad detection (prefer_publisher_chapters) ----------
+
+PUBLISHER = [
+    {'start': 0.0, 'end': 30.0, 'title': 'Intro'},
+    {'start': 100.4, 'end': 200.0, 'title': 'Body'},
+]
+
+
+def test_prefer_publisher_uses_embedded_chapters_under_generate(monkeypatch):
+    run_stats = {}
+    _storage, probe_mock, generator_class, _embed, _fetch = _run(
+        monkeypatch, _db(chapters_mode='generate'), PUBLISHER, run_stats=run_stats,
+        prefer_publisher_chapters=True)
+
+    probe_mock.assert_called_once()
+    generator_class.return_value.generate_chapters.assert_not_called()
+    assert run_stats['chapters_source'] == 'id3'
+
+
+def test_prefer_publisher_falls_back_to_upstream_json_under_generate(monkeypatch):
+    run_stats = {}
+    fetched = [{'startTime': 0, 'title': 'One'}, {'startTime': 50, 'title': 'Two'}]
+    _storage, _probe, generator_class, _embed, fetch_mock = _run(
+        monkeypatch, _db(chapters_mode='generate', upstream_chapters_url='https://example.com/c.json'),
+        [], original_duration=100.0, fetch_return=fetched, run_stats=run_stats,
+        prefer_publisher_chapters=True)
+
+    fetch_mock.assert_called_once()
+    generator_class.return_value.generate_chapters.assert_not_called()
+    assert run_stats['chapters_source'] == 'upstream'
+
+
+def test_prefer_publisher_generates_when_publisher_is_short(monkeypatch):
+    run_stats = {}
+    _storage, _probe, generator_class, _embed, _fetch = _run(
+        monkeypatch, _db(chapters_mode='generate'), PUBLISHER[:1], run_stats=run_stats,
+        prefer_publisher_chapters=True)
+
+    generator_class.return_value.generate_chapters.assert_called_once()
+    assert run_stats['chapters_source'] == 'generated'
+
+
+def test_prefer_publisher_keeps_off_off(monkeypatch):
+    _storage, probe_mock, generator_class, _embed, fetch_mock = _run(
+        monkeypatch, _db(chapters_mode='off'), PUBLISHER, prefer_publisher_chapters=True)
+
+    probe_mock.assert_not_called()
+    fetch_mock.assert_not_called()
+    generator_class.return_value.generate_chapters.assert_not_called()
+
+
+def test_generate_without_the_option_never_probes(monkeypatch):
+    run_stats = {}
+    _storage, probe_mock, generator_class, _embed, _fetch = _run(
+        monkeypatch, _db(chapters_mode='generate'), PUBLISHER, run_stats=run_stats)
+
+    probe_mock.assert_not_called()
+    generator_class.return_value.generate_chapters.assert_called_once()
+    assert 'chapters_source' not in run_stats
+
+
+def test_asset_save_leaves_transcript_source_to_the_transcribe_stage(monkeypatch):
+    db = _db(chapters_mode='off')
+    _run(monkeypatch, db, [], download_outcome={'transcript_source': 'upstream'})
+    assert 'transcript_source' not in db.save_processing_assets.call_args.args[2]

@@ -12,14 +12,27 @@ release notes.
 
 ### Added
 
-- A cut share limit (`maxUncorroboratedCutShare`, Settings > Detection > Ad detection, default 50%). When cuts that have no supporting evidence would together remove more than this share of an episode, they are held for review as "Large share of episode". The audio stays in. This stops a wrong-language transcript or a weak model from removing most of an episode. Cuts backed by a confirmation, a pattern, a fingerprint, a cue, SponsorBlock or the cross-fetch comparison are not counted or held. Neither are description chapter trims or the intro, outro and recap segments a feed is set to cut. The share is measured before cut edges are extended or snapped, and the verification pass is not included. Set it to 0 to turn it off.
-- Served episode descriptions can end with a one-line cut summary, such as `3 ads removed (4:12)` or `No ads removed`. Turn it on with "Add a cut summary to episode descriptions" under Settings > Output (`cutSummaryInNotes`), or per feed with the "Cut summary" override. It is off by default. The numbers are the same ads removed and time saved the episode page shows.
+- A cut share limit (`maxUncorroboratedCutShare`, Settings > Detection > Ad detection, default 50%). Cuts with no supporting evidence are held for review as "Large share of episode" when together they would remove more than this share of an episode. The audio stays in. This stops a wrong-language transcript or a weak model from removing most of an episode. Cuts backed by a confirmation, a pattern, a fingerprint, a cue, SponsorBlock or the cross-fetch comparison are not counted or held. Neither are description chapter trims or the intro, outro and recap segments a feed is set to cut. Set it to 0 to turn it off.
+- A processing summary can end the served episode description: a cut line such as `3 ads removed (4:12)` or `No ads removed`, and a `Mode:` line naming how the episode was processed. It comes after the review links. Turn it on with "Add a processing summary to episode descriptions" under Settings > Output (`processingSummaryInNotes`), or per feed with the processing summary override. It is off by default. Pass-through episodes get the mode line only.
+- Episodes in the API carry `processedMode`, the mode the last run used, and the web UI uses it to tell pass-through episodes apart.
+- Pass-through runs and standalone recuts run in a light lane beside a full pipeline run, so they no longer wait behind a long job or hold one up (#1213). The light lane runs one job at a time.
+- Pass-through feeds get a grayscale MinusPod badge on their cover art, so they look different from feeds that cut ads (#1213).
+- "Use publisher transcript and chapters" (`usePublisherAssets`, Settings and per feed, off by default) lets a feed in Skip ad detection mode use the transcript and chapters the publisher links instead of Whisper and the chapter model. MinusPod falls back to Whisper when the transcript is missing, untimed, cannot be fetched or does not match the audio.
+- Reprocess, Full reprocess and Re-detect on a pass-through feed now process that episode, whether you pick one episode, several, or reprocess all (#1215). Automatic runs on that feed stay pass-through.
 - `benchmark e2e` in `benchmarks/llm` scores the final cuts of a running server against labelled episodes, in seconds. It reports how much of the cut audio was ad and how much of the ad audio was cut, and skips any episode whose audio is not the audio that was labelled.
 
 ### Changed
 
-- Saving several description settings at once (chapter list, review links, cut summary) rebuilds the served feeds once. Before, each changed setting started its own rebuild.
-- Dependencies: openai 3.66.0, scikit-learn 1.10.0, ctranslate2 4.9.2, python-slugify 9.2.1, nvidia-ml-py 13.620.70, lucide-react 1.89.0, vitest 5.1.2, eslint 10.16.0, typescript-eslint 8.75.0 and @vitejs/plugin-react 6.3.1.
+- Saving several description settings at once (chapter list, review links, processing summary) rebuilds the served feeds once. Before, each changed setting started its own rebuild.
+- Changing a feed's processing mode refreshes its served feed and cover art right away.
+- Docs: new "When episodes appear in the feed" section explains when an episode is listed, when playing it starts processing, and what Hide unprocessed and manual approval change (#1193).
+- Dependencies: openai 3.66.0, scikit-learn 1.10.0, ctranslate2 4.9.2, python-slugify 9.2.1, nvidia-ml-py 13.620.70, lucide-react 1.89.0, vitest 5.1.2, eslint 10.16.0, typescript-eslint 8.75.0 and @vitejs/plugin-react 6.3.1 (#1203 to #1212).
+
+### Fixed
+
+- Rebuilds of one feed's served RSS no longer overwrite each other. They now run one at a time across web workers and background threads, so an older render cannot replace a newer one.
+- Transcript text from cut audio no longer shows up in the processed transcript when a publisher transcript has no word timings.
+- A saved publisher transcript is reused only if it came from the episode's current transcript URL. Older episodes fetch it again once.
 
 ## [2.104.23] - 2026-12-13
 

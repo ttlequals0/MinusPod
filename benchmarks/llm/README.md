@@ -116,7 +116,7 @@ Empty cases:
 - Cuts but no truth: precision is 0 and every cut second is a false cut.
 - Truth but no cuts: recall is 0 and every truth second is missed.
 
-**Same-audio rule.** The corpus stores transcripts, not audio, and many shows insert ads dynamically, so a truth file is only valid for the exact audio it was labelled against. Before scoring, the command recomputes the segments hash from the instance's `original-segments` with the same function `capture` used and compares it to `segments_hash` in `metadata.toml`. An episode is skipped, with the reason printed, on a hash mismatch, a 404, an episode that is not completed, or no original segments. A skipped episode is never scored.
+**Same-audio rule.** The corpus stores transcripts, not audio, and many shows insert ads dynamically, so a truth file is only valid for the exact audio it was labelled against. Before scoring, the command recomputes the segments hash from the instance's `original-segments` with the same function `capture` used and compares it to `segments_hash` in `metadata.toml`. An episode is skipped, with the reason printed, on a hash mismatch, a 404, an episode that is not completed, or no original segments.
 
 **Building a truth set.** Run `benchmark capture` against the instance you will score, edit `truth.txt`, and run `benchmark verify`. Use `--corpus` to keep this set apart from the model benchmark corpus. Capture pre-fills `truth.txt` from the server's own markers. Truth built that way is biased toward the server and scores well on precision by construction. Unless a person listens to the whole episode and adds the ads the server missed, treat recall as an upper bound.
 

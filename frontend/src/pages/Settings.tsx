@@ -342,7 +342,8 @@ function Settings() {
   const [chaptersEnabled, setChaptersEnabled] = useState(false);
   const [chaptersInNotes, setChaptersInNotes] = useState(false);
   const [reviewLinksInNotes, setReviewLinksInNotes] = useState(false);
-  const [cutSummaryInNotes, setCutSummaryInNotes] = useState(false);
+  const [processingSummaryInNotes, setProcessingSummaryInNotes] = useState(false);
+  const [usePublisherAssets, setUsePublisherAssets] = useState(false);
   const [adChaptersIncludeHeld, setAdChaptersIncludeHeld] = useState(false);
   const [adChapterTitleFormat, setAdChapterTitleFormat] = useState('Ad: {label}');
   const [adChapterHeldTitleFormat, setAdChapterHeldTitleFormat] = useState('Possible ad: {label}');
@@ -1056,7 +1057,8 @@ function Settings() {
     { key: 'chaptersEnabled', kind: 'val', useDefault: true, value: chaptersEnabled, set: setChaptersEnabled },
     { key: 'chaptersInNotes', kind: 'val', useDefault: true, value: chaptersInNotes, set: setChaptersInNotes },
     { key: 'reviewLinksInNotes', kind: 'val', useDefault: true, value: reviewLinksInNotes, set: setReviewLinksInNotes },
-    { key: 'cutSummaryInNotes', kind: 'val', useDefault: true, value: cutSummaryInNotes, set: setCutSummaryInNotes },
+    { key: 'processingSummaryInNotes', kind: 'val', useDefault: true, value: processingSummaryInNotes, set: setProcessingSummaryInNotes },
+    { key: 'usePublisherAssets', kind: 'val', useDefault: true, value: usePublisherAssets, set: setUsePublisherAssets },
     { key: 'adChaptersIncludeHeld', kind: 'val', useDefault: true, value: adChaptersIncludeHeld, set: setAdChaptersIncludeHeld },
     { key: 'adChapterTitleFormat', kind: 'str', useDefault: true, value: adChapterTitleFormat, set: setAdChapterTitleFormat },
     { key: 'adChapterHeldTitleFormat', kind: 'str', useDefault: true, value: adChapterHeldTitleFormat, set: setAdChapterHeldTitleFormat },
@@ -2042,12 +2044,14 @@ function Settings() {
         chaptersEnabled={chaptersEnabled}
         chaptersInNotes={chaptersInNotes}
         reviewLinksInNotes={reviewLinksInNotes}
-        cutSummaryInNotes={cutSummaryInNotes}
+        processingSummaryInNotes={processingSummaryInNotes}
+        usePublisherAssets={usePublisherAssets}
         onVttTranscriptsEnabledChange={setVttTranscriptsEnabled}
         onChaptersEnabledChange={setChaptersEnabled}
         onChaptersInNotesChange={setChaptersInNotes}
         onReviewLinksInNotesChange={setReviewLinksInNotes}
-        onCutSummaryInNotesChange={setCutSummaryInNotes}
+        onProcessingSummaryInNotesChange={setProcessingSummaryInNotes}
+        onUsePublisherAssetsChange={setUsePublisherAssets}
         chaptersMode={(settings?.chaptersMode?.value ?? settings?.defaults?.chaptersMode ?? 'auto') as 'auto' | 'generate' | 'off'}
         unsupportedChaptersRoute={unsupportedChaptersRoute}
         onChaptersModeChange={(v) => tunableMutation.mutate({ chaptersMode: v })}

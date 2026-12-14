@@ -42,6 +42,7 @@ function toEpisode(summary: EpisodeSummary): Episode {
     error: summary.error,
     pendingReviewCount: summary.pendingReviewCount,
     passthroughEnabled: summary.passthroughEnabled,
+    processedMode: summary.processedMode,
     hasBeenProcessed: summary.hasBeenProcessed,
     audioRemoved: summary.audioRemoved,
   };

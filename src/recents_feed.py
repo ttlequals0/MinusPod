@@ -4,7 +4,7 @@ import logging
 
 from audio_processor import get_replacement_duration
 from config import resolve_toggle
-from cut_summary import format_cut_summary
+from processing_summary import format_processing_summary
 from database.podcasts import RECENTS_SLUG, is_recents_feed, recents_cutoff
 from database.settings import feed_itunes_block_enabled
 import local_feed_builder
@@ -16,11 +16,12 @@ from utils.time import utc_now_iso
 logger = logging.getLogger('podcast.refresh')
 
 
-def _cut_summary_for(ep: dict, default: bool) -> str | None:
+def _processing_summary_for(ep: dict, default: bool) -> str | None:
     """The episode's summary HTML when its feed enables the line."""
-    if not resolve_toggle(ep.get('source_cut_summary_in_notes'), default):
+    if not resolve_toggle(ep.get('source_processing_summary_in_notes'), default):
         return None
-    return format_cut_summary(ep.get('ads_removed') or 0, ep.get('original_duration'), ep.get('new_duration'))
+    return format_processing_summary(ep.get('ads_removed') or 0, ep.get('original_duration'),
+                                     ep.get('new_duration'), ep.get('processed_mode')) or None
 
 
 def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) -> str:
@@ -28,7 +29,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
     feed_auth_key = active_feed_key(db)
     chapters_default = db.get_setting_bool('chapters_in_notes', False)
     review_default = db.get_setting_bool('review_links_in_notes', False)
-    cut_summary_default = db.get_setting_bool('cut_summary_in_notes', False)
+    processing_summary_default = db.get_setting_bool('processing_summary_in_notes', False)
     title = podcast.get('title') or 'Recents'
     channel_link = f"{base}/{RECENTS_SLUG}"
     replacement_duration = get_replacement_duration()
@@ -57,7 +58,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
                                    has_chapters=bool(ep['chapters_json']),
                                    review_links=resolve_toggle(
                                        ep.get('source_review_links_in_notes'), review_default),
-                                   cut_summary=_cut_summary_for(ep, cut_summary_default))
+                                   processing_summary=_processing_summary_for(ep, processing_summary_default))
     lines += ['</channel>', '</rss>']
     return '\n'.join(lines)
 
@@ -68,9 +69,11 @@ def rebuild_recents_feed(podcast: dict | None = None) -> bool:
     if not is_recents_feed(podcast):
         return False
     try:
-        cap = db.get_max_episodes_for_podcast(RECENTS_SLUG, podcast=podcast)
-        episodes = db.get_recent_processed_episodes(recents_cutoff(podcast), limit=cap, details=True)
-        storage.save_rss(RECENTS_SLUG, build_recents_feed_xml(podcast, episodes, storage=storage, db=db))
+        # One render at a time: a stale read must not overwrite a fresher save.
+        with storage.rss_build_lock(RECENTS_SLUG):
+            cap = db.get_max_episodes_for_podcast(RECENTS_SLUG, podcast=podcast)
+            episodes = db.get_recent_processed_episodes(recents_cutoff(podcast), limit=cap, details=True)
+            storage.save_rss(RECENTS_SLUG, build_recents_feed_xml(podcast, episodes, storage=storage, db=db))
         db.update_podcast(RECENTS_SLUG, last_checked_at=utc_now_iso())
         invalidate_episode_lookup_cache(RECENTS_SLUG)
         return True

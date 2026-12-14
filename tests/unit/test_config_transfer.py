@@ -747,7 +747,7 @@ def test_post_commit_reports_failed_refresh_outcome(temp_db, monkeypatch):
         lambda *_args, **_kwargs: main_feeds.RefreshOutcome(False, 'fetch_failed'))
 
     warnings = config_transfer._after_feed_commit(
-        temp_db, ['example-feed'], [], {'example-feed'})
+        temp_db, ['example-feed'], [], {'example-feed'}, {})
 
     assert warnings == ['One or more served feeds could not be refreshed after commit.']
 
@@ -1283,31 +1283,75 @@ def test_gpodder_import_refuses_run_state_keys(gpodder_account, key):
     assert gpodder_account.get_setting(key) != '5'
 
 
-def test_cut_summary_setting_and_feed_override_survive_round_trip(temp_db, monkeypatch):
+def test_processing_summary_setting_and_feed_override_survive_round_trip(temp_db, monkeypatch, no_served_rebuild):
     db = temp_db
-    db.set_setting('cut_summary_in_notes', 'true', is_default=False)
+    db.set_setting('processing_summary_in_notes', 'true', is_default=False)
     db.create_podcast('summary-feed', 'https://example.com/feed.xml', 'Show')
-    db.update_podcast('summary-feed', cut_summary_in_notes='on')
+    db.update_podcast('summary-feed', processing_summary_in_notes='on')
     exported = config_transfer.export_config(db, '2.98.2')
     feed = next(f for f in exported['feeds'] if f['slug'] == 'summary-feed')
-    assert feed['settings']['cut_summary_in_notes'] == 'on'
-    db.set_setting('cut_summary_in_notes', 'false', is_default=False)
-    db.update_podcast('summary-feed', cut_summary_in_notes='off')
+    assert feed['settings']['processing_summary_in_notes'] == 'on'
+    db.set_setting('processing_summary_in_notes', 'false', is_default=False)
+    db.update_podcast('summary-feed', processing_summary_in_notes='off')
     preview = config_transfer.build_preview(db, exported, 'everything')
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
-    rebuilds = []
-    # The changed global toggle rebuilds every served feed; a real rebuild would fetch upstream.
-    monkeypatch.setattr('main_app.feeds.rebuild_all_served_feeds', lambda: rebuilds.append(1))
 
     config_transfer.apply_config(
         db, exported, 'everything', None, preview['previewToken'])
 
-    assert rebuilds == [1]
-    assert db.get_podcast_by_slug('summary-feed')['cut_summary_in_notes'] == 'on'
-    assert db.get_setting_bool('cut_summary_in_notes', False) is True
+    # The changed global toggle rebuilds every served feed.
+    no_served_rebuild.rebuild_all_served_feeds.assert_called_once_with()
+    assert db.get_podcast_by_slug('summary-feed')['processing_summary_in_notes'] == 'on'
+    assert db.get_setting_bool('processing_summary_in_notes', False) is True
 
 
-def test_preview_rejects_unknown_cut_summary_override(temp_db):
-    document = _document(feeds=[_feed(cut_summary_in_notes='maybe')])
+def test_publisher_assets_setting_and_feed_override_survive_round_trip(temp_db, monkeypatch, no_served_rebuild):
+    db = temp_db
+    db.set_setting('use_publisher_assets', 'true', is_default=False)
+    db.create_podcast('assets-feed', 'https://example.com/feed.xml', 'Show')
+    db.update_podcast('assets-feed', use_publisher_assets='on')
+    exported = config_transfer.export_config(db, '2.98.2')
+    feed = next(f for f in exported['feeds'] if f['slug'] == 'assets-feed')
+    assert feed['settings']['use_publisher_assets'] == 'on'
+    db.set_setting('use_publisher_assets', 'false', is_default=False)
+    db.update_podcast('assets-feed', use_publisher_assets='off')
+    preview = config_transfer.build_preview(db, exported, 'everything')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+
+    config_transfer.apply_config(
+        db, exported, 'everything', None, preview['previewToken'])
+
+    no_served_rebuild.rebuild_all_served_feeds.assert_not_called()
+    assert db.get_podcast_by_slug('assets-feed')['use_publisher_assets'] == 'on'
+    assert db.get_setting_bool('use_publisher_assets', False) is True
+
+
+def test_preview_rejects_unknown_publisher_assets_override(temp_db):
+    document = _document(feeds=[_feed(use_publisher_assets='maybe')])
     with pytest.raises(ConfigTransferError):
         config_transfer.build_preview(temp_db, document, 'everything')
+
+
+def test_preview_rejects_unknown_processing_summary_override(temp_db):
+    document = _document(feeds=[_feed(processing_summary_in_notes='maybe')])
+    with pytest.raises(ConfigTransferError):
+        config_transfer.build_preview(temp_db, document, 'everything')
+
+
+@pytest.mark.parametrize('flag,expect_refresh', [(True, True), (False, False)])
+def test_import_flipping_passthrough_refreshes_the_served_feed(temp_db, monkeypatch, flag, expect_refresh):
+    db = temp_db
+    db.create_podcast('selected-feed', 'https://example.com/selected.xml', 'Before')
+    document = _document(None, [
+        _feed('selected-feed', 'https://example.com/selected.xml', passthrough_enabled=flag)])
+    preview = config_transfer.build_preview(db, document, 'feeds', ['selected-feed'])
+    refreshed, recents = [], []
+    monkeypatch.setattr(main_feeds, 'invalidate_feed_cache', lambda: None)
+    monkeypatch.setattr(main_feeds, 'refresh_rss_feed',
+                        lambda slug, *_a, **_k: refreshed.append(slug) or main_feeds.RefreshOutcome(True, 'ok'))
+    monkeypatch.setattr(main_feeds.recents_feed, 'rebuild_recents_feed', lambda *_a: recents.append(1))
+
+    config_transfer.apply_config(db, document, 'feeds', ['selected-feed'], preview['previewToken'])
+
+    assert refreshed == (['selected-feed'] if expect_refresh else [])
+    assert recents == ([1] if expect_refresh else [])

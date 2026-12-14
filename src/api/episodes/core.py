@@ -312,7 +312,8 @@ def _episode_base_json(ep, *, slug=None, is_local=False, is_youtube=False, stora
         'approvalPendingAt': ep.get('approval_pending_at'),
         'approvedAt': ep.get('approved_at'),
         **_filter_flags(ep, filters),
-        'passthroughEnabled': bool(ep.get('passthrough_enabled')),
+        'passthroughEnabled': ep.get('passthrough_enabled') == 1,
+        'processedMode': ep.get('processed_mode'),
         # Stable Process/Reprocess eligibility: a completed episode that is
         # queued again reverts to 'pending', so status alone flips the label.
         'hasBeenProcessed': bool(ep.get('has_been_processed')),
@@ -506,7 +507,7 @@ def get_episode(slug, episode_id):
         'upstreamTranscript': upstream_transcript,
         'spliceCalibration': splice_calibration,
         'transcript': episode.get('transcript_text'),
-        'transcriptAvailable': bool(episode.get('transcript_text')),
+        'transcriptAvailable': bool(episode.get('transcript_text')) and episode.get('transcript_source') != 'upstream',
         'originalTranscriptAvailable': bool(episode.get('has_original_transcript')),
         'transcriptVttAvailable': transcript_vtt_available,
         'transcriptSource': (episode.get('transcript_source')

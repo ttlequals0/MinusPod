@@ -17,6 +17,7 @@ from database import Database
 from main_app import app, background, db as main_db
 import main_app.routes as routes_module
 from utils.time import ISO_FORMAT
+from config import LANE_MAIN
 
 NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
 GATE = 'fetch_tracking_baseline_v1'
@@ -177,7 +178,7 @@ class TestManualProcessingOnDormantFeed:
                      'original_url': 'https://example.com/1.mp3', 'title': 'Ep'}
             monkeypatch.setattr(background, '_wait_for_claimed_episode', lambda *a, **k: None)
             running = set()
-            assert background._run_claimed_episode(claim, running) == 'started'
+            assert background._run_claimed_episode(claim, running, LANE_MAIN) == 'started'
             for waiter in running:
                 waiter.join(timeout=5)
             assert started

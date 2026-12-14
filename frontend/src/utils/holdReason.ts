@@ -46,7 +46,7 @@ export const HOLD_REASON_TITLES: Record<HoldReason, string> = {
   transcript_differential_unreviewed: 'Missing from the upstream transcript, and no other detector confirmed it is an ad.',
   transcript_loop: 'The transcript loops here, so it cannot show whether this span is an ad.',
   confirm_audio_changed: 'You confirmed this ad against an earlier download, and the audio has changed since',
-  high_cut_share: 'These cuts have no supporting evidence and together would remove more of the episode than the configured limit.',
+  high_cut_share: 'These cuts have no supporting evidence and together exceed the cut share limit.',
 };
 
 // A reason string the UI does not know yet (a newer backend) still gets a

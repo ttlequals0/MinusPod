@@ -88,8 +88,11 @@ discarded because their timestamps point into the original, uncut audio,
 and subscribers must never be sent to a publisher URL.
 
 Until an episode is processed, the served feed carries no transcript or
-chapter URL for it. The audio enclosure returns 503 and a JIT processing
-job starts.
+chapter URL for it. A play of the audio enclosure starts a JIT processing
+job and returns 503 until the cut is ready. Local and YouTube feeds serve the
+original audio meanwhile. A filtered episode or a blocked user agent gets a 302
+to the original, a permanently failed episode gets 410, and a HEAD request never
+starts a job. See [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed).
 
 | Tag | Why it is regenerated |
 |---|---|
@@ -126,7 +129,7 @@ Chapter images are served locally when their JPEG or PNG data fits the artwork
 size limit. Other embedded image formats remain in the ID3 tags. Local image
 URLs keep the validated feed key supplied with the chapter request.
 
-**Always generate** skips the probe and always produces AI chapters.
+**Always generate** skips the probe and always produces AI chapters. The exception is a Skip ad detection feed with **Use publisher transcript and chapters** on. It still probes the embedded and `podcast:chapters` chapters first and generates only when the publisher gives fewer than two. With the same option on, a timed `podcast:transcript` replaces Whisper for that feed (see [How It Works > Skip Ad Detection](how-it-works.md#skip-ad-detection)). Chapter mode Off still produces no chapters.
 
 AI chapter titles are written in the feed's transcription language override, else the global transcription language. With the language set to auto,
 the titles follow the language spoken in the transcript. Feed chapter notes are
@@ -169,24 +172,25 @@ Behavior:
 - Links are built from `UI_BASE_URL`, or `BASE_URL` when that is unset.
 - Each feed can override the global value on its Feed Settings page (`reviewLinksInNotes`: `on`, `off`, or unset to follow the global setting).
 
-### Cut summary in episode descriptions
+### Processing summary in episode descriptions
 
-To see what MinusPod did to an episode without opening it, turn on **Add a cut
-summary to episode descriptions** under Settings > Output > Transcripts and chapters
-(`cutSummaryInNotes`, off by default). The description of each processed episode
-then ends with one line:
+To see what MinusPod did to an episode without opening it, turn on **Add a
+processing summary to episode descriptions** under Settings > Output > Transcripts and
+chapters (`processingSummaryInNotes`, off by default). The description of each
+processed episode then ends with a summary of up to two lines:
 
-- `3 ads removed (4:12)`, or `1 ad removed (0:45)` for a single cut.
-- `No ads removed` when the episode was processed and nothing was cut.
+- The cut line: `3 ads removed (4:12)`, `1 ad removed (0:45)` for a single cut, or `No ads removed` when nothing was cut.
+- The mode line: `Mode: Standard`, `Mode: Keep content only`, `Mode: Transcript and chapters only`, `Mode: Pass-through`, `Mode: Cue-only` or `Mode: SponsorBlock`.
 
 Behavior:
 
-- The count and time follow the episode's processed result, the same `adsRemoved` and `timeSaved` the episode page shows. The time is `m:ss`, or `h:mm:ss` past an hour.
-- It works whether or not chapters are on, and for pass-through episodes, which show `No ads removed`.
-- It sits after the chapter list and before the review links.
-- Only processed episodes get the line. Episodes still processing, awaiting approval, or without a recorded duration get none.
+- The cut line follows the episode's processed result, the same `adsRemoved` and `timeSaved` the episode page shows. The time is `m:ss`, or `h:mm:ss` past an hour.
+- The mode line shows the mode the episode was processed in (`processedMode`). Episodes processed before the mode was recorded get the cut line only.
+- A pass-through episode gets the mode line only, because nothing was checked. So does a Transcript and chapters only episode with no cuts.
+- The order is the original description, the chapter list, the review links, then the summary.
+- Only processed episodes get the summary. Episodes still processing or awaiting approval get none, and the cut line needs a recorded duration.
 - It is added when the description is served and never stored, so turning the setting off removes it.
-- Each feed can override the global value on its Feed Settings page (`cutSummaryInNotes`: `on`, `off`, or unset to follow the global setting).
+- Each feed can override the global value on its Feed Settings page (`processingSummaryInNotes`: `on`, `off`, or unset to follow the global setting).
 
 ### Ad chapters
 

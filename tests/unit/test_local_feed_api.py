@@ -524,7 +524,7 @@ def test_bulk_delete_busy_episode_clears_transient_deletion_marker(
         slug, episode_id, original_url='https://example.com/busy.mp3',
         status='processed', title='Busy episode', processed_file='busy.mp3')
     queue = ProcessingQueue()
-    run_id = queue.acquire(slug, episode_id, limit=100)
+    run_id = queue.acquire(slug, episode_id, main_limit=100)
     assert run_id
 
     _authed(app_client)
@@ -538,7 +538,7 @@ def test_bulk_delete_busy_episode_clears_transient_deletion_marker(
     assert response.get_json()['skipped'] == 1
     assert db.get_episode(slug, episode_id)['deletion_requested_at'] is None
     assert queue.release(run_id)
-    successor = queue.acquire(slug, episode_id, limit=100)
+    successor = queue.acquire(slug, episode_id, main_limit=100)
     assert successor
     assert queue.release(successor)
 

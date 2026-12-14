@@ -93,8 +93,13 @@ const REDETECT_OFF_LABELS: Partial<Record<ProcessingMode, string>> = {
   cue_only: 'cue-only',
 };
 
-// Why Re-detect is off for a feed mode, or undefined when it can run.
-export function redetectOffTooltip(mode?: ProcessingMode): string | undefined {
+// An explicit detection reprocess processes the episode even on a pass-through feed.
+export const PASSTHROUGH_OVERRIDE_NOTE = "Overrides this feed's pass-through";
+
+// Why Re-detect is off for a feed mode, or undefined when it can run. `liftsPassthrough` is true when the
+// action is an explicit reprocess, or the episode was already processed by one, so pass-through does not apply.
+export function redetectOffTooltip(mode?: ProcessingMode, liftsPassthrough = false): string | undefined {
+  if (mode === 'passthrough' && liftsPassthrough) return undefined;
   const label = mode ? REDETECT_OFF_LABELS[mode] : undefined;
   return label ? `Ad detection is off because this feed runs in ${label} mode` : undefined;
 }
@@ -118,7 +123,7 @@ export function reprocessMenuItems(
   modes: readonly ReprocessMenuMode[],
 ): ReprocessMenuItem[] {
   const copy = reprocessMenuCopy(ctx.feedType, ctx.llmEnabled);
-  const offTooltip = redetectOffTooltip(ctx.processingMode);
+  const offTooltip = redetectOffTooltip(ctx.processingMode, true);
   const items: Record<ReprocessMenuMode, ReprocessMenuItem | null> = {
     reprocess: {
       title: ctx.neverProcessed ? 'Process' : REPROCESS_MODE_LABELS.reprocess,

@@ -1,6 +1,8 @@
 """Local feed RSS builder: renders a served feed for a local (imported-archive) podcast
 entirely from DB rows, with no upstream source."""
 import json
+
+import pytest
 from pathlib import Path
 
 import feedparser
@@ -534,7 +536,7 @@ def test_local_item_serves_content_encoded():
     assert 'content' not in entries['s01e01']
 
 
-def test_cut_summary_follows_the_feed_override_and_skips_unprocessed():
+def test_processing_summary_follows_the_feed_override_and_skips_unprocessed():
     slug = 'archive-cut-summary'
     podcast = _seed(slug)
     mf.db.upsert_episode(slug, 's01e02', ads_removed=2)
@@ -543,8 +545,32 @@ def test_cut_summary_follows_the_feed_override_and_skips_unprocessed():
     plain = build_local_feed_xml(podcast, episodes, storage=mf.storage, db=mf.db)
     assert 'removed' not in plain
 
-    mf.db.update_podcast(slug, cut_summary_in_notes='on')
+    mf.db.update_podcast(slug, processing_summary_in_notes='on')
     podcast = mf.db.get_podcast_by_slug(slug)
     xml = build_local_feed_xml(podcast, episodes, storage=mf.storage, db=mf.db)
     assert 'Second episode\n\n<p>2 ads removed (0:50)</p>' in xml
     assert xml.count('removed (') == 1
+
+
+def _summary_order_xml(slug, feed_type='local'):
+    podcast = _seed(slug)
+    if feed_type != 'local':
+        mf.db.update_podcast(slug, feed_type=feed_type)
+        podcast = mf.db.get_podcast_by_slug(slug)
+    mf.storage.save_chapters_json(slug, 's01e02', {'version': '1.2.0', 'chapters': [
+        {'startTime': 0, 'title': 'Intro'}, {'startTime': 75, 'title': 'Topic'}]})
+    mf.db.upsert_episode(slug, 's01e02', ads_removed=2, processed_mode='standard')
+    mf.db.update_podcast(slug, chapters_in_notes='on', review_links_in_notes='on',
+                         processing_summary_in_notes='on')
+    podcast = mf.db.get_podcast_by_slug(slug)
+    episodes = _fetch_local_feed_episodes(mf.db, podcast['id'], 500)
+    return build_local_feed_xml(podcast, episodes, storage=mf.storage, db=mf.db)
+
+
+@pytest.mark.parametrize('feed_type', ['local', 'youtube'])
+def test_processing_summary_sits_after_chapters_and_review_links(feed_type):
+    xml = _summary_order_xml(f'archive-order-{feed_type}', feed_type)
+    chapters = xml.index('<p>Chapters</p>')
+    links = xml.index('Review in MinusPod')
+    summary = xml.index('<p>2 ads removed (0:50)<br>Mode: Standard</p>')
+    assert xml.index('Second episode') < chapters < links < summary

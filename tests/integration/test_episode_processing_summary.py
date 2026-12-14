@@ -1,10 +1,10 @@
-"""The served feed carries a cut summary on processed episodes, from the episode columns, when enabled."""
+"""The served feed carries a processing summary on processed episodes, from the episode columns, when enabled."""
 import pytest
 
 from api import get_database
 from rss_parser import RSSParser
 
-SLUG = 'cut-summary-slug'
+SLUG = 'processing-summary-slug'
 UPSTREAM = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>Show</title><link>https://u.example.com</link>
 <description>d</description>
@@ -26,8 +26,8 @@ def _eid(n):
 @pytest.fixture
 def seeded(app_client):
     db = get_database()
-    db.set_setting('cut_summary_in_notes', 'false', is_default=True)
-    db.create_podcast(SLUG, 'https://u.example.com/feed.xml', 'Cut Summary')
+    db.set_setting('processing_summary_in_notes', 'false', is_default=True)
+    db.create_podcast(SLUG, 'https://u.example.com/feed.xml', 'Processing Summary')
     for n, desc, status in ((1, 'Cut', 'processed'), (2, 'Clean', 'processed'),
                             (3, 'Pending', 'processing'), (4, 'Held', 'processed')):
         db.upsert_episode(slug=SLUG, episode_id=_eid(n), original_url=f'https://u.example.com/{n}.mp3',
@@ -42,7 +42,7 @@ def seeded(app_client):
         "UPDATE episodes SET approval_pending_at = '2026-01-01T00:00:00Z' WHERE episode_id = ?", (_eid(4),))
     db.get_connection().commit()
     yield db
-    db.set_setting('cut_summary_in_notes', 'false', is_default=True)
+    db.set_setting('processing_summary_in_notes', 'false', is_default=True)
     db.delete_podcast(SLUG)
 
 
@@ -59,7 +59,7 @@ def test_no_summary_by_default(seeded):
 
 
 def test_global_toggle_adds_summary_to_processed_episodes(seeded):
-    seeded.set_setting('cut_summary_in_notes', 'true', is_default=False)
+    seeded.set_setting('processing_summary_in_notes', 'true', is_default=False)
     xml = _served(seeded)
     assert '<p>Cut</p>\n\n<p>2 ads removed (1:59)</p>' in xml
     assert '<p>Clean</p>\n\n<p>No ads removed</p>' in xml
@@ -71,16 +71,26 @@ def test_missing_durations_get_no_line(seeded):
     seeded.get_connection().execute(
         "UPDATE episodes SET new_duration = NULL WHERE episode_id = ?", (_eid(1),))
     seeded.get_connection().commit()
-    seeded.set_setting('cut_summary_in_notes', 'true', is_default=False)
+    seeded.set_setting('processing_summary_in_notes', 'true', is_default=False)
     assert '<p>Cut</p>]]>' in _served(seeded)
 
 
 def test_feed_override_off_wins_over_global_on(seeded):
-    seeded.set_setting('cut_summary_in_notes', 'true', is_default=False)
-    seeded.update_podcast(SLUG, cut_summary_in_notes='off')
+    seeded.set_setting('processing_summary_in_notes', 'true', is_default=False)
+    seeded.update_podcast(SLUG, processing_summary_in_notes='off')
     assert 'removed' not in _served(seeded)
 
 
 def test_feed_override_on_wins_over_global_off(seeded):
-    seeded.update_podcast(SLUG, cut_summary_in_notes='on')
+    seeded.update_podcast(SLUG, processing_summary_in_notes='on')
     assert '2 ads removed (1:59)' in _served(seeded)
+
+
+def test_mode_line_follows_the_recorded_mode(seeded):
+    seeded.upsert_episode(slug=SLUG, episode_id=_eid(1), processed_mode='standard')
+    seeded.upsert_episode(slug=SLUG, episode_id=_eid(2), processed_mode='passthrough')
+    seeded.set_setting('processing_summary_in_notes', 'true', is_default=False)
+    xml = _served(seeded)
+    assert '<p>Cut</p>\n\n<p>2 ads removed (1:59)<br>Mode: Standard</p>' in xml
+    assert '<p>Clean</p>\n\n<p>Mode: Pass-through</p>' in xml
+    assert 'No ads removed' not in xml

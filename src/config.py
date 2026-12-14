@@ -1014,6 +1014,18 @@ PROCESSING_MODE_SKIP_DETECTION = 'skip_detection'
 PROCESSING_MODE_KEEP_CONTENT = 'keep_content'
 PROCESSING_MODE_STANDARD = 'standard'
 PROCESSING_MODE_CUE_ONLY = 'cue_only'
+# Recorded only: a YouTube run that cut from SponsorBlock marks without the LLM; never a feed setting.
+PROCESSING_MODE_SPONSORBLOCK = 'sponsorblock'
+
+# Mode line labels for the served processing summary.
+PROCESSING_MODE_LABELS = {
+    PROCESSING_MODE_STANDARD: 'Standard',
+    PROCESSING_MODE_KEEP_CONTENT: 'Keep content only',
+    PROCESSING_MODE_SKIP_DETECTION: 'Transcript and chapters only',
+    PROCESSING_MODE_PASSTHROUGH: 'Pass-through',
+    PROCESSING_MODE_CUE_ONLY: 'Cue-only',
+    PROCESSING_MODE_SPONSORBLOCK: 'SponsorBlock',
+}
 
 
 def resolve_feed_processing_mode(podcast_row):
@@ -1037,11 +1049,33 @@ def resolve_feed_processing_mode(podcast_row):
 
 
 def resolve_processing_mode(podcast_row, episode_row):
-    """Effective mode for one episode: a per-episode pass-through override
-    (issue #746) wins over the feed mode; otherwise the feed mode applies."""
-    if episode_row and episode_row.get('passthrough_enabled'):
+    """Effective mode for one episode from its tri-state passthrough_enabled: 1 forces pass-through (#746),
+    0 (an explicit reprocess, #1215) lifts a pass-through feed to the next mode down, NULL inherits the feed."""
+    flag = episode_row.get('passthrough_enabled') if episode_row else None
+    if flag == 1:
         return PROCESSING_MODE_PASSTHROUGH
-    return resolve_feed_processing_mode(podcast_row)
+    mode = resolve_feed_processing_mode(podcast_row)
+    if mode == PROCESSING_MODE_PASSTHROUGH and flag == 0:
+        return resolve_feed_processing_mode({**podcast_row, 'passthrough_enabled': 0})
+    return mode
+
+
+# Processing lanes: a cheap run never waits behind a Whisper+LLM job. The main lane is bounded by max_episodes.
+LANE_MAIN = 'main'
+LANE_LIGHT = 'light'
+# One light run at a time: a recut re-encodes with ffmpeg.
+LIGHT_LANE_LIMIT = 1
+# reprocess_mode of a standalone recut, which reuses the saved detections.
+REPROCESS_MODE_RECUT = 'recut'
+
+
+def resolve_run_lane(podcast_row, episode_row):
+    """Lane for a run known to be cheap up front (pass-through or standalone recut); everything else is main."""
+    if (episode_row or {}).get('reprocess_mode') == REPROCESS_MODE_RECUT:
+        return LANE_LIGHT
+    if resolve_processing_mode(podcast_row, episode_row) == PROCESSING_MODE_PASSTHROUGH:
+        return LANE_LIGHT
+    return LANE_MAIN
 
 
 # Invariant: resolve_feed_processing_mode(updates) == mode for every entry
@@ -1279,9 +1313,14 @@ def resolve_review_links_in_notes(db, podcast_row) -> bool:
                                 'review_links_in_notes', False)
 
 
-def resolve_cut_summary_in_notes(db, podcast_row) -> bool:
-    return _resolve_feed_toggle(db, podcast_row, 'cut_summary_in_notes',
-                                'cut_summary_in_notes', False)
+def resolve_use_publisher_assets(db, podcast_row) -> bool:
+    return _resolve_feed_toggle(db, podcast_row, 'use_publisher_assets',
+                                'use_publisher_assets', False)
+
+
+def resolve_processing_summary_in_notes(db, podcast_row) -> bool:
+    return _resolve_feed_toggle(db, podcast_row, 'processing_summary_in_notes',
+                                'processing_summary_in_notes', False)
 
 
 def resolve_cue_template_score_with_source(db, podcast_id):

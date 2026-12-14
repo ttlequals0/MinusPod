@@ -56,7 +56,8 @@ Key endpoints:
 - `PATCH /api/v1/feeds/{slug}` - Update feed settings, including title and description rules and duration limits. The OpenAPI spec lists all supported fields. Notable fields:
   - `titleOverride`, `descriptionOverride`: display overrides (null clears either).
   - `reviewLinksInNotes` (`on`, `off` or `null`): overrides the global review links setting for one feed.
-  - `cutSummaryInNotes` (`on`, `off` or `null`): overrides the global cut summary setting for one feed.
+  - `processingSummaryInNotes` (`on`, `off` or `null`): overrides the global processing summary setting for one feed.
+  - `usePublisherAssets` (`on`, `off` or `null`): overrides the global setting for one feed. It takes effect only in the skip_detection processing mode.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first` or `null`): order of the feed's queued episodes within one priority. `null` follows the global `queueOrder` saved with `PUT /api/v1/settings/ad-detection`.
   - `snipShortAsks` (`true`, `false` or `null`): overrides the global short host asks setting. `null` inherits.
   - `holdForReview` (`true`, `false` or `null`): overrides the global hold-for-review setting. `null` inherits.
@@ -109,8 +110,9 @@ Key endpoints:
 - `GET /api/v1/feeds/{slug}/episodes/{id}` - Episode detail with ad markers, transcript, live `jobState` and processing-run statistics.
   - A marker whose pattern still exists carries `patternAudioState`: `active`, `off` or `none`, the state of that pattern's audio fingerprint.
   - Each run in `processingRuns` carries `appVersion`, the MinusPod version that made it (null before 2.78.4). New runs include elapsed totals, stage timings and aggregate FFmpeg time; older runs can have no timing data.
-  - `transcriptSource` is `whisper`, `upstream` (imported from the publisher feed on a pass-through episode) or null when there is no transcript.
-  - `upstreamTranscript` reports the publisher-transcript diff (status, coverage, spans) when the stage ran. An ad marker it corroborates carries `corroborated_by: "transcript_differential"`. See [Upstream Transcript Differential](transcript-differential.md) and `openapi.yaml`.
+  - `transcriptSource` is `whisper`, `upstream` (imported from the publisher feed on a pass-through episode, or used on a Skip ad detection feed with `usePublisherAssets`), or null with no transcript.
+  - When the feed used publisher assets, each run in `processingRuns` also carries `transcriptSource`, `upstreamTranscript` (`timed`, or why the publisher transcript was not used) and `chaptersSource` (`id3`, `upstream` or `generated`). The top-level `upstreamTranscript` below is a different field.
+  - The top-level `upstreamTranscript` reports the publisher-transcript diff (status, coverage, spans) when the stage ran. An ad marker it corroborates carries `corroborated_by: "transcript_differential"`. See [Upstream Transcript Differential](transcript-differential.md) and `openapi.yaml`.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/peaks?start=&end=&resolution_ms=` - Waveform peaks for a window of the retained original, as `{"episodeId", "start", "end", "resolutionMs", "peaks"}` with each peak between 0 and 1.
   - A peaks file kept beside the original serves requests when `resolution_ms` is a multiple of 10 and `start` is on the 10 ms grid. Other requests are decoded from the audio.
   - The first open of an episode builds the file. For an original longer than 45 minutes the build runs in the background, and the route answers 503 with `Retry-After: 5` until it is ready. A shorter episode gets that 503 when another request has been building its file for more than 30 seconds.
@@ -122,9 +124,11 @@ Key endpoints:
   - Limited to 3000 requests per minute.
   - Redirects to the feed cover when the episode has none or the fetch is refused.
 - `POST /api/v1/episodes/{slug}/{id}/reprocess` - Reprocess an episode. Body `mode`: reprocess/full/llm/recut. `llm` re-detects on the existing transcript and `recut` re-cuts from the saved ad list; both skip transcription. See [Reprocessing](configuration.md#reprocessing) for the full mode reference.
-  - The older `POST /api/v1/feeds/{slug}/episodes/{id}/reprocess` ignores `mode` and always runs a full reprocess.
+  - The older `POST /api/v1/feeds/{slug}/episodes/{id}/reprocess` is the same handler and reads `mode` the same way. A request with no body or a non-JSON body runs the default `reprocess`.
+  - On a pass-through feed, `reprocess`, `full` and `llm` process the episode instead of relaying it again. The episode stays processed until it is set to pass-through again. The same holds for `reprocess`, `reprocess_full` and `reprocess_llm` in the bulk action and for `reprocess-all`. Automatic runs on the feed stay pass-through; `recut` is unchanged. `llm` returns 400 when only a publisher transcript is saved; use `full` instead.
 - `POST /api/v1/feeds/{slug}/episodes/{id}/cancel` - Cancel processing for a stuck episode
 - `POST /api/v1/feeds/{slug}/episodes/{id}/approve` - Publish an episode waiting for manual approval. Returns `{"approved": true, "episode": {...}}`, or 409 when the episode is not waiting or does not exist.
+  - Episode list and detail payloads carry `processedMode` (`standard`, `keep_content`, `skip_detection`, `cue_only`, `passthrough`, `sponsorblock` or `null`): the mode the last full run used. A standalone recut keeps the earlier value, and episodes processed before it was recorded return `null`.
   - Episode payloads carry `awaitingApproval`, `approvalPendingAt` and `approvedAt`. Feed payloads carry `awaitingApprovalCount` and `requireManualApproval`.
 - `GET /api/v1/episodes/awaiting-approval?slug=&limit=&offset=` - Episodes waiting for manual approval across feeds, oldest first: `{"count": n, "episodes": [{"slug", "episodeId", "title", "podcast", "pendingSince", "adCount", "pendingReviewCount"}]}`
 - `POST /api/v1/episodes/awaiting-approval/approve` - Approve `{"episodes": [{"slug": "...", "episodeId": "..."}]}` or every waiting episode of `{"slug": "..."}`. Rebuilds each feed once (10 per minute).
@@ -385,7 +389,7 @@ Key endpoints:
   - Optional `groups` (comma-separated subset of those five, default all) limits which are computed. An unrequested group is returned empty, not omitted. Names are case-sensitive, empty tokens from a stray comma are ignored, and duplicates are tolerated.
   - A query shorter than two characters returns every group empty.
   - A request that sends the removed `type` parameter gets a 400.
-- `GET /api/v1/episodes/processing` - List episodes currently processing
+- `GET /api/v1/episodes/processing` - List episodes currently processing, then the waiting queue. `queuePosition` counts the whole waiting list in dequeue order; a pass-through or standalone recut job can start before rows ahead of it.
 - `POST /api/v1/episodes/processing/cancel-all` - Cancel every active run and clear the waiting queue (failed rows stay for the automatic retry); the response reports `activeRequested`, `queueRowsClosed` (durable queue rows) and `displayEntriesRemoved` (the waiting display list) separately
 - `GET /api/v1/history` - Processing history with pagination and export
 - `GET /api/v1/history/downloads` - Episode download history with filters, sorting and pagination; see [Download History](download-history.md)
@@ -450,7 +454,8 @@ Key endpoints:
   - `reviewerNeedsLlm` is true when the reviewer is on but its route resolves to System One, so it does not run.
   - `llmEnabled` is false when `llmProvider` is `none`.
   - `reviewLinksInNotes` reports whether served episode descriptions carry the review and rate links. `feedItunesBlock` reports whether every served feed carries `itunes:block` (default on). Set both with `PUT /api/v1/settings/ad-detection`.
-  - `cutSummaryInNotes` reports whether served episode descriptions end with a one-line cut summary such as `3 ads removed (4:12)`. Set it with `PUT /api/v1/settings/ad-detection`.
+  - `processingSummaryInNotes` reports whether served episode descriptions end with a processing summary: a cut line such as `3 ads removed (4:12)` and a `Mode: Standard` line. Set it with `PUT /api/v1/settings/ad-detection`.
+  - `usePublisherAssets` reports whether Skip ad detection feeds use the publisher's transcript and chapters instead of Whisper and the chapter model (default off). Set it with `PUT /api/v1/settings/ad-detection`; it does not rebuild served feeds. Processing stats on an episode's runs add `transcriptSource`, `upstreamTranscript` and `chaptersSource`.
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
@@ -483,7 +488,7 @@ Key endpoints:
     - `holdForReview` (`true`, `false` or `null`; `null` resets to the default, off): whether uncertain detections are held for review. Upgraded installs start with `true`. The response echoes it when sent.
     - `heldWidenSeconds` (0 to 120 seconds, default 0): widens how far past the reviewed span a held ad's edges may be moved and makes an adjust approve the held ad at once. Global; a non-number is a 400.
     - `preciseCutEdges` (boolean, default false): places each cut edge in the pause beside a nearby word boundary, re-decodes near-empty transcript lines during hole repair and shortens the fade to the pause. See [Precise cut edges](configuration.md#precise-cut-edges). Global; a non-boolean is a 400.
-  - `maxUncorroboratedCutShare` (number, 0 to 100, default 50): percent of an episode that cuts with no supporting evidence may remove together before they are held with the `high_cut_share` reason. 0 disables it. See [Cut share limit](configuration.md#cut-share-limit). Global; a value outside 0 to 100 or a non-number is a 400.
+    - `maxUncorroboratedCutShare` (number, 0 to 100, default 50): percent of an episode that cuts without supporting evidence may remove together before being held with the `high_cut_share` reason. 0 disables it. See [Cut share limit](configuration.md#cut-share-limit). Global; a value outside 0 to 100 or a non-number is a 400.
   - Feed refresh and retention:
     - `adaptiveRefreshEnabled` (boolean, default true) and `adaptiveRefreshMaxMinutes` (integer from `rssRefreshIntervalMinutes` to 1440, default 60) control adaptive per-feed refresh. See [Feed Refresh and Podping](configuration.md#feed-refresh-and-podping).
     - `dormantFeedDays` (integer, 0 to 3650, default 0 = off): pauses auto-processing for a feed no client has fetched in that many days. See [Dormant feeds](configuration.md#dormant-feeds).

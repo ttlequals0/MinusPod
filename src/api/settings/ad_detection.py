@@ -52,6 +52,7 @@ from database.settings import (
 LOCAL_PROCESSING_BOOL_FIELDS = (
     ('audioAnalysisEnabled', 'audio_analysis_enabled'),
     ('spliceEvidenceEnabled', 'splice_evidence_enabled'),
+    ('usePublisherAssets', 'use_publisher_assets'),
 )
 from user_agent import invalidate_cache as invalidate_user_agent_cache
 from rate_limit_hold import clear_holds_for_provider_change
@@ -344,7 +345,7 @@ def _validate_processing_defaults_payload(data):
     if 'preciseCutEdges' in data and not isinstance(data['preciseCutEdges'], bool):
         return 'preciseCutEdges must be a boolean', 400
     for key in ('onlyExposeProcessedDefault', 'chaptersInNotes', 'reviewLinksInNotes',
-                'cutSummaryInNotes', 'feedItunesBlock'):
+                'processingSummaryInNotes', 'feedItunesBlock'):
         if key in data and not isinstance(data[key], bool):
             return f'{key} must be a boolean', 400
     if 'differentialFetchMode' in data:
@@ -946,7 +947,7 @@ def _apply_processing_flags(db, data):
     notes_changed = False
     for key, setting in (('chaptersInNotes', 'chapters_in_notes'),
                          ('reviewLinksInNotes', 'review_links_in_notes'),
-                         ('cutSummaryInNotes', 'cut_summary_in_notes'),
+                         ('processingSummaryInNotes', 'processing_summary_in_notes'),
                          ('feedItunesBlock', 'feed_itunes_block')):
         if key in data:
             value = 'true' if data[key] else 'false'

@@ -320,6 +320,19 @@ def app_client():
         yield client
 
 
+@pytest.fixture
+def no_served_rebuild():
+    """Stub the served-feed rebuilds a feed PATCH, finalize or settings change triggers; yields the mocks."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    with patch('main_app.feeds.refresh_rss_feed') as refresh, \
+         patch('main_app.feeds.rebuild_all_served_feeds', create=True) as rebuild_all, \
+         patch('recents_feed.rebuild_recents_feed') as recents:
+        yield SimpleNamespace(refresh_rss_feed=refresh, rebuild_all_served_feeds=rebuild_all,
+                              rebuild_recents_feed=recents)
+
+
 @pytest.fixture(autouse=True)
 def _reset_rss_circuit_breakers():
     """Clear the host-keyed RSS breaker registry between tests.

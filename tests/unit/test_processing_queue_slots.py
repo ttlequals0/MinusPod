@@ -21,7 +21,7 @@ def _child_hold_slot(data_dir, ready, release, done):
     _reset_child(data_dir)
     from processing_queue import ProcessingQueue
     queue = ProcessingQueue()
-    run_id = queue.acquire('a', '1', limit=1)
+    run_id = queue.acquire('a', '1', main_limit=1)
     ready.put(run_id)
     release.wait(timeout=_CROSS_PROCESS_TIMEOUT)
     queue.release(run_id)
@@ -31,7 +31,7 @@ def _child_hold_slot(data_dir, ready, release, done):
 def _child_abandon_slot(data_dir, ready, leave):
     _reset_child(data_dir)
     from processing_queue import ProcessingQueue
-    ready.put(ProcessingQueue().acquire('a', '1', limit=1))
+    ready.put(ProcessingQueue().acquire('a', '1', main_limit=1))
     leave.wait(timeout=_CROSS_PROCESS_TIMEOUT)
 
 
@@ -40,7 +40,7 @@ def _child_cancel_owner(data_dir, ready, done):
     from cancel import ProcessingCancelled, _check_cancel
     from processing_queue import ProcessingQueue
     queue = ProcessingQueue()
-    run_id = queue.acquire('a', '1', limit=1)
+    run_id = queue.acquire('a', '1', main_limit=1)
     ready.put(run_id)
     try:
         while True:
@@ -55,7 +55,7 @@ def _child_acquire_after_signal(data_dir, start, result):
     _reset_child(data_dir)
     from processing_queue import ProcessingQueue
     start.wait(timeout=_CROSS_PROCESS_TIMEOUT)
-    result.put(ProcessingQueue().acquire('a', '1', limit=1))
+    result.put(ProcessingQueue().acquire('a', '1', main_limit=1))
 
 
 @pytest.fixture
@@ -96,11 +96,11 @@ def _row(queue, run_id):
 
 
 def test_limit_and_duplicate_episode_are_atomic(queue):
-    first = queue.acquire('a', '1', limit=2)
-    second = queue.acquire('b', '2', limit=2)
+    first = queue.acquire('a', '1', main_limit=2)
+    second = queue.acquire('b', '2', main_limit=2)
     assert first and second and first != second
-    assert queue.acquire('a', '1', limit=3) is None
-    assert queue.acquire('c', '3', limit=2) is None
+    assert queue.acquire('a', '1', main_limit=3) is None
+    assert queue.acquire('c', '3', main_limit=2) is None
     assert queue.get_current() == [('a', '1'), ('b', '2')]
 
 
@@ -145,11 +145,11 @@ def test_cross_process_capacity_blocks_until_release(queue, temp_dir):
     child.start()
     try:
         assert ready.get(timeout=_CROSS_PROCESS_TIMEOUT)
-        assert queue.acquire('b', '2', limit=1) is None
+        assert queue.acquire('b', '2', main_limit=1) is None
         release.set()
         assert done.wait(timeout=_CROSS_PROCESS_TIMEOUT)
         child.join(timeout=_CROSS_PROCESS_TIMEOUT)
-        assert queue.acquire('b', '2', limit=1)
+        assert queue.acquire('b', '2', main_limit=1)
     finally:
         if child.is_alive():
             child.kill()
@@ -236,7 +236,7 @@ def test_cancel_request_does_not_release_capacity(queue):
     run_id = queue.acquire('a', '1')
     assert request_cancellation('a', '1') == run_id
     assert wait_for_cancellation(run_id, timeout=0) is False
-    assert queue.acquire('b', '2', limit=1) is None
+    assert queue.acquire('b', '2', main_limit=1) is None
     assert queue.release(run_id, terminal_state='interrupted') is True
 
 

@@ -89,7 +89,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Coverage (audio fingerprint)** - The share of a stored fingerprint that was found in an episode, counting only points that carry information (silence and constant tones do not count). A match needs at least the minimum coverage setting. [Configuration > Audio fingerprinting](configuration.md#audio-fingerprinting)
 
-**Cover art badge** - The small mark MinusPod adds to a feed's artwork so you can tell the processed feed apart from the original in a podcast app. [Configuration > Cover art badge](configuration.md#cover-art-badge)
+**Cover art badge** - The small mark MinusPod adds to a feed's artwork so you can tell the processed feed apart from the original in a podcast app. Pass-through feeds get a grayscale version. [Configuration > Cover art badge](configuration.md#cover-art-badge)
 
 **Cross-fetch differential** - Downloading an episode twice and comparing the copies; audio that differs between fetches was inserted by an ad server, not part of the show. Runs automatically on feeds that look DAI-served. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
 
@@ -99,7 +99,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Cue pair** - Two bracketing template cues, an ad-break-start and an ad-break-end, that propose an ad span without the transcript. Each cue is included in the cut unless its removal option is off. Experimental, off by default. [Audio Cue Detection > Ad cutting](audio-cues.md#ad-cutting)
 
-**Cut share limit** - The largest share of an episode that cuts with no supporting evidence may remove together, 50 % by default. Past it, those cuts are held for review instead of cut, so a wrong-language transcript or a weak model cannot gut an episode. 0 turns it off. [Configuration > Cut share limit](configuration.md#cut-share-limit)
+**Cut share limit** - The largest share of an episode that cuts with no supporting evidence may remove together, 50 percent by default. Past it, those cuts are held for review instead of cut, so a wrong-language transcript or a weak model cannot gut an episode. 0 turns it off. [Configuration > Cut share limit](configuration.md#cut-share-limit)
 
 ## D
 
@@ -199,6 +199,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## L
 
+**Light lane** - The admission lane for pass-through runs and standalone recuts, which need no transcription or AI call. It runs one job at a time and never waits behind, or holds up, a full job. [How It Works > Processing Queue](how-it-works.md#processing-queue)
+
 **LLM fallback** - On a YouTube feed, running the normal LLM pipeline when SponsorBlock has no marks after the last probe. On by default, with a per-feed override. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
 **LLM window cap** - The longest single ad the LLM may report within one detection window; a longer one is discarded. The global Longest single LLM detection setting (also the name of this cap) defaults to 7 minutes (60 to 900 s), and a feed's max ad duration cap or reject override raises it for that feed. [Configuration > Longest single LLM detection](configuration.md#longest-single-llm-detection)
@@ -261,7 +263,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Pass 1 detection (YouTube feeds)** - A per-feed switch that runs the LLM detector on a YouTube episode in addition to SponsorBlock, even when marks exist, and cuts both sets of segments. Without it, the LLM runs only on episodes with no marks, while learned patterns always run; Full reprocess and Re-detect ads force it for that run. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
 
-**Pass-through** - One of the five presets on the per-feed Processing mode select. It turns processing off entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL stays the same when you switch modes. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
+**Pass-through** - One of the five presets on the per-feed Processing mode select. It turns processing off entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL stays the same when you switch modes. You can still process single episodes of a pass-through feed with Reprocess, Full reprocess or Re-detect ads. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
 
 **Pass-through, per-episode** - A flag on a single episode that runs pass-through for that episode alone, even when its feed is in a different processing mode. Useful for one dynamically inserted episode that should skip ad removal while the rest of the feed keeps it.
 
@@ -275,9 +277,11 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Preparing stage** - The first stage a job shows in the status bar, before any download or transcription starts. A run that reuses a retained original, such as a local-feed reprocess or re-detect, stays in Preparing and never shows Downloading. [How It Works](how-it-works.md)
 
-**Processing mode** - The per-feed preset, one select in Feed Settings, that decides what the pipeline does with each episode: standard, keep content only, skip ad detection, pass-through, or cue-only. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
+**Processing mode** - The per-feed preset, one select in Feed Settings, that decides what the pipeline does with each episode: standard, keep content only, skip ad detection, pass-through, or cue-only. Each processed episode records the mode it ran in as `processedMode`. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
 
 **Processing queue** - The Queue page shows active jobs and the full waiting list, with controls for queue behavior and priority. [How It Works > Processing Queue](how-it-works.md#processing-queue)
+
+**Processing summary** - An optional paragraph ending a served episode description, with a cut line such as `3 ads removed (4:12)` and a mode line such as `Mode: Standard`. Off by default, with a per-feed override. [Podcasting 2.0 > Processing summary in episode descriptions](podcasting-2.0.md#processing-summary-in-episode-descriptions)
 
 **Processing schedule** - An opt-in weekly window, set in Queue > Queue Control, that limits when new runs start. Outside it episodes wait in the queue and the idle local transcription model is unloaded; runs already started finish. [Configuration > Processing Schedule](configuration.md#processing-schedule)
 
@@ -288,6 +292,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Provider A / Provider B** - The two LLM provider slots a pipeline stage can be routed to. The API also accepts the older `primary`/`secondary` slot values and `secondary*` settings keys. [LLM Providers > Per-Stage Providers](llm-providers.md#per-stage-providers)
 
 **Published (AdSieve)** - The submission result for a pattern that is now in AdSieve. The server calls it created. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
+
+**Publisher transcript and chapters** - The transcript and chapters a show links on its RSS item. Pass-through imports them. A Skip ad detection feed uses them instead of Whisper and the chapter model when Use publisher transcript and chapters is on. [How It Works > Skip Ad Detection](how-it-works.md#skip-ad-detection)
 
 ## Q
 
@@ -437,7 +443,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Variant (AdSieve)** - A pattern close to an existing AdSieve pattern, 75 percent or more alike, that is sent as a variant of it instead of a new pattern. An edited AdSieve pattern also goes as a variant of its original. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
 
-**Verification conflict** - A second-pass finding that lands on a span the first pass deliberately kept. Your segment-action map wins, so the audio is left alone, but the finding holds for review under hold reason `verification_kept_conflict` rather than being discarded. [How It Works > Verification Pass](how-it-works.md#verification-pass)
+**Verification conflict** - A second-pass finding that lands on a span the first pass deliberately kept. Your segment-action map wins, so the audio is left alone, but the finding is dropped. Only episodes processed under an earlier rule show it as a hold, under reason `verification_kept_conflict`. [How It Works > Verification Pass](how-it-works.md#verification-pass)
 
 **Verification miss** - A standalone pass-2 detection (an ad the verification pass found but the first pass missed) that overlaps no pass-1 marker. Above a confidence floor it holds for review, or cuts automatically when autocut is enabled; below the floor it is dropped and logged rather than surfacing silently. [Configuration > Detection Tuning](configuration.md#detection-tuning)
 

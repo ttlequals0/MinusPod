@@ -475,7 +475,7 @@ type FeedPatchKey =
   | 'networkIdOverride' | 'daiPlatformOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride'
   | 'languageOverride' | 'downloadUserAgentOverride' | 'feedUserAgentOverride' | 'titleOverride'
   | 'descriptionOverride' | 'detectionNotes' | 'chapterNotes' | 'showNotesChapters' | 'detectionMode' | 'chaptersMode'
-  | 'differentialFetchMode' | 'chaptersInNotes' | 'reviewLinksInNotes' | 'cutSummaryInNotes' | 'queuePriority'
+  | 'differentialFetchMode' | 'chaptersInNotes' | 'reviewLinksInNotes' | 'processingSummaryInNotes' | 'usePublisherAssets' | 'queuePriority'
   | 'queueOrder' | 'lowAdYieldAction' | 'episodeLogs' | 'cueTemplateScoreOverride'
   | 'cueCreateFromPairsOverride' | 'cueCutMatchesOverride' | 'cuePairMinBreakOverride'
   | 'cuePairMaxBreakOverride' | 'cuePairMaxBreakFractionOverride' | 'cueSnapConfidenceOverride'

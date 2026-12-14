@@ -1234,7 +1234,7 @@ paths:
                     - 'off'
                     - null
                   description: Per-feed override for review and rate links in served episode descriptions. null follows the global reviewLinksInNotes setting.
-                cutSummaryInNotes:
+                processingSummaryInNotes:
                   type:
                     - string
                     - 'null'
@@ -1242,7 +1242,16 @@ paths:
                     - 'on'
                     - 'off'
                     - null
-                  description: Per-feed override for a one-line cut summary in served episode descriptions. null follows the global cutSummaryInNotes setting.
+                  description: Per-feed override for the processing summary (cut line and mode line) in served episode descriptions. null follows the global processingSummaryInNotes setting.
+                usePublisherAssets:
+                  type:
+                    - string
+                    - 'null'
+                  enum:
+                    - 'on'
+                    - 'off'
+                    - null
+                  description: Per-feed override for using the publisher's transcript and chapters in Skip ad detection mode. null follows the global usePublisherAssets setting. Ignored in every other processing mode.
                 adChaptersEnabled:
                   type:
                     - boolean
@@ -2821,7 +2830,13 @@ paths:
         - `reprocess` (default): Uses learned patterns from the pattern database plus AI analysis
         - `full`: Skips the pattern database entirely for a fresh AI-only analysis
         - `llm`: Re-runs ad detection and re-cut using the SAVED transcript,
-          skipping re-transcription. Returns 400 if no transcript exists.
+          skipping re-transcription. Returns 400 if no Whisper transcript is
+          saved; a publisher transcript does not count, so use `full` instead.
+
+        On a pass-through feed, `reprocess`, `full` and `llm` process the
+        episode through the normal pipeline and keep it processed (its own
+        pass-through flag is set to force processing). Automatic runs on the feed stay
+        pass-through. `recut` is unchanged.
 
         Reprocessed episodes are prioritized in the processing queue.
       operationId: reprocessEpisode
@@ -3223,6 +3238,9 @@ paths:
       description: |
         Queue all processed episodes of a podcast for reprocessing. Useful when
         ad detection logic has improved and you want to re-detect ads across all episodes.
+        On a pass-through feed every queued episode is processed through the normal
+        pipeline (transcription, detection, cut), not relayed again, and its own
+        pass-through flag is cleared. Expect the usual Whisper and AI cost and time.
       operationId: reprocessAllEpisodes
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -3341,6 +3359,7 @@ paths:
       description: |
         Legacy URL for the mode-aware reprocess endpoint. Accepts the same modes
         as `/episodes/{slug}/{episode_id}/reprocess`; the default is `reprocess`.
+        On a pass-through feed the episode is processed, not relayed again.
       operationId: reprocessEpisodeLegacy
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -4134,8 +4153,8 @@ paths:
       description: >-
         Returns active jobs, then waiting jobs in dequeue order. offset and
         limit page the waiting list. Queued rows include queuePosition and
-        admission. queueTotal is the full waiting count and excludes active
-        jobs.
+        admission. queueTotal is the full waiting
+        count and excludes active jobs.
       operationId: listProcessingEpisodes
       parameters:
         - name: offset
@@ -9529,9 +9548,13 @@ paths:
                   type: boolean
                   description: Append review and rate links (episode page, thumbs up and thumbs down links) to the served description of processed episodes. Feeds can override per feed.
                   example: false
-                cutSummaryInNotes:
+                processingSummaryInNotes:
                   type: boolean
-                  description: Append a one-line cut summary such as "3 ads removed (4:12)" to the served description of processed episodes. Feeds can override per feed.
+                  description: Append a processing summary to the served description of processed episodes, with what was removed (such as "3 ads removed (4:12)") and the processing mode. Feeds can override per feed.
+                  example: false
+                usePublisherAssets:
+                  type: boolean
+                  description: In Skip ad detection mode, use the publisher's timed transcript and chapters instead of running Whisper and the chapter generator, falling back to them when the publisher has none or the transcript does not fit the audio. Ignored in every other processing mode. Feeds can override per feed. Default false.
                   example: false
                 adChaptersEnabled:
                   type: [boolean, string]
@@ -12776,7 +12799,12 @@ paths:
       tags:
         - Episodes
       summary: Bulk episode actions
-      description: Apply an action to multiple episodes at once. Rate limited to 5/min.
+      description: |
+        Apply an action to multiple episodes at once. Rate limited to 5/min.
+        The `reprocess`, `reprocess_full` and `reprocess_llm` actions process the
+        selected episodes even on a pass-through feed, and clear their own
+        pass-through flag. `reprocess_llm` skips episodes with no saved Whisper
+        transcript, including those that only have a publisher transcript.
       operationId: bulkEpisodeAction
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -12849,7 +12877,9 @@ paths:
         processing mode is not passthrough; the audio may still be
         transcoded to MP3 when the publisher's enclosure is not already MP3.
         Enabling enqueues a normal reprocess for each affected episode so
-        the pass-through branch runs now; disabling only clears the flag.
+        the pass-through branch runs now, and ends any earlier explicit detection
+        reprocess of the same episode so it passes through again; disabling returns
+        the episode to its feed's processing mode.
         Repeated ids are deduplicated in request order, so each id appears
         once across accepted and rejected. Rate limited to 5/min.
       operationId: setEpisodesPassthrough
@@ -18036,7 +18066,7 @@ components:
             - 'off'
             - null
           description: Per-feed override for review and rate links in served episode descriptions. null follows the global reviewLinksInNotes setting.
-        cutSummaryInNotes:
+        processingSummaryInNotes:
           type:
             - string
             - 'null'
@@ -18044,7 +18074,16 @@ components:
             - 'on'
             - 'off'
             - null
-          description: Per-feed override for a one-line cut summary in served episode descriptions. null follows the global cutSummaryInNotes setting.
+          description: Per-feed override for the processing summary (cut line and mode line) in served episode descriptions. null follows the global processingSummaryInNotes setting.
+        usePublisherAssets:
+          type:
+            - string
+            - 'null'
+          enum:
+            - 'on'
+            - 'off'
+            - null
+          description: Per-feed override for using the publisher's transcript and chapters in Skip ad detection mode. null follows the global usePublisherAssets setting. Ignored in every other processing mode.
         adChaptersEnabled:
           type: boolean
           deprecated: true
@@ -18516,6 +18555,19 @@ components:
         passthroughEnabled:
           type: boolean
           description: Per-episode pass-through override, same meaning as EpisodeSummary.passthroughEnabled.
+        processedMode:
+          type:
+            - string
+            - 'null'
+          enum:
+            - standard
+            - keep_content
+            - skip_detection
+            - cue_only
+            - passthrough
+            - sponsorblock
+            - null
+          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
         description:
           type:
             - string
@@ -18653,6 +18705,19 @@ components:
         passthroughEnabled:
           type: boolean
           description: Per-episode pass-through override (issue #746). When true, this episode is relayed with no transcription, ad detection, or cutting, even when the feed's own processing mode is not passthrough. The audio may still be transcoded to MP3 when the publisher's enclosure is not already MP3, since the serving stack names episode files .mp3 and declares audio/mpeg. Set via POST /feeds/{slug}/episodes/passthrough.
+        processedMode:
+          type:
+            - string
+            - 'null'
+          enum:
+            - standard
+            - keep_content
+            - skip_detection
+            - cue_only
+            - passthrough
+            - sponsorblock
+            - null
+          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
         hasBeenProcessed:
           type: boolean
           description: True when this episode has a processed output on record, independent of its current status. A completed episode queued again reverts to status pending, so clients use this rather than status to choose between a Process and a Reprocess label.
@@ -18823,6 +18888,9 @@ components:
                         - 'null'
             transcriptAvailable:
               type: boolean
+              description: >-
+                A saved Whisper transcript that Re-detect can reuse. False for a
+                publisher transcript (see transcriptSource), which has no word timings.
             transcriptSource:
               type:
                 - string
@@ -19512,6 +19580,16 @@ components:
             chaptersDegraded:
               type: boolean
               description: Chapter generation used a fallback; absent on runs without this diagnostic.
+            transcriptSource:
+              type: string
+              description: Where the transcript came from on this run, such as whisper, upstream or youtube_captions.
+            upstreamTranscript:
+              type: string
+              description: Outcome of the publisher transcript on this run. timed when it was used, else the reason it was not (none, fetch_error, untimed, implausible). Present only when the feed used publisher assets.
+            chaptersSource:
+              type: string
+              enum: [id3, upstream, generated]
+              description: Where the chapters came from on a run that used publisher assets.
             chaptersDegradedReason:
               type: string
               description: Reason chapter generation used a fallback.
@@ -21954,9 +22032,17 @@ components:
               type: boolean
             isDefault:
               type: boolean
-        cutSummaryInNotes:
+        processingSummaryInNotes:
           type: object
-          description: Append a one-line cut summary to the served description of processed episodes. Feeds can override per feed.
+          description: Append a processing summary (what was removed and the processing mode) to the served description of processed episodes. Feeds can override per feed.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        usePublisherAssets:
+          type: object
+          description: In Skip ad detection mode, use the publisher's transcript and chapters instead of Whisper and the chapter generator. Feeds can override per feed.
           properties:
             value:
               type: boolean

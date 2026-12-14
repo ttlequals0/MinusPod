@@ -382,7 +382,7 @@ function GlobalDefaultsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            New episodes stay out of the served feed until approved on the episode page or the Queue's Episode review tab. A recut approves the episode.
+            Processed episodes stay out of the served feed until approved on the episode page or the Queue's Episode review tab. A recut approves the episode.
           </p>
         </div>
 

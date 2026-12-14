@@ -239,3 +239,20 @@ def test_sort_by_recent_puts_the_newest_episode_first(app_client, feeds):
 def test_unknown_sort_params_are_rejected(app_client, feeds):
     assert app_client.get('/api/v1/feeds?sortBy=bogus').status_code == 400
     assert app_client.get('/api/v1/feeds?sortBy=title&sortDir=sideways').status_code == 400
+
+
+def test_latest_episode_projection_and_detail_carry_processed_mode(app_client, feeds):
+    db = feeds['db']
+    slug = feeds['slugs'][4]
+    _seed_episode(db, slug, 'abc123def456', published_at='2026-02-02T00:00:00Z')
+    db.upsert_episode(slug, 'abc123def456', processed_mode='sponsorblock')
+
+    body = app_client.get('/api/v1/feeds?includeLatestEpisodes=true&episodesPerFeed=5').get_json()
+    match = next(f for f in body['feeds'] if f['slug'] == slug)
+    assert next(ep for ep in match['latestEpisodes'] if ep['id'] == 'abc123def456')['processedMode'] == 'sponsorblock'
+    listed = app_client.get(f'/api/v1/feeds/{slug}/episodes?limit=50').get_json()['episodes']
+    assert next(ep for ep in listed if ep['id'] == 'abc123def456')['processedMode'] == 'sponsorblock'
+    resp = app_client.get(f'/api/v1/feeds/{slug}/episodes/abc123def456')
+    detail = resp.get_json()
+    assert resp.status_code == 200, detail
+    assert detail['processedMode'] == 'sponsorblock'

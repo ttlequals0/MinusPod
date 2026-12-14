@@ -98,6 +98,22 @@ describe('EpisodeList', () => {
     expect(screen.getByText('Pass-through')).toBeTruthy();
   });
 
+  it('shows a Pass-through chip when the episode was processed in pass-through', () => {
+    const episode = {
+      id: 'ep9', title: 'Feed relay', published: '2026-09-10T00:00:00Z', status: 'completed', processedMode: 'passthrough',
+    } as Episode;
+    render(<MemoryRouter><EpisodeList feedSlug="show" episodes={[episode]} /></MemoryRouter>);
+    expect(screen.getByText('Pass-through')).toBeTruthy();
+  });
+
+  it('omits the Pass-through chip for other processed modes', () => {
+    const episode = {
+      id: 'ep10', title: 'Cut', published: '2026-09-10T00:00:00Z', status: 'completed', processedMode: 'standard',
+    } as Episode;
+    render(<MemoryRouter><EpisodeList feedSlug="show" episodes={[episode]} /></MemoryRouter>);
+    expect(screen.queryByText('Pass-through')).toBeNull();
+  });
+
   it('omits the Pass-through chip when passthroughEnabled is falsy', () => {
     const episode = {
       id: 'ep8', title: 'Normal', published: '2026-09-10T00:00:00Z', status: 'completed',

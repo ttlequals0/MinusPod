@@ -170,7 +170,7 @@ FEED_COLUMNS = (
     'language_override', 'download_user_agent_override', 'feed_user_agent_override',
     'title_override', 'description_override', 'detection_notes', 'detection_mode', 'chapter_notes',
     'chapters_mode', 'chapters_in_notes', 'review_links_in_notes',
-    'cut_summary_in_notes',
+    'processing_summary_in_notes', 'use_publisher_assets',
     'show_notes_chapters', 'own_episode_guids',
     'cue_template_score_override', 'cue_create_from_pairs_override',
     'cue_cut_matches_override',
@@ -1213,12 +1213,14 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             value, error = feed_api._normalize_chapters_mode(value)
             if error:
                 raise ConfigTransferError(error)
-        elif key in ('chapters_in_notes', 'review_links_in_notes', 'cut_summary_in_notes'):
+        elif key in ('chapters_in_notes', 'review_links_in_notes', 'processing_summary_in_notes',
+                     'use_publisher_assets'):
             value, error = feed_api._normalize_override(
                 value, feed_api.CHAPTERS_IN_NOTES_VALUES,
                 {'chapters_in_notes': 'chaptersInNotes',
                  'review_links_in_notes': 'reviewLinksInNotes',
-                 'cut_summary_in_notes': 'cutSummaryInNotes'}[key])
+                 'processing_summary_in_notes': 'processingSummaryInNotes',
+                 'use_publisher_assets': 'usePublisherAssets'}[key])
             if error:
                 raise ConfigTransferError(error)
         elif key == 'title_skip_patterns':
@@ -1454,6 +1456,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     added_feeds = []
     priority_changes = []
     refresh_slugs = set()
+    mode_before = {}
     gpodder_warnings = []
     rss_fields = {
         'max_episodes', 'only_expose_processed_episodes', 'title_override',
@@ -1464,7 +1467,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
         'title_skip_action', 'min_duration_seconds', 'max_duration_seconds',
         'title', 'author', 'explicit', 'categories',
         'p20_channel_json', 'description', 'chapters_in_notes',
-        'review_links_in_notes', 'cut_summary_in_notes',
+        'review_links_in_notes', 'processing_summary_in_notes',
     }
     with common.post_commit_scope() as _deferred:
         try:
@@ -1596,6 +1599,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                         updates.pop('source_url', None)
                         db.update_podcast(slug, conn=conn, **updates)
                         changed_feeds.append(slug)
+                        mode_before[slug] = dict(current_row)
                         if rss_fields & updates.keys():
                             refresh_slugs.add(slug)
                         if ('queue_priority' in updates
@@ -1633,7 +1637,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     if previous_calibration is not None:
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(
-        db, changed_feeds + added_feeds, priority_changes, refresh_slugs)
+        db, changed_feeds + added_feeds, priority_changes, refresh_slugs, mode_before)
     warnings.extend(gpodder_warnings)
     if settings.get('gpodder_enabled') in (True, 'true'):
         warnings.append('gPodder sync was imported turned off. Turn it on in Settings when this instance should push its feeds.')
@@ -1641,10 +1645,10 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
             'updatedFeeds': changed_feeds, 'warnings': warnings}
 
 
-def _after_feed_commit(db, slugs, priority_changes, refresh_slugs):
+def _after_feed_commit(db, slugs, priority_changes, refresh_slugs, mode_before):
     if not slugs:
         return []
-    from main_app.feeds import invalidate_feed_cache, refresh_rss_feed
+    from main_app.feeds import invalidate_feed_cache, on_feed_mode_changed, refresh_rss_feed
     warnings = []
     invalidate_feed_cache()
     for podcast_id, priority in priority_changes:
@@ -1653,13 +1657,15 @@ def _after_feed_commit(db, slugs, priority_changes, refresh_slugs):
         except Exception:
             warnings.append('Pending queue priorities could not be refreshed.')
     for slug in slugs:
-        if slug not in refresh_slugs:
+        if slug not in refresh_slugs and slug not in mode_before:
             continue
         try:
-            db.update_podcast_etag(slug, None, None)
             podcast = db.get_podcast_row(slug)
-            if podcast:
-                outcome = refresh_rss_feed(slug, podcast.get('source_url'), force=True)
+            outcome = on_feed_mode_changed(slug, mode_before[slug], podcast) if slug in mode_before and podcast else None
+            if outcome is None and slug in refresh_slugs:
+                db.update_podcast_etag(slug, None, None)
+                outcome = refresh_rss_feed(slug, podcast.get('source_url'), force=True) if podcast else None
+            if outcome is not None:
                 if not outcome.success:
                     warnings.append('One or more served feeds could not be refreshed after commit.')
         except Exception:

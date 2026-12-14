@@ -352,9 +352,7 @@ def score_seconds(
 ) -> SecondsScore:
     """Score cut seconds against truth seconds for one episode, each side unioned first.
 
-    Empty cases: no cuts and no truth -> precision and recall None, no_ad_correct True;
-    cuts but no truth -> precision 0.0, recall None, all cut seconds false;
-    truth but no cuts -> recall 0.0, precision None, all truth seconds missed.
+    Empty side: precision or recall is None when its denominator is empty; no cuts and no truth sets no_ad_correct.
     """
     cut = union_spans(predicted, hi=duration)
     ref = union_spans(truth, hi=duration)

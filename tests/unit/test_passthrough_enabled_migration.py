@@ -1,49 +1,20 @@
 """Migration for episodes.passthrough_enabled (#746): the column is added to a pre-#746 schema with no data loss."""
-import re
-import sqlite3
-
 import pytest
 
 from database.schema.tables import TABLE_DDL
+from tests.legacy_db import legacy_db_without_column, open_database
 
 
 @pytest.fixture
 def legacy_db_path(tmp_path):
-    path = tmp_path / 'podcast.db'
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute(TABLE_DDL['podcasts'])
-    legacy_episodes_ddl = re.sub(
-        r"\n\s*-- Per-episode pass-through override, issue #746\.\n\s*"
-        r"passthrough_enabled INTEGER,\n",
-        "\n", TABLE_DDL['episodes']
-    )
-    assert 'passthrough_enabled' not in legacy_episodes_ddl
-    conn.execute(legacy_episodes_ddl)
-    conn.execute(TABLE_DDL['episode_details'])
-    conn.execute(TABLE_DDL['settings'])
-    conn.execute(TABLE_DDL['stats'])
-    conn.execute(
-        "INSERT INTO podcasts (slug, source_url, title) VALUES (?, ?, ?)",
-        ('migration-feed', 'https://example.com/feed.xml', 'Migration Feed'),
-    )
-    conn.execute(
-        "INSERT INTO episodes (podcast_id, episode_id, original_url, status, title) "
-        "VALUES (1, 'ep-1', 'https://example.com/ep1.mp3', 'processed', 'Episode 1')"
-    )
-    conn.commit()
-    conn.close()
-    return path
+    return legacy_db_without_column(
+        tmp_path, r"\n\s*-- Per-episode pass-through override, issue #746\.\n\s*passthrough_enabled INTEGER,\n")
 
 
 @pytest.fixture
 def legacy_db(legacy_db_path):
-    from database import Database
-
-    Database._instance = None
-    db = Database(data_dir=str(legacy_db_path.parent))
-    yield db
-    Database._instance = None
+    with open_database(legacy_db_path) as db:
+        yield db
 
 
 def _column_info(conn, table, column):

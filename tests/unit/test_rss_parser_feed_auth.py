@@ -26,7 +26,7 @@ class FakeStorage:
     def has_artwork(self, slug):
         return True
 
-    def artwork_version(self, slug):
+    def artwork_version(self, slug, podcast_row=None):
         return self._version
 
     def has_transcript_vtt(self, slug, episode_id):

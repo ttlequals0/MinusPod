@@ -27,11 +27,11 @@ from config import (
 )
 
 from database.podcasts import has_upstream_audio, is_youtube_feed
-from transcript_differential import align, fetch_upstream_transcript
+from transcript_differential import align
 from splice_calibration import compute_splice_calibration
-from user_agent import download_user_agent, feed_user_agent, settled_download_user_agent
+from user_agent import download_user_agent
 
-from main_app.pipeline import common
+from main_app.pipeline import common, passthrough_assets
 from main_app.pipeline.shared import (db, audio_analyzer)
 
 audio_logger = logging.getLogger('podcast.audio')
@@ -302,10 +302,8 @@ def _run_transcript_diff(slug, episode_id, episode_row, segments, run_stats, *, 
                 payload['fetched_at'] = utc_now_iso()
                 with common._measure_run_stage('transcript_diff'):
                     try:
-                        transcript = fetch_upstream_transcript(
-                            url, episode_row.get('upstream_transcript_type'),
-                            user_agent=settled_download_user_agent(download_outcome, podcast),
-                            fallback_user_agent=feed_user_agent(podcast))
+                        transcript = passthrough_assets.fetch_episode_upstream_transcript(
+                            episode_row, download_outcome, podcast)
                         if transcript is None:
                             fail('fetch or parse failed')
                         else:

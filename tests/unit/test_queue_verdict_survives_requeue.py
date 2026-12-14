@@ -3,6 +3,7 @@
 auto_process_queue is unique per (podcast, episode), so a mid-run requeue reuses the row the drainer
 claimed; an unconditional verdict write would close or fail it and the rerun would never happen.
 """
+import threading
 from unittest.mock import MagicMock, patch
 
 from tests.app_bootstrap import bootstrap
@@ -231,6 +232,10 @@ def _drain_once(db, on_start, log):
         ev.is_set.side_effect = _is_set
         ev.wait.return_value = False
         background.background_queue_processor()
+        # The verdict is filed by a daemon waiter thread; wait for it to finish.
+        for waiter in [t for t in threading.enumerate() if t.name.startswith('episode-')]:
+            waiter.join(timeout=10)
+            assert not waiter.is_alive()
 
 
 class TestDrainerRerunAccounting:

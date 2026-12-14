@@ -254,7 +254,7 @@ function AdDetectionSection({
             ariaDescribedBy="maxUncorroboratedCutShare-help"
           />
           <p id="maxUncorroboratedCutShare-help" className="mt-2 text-sm text-muted-foreground">
-            Cuts with no supporting evidence are held for review when together they would remove more than this share of an episode. 0 disables.
+            Cuts with no supporting evidence are held for review when together they exceed this share. 0 disables.
           </p>
         </div>
         <div>

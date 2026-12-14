@@ -76,6 +76,11 @@ def run_stats_to_api(stats):
             'ffmpegSeconds': timings.get('ffmpeg'),
         } if timings is not None else None,
     }
+    for key, field in (('transcript_source', 'transcriptSource'),
+                       ('upstream_transcript', 'upstreamTranscript'),
+                       ('chapters_source', 'chaptersSource')):
+        if stats.get(key) is not None:
+            result[field] = stats[key]
     if 'chapters_degraded' in stats:
         result['chaptersDegraded'] = stats['chapters_degraded']
     if 'chapters_degraded_reason' in stats:

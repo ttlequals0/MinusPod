@@ -957,7 +957,8 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
             else 'inherit'),
         'chaptersInNotes': podcast.get('chapters_in_notes'),
         'reviewLinksInNotes': podcast.get('review_links_in_notes'),
-        'cutSummaryInNotes': podcast.get('cut_summary_in_notes'),
+        'processingSummaryInNotes': podcast.get('processing_summary_in_notes'),
+        'usePublisherAssets': podcast.get('use_publisher_assets'),
         # Compatibility fields (spec 1.4): derived from the feed's resolved
         # segment actions, not the retired ad_chapters_enabled_override /
         # ad_chapter_categories_override columns.
@@ -1165,6 +1166,7 @@ def _episode_summary_json(ep, *, slug, is_local, storage, job_states,
         'descriptionSkipped': base['descriptionSkipped'],
         'durationSkipped': base['durationSkipped'],
         'passthroughEnabled': base['passthroughEnabled'],
+        'processedMode': base['processedMode'],
         'hasBeenProcessed': base['hasBeenProcessed'],
         'audioRemoved': base['audioRemoved'],
         'description': truncate(description, 200) if description else None,
@@ -2262,7 +2264,8 @@ def update_feed(slug):
 
     for key, column in (('chaptersInNotes', 'chapters_in_notes'),
                         ('reviewLinksInNotes', 'review_links_in_notes'),
-                        ('cutSummaryInNotes', 'cut_summary_in_notes')):
+                        ('processingSummaryInNotes', 'processing_summary_in_notes'),
+                        ('usePublisherAssets', 'use_publisher_assets')):
         if key in data:
             val, err = _normalize_override(data[key], CHAPTERS_IN_NOTES_VALUES, key)
             if err:
@@ -2491,15 +2494,21 @@ def update_feed(slug):
         from main_app.feeds import invalidate_feed_cache
         invalidate_feed_cache()
 
-        # Return updated feed data
+        before_row = podcast
         podcast = db.get_podcast_by_slug(slug)
+        from main_app.feeds import on_feed_mode_changed
+        try:
+            mode_refreshed = on_feed_mode_changed(slug, before_row, podcast) is not None
+        except Exception as e:
+            mode_refreshed = False
+            logger.warning(f"Feed refresh after mode change failed for {slug}: {e}")
 
         # Settings that alter the served RSS body must regenerate it. Clearing etag and
         # last_modified first means a failed force-refresh cannot be followed by a 304.
         # Covers title_override and description (channel <title>/<description>, #375),
         # source_url (#484: old-host validators could false-304), own_episode_guids (#598)
         # and local-feed metadata (routed to rebuild_local_feed, not an upstream fetch).
-        if ('max_episodes' in updates or 'only_expose_processed_episodes' in updates
+        if (not mode_refreshed and ('max_episodes' in updates or 'only_expose_processed_episodes' in updates
                 or 'title_override' in updates or 'description_override' in updates
                 or 'source_url' in updates
                 or 'own_episode_guids' in updates or 'title_skip_patterns' in updates
@@ -2512,7 +2521,7 @@ def update_feed(slug):
                 or 'p20_channel_json' in updates or 'description' in updates
                 or 'chapters_in_notes' in updates
                 or 'review_links_in_notes' in updates
-                or 'cut_summary_in_notes' in updates):
+                or 'processing_summary_in_notes' in updates)):
             db.update_podcast_etag(slug, None, None)
             try:
                 from main_app.feeds import refresh_rss_feed
@@ -2520,7 +2529,7 @@ def update_feed(slug):
             except Exception as e:
                 logger.warning(f"Feed refresh after settings change failed for {slug}: {e}")
             if ('chapters_in_notes' in updates or 'review_links_in_notes' in updates
-                    or 'cut_summary_in_notes' in updates):
+                    or 'processing_summary_in_notes' in updates):
                 try:
                     recents_feed.rebuild_recents_feed()
                 except Exception as e:

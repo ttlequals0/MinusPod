@@ -22,6 +22,7 @@ from utils.pattern_catalog import pattern_catalog_scope
 from whisper_pool import get_pool, is_background_follower
 from config import (
     PROCESSING_MODE_PASSTHROUGH,
+    PROCESSING_MODE_SPONSORBLOCK,
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_CUE_ONLY,
     CUE_ONLY_SAFETY_HOLD_NEW,
@@ -30,6 +31,7 @@ from config import (
     count_not_cut, is_pending_review, is_keep_like,
     resolve_processing_mode,
     resolve_skip_second_pass,
+    resolve_use_publisher_assets,
     resolve_skip_transcription, skip_transcription_error,
     resolve_cue_only_safety,
     cue_only_missing_roles_for_feed,
@@ -164,9 +166,10 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         _trim_when_drained(queue)
 
 
-def start_background_processing(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None):
+def start_background_processing(slug, episode_id, original_url, title, podcast_name, description, artwork_url,
+                                published_at=None, lane=None):
     """
-    Start processing in background thread.
+    Start processing in background thread. The dispatcher passes the lane its claim used; a direct start resolves it.
 
     Returns:
         Tuple of (started: bool, reason: str)
@@ -218,10 +221,11 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         if any(is_queue_paused(db, provider, slot) for provider, slot in required_providers):
             return False, "rate_limit_paused"
 
-    # Check if queue is busy with another episode
-    run_id = queue.acquire(slug, episode_id, limit=get_pool().max_episodes, timeout=0)
+    # The lane is fixed here, once, and bounds only that lane's runs.
+    lane = lane or admission.resolve_admission_lane(slug, episode_id)
+    run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=get_pool().max_episodes)
     if not run_id:
-        current = queue.get_current()
+        current = queue.get_current(lane)
         if current:
             return False, f"queue_busy:{current[0][0]}:{current[0][1]}"
         return False, "queue_busy"
@@ -380,6 +384,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     # and a transcript, but the detection stages and the cut are skipped.
     detection_mode = 'skip' if processing_mode == PROCESSING_MODE_SKIP_DETECTION else 'normal'
     skip_detection = detection_mode == 'skip'
+    # Publisher transcript and chapters apply only when detection is skipped.
+    publisher_assets = skip_detection and resolve_use_publisher_assets(db, podcast_settings)
 
     # Skip verification (#599): pass 1 still runs and cuts, the second LLM
     # sweep over its output does not.
@@ -558,7 +564,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         detection_off = detection_mode == 'skip'
         # SponsorBlock-only marks are cut as given; nothing reads the signals.
         audio_analysis_skipped = sponsorblock_only and not cue_only
+        processed_mode = PROCESSING_MODE_SPONSORBLOCK if audio_analysis_skipped else processing_mode
         run_stats['audio_analysis_skipped'] = audio_analysis_skipped
+        run_stats['processed_mode'] = processed_mode
         try:
             audio_path, segments = transcribe._download_and_transcribe(
                 slug, episode_id, episode_url,
@@ -569,7 +577,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 outcome=transcribe_outcome,
                 preacquired_audio=yt_run.audio_path if yt_run else None,
                 preloaded_segments=yt_run.segments if yt_run else None,
-                sparse=precise_cut_edges)
+                sparse=precise_cut_edges,
+                publisher_transcript=publisher_assets)
         finally:
             # Recorded even when _download_and_transcribe raises (OOM exhaustion),
             # so the failure handler's history row keeps the batch/retry/device
@@ -586,6 +595,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             run_stats['audio_analysis_skipped'] = True
         run_stats['transcript_source'] = transcribe_outcome.get(
             'transcript_source', 'none' if skip_transcription_active else 'whisper')
+        if publisher_assets and 'upstream_transcript' in transcribe_outcome:
+            run_stats['upstream_transcript'] = transcribe_outcome['upstream_transcript']
         _check_cancel(cancel_event, slug, episode_id)
 
         # Stage 1a: upstream transcript differential (best effort, bounded fetch).
@@ -1166,7 +1177,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                   original_duration=original_duration,
                                   run_stats=run_stats,
                                   markers=all_ads_with_validation,
-                                  download_outcome=transcribe_outcome)
+                                  download_outcome=transcribe_outcome,
+                                  prefer_publisher_chapters=publisher_assets)
             # Retain the source only after chapter assets validate.
             keep_original = db.resolve_keep_original_audio(
                 slug, podcast_settings)

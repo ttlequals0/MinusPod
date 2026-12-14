@@ -22,6 +22,9 @@ export type EpisodeStatusCounts = Record<EpisodeStatusKey, number>;
 
 export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
 
+// Mode an episode was processed in; sponsorblock is recorded only, never a feed setting.
+export type ProcessedMode = ProcessingMode | 'sponsorblock';
+
 export interface Feed {
   slug: string;
   title: string;
@@ -122,8 +125,10 @@ export interface Feed {
   chaptersInNotes?: 'on' | 'off' | null;
   // Review and rate links in served descriptions: null follows the global setting.
   reviewLinksInNotes?: 'on' | 'off' | null;
-  // Cut summary line in served descriptions: null follows the global setting.
-  cutSummaryInNotes?: 'on' | 'off' | null;
+  // Processing summary in served descriptions: null follows the global setting.
+  processingSummaryInNotes?: 'on' | 'off' | null;
+  // Publisher transcript and chapters in Skip ad detection mode: null follows the global setting.
+  usePublisherAssets?: 'on' | 'off' | null;
   // Per-feed auto-process queue priority (#625). Server always resolves to
   // one of the three values; null/absent reads as 'normal'.
   queuePriority?: 'high' | 'normal' | 'low' | null;
@@ -251,6 +256,7 @@ export interface EpisodeSummary {
   descriptionSkipped?: boolean;
   durationSkipped?: boolean;
   passthroughEnabled?: boolean | null;
+  processedMode?: ProcessedMode | null;
   hasBeenProcessed?: boolean;
   audioRemoved?: boolean;
 }
@@ -312,6 +318,8 @@ export interface Episode {
   // no transcription/detection/LLM, even when the feed itself is not in
   // pass-through mode.
   passthroughEnabled?: boolean | null;
+  // Mode the last full run used; null before it was recorded.
+  processedMode?: ProcessedMode | null;
   sponsorBlock?: {
     state: 'waiting' | 'probing' | 'watching' | 'done' | 'exhausted' | 'llm' | null;
     attempts: number;
@@ -431,6 +439,7 @@ export interface EpisodeDetail extends Episode {
   chapterNotes?: string;
   transcript?: string;
   originalTranscriptAvailable?: boolean;
+  // A saved Whisper transcript Re-detect can reuse; false for a publisher transcript.
   transcriptAvailable?: boolean;
   transcriptSource?: 'whisper' | 'upstream' | null;
   transcriptVttAvailable?: boolean;
@@ -1133,7 +1142,8 @@ export interface Settings {
   reasoningFallbackLevel: SettingValue;
   chaptersInNotes: SettingValueBoolean;
   reviewLinksInNotes: SettingValueBoolean;
-  cutSummaryInNotes: SettingValueBoolean;
+  processingSummaryInNotes: SettingValueBoolean;
+  usePublisherAssets: SettingValueBoolean;
   skipSecondPass: SettingValueBoolean;
   transcriptDifferentialEnabled: SettingValueBoolean;
   differentialFetchMode: SettingValue;
@@ -1540,7 +1550,8 @@ export interface UpdateSettingsPayload {
   reasoningFallbackLevel?: 'auto' | 'low' | 'none';
   chaptersInNotes?: boolean;
   reviewLinksInNotes?: boolean;
-  cutSummaryInNotes?: boolean;
+  processingSummaryInNotes?: boolean;
+  usePublisherAssets?: boolean;
   skipSecondPass?: boolean;
   transcriptDifferentialEnabled?: boolean;
   differentialFetchMode?: 'auto' | 'on' | 'off';

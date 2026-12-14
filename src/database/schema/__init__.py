@@ -440,6 +440,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Low-ad-yield policy rerun stamp: set once, ever, when the policy
             # requeues this episode. NULL means the policy has not fired.
             ('low_yield_rerun_at', 'TEXT'),
+            # Mode the last full run processed the episode in; NULL on older rows.
+            ('processed_mode', 'TEXT'),
             # Provenance of the current reprocess_requested_at stamp: 'jit'
             # for a play request, NULL for a person or an automatic rerun.
             ('reprocess_source', 'TEXT'),
@@ -670,6 +672,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Upstream transcript differential result (2.98.0)
             ('upstream_transcript_json', 'TEXT'),
             ('transcript_source', 'TEXT'),
+            ('transcript_source_url', 'TEXT'),
         ]
         for col, definition in details_migrations:
             self._add_column_if_missing(conn, 'episode_details', col, definition, det_cols)
@@ -759,8 +762,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('chapters_in_notes', 'TEXT'),
             # Review links in served descriptions
             ('review_links_in_notes', 'TEXT'),
-            # Cut summary in served descriptions
-            ('cut_summary_in_notes', 'TEXT'),
+            ('use_publisher_assets', 'TEXT'),
+            # Processing summary in served descriptions
+            ('processing_summary_in_notes', 'TEXT'),
             # Ad chapters per-feed overrides
             ('ad_chapters_enabled_override', 'TEXT'),
             ('ad_chapter_categories_override', 'TEXT'),
@@ -964,6 +968,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         )
         runs_cols = self._get_table_columns(conn, 'processing_runs')
         self._add_column_if_missing(conn, 'processing_runs', 'route_snapshot_json', 'TEXT', runs_cols)
+        self._add_column_if_missing(
+            conn, 'processing_runs', 'lane', "TEXT NOT NULL DEFAULT 'main'", runs_cols)
         upload_cols = self._get_table_columns(conn, 'upload_reservations')
         self._add_column_if_missing(
             conn, 'upload_reservations', 'backup_name', 'TEXT', upload_cols)
@@ -2839,6 +2845,8 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_trim_podcast_network_id_overrides(conn)
 
+        self._run_episode_passthrough_zero_to_null(conn)
+
         self._run_ad_patterns_platform_scope(conn)
 
         self._run_ad_patterns_sponsorblock_source(conn)
@@ -3083,6 +3091,18 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Adaptive refresh baseline failed, retrying on the next start: {e}")
+
+    def _run_episode_passthrough_zero_to_null(self, conn, gate='episode_passthrough_zero_to_null_v1'):
+        """One-shot: episodes.passthrough_enabled 0 now means "force processing"; every old 0 was an unflag (inherit)."""
+        try:
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+                return
+            conn.execute("UPDATE episodes SET passthrough_enabled = NULL WHERE passthrough_enabled = 0")
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Episode pass-through flag migration failed, retrying on the next start: {e}")
 
     def _run_trim_podcast_network_id_overrides(self, conn, gate='trim_podcast_network_id_overrides'):
         """One-shot: trim padded podcasts.network_id_override values and null blank ones; never raises."""

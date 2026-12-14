@@ -50,8 +50,8 @@ class TestRequestCancellation:
 
     def test_does_not_affect_other_episodes(self):
         from processing_queue import ProcessingQueue
-        run_a = ProcessingQueue().acquire('pod', 'ep_a', limit=2)
-        run_b = ProcessingQueue().acquire('pod', 'ep_b', limit=2)
+        run_a = ProcessingQueue().acquire('pod', 'ep_a', main_limit=2)
+        run_b = ProcessingQueue().acquire('pod', 'ep_b', main_limit=2)
         event_a = _register_event(run_a)
         event_b = _register_event(run_b)
         request_cancellation("pod", "ep_a")

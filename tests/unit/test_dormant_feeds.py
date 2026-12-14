@@ -14,6 +14,7 @@ _test_data_dir = bootstrap(
 from main_app import app, background, db as main_db
 import main_app.routes as routes_module
 from utils.time import ISO_FORMAT, utc_now
+from config import LANE_MAIN
 
 
 def _days_ago(days):
@@ -163,7 +164,7 @@ class TestDispatcherGate:
         closed = []
         monkeypatch.setattr(background.db, 'close_claimed_queue_row',
                             lambda queue_id, status, reason=None: closed.append((status, reason)))
-        assert background._run_claimed_episode(self._claim(feed), set()) == 'bounced'
+        assert background._run_claimed_episode(self._claim(feed), set(), LANE_MAIN) == 'bounced'
         assert closed == [('pending', None)]
 
     def test_disabled_feed_keeps_disabled_reason(self, feed, dormancy, monkeypatch):
@@ -172,7 +173,7 @@ class TestDispatcherGate:
         closed = []
         monkeypatch.setattr(background.db, 'close_claimed_queue_row',
                             lambda queue_id, status, reason=None: closed.append((status, reason)))
-        assert background._run_claimed_episode(self._claim(feed), set()) == 'skipped'
+        assert background._run_claimed_episode(self._claim(feed), set(), LANE_MAIN) == 'skipped'
         assert closed == [('completed', 'Auto-process disabled for this feed')]
 
 

@@ -9,7 +9,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Environment Variables](environment-variables.md) - every env var, grouped by use
 - [LLM Providers](llm-providers.md) - Claude Code wrapper, Ollama (local/cloud), OpenRouter, recommended models, pricing, and [running without an LLM](llm-providers.md#running-without-an-llm)
 - [Transcription](transcription.md) - faster-whisper (default) and Parakeet (recommended local) backends, choosing between them, GPU compute types, remote APIs (whisper.cpp, Groq, OpenAI, OpenRouter), language, the transcription helper process, timeouts
-- [Finding Feeds & Usage](feeds-and-usage.md) - podcast search, finding RSS feeds, Audiobookshelf
+- [Finding Feeds & Usage](feeds-and-usage.md) - podcast search, finding RSS feeds, when episodes appear in the feed, Audiobookshelf
 - [Web Interface](web-interface.md) - the management UI, ad editor workflow, screenshots
 - [How It Works & Detection Pipeline](how-it-works.md) - the transcription -> detection -> cut pipeline, verification pass, sliding windows, processing queue, validation, pattern learning, audio analysis
 - [Episode Processing Workflows](workflows.md) - visual map of the pipeline, the five processing modes, re-runs, and failure paths

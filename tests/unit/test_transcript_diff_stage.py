@@ -38,7 +38,7 @@ def _iso(hours_ago):
 def stage():
     fetch = MagicMock(return_value=TRANSCRIPT)
     align = MagicMock(return_value=ALIGNED)
-    with patch('main_app.pipeline.signals.fetch_upstream_transcript', fetch), \
+    with patch('main_app.pipeline.passthrough_assets.fetch_upstream_transcript', fetch), \
          patch('main_app.pipeline.signals.align', align), \
          patch.object(processing.db, 'get_episode_upstream_transcript',
                       return_value=None) as get_stored, \
@@ -251,6 +251,7 @@ def _transcribe(saved_text, saved_segments, fresh_segments):
          patch.object(processing.db, 'get_original_segments', return_value=saved_segments), \
          patch.object(processing.db, 'get_repair_holes', return_value=[]), \
          patch.object(processing.db, 'add_repair_holes'), \
+         patch.object(processing.db, 'save_processing_assets'), \
          patch('main_app.pipeline.transcribe.parse_transcript_segments', return_value=[]), \
          patch('main_app.processing.transcriber.transcribe_chunked',
                return_value=fresh_segments) as transcribe_mock, \

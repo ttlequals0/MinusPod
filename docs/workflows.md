@@ -148,6 +148,11 @@ may still be transcoded for serving, so pass-through means no ad removal, not
 byte-identical audio. Set it from the episode page's Reprocess menu, or select
 episodes on the feed page and use the bulk pass-through action.
 
+On a pass-through feed, Reprocess, Full
+reprocess or Re-detect ads on an episode (or a multi-select, or Reprocess all)
+runs the normal pipeline for those episodes and keeps them processed until you set them to pass-through again.
+New episodes and automatic reruns stay pass-through.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-modes-dark.svg">
   <img alt="Standard, keep content only, cue-only, skip ad detection and pass-through, each with the shape of audio it produces" src="images/wf-modes-light.svg">
@@ -161,8 +166,8 @@ episodes on the feed page and use the bulk pass-through action.
 | Model reads transcript | yes | inverted | no | no | no |
 | Learned patterns | match, learn | match only | match, learn | no | no |
 | Verify pass | per feed | per feed | no | no | no |
-| Audio edited | yes | yes | yes | no | no |
-| Transcript, chapters | yes | yes | optional | yes | no |
+| Audio edited | yes | yes | yes | trim rules only | no |
+| Transcript, chapters | yes | yes | optional | yes, or the publisher's | publisher's, if linked |
 
 **Keep content safety net.** The episode falls back to standard detection on its
 own unless all of these hold:

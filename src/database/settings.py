@@ -701,9 +701,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'review_links_in_notes': SettingSpec(
         default='false', seeded=True, in_ad_reset=True,
         payload_key='reviewLinksInNotes', payload_kind='bool'),
-    'cut_summary_in_notes': SettingSpec(
+    'processing_summary_in_notes': SettingSpec(
         default='false', seeded=True, in_ad_reset=True,
-        payload_key='cutSummaryInNotes', payload_kind='bool'),
+        payload_key='processingSummaryInNotes', payload_kind='bool'),
+    'use_publisher_assets': SettingSpec(
+        default='false', seeded=True, in_ad_reset=True,
+        payload_key='usePublisherAssets', payload_kind='bool'),
     'skip_second_pass': SettingSpec(
         default='false', seeded=True, in_ad_reset=True,
         payload_key='skipSecondPass', payload_kind='bool'),

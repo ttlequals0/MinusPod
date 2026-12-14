@@ -19,7 +19,7 @@ from utils.correction_guard import correction_skip_reason, id_suffix, same_span
 from utils.time import overlap_seconds
 
 from config import (
-    count_not_cut, resolve_segment_category_actions_map,
+    PROCESSING_MODE_PASSTHROUGH, count_not_cut, resolve_segment_category_actions_map,
     resolve_transcript_differential,
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
@@ -385,6 +385,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
         run_stats.update(passthrough_assets.import_upstream_assets(
             slug, episode_id, episode_data, podcast, outcome=download_outcome))
         run_stats['downloaded_duration'] = round(duration, 2)
+        run_stats['processed_mode'] = PROCESSING_MODE_PASSTHROUGH
         finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                            pass1_cut_count=0, verification_count=0,
                            first_pass_count=0,

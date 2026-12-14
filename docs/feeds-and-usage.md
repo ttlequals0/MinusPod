@@ -83,7 +83,27 @@ Feed URLs must use port 80, 443, 8080 or 8443, otherwise the add fails with "Blo
 
 Both variables apply to feed source URLs only (adding, editing, importing and refreshing a feed, and redirects from them). Episode audio and artwork URLs found inside a feed stay on the strict check. Neither variable can be changed from the UI.
 
+### When episodes appear in the feed
+
+A subscribed feed lists an episode as soon as MinusPod discovers it, before it is processed. The enclosure points at MinusPod, so playing or downloading an episode that is not processed yet starts processing on demand, even on a feed with auto-process off. The app gets HTTP 503 with a `Retry-After` header until the cut is ready, then the file. See [How It Works > Processing Queue](how-it-works.md#processing-queue).
+
+| Setting | Where | Effect |
+|---|---|---|
+| Hide unprocessed | Feed Settings, per feed: Inherit, On or Off | On lists only episodes that finished processing. Off lists every discovered episode. Inherit follows the global default. |
+| Only expose processed episodes in feed | Settings > Global defaults | The default for feeds set to Inherit. Off by default. |
+| Require manual approval | Settings > Global defaults, and per feed | Holds a finished episode out of the feed until you approve it. An episode that has not finished processing is not held. |
+
+- A dormant feed that also hides unprocessed episodes leaves new episodes out of the feed, so an app cannot request them on demand. See [Dormant feeds](configuration.md#dormant-feeds).
+- A held episode answers requests for its audio with 503 and `{"error": "awaiting_approval"}`.
+- Local feeds list every episode whatever its processing state, newest first, and are never filtered by Hide unprocessed. An episode held for approval is the one exception. The per-feed Hide unprocessed and Require manual approval selects are not shown for them. Their audio is served as uploaded until processing finishes, so a play never waits.
+- YouTube feeds list every discovered episode up to the feed's cap. Hide unprocessed applies to them but keeps only episodes with a published file, including one being reprocessed. See [YouTube Feeds](youtube-feeds.md#how-processing-works).
+- A feed filter set to Hide from feed removes matching episodes from the list. With Keep in feed with original audio the episode stays listed and a play redirects (302) to the original audio without processing. See [Title blacklist](configuration.md#title-blacklist).
+- A client on the blocked user agent list never starts processing; it is redirected to the original audio. See [Blocked user agents for just-in-time processing](configuration.md#blocked-user-agents-for-just-in-time-processing).
+- An episode that failed permanently answers with 410. HEAD requests never start processing; they proxy the upstream headers.
+
 ## Pocket Casts
+
+Pocket Casts requests an unprocessed episode as soon as it sees it in the feed, which starts processing on feeds that list unprocessed episodes. See [When episodes appear in the feed](#when-episodes-appear-in-the-feed).
 
 ### Recommended setup
 

@@ -731,3 +731,43 @@ describe('FeedDetail: description override', () => {
     expect(screen.queryByRole('button', { name: 'Clear episode search' })).toBeNull();
   });
 });
+
+describe('FeedDetail: bulk reprocess on a pass-through feed', () => {
+  const completed = {
+    id: 'ep-done', title: 'Done', published: '2026-10-10T00:00:00Z', status: 'completed', jobState: 'idle',
+  } as Episode;
+
+  it('asks first and says every selected episode will be processed', async () => {
+    const user = userEvent.setup();
+    mockBulkEpisodeAction.mockResolvedValue({ queued: 1, skipped: 0, freedMb: 0, errors: [] });
+    renderFeedDetail(makeFeed({ processingMode: 'passthrough' }), [completed]);
+    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Reprocess$/ }));
+    expect(screen.getByText(/Each episode will be processed instead/)).toBeTruthy();
+    expect(mockBulkEpisodeAction).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Process' }));
+    await waitFor(() => expect(mockBulkEpisodeAction).toHaveBeenCalledWith('test-feed', ['ep-done'], 'reprocess'));
+  });
+
+  it('cancel sends nothing', async () => {
+    const user = userEvent.setup();
+    renderFeedDetail(makeFeed({ processingMode: 'passthrough' }), [completed]);
+    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Full reprocess/ }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockBulkEpisodeAction).not.toHaveBeenCalled();
+  });
+
+  it('does not ask on a standard feed', async () => {
+    const user = userEvent.setup();
+    mockBulkEpisodeAction.mockResolvedValue({ queued: 1, skipped: 0, freedMb: 0, errors: [] });
+    renderFeedDetail(makeFeed({ processingMode: 'standard' }), [completed]);
+    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Reprocess$/ }));
+    await waitFor(() => expect(mockBulkEpisodeAction).toHaveBeenCalledWith('test-feed', ['ep-done'], 'reprocess'));
+    expect(screen.queryByText(/Each episode will be processed instead/)).toBeNull();
+  });
+});

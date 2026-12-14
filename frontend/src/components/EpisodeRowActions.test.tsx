@@ -132,9 +132,17 @@ describe('EpisodeRowActions: Re-detect ads', () => {
 
   it('disables Re-detect ads when the feed mode turns detection off', async () => {
     const user = userEvent.setup();
-    renderTrigger({ status: 'completed', hasBeenProcessed: true, processingMode: 'passthrough' });
+    renderTrigger({ status: 'completed', hasBeenProcessed: true, processingMode: 'skip_detection' });
     await user.click(triggerButton());
     expect((screen.getByRole('menuitem', { name: /Re-detect ads/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps Re-detect ads on a pass-through feed, where an explicit reprocess overrides it', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'completed', hasBeenProcessed: true, processingMode: 'passthrough' });
+    await user.click(triggerButton());
+    const item = screen.getByRole('menuitem', { name: /Re-detect ads/ }) as HTMLButtonElement;
+    expect(item.disabled).toBe(false);
   });
 
   it('does not offer Recut audio in the row menu', async () => {

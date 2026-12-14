@@ -50,7 +50,7 @@ def recents():
         mf.db.delete_podcast(slug)
     mf.db.set_setting('chapters_in_notes', 'false', is_default=True)
     mf.db.set_setting('review_links_in_notes', 'false', is_default=True)
-    mf.db.set_setting('cut_summary_in_notes', 'false', is_default=True)
+    mf.db.set_setting('processing_summary_in_notes', 'false', is_default=True)
 
 
 def _rows(podcast):
@@ -157,16 +157,32 @@ def test_description_timestamps_shift_by_the_episodes_own_cuts(recents):
     assert '05:00 Topic' not in xml
 
 
-def test_cut_summary_follows_the_global_setting_and_source_override(recents):
+def test_processing_summary_follows_the_global_setting_and_source_override(recents):
     mf.db.upsert_episode('alpha', 'aaaaaaaaaaa2', ads_removed=1, original_duration=161, new_duration=100)
     mf.db.upsert_episode('beta', 's01e01', ads_removed=0, original_duration=50, new_duration=50)
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
     assert 'removed' not in xml
-    mf.db.set_setting('cut_summary_in_notes', 'true', is_default=False)
+    mf.db.set_setting('processing_summary_in_notes', 'true', is_default=False)
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
     assert '<p>1 ad removed (1:01)</p>' in xml
     assert '<p>No ads removed</p>' in xml
-    mf.db.update_podcast('alpha', cut_summary_in_notes='off')
+    mf.db.update_podcast('alpha', processing_summary_in_notes='off')
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
     assert '1 ad removed' not in xml
     assert '<p>No ads removed</p>' in xml
+
+
+def test_processing_summary_sits_after_chapters_and_review_links_with_the_mode_line(recents):
+    mf.storage.save_chapters_json('alpha', 'aaaaaaaaaaa2', {'version': '1.2.0', 'chapters': [
+        {'startTime': 0, 'title': 'Intro'}]})
+    mf.db.upsert_episode('alpha', 'aaaaaaaaaaa2', ads_removed=1, original_duration=161, new_duration=100,
+                         processed_mode='keep_content')
+    mf.db.upsert_episode('beta', 's01e01', processed_mode='passthrough')
+    for key in ('chapters_in_notes', 'review_links_in_notes', 'processing_summary_in_notes'):
+        mf.db.set_setting(key, 'true', is_default=False)
+    xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
+    summary = '<p>1 ad removed (1:01)<br>Mode: Keep content only</p>'
+    assert xml.index('<p>Chapters</p>') < xml.index('/ui/feeds/alpha/episodes/aaaaaaaaaaa2">Review') < xml.index(summary)
+    assert '<p>Mode: Pass-through</p>' in xml
+    for key in ('chapters_in_notes', 'review_links_in_notes', 'processing_summary_in_notes'):
+        mf.db.set_setting(key, 'false', is_default=True)

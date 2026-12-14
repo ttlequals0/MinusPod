@@ -161,12 +161,14 @@ interface Podcasting20SectionProps {
   chaptersEnabled: boolean;
   chaptersInNotes: boolean;
   reviewLinksInNotes: boolean;
-  cutSummaryInNotes: boolean;
+  processingSummaryInNotes: boolean;
+  usePublisherAssets: boolean;
   onVttTranscriptsEnabledChange: (enabled: boolean) => void;
   onChaptersEnabledChange: (enabled: boolean) => void;
   onChaptersInNotesChange: (enabled: boolean) => void;
   onReviewLinksInNotesChange: (enabled: boolean) => void;
-  onCutSummaryInNotesChange: (enabled: boolean) => void;
+  onProcessingSummaryInNotesChange: (enabled: boolean) => void;
+  onUsePublisherAssetsChange: (enabled: boolean) => void;
   chaptersMode: 'auto' | 'generate' | 'off';
   onChaptersModeChange: (mode: 'auto' | 'generate' | 'off') => void;
   unsupportedChaptersRoute?: string | null;
@@ -179,12 +181,14 @@ function Podcasting20Section({
   chaptersEnabled,
   chaptersInNotes,
   reviewLinksInNotes,
-  cutSummaryInNotes,
+  processingSummaryInNotes,
+  usePublisherAssets,
   onVttTranscriptsEnabledChange,
   onChaptersEnabledChange,
   onChaptersInNotesChange,
   onReviewLinksInNotesChange,
-  onCutSummaryInNotesChange,
+  onProcessingSummaryInNotesChange,
+  onUsePublisherAssetsChange,
   chaptersMode,
   onChaptersModeChange,
   unsupportedChaptersRoute = null,
@@ -228,14 +232,19 @@ function Podcasting20Section({
 
         {adChapters && <AdChaptersBlock {...adChapters} />}
 
+        <ToggleRow checked={usePublisherAssets} onChange={onUsePublisherAssetsChange}
+          label="Use publisher transcript and chapters">
+          In Skip ad detection mode, use the publisher's transcript and chapters when they fit the audio. Feeds can override this.
+        </ToggleRow>
+
         <ToggleRow checked={chaptersInNotes} onChange={onChaptersInNotesChange}
           label="List chapters in episode descriptions">
           Appends timestamps and titles to each episode description, for apps that show chapters only during playback. Feeds can override this.
         </ToggleRow>
 
-        <ToggleRow checked={cutSummaryInNotes} onChange={onCutSummaryInNotesChange}
-          label="Add a cut summary to episode descriptions">
-          Adds a line such as &quot;3 ads removed (4:12)&quot; to each processed episode. Feeds can override this.
+        <ToggleRow checked={processingSummaryInNotes} onChange={onProcessingSummaryInNotesChange}
+          label="Add a processing summary to episode descriptions">
+          Adds what was removed and the processing mode to each processed episode. Feeds can override this.
         </ToggleRow>
 
         <ToggleRow checked={reviewLinksInNotes} onChange={onReviewLinksInNotesChange}

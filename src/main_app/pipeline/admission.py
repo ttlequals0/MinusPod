@@ -5,11 +5,13 @@ import logging
 from processing_queue import is_processing_paused
 from processing_schedule import schedule_state
 from config import (
-    PROCESSING_MODE_PASSTHROUGH,
+    LANE_LIGHT,
+    LANE_MAIN,
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_CUE_ONLY,
     CHAPTERS_MODE_OFF,
     resolve_processing_mode,
+    resolve_run_lane,
     resolve_skip_second_pass,
     resolve_chapters_mode,
 )
@@ -94,10 +96,21 @@ def _admission_mode_rows(settings_db, slug: str, episode_id: str | None,
                  'skip_second_pass': queue_row.get('skip_second_pass'),
                  'detection_mode': queue_row.get('detection_mode'),
                  'chapters_mode': queue_row.get('chapters_mode')},
-                {'passthrough_enabled': queue_row.get('episode_passthrough_enabled')})
+                {'passthrough_enabled': queue_row.get('episode_passthrough_enabled'),
+                 'reprocess_mode': queue_row.get('episode_reprocess_mode')})
     episode_row = (settings_db.get_episode_state(slug, episode_id)
                    if episode_id else None)
     return settings_db.get_podcast_row(slug), episode_row
+
+
+def resolve_admission_lane(slug: str, episode_id: str, queue_row: dict | None = None) -> str:
+    """Lane a run is admitted to; an unreadable row falls back to main, the conservative bound."""
+    try:
+        podcast_row, episode_row = _admission_mode_rows(Database(), slug, episode_id, queue_row)
+        return resolve_run_lane(podcast_row, episode_row)
+    except Exception as exc:
+        audio_logger.warning(f"Could not resolve lane for {slug}:{episode_id}: {exc}")
+        return LANE_MAIN
 
 
 def _required_providers_for_admission(slug: str, episode_id: str | None = None,
@@ -152,9 +165,10 @@ def _active_phases_for_admission(slug: str, episode_id: str | None = None,
             gates = _admission_gates(settings_db)
         podcast_row, episode_row = _admission_mode_rows(
             settings_db, slug, episode_id, queue_row)
-        mode = resolve_processing_mode(podcast_row, episode_row)
-        if mode == PROCESSING_MODE_PASSTHROUGH:
+        # A light run (pass-through or standalone recut) makes no LLM call.
+        if resolve_run_lane(podcast_row, episode_row) == LANE_LIGHT:
             return {}
+        mode = resolve_processing_mode(podcast_row, episode_row)
         if mode in (PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY):
             # Both modes skip detection, review and verification outright, so
             # chapters is the only phase left that can reach an LLM.

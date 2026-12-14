@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Episode } from '../api/types';
-import { isFailedStatus } from '../utils/episodeStatus';
+import { isFailedStatus, isPassthroughEpisode } from '../utils/episodeStatus';
 import { stripHtml } from '../utils/stripHtml';
 import { formatDate, formatDurationHoursMinutes } from '../utils/format';
 import Artwork from './Artwork';
@@ -167,7 +167,7 @@ function EpisodeRow({
                 awaiting approval
               </span>
             )}
-            {episode.passthroughEnabled && (
+            {isPassthroughEpisode(episode) && (
               <span
                 className={`${badgeBase} ${tint.neutral}`}
                 title="Served unmodified; ad processing is skipped for this episode"

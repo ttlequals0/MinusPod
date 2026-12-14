@@ -15,14 +15,13 @@ from main_app.processing import start_background_processing
 from processing_queue import ProcessingQueue, set_processing_paused
 import whisper_pool
 from whisper_pool import WhisperPool
+from tests.queue_helpers import pool, queue_episodes, start_dispatcher
 
 SLUG = 'dispatch-feed'
 
 
 def _pool(enabled, max_episodes):
-    state = {'enabled': enabled, 'backend': 'openai-api',
-             'max_requests': 4, 'max_episodes': max_episodes}
-    return WhisperPool(lambda: dict(state))
+    return pool(max_episodes, enabled)
 
 
 @pytest.fixture
@@ -42,9 +41,7 @@ def feed():
 
 
 def _queue(n):
-    for i in range(n):
-        db.upsert_episode(SLUG, f'ep{i}', title=f'E{i}', original_url='https://example.com/e.mp3')
-        db.upsert_episode_for_processing(SLUG, f'ep{i}', 'https://example.com/e.mp3', title=f'E{i}')
+    queue_episodes(db, SLUG, n)
 
 
 def _run_dispatcher(monkeypatch, pool_factory, sleep=0.2, on_claim=None,
@@ -54,22 +51,11 @@ def _run_dispatcher(monkeypatch, pool_factory, sleep=0.2, on_claim=None,
     Each claim sleeps `sleep` seconds. on_claim(call_number), if given, runs once per claim (1-based) before
     the sleep under the peak-update lock, so it can mutate pool state mid-run.
     """
-    monkeypatch.setattr(background, 'get_pool', pool_factory)
-    registry = ProcessingQueue()
-    run_ids = {}
-
-    def fake_start(slug, episode_id, *a, **k):
-        # The dispatcher bounds itself on the registry, so a fake start has to
-        # take a real slot the way start_background_processing does.
-        run_ids[(slug, episode_id)] = registry.acquire(slug, episode_id, limit=99)
-        return True, 'started'
-
-    monkeypatch.setattr('main_app.processing.start_background_processing', fake_start)
     running = {'n': 0, 'peak': 0}
     calls = {'n': 0}
     lock = threading.Lock()
 
-    def fake_wait(queue_id, slug, episode_id):
+    def fake_wait(queue_id, slug, episode_id, run_ids):
         with lock:
             calls['n'] += 1
             if on_claim:
@@ -81,11 +67,7 @@ def _run_dispatcher(monkeypatch, pool_factory, sleep=0.2, on_claim=None,
         ProcessingQueue().release(run_ids.pop((slug, episode_id)))
         db.close_claimed_queue_row(queue_id, 'completed')
 
-    monkeypatch.setattr(background, '_wait_for_claimed_episode', fake_wait)
-    monkeypatch.setattr(background, 'IDLE_WAIT_SECONDS', idle_wait)
-    stop = threading.Event()
-    monkeypatch.setattr(background, 'shutdown_event', stop)
-    t = threading.Thread(target=background.background_queue_processor); t.start()
+    t, stop, _ = start_dispatcher(monkeypatch, db, pool_factory, fake_wait, idle_wait=idle_wait)
     deadline = time.time() + timeout
     while time.time() < deadline and db.count_pending_queued_episodes():
         time.sleep(0.05)
@@ -152,7 +134,7 @@ def test_skipped_claim_does_not_reset_ramped_backoff(feed, monkeypatch):
     the first bounce already ramped (#parallel-whisper review)."""
     _queue(3)
     results = iter(['bounced', 'skipped', 'bounced'])
-    monkeypatch.setattr(background, '_run_claimed_episode', lambda queued, running: next(results))
+    monkeypatch.setattr(background, '_run_claimed_episode', lambda queued, running, lane: next(results))
 
     waits = []
     calls = {'n': 0}
@@ -218,7 +200,7 @@ def test_dispatcher_leaves_room_for_a_run_it_did_not_start(feed, monkeypatch):
     never saw, so the bound has to come from the registry, not its own set."""
     _queue(3)
     db.create_podcast('other-feed', 'https://example.com/other.xml', title='Other')
-    other_run = ProcessingQueue().acquire('other-feed', 'ep-play', limit=99)
+    other_run = ProcessingQueue().acquire('other-feed', 'ep-play', main_limit=99)
     peak = _run_dispatcher(monkeypatch, lambda: _pool(True, 2), sleep=0.1)
     assert peak == 1
     ProcessingQueue().release(other_run)
