@@ -50,4 +50,12 @@ describe('reprocessMenuItems on a pass-through feed', () => {
     const item = reprocessMenuItems({ ...ctx, processingMode: 'skip_detection' }, modes).find((i) => i.mode === 'llm')!;
     expect(item.disabled).toBe(true);
   });
+
+  it('keeps the process label on an unprocessed episode', () => {
+    const [item] = reprocessMenuItems(
+      { processingMode: 'passthrough', llmEnabled: true, neverProcessed: true },
+      ['reprocess'],
+    );
+    expect(item.title).toBe('Process');
+  });
 });
