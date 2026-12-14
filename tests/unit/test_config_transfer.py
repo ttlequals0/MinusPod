@@ -1295,10 +1295,14 @@ def test_cut_summary_setting_and_feed_override_survive_round_trip(temp_db, monke
     db.update_podcast('summary-feed', cut_summary_in_notes='off')
     preview = config_transfer.build_preview(db, exported, 'everything')
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    rebuilds = []
+    # The changed global toggle rebuilds every served feed; a real rebuild would fetch upstream.
+    monkeypatch.setattr('main_app.feeds.rebuild_all_served_feeds', lambda: rebuilds.append(1))
 
     config_transfer.apply_config(
         db, exported, 'everything', None, preview['previewToken'])
 
+    assert rebuilds == [1]
     assert db.get_podcast_by_slug('summary-feed')['cut_summary_in_notes'] == 'on'
     assert db.get_setting_bool('cut_summary_in_notes', False) is True
 
