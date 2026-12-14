@@ -1170,7 +1170,8 @@ function EpisodeDetail() {
       return causes.length ? `${head} (${causes.join(', ')})` : head;
     });
 
-  const redetectOff = redetectOffTooltip(feed?.processingMode);
+  const processingMode = episode.passthroughEnabled ? 'passthrough' : feed?.processingMode;
+  const redetectOff = redetectOffTooltip(processingMode);
   const redetectDisabled = !!redetectOff;
   const chaptersRegenerating = regenerateChaptersMutation.isPending
     || !!episode.chaptersRegenerating;
@@ -1499,7 +1500,7 @@ function EpisodeDetail() {
                       {
                         feedType: feed?.feedType,
                         llmEnabled: !llmDisabled,
-                        processingMode: feed?.processingMode,
+                        processingMode,
                         neverProcessed,
                         hasOriginalAudio: episode.hasOriginalAudio,
                         transcriptAvailable: !!episode.transcriptAvailable,

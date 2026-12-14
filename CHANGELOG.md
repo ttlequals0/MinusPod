@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Reprocess and Full reprocess now explain that pass-through refreshes the audio without transcription or ad detection, both for feeds and individual episodes (#1215).
+
 ## [2.104.23] - 2026-12-13
 
 ### Fixed

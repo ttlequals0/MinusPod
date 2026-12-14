@@ -787,6 +787,7 @@ describe('Pass-through toggle', () => {
     const user = userEvent.setup();
     renderDetail(makeEpisode({ passthroughEnabled: true }));
     await user.click(await screen.findByRole('button', { name: 'Reprocess' }));
+    expect(screen.getByRole('menuitem', { name: /^Reprocess .*Pass-through/ })).toBeDefined();
     await user.click(screen.getByText('Clear pass-through'));
     await waitFor(() => {
       expect(mockSetEpisodesPassthrough).toHaveBeenCalledWith('test-feed', ['ep-1'], false);
@@ -810,6 +811,7 @@ describe('Pass-through toggle', () => {
     render(<QueryClientProvider client={makeClient()}><EpisodeDetail /></QueryClientProvider>);
 
     await user.click(await screen.findByRole('button', { name: 'Reprocess' }));
+    expect(screen.getByRole('menuitem', { name: /^Reprocess .*Pass-through/ })).toBeDefined();
     const item = screen.getByRole('menuitem', { name: /^Set pass-through/ });
     expect(item).toHaveProperty('disabled', true);
     expect(item.getAttribute('title')).toBe('This feed already runs in pass-through mode');

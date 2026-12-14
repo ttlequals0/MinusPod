@@ -10,6 +10,12 @@ interface ReprocessMenuCopy {
   redetect: MenuCopy;
 }
 
+// Both actions refresh the source audio while pass-through is active.
+const PASSTHROUGH_COPY: MenuCopy = {
+  subtitle: 'Pass-through: refresh audio',
+  tooltip: 'Refresh audio without transcription or ad detection. Turn off pass-through first to process the episode.',
+};
+
 const DEFAULT_COPY: ReprocessMenuCopy = {
   reprocess: {
     subtitle: 'Use patterns + AI',
@@ -88,13 +94,13 @@ export type ReprocessMenuMode = 'reprocess' | 'full' | 'recut' | 'llm';
 
 // Modes with LLM ad detection disabled server-side; retrying detection 409s.
 const REDETECT_OFF_LABELS: Partial<Record<ProcessingMode, string>> = {
-  passthrough: 'pass-through',
   skip_detection: 'skip ad detection',
   cue_only: 'cue-only',
 };
 
 // Why Re-detect is off for a feed mode, or undefined when it can run.
 export function redetectOffTooltip(mode?: ProcessingMode): string | undefined {
+  if (mode === 'passthrough') return 'Ad detection is off in pass-through mode';
   const label = mode ? REDETECT_OFF_LABELS[mode] : undefined;
   return label ? `Ad detection is off because this feed runs in ${label} mode` : undefined;
 }
@@ -118,18 +124,17 @@ export function reprocessMenuItems(
   modes: readonly ReprocessMenuMode[],
 ): ReprocessMenuItem[] {
   const copy = reprocessMenuCopy(ctx.feedType, ctx.llmEnabled);
+  const passthrough = ctx.processingMode === 'passthrough';
   const offTooltip = redetectOffTooltip(ctx.processingMode);
   const items: Record<ReprocessMenuMode, ReprocessMenuItem | null> = {
     reprocess: {
       title: ctx.neverProcessed ? 'Process' : REPROCESS_MODE_LABELS.reprocess,
-      subtitle: copy.reprocess.subtitle,
-      tooltip: copy.reprocess.tooltip,
+      ...(passthrough ? PASSTHROUGH_COPY : copy.reprocess),
       mode: 'reprocess',
     },
     full: {
       title: REPROCESS_MODE_LABELS.full,
-      subtitle: copy.full.subtitle,
-      tooltip: copy.full.tooltip,
+      ...(passthrough ? PASSTHROUGH_COPY : copy.full),
       mode: 'full',
     },
     recut: ctx.hasOriginalAudio ? {
