@@ -1243,9 +1243,9 @@ numpy==1.26.4 \
     #   onnxruntime
     #   scikit-learn
     #   scipy
-nvidia-ml-py==13.615.71 \
-    --hash=sha256:959bf4adf6fe1308e4bd739e722236b0d1ec8392e2cefad33ff70c311380b9b6 \
-    --hash=sha256:bebe4e48f51b1dc75028c0815cb7bfa14a31a5bb80be70c9d980c6036953fc3d
+nvidia-ml-py==13.620.70 \
+    --hash=sha256:47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb \
+    --hash=sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201
     # via -r requirements.in
 onnx-asr==0.12.0 \
     --hash=sha256:5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a \

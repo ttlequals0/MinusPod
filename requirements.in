@@ -29,7 +29,7 @@ pillow>=13.0.0                 # CVE-2026-112395 and seven more fixed in 13.0.0
 
 # GPU memory and device name via NVML (both images;
 # no driver -> reports no GPU)
-nvidia-ml-py>=13.615.71
+nvidia-ml-py>=13.620.70
 
 # Utilities
 feedparser==6.0.14
