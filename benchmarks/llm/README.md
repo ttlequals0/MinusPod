@@ -99,6 +99,27 @@ benchmark run --retry-errors               # also retry calls recorded with erro
 
 `benchmark run` always reads `[[models]]` from `benchmark.toml` and `data/corpus/` for episodes. To restrict scope, edit the config (set `deprecated = true`) or move episode directories. There are no `--model` or `--episode` filters.
 
+### Score a live instance end to end
+
+```sh
+benchmark e2e --corpus data/corpus --json /tmp/e2e.json
+benchmark e2e --episode ep-<slug>-<id>
+```
+
+`benchmark e2e` scores the final cuts of a running MinusPod instance (the `base_url` in `benchmark.toml`) against `truth.txt`. It measures seconds. Precision is the share of cut seconds that were ad. Recall is the share of labelled ad seconds that were cut. Totals sum seconds across episodes (micro average). The model benchmark scores raw per-window LLM output by IoU-matched span counts and does not see validation, review, snapping or cutting.
+
+The predicted spans are the episode's `adMarkers` with `was_cut` not false. Held markers (`pendingReviewMarkers`), rejected markers and kept markers are not cuts. Seconds waiting in pending review are reported per episode in their own column, since a held ad is neither cut nor a detection miss.
+
+Empty cases:
+
+- No cuts and no truth: precision and recall are undefined for the episode, and it counts as a correct no-ad episode.
+- Cuts but no truth: precision is 0 and every cut second is a false cut.
+- Truth but no cuts: recall is 0 and every truth second is missed.
+
+**Same-audio rule.** The corpus stores transcripts, not audio, and many shows insert ads dynamically, so a truth file is only valid for the exact audio it was labelled against. Before scoring, the command recomputes the segments hash from the instance's `original-segments` with the same function `capture` used and compares it to `segments_hash` in `metadata.toml`. An episode is skipped, with the reason printed, on a hash mismatch, a 404, an episode that is not completed, or no original segments. A skipped episode is never scored.
+
+**Building a truth set.** Run `benchmark capture` against the instance you will score, edit `truth.txt`, and run `benchmark verify`. Use `--corpus` to keep this set apart from the model benchmark corpus. Capture pre-fills `truth.txt` from the server's own markers. Truth built that way is biased toward the server and scores well on precision by construction. Unless a person listens to the whole episode and adds the ads the server missed, treat recall as an upper bound.
+
 ### Regenerate the report from existing data
 
 ```sh

@@ -20,6 +20,7 @@ interface TunablesState {
   maxAdDurationSeconds: number;
   maxAdDurationConfirmedSeconds: number;
   maxLlmWindowAdSeconds: number;
+  maxUncorroboratedCutShare: number;
   verificationMissHoldMinConfidence: number;
   verificationMissAutocutMinConfidence: number;
   learningMinConfidence: number;
@@ -43,6 +44,7 @@ function defaultState(): TunablesState {
     maxAdDurationSeconds: 300,
     maxAdDurationConfirmedSeconds: 900,
     maxLlmWindowAdSeconds: 420,
+    maxUncorroboratedCutShare: 50,
     verificationMissHoldMinConfidence: 0.6,
     verificationMissAutocutMinConfidence: 0,
     learningMinConfidence: 0.85,
@@ -84,6 +86,8 @@ function Harness({ onCommit, llmEnabled = true }: { onCommit: (payload: Tunables
         onMaxAdDurationConfirmedSecondsChange={patch('maxAdDurationConfirmedSeconds')}
         maxLlmWindowAdSeconds={state.maxLlmWindowAdSeconds}
         onMaxLlmWindowAdSecondsChange={patch('maxLlmWindowAdSeconds')}
+        maxUncorroboratedCutShare={state.maxUncorroboratedCutShare}
+        onMaxUncorroboratedCutShareChange={patch('maxUncorroboratedCutShare')}
         verificationMissHoldMinConfidence={state.verificationMissHoldMinConfidence}
         onVerificationMissHoldMinConfidenceChange={patch('verificationMissHoldMinConfidence')}
         verificationMissAutocutMinConfidence={state.verificationMissAutocutMinConfidence}
@@ -297,6 +301,7 @@ describe('AdDetectionSection: commit fires the batched save payload with camelCa
       maxAdDurationSeconds: 300,
       maxAdDurationConfirmedSeconds: 900,
       maxLlmWindowAdSeconds: 420,
+      maxUncorroboratedCutShare: 50,
       verificationMissHoldMinConfidence: 0.7,
       verificationMissAutocutMinConfidence: 0.8,
       learningMinConfidence: 0.9,
@@ -357,6 +362,28 @@ describe('AdDetectionSection: typing a value into the ad-length fields', () => {
 
     await user.click(screen.getByRole('button', { name: 'Commit' }));
     expect(committed!.maxLlmWindowAdSeconds).toBe(900);
+  });
+});
+
+describe('AdDetectionSection: cut share limit', () => {
+  it('commits the limit, clamps it to 0 to 100 and accepts 0 to disable', async () => {
+    let committed: TunablesState | null = null;
+    render(<Harness onCommit={(payload) => { committed = payload; }} />);
+    const user = userEvent.setup();
+
+    const field = screen.getByLabelText('Cut share limit (% of episode)');
+    expect((field as HTMLInputElement).value).toBe('50');
+    await user.clear(field);
+    await user.type(field, '250');
+    field.blur();
+    await user.click(screen.getByRole('button', { name: 'Commit' }));
+    expect(committed!.maxUncorroboratedCutShare).toBe(100);
+
+    await user.clear(field);
+    await user.type(field, '0');
+    field.blur();
+    await user.click(screen.getByRole('button', { name: 'Commit' }));
+    expect(committed!.maxUncorroboratedCutShare).toBe(0);
   });
 });
 

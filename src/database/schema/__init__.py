@@ -759,6 +759,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('chapters_in_notes', 'TEXT'),
             # Review links in served descriptions
             ('review_links_in_notes', 'TEXT'),
+            # Cut summary in served descriptions
+            ('cut_summary_in_notes', 'TEXT'),
             # Ad chapters per-feed overrides
             ('ad_chapters_enabled_override', 'TEXT'),
             ('ad_chapter_categories_override', 'TEXT'),

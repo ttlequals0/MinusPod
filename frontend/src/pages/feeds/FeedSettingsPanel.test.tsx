@@ -1884,6 +1884,7 @@ describe('FeedSettingsPanel draft protection for non-notes fields', () => {
 describe.each([
   { label: 'chapters in description', name: 'Chapters in descriptions', field: 'chaptersInNotes' },
   { label: 'review links', name: 'Review links in descriptions', field: 'reviewLinksInNotes' },
+  { label: 'cut summary', name: 'Cut summary in descriptions', field: 'cutSummaryInNotes' },
 ])('FeedSettingsPanel $label control', ({ name, field }) => {
   beforeEach(() => {
     vi.clearAllMocks();

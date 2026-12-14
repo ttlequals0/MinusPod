@@ -1281,3 +1281,29 @@ def test_gpodder_import_refuses_run_state_keys(gpodder_account, key):
     with pytest.raises(ConfigTransferError):
         config_transfer.apply_config(gpodder_account, document, 'global', None, 'x')
     assert gpodder_account.get_setting(key) != '5'
+
+
+def test_cut_summary_setting_and_feed_override_survive_round_trip(temp_db, monkeypatch):
+    db = temp_db
+    db.set_setting('cut_summary_in_notes', 'true', is_default=False)
+    db.create_podcast('summary-feed', 'https://example.com/feed.xml', 'Show')
+    db.update_podcast('summary-feed', cut_summary_in_notes='on')
+    exported = config_transfer.export_config(db, '2.98.2')
+    feed = next(f for f in exported['feeds'] if f['slug'] == 'summary-feed')
+    assert feed['settings']['cut_summary_in_notes'] == 'on'
+    db.set_setting('cut_summary_in_notes', 'false', is_default=False)
+    db.update_podcast('summary-feed', cut_summary_in_notes='off')
+    preview = config_transfer.build_preview(db, exported, 'everything')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+
+    config_transfer.apply_config(
+        db, exported, 'everything', None, preview['previewToken'])
+
+    assert db.get_podcast_by_slug('summary-feed')['cut_summary_in_notes'] == 'on'
+    assert db.get_setting_bool('cut_summary_in_notes', False) is True
+
+
+def test_preview_rejects_unknown_cut_summary_override(temp_db):
+    document = _document(feeds=[_feed(cut_summary_in_notes='maybe')])
+    with pytest.raises(ConfigTransferError):
+        config_transfer.build_preview(temp_db, document, 'everything')

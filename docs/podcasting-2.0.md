@@ -169,6 +169,25 @@ Behavior:
 - Links are built from `UI_BASE_URL`, or `BASE_URL` when that is unset.
 - Each feed can override the global value on its Feed Settings page (`reviewLinksInNotes`: `on`, `off`, or unset to follow the global setting).
 
+### Cut summary in episode descriptions
+
+To see what MinusPod did to an episode without opening it, turn on **Add a cut
+summary to episode descriptions** under Settings > Output > Transcripts and chapters
+(`cutSummaryInNotes`, off by default). The description of each processed episode
+then ends with one line:
+
+- `3 ads removed (4:12)`, or `1 ad removed (0:45)` for a single cut.
+- `No ads removed` when the episode was processed and nothing was cut.
+
+Behavior:
+
+- The count and time follow the episode's processed result, the same `adsRemoved` and `timeSaved` the episode page shows. The time is `m:ss`, or `h:mm:ss` past an hour.
+- It works whether or not chapters are on, and for pass-through episodes, which show `No ads removed`.
+- It sits after the chapter list and before the review links.
+- Only processed episodes get the line. Episodes still processing, awaiting approval, or without a recorded duration get none.
+- It is added when the description is served and never stored, so turning the setting off removes it.
+- Each feed can override the global value on its Feed Settings page (`cutSummaryInNotes`: `on`, `off`, or unset to follow the global setting).
+
 ### Ad chapters
 
 Set a category's segment action to **Mark** (Settings > Detection > Segment actions, or

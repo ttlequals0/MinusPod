@@ -179,3 +179,45 @@ def test_db_appended_item_content_encoded_shifts_for_cuts():
     xml = _links_feed(_db_content_extra(), applied_cuts={DB_ID: CUTS[UPSTREAM_ID]})
     assert '<content:encoded><![CDATA[<p>04:00 Full</p>' in xml
     assert xml.count('<content:encoded>') == 1
+
+
+# Cut summary
+
+SUMMARY = '<p>2 ads removed (1:58)</p>'
+
+
+def _summary_feed(extra, cut_summaries=None, **kwargs):
+    parser = RSSParser(base_url='https://mp.example.com')
+    return parser.modify_feed(UPSTREAM, 'show', extra_episodes=extra,
+                              cut_summaries=cut_summaries, **kwargs)
+
+
+def _processed_extra_for(episode_id):
+    return [{'episode_id': episode_id, 'title': 'Old', 'description': '<p>Old notes</p>',
+             'published_at': '2026-01-01T00:00:00Z', 'new_duration': 100, 'episode_number': 1}]
+
+
+def test_cut_summary_off_by_default():
+    assert 'removed' not in _summary_feed([])
+
+
+def test_upstream_item_gets_the_summary_in_both_bodies():
+    xml = _summary_feed([], {UPSTREAM_ID: SUMMARY})
+    assert xml.count('<p>Notes</p>\n\n' + SUMMARY) == 1
+    assert xml.count(SUMMARY) == 1
+
+
+def test_db_appended_item_gets_the_summary():
+    xml = _summary_feed(_processed_extra_for('abcdef012345'), {'abcdef012345': '<p>No ads removed</p>'})
+    assert '<p>Old notes</p>\n\n<p>No ads removed</p>' in xml
+
+
+def test_episode_outside_the_map_gets_no_line():
+    assert 'removed' not in _summary_feed([], {'other': SUMMARY})
+
+
+def test_block_order_is_description_chapters_summary_links():
+    xml = _summary_feed(_processed_extra_for('abcdef012345'), {'abcdef012345': SUMMARY},
+                        chapter_notes={'abcdef012345': CHAPTERS},
+                        review_link_ids={'abcdef012345'})
+    assert ('<p>Old notes</p>\n\n' + BLOCK + '\n\n' + SUMMARY + '\n\n<p><a href=') in xml

@@ -61,6 +61,8 @@ from utils.markers import (
     PATTERN_EDGE_UNPLACED,
     PATTERN_OPEN_EDGE,
     merge_runs,
+    covered_seconds,
+    NO_AUDIO_CORROBORATION,
     note_fold,
     overlaps_any_span,
     precise_edge,
@@ -167,6 +169,13 @@ def _apply_hold(ad: dict, reason: str) -> str:
     ad['hold_reason'] = reason
     ensure_hold_id(ad)
     return hold_flag(reason)
+
+
+def hold_marker(ad: dict, reason: str) -> None:
+    """Hold a marker for review with its flag and REVIEW decision."""
+    validation = ad.setdefault('validation', {})
+    validation.setdefault('flags', []).append(_apply_hold(ad, reason))
+    validation['decision'] = Decision.REVIEW.value
 
 
 def _audio_changed_hold(start: float, end: float) -> dict:
@@ -312,12 +321,6 @@ class ValidationResult:
     rejected: int = 0
     warnings: list[str] = field(default_factory=list)
     corrections: list[str] = field(default_factory=list)
-
-
-def _covered_seconds(spans, lo: float, hi: float) -> float:
-    """Seconds of [lo, hi] the union of (start, end) spans covers."""
-    return sum(b - a for a, b in merge_runs(
-        (max(a, lo), min(b, hi)) for a, b in spans if min(b, hi) > max(a, lo)))
 
 
 def _clip_reviewer_proposal(piece: dict) -> None:
@@ -1321,7 +1324,7 @@ class AdValidator:
             'sponsor_confirmed': confirmation_source in self.SPAN_CONFIRMATION_SOURCES,
         }
         if long_llm:
-            ad['validation']['audio_corroboration'] = corroboration or 'none'
+            ad['validation']['audio_corroboration'] = corroboration or NO_AUDIO_CORROBORATION
 
         return ad
 
@@ -1766,7 +1769,7 @@ class AdValidator:
     def _evidence_gate_exempt(self, ad: dict) -> bool:
         """Measured evidence that stands in for ad language: DAI core, a measured member, a differential, a transcript gap."""
         start, end = ad['start'], ad['end']
-        covered = _covered_seconds(dai_core_spans(ad), start, end)
+        covered = covered_seconds(dai_core_spans(ad), start, end)
         if end > start and covered / (end - start) >= EVIDENCE_GATE_DAI_CORE_MIN_COVERAGE:
             return True
         if measured_evidence(ad) or ad.get('transcript_corroborated'):
@@ -2084,7 +2087,7 @@ class AdValidator:
         spans = [(a, b) for a, b in ((finite_number(span.get('start')), finite_number(span.get('end')))
                                      for span in analysis.get('silence_spans') or [])
                  if a is not None and b is not None]
-        return hi > lo and _covered_seconds(spans, lo, hi) >= SILENT_REMAINDER_MIN_COVERAGE * (hi - lo)
+        return hi > lo and covered_seconds(spans, lo, hi) >= SILENT_REMAINDER_MIN_COVERAGE * (hi - lo)
 
     def _accept_confident_over_length(self, ad: dict, duration: float) -> bool:
         """With holds off, an LLM ad above 0.95 raw confidence and within the confirmed cap is cut, not held."""

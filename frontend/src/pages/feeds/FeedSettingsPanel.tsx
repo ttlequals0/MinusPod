@@ -1340,6 +1340,18 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               </GlobalOverrideRow>
 
               <GlobalOverrideRow
+                label="Cut summary"
+                ariaLabel="Cut summary in descriptions"
+                value={feed.cutSummaryInNotes}
+                globalOn={settingsReady ? !!settings.cutSummaryInNotes?.value : undefined}
+                disabled={updateMutation.isPending}
+                onChange={(cutSummaryInNotes) => updateMutation.mutate({ cutSummaryInNotes })}
+              >
+                Add a line such as &quot;3 ads removed (4:12)&quot; to each processed
+                episode&apos;s description.
+              </GlobalOverrideRow>
+
+              <GlobalOverrideRow
                 label="Review links"
                 ariaLabel="Review links in descriptions"
                 value={feed.reviewLinksInNotes}

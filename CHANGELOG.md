@@ -8,6 +8,19 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.24] - 2026-12-14
+
+### Added
+
+- A cut share limit (`maxUncorroboratedCutShare`, Settings > Detection > Ad detection, default 50%). When cuts that have no supporting evidence would together remove more than this share of an episode, they are held for review as "Large share of episode". The audio stays in. This stops a wrong-language transcript or a weak model from removing most of an episode. Cuts backed by a confirmation, a pattern, a fingerprint, a cue, SponsorBlock or the cross-fetch comparison are not counted or held. Neither are description chapter trims or the intro, outro and recap segments a feed is set to cut. The share is measured before cut edges are extended or snapped, and the verification pass is not included. Set it to 0 to turn it off.
+- Served episode descriptions can end with a one-line cut summary, such as `3 ads removed (4:12)` or `No ads removed`. Turn it on with "Add a cut summary to episode descriptions" under Settings > Output (`cutSummaryInNotes`), or per feed with the "Cut summary" override. It is off by default. The numbers are the same ads removed and time saved the episode page shows.
+- `benchmark e2e` in `benchmarks/llm` scores the final cuts of a running server against labelled episodes, in seconds. It reports how much of the cut audio was ad and how much of the ad audio was cut, and skips any episode whose audio is not the audio that was labelled.
+
+### Changed
+
+- Saving several description settings at once (chapter list, review links, cut summary) rebuilds the served feeds once. Before, each changed setting started its own rebuild.
+- Dependencies: openai 3.66.0, scikit-learn 1.10.0, ctranslate2 4.9.2, python-slugify 9.2.1, nvidia-ml-py 13.620.70, lucide-react 1.89.0, vitest 5.1.2, eslint 10.16.0, typescript-eslint 8.75.0 and @vitejs/plugin-react 6.3.1.
+
 ## [2.104.23] - 2026-12-13
 
 ### Fixed

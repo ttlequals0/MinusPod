@@ -532,3 +532,19 @@ def test_local_item_serves_content_encoded():
     assert entries['s01e02'].content[0].value == '<p>Full notes</p>'
     assert entries['s01e02'].description == 'Second episode'
     assert 'content' not in entries['s01e01']
+
+
+def test_cut_summary_follows_the_feed_override_and_skips_unprocessed():
+    slug = 'archive-cut-summary'
+    podcast = _seed(slug)
+    mf.db.upsert_episode(slug, 's01e02', ads_removed=2)
+    episodes = _fetch_local_feed_episodes(mf.db, podcast['id'], 500)
+
+    plain = build_local_feed_xml(podcast, episodes, storage=mf.storage, db=mf.db)
+    assert 'removed' not in plain
+
+    mf.db.update_podcast(slug, cut_summary_in_notes='on')
+    podcast = mf.db.get_podcast_by_slug(slug)
+    xml = build_local_feed_xml(podcast, episodes, storage=mf.storage, db=mf.db)
+    assert 'Second episode\n\n<p>2 ads removed (0:50)</p>' in xml
+    assert xml.count('removed (') == 1

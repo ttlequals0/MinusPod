@@ -11,7 +11,7 @@ from cancel import ProcessingCancelled, ProcessingHardTimeout, _check_cancel
 from utils.audio import get_audio_codec
 from utils.markers import (EDGE_TOLERANCE, clip_merge_spans, covering_confirm, finalize_holds,
                            held_review_window, is_auto_closed,
-                           parse_ad_markers, reviewer_hold_stands,
+                           parse_ad_markers, recut_hold_stands,
                            reject_barriers, reviewer_reject_stands,
                            spans_match, stored_hold_reason)
 
@@ -201,7 +201,7 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
     for a in all_ads:
         if reviewer_reject_stands(a, confirmed_corrections):
             continue  # AdValidator derives and finalizes the reject
-        if reviewer_hold_stands(a, confirmed_corrections) or (
+        if recut_hold_stands(a, confirmed_corrections) or (
                 is_auto_closed(a) and covering_confirm(
                     a['start'], a['end'], confirmed_corrections, prefer_confirmed_span=True) is None):
             # A closed hold returns to its hold unless a person confirmed it; the end-of-recut close redoes it.

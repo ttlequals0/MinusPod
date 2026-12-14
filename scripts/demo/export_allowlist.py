@@ -200,7 +200,7 @@ _ALLOW_GENERAL = (
     'transition_threshold_db', 'min_cut_confidence', 'vtt_transcripts_enabled',
     'chapters_enabled', 'chapters_mode', 'chapters_in_notes',
     'date_format', 'time_format', 'week_start', 'reasoning_fallback_level',
-    'review_links_in_notes', 'skip_second_pass',
+    'review_links_in_notes', 'cut_summary_in_notes', 'skip_second_pass',
     'transcript_differential_enabled', 'differential_fetch_mode',
     'ad_chapters_include_held', 'ad_chapter_title_format',
     'ad_chapter_held_title_format', 'ad_chapter_resume_title',
@@ -223,7 +223,7 @@ _ALLOW_VAD = (
     'vad_gap_mid_min_seconds', 'vad_gap_tail_min_seconds',
     'min_content_between_ads_seconds', 'ad_detection_exclude_start_seconds',
     'max_ad_duration_seconds', 'max_ad_duration_confirmed_seconds',
-    'max_llm_window_ad_seconds',
+    'max_llm_window_ad_seconds', 'max_uncorroborated_cut_share',
 )
 
 _ALLOW_LLM_PROVIDER = (

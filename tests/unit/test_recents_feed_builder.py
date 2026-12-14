@@ -50,6 +50,7 @@ def recents():
         mf.db.delete_podcast(slug)
     mf.db.set_setting('chapters_in_notes', 'false', is_default=True)
     mf.db.set_setting('review_links_in_notes', 'false', is_default=True)
+    mf.db.set_setting('cut_summary_in_notes', 'false', is_default=True)
 
 
 def _rows(podcast):
@@ -154,3 +155,18 @@ def test_description_timestamps_shift_by_the_episodes_own_cuts(recents):
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
     assert '04:00 Topic' in xml
     assert '05:00 Topic' not in xml
+
+
+def test_cut_summary_follows_the_global_setting_and_source_override(recents):
+    mf.db.upsert_episode('alpha', 'aaaaaaaaaaa2', ads_removed=1, original_duration=161, new_duration=100)
+    mf.db.upsert_episode('beta', 's01e01', ads_removed=0, original_duration=50, new_duration=50)
+    xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
+    assert 'removed' not in xml
+    mf.db.set_setting('cut_summary_in_notes', 'true', is_default=False)
+    xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
+    assert '<p>1 ad removed (1:01)</p>' in xml
+    assert '<p>No ads removed</p>' in xml
+    mf.db.update_podcast('alpha', cut_summary_in_notes='off')
+    xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
+    assert '1 ad removed' not in xml
+    assert '<p>No ads removed</p>' in xml

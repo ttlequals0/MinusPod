@@ -122,6 +122,8 @@ export interface Feed {
   chaptersInNotes?: 'on' | 'off' | null;
   // Review and rate links in served descriptions: null follows the global setting.
   reviewLinksInNotes?: 'on' | 'off' | null;
+  // Cut summary line in served descriptions: null follows the global setting.
+  cutSummaryInNotes?: 'on' | 'off' | null;
   // Per-feed auto-process queue priority (#625). Server always resolves to
   // one of the three values; null/absent reads as 'normal'.
   queuePriority?: 'high' | 'normal' | 'low' | null;
@@ -766,7 +768,8 @@ export interface AdSegment {
     | 'no_transcript_evidence'
     | 'transcript_differential_unreviewed'
     | 'transcript_loop'
-    | 'confirm_audio_changed';
+    | 'confirm_audio_changed'
+    | 'high_cut_share';
   // Set when processing closed this hold automatically (holdForReview off); the audio was left in.
   autoClosed?: boolean;
   closedHoldReason?: string | null;
@@ -1106,6 +1109,7 @@ export interface Settings {
   maxAdDurationSeconds: SettingValueNumber;
   maxAdDurationConfirmedSeconds: SettingValueNumber;
   maxLlmWindowAdSeconds: SettingValueNumber;
+  maxUncorroboratedCutShare: SettingValueNumber;
   positionalPriorEnabled: SettingValueBoolean;
   verificationMissHoldMinConfidence: SettingValueNumber;
   verificationMissAutocutMinConfidence: SettingValueNumber;
@@ -1129,6 +1133,7 @@ export interface Settings {
   reasoningFallbackLevel: SettingValue;
   chaptersInNotes: SettingValueBoolean;
   reviewLinksInNotes: SettingValueBoolean;
+  cutSummaryInNotes: SettingValueBoolean;
   skipSecondPass: SettingValueBoolean;
   transcriptDifferentialEnabled: SettingValueBoolean;
   differentialFetchMode: SettingValue;
@@ -1357,6 +1362,7 @@ export interface Settings {
     maxAdDurationSeconds: number;
     maxAdDurationConfirmedSeconds: number;
     maxLlmWindowAdSeconds: number;
+    maxUncorroboratedCutShare: number;
     positionalPriorEnabled: boolean;
     verificationMissHoldMinConfidence: number;
     verificationMissAutocutMinConfidence: number;
@@ -1510,6 +1516,7 @@ export interface UpdateSettingsPayload {
   maxAdDurationSeconds?: number;
   maxAdDurationConfirmedSeconds?: number;
   maxLlmWindowAdSeconds?: number;
+  maxUncorroboratedCutShare?: number;
   positionalPriorEnabled?: boolean;
   verificationMissHoldMinConfidence?: number;
   verificationMissAutocutMinConfidence?: number;
@@ -1533,6 +1540,7 @@ export interface UpdateSettingsPayload {
   reasoningFallbackLevel?: 'auto' | 'low' | 'none';
   chaptersInNotes?: boolean;
   reviewLinksInNotes?: boolean;
+  cutSummaryInNotes?: boolean;
   skipSecondPass?: boolean;
   transcriptDifferentialEnabled?: boolean;
   differentialFetchMode?: 'auto' | 'on' | 'off';

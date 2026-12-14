@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import NamedTuple
 from audio_processor import get_replacement_duration
 from chapter_notes import compose_item_description
+from cut_summary import append_cut_summary
 from review_links import append_review_links
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
@@ -391,22 +392,25 @@ def episode_type_line(raw) -> str | None:
 
 
 def item_body_html(raw, *, slug, episode_id, cuts, notes, replacement_duration,
-                   review_links) -> str:
-    """Compose an item body with chapter notes, cut shifts and optional review links."""
+                   review_links, cut_summary: str | None) -> str:
+    """Compose an item body with chapter notes, cut shifts, an optional cut summary and review links."""
     html = compose_item_description(raw, cuts, notes, replacement_duration=replacement_duration)
+    if cut_summary:
+        html = append_cut_summary(html, cut_summary)
     if review_links:
         html = append_review_links(html, slug, episode_id)
     return html
 
 
 def content_encoded_line(raw, *, slug, episode_id, cuts, notes, replacement_duration,
-                         review_links) -> str:
+                         review_links, cut_summary: str | None) -> str:
     """Build the item <content:encoded> line, or '' when there is no content."""
     if not raw:
         return ''
     html = item_body_html(
         _sanitize_feed_html(raw), slug=slug, episode_id=episode_id, cuts=cuts, notes=notes,
-        replacement_duration=replacement_duration, review_links=review_links)
+        replacement_duration=replacement_duration, review_links=review_links,
+        cut_summary=cut_summary)
     return f'  <content:encoded><![CDATA[{RSSParser._escape_cdata(html)}]]></content:encoded>'
 _RENDER_VERSION_RE = re.compile(r'<!-- minuspod-rss-render-version:(\d+) -->')
 _ENCLOSURE_KEY_RE = re.compile(
@@ -1202,6 +1206,7 @@ class RSSParser:
                     chapter_notes: dict[str, str] | None = None,
                     applied_cuts: dict[str, str] | None = None,
                     review_link_ids: set[str] | None = None,
+                    cut_summaries: dict[str, str] | None = None,
                     itunes_block: bool = False,
                     podcasting2_flags: dict[str, tuple[bool, bool]] | None = None) -> str:
         """Modify RSS feed to use our server URLs.
@@ -1225,6 +1230,7 @@ class RSSParser:
                 descriptions (#720); empty or None appends nothing.
             applied_cuts: {episode_id: raw applied_cuts_json} used to shift description timestamps.
             review_link_ids: Episode ids whose descriptions get review and rate links.
+            cut_summaries: {episode_id: summary HTML} for episodes whose descriptions get the cut summary line.
             itunes_block: Emit itunes:block Yes and drop the upstream value.
             podcasting2_flags: {episode_id: (has_transcript_vtt, has_chapters)}; when given, replaces the per-item storage lookups.
             feed_auth_key: Global feed auth key. When set, enclosure/vtt/chapters URLs carry ``?key=``
@@ -1374,17 +1380,20 @@ class RSSParser:
             cuts = (applied_cuts or {}).get(episode_id)
             notes = (chapter_notes or {}).get(episode_id)
             has_links = episode_id in review_link_ids
+            summary = (cut_summaries or {}).get(episode_id)
             # feedparser sanitized both at parse time; stored notes are sanitized again because rows are served without re-parsing.
             description = item_body_html(
                 raw_description, slug=slug, episode_id=episode_id, cuts=cuts, notes=notes,
-                replacement_duration=replacement_duration, review_links=has_links)
+                replacement_duration=replacement_duration, review_links=has_links,
+                cut_summary=summary)
             lines.append('<item>')
             lines.append(f'  <title>{self._escape_xml(entry.get("title", ""))}</title>')
             lines.append(f'  <description><![CDATA[{self._escape_cdata(description)}]]></description>')
             content_line = content_encoded_line(
                 self._resolve_item_content(entry, raw_item, raw_description), slug=slug,
                 episode_id=episode_id, cuts=cuts, notes=notes,
-                replacement_duration=replacement_duration, review_links=has_links)
+                replacement_duration=replacement_duration, review_links=has_links,
+                cut_summary=summary)
             if content_line:
                 lines.append(content_line)
             if itunes_summary.strip():
@@ -1474,7 +1483,8 @@ class RSSParser:
                                              chapter_notes=chapter_notes,
                                              applied_cuts=applied_cuts,
                                              replacement_duration=replacement_duration,
-                                             review_links=ep_id in review_link_ids)
+                                             review_links=ep_id in review_link_ids,
+                                             cut_summary=(cut_summaries or {}).get(ep_id))
                 appended_count += 1
 
         lines.append('</channel>')
@@ -1559,7 +1569,7 @@ class RSSParser:
 
     def _append_db_episode_item(self, lines: list, slug: str, ep: dict, storage,
                                 feed_auth_key=None, chapter_notes=None,
-                                review_links=False, applied_cuts=None,
+                                review_links=False, cut_summary=None, applied_cuts=None,
                                 replacement_duration=0.0, podcasting2_flags=None) -> None:
         """Append a single <item> for a processed episode from the database."""
         ep_id = ep['episode_id']
@@ -1570,14 +1580,16 @@ class RSSParser:
         notes = (chapter_notes or {}).get(ep_id)
         description = item_body_html(
             ep.get('description'), slug=slug, episode_id=ep_id, cuts=cuts, notes=notes,
-            replacement_duration=replacement_duration, review_links=review_links)
+            replacement_duration=replacement_duration, review_links=review_links,
+            cut_summary=cut_summary)
         lines.append('<item>')
         lines.append(f'  <title>{self._escape_xml(ep.get("title") or "Unknown")}</title>')
         if description:
             lines.append(f'  <description><![CDATA[{self._escape_cdata(description)}]]></description>')
         content_line = content_encoded_line(
             ep.get('content_encoded'), slug=slug, episode_id=ep_id, cuts=cuts, notes=notes,
-            replacement_duration=replacement_duration, review_links=review_links)
+            replacement_duration=replacement_duration, review_links=review_links,
+            cut_summary=cut_summary)
         if content_line:
             lines.append(content_line)
         if (ep.get('itunes_summary') or '').strip():

@@ -36,6 +36,9 @@ from config import (
 
 from splice_calibration import SPLICE_EVENTS_CALIBRATED_STATUSES
 
+from ad_validator import hold_marker
+from config import HOLD_REASON_HIGH_CUT_SHARE
+from utils.markers import covered_seconds, has_independent_evidence, is_deliberate_cut
 from main_app.pipeline import review
 from main_app.pipeline.shared import (db, storage)
 
@@ -53,6 +56,26 @@ def _find_master(all_ads, ad):
         if master.get('start') == ad.get('start') and master.get('end') == ad.get('end'):
             return master
     return None
+
+
+def _hold_high_cut_share(ads_to_remove, all_ads, episode_duration, max_share_pct, tag=''):
+    """Hold every uncorroborated cut when together they exceed the episode share limit; returns the cuts left."""
+    if not max_share_pct or not episode_duration:
+        return ads_to_remove
+    weak = [ad for ad in ads_to_remove if not (is_deliberate_cut(ad) or has_independent_evidence(ad))]
+    share = covered_seconds([(ad['start'], ad['end']) for ad in weak], 0.0, episode_duration) / episode_duration * 100
+    if share <= max_share_pct:
+        return ads_to_remove
+    held_ids = {id(ad) for ad in weak}
+    for ad in weak:
+        master = _find_master(all_ads, ad)
+        for marker in {id(m): m for m in (ad, master) if m is not None}.values():
+            hold_marker(marker, HOLD_REASON_HIGH_CUT_SHARE)
+            marker['was_cut'] = False  # held markers must not read as cut before the render finalizes
+    audio_logger.info(
+        f"{tag} Cut-share guard: uncorroborated cuts cover {share:.1f}% of the episode "
+        f"(limit {max_share_pct:g}%), held {len(weak)} for review")
+    return [ad for ad in ads_to_remove if id(ad) not in held_ids]
 
 
 def _cut_groups(cuts):

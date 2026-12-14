@@ -9,7 +9,7 @@ from ad_reviewer import overruled_trim_holds
 from utils.markers import carve_fragment
 from config import OVERRULED_TRIM_KEY, is_pending_review, pass2_may_autoapprove, pass2_may_release
 from main_app.pipeline import review
-from utils.markers import DAI_PROBE_SPANS, EDGE_TOLERANCE, parse_ad_markers, reviewer_hold_stands, usable_reviewer_proposal
+from utils.markers import DAI_PROBE_SPANS, EDGE_TOLERANCE, parse_ad_markers, recut_hold_stands, usable_reviewer_proposal
 from tests.unit.reviewer_test_utils import _LLMResp, _meta, _reviewer, _worded
 
 LOG_NAME = 'ad_reviewer'
@@ -185,8 +185,8 @@ def test_hold_flag_survives_storage_carving_and_recut_checks():
     piece = carve_fragment(stored, 180.0, 270.0)
     assert piece[OVERRULED_TRIM_KEY] is True
     auto = {'start': 176.9, 'end': 270.0, 'auto_filed': True, 'hold_reason': 'reviewer_boundary_conflict'}
-    assert reviewer_hold_stands(stored, [auto])
-    assert not reviewer_hold_stands({k: v for k, v in stored.items() if k != OVERRULED_TRIM_KEY}, [auto])
+    assert recut_hold_stands(stored, [auto])
+    assert not recut_hold_stands({k: v for k, v in stored.items() if k != OVERRULED_TRIM_KEY}, [auto])
 
 
 def test_untimed_segment_counts_pro_rata_by_overlap():

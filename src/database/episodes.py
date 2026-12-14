@@ -4,11 +4,12 @@ import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from database.error_text import redact_error, redact_json_error
 from database.fingerprint_cleanup import delete_matches_for_episodes
 from database.marker_refs import replace_marker_refs
+from cut_summary import format_cut_summary
 from database.podcasts import RECENTS_MEMBER_FEED_TYPES
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
@@ -49,6 +50,13 @@ HAS_TRANSCRIPT_SQL = (
 
 # Servable means not held for manual approval; episodes is the only table with the column.
 NOT_AWAITING_APPROVAL = "approval_pending_at IS NULL"
+
+
+class FeedRenderDetails(NamedTuple):
+    chapters: dict[str, str]
+    applied_cuts: dict[str, str]
+    flags: dict[str, tuple[bool, bool]]
+    cut_summaries: dict[str, str]
 
 # Episodes per discovery write transaction. One spanning a large archive feed
 # held the write lock past other writers' 30s busy_timeout ("database is locked").
@@ -1420,6 +1428,7 @@ class EpisodeMixin:
                             "COALESCE(NULLIF(p.title_override, ''), NULLIF(p.title, ''), p.slug) AS source_title, "
                             "p.feed_type AS source_feed_type, p.chapters_in_notes AS source_chapters_in_notes, "
                             "p.review_links_in_notes AS source_review_links_in_notes, "
+                            "p.cut_summary_in_notes AS source_cut_summary_in_notes, "
                             "p.title_skip_patterns AS source_title_skip_patterns, "
                             "p.title_include_patterns AS source_title_include_patterns, "
                             "p.description_skip_patterns AS source_description_skip_patterns, "
@@ -1475,9 +1484,11 @@ class EpisodeMixin:
         params = [since, limit or -1, source_slug, episode_id]
         return bool(self.get_connection().execute(query, params).fetchone())
 
-    def get_feed_render_details(self, podcast_id: int) -> tuple[
-            dict[str, str], dict[str, str], dict[str, tuple[bool, bool]]]:
-        """(chapters, applied_cuts, podcasting2_flags) by episode_id from one scan.
+    def get_feed_render_details(self, podcast_id: int) -> FeedRenderDetails:
+        """Chapters, applied cuts, podcasting2 flags and cut summaries by episode_id from one scan.
+
+        cut_summaries holds the summary HTML for processed episodes with both durations,
+        read live from the episodes columns.
 
         Chapters and cuts cover processed episodes only (their timestamps are on the
         cut timeline). Flags cover every episode.
@@ -1490,12 +1501,17 @@ class EpisodeMixin:
                 if r['applied_cuts_json'] is not None}
         flags = {r['episode_id']: (bool(r['has_transcript_vtt']), bool(r['chapters_json']))
                  for r in rows}
-        return chapters, cuts, flags
+        summaries = {r['episode_id']: format_cut_summary(
+                         r['ads_removed'] or 0, r['original_duration'], r['new_duration'])
+                     for r in processed
+                     if r['original_duration'] is not None and r['new_duration'] is not None}
+        return FeedRenderDetails(chapters, cuts, flags, summaries)
 
     def _feed_detail_rows(self, podcast_id: int) -> list[dict]:
         """A feed's episodes with the cache-backed feed-rendering fields; fills missing cache rows."""
         rows = [dict(r) for r in self.get_connection().execute(
-            f"""SELECT e.id, e.episode_id, e.status, {self._FEED_DETAIL_COLS}, {self._FEED_PENDING_FILL}
+            f"""SELECT e.id, e.episode_id, e.status, e.ads_removed, e.original_duration,
+                      e.new_duration, {self._FEED_DETAIL_COLS}, {self._FEED_PENDING_FILL}
                FROM episodes e {self._FEED_DETAIL_JOINS}
                WHERE e.podcast_id = ?""",  # noqa: S608
             (podcast_id,)).fetchall()]

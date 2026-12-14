@@ -957,6 +957,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
             else 'inherit'),
         'chaptersInNotes': podcast.get('chapters_in_notes'),
         'reviewLinksInNotes': podcast.get('review_links_in_notes'),
+        'cutSummaryInNotes': podcast.get('cut_summary_in_notes'),
         # Compatibility fields (spec 1.4): derived from the feed's resolved
         # segment actions, not the retired ad_chapters_enabled_override /
         # ad_chapter_categories_override columns.
@@ -2260,7 +2261,8 @@ def update_feed(slug):
         updates['show_notes_chapters'] = 1 if data['showNotesChapters'] else 0
 
     for key, column in (('chaptersInNotes', 'chapters_in_notes'),
-                        ('reviewLinksInNotes', 'review_links_in_notes')):
+                        ('reviewLinksInNotes', 'review_links_in_notes'),
+                        ('cutSummaryInNotes', 'cut_summary_in_notes')):
         if key in data:
             val, err = _normalize_override(data[key], CHAPTERS_IN_NOTES_VALUES, key)
             if err:
@@ -2509,14 +2511,16 @@ def update_feed(slug):
                 or 'explicit' in updates or 'categories' in updates
                 or 'p20_channel_json' in updates or 'description' in updates
                 or 'chapters_in_notes' in updates
-                or 'review_links_in_notes' in updates):
+                or 'review_links_in_notes' in updates
+                or 'cut_summary_in_notes' in updates):
             db.update_podcast_etag(slug, None, None)
             try:
                 from main_app.feeds import refresh_rss_feed
                 refresh_rss_feed(slug, podcast['source_url'], force=True)
             except Exception as e:
                 logger.warning(f"Feed refresh after settings change failed for {slug}: {e}")
-            if 'chapters_in_notes' in updates or 'review_links_in_notes' in updates:
+            if ('chapters_in_notes' in updates or 'review_links_in_notes' in updates
+                    or 'cut_summary_in_notes' in updates):
                 try:
                     recents_feed.rebuild_recents_feed()
                 except Exception as e:

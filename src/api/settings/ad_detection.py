@@ -36,7 +36,7 @@ from config import (
     AUTO_PROCESS_MAX_AGE_ERROR,
     valid_auto_process_max_age,
     DORMANT_FEED_DAYS_MIN, DORMANT_FEED_DAYS_MAX,
-    MAX_LLM_WINDOW_AD_MIN, MAX_LLM_WINDOW_AD_MAX,
+    MAX_LLM_WINDOW_AD_MIN, MAX_LLM_WINDOW_AD_MAX, MAX_UNCORROBORATED_CUT_SHARE_MAX,
     USER_AGENT_MAX_LENGTH, validate_user_agent,
     resolve_segment_category_actions_map,
     valid_ad_chapter_title_format,
@@ -199,6 +199,7 @@ def apply_settings_payload_in_transaction(db, data, *, allow_inactive_tunables=F
         _apply_ad_merge_fields,
         _apply_max_ad_duration_fields,
         _apply_max_llm_window_ad_field,
+        _apply_max_uncorroborated_cut_share_field,
         _apply_detection_tuning_fields,
         _apply_segment_category_actions,
         _apply_ad_chapter_fields,
@@ -342,7 +343,8 @@ def _validate_processing_defaults_payload(data):
             return f'{payload_key} must be a boolean', 400
     if 'preciseCutEdges' in data and not isinstance(data['preciseCutEdges'], bool):
         return 'preciseCutEdges must be a boolean', 400
-    for key in ('onlyExposeProcessedDefault', 'chaptersInNotes', 'reviewLinksInNotes', 'feedItunesBlock'):
+    for key in ('onlyExposeProcessedDefault', 'chaptersInNotes', 'reviewLinksInNotes',
+                'cutSummaryInNotes', 'feedItunesBlock'):
         if key in data and not isinstance(data[key], bool):
             return f'{key} must be a boolean', 400
     if 'differentialFetchMode' in data:
@@ -941,17 +943,19 @@ def _apply_processing_flags(db, data):
             return error_response('differentialFetchMode must be auto, on, or off', 400)
         db.set_setting('differential_fetch_mode', value, is_default=False)
 
+    notes_changed = False
     for key, setting in (('chaptersInNotes', 'chapters_in_notes'),
                          ('reviewLinksInNotes', 'review_links_in_notes'),
+                         ('cutSummaryInNotes', 'cut_summary_in_notes'),
                          ('feedItunesBlock', 'feed_itunes_block')):
         if key in data:
             value = 'true' if data[key] else 'false'
-            changed = db.get_setting_bool(setting, registry_default(setting) == 'true') != bool(data[key])
+            notes_changed |= db.get_setting_bool(setting, registry_default(setting) == 'true') != bool(data[key])
             db.set_setting(setting, value, is_default=False)
             logger.info(f"Updated {setting} to: {value}")
-            if changed:
-                # Re-render now (local feeds included); a scheduled refresh would 304-skip it.
-                common.after_commit(_rebuild_served_feeds)
+    if notes_changed:
+        # Re-render now (local feeds included); a scheduled refresh would 304-skip it.
+        common.after_commit(_rebuild_served_feeds)
 
     if 'omitTemperature' in data:
         value = 'true' if data['omitTemperature'] else 'false'
@@ -1480,6 +1484,9 @@ def validate_settings_payload(
     _value, issue = _max_llm_window_ad_value(data)
     if issue is not None:
         return issue
+    _value, issue = _max_uncorroborated_cut_share_value(data)
+    if issue is not None:
+        return issue
     issue = _validate_detection_tuning_payload(db, data)
     if issue is not None:
         return issue
@@ -1675,6 +1682,26 @@ def _apply_max_llm_window_ad_field(db, data):
         return None
     db.set_setting('max_llm_window_ad_seconds', str(value), is_default=False)
     logger.info(f"Updated max_llm_window_ad_seconds to: {value}")
+    return None
+
+
+def _max_uncorroborated_cut_share_value(data):
+    if 'maxUncorroboratedCutShare' not in data:
+        return None, None
+    raw = data['maxUncorroboratedCutShare']
+    if isinstance(raw, bool):
+        return None, ('maxUncorroboratedCutShare must be a number', 400)
+    return _float_in_range('maxUncorroboratedCutShare', raw, 0, MAX_UNCORROBORATED_CUT_SHARE_MAX)
+
+
+def _apply_max_uncorroborated_cut_share_field(db, data):
+    value, issue = _max_uncorroborated_cut_share_value(data)
+    if issue is not None:
+        return error_response(*issue)
+    if value is None:
+        return None
+    db.set_setting('max_uncorroborated_cut_share', str(value), is_default=False)
+    logger.info(f"Updated max_uncorroborated_cut_share to: {value}")
     return None
 
 

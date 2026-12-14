@@ -15,6 +15,7 @@ from config import (
     FEED_REFRESH_OUTAGE_RETRY_JITTER_SECONDS,
     episode_matches_feed_filters,
     resolve_adaptive_refresh,
+    resolve_cut_summary_in_notes,
     resolve_review_links_in_notes,
 )
 
@@ -998,9 +999,11 @@ def _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     # None while feed auth is disabled, so serving reverts to keyless URLs
     # even though the stored key is retained for re-enable.
     feed_auth_key = active_feed_key(db)
-    chapters, applied_cuts, podcasting2_flags = db.get_feed_render_details(podcast['id'])
-    chapter_notes = chapter_notes_for(db, podcast, chapters)
+    details = db.get_feed_render_details(podcast['id'])
+    chapter_notes = chapter_notes_for(db, podcast, details.chapters)
     itunes_block = feed_itunes_block_enabled(db)
+    cut_summaries = ({eid: v for eid, v in details.cut_summaries.items() if eid not in awaiting_ids}
+                     if resolve_cut_summary_in_notes(db, podcast) else None)
     # Hide applies both title and duration exclusions to served RSS.
     hide_filters = podcast if podcast.get('title_skip_action') == 'hide' else {}
     modified_rss = rss_parser.modify_feed(feed_content, slug, storage=storage,
@@ -1016,10 +1019,11 @@ def _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           own_episode_guids=(podcast or {}).get('own_episode_guids'),
                                           hide_filters=hide_filters,
                                           chapter_notes=chapter_notes,
-                                          applied_cuts=applied_cuts,
+                                          applied_cuts=details.applied_cuts,
                                           review_link_ids=review_link_ids,
+                                          cut_summaries=cut_summaries,
                                           itunes_block=itunes_block,
-                                          podcasting2_flags=podcasting2_flags)
+                                          podcasting2_flags=details.flags)
     storage.save_rss(slug, modified_rss)
     db.update_podcast(slug, last_checked_at=utc_now_iso())
     # A re-render means the upstream feed moved, so any episode lookups

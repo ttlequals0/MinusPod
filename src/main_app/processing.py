@@ -36,7 +36,7 @@ from config import (
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
     resolve_cue_gated_approval, resolve_feed_cue_settings, resolve_hold_for_review,
-    coerce_bool_setting, resolve_precise_cut_edges,
+    coerce_bool_setting, resolve_max_uncorroborated_cut_share, resolve_precise_cut_edges,
 )
 
 from database.podcasts import display_dai_platform, is_youtube_feed
@@ -936,6 +936,11 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             _check_cancel(cancel_event, slug, episode_id)
             # Standing reviewer rejects bar the render and restore, as on recut, except where the user confirmed.
             pass1_reviewer_rejects = reject_barriers(all_ads_with_validation, user_corrections[1])
+
+            # Once per episode, after every add-back and merge: holds weakly evidenced cuts that remove too much.
+            ads_to_remove = cuts._hold_high_cut_share(
+                ads_to_remove, all_ads_with_validation, episode_duration,
+                resolve_max_uncorroborated_cut_share(db), tag=f"[{slug}:{episode_id}]")
 
             # Fold keep-action markers back into the saved marker list now
             # that the validator and reviewer are done with pass 1; they were

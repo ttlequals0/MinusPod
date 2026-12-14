@@ -20,12 +20,14 @@ function Harness({
   onSave = () => {},
   onChaptersInNotesChange = () => {},
   onReviewLinksInNotesChange = () => {},
+  onCutSummaryInNotesChange = () => {},
 }: {
   llmEnabled?: boolean;
   chaptersMode?: 'auto' | 'generate' | 'off';
   onSave?: (payload: UpdateSettingsPayload) => void;
   onChaptersInNotesChange?: (enabled: boolean) => void;
   onReviewLinksInNotesChange?: (enabled: boolean) => void;
+  onCutSummaryInNotesChange?: (enabled: boolean) => void;
 }) {
   setLlmEnabled(llmEnabled);
   return (
@@ -34,10 +36,12 @@ function Harness({
       chaptersEnabled
       chaptersInNotes={false}
       reviewLinksInNotes={false}
+      cutSummaryInNotes={false}
       onVttTranscriptsEnabledChange={() => {}}
       onChaptersEnabledChange={() => {}}
       onChaptersInNotesChange={onChaptersInNotesChange}
       onReviewLinksInNotesChange={onReviewLinksInNotesChange}
+      onCutSummaryInNotesChange={onCutSummaryInNotesChange}
       chaptersMode={chaptersMode}
       onChaptersModeChange={() => {}}
       geometry={{
@@ -116,6 +120,7 @@ describe('chapter density controls', () => {
 describe.each([
   { label: 'chapters', name: 'List chapters in episode descriptions', prop: 'onChaptersInNotesChange' },
   { label: 'review links', name: 'Add review links to episode descriptions', prop: 'onReviewLinksInNotesChange' },
+  { label: 'cut summary', name: 'Add a cut summary to episode descriptions', prop: 'onCutSummaryInNotesChange' },
 ])('$label in episode description toggle', ({ name, prop }) => {
   it('fires the change handler when switched on', async () => {
     const onChange = vi.fn();

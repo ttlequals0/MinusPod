@@ -1234,6 +1234,15 @@ paths:
                     - 'off'
                     - null
                   description: Per-feed override for review and rate links in served episode descriptions. null follows the global reviewLinksInNotes setting.
+                cutSummaryInNotes:
+                  type:
+                    - string
+                    - 'null'
+                  enum:
+                    - 'on'
+                    - 'off'
+                    - null
+                  description: Per-feed override for a one-line cut summary in served episode descriptions. null follows the global cutSummaryInNotes setting.
                 adChaptersEnabled:
                   type:
                     - boolean
@@ -7896,7 +7905,7 @@ paths:
             no filter.
           schema:
             type: string
-            enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed]
+            enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, high_cut_share]
       responses:
         '200':
           description: Paginated detection list
@@ -9274,6 +9283,18 @@ paths:
                     the same per-feed cap. Out-of-range stored values are clamped
                     to 60 to 900 on read.
                   example: 420.0
+                maxUncorroboratedCutShare:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 100
+                  description: |
+                    Percent of an episode that cuts with no supporting evidence may
+                    remove together. Past it, those cuts are held for review with the
+                    high_cut_share reason. Cuts backed by a confirmation, a chapter
+                    trim, SponsorBlock, a pattern, fingerprint or cue match, or
+                    cross-fetch evidence do not count. 0 disables the guard.
+                  example: 50.0
                 autoProcessEnabled:
                   type: boolean
                   description: Enable automatic processing of new episodes when feeds refresh
@@ -9507,6 +9528,10 @@ paths:
                 reviewLinksInNotes:
                   type: boolean
                   description: Append review and rate links (episode page, thumbs up and thumbs down links) to the served description of processed episodes. Feeds can override per feed.
+                  example: false
+                cutSummaryInNotes:
+                  type: boolean
+                  description: Append a one-line cut summary such as "3 ads removed (4:12)" to the served description of processed episodes. Feeds can override per feed.
                   example: false
                 adChaptersEnabled:
                   type: [boolean, string]
@@ -18011,6 +18036,15 @@ components:
             - 'off'
             - null
           description: Per-feed override for review and rate links in served episode descriptions. null follows the global reviewLinksInNotes setting.
+        cutSummaryInNotes:
+          type:
+            - string
+            - 'null'
+          enum:
+            - 'on'
+            - 'off'
+            - null
+          description: Per-feed override for a one-line cut summary in served episode descriptions. null follows the global cutSummaryInNotes setting.
         adChaptersEnabled:
           type: boolean
           deprecated: true
@@ -20010,7 +20044,7 @@ components:
                 type: number
         hold_reason:
           type: [string, 'null']
-          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, null]
+          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, high_cut_share, null]
           description: Why the marker requires review. reviewer_boundary_conflict means a reviewer proposal crossed protected merged-ad evidence; reviewer_reject_conflict means the reviewer rejected a span backed by measured evidence or a confirmed sponsor, and pass 2 may release it when the transcript had no words in the span (reviewer_saw_no_text); reviewer_failed means the review call failed and no independent evidence backs the bounds.
         reviewer_reasoning:
           type: [string, 'null']
@@ -20244,7 +20278,7 @@ components:
         holdReason:
           type: [string, 'null']
           description: Why the detection is held for review; null unless status is pending
-          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, null]
+          enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, high_cut_share, null]
         autoClosed:
           type: boolean
           description: True when holdForReview was off and the pipeline closed the hold itself. The status is rejected, the resolution stays unresolved, and no correction is recorded.
@@ -21920,6 +21954,14 @@ components:
               type: boolean
             isDefault:
               type: boolean
+        cutSummaryInNotes:
+          type: object
+          description: Append a one-line cut summary to the served description of processed episodes. Feeds can override per feed.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
         adChaptersEnabled:
           type: object
           deprecated: true
@@ -22791,6 +22833,11 @@ components:
               format: float
               minimum: 60
               maximum: 900
+            maxUncorroboratedCutShare:
+              type: number
+              format: float
+              minimum: 0
+              maximum: 100
             llmProvider:
               type: string
             systemoneBaseUrl:

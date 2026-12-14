@@ -189,6 +189,16 @@ See [Cross-Fetch Differential](how-it-works.md#cross-fetch-differential) for how
 - The verification pass uses the same per-feed cap.
 - API: `PUT /api/v1/settings/ad-detection` with `maxLlmWindowAdSeconds` (number); feed caps are `maxAdDurationOverride` and `maxAdDurationRejectOverride` on `PATCH /api/v1/feeds/{slug}`.
 
+#### Cut share limit
+
+`maxUncorroboratedCutShare` caps how much of an episode cuts with no supporting evidence may remove together. It is "Cut share limit" under Settings > Detection > Ad detection, 0 to 100 %, default 50 %. Past it, all of those cuts are held for review with the reason "Large share of episode". 0 turns the guard off.
+
+- A cut counts as supported when it has a confirmation, a description chapter trim, a SponsorBlock mark, a pattern, fingerprint, cue or manual source, cross-fetch evidence, audio corroboration or an episode repeat.
+- Intro, outro and recap segments you chose to cut are never counted or held.
+- The share is measured in the first pass, before cut edges are extended or snapped. Cuts added by the verification pass are not counted.
+- A recut keeps these holds until you approve or reject them.
+- API: `PUT /api/v1/settings/ad-detection` with `maxUncorroboratedCutShare` (number, 0 to 100).
+
 ### Tuning LLM behavior per stage
 
 Each LLM pass can be tuned independently from Settings:

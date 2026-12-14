@@ -17,13 +17,8 @@ from detection_review import flatten_detections  # noqa: E402
 from main_app import processing  # noqa: E402
 from main_app.pipeline import recut  # noqa: E402
 from tests.unit.db_test_utils import _seed  # noqa: E402
-from utils.markers import close_holds, finalize_holds, reviewer_hold_stands  # noqa: E402
-
-
-def _held(start=100.0, end=160.0, reason=HOLD_REASON_UNCORROBORATED_TAIL, **extra):
-    return {'start': start, 'end': end, 'confidence': 0.9, 'detection_stage': 'claude',
-            'held_for_review': True, 'hold_reason': reason, 'was_cut': False,
-            'validation': {'decision': 'REVIEW'}, **extra}
+from tests.unit.recut_hold_test_utils import _build, _held, _stored_episode  # noqa: E402
+from utils.markers import close_holds, finalize_holds, recut_hold_stands  # noqa: E402
 
 
 class TestCloseHolds:
@@ -205,30 +200,6 @@ class TestValidatorOverLength:
         assert 'closed_hold_reason' not in rerun
 
 
-STORED_SEGMENTS = [{'start': float(t), 'end': float(t + 5), 'text': 'this episode is sponsored by acme'}
-                   for t in range(0, 400, 5)]
-
-
-def _stored_episode(monkeypatch, markers, confirmed=(), hold_for_review=False):
-    monkeypatch.setattr(processing.db, 'get_episode',
-                        lambda s, e: {'ad_markers_json': json.dumps(markers), 'podcast_title': 'Example'})
-    monkeypatch.setattr(processing.db, 'get_podcast_row', lambda slug: {'id': 42, 'slug': slug, 'hold_for_review': int(hold_for_review)})
-    monkeypatch.setattr(processing.db, 'get_podcast_by_slug', lambda slug: {'id': 42, 'slug': slug})
-    monkeypatch.setattr(processing.db, 'get_podcast_cue_settings_overrides', lambda pid: {})
-    monkeypatch.setattr(processing.db, 'get_episode_corrections', lambda pid, eid: [])
-    monkeypatch.setattr(processing.db, 'get_confirmed_corrections', lambda pid, eid: list(confirmed))
-    monkeypatch.setattr(processing.db, 'get_false_positive_corrections', lambda pid, eid: [])
-    monkeypatch.setattr(processing.db, 'get_episode_audio_analysis', lambda s, e: None)
-    monkeypatch.setattr(processing.db, 'get_episode_upstream_transcript', lambda s, e: {})
-    monkeypatch.setattr(recut.keep_rules, '_load_stored_dai_differential', lambda s, e: None)
-
-
-def _build(corrections_confirmed=()):
-    return recut._build_recut_ad_list(
-        'example-podcast', 'a1b2c3d4e5f6', STORED_SEGMENTS, 600.0, '', 0.80,
-        corrections=([], list(corrections_confirmed)))
-
-
 @pytest.fixture(autouse=True)
 def _isolate_db(monkeypatch):
     import database
@@ -262,7 +233,7 @@ class TestRecut:
 
     def test_a_closed_reviewer_hold_is_not_cut_by_a_plain_recut(self, monkeypatch):
         marker = _closed_marker(closed_hold_reason=HOLD_REASON_REVIEWER_CONTRADICTION)
-        assert reviewer_hold_stands(marker, [])
+        assert recut_hold_stands(marker, [])
         _stored_episode(monkeypatch, [marker])
         ads_to_remove, all_ads, *_ = _build()
         assert ads_to_remove == []
@@ -273,7 +244,7 @@ class TestRecut:
 
     def test_a_user_confirm_releases_the_stored_closed_hold_check(self):
         marker = _closed_marker(closed_hold_reason=HOLD_REASON_REVIEWER_CONTRADICTION)
-        assert not reviewer_hold_stands(marker, [{'start': 100.0, 'end': 160.0}])
+        assert not recut_hold_stands(marker, [{'start': 100.0, 'end': 160.0}])
 
 
 PERSISTED_REASONS = [

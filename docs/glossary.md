@@ -99,6 +99,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Cue pair** - Two bracketing template cues, an ad-break-start and an ad-break-end, that propose an ad span without the transcript. Each cue is included in the cut unless its removal option is off. Experimental, off by default. [Audio Cue Detection > Ad cutting](audio-cues.md#ad-cutting)
 
+**Cut share limit** - The largest share of an episode that cuts with no supporting evidence may remove together, 50 % by default. Past it, those cuts are held for review instead of cut, so a wrong-language transcript or a weak model cannot gut an episode. 0 turns it off. [Configuration > Cut share limit](configuration.md#cut-share-limit)
+
 ## D
 
 **DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can carry a different ad load. The same episode can run 46 minutes on one fetch and 55 on the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)

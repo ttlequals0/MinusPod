@@ -681,6 +681,7 @@ def test_patch_detection_notes_clear_and_limit(app_client, seeded_feed):
 NOTES_TOGGLES = pytest.mark.parametrize('field,column', [
     ('chaptersInNotes', 'chapters_in_notes'),
     ('reviewLinksInNotes', 'review_links_in_notes'),
+    ('cutSummaryInNotes', 'cut_summary_in_notes'),
 ])
 
 
@@ -720,7 +721,7 @@ def test_patch_rejects_unknown_notes_value(app_client, seeded_feed, field, colum
     assert resp.status_code == 400
 
 
-@pytest.mark.parametrize('field', ['chaptersInNotes', 'reviewLinksInNotes'])
+@pytest.mark.parametrize('field', ['chaptersInNotes', 'reviewLinksInNotes', 'cutSummaryInNotes'])
 def test_patch_of_a_notes_override_rebuilds_the_recents_feed(app_client, seeded_feed, field):
     _authed(app_client)
     with patch('main_app.feeds.refresh_rss_feed'), \

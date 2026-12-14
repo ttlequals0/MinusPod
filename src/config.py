@@ -109,12 +109,16 @@ HOLD_REASON_TRANSCRIPT_LOOP = 'transcript_loop'
 HOLD_REASON_TRANSCRIPT_DIFFERENTIAL = 'transcript_differential_unreviewed'
 # A saved user confirm made against a download whose length differs from the current audio.
 HOLD_REASON_CONFIRM_AUDIO_CHANGED = 'confirm_audio_changed'
+# Uncorroborated cuts that together exceed the episode cut-share limit.
+HOLD_REASON_HIGH_CUT_SHARE = 'high_cut_share'
+# Default for max_uncorroborated_cut_share, percent of the episode; 0 disables the guard.
+MAX_UNCORROBORATED_CUT_SHARE = 50.0
 # Original durations further apart than this are different audio files, so a saved confirm's timestamps no longer apply.
 CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS = 1.0
 # Candidate-only holds whose rejected text must not seed cross-episode false-positive matching.
 SNIPPET_EXCLUDED_HOLD_REASONS = frozenset({
     HOLD_REASON_DIFFERENTIAL_UNCORROBORATED, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
-    HOLD_REASON_TRANSCRIPT_LOOP,
+    HOLD_REASON_TRANSCRIPT_LOOP, HOLD_REASON_HIGH_CUT_SHARE,
 })
 # Stages whose markers count as those holds even after hold_reason was popped.
 SNIPPET_EXCLUDED_STAGE_REASONS = {
@@ -136,6 +140,8 @@ REVIEWER_HOLD_REASONS = frozenset({
     HOLD_REASON_REVIEWER_FAILED,
     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
 })
+# Holds recut validation cannot re-derive: the reviewer's, plus the cut-share guard's.
+RECUT_PRESERVED_HOLD_REASONS = REVIEWER_HOLD_REASONS | {HOLD_REASON_HIGH_CUT_SHARE}
 ALL_HOLD_REASONS = frozenset(v for k, v in globals().items() if k.startswith('HOLD_REASON_'))
 
 # Segment categories (issue #565): what kind of content a marker spans. A
@@ -1122,6 +1128,7 @@ FEED_REQUEST_TOUCH_INTERVAL_SECONDS = 600
 
 MAX_LLM_WINDOW_AD_MIN = 60
 MAX_LLM_WINDOW_AD_MAX = 900
+MAX_UNCORROBORATED_CUT_SHARE_MAX = 100.0
 
 
 def _episode_log_setting(db, key):
@@ -1270,6 +1277,11 @@ def resolve_chapters_in_notes(db, podcast_row) -> bool:
 def resolve_review_links_in_notes(db, podcast_row) -> bool:
     return _resolve_feed_toggle(db, podcast_row, 'review_links_in_notes',
                                 'review_links_in_notes', False)
+
+
+def resolve_cut_summary_in_notes(db, podcast_row) -> bool:
+    return _resolve_feed_toggle(db, podcast_row, 'cut_summary_in_notes',
+                                'cut_summary_in_notes', False)
 
 
 def resolve_cue_template_score_with_source(db, podcast_id):
@@ -1566,6 +1578,16 @@ def resolve_max_llm_window_ad_seconds(db) -> float:
         return min(max(value, MAX_LLM_WINDOW_AD_MIN), MAX_LLM_WINDOW_AD_MAX)
     except Exception:
         return MAX_AD_DURATION_WINDOW
+
+
+def resolve_max_uncorroborated_cut_share(db) -> float:
+    """Percent of an episode uncorroborated cuts may remove before they are held; 0 disables."""
+    try:
+        value = float(db.get_setting_float('max_uncorroborated_cut_share',
+                                           MAX_UNCORROBORATED_CUT_SHARE))
+        return min(max(value, 0.0), MAX_UNCORROBORATED_CUT_SHARE_MAX)
+    except Exception:
+        return MAX_UNCORROBORATED_CUT_SHARE
 
 
 def resolve_window_ad_cap(db, podcast_id) -> float:

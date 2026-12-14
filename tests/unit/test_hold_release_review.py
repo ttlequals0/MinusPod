@@ -21,7 +21,7 @@ from config import (
 )
 from main_app import processing
 from main_app.pipeline import review, verify, recut
-from utils.markers import EDGE_TOLERANCE, is_reviewer_rejected, reviewer_hold_stands
+from utils.markers import EDGE_TOLERANCE, is_reviewer_rejected, recut_hold_stands
 from main_app.verification_reconciliation import (
     Pass2Ledger, WordEdges, _gate_verification_ads_by_confidence,
 )
@@ -785,7 +785,7 @@ def test_inconclusive_hold_review_records_the_reason(monkeypatch, caplog):
     assert 'pass2_reviewed_release' not in hold
     assert is_pending_review(hold)
     assert not is_reviewer_rejected(hold)
-    assert not reviewer_hold_stands(hold, [])
+    assert not recut_hold_stands(hold, [])
 
 
 def test_confirmed_hold_review_records_no_inconclusive_reason(monkeypatch):

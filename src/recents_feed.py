@@ -4,6 +4,7 @@ import logging
 
 from audio_processor import get_replacement_duration
 from config import resolve_toggle
+from cut_summary import format_cut_summary
 from database.podcasts import RECENTS_SLUG, is_recents_feed, recents_cutoff
 from database.settings import feed_itunes_block_enabled
 import local_feed_builder
@@ -15,11 +16,19 @@ from utils.time import utc_now_iso
 logger = logging.getLogger('podcast.refresh')
 
 
+def _cut_summary_for(ep: dict, default: bool) -> str | None:
+    """The episode's summary HTML when its feed enables the line."""
+    if not resolve_toggle(ep.get('source_cut_summary_in_notes'), default):
+        return None
+    return format_cut_summary(ep.get('ads_removed') or 0, ep.get('original_duration'), ep.get('new_duration'))
+
+
 def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) -> str:
     base = rss_parser._resolved_base_url()
     feed_auth_key = active_feed_key(db)
     chapters_default = db.get_setting_bool('chapters_in_notes', False)
     review_default = db.get_setting_bool('review_links_in_notes', False)
+    cut_summary_default = db.get_setting_bool('cut_summary_in_notes', False)
     title = podcast.get('title') or 'Recents'
     channel_link = f"{base}/{RECENTS_SLUG}"
     replacement_duration = get_replacement_duration()
@@ -47,7 +56,8 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
                                    has_transcript=bool(ep['has_transcript_vtt']),
                                    has_chapters=bool(ep['chapters_json']),
                                    review_links=resolve_toggle(
-                                       ep.get('source_review_links_in_notes'), review_default))
+                                       ep.get('source_review_links_in_notes'), review_default),
+                                   cut_summary=_cut_summary_for(ep, cut_summary_default))
     lines += ['</channel>', '</rss>']
     return '\n'.join(lines)
 
