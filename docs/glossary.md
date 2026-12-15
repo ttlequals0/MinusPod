@@ -49,7 +49,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **API token** - A long-lived `Authorization: Bearer mp_...` credential for scripts, created under Settings > Data and security > Security. It needs no CSRF header and has less authority than a session. [API & Webhooks > API tokens](api-and-webhooks.md#api-tokens)
 
-**Archive mode** - A per-feed retention setting that keeps every processed episode indefinitely, ignoring the global retention window and the "Clear all processed audio" action. Suits shows you never want swept, such as ones that stopped publishing. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
+**Archive mode** - A per-feed retention setting that keeps every processed episode indefinitely, ignoring the global retention window and the Reset all episodes action. Suits shows you never want swept, such as ones that stopped publishing. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 
 **Audio analysis** - A pre-detection pass over the audio itself (volume shifts, transitions, silence) whose signals feed the detector and validator. [How It Works > Audio Analysis](how-it-works.md#audio-analysis)
 
@@ -325,7 +325,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Rate-limit hold** - An opt-in hold that puts an episode back in the queue when the LLM provider answers a 429 carrying a reset time, and stops the queue claiming any work until that time passes. Unlike the offline queue it pauses everything, Play and Reprocess included. [Configuration > Rate-Limit Hold](configuration.md#rate-limit-hold)
 
-**Recut** - Re-cutting the retained original audio using the current ad markers, with no download, transcription, or LLM involved. What **Recut now** does. [How It Works > Reprocessing Modes](how-it-works.md#reprocessing-modes)
+**Recut** - Re-cutting the retained original audio using the current ad markers, with no download, transcription, or LLM involved. It runs from **Recut now**, **Confirm and recut**, **Apply recuts** and Recut audio in the Reprocess menu. [How It Works > Reprocessing Modes](how-it-works.md#reprocessing-modes)
 
 **Reprocess modes** - *Reprocess* (the default, learned patterns plus LLM), *Full reprocess* (LLM only, called Full Analysis in Configuration), *Re-detect ads* (reuse the saved transcript), and *Recut audio*. [Configuration > Reprocessing](configuration.md#reprocessing)
 

@@ -24,21 +24,21 @@ What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, mem
 
 | Cause | Check | Fix |
 |---|---|---|
-| Feed Processing mode skips detection | Feed Settings > Processing mode: Pass-through or Skip ad detection cut nothing. | Switch to Standard. See [Processing modes](workflows.md#processing-modes). |
-| LLM provider is None | Settings > AI and transcription > LLM provider. Only saved patterns and fingerprints cut. | Pick a provider, or mark ads by hand. See [Running without an LLM](workflows.md#running-without-an-llm). |
+| Feed Processing mode skips detection | Feed Settings > Processing mode. Pass-through cuts nothing; Skip ad detection cuts only by its chapter and description trim rules. | Switch to Standard. See [Processing modes](workflows.md#processing-modes). |
+| LLM provider is None | Settings > AI and transcription > LLM provider. Only saved patterns, audio fingerprints and (on YouTube) SponsorBlock marks cut. | Pick a provider, or mark ads by hand. See [Running without an LLM](workflows.md#running-without-an-llm). |
 | Detection fell below the cut threshold | Settings > Detection > Ad detection > Minimum confidence threshold (`minCutConfidence`, default 80%). | Lower it in small steps, then Reprocess. |
-| The ad is held | "N held" chip on the episode, Held for review section. | See [held for review](#an-episode-is-held-for-review-and-nothing-was-cut). |
-| Dynamic ad insertion: each download carries different ads | The "Low ad yield" badge in the episode header, and Audio length in the Processing tab. | Set Settings > General > Global defaults > When an episode detects fewer ads than usual (Do nothing, Redetect ads, Reprocess, Full analysis). See [Processing stats](web-interface.md#processing-stats). |
-| Nothing known matches it | The ad is not in the Detected Ads list. | Use `+ Add new ad` on the episode page. It creates a pattern that matches later episodes. See [Adding a new ad](web-interface.md#adding-a-new-ad). |
+| The ad is held | "N held" chip in the feed's episode list; Held for review section on the episode page. | See [held for review](#an-episode-is-held-for-review-and-nothing-was-cut). |
+| Dynamic ad insertion: each download carries different ads | The "Low ad yield" badge in the episode header, and Audio length in the Processing tab. | Set Settings > General > Global defaults > When an episode detects fewer ads than usual (Do nothing, Redetect ads, Reprocess, Full analysis). See [Low ad yield action](web-interface.md#low-ad-yield-action). |
+| Nothing known matches it | The ad is not in the Detected ads list. | Use Add ad on the episode page. It creates a pattern that matches later episodes. See [Adding a new ad](web-interface.md#adding-a-new-ad). |
 
 ---
 
 ## An episode shows no ads removed
 
-- **Nothing was detected or allowed to cut.** A Pass-through or Skip ad detection feed, no LLM provider and no saved patterns, or detections under the cut threshold. See [An ad was not removed](#an-ad-was-not-removed).
-- **Every detection is held.** The episode publishes intact. See [held for review](#an-episode-is-held-for-review-and-nothing-was-cut).
-- **A YouTube video had no SponsorBlock marks.** The episode's SponsorBlock status reads "No SponsorBlock marks, served unmodified" when the watch ceiling passed with Run the LLM pipeline when the watch ceiling passes off (Settings > General > YouTube). Reprocess runs the LLM pipeline. See [Episode states](youtube-feeds.md#episode-states).
-- **The summary line.** With Add a processing summary to episode descriptions on, a Standard episode with no cuts ends with "No ads removed". Pass-through, and Skip ad detection with no cuts, show only the "Mode:" line. See [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions).
+- **Nothing could cut.** A Pass-through or Skip ad detection feed, no LLM and no patterns, or detections under the cut threshold. See [An ad was not removed](#an-ad-was-not-removed).
+- **Every detection is held.** Held ads stay in the audio. See [held for review](#an-episode-is-held-for-review-and-nothing-was-cut).
+- **A YouTube video had no SponsorBlock marks.** The status "No SponsorBlock marks, served unmodified" means the watch ceiling passed with both Fall back to the LLM pipeline when no marks appear and Run the LLM pipeline when the watch ceiling passes off (Settings > General > YouTube; a feed can override). Reprocess runs the LLM pipeline. See [Episode states](youtube-feeds.md#episode-states).
+- **The summary line.** With Add a processing summary to episode descriptions on, a Standard episode with no cuts ends "No ads removed"; Pass-through and Skip ad detection with no cuts show only the "Mode:" line. See [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions).
 
 ---
 
@@ -46,9 +46,9 @@ What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, mem
 
 | Cause | Check | Fix |
 |---|---|---|
-| A bad learned pattern | The cut's Detected Ads row on the episode page shows its detection stage. | Press Not ad on the cut, then Recut now on the episode page. Turn off or fix the pattern on the Patterns page, or use [Pattern Cleanup](pattern-cleanup.md). |
+| A bad learned pattern | The cut's Detected ads row on the episode page shows its detection stage. | Press Not ad on the cut, then Recut now on the episode page. Turn off or fix the pattern on the Patterns page, or use [Pattern Cleanup](pattern-cleanup.md). |
 | Many unsupported cuts together | Held reason "Large share of episode". | Adjust Settings > Detection > Ad detection > Cut share limit (`maxUncorroboratedCutShare`, default 50%, 0 turns it off). See [Cut share limit](configuration.md#cut-share-limit). |
-| A cut starts too early or ends too late | Edit ads on the episode page shows the cut's start and end. | Open Edit ads, drag the pins or use Set START at playhead and Set END at playhead, press Confirm, then choose Recut audio from the episode's reprocess menu. See [Waveform ad editor](web-interface.md#waveform-ad-editor). If a cut splits a word, turn on Settings > General > Global defaults > Precise cut edges. |
+| A cut starts too early or ends too late | The cut's start and end in Detected ads, played against the Processed and Original audio. | Open Edit ads, drag the pins or use Set START at playhead and Set END at playhead, press Confirm, then Reprocess > Recut audio. Confirm saves the change; the audio changes at the recut. See [Waveform ad editor](web-interface.md#waveform-ad-editor). |
 
 To review cuts before they publish, turn on Require manual approval in Settings > General > Global defaults or Feed Settings. The episode stays out of the feed until Approve and publish; Queue > Episode review > Awaiting approval approves several at once.
 
@@ -58,7 +58,7 @@ Recut needs the retained original; see Settings > Data and security > Storage an
 
 ## An episode is held for review and nothing was cut
 
-Held ads stay in the audio and the episode publishes intact. Open the episode page, find the Held for review section, and press Confirm to cut a row or Not ad to keep it. Reasons are in [How It Works > Held for Review](how-it-works.md#held-for-review).
+Held ads stay in the audio. Open the episode page, find the Held for review section, and press Confirm to cut a row or Not ad to keep it. Reasons are in [How It Works > Held for Review](how-it-works.md#held-for-review).
 
 - **Stop holding.** Turn off Hold uncertain detections for review (`holdForReview`; per feed in Feed Settings). Holds are then closed at the end of the next run or recut and stay in the audio. See [Holding uncertain detections](configuration.md#holding-uncertain-detections-for-review).
 - **Clear a backlog.** On the Patterns page Ad review tab, Close all needing review closes open holds on feeds where holding is off.
@@ -73,10 +73,10 @@ Held ads stay in the audio and the episode publishes intact. Open the episode pa
 | A run is live but not moving | Queue > In progress. | Cancel it from the Queue page; API steps in [Deployment](DEPLOYMENT.md#episode-stuck-in-processing). |
 | Run exceeded the hard timeout | Error "Processing stopped at the hard timeout" (default 120 minutes). | Raise it in Settings > AI and transcription > Transcription. See [Processing timeouts](transcription.md#processing-timeouts). |
 | Provider 429 | The status bar shows "Provider rate limit" and when it resumes. | Turn on the rate-limit hold in Queue > Queue control. A rate-limited episode is given up after 48 hours. See [Rate-Limit Hold](configuration.md#rate-limit-hold). |
-| Model or Whisper endpoint offline | With the offline queue on, the status bar reads "LLM provider unreachable" or "Whisper endpoint unreachable" and episodes show "queued (offline)". With it off, the failure reason shows in the episode page header. | Turn on the offline queue (Queue > Queue control), or set a standby. See [Failover](failover.md#what-triggers-it). |
+| Model or Whisper endpoint offline | Offline queue on: the status bar reads "LLM provider unreachable" or "Whisper endpoint unreachable" and episodes show "queued (offline)". Off: the episode fails. | Turn on the offline queue (Queue > Queue control), or set a standby. See [Failover](failover.md#what-triggers-it). |
 | New work is paused | Queue page > Processing queue: the button reads Resume new work. | Press it. The processing schedule also holds work outside its window. |
 
-Failure reasons show on the history page and in the episode header; see [Episode actions and job state](web-interface.md#episode-actions-and-job-state).
+Failure reasons show on the history page, and on the episode page when you hover the status badge; see [Episode actions and job state](web-interface.md#episode-actions-and-job-state).
 
 ---
 
@@ -87,7 +87,7 @@ Failure reasons show on the history page and in the episode header; see [Episode
 | One episode at a time (the default) | The Queue page lists the others under Waiting with a Position. | With a remote Whisper backend, turn on the Whisper pool and raise Episodes at once (`WHISPER_POOL_MAX_EPISODES`, default 1). See [Whisper Pool](configuration.md#whisper-pool). |
 | Several pass-through or recut jobs | They wait for each other. | Expected: the light lane runs one job at a time. See [Processing Queue](how-it-works.md#processing-queue). |
 | Schedule window closed | The Queue page shows "Processing is outside its schedule". | Change Queue > Queue control > Processing schedule. See [Processing Schedule](configuration.md#processing-schedule). |
-| Backlog ahead of it | Position and Priority columns in the Queue page Waiting list. | Set the feed's Queue priority, or use the row -/+ buttons. See [Queue priority](configuration.md#queue-priority). |
+| Backlog ahead of it | Position and Priority in the Queue page Waiting list. | Set the feed's Queue priority, or use the row -/+ buttons. See [Queue priority](configuration.md#queue-priority). |
 
 ---
 
@@ -99,6 +99,7 @@ Failure reasons show on the history page and in the episode header; see [Episode
 | Feed is dormant | Dormant label on the feed list. | A podcast app fetching the feed wakes it. Or set Pause auto-process for unrequested feeds to 0. See [Dormant feeds](configuration.md#dormant-feeds). |
 | Not refreshed yet | Feed refresh interval, default 15 minutes. | Refresh the feed manually. See [Feed Refresh and Podping](configuration.md#feed-refresh-and-podping). |
 | Held for approval | "Awaiting approval" badge. | Approve and publish. |
+| Older than the auto-process window (48 hours by default) | The episode stays "discovered", and playing it returns HTTP 503. | Process it from the feed page. Under Compose a play starts processing only with [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional) on or `MINUSPOD_ALLOW_PUBLIC_PROCESSING=true`. See [Auto-process window](configuration.md#auto-process-window). |
 
 ---
 
@@ -112,7 +113,7 @@ Failure reasons show on the history page and in the episode header; see [Episode
 
 ## The feed URL returns 401
 
-Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key. A feed's Security section issues a scoped key, which gives one device or subscriber access to that feed and can be revoked alone. Regenerate key makes the old global key return 401, so apps holding it must re-add the feed with the new URL; scoped keys keep working. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
+Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key. A feed's Security section issues per-subscriber keys for that feed, each revocable alone. Regenerate key makes the old global key return 401, so re-add the feed with the new URL; subscriber keys keep working. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
 
 ---
 

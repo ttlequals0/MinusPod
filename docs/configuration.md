@@ -151,7 +151,7 @@ Off by default. API: `PUT /api/v1/settings/ad-detection` with `textRecurrenceHin
 
 ### Detection Tuning
 
-Settings > Detection > Ad detection has two subsections for tuning how aggressively the verification pass and the cross-fetch differential stage act on what they find. All six controls are database settings; API: `PUT /api/v1/settings/ad-detection` (see `openapi.yaml`).
+Settings > Detection > Ad detection has two subsections for tuning how aggressively the verification pass and the cross-fetch differential stage act on what they find. All of these controls are database settings; API: `PUT /api/v1/settings/ad-detection` (see `openapi.yaml`).
 
 **Verification pass** - governs standalone catches: ads pass 2 finds that pass 1 missed and that overlap no pass-1 marker.
 
@@ -455,7 +455,7 @@ Short host asks have their own switch on the same card, off by default: **Detect
 - Only spans of 2 to 40 seconds in the interaction, self-promo and sponsor categories qualify. Each edge is snapped to a sentence start or end within 1.5 seconds of what the model returned; a span with no such edge keeps the normal floors. A span under 3 seconds keeps the short floor only when both edges land within 0.5 seconds of a sentence edge.
 - Off, nothing changes.
 
-To apply a new map to an already-processed feed, use **Re-render episodes with current segment actions** on the feed settings page (`POST /api/v1/feeds/{slug}/rerender-segments`). It recuts every processed episode that has a retained original, saved transcript, and ad detections. Other episodes are skipped, not counted as queued.
+To apply a new map to an already-processed feed, use **Re-render episodes** on the feed settings page (`POST /api/v1/feeds/{slug}/rerender-segments`). It recuts every processed episode that has a retained original, saved transcript, and ad detections. Other episodes are skipped, not counted as queued.
 
 ### Holding uncertain detections for review
 
@@ -909,7 +909,7 @@ Disabled patterns, patterns with no match within the Pattern Cleanup unused-days
 
 ### Splice check
 
-A long cut is held for review unless the audio carries evidence of an insertion point near its edges. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
+The global toggle **Hold long cuts without splice evidence** (Settings > Detection > Ad detection) holds a cut of 60 seconds or more for review unless the audio carries evidence of an insertion point near its edges. The rule applies only once the feed's splice calibration reads calibrated, after five episodes of history. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
 
 The per-feed **Splice check** setting, under Advanced on the feed's settings page, overrides the global either way, so a feed that can never satisfy the check stops being held without changing your other feeds.
 

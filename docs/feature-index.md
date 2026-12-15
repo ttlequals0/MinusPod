@@ -37,8 +37,8 @@
 | YouTube cookies | Passes your cookies to YouTube downloads | [Cookies](youtube-feeds.md#cookies) |
 | Local feeds | Builds a feed from your own audio files | [Local feeds](local-feeds.md#creating-a-local-feed) |
 | Bulk archive import | Imports many audio files into a local feed at once | [Bulk import](local-feeds.md#bulk-import) |
-| Recents feed | Serves one combined feed of every processed episode | [Recents feed](configuration.md#recents-feed) |
-| Auto-process | Processes new episodes as they appear, inside an optional time window | [Global feed defaults](configuration.md#global-feed-defaults) |
+| Recents feed | Serves one combined feed of processed episodes from all your feeds | [Recents feed](configuration.md#recents-feed) |
+| Auto-process | Queues new episodes published within the auto-process window, 48 hours by default | [Auto-process window](configuration.md#auto-process-window) |
 | Feed refresh and Podping | Refreshes feeds at each show's pace and on Podping announcements | [Feed refresh and Podping](configuration.md#feed-refresh-and-podping) |
 | Dormant feeds | Pauses auto-process for feeds nobody requests | [Dormant feeds](configuration.md#dormant-feeds) |
 | Source feed URL edit | Edits a feed's upstream URL after fetching the new one to validate it | [Source feed URL](web-interface.md#source-feed-url) |
@@ -55,7 +55,7 @@
 | Duration filters | Skips episodes outside an RSS duration range | [Episode duration filters](configuration.md#episode-duration-filters) |
 | Blocked user agents | Stops chosen clients from triggering just-in-time processing | [Blocked user agents](configuration.md#blocked-user-agents-for-just-in-time-processing) |
 | Per-feed retention | Overrides global retention for one feed: N days or archive | [Per-feed retention](configuration.md#per-feed-retention) |
-| Unfetched-episode retention | Keeps processed episodes no client has downloaded past the normal retention window | [Unfetched-episode retention](configuration.md#unfetched-episode-retention) |
+| Unfetched-episode retention | Keeps never-downloaded episodes past the normal retention window | [Unfetched-episode retention](configuration.md#unfetched-episode-retention) |
 
 ## Transcription
 
@@ -81,21 +81,21 @@
 | Audio analysis | Uses loudness and transitions as detection evidence | [Audio analysis](how-it-works.md#audio-analysis) |
 | Audio fingerprinting | Recognizes ads you marked before by their sound | [Audio fingerprinting](configuration.md#audio-fingerprinting) |
 | Cross-fetch differential | Compares two downloads to find inserted ads | [Cross-fetch differential](how-it-works.md#cross-fetch-differential) |
-| Low ad yield action | Reruns an episode that detected fewer ads than usual | [Processing stats](web-interface.md#processing-stats) |
+| Low ad yield action | Can rerun an episode that removed far less ad time than usual; off by default | [Low ad yield action](web-interface.md#low-ad-yield-action) |
 | Transcript differential | Diffs the transcript against the publisher's ad-free one | [Transcript differential](transcript-differential.md#what-it-is) |
 | Audio cue detection | Snaps ad edges to a show's chime or stinger | [Audio cues](audio-cues.md#how-it-finds-the-cue) |
 | Automatic cue finding | Scans episodes for a show's recurring cues | [Finding cues automatically](audio-cues.md#finding-cues-automatically) |
 | Seed sponsors | Primes detection with a list of known sponsors | [Seed sponsors](configuration.md#seed-sponsors) |
 | Text recurrence hints | Flags text that repeats across a show's episodes | [Text recurrence hints](configuration.md#text-recurrence-hints) |
 | Ad addressing mode | Chooses how the model points at ads in the transcript | [Ad addressing mode](configuration.md#ad-addressing-mode) |
-| Detection tuning | Tunes verification-pass and cross-fetch differential thresholds | [Detection tuning](configuration.md#detection-tuning) |
+| Detection tuning | Tunes verification, pattern-learning and cross-fetch differential thresholds | [Detection tuning](configuration.md#detection-tuning) |
 | Post-detection validation | Holds or rejects implausible detections | [Validation](how-it-works.md#post-detection-validation) |
 | Cut share limit | Holds unsupported cuts that would remove too much of an episode | [Cut share limit](configuration.md#cut-share-limit) |
-| Per-stage LLM tuning | Sets models, reasoning and prompts for each stage | [Per-stage tuning](configuration.md#tuning-llm-behavior-per-stage) |
+| Per-stage LLM tuning | Sets temperature, max tokens and reasoning for each LLM stage | [Per-stage tuning](configuration.md#tuning-llm-behavior-per-stage) |
 | Editable prompts | Edits detection prompts, each with a reset | [Ad detection settings](configuration.md#ad-detection-settings) |
 | Per-feed detection notes | Gives the model free-text hints for one show | [Detection notes](configuration.md#per-feed-detection-notes) |
-| VAD gap detector | Finds ads in long stretches with no speech | [VAD gap detector](configuration.md#vad-gap-detector-advanced) |
-| Splice check | Holds long cuts that show no edit point at their edges | [Splice check](configuration.md#splice-check) |
+| VAD gap detector | Treats untranscribed gaps at an episode's start, middle or end as ad candidates | [VAD gap detector](configuration.md#vad-gap-detector-advanced) |
+| Splice check | Holds cuts of 60 seconds or more that show no edit point at their edges | [Splice check](configuration.md#splice-check) |
 | Segment categories | Labels each detection with one of seven categories | [Segment categories](configuration.md#segment-categories) |
 | Running without an LLM | Cuts only ads already known from patterns and marks | [Without an LLM](llm-providers.md#running-without-an-llm) |
 
@@ -122,7 +122,7 @@
 | Ad review tab | Triages detections across all podcasts | [Ad Review tab](web-interface.md#ad-review-tab) |
 | Apply recuts | Recuts each waiting episode once after a batch of decisions | [Apply recuts](web-interface.md#apply-recuts) |
 | Manual approval | Holds a finished episode out of the feed until you approve it | [Manual approval](web-interface.md#manual-approval) |
-| Episode rating | Rates an episode, which also votes on SponsorBlock segments | [Episode rating](web-interface.md#episode-rating) |
+| Episode rating | Rates an episode; a thumbs up can upvote SponsorBlock segments | [Episode rating](web-interface.md#episode-rating) |
 | Review links | Adds review links to served episode descriptions | [Review links](podcasting-2.0.md#review-links-in-episode-descriptions) |
 
 ## Cutting and audio
@@ -131,11 +131,11 @@
 |---|---|---|
 | Segment actions | Removes, beeps, keeps or marks each segment category | [Segment categories](configuration.md#segment-categories) |
 | Short host asks | Treats subscribe asks, host promotion and sponsor thank-yous as short ads; off by default | [Segment categories](configuration.md#segment-categories) |
-| Replacement sound | Plays a short sound at each cut; a custom file can replace it | [Output audio](configuration.md#output-audio) |
+| Replacement sound | Plays a short sound at each cut; a custom file can replace it | [Custom assets](security-and-storage.md#custom-assets-optional) |
 | MP3 stream copy | Cuts MP3s without re-encoding where possible | [Output audio](configuration.md#output-audio) |
 | Audio leveling | Evens out loudness globally or per feed | [Audio leveling](configuration.md#audio-leveling) |
 | Precise cut edges | Moves cut edges into pauses so cuts avoid mid-word starts | [Precise cut edges](configuration.md#precise-cut-edges) |
-| Chapter trim | Cuts ads using the show's own chapter markers | [Chapter trim](configuration.md#chapter-trim) |
+| Chapter trim | Cuts chapters whose title matches a pattern, to the end or the next chapter | [Chapter trim](configuration.md#chapter-trim) |
 | Cover art badge | Marks the filtered feed's artwork, grayscale for pass-through | [Cover art badge](configuration.md#cover-art-badge) |
 
 ## Served feed and Podcasting 2.0
@@ -150,7 +150,7 @@
 | Processing summary | Ends the description with ads removed and the mode used | [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions) |
 | Chapter notes | Gives the chapter model free-text guidance per feed | [Chapter notes](configuration.md#chapter-notes) |
 | Show-notes chapters | Builds chapters from timestamps in the show notes | [Show-notes chapters](configuration.md#show-notes-chapters) |
-| Feed display title and description | Overrides the title and description served to apps | [Feed display title](web-interface.md#feed-display-title) |
+| Feed display title and description | Overrides the title and description served to apps | [Feed display title](web-interface.md#feed-display-title) and [description](web-interface.md#feed-display-description) |
 | Hide unprocessed | Lists only processed episodes in the served feed | [When episodes appear](feeds-and-usage.md#when-episodes-appear-in-the-feed) |
 | Feed keys | Requires a key in feed URLs, globally or per subscriber | [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional) |
 
@@ -160,11 +160,11 @@
 |---|---|---|
 | Processing queue | Runs episodes one at a time by default, in priority order | [Processing queue](how-it-works.md#processing-queue) |
 | Queue priority | Orders feeds High, Normal or Low with automatic boosts | [Queue priority](configuration.md#queue-priority) |
-| Processing order | Picks oldest, newest or as-queued order for a feed's episodes; global default, per-feed override | [Processing order](configuration.md#processing-order) |
+| Processing order | Runs a feed's episodes oldest first, newest first or as queued; per-feed override | [Processing order](configuration.md#processing-order) |
 | Light lane | Runs pass-through and recut jobs beside a full run | [Processing queue](how-it-works.md#processing-queue) |
 | Offline queue | Holds episodes while a self-hosted endpoint is down | [Offline queue](configuration.md#offline-queue) |
 | Rate-limit hold | Pauses the queue while the provider reports a reset time | [Rate-limit hold](configuration.md#rate-limit-hold) |
-| Provider admission controls | Reserves a daily allowance and limits concurrent provider runs | [Provider admission controls](security-and-storage.md#provider-admission-controls) |
+| Provider admission controls | Caps daily provider spend and concurrent reservations | [Provider admission controls](security-and-storage.md#provider-admission-controls) |
 | Processing schedule | Starts new runs only inside a weekly window | [Processing schedule](configuration.md#processing-schedule) |
 | Live processing status | Shows progress and hold reasons in the status bar | [Real-time status](how-it-works.md#real-time-processing-status) |
 
@@ -176,8 +176,8 @@
 | Claude Code wrapper | Runs on a Claude Max subscription instead of API credits | [Claude Code wrapper](llm-providers.md#using-claude-code-wrapper-max-subscription) |
 | Ollama | Local models need no key or API cost; Ollama Cloud takes a key | [Ollama](llm-providers.md#using-ollama-local-or-cloud) |
 | OpenRouter | One OpenRouter key reaches 200+ hosted models, including Claude and GPT | [OpenRouter](llm-providers.md#using-openrouter) |
-| MartLLM | One key, via the OpenAI Compatible provider, reaches Claude, GPT, Gemini and others | [MartLLM](llm-providers.md#using-martllm) |
-| LLMTR | Prepaid OpenAI Compatible API; one key reaches Claude, GPT, Gemini and others | [LLMTR](llm-providers.md#using-llmtr) |
+| MartLLM | OpenAI Compatible API reaching many models with one key | [MartLLM](llm-providers.md#using-martllm) |
+| LLMTR | Prepaid OpenAI Compatible API for many models with one key | [LLMTR](llm-providers.md#using-llmtr) |
 | System One | Uses TypeSafe and compatible providers for detection | [System One](system-one.md#providers-and-credentials) |
 | Per-stage providers | Assigns a provider to each pipeline stage | [Per-stage providers](llm-providers.md#per-stage-providers) |
 | Provider B routing | Splits work across two providers | [Provider B](configuration.md#provider-b) |
@@ -195,7 +195,7 @@
 | Sponsors | Manages sponsor names, aliases and linked patterns | [Sponsors and Normalizations](web-interface.md#sponsors-and-normalizations) |
 | Pattern Cleanup | Reviews learned patterns on a schedule and suggests fixes | [Pattern Cleanup](pattern-cleanup.md#what-it-does) |
 | Automatic pattern fixes | Applies splits and trims to new patterns without approval | [Fix new patterns](pattern-cleanup.md#fix-new-patterns-automatically) |
-| Pattern import and export | Moves patterns between instances | [Pattern import and export](security-and-storage.md#pattern-import--export) |
+| Pattern import and export | Moves patterns between instances | [Pattern import and export](security-and-storage.md#pattern-import-export) |
 | AdSieve (Beta) | Receives shared ad patterns and can contribute yours | [AdSieve](adsieve.md#what-it-is) |
 | AdSieve consent | Sends nothing until you choose receive, contribute or neither | [Your choice](adsieve.md#your-choice) |
 | AdSieve network sponsors | Shows the network's sponsor list and totals | [Network sponsor list](adsieve.md#the-network-sponsor-list-and-totals) |
@@ -210,7 +210,7 @@
 | Feed detail tabs | Splits a feed into episodes, settings, ad distribution and cues | [Feed detail tabs](web-interface.md#feed-detail-tabs) |
 | Episode player | Plays processed audio with ad markers | [Episode player](web-interface.md#episode-player) |
 | Search | Finds shows, episodes, transcript text, patterns and sponsors | [Search index](web-interface.md#search-index) |
-| Stats dashboard | Charts ads removed, time saved and token use | [Processing stats](web-interface.md#processing-stats) |
+| Stats dashboard | Charts ads removed, time saved and token use | [Stats dashboard](web-interface.md#stats-dashboard) |
 | Processing history | Lists processing runs with failure reasons; exports CSV or JSON | [Processing history](web-interface.md#processing-history) |
 | Queue page | Shows active jobs, the waiting list and episode review | [Queue page](web-interface.md#queue-page) |
 | Themes | Has 32 themes with a light and dark toggle | [Themes](web-interface.md#themes) |
@@ -234,16 +234,16 @@
 | Email notifications | Sends the same events by native email | [Email notifications](api-and-webhooks.md#email-notifications) |
 | Download history | Records who downloaded which episode, with optional geo lookup | [Download history](download-history.md#what-is-recorded) |
 | Configuration import and export | Exports and restores settings and feed configuration | [Configuration import and export](configuration-import-export.md#ui-and-api) |
-| Diagnostic export | Downloads log events from the last 1, 6 or 24 hours, without logged values | [Diagnostic export](web-interface.md#diagnostic-export) |
+| Diagnostic export | Downloads log events and episode ratings from the last 1, 6 or 24 hours | [Diagnostic export](web-interface.md#diagnostic-export) |
 
 ## Security, backups and data
 
 | Feature | What it does | Where |
 |---|---|---|
-| Password login | Protects the UI and API with a password | [Remote access and security](security-and-storage.md#remote-access-and-security) |
+| Password login | Protects the UI and API with a password | [Security recommendations](security-and-storage.md#security-recommendations) |
 | Login lockout | Locks out repeated failed logins by client IP | [Client IP for login lockout](security-and-storage.md#client-ip-for-login-lockout) |
 | Remember me | Keeps a browser signed in for 30 days by default | [Security recommendations](security-and-storage.md#security-recommendations) |
-| Outbound request safety | Blocks server-side requests to private addresses | [Outbound request safety](security-and-storage.md#outbound-request-safety) |
+| Outbound request safety | Refuses feed-supplied URLs that point at private or cloud-metadata addresses | [Outbound request safety](security-and-storage.md#outbound-request-safety) |
 | Outbound request settings | Sets the User-Agent and download log detail | [Outbound requests](configuration.md#outbound-requests) |
 | Encrypted provider keys | Encrypts stored provider keys when a master passphrase is set | [Provider API Keys](configuration.md#provider-api-keys) |
 | Database stats | Shows SQLite journal mode, file sizes and slow statements, with a passive checkpoint button | [Database stats](web-interface.md#database-stats) |

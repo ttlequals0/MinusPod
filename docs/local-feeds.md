@@ -258,7 +258,7 @@ Patterns learned from a local feed's episodes are not offered for sharing with A
 
 ## Retention, backups, and originals
 
-The pre-cut original audio is the *only* copy of a local episode; there's no upstream to re-download it from. Local feeds are exempt from retention and cleanup: neither the scheduled sweep (global or per-feed window, and the keep-original-audio setting) nor "Clear all processed audio" (`POST /api/v1/system/cleanup`) ever deletes a local feed's original or processed audio.
+The pre-cut original audio is the *only* copy of a local episode; there's no upstream to re-download it from. Local feeds are exempt from retention and cleanup: neither the scheduled sweep (global or per-feed window, and the keep-original-audio setting) nor Reset all episodes (`POST /api/v1/system/cleanup`) ever deletes a local feed's original or processed audio.
 
 Make sure your backup covers `<data>/podcasts/<slug>/` for local feeds. The database backup does not include audio.
 

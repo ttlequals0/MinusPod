@@ -313,7 +313,7 @@ An optional standby transcriber (Settings > AI and transcription > Failover) tak
 
 ## Transcription language
 
-faster-whisper and remote transcription requests default to English. Parakeet detects language itself; its `en` setting applies the script filter described [above](#parakeet). If you run a non-English show, pick the language in Settings > Transcription or set `WHISPER_LANGUAGE` on first boot. Use `auto` for multilingual feeds; the model detects the language per request. Full list: [supported languages](https://whisper-api.com/docs/languages/).
+faster-whisper and remote transcription requests default to English. Parakeet detects language itself; its `en` setting applies the script filter described [above](#parakeet). If you run a non-English show, pick the language in Settings > Transcription or set `WHISPER_LANGUAGE` on first boot. Use `auto` for multilingual feeds; the model detects the language per request. Full list: [supported languages](https://whisper-api.com/docs/languages/). A feed can override the global choice with the **Language** select in Feed Settings; **Global default** follows it.
 
 ## Processing timeouts
 

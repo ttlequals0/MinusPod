@@ -162,7 +162,7 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and with `MINUSPOD_ALLOW_PUBLIC_PROCESSING=true` a request for an unprocessed episode starts transcription. On an internet-reachable server that can get expensive. Compose sets it to `false`.
+By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, which Compose sets and a source run does not. On an internet-reachable server that can get expensive.
 
 Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
 
@@ -296,6 +296,7 @@ It runs inside the container or on any host with the repo checked out and `crypt
 
 Unencrypted `.db` files are regular SQLite databases. Restore them with `sqlite3` or by copying into place on a stopped instance.
 
+<a id="pattern-import-export"></a>
 ### Pattern import / export
 
 Before doing a `replace` import, export first so there's a round-trip backup:
@@ -329,7 +330,7 @@ A short audio marker plays where ads were removed. To use your own replacement a
    ```
 4. Restart the container
 
-The `replace.mp3` file will be inserted at each ad break. Keep it short (1-3 seconds). If no custom asset is provided, the built-in default marker is used.
+The `replace.mp3` file will be inserted at each ad break. Keep it short (1-3 seconds). If no custom asset is provided, the built-in default marker is used. To replace it without a file mount, use **Upload a file** under Replacement audio in Settings > Output > Audio; **Use the default** restores the built-in marker (`POST /api/v1/settings/replacement-audio`).
 
 ---
 

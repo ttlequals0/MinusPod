@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check local links and GitHub-style heading anchors in maintained docs."""
+"""Check local links, heading anchors and explicit <a id> anchors in maintained docs."""
 import re
 from pathlib import Path
 
@@ -13,9 +13,10 @@ DOCS = [
 
 
 def heading_anchors(path):
-    anchors = set()
+    text = path.read_text()
+    anchors = set(re.findall(r'<a id="([^"]+)"></a>', text))
     counts = {}
-    for heading in re.findall(r'^#{1,6}\s+(.+?)\s*#*$', path.read_text(), re.M):
+    for heading in re.findall(r'^#{1,6}\s+(.+?)\s*#*$', text, re.M):
         slug = re.sub(r'<[^>]+>', '', heading).lower()
         slug = re.sub(r'[^a-z0-9 _-]', '', slug)
         slug = re.sub(r' +', '-', slug)
