@@ -218,6 +218,18 @@ async function mockPages(page: Page) {
           latestChange: { seq: 142, at: iso(-3_600_000) }, serverVersion: '0.7.0', contractVersion: '0.19.0',
         },
       };
+    } else if (p === '/stats/downloads') {
+      body = {
+        enabled: true, retentionDays: 90,
+        totals: { downloads: 128, requests: 164, uniqueClients: 9, uniqueEpisodes: 14 },
+        bySubscriber: [
+          { subscriberKeyId: 'k1', label: 'Living room', feedSlug: SLUG, feedTitle: 'Example Podcast', revoked: false, downloads: 61, requests: 80, distinctIps: 2, lastSeenAt: iso(-3_600_000) },
+          { subscriberKeyId: null, label: null, feedSlug: null, feedTitle: null, revoked: false, downloads: 67, requests: 84, distinctIps: 7, lastSeenAt: iso(-7_200_000) },
+        ],
+        byPodcast: [{ slug: SLUG, title: 'Example Podcast', downloads: 128, requests: 164, uniqueClients: 9 }],
+        byClient: [{ client: 'AntennaPod', downloads: 70, requests: 90 }, { client: 'Overcast', downloads: 58, requests: 74 }],
+        byDay: [-4, -3, -2, -1, 0].map((d, i) => ({ date: new Date(now + d * 86_400_000).toISOString().slice(0, 10), downloads: 12 + i * 6 })),
+      };
     } else if (p === '/stats/sponsorblock') {
       body = {
         votingEnabled: true, voteBlockReason: null, hasData: true, episodesWithMarks: 12, segmentsUsed: 31, secondsRemoved: 2460,

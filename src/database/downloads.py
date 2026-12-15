@@ -1,15 +1,20 @@
 """Episode download history and the IP geo cache."""
 import json
-from datetime import timedelta
+import re
+from collections import Counter
+from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlencode
 
+from database.stats import _date_range_clauses, _day_window
 from utils.text import escape_like
-from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
+from utils.time import ISO_FORMAT, parse_iso_utc, resolve_display_timezone, utc_now_iso
 
 DEDUPE_WINDOW = timedelta(minutes=15)
 BURST_WINDOW = timedelta(seconds=60)
 GEO_RETRY_AFTER = timedelta(hours=24)
 GEO_BATCH_SIZE = 100
+STATS_TOP_N = 10
+STATS_TOP_SUBSCRIBERS = 50
 
 REQUEST_HEADERS = ('Range', 'Accept', 'Accept-Encoding', 'Referer', 'If-Range', 'If-None-Match')
 REQUEST_LINE_MAX = 500
@@ -47,6 +52,11 @@ def capture_request(method: str, path: str, query_string: str, headers) -> tuple
     while picked and len(json.dumps(picked)) > REQUEST_HEADERS_JSON_MAX:
         picked.popitem()
     return line, json.dumps(picked) if picked else None
+
+
+def client_name(user_agent: str) -> str:
+    """First product token of a user agent; mirrors clientName in frontend utils/userAgent.ts."""
+    return re.split(r'[/(]', user_agent)[0].strip() or 'Unknown'
 
 
 def _shift(stamp: str, delta: timedelta) -> str:
@@ -174,6 +184,105 @@ class DownloadHistoryMixin:
             'lastRequestHeaders': (json.loads(r['last_request_headers'])
                                    if r['last_request_headers'] else None),
         } for r in rows], 'total': total}
+
+    def get_download_stats(self, from_date: str | None = None, to_date: str | None = None,
+                           podcast_slug: str | None = None, tz_name: str | None = None) -> dict:
+        """Aggregate episode_downloads over whole local days of `tz_name` (default UTC), by last_seen_at."""
+        zone = resolve_display_timezone(tz_name)
+        where, params = _date_range_clauses('d.last_seen_at', from_date, to_date, zone)
+        if podcast_slug:
+            where.append("p.slug = ?")
+            params.append(podcast_slug)
+        clause = f"WHERE {' AND '.join(where)}" if where else ''
+        join = """FROM episode_downloads d
+                  JOIN podcasts p ON p.id = d.podcast_id
+                  LEFT JOIN feed_subscriber_keys k ON k.id = d.subscriber_key_id
+                  LEFT JOIN podcasts kp ON kp.id = k.podcast_id"""
+        client = "d.client_ip || char(31) || d.user_agent"
+        conn = self.get_connection()
+        totals = conn.execute(
+            f"""SELECT COUNT(*) AS downloads, COALESCE(SUM(d.request_count), 0) AS requests,
+                       COUNT(DISTINCT {client}) AS clients,
+                       COUNT(DISTINCT d.podcast_id || char(31) || d.episode_id) AS episodes
+                {join} {clause}""",  # noqa: S608
+            params).fetchone()
+        subscribers = conn.execute(
+            f"""SELECT d.subscriber_key_id, k.label, kp.slug AS feed_slug,
+                       COALESCE(kp.title_override, kp.title, kp.slug) AS feed_title,
+                       k.revoked_at, COUNT(*) AS downloads,
+                       SUM(d.request_count) AS requests,
+                       COUNT(DISTINCT d.client_ip) AS ips, MAX(d.last_seen_at) AS last_seen
+                {join} {clause}
+                GROUP BY d.subscriber_key_id
+                ORDER BY downloads DESC, last_seen DESC LIMIT ?""",  # noqa: S608
+            params + [STATS_TOP_SUBSCRIBERS]).fetchall()
+        podcasts = conn.execute(
+            f"""SELECT p.slug, COALESCE(p.title_override, p.title, p.slug) AS title,
+                       COUNT(*) AS downloads, SUM(d.request_count) AS requests,
+                       COUNT(DISTINCT {client}) AS clients
+                {join} {clause}
+                GROUP BY p.id ORDER BY downloads DESC, p.slug LIMIT ?""",  # noqa: S608
+            params + [STATS_TOP_N]).fetchall()
+        agents = conn.execute(
+            f"""SELECT d.user_agent, COUNT(*) AS downloads, SUM(d.request_count) AS requests
+                {join} {clause} GROUP BY d.user_agent""",  # noqa: S608
+            params).fetchall()
+        # Every writer stores ISO_FORMAT, so the first 13 chars are the UTC hour and chars 15-16 the minute.
+        quarters = conn.execute(
+            f"""SELECT substr(d.last_seen_at, 1, 13) AS hour,
+                       CAST(substr(d.last_seen_at, 15, 2) AS INTEGER) / 15 AS quarter,
+                       COUNT(*) AS n
+                {join} {clause} GROUP BY hour, quarter""",  # noqa: S608
+            params).fetchall()
+
+        clients: dict[str, list[int]] = {}
+        for r in agents:
+            counts = clients.setdefault(client_name(r['user_agent']), [0, 0])
+            counts[0] += r['downloads']
+            counts[1] += r['requests']
+        top_clients = sorted(clients.items(), key=lambda kv: (-kv[1][0], kv[0]))[:STATS_TOP_N]
+
+        days = Counter()
+        for r in quarters:
+            moment = parse_iso_utc(f"{r['hour']}:{r['quarter'] * 15:02d}:00Z")
+            # Real UTC offsets are multiples of 15 minutes, so a bucket never straddles local midnight.
+            if moment is not None:
+                days[moment.astimezone(zone).strftime('%Y-%m-%d')] += r['n']
+
+        by_day = []
+        if days:
+            first, last = min(days), max(days)
+            if from_date and (window := _day_window(from_date, zone)):
+                first = min(first, parse_iso_utc(window[0]).astimezone(zone).strftime('%Y-%m-%d'))
+            end = datetime.now(zone).strftime('%Y-%m-%d')
+            if to_date and (window := _day_window(to_date, zone)):
+                end = min(end, parse_iso_utc(window[0]).astimezone(zone).strftime('%Y-%m-%d'))
+            end = max(end, last)  # rows past today are kept, never dropped
+            day = datetime.strptime(first, '%Y-%m-%d').date()
+            stop = datetime.strptime(end, '%Y-%m-%d').date()
+            while day <= stop:
+                key = day.isoformat()
+                by_day.append({'date': key, 'downloads': days.get(key, 0)})
+                day += timedelta(days=1)
+
+        return {
+            'totals': {'downloads': totals['downloads'], 'requests': totals['requests'],
+                       'uniqueClients': totals['clients'], 'uniqueEpisodes': totals['episodes']},
+            'bySubscriber': [{
+                'subscriberKeyId': r['subscriber_key_id'], 'label': r['label'],
+                'feedSlug': r['feed_slug'], 'feedTitle': r['feed_title'],
+                'revoked': r['revoked_at'] is not None, 'downloads': r['downloads'],
+                'requests': r['requests'], 'distinctIps': r['ips'],
+                'lastSeenAt': r['last_seen'],
+            } for r in subscribers],
+            'byPodcast': [{
+                'slug': r['slug'], 'title': r['title'], 'downloads': r['downloads'],
+                'requests': r['requests'], 'uniqueClients': r['clients'],
+            } for r in podcasts],
+            'byClient': [{'client': name, 'downloads': c[0], 'requests': c[1]}
+                         for name, c in top_clients],
+            'byDay': by_day,
+        }
 
     def prune_downloads(self, retention_days: int, now: str | None = None) -> int:
         """Delete download rows last seen before the cutoff, and geo rows no longer referenced."""

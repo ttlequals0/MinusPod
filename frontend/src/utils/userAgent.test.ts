@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { blockPatternFor, clientName } from './userAgent';
+import cases from './userAgent.cases.json';
 
 describe('clientName', () => {
   it('takes the first product token', () => {
@@ -7,6 +8,12 @@ describe('clientName', () => {
     expect(clientName('AntennaPod/3.1 (Android)')).toBe('AntennaPod');
     expect(clientName('Mozilla (X11)')).toBe('Mozilla');
     expect(clientName('')).toBe('Unknown');
+  });
+});
+
+describe('clientName shared cases', () => {
+  it.each(cases)('$userAgent -> $client', ({ userAgent, client }) => {
+    expect(clientName(userAgent)).toBe(client);
   });
 });
 

@@ -210,3 +210,23 @@ export async function getSponsorBlockStats(): Promise<SponsorBlockStats> {
 export async function getAdSieveStats(): Promise<AdSieveStats> {
   return apiRequest<AdSieveStats>('/stats/adsieve');
 }
+
+export interface DownloadStats {
+  enabled: boolean;
+  retentionDays: number;
+  totals: { downloads: number; requests: number; uniqueClients: number; uniqueEpisodes: number };
+  bySubscriber: {
+    subscriberKeyId: string | null; label: string | null; feedSlug: string | null; feedTitle: string | null;
+    revoked: boolean; downloads: number; requests: number; distinctIps: number; lastSeenAt: string;
+  }[];
+  byPodcast: { slug: string; title: string; downloads: number; requests: number; uniqueClients: number }[];
+  byClient: { client: string; downloads: number; requests: number }[];
+  byDay: { date: string; downloads: number }[];
+}
+
+export async function getDownloadStats(
+  params: { from?: string; to?: string; podcastSlug?: string } = {},
+): Promise<DownloadStats> {
+  const qs = buildQueryString({ ...withTz({ from: params.from, to: params.to }), podcastSlug: params.podcastSlug });
+  return apiRequest<DownloadStats>(`/stats/downloads${qs}`);
+}

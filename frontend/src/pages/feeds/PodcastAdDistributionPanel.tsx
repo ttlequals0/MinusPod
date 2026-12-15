@@ -6,6 +6,7 @@ import {
 import TabPanelCard from '../../components/TabPanelCard';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { useThemeColors } from '../../hooks/useThemeColors';
+import { useChartTooltipStyle } from '../../hooks/useChartTooltipStyle';
 import { getAdDistribution } from '../../api/feeds';
 import { formatElapsed, formatPercent } from '../../utils/format';
 import type { AdDistribution, AdDistributionZone } from '../../api/types';
@@ -29,6 +30,7 @@ function zoneTime(center: number, medianSeconds: number): string {
 
 function PanelBody({ data }: { data: AdDistribution }) {
   const theme = useThemeColors();
+  const tooltipStyle = useChartTooltipStyle();
   const { episodesConsidered, medianDurationSeconds, totalEvents, buckets, bucketCount, zones } = data;
 
   const chartData = useMemo(() => {
@@ -94,14 +96,10 @@ function PanelBody({ data }: { data: AdDistribution }) {
               axisLine={false}
             />
             <Tooltip
-              cursor={{ fill: theme.border, opacity: 0.3 }}
-              contentStyle={{
-                backgroundColor: theme.card,
-                border: `1px solid ${theme.border}`,
-                borderRadius: 8,
-                fontSize: 12,
-                color: theme.foreground,
-              }}
+              {...tooltipStyle}
+              labelStyle={undefined}
+              itemStyle={undefined}
+              contentStyle={{ ...tooltipStyle.contentStyle, fontSize: 12 }}
               labelFormatter={(_label, payload) => payload?.[0]?.payload?.range ?? ''}
               formatter={(value) => {
                 const n = Number(value);

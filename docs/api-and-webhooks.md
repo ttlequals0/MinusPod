@@ -406,6 +406,7 @@ Key endpoints:
   - `historyBackfillPending` is true while the one-time fill of match history from older episodes is still running after an upgrade.
   - With `podcastSlug`, rows are limited to that feed and the pattern counts cover the patterns whose scope applies to it, by the rule the matchers use. An unknown `podcastSlug` answers 200 with zeros.
   - `from` is the start of a day in the `tz` zone and `to` includes the whole day it names, as on the other ledger Stats routes. A value that is not a date or ISO 8601 timestamp is a 400.
+- `GET /api/v1/stats/downloads?from=&to=&tz=&podcastSlug=` - Download history summary: `{enabled, retentionDays, totals, bySubscriber, byPodcast, byClient, byDay}`; see [Download History](download-history.md)
 - `GET /api/v1/stats/sponsorblock` - What SponsorBlock marks did on this instance, from stored episode data only. The call sends nothing.
   - Response: `{votingEnabled, voteBlockReason, episodesWithMarks, segmentsUsed, secondsRemoved, segmentsByCategory, episodesWaiting, episodesWatching, episodesExhausted, submissions, votes}`.
   - `submissions` is `{submitted, duplicate, failed}` and `votes` is `{up, down, failed}`.
@@ -488,6 +489,8 @@ Key endpoints:
     - `holdForReview` (`true`, `false` or `null`; `null` resets to the default, off): whether uncertain detections are held for review. Upgraded installs start with `true`. The response echoes it when sent.
     - `heldWidenSeconds` (0 to 120 seconds, default 0): widens how far past the reviewed span a held ad's edges may be moved and makes an adjust approve the held ad at once. Global; a non-number is a 400.
     - `preciseCutEdges` (boolean, default false): places each cut edge in the pause beside a nearby word boundary, re-decodes near-empty transcript lines during hole repair and shortens the fade to the pause. See [Precise cut edges](configuration.md#precise-cut-edges). Global; a non-boolean is a 400.
+    - `cutEdgePauseDropDb` (number, 6 to 40, default 15): how far under the local speech level, in dB, a pause must drop to count as a cut-edge pause. Applies with `preciseCutEdges`. Global.
+    - `cutEdgeCrossfadeMs` (number, 0 to 200, default 40): equal-power crossfade across plain cuts under `preciseCutEdges`, in ms; 0 keeps plain cuts. Global.
     - `maxUncorroboratedCutShare` (number, 0 to 100, default 50): percent of an episode that cuts without supporting evidence may remove together before being held with the `high_cut_share` reason. 0 disables it. See [Cut share limit](configuration.md#cut-share-limit). Global; a value outside 0 to 100 or a non-number is a 400.
   - Feed refresh and retention:
     - `adaptiveRefreshEnabled` (boolean, default true) and `adaptiveRefreshMaxMinutes` (integer from `rssRefreshIntervalMinutes` to 1440, default 60) control adaptive per-feed refresh. See [Feed Refresh and Podping](configuration.md#feed-refresh-and-podping).

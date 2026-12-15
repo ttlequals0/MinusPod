@@ -18,7 +18,7 @@ import logging
 import math
 import statistics
 
-from config import CUE_MATCH_STAGE, MIN_AD_DURATION_FOR_REMOVAL, MERGE_GAP_SECONDS
+from config import CUE_MATCH_STAGE, CUT_EDGE_PAUSE_DROP_DB_DEFAULT, MIN_AD_DURATION_FOR_REMOVAL, MERGE_GAP_SECONDS
 from utils.markers import EDGE_TOLERANCE, finite_number, recorded_member_spans, reviewer_edge_locked
 from utils.short_asks import (SHORT_ASK_EDGE_CAP_S, SHORT_ASK_MIN_S, SHORT_ASK_TIGHT_BELOW_S,
                                SHORT_ASK_TIGHT_EDGE_CAP_S)
@@ -258,7 +258,7 @@ PAUSE_REACH_S = 0.8
 READ_MARGIN_S = 0.6
 MIN_PAUSE_S = 0.08
 PAUSE_FLOOR_DBFS = -45.0
-SPEECH_DROP_DB = 15.0
+SPEECH_DROP_DB = CUT_EDGE_PAUSE_DROP_DB_DEFAULT
 # Pause rule before cut_edge_pause_drop_db: deeper drops keep moving without the word-crossing guard.
 DEEP_DROP_DB = 20.0
 SPEECH_FLOOR_DBFS = -50.0
@@ -358,18 +358,11 @@ def _span_pauses(lo: float, hi: float, spans, min_silence_s: float):
             and span['end'] - span['start'] >= min_silence_s]
 
 
-def _energy_pauses(lo: float, hi: float, energy_reader):
-    frames = energy_reader(max(0.0, lo), hi) if energy_reader else None
-    return _find_pauses(frames, max(0.0, lo)) if frames else []
-
-
 def _pause_edge(edge: float, side: str, point: float, pauses, max_move_s: float,
-                locked: bool = False, gap: tuple[float, float] | None = None):
+                gap: tuple[float, float] | None = None):
     """(new edge, pause length) in the pause holding the edge or nearest the point, else None.
-    An edge in a pause moves in for FADE_ROOM_S within its word gap, unless locked or inside a word."""
+    An edge in a pause moves in for FADE_ROOM_S within its word gap, unless inside a word."""
     inside = next((p for p in pauses if p[0] <= edge <= p[1]), None)
-    if inside is not None and locked:
-        return edge, inside[1] - inside[0]
     if inside is not None:
         # A second run lands here again once the moved edge has its fade room.
         if side == 'start':
@@ -388,7 +381,7 @@ def _pause_edge(edge: float, side: str, point: float, pauses, max_move_s: float,
     return None
 
 
-def _digital_silence_edge(edge: float, side: str, frames, t0: float):
+def _digital_silence_edge(edge: float, side: str, frames, t0: float, max_move_s: float):
     """(new edge, run length) in the nearest near-digital silence run within reach, placed like a pause, else None."""
     if not frames:
         return None
@@ -410,6 +403,8 @@ def _digital_silence_edge(edge: float, side: str, frames, t0: float):
     middle = (run[0] + run[1]) / 2
     placed = (max(run[1] - PAUSE_MARGIN_S, middle) if side == 'start'
               else min(run[0] + PAUSE_MARGIN_S, middle))
+    if abs(placed - edge) > max_move_s:
+        return None
     return round(placed, 3), run[1] - run[0]
 
 
@@ -465,23 +460,17 @@ def _quiet_gap_frame(edge: float, side: str, words: list[dict], frames, t0: floa
     return best[1]
 
 
-def _snap_word_edge(edge: float, side: str, words: list[dict], **kwargs):
-    """(new edge, pause length or None, acoustic) for one cut edge."""
-    return _place_word_edge(edge, side, words, **kwargs)[:3]
-
-
 def _place_word_edge(edge: float, side: str, words: list[dict], *, spans=None,
                      energy_reader=None, min_silence_s: float = 0.0, max_move_s: float = MAX_MOVE_S,
-                     drop_db: float = SPEECH_DROP_DB, locked: bool = False):
+                     drop_db: float = SPEECH_DROP_DB):
     """(new edge, pause length or None, acoustic, mode): a pause, else the gap's quiet frame, else a word gap.
-    Near-digital silence wins after the 20 dB pauses; a locked edge gets no fade room or quiet frame."""
+    Near-digital silence wins after the 20 dB pauses."""
     candidate = _transcript_candidate(edge, side, words)
     point = edge if candidate is None else candidate
     lo = min(edge, point) - PAUSE_REACH_S - READ_MARGIN_S
     hi = max(edge, point) + PAUSE_REACH_S + READ_MARGIN_S
     gap = _gap_holding(edge, words)
-    placed = _pause_edge(edge, side, point, _span_pauses(lo, hi, spans, min_silence_s), max_move_s,
-                         locked, gap)
+    placed = _pause_edge(edge, side, point, _span_pauses(lo, hi, spans, min_silence_s), max_move_s, gap)
     if placed:
         return placed[0], placed[1], True, 'pause'
     t0 = max(0.0, lo)
@@ -489,18 +478,18 @@ def _place_word_edge(edge: float, side: str, words: list[dict], *, spans=None,
     # Deep pauses move the edge directly, then near-digital silence, then shallower pauses with a word guard.
     deep_db = max(drop_db, DEEP_DROP_DB)
     placed = _pause_edge(edge, side, point, _find_pauses(frames, t0, deep_db) if frames else [],
-                         max_move_s, locked, gap)
+                         max_move_s, gap)
     if placed:
         return placed[0], placed[1], True, 'pause'
-    digital = None if locked else _digital_silence_edge(edge, side, frames, t0)
+    digital = _digital_silence_edge(edge, side, frames, t0, max_move_s)
     if digital is not None:
         return digital[0], digital[1], True, 'digital_silence'
     if drop_db < deep_db:
         placed = _pause_edge(edge, side, point, _find_pauses(frames, t0, drop_db) if frames else [],
-                             max_move_s, locked, gap)
+                             max_move_s, gap)
         if placed and not _crosses_word(edge, placed[0], words):
             return placed[0], placed[1], True, 'pause'
-    quiet = None if locked else _quiet_gap_frame(edge, side, words, frames, t0, max_move_s)
+    quiet = _quiet_gap_frame(edge, side, words, frames, t0, max_move_s)
     if quiet is not None:
         return round(quiet, 3), QUIET_FRAME_PAUSE_S, True, 'quiet_frame'
     # No pause in the audio: only a word gap may move the edge, never a sentence start.
@@ -587,8 +576,7 @@ def _snap_to_word_gaps(ads, silence_spans, max_distance_s, min_silence_s, word_s
                 continue
             new, pause, acoustic, mode = _place_word_edge(
                 edge, side, words, spans=silence_spans, energy_reader=energy_reader,
-                min_silence_s=min_silence_s, max_move_s=max_move_s, drop_db=drop_db,
-                locked=reviewer_edge_locked(ad, side))
+                min_silence_s=min_silence_s, max_move_s=max_move_s, drop_db=drop_db)
             if side == 'start':
                 blocked = prior_end is not None and (
                     new < prior_end or new - prior_end < min(MERGE_GAP_SECONDS, edge - prior_end))

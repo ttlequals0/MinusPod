@@ -72,7 +72,7 @@ function AuthenticatedFeedsSection() {
   }
 
   return (
-    <CollapsibleSection title="Authenticated feeds" subtitle="Require a key in feed URLs">
+    <CollapsibleSection title="Authenticated feeds" subtitle="Require a key in feed URLs" anchorId="authenticated-feeds">
       <div className="space-y-4">
         <div>
           <label className="flex items-center gap-3 cursor-pointer">

@@ -1,0 +1,9 @@
+[
+  {"userAgent": "Overcast/3.0 (iPhone)", "client": "Overcast"},
+  {"userAgent": "Pocket Casts", "client": "Pocket Casts"},
+  {"userAgent": "Foo (bar)", "client": "Foo"},
+  {"userAgent": "AntennaPod/3.4.0", "client": "AntennaPod"},
+  {"userAgent": "  Castro  /2024.1", "client": "Castro"},
+  {"userAgent": "/1.0", "client": "Unknown"},
+  {"userAgent": "", "client": "Unknown"}
+]

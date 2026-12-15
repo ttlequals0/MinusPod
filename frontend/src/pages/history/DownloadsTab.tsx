@@ -15,6 +15,7 @@ import { SkeletonRows } from '../../components/Skeleton';
 import { Pagination } from '../../components/Pagination';
 import { SortHeader } from '../../components/SortHeader';
 import DownloadRowActions from './DownloadRowActions';
+import { DOWNLOAD_PARAM_DEFAULTS } from './downloadsPath';
 import SortControls from '../../components/SortControls';
 import QueryError from '../../components/QueryError';
 import { tableLink, tableCard, tableHead, th, thRight, tableBody, tableRow, td, tdMuted, tdNum, tdEmpty, rowCard, cardGrid } from '../../components/tableStyles';
@@ -24,11 +25,6 @@ import { pageHeader, pageTitle } from '../../components/pageStyles';
 
 const LIMIT = 20;
 const SORT_FIELDS: DownloadSortField[] = ['last_seen_at', 'podcast', 'client_ip', 'location', 'subscriber'];
-
-// Page, filters, search and sort live in the URL so Back and reload return to the same place.
-const DOWNLOAD_PARAM_DEFAULTS = {
-  page: '1', podcast: '', subscriber: '', since: '', until: '',
-};
 
 function BlockedBadge({ row }: { row: DownloadHistoryEntry }) {
   if (!row.userAgentBlocked) return null;
@@ -88,6 +84,7 @@ interface Props {
 }
 
 function DownloadsTab({ tabs }: Props) {
+  // Page, filters, search and sort live in the URL so Back and reload return to the same place.
   const { read, readPage, write } = useUrlParams(DOWNLOAD_PARAM_DEFAULTS, { resetKey: 'page' });
   const podcast = read('podcast');
   const subscriber = read('subscriber');

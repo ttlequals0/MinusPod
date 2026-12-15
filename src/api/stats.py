@@ -12,6 +12,7 @@ from api import (
 )
 import community_consent
 import episode_runs
+from config import resolve_download_history_retention_days
 # The ledger's own billable predicate, so this endpoint lists exactly the rows
 # the totals are summed from rather than re-deriving the rule.
 from database.stats import _day_window, _ledger_row_is_billable
@@ -211,6 +212,22 @@ def get_cleanup_stats():
     if invalid:
         return error_response(_DATE_PARAM_ERROR.format(name=invalid), 400)
     return json_response(get_database().get_cleanup_stats(**params))
+
+
+@api.route('/stats/downloads', methods=['GET'])
+@log_request
+def get_download_stats():
+    """Summary of episode download history; from/to select whole days of the `tz` zone (default UTC), inclusive."""
+    db = get_database()
+    params = _date_scope_params()
+    invalid = _invalid_date_param(params)
+    if invalid:
+        return error_response(_DATE_PARAM_ERROR.format(name=invalid), 400)
+    return json_response({
+        'enabled': db.get_setting_bool('download_history_enabled', True),
+        'retentionDays': resolve_download_history_retention_days(db),
+        **db.get_download_stats(**params),
+    })
 
 
 @api.route('/stats/adsieve', methods=['GET'])
