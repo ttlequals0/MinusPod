@@ -200,6 +200,10 @@ vi.mock('../api/stats', () => ({
   getAudioMatchingStats: (...args: unknown[]) => mockGetAudioMatchingStats(...args),
   getAdSieveStats: (...args: unknown[]) => mockGetAdSieveStats(...args),
   getSponsorBlockStats: (...args: unknown[]) => mockGetSponsorBlockStats(...args),
+  getDownloadStats: vi.fn().mockResolvedValue({
+    enabled: true, retentionDays: 90, totals: { downloads: 0, requests: 0, uniqueClients: 0, uniqueEpisodes: 0 },
+    bySubscriber: [], byPodcast: [], byClient: [], byBlockedClient: [], byDay: [],
+  }),
 }));
 vi.mock('../api/communityNetwork', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/communityNetwork')>()),

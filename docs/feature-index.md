@@ -233,6 +233,7 @@
 | Request signing | Signs webhook requests so receivers can verify them | [Request signing](api-and-webhooks.md#request-signing) |
 | Email notifications | Sends the same events by native email | [Email notifications](api-and-webhooks.md#email-notifications) |
 | Download history | Records who downloaded which episode, with optional geo lookup | [Download history](download-history.md#what-is-recorded) |
+| Download statistics | Summarizes downloads by day, subscriber key, podcast and app on the Stats page | [Downloads section](web-interface.md#downloads-section) |
 | Configuration import and export | Exports and restores settings and feed configuration | [Configuration import and export](configuration-import-export.md#ui-and-api) |
 | Diagnostic export | Downloads log events and episode ratings from the last 1, 6 or 24 hours | [Diagnostic export](web-interface.md#diagnostic-export) |
 

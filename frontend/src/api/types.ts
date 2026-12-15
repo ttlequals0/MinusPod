@@ -1129,8 +1129,8 @@ export interface Settings {
   differentialMeasuredCorrMax: SettingValueNumber;
   differentialHoldMinSeconds: SettingValueNumber;
   heldWidenSeconds: SettingValueNumber;
-  cutEdgePauseDropDb?: SettingValueNumber;
-  cutEdgeCrossfadeMs?: SettingValueNumber;
+  cutEdgePauseDropDb: SettingValueNumber;
+  cutEdgeCrossfadeMs: SettingValueNumber;
   daiDifferentialOverridesKeep: SettingValueBoolean;
   spliceVetoEnabled: SettingValueBoolean;
   audioAnalysisEnabled: SettingValueBoolean;
@@ -1385,8 +1385,8 @@ export interface Settings {
     differentialMeasuredCorrMax: number;
     differentialHoldMinSeconds: number;
     heldWidenSeconds: number;
-    cutEdgePauseDropDb?: number;
-    cutEdgeCrossfadeMs?: number;
+    cutEdgePauseDropDb: number;
+    cutEdgeCrossfadeMs: number;
     daiDifferentialOverridesKeep: boolean;
     spliceVetoEnabled: boolean;
     audioAnalysisEnabled: boolean;

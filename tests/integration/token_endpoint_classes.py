@@ -84,6 +84,7 @@ TOKEN_ALLOWED = frozenset({
     'api.get_adsieve_stats',
     'api.get_sponsorblock_stats',
     'api.get_audio_matching_stats',
+    'api.get_download_stats',
     'api.get_audio_settings',
     'api.get_available_models',
     'api.get_changelog',

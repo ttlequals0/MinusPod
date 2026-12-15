@@ -30,8 +30,12 @@ def _reader(case):
     return read
 
 
+def _place(*args, **kwargs):
+    return snap._place_word_edge(*args, **kwargs)[:3]
+
+
 def _edge(edge, side, words, reader):
-    return snap._snap_word_edge(edge, side, words, energy_reader=reader)
+    return _place(edge, side, words, energy_reader=reader)
 
 
 def _marker_edges(marker, segments, reader, *, prior_end=None, next_start=None, duration=4000.0,
@@ -277,6 +281,6 @@ def test_an_edge_with_no_span_near_it_reads_the_audio():
 def test_a_span_out_of_reach_still_lets_the_audio_place_the_edge():
     words = _words(('one.', 99.0, 99.4), ('two', 100.1, 100.5), ('three', 100.6, 101.0))
     far = [{'start': 98.75, 'end': 98.85, 'duration': 0.1}]  # inside the read window, beyond reach
-    edge, pause, acoustic = snap._snap_word_edge(100.3, 'start', words, spans=far,
+    edge, pause, acoustic = _place(100.3, 'start', words, spans=far,
                                                  energy_reader=_flat([(99.45, 100.05)]))
     assert acoustic is True and abs(edge - 100.02) < 0.011 and pause > 0.5

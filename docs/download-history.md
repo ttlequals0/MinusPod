@@ -61,4 +61,6 @@ Geo lookup is off by default. When on:
 
 `GET /api/v1/history/downloads` with `page`, `limit`, `sortBy` (`last_seen_at`, `podcast`, `client_ip`, `location`, `subscriber`), `sortDir`, `podcastSlug`, `subscriberKeyId`, `since`, `until` (both `YYYY-MM-DD`) and `search`. Each row carries the episode and podcast, client IP, user agent, location fields and `geoStatus`, `subscriberLabel`, `subscriberKeyId`, `subscriberRevoked`, first and last seen times, `requestCount`, `lastRequestLine`, `lastRequestHeaders` and `userAgentBlocked` (true when the user agent already matches the JIT blocked list). Revoke a subscriber with `DELETE /api/v1/feeds/{slug}/subscriber-keys/{id}` and list all keys with `GET /api/v1/feeds/subscriber-keys`. See the OpenAPI document for the response shape.
 
+`GET /api/v1/stats/downloads` summarizes the rows with `from`, `to` (whole days, both included), `tz` and `podcastSlug`: totals plus breakdowns by subscriber, podcast, client app (blocked clients listed separately in `byBlockedClient`) and day. Subscribers are capped at 50, and the day series starts on `from` when given.
+
 [< Docs index](README.md) | [Feature index](feature-index.md)

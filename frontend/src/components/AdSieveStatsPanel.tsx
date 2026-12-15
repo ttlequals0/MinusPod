@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -10,6 +10,7 @@ import { subHeading, TILE_GRID } from './pageStyles';
 import { BreakdownList, COMPACT_GRID_3, CompactMetric, Group, SubPanel } from './StatsParts';
 import { VOTE_REASON_LABELS } from './AdSieveVoteButtons';
 import { useThemeColors } from '../hooks/useThemeColors';
+import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
 import type { AdSieveStats } from '../api/stats';
 import { getNetworkStats, NETWORK_STATS_KEY } from '../api/communityNetwork';
 import { TIER_LABEL } from '../api/patterns';
@@ -45,17 +46,7 @@ function ChangedPatternsPanel({ stats }: { stats: AdSieveStats }) {
 function NetworkGroup() {
   const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: NETWORK_STATS_KEY, queryFn: getNetworkStats });
   const theme = useThemeColors();
-  const tooltipStyle = useMemo(() => ({
-    contentStyle: {
-      backgroundColor: theme.card,
-      border: `1px solid ${theme.border}`,
-      borderRadius: 8,
-      color: theme.foreground,
-    },
-    labelStyle: { color: theme.foreground },
-    itemStyle: { color: theme.foreground },
-    cursor: { fill: theme.border, opacity: 0.3 },
-  }), [theme.card, theme.border, theme.foreground]);
+  const tooltipStyle = useChartTooltipStyle();
 
   const stats = data?.stats;
   let body: ReactNode;

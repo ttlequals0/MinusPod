@@ -12,6 +12,7 @@ import {
   getModelUsageStats, getEpisodeCostStats, getEpisodeCostRuns, getLedgerFilterOptions,
   getSpendAttempts, getSystemOneStats, getLlmStats, getAudioMatchingStats, getAdSieveStats, getSponsorBlockStats, ModelUsageQueryParams, EpisodeCostQueryParams,
 } from '../api/stats';
+import DownloadsSection from './stats/DownloadsSection';
 import ProcessingRunsTable from '../components/ProcessingRunsTable';
 import { getCueAggregateStats } from '../api/cueDetections';
 import { feedsQueryOptions } from '../api/feeds';
@@ -20,6 +21,7 @@ import { cacheHit, formatCost, formatDateTime, formatElapsed, formatTokenCount }
 import { resolveWeekStart, rotateWeek, useDisplayPrefs } from '../utils/displayPrefs';
 import { Skeleton, SkeletonStatCards, SkeletonChart, SkeletonRows } from '../components/Skeleton';
 import { useThemeColors } from '../hooks/useThemeColors';
+import { useChartTooltipStyle } from '../hooks/useChartTooltipStyle';
 import { Pagination } from '../components/Pagination';
 import { SortHeader, useSortState } from '../components/SortHeader';
 import DisclosureButton from '../components/DisclosureButton';
@@ -630,20 +632,7 @@ export default function StatsPage() {
   const podcastLabelMax = narrow ? 13 : 15;
   const [podcastFilter, setPodcastFilter] = useState('');
 
-  // itemStyle matters: without it the value line keeps recharts' dark default
-  // and is unreadable on the dark card. cursor replaces the default light grey
-  // rect, which read as a second bar rather than a hover highlight (#592).
-  const tooltipStyle = useMemo(() => ({
-    contentStyle: {
-      backgroundColor: theme.card,
-      border: `1px solid ${theme.border}`,
-      borderRadius: 8,
-      color: theme.foreground,
-    },
-    labelStyle: { color: theme.foreground },
-    itemStyle: { color: theme.foreground },
-    cursor: { fill: theme.border, opacity: 0.3 },
-  }), [theme.card, theme.border, theme.foreground]);
+  const tooltipStyle = useChartTooltipStyle();
 
   const { data: feeds } = useQuery({ ...feedsQueryOptions, select: (r) => r.feeds });
 
@@ -908,6 +897,7 @@ export default function StatsPage() {
     { id: 'stats-systemone', label: 'System One', show: true },
     { id: 'stats-cleanup', label: 'Cleanup', show: true },
     { id: 'stats-audio-matching', label: 'Audio matching', show: true },
+    { id: 'stats-downloads', label: 'Downloads', show: true },
     { id: 'stats-adsieve', label: 'AdSieve', show: true },
     { id: 'stats-sponsorblock', label: 'SponsorBlock', show: true },
     { id: 'stats-podcasts', label: 'Podcasts', show: sortedPodcasts.length > 0 },
@@ -1201,7 +1191,7 @@ export default function StatsPage() {
         <h2 className={`${cardTitle} mb-1`}>Spend</h2>
         <p className="text-sm text-muted-foreground mb-4">
           Spend by provider, model and episode, including failed or cancelled runs.
-          Filters apply to spend, calls and pattern cleanup. Dates are whole days in your time zone.
+          Filters apply to spend, calls, pattern cleanup and downloads. Dates are whole days in your time zone.
         </p>
 
         <div className={`${filterGrid} lg:grid-cols-5 mb-3`}>
@@ -1551,6 +1541,8 @@ export default function StatsPage() {
           </p>
         )}
       </div>
+
+      <DownloadsSection from={ledgerFrom} to={ledgerTo} podcastSlug={ledgerPodcast} />
 
       <div id="stats-adsieve" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
         <h2 className={`${cardTitle} mb-1`}>AdSieve (Beta)</h2>

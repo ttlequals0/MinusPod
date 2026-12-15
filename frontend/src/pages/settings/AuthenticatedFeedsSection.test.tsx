@@ -1,10 +1,11 @@
 /** Component tests for the key toggle and regenerate controls in AuthenticatedFeedsSection.tsx. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AuthenticatedFeedsSection from './AuthenticatedFeedsSection';
 import type { Settings } from '../../api/types';
+import { SettingsSectionTargetContext } from '../../context/SettingsSectionTargetContext';
 
 const mockGetSettings = vi.fn();
 const mockUpdateSettings = vi.fn();
@@ -277,5 +278,27 @@ describe('AuthenticatedFeedsSection gPodder warning', () => {
     await userEvent.click(await screen.findByRole('switch', { name: 'Require key in feed URLs' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(mockUpdateSettings).toHaveBeenCalledWith({ feedAuthEnabled: true });
+  });
+});
+
+describe('AuthenticatedFeedsSection deep link', () => {
+  it('opens and scrolls to the section for /settings#authenticated-feeds', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    mockGetSettings.mockResolvedValue(makeSettings());
+    render(
+      <QueryClientProvider client={makeClient()}>
+        <SettingsSectionTargetContext.Provider value={{ id: 'authenticated-feeds', seq: 'k1' }}>
+          <AuthenticatedFeedsSection />
+        </SettingsSectionTargetContext.Provider>
+      </QueryClientProvider>,
+    );
+    const root = await waitFor(() => {
+      const el = document.getElementById('authenticated-feeds');
+      if (!el) throw new Error('section anchor missing');
+      return el;
+    });
+    await waitFor(() => expect(scroll.mock.contexts).toContain(root));
+    expect(await screen.findByRole('heading', { name: 'Download history' })).toBeDefined();
   });
 });

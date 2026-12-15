@@ -4611,6 +4611,157 @@ paths:
         '400':
           $ref: '#/components/responses/LedgerDateBadRequest'
 
+  /stats/downloads:
+    get:
+      tags:
+        - Stats
+      summary: Download history summary
+      description: |
+        Totals and breakdowns over the download history rows, filtered on
+        `last_seen_at`. `from` and `to` are whole days of the `tz` zone (default
+        UTC), both included. A value that does not parse is a 400. A row is one
+        client download (repeats within 15 minutes merge); `requests` sums the
+        merged request counts. `uniqueClients` counts distinct IP and user agent
+        pairs. When download history is disabled the response keeps its shape
+        and covers the rows that still exist.
+
+        `bySubscriber` has one row per subscriber key with downloads in range,
+        plus one row with a null `subscriberKeyId` for downloads without a key.
+        It holds at most the 50 keys with the most downloads. `byPodcast` and
+        `byClient` hold the top 10 by downloads. `byClient` lists clients whose user agent
+        is not blocked and `byBlockedClient` those whose user agent matches the blocked list at
+        read time, as in History downloads. `client` is the first product token of the user agent
+        (`Unknown` when empty). `byDay` is a continuous series of calendar days in the `tz` zone,
+        oldest first, with 0 for days without downloads. It runs from `from`
+        (else the first day with downloads) to `to` (else today), never past today, and is empty
+        when no rows are in scope.
+      operationId: getDownloadStats
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+          description: First day of the range (YYYY-MM-DD) in the tz zone.
+        - name: to
+          in: query
+          schema:
+            type: string
+          description: Last day of the range (YYYY-MM-DD) in the tz zone, included.
+        - name: tz
+          in: query
+          schema:
+            type: string
+          description: IANA time zone (for example Europe/Stockholm). Missing or invalid values mean UTC.
+        - name: podcastSlug
+          in: query
+          schema:
+            type: string
+          description: Limit the summary to one feed.
+      responses:
+        '200':
+          description: Download summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, retentionDays, totals, bySubscriber, byPodcast, byClient, byBlockedClient, byDay]
+                properties:
+                  enabled:
+                    type: boolean
+                    description: The download history setting.
+                  retentionDays:
+                    type: integer
+                    description: Days download rows are kept.
+                  totals:
+                    type: object
+                    required: [downloads, requests, uniqueClients, uniqueEpisodes]
+                    properties:
+                      downloads:
+                        type: integer
+                      requests:
+                        type: integer
+                      uniqueClients:
+                        type: integer
+                      uniqueEpisodes:
+                        type: integer
+                  bySubscriber:
+                    type: array
+                    items:
+                      type: object
+                      required: [subscriberKeyId, label, feedSlug, feedTitle, revoked, downloads, requests, distinctIps, lastSeenAt]
+                      properties:
+                        subscriberKeyId:
+                          type: [string, 'null']
+                          description: Null for downloads with no subscriber key.
+                        label:
+                          type: [string, 'null']
+                        feedSlug:
+                          type: [string, 'null']
+                        feedTitle:
+                          type: [string, 'null']
+                        revoked:
+                          type: boolean
+                        downloads:
+                          type: integer
+                        requests:
+                          type: integer
+                        distinctIps:
+                          type: integer
+                        lastSeenAt:
+                          type: string
+                  byPodcast:
+                    type: array
+                    items:
+                      type: object
+                      required: [slug, title, downloads, requests, uniqueClients]
+                      properties:
+                        slug:
+                          type: string
+                        title:
+                          type: string
+                        downloads:
+                          type: integer
+                        requests:
+                          type: integer
+                        uniqueClients:
+                          type: integer
+                  byClient:
+                    type: array
+                    items:
+                      type: object
+                      required: [client, downloads, requests]
+                      properties:
+                        client:
+                          type: string
+                        downloads:
+                          type: integer
+                        requests:
+                          type: integer
+                  byBlockedClient:
+                    type: array
+                    items:
+                      type: object
+                      required: [client, downloads, requests]
+                      properties:
+                        client:
+                          type: string
+                        downloads:
+                          type: integer
+                        requests:
+                          type: integer
+                  byDay:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, downloads]
+                      properties:
+                        date:
+                          type: string
+                        downloads:
+                          type: integer
+        '400':
+          $ref: '#/components/responses/LedgerDateBadRequest'
+
   /stats/audio-matching:
     get:
       tags:

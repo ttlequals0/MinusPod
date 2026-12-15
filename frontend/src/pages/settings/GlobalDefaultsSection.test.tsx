@@ -67,6 +67,10 @@ function Harness({ onCommit, overrides }: {
         onRequireManualApprovalDefaultChange={() => {}}
         preciseCutEdges={false}
         onPreciseCutEdgesChange={() => {}}
+        cutEdgePauseDropDb={15}
+        onCutEdgePauseDropDbChange={() => {}}
+        cutEdgeCrossfadeMs={40}
+        onCutEdgeCrossfadeMsChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -119,6 +123,10 @@ function PodpingHarness({ onCommit }: { onCommit: (payload: PodpingState) => voi
         onRequireManualApprovalDefaultChange={() => {}}
         preciseCutEdges={false}
         onPreciseCutEdgesChange={() => {}}
+        cutEdgePauseDropDb={15}
+        onCutEdgePauseDropDbChange={() => {}}
+        cutEdgeCrossfadeMs={40}
+        onCutEdgeCrossfadeMsChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -284,6 +292,10 @@ function LowAdYieldHarness({ onCommit }: { onCommit: (payload: LowAdYieldState) 
         onRequireManualApprovalDefaultChange={() => {}}
         preciseCutEdges={false}
         onPreciseCutEdgesChange={() => {}}
+        cutEdgePauseDropDb={15}
+        onCutEdgePauseDropDbChange={() => {}}
+        cutEdgeCrossfadeMs={40}
+        onCutEdgeCrossfadeMsChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction={lowAdYieldAction}
@@ -363,6 +375,10 @@ function EpisodeLogHarness({ onCommit }: { onCommit: (payload: EpisodeLogState) 
         onRequireManualApprovalDefaultChange={() => {}}
         preciseCutEdges={false}
         onPreciseCutEdgesChange={() => {}}
+        cutEdgePauseDropDb={15}
+        onCutEdgePauseDropDbChange={() => {}}
+        cutEdgeCrossfadeMs={40}
+        onCutEdgeCrossfadeMsChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -445,6 +461,10 @@ function TextRecurrenceHintsHarness({ onCommit }: { onCommit: (payload: TextRecu
         onRequireManualApprovalDefaultChange={() => {}}
         preciseCutEdges={false}
         onPreciseCutEdgesChange={() => {}}
+        cutEdgePauseDropDb={15}
+        onCutEdgePauseDropDbChange={() => {}}
+        cutEdgeCrossfadeMs={40}
+        onCutEdgeCrossfadeMsChange={() => {}}
         heldWidenSeconds={0}
         onHeldWidenSecondsChange={() => {}}
         lowAdYieldAction="nothing"
@@ -518,6 +538,7 @@ describe('GlobalDefaultsSection: Precise cut edges toggle', () => {
       <Harness
         onCommit={() => {}}
         overrides={{
+          preciseCutEdges: true,
           onCutEdgePauseDropDbChange: onDropChange,
           onCutEdgeCrossfadeMsChange: onFadeChange,
         }}
@@ -538,6 +559,14 @@ describe('GlobalDefaultsSection: Precise cut edges toggle', () => {
     await user.clear(fadeInput);
     await user.type(fadeInput, '80');
     expect(onFadeChange).toHaveBeenLastCalledWith(80);
+  });
+});
+
+describe('GlobalDefaultsSection: Precise cut edges inputs visibility', () => {
+  it('hides pause drop and crossfade inputs while the toggle is off', () => {
+    render(<Harness onCommit={() => {}} />);
+    expect(screen.queryByLabelText('Pause drop below speech (dB)')).toBeNull();
+    expect(screen.queryByLabelText('Cut edge crossfade (ms)')).toBeNull();
   });
 });
 

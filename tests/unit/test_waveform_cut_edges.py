@@ -24,6 +24,10 @@ from utils.time import adjust_timestamp
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _snap_word_edge(*args, **kwargs):
+    return snap._place_word_edge(*args, **kwargs)[:3]
+
+
 def _words(*items):
     return [{'word': w, 'start': s, 'end': e} for w, s, e in items]
 
@@ -58,8 +62,8 @@ def test_a_dip_15_db_under_speech_is_a_pause_at_the_default_drop():
 def test_drop_passes_through_the_word_snap():
     words = _words(('one', 99.0, 99.9), ('two', 100.5, 101.0), ('three', 101.1, 101.6))
     reader = _profile(dips=[(99.95, 100.45, -41.0)])
-    strict = snap._snap_word_edge(100.7, 'start', words, energy_reader=reader, drop_db=20.0)
-    loose = snap._snap_word_edge(100.7, 'start', words, energy_reader=reader, drop_db=15.0)
+    strict = _snap_word_edge(100.7, 'start', words, energy_reader=reader, drop_db=20.0)
+    loose = _snap_word_edge(100.7, 'start', words, energy_reader=reader, drop_db=15.0)
     # 20 dB: no pause, only the quietest-gap-frame fallback; 15 dB: the whole pause.
     assert strict[1] == pytest.approx(snap.QUIET_FRAME_PAUSE_S)
     assert loose[2] is True and loose[1] == pytest.approx(0.5, abs=0.011)
@@ -74,7 +78,7 @@ def test_no_pause_edge_goes_to_the_quietest_gap_frame():
     words = _words(('one', 99.0, 99.6), ('two', 99.6, 100.30), ('three', 100.34, 101.0),
                    ('four', 101.0, 101.5))
     reader = _profile(dips=[(100.30, 100.32, -37.0)])
-    edge, pause, acoustic = snap._snap_word_edge(100.6, 'start', words, energy_reader=reader)
+    edge, pause, acoustic = _snap_word_edge(100.6, 'start', words, energy_reader=reader)
     assert acoustic is True
     assert 100.30 <= edge <= 100.34
     assert pause == pytest.approx(snap.QUIET_FRAME_PAUSE_S)
@@ -84,7 +88,7 @@ def test_quiet_frame_never_inside_a_word():
     words = _words(('one', 99.0, 99.6), ('two', 99.6, 100.30), ('three', 100.34, 101.0))
     # The deepest dip is inside "three"; only the gap frame may be used.
     reader = _profile(dips=[(100.50, 100.52, -55.0), (100.30, 100.32, -37.0)])
-    edge, _pause, acoustic = snap._snap_word_edge(100.6, 'start', words, energy_reader=reader)
+    edge, _pause, acoustic = _snap_word_edge(100.6, 'start', words, energy_reader=reader)
     assert acoustic is True and 100.30 <= edge <= 100.34
 
 
@@ -92,7 +96,7 @@ def test_quiet_frame_needs_a_real_drop():
     # A gap frame only 2 dB under the speech is no better than the transcript: old fallback.
     words = _words(('one', 99.0, 99.6), ('two', 99.6, 100.30), ('three', 100.34, 101.0))
     reader = _profile(dips=[(100.30, 100.32, -27.0)])
-    edge, pause, acoustic = snap._snap_word_edge(100.6, 'start', words, energy_reader=reader)
+    edge, pause, acoustic = _snap_word_edge(100.6, 'start', words, energy_reader=reader)
     assert acoustic is False and pause is None
 
 
@@ -101,7 +105,7 @@ def test_quiet_frame_stays_in_reach():
                    ('four', 101.0, 103.0))
     # The only quiet gap frame is 2.4 s before the edge: out of reach, nothing moves acoustically.
     reader = _profile(dips=[(98.0, 98.04, -55.0)])
-    _edge, _pause, acoustic = snap._snap_word_edge(100.4, 'start', words, energy_reader=reader)
+    _edge, _pause, acoustic = _snap_word_edge(100.4, 'start', words, energy_reader=reader)
     assert acoustic is False
 
 
@@ -145,14 +149,14 @@ def test_quiet_frame_stays_in_the_transcript_gap_not_a_quieter_one_inside_the_ad
     # quieter; the edge must still stay in the 9.25-9.30 gap, keeping no ad word.
     words = _even_words()
     reader = _word_reader(words, dips=[(9.85, 9.90, -48.0)])
-    edge, _pause, acoustic = snap._snap_word_edge(9.30, 'start', words, energy_reader=reader)
+    edge, _pause, acoustic = _snap_word_edge(9.30, 'start', words, energy_reader=reader)
     assert acoustic is True and 9.25 <= edge <= 9.30
 
 
 def test_start_quiet_frame_never_cuts_kept_speech():
     words = _even_words()
     reader = _word_reader(words, dips=[(8.95, 9.00, -55.0)])  # quieter gap before "end."
-    edge, _pause, _ = snap._snap_word_edge(9.30, 'start', words, energy_reader=reader)
+    edge, _pause, _ = _snap_word_edge(9.30, 'start', words, energy_reader=reader)
     assert 9.25 <= edge <= 9.30
 
 
@@ -160,7 +164,7 @@ def test_end_quiet_frame_never_keeps_ad_speech_nor_cuts_kept_speech():
     # Ad ends with "end." (9.00-9.25); kept speech starts 9.30.
     words = _even_words()
     for dips in ([(9.55, 9.60, -55.0)], [(8.95, 9.00, -55.0)]):
-        edge, _pause, _ = snap._snap_word_edge(
+        edge, _pause, _ = _snap_word_edge(
             9.25, 'end', words, energy_reader=_word_reader(words, dips=dips))
         assert 9.25 <= edge <= 9.30, dips
 
@@ -178,7 +182,7 @@ def test_quiet_frame_never_jumps_words_to_a_sentence_boundary():
     # The edge sits in w34, 0.9 s after a quieter sentence gap; moving there would cut three kept words.
     words = _even_words()
     reader = _word_reader(words, dips=[(9.25, 9.30, -55.0)])
-    edge, _pause, acoustic = snap._snap_word_edge(10.21, 'start', words, energy_reader=reader)
+    edge, _pause, acoustic = _snap_word_edge(10.21, 'start', words, energy_reader=reader)
     assert acoustic is True and 10.15 <= edge <= 10.20
 
 
@@ -186,7 +190,7 @@ def test_no_quiet_frame_when_the_transcript_gap_has_no_frame():
     # Words abut at the boundary (no gap frame): never cross a word to a quieter gap.
     words = _words(('one.', 99.0, 100.0), ('two', 100.0, 100.3), ('three', 100.34, 101.0))
     reader = _profile(dips=[(100.30, 100.34, -55.0)])
-    edge, pause, acoustic = snap._snap_word_edge(100.0, 'start', words, energy_reader=reader)
+    edge, pause, acoustic = _snap_word_edge(100.0, 'start', words, energy_reader=reader)
     assert acoustic is False and pause is None and edge == 100.0
 
 
@@ -200,19 +204,19 @@ def test_soft_pause_start_move_never_keeps_an_ad_word():
     # A dip 16 dB under the speech over "and that": a pause at 15 dB, not at 20 dB. Moving the
     # start edge to its end would keep "and" and half of "that".
     reader = _profile(dips=[(100.10, 100.40, -41.0)])
-    edge, _pause, _ = snap._snap_word_edge(100.02, 'start', _SOFT, energy_reader=reader, drop_db=15.0)
+    edge, _pause, _ = _snap_word_edge(100.02, 'start', _SOFT, energy_reader=reader, drop_db=15.0)
     assert 100.0 <= edge <= 100.05
 
 
 def test_soft_pause_end_move_never_lands_inside_a_word():
     reader = _profile(dips=[(100.10, 100.40, -41.0)])
-    edge, _pause, _ = snap._snap_word_edge(100.52, 'end', _SOFT, energy_reader=reader, drop_db=15.0)
+    edge, _pause, _ = _snap_word_edge(100.52, 'end', _SOFT, energy_reader=reader, drop_db=15.0)
     assert 100.5 <= edge <= 100.55
 
 
 def test_soft_pause_guard_falls_back_to_the_gap_quiet_frame():
     reader = _profile(dips=[(100.10, 100.40, -41.0), (100.03, 100.05, -36.0)])
-    edge, pause, acoustic = snap._snap_word_edge(100.02, 'start', _SOFT, energy_reader=reader,
+    edge, pause, acoustic = _snap_word_edge(100.02, 'start', _SOFT, energy_reader=reader,
                                                  drop_db=15.0)
     assert acoustic is True and 100.0 <= edge <= 100.05
     assert pause == pytest.approx(snap.QUIET_FRAME_PAUSE_S)
@@ -221,9 +225,9 @@ def test_soft_pause_guard_falls_back_to_the_gap_quiet_frame():
 def test_deep_pause_moves_like_prod_even_across_words():
     # The same dip deep enough for the 20 dB rule: prod's drift correction stays as it was.
     reader = _profile(dips=[(100.10, 100.40, -50.0)])
-    start, _p, acoustic = snap._snap_word_edge(100.02, 'start', _SOFT, energy_reader=reader,
+    start, _p, acoustic = _snap_word_edge(100.02, 'start', _SOFT, energy_reader=reader,
                                                drop_db=15.0)
-    end, _p2, _ = snap._snap_word_edge(100.52, 'end', _SOFT, energy_reader=reader, drop_db=15.0)
+    end, _p2, _ = _snap_word_edge(100.52, 'end', _SOFT, energy_reader=reader, drop_db=15.0)
     assert acoustic is True
     assert start == pytest.approx(100.40 - snap.PAUSE_MARGIN_S, abs=0.011)
     assert end == pytest.approx(100.10 + snap.PAUSE_MARGIN_S, abs=0.011)
@@ -250,20 +254,26 @@ def test_start_edge_snaps_into_near_digital_silence_despite_word_times():
     assert ad['edge_snap']['start']['mode'] == 'digital_silence'
 
 
+def test_digital_silence_beyond_max_move_is_ignored():
+    frames = _splice_reader()(99.5, 101.0)
+    assert snap._digital_silence_edge(100.0, 'start', frames, 99.5, max_move_s=snap.MAX_MOVE_S) is not None
+    assert snap._digital_silence_edge(100.0, 'start', frames, 99.5, max_move_s=0.05) is None
+
+
 def test_end_edge_snaps_into_near_digital_silence():
-    edge, _pause, acoustic = snap._snap_word_edge(100.37, 'end', _SPLICE, energy_reader=_splice_reader())
+    edge, _pause, acoustic = _snap_word_edge(100.37, 'end', _SPLICE, energy_reader=_splice_reader())
     assert acoustic is True and 100.15 <= edge <= 100.17
 
 
 def test_one_silent_frame_is_not_digital_silence():
     # 10 ms under -60 dBFS is a dip, not a splice: the word guard still holds.
-    edge, _pause, _ = snap._snap_word_edge(100.0, 'start', _SPLICE,
+    edge, _pause, _ = _snap_word_edge(100.0, 'start', _SPLICE,
                                            energy_reader=_splice_reader(((100.15, 100.16, -73.0),)))
     assert not 100.1 < edge < 100.2
 
 
 def test_digital_silence_out_of_reach_is_ignored():
-    edge, _pause, _ = snap._snap_word_edge(
+    edge, _pause, _ = _snap_word_edge(
         100.0, 'start', _SPLICE, energy_reader=_splice_reader(((100.55, 100.60, -90.0),)))
     assert edge < 100.5
 
@@ -272,7 +282,7 @@ def test_edge_already_in_digital_silence_stays():
     # A jingle-bounded outro edge sitting in a long silent run: the digital rule leaves it alone.
     words = _words(('bye.', 99.0, 99.8), ('next', 102.0, 102.5))
     reader = _profile(level=-20.0, dips=[(99.85, 101.5, -100.0)])
-    edge, _pause, _ = snap._snap_word_edge(100.5, 'start', words, energy_reader=reader)
+    edge, _pause, _ = _snap_word_edge(100.5, 'start', words, energy_reader=reader)
     assert edge == 100.5
 
 
@@ -281,7 +291,7 @@ def test_a_20_db_pause_still_wins_over_a_nearer_digital_silence():
     # prod's pause move stays exactly as it was.
     words = _words(('bye.', 99.0, 99.5), ('next', 103.0, 103.5))
     reader = _profile(level=-20.0, dips=[(99.70, 99.73, -65.0), (99.90, 100.90, -100.0)])
-    edge, _pause, acoustic = snap._snap_word_edge(99.6, 'start', words, energy_reader=reader)
+    edge, _pause, acoustic = _snap_word_edge(99.6, 'start', words, energy_reader=reader)
     assert acoustic is True and edge == pytest.approx(100.90 - snap.PAUSE_MARGIN_S, abs=0.011)
 
 
@@ -300,7 +310,7 @@ def test_cue_snapped_and_locked_edges_never_move_to_digital_silence():
 def test_start_edge_hugging_the_kept_speech_moves_into_the_pause():
     words = _words(('one.', 99.0, 100.0), ('two', 100.8, 101.3))
     reader = _profile(dips=[(100.0, 100.8, -70.0)])
-    edge, room, acoustic = snap._snap_word_edge(100.02, 'start', words, energy_reader=reader)
+    edge, room, acoustic = _snap_word_edge(100.02, 'start', words, energy_reader=reader)
     assert acoustic is True
     assert edge == pytest.approx(100.0 + snap.FADE_ROOM_S, abs=0.011)
     assert room == pytest.approx(snap.FADE_ROOM_S, abs=0.011)
@@ -309,7 +319,7 @@ def test_start_edge_hugging_the_kept_speech_moves_into_the_pause():
 def test_end_edge_hugging_the_kept_speech_moves_into_the_pause():
     words = _words(('one.', 99.0, 100.0), ('two', 100.8, 101.3))
     reader = _profile(dips=[(100.0, 100.8, -70.0)])
-    edge, room, _ = snap._snap_word_edge(100.79, 'end', words, energy_reader=reader)
+    edge, room, _ = _snap_word_edge(100.79, 'end', words, energy_reader=reader)
     assert edge == pytest.approx(100.8 - snap.FADE_ROOM_S, abs=0.011)
     assert room == pytest.approx(snap.FADE_ROOM_S, abs=0.011)
 
@@ -319,24 +329,24 @@ def test_fade_room_move_never_passes_a_word():
     # 100.7 (end): the fade-room move stops at the word, never keeping or cutting part of it.
     reader = _profile(dips=[(100.0, 100.8, -70.0)])
     start_words = _words(('one.', 99.0, 100.0), ('two', 100.1, 101.3))
-    edge, _room, _ = snap._snap_word_edge(100.02, 'start', start_words, energy_reader=reader)
+    edge, _room, _ = _snap_word_edge(100.02, 'start', start_words, energy_reader=reader)
     assert 100.02 <= edge <= 100.1
     end_words = _words(('one.', 99.0, 100.7), ('two', 100.8, 101.3))
-    edge, _room, _ = snap._snap_word_edge(100.79, 'end', end_words, energy_reader=reader)
+    edge, _room, _ = _snap_word_edge(100.79, 'end', end_words, energy_reader=reader)
     assert 100.7 <= edge <= 100.79
 
 
 def test_fade_room_move_skips_an_edge_inside_a_word():
     reader = _profile(dips=[(100.0, 100.8, -70.0)])
     words = _words(('one.', 99.0, 100.05), ('two', 100.6, 101.3))
-    edge, _room, _ = snap._snap_word_edge(100.02, 'start', words, energy_reader=reader)
+    edge, _room, _ = _snap_word_edge(100.02, 'start', words, energy_reader=reader)
     assert edge == 100.02
 
 
 def test_edge_with_fade_room_in_a_pause_stays():
     words = _words(('one.', 99.0, 100.0), ('two', 100.8, 101.3))
     reader = _profile(dips=[(100.0, 100.8, -70.0)])
-    edge, room, _ = snap._snap_word_edge(100.4, 'start', words, energy_reader=reader)
+    edge, room, _ = _snap_word_edge(100.4, 'start', words, energy_reader=reader)
     assert edge == 100.4 and room == pytest.approx(0.4, abs=0.011)
 
 
@@ -375,7 +385,7 @@ def test_unlocked_edge_still_gets_fade_room():
 def test_short_pause_room_is_the_whole_pause():
     words = _words(('one.', 99.0, 100.0), ('two', 100.15, 101.3))
     reader = _profile(dips=[(100.0, 100.15, -70.0)])
-    edge, room, _ = snap._snap_word_edge(100.01, 'start', words, energy_reader=reader)
+    edge, room, _ = _snap_word_edge(100.01, 'start', words, energy_reader=reader)
     assert edge == pytest.approx(100.15 - snap.PAUSE_MARGIN_S, abs=0.011)
     assert room == pytest.approx(0.15 - snap.PAUSE_MARGIN_S, abs=0.011)
 
@@ -568,4 +578,8 @@ def test_timeline_maps_agree_with_the_audio_after_many_crossfades(tmp_path):
     assert mapped == pytest.approx(60.0, abs=0.001)
     # Five crossfaded joins: the burst lands where every timeline map puts it (no 5 x 40 ms drift).
     assert _burst_onset(out) == pytest.approx(mapped, abs=0.015)
-    assert AudioProcessor().get_audio_duration(str(out)) == pytest.approx(120.0 - 50.0, abs=0.06)
+    # Against a plain-cut render, so encoder padding cancels out.
+    plain = tmp_path / 'plain.mp3'
+    AudioProcessor(replacement_sound_enabled=False).remove_ads(str(src), [dict(a) for a in ads], str(plain))
+    probe = AudioProcessor().get_audio_duration
+    assert probe(str(out)) == pytest.approx(probe(str(plain)), abs=0.005)

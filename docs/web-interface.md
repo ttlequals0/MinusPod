@@ -470,7 +470,7 @@ The filters, both tables' sort columns and directions, and both page numbers liv
 
 The SponsorBlock section shows what SponsorBlock marks did for YouTube episodes: segments cut, time removed, segments by category, lookups still waiting, watching or given up, segments you submitted, and the votes you sent. It reads stored data and ignores the filters, like the AdSieve section. See [YouTube Feeds](youtube-feeds.md#sponsorblock-statistics).
 
-A row of section links under the Stats heading jumps to Overview, Charts, Reviewer, Addressing, Audio cues, Spend, System One, Cleanup, AdSieve, SponsorBlock or Podcasts, so the ledger is one tap away on a phone. Links are listed only for sections on the page.
+A row of section links under the Stats heading jumps to Overview, Charts, Reviewer, Addressing, Audio cues, Spend, System One, Cleanup, Downloads, AdSieve, SponsorBlock or Podcasts, so the ledger is one tap away on a phone. Links are listed only for sections on the page.
 
 The AdSieve section ends with a Network group for the whole AdSieve network, not this instance. It lists patterns, sponsors, shows, active users (hint "Pattern or vote accepted"), patterns added in up to the last 7 UTC days (oldest first), the time of the latest change, and the patterns by tier and by category. A caption shows when the totals were last fetched. When AdSieve sync is off or no totals have been fetched yet, the group shows one line saying so and the rest of the section is unchanged.
 
@@ -482,6 +482,17 @@ The AdSieve section ends with a Network group for the whole AdSieve network, not
 Expanding a row shows its detail, including cache read, cache write and the hit rate. Every column is sortable server-side, so sorting spans the whole result rather than the current page.
 
 **Episode costs** lists one row per episode with its podcast, the models used, how many runs it took, the latest run's cost, its cumulative cost, and when it last spent anything. The two cost figures diverge once an episode has been reprocessed. The latest-run figure always describes the actual latest run and is not narrowed by the provider or model filter. The cumulative figure sums only the runs matching every filter. Each row links to its episode.
+
+#### Downloads section
+
+The Downloads section sums up podcast app downloads of your episodes. It uses the same date range and podcast filter as the Spend section. A download is one History > Downloads row, so repeat requests from one client within 15 minutes count once. Requests counts every raw request.
+
+- Four tiles show Downloads, Requests, Unique clients and Episodes downloaded.
+- Downloads per day is a bar chart with one bar per day. Days with no downloads show as zero.
+- By subscriber key has one row per key, up to the 50 with the most downloads: label (or "Unlabeled"), podcast, downloads, requests, distinct IPs and last seen time. A revoked key carries a Revoked badge. Downloads made without a subscriber key are one row named "No subscriber key". Many distinct IPs on one key can mean the key is shared.
+- Top podcasts and Top clients list the ten with the most downloads. Clients whose user agent is on the blocked list are left out of Top clients and shown in a separate Blocked clients list.
+
+Only days inside the download history retention window are counted, and the section says how many days are kept. If download history is off, the section says so and links to Settings. A subscriber key name or a podcast title opens History > Downloads filtered to it, with the same date range.
 
 ### Screenshots
 

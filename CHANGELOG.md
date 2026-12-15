@@ -8,6 +8,27 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.26] - 2026-12-15
+
+### Changed
+
+- Stats > Downloads lists blocked clients in their own Blocked clients table. Top clients now shows only clients that do not match a blocked user agent. The totals still count blocked clients. In the API, `GET /api/v1/stats/downloads` returns them in `byBlockedClient`.
+
+## [2.104.25] - 2026-12-15
+
+### Added
+
+- Stats has a Downloads section (#1219). It shows episode downloads by podcast apps, the raw request count, unique clients and episodes downloaded. Below are a downloads-per-day chart and tables by subscriber key, podcast and client app. The subscriber table lists distinct IPs and the last download for each key, so a shared or leaked key stands out. Rows link to History > Downloads with the same filter. The section uses the page's date range and podcast filter, and covers only the download history retention window (90 days by default). API: `GET /api/v1/stats/downloads`.
+- Precise cut edges now places cuts on the waveform as well as on word times (#1218). When no pause 20 dB below the speech is found, it tries shallower pauses and then the quietest point of the gap between two words. Near-digital silence within 0.5 s of an edge, which marks an inserted ad, is preferred over word times. A cut with no replacement clip is joined with an equal-power crossfade that leaves the episode length unchanged. Two settings under **Precise cut edges** in Settings > Global defaults tune it. **Pause drop below speech (dB)** (`cutEdgePauseDropDb`) takes 6 to 40, default 15. **Cut edge crossfade (ms)** (`cutEdgeCrossfadeMs`) takes 0 to 200, default 40, and 0 keeps plain cuts. They show only while Precise cut edges is on. Contributed by no84by.
+
+### Changed
+
+- With Precise cut edges on, an edge that already sits in a pause moves up to 0.25 s further into it, inside the same word gap, so the fade stays in the pause. Episodes processed earlier keep their cuts until reprocessed or recut.
+
+### Fixed
+
+- The tooltip value on a podcast's ad distribution chart is readable in the dark theme. It was black on the dark card.
+
 ## [2.104.24] - 2026-12-14
 
 ### Added
