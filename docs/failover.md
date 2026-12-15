@@ -191,4 +191,4 @@ The failover transcriber inherits `whisperMaxAttempts` unless `failoverWhisperMa
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

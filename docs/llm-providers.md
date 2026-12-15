@@ -523,4 +523,4 @@ The self-test also runs automatically in the background whenever the reviewer mo
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

@@ -1,6 +1,6 @@
 # AMD GPU Transcription (ROCm whisper.cpp)
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)
 
 ---
 

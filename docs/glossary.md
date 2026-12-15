@@ -49,7 +49,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **API token** - A long-lived `Authorization: Bearer mp_...` credential for scripts, created under Settings > Data and security > Security. It needs no CSRF header and has less authority than a session. [API & Webhooks > API tokens](api-and-webhooks.md#api-tokens)
 
-**Archive mode** - A per-feed retention setting that keeps every processed episode indefinitely, ignoring the global retention window and the "Clear all processed audio" action. Suits shows you never want swept, such as ones that stopped publishing. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
+**Archive mode** - A per-feed retention setting that keeps every processed episode indefinitely, ignoring the global retention window and the Reset all episodes action. Suits shows you never want swept, such as ones that stopped publishing. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 
 **Audio analysis** - A pre-detection pass over the audio itself (volume shifts, transitions, silence) whose signals feed the detector and validator. [How It Works > Audio Analysis](how-it-works.md#audio-analysis)
 
@@ -239,7 +239,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Offline queue** - An opt-in hold that parks an episode when the LLM provider or Whisper endpoint is unreachable, probes the service every few minutes, and re-queues the episode once it answers. It does not stop the queue: everything not waiting on that service keeps processing. [Configuration > Offline Queue](configuration.md#offline-queue)
 
-**One-line pattern match** - A text pattern match that found only an ad's opening or closing line, so the span is just that line. When it is too short to cut, it is held as "Unverified pattern bounds" and the Ad Reviewer looks for the other end. The marker carries `pattern_open_edge` (`start` or `end`) for the end not yet placed. [How It Works > Held for Review](how-it-works.md#held-for-review)
+**One-line pattern match** - A text pattern match that found only an ad's opening or closing line, so the span is only that line. When it is too short to cut, it is held as "Unverified pattern bounds" and the Ad Reviewer looks for the other end. The marker carries `pattern_open_edge` (`start` or `end`) for the end not yet placed. [How It Works > Held for Review](how-it-works.md#held-for-review)
 
 **OPML** - A portable list of podcast subscriptions. Export all or selected feeds using their original URLs or MinusPod's ad-free URLs, then import the file into another podcast app. [Web Interface > OPML export](web-interface.md#opml-export)
 
@@ -325,7 +325,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Rate-limit hold** - An opt-in hold that puts an episode back in the queue when the LLM provider answers a 429 carrying a reset time, and stops the queue claiming any work until that time passes. Unlike the offline queue it pauses everything, Play and Reprocess included. [Configuration > Rate-Limit Hold](configuration.md#rate-limit-hold)
 
-**Recut** - Re-cutting the retained original audio using the current ad markers, with no download, transcription, or LLM involved. What "Approve & Recut" does. [How It Works > Reprocessing Modes](how-it-works.md#reprocessing-modes)
+**Recut** - Re-cutting the retained original audio using the current ad markers, with no download, transcription, or LLM involved. It runs from **Recut now**, **Confirm and recut**, **Apply recuts** and Recut audio in the Reprocess menu. [How It Works > Reprocessing Modes](how-it-works.md#reprocessing-modes)
 
 **Reprocess modes** - *Reprocess* (the default, learned patterns plus LLM), *Full reprocess* (LLM only, called Full Analysis in Configuration), *Re-detect ads* (reuse the saved transcript), and *Recut audio*. [Configuration > Reprocessing](configuration.md#reprocessing)
 
@@ -477,4 +477,4 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **yt-dlp** - The command-line downloader MinusPod uses for YouTube. A pinned copy ships in the image, and a copy on the data volume updates daily. [YouTube Feeds > yt-dlp](youtube-feeds.md#yt-dlp)
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

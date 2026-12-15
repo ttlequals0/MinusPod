@@ -151,7 +151,7 @@ Off by default. API: `PUT /api/v1/settings/ad-detection` with `textRecurrenceHin
 
 ### Detection Tuning
 
-Settings > Detection > Ad detection has two subsections for tuning how aggressively the verification pass and the cross-fetch differential stage act on what they find. All six controls are database settings; API: `PUT /api/v1/settings/ad-detection` (see `openapi.yaml`).
+Settings > Detection > Ad detection has two subsections for tuning how aggressively the verification pass and the cross-fetch differential stage act on what they find. All of these controls are database settings; API: `PUT /api/v1/settings/ad-detection` (see `openapi.yaml`).
 
 **Verification pass** - governs standalone catches: ads pass 2 finds that pass 1 missed and that overlap no pass-1 marker.
 
@@ -287,7 +287,7 @@ The transcriber's Voice Activity Detection skips regions it classifies as silenc
 The VAD gap detector runs after the other stages and treats untranscribed spans as ad candidates:
 
 - **Head gap** at the top of the episode: cut whenever the first transcribed segment starts more than `VAD_GAP_START_MIN_SECONDS` (default 3s) into the audio and nothing already covers it.
-- **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (default 8s) AND have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
+- **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (default 8s) and have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
 - **Tail gap** at the bottom: cut when the span is at least `VAD_GAP_TAIL_MIN_SECONDS` (default 3s) and the postroll detector has not already marked it.
 
 Disable with `VAD_GAP_DETECTION_ENABLED=false` or via `PUT /api/v1/settings` `{"vadGapDetectionEnabled": false}`. It is not in the UI.
@@ -455,7 +455,7 @@ Short host asks have their own switch on the same card, off by default: **Detect
 - Only spans of 2 to 40 seconds in the interaction, self-promo and sponsor categories qualify. Each edge is snapped to a sentence start or end within 1.5 seconds of what the model returned; a span with no such edge keeps the normal floors. A span under 3 seconds keeps the short floor only when both edges land within 0.5 seconds of a sentence edge.
 - Off, nothing changes.
 
-To apply a new map to an already-processed feed, use **Re-render episodes with current segment actions** on the feed settings page (`POST /api/v1/feeds/{slug}/rerender-segments`). It recuts every processed episode that has a retained original, saved transcript, and ad detections. Other episodes are skipped, not counted as queued.
+To apply a new map to an already-processed feed, use **Re-render episodes** on the feed settings page (`POST /api/v1/feeds/{slug}/rerender-segments`). It recuts every processed episode that has a retained original, saved transcript, and ad detections. Other episodes are skipped, not counted as queued.
 
 ### Holding uncertain detections for review
 
@@ -496,7 +496,7 @@ Three automatic boosts stack on a feed's base priority. Each size is a setting u
 | New episode | 5 | The episode's publish date is within 48 hours of now, and the global **Process new episodes first** toggle (on by default) is on. |
 | Reprocess All | 0 | Bulk work: Reprocess All on a feed, or segment re-renders. The default of 0 keeps a backlog run behind everything else. |
 
-The defaults follow one rule: a request you make now beats backlog work. Raise the Reprocess All boost only if you want backfills to compete with new releases.
+The defaults put a request you make now ahead of backlog work. Raise the Reprocess All boost only if you want backfills to compete with new releases.
 
 Automatic changes only raise a queued episode's priority: pressing play on a queued episode lifts it to the play boost, and background refreshes never lower a boosted episode.
 
@@ -504,7 +504,7 @@ To override by hand, use the -/+ buttons on each row of the **Queue** page (`POS
 
 Changing a feed's queue priority restamps every episode of that feed still pending with the new base priority. API: `queuePriority` on `PATCH /api/v1/feeds/{slug}` (`high`, `normal`, or `low`); the boost sizes are `queueManualBoost`, `queueFreshBoost`, and `queueBulkBoost` (0-100) and the toggle is `processNewEpisodesFirst`, all on `PUT /api/v1/settings`.
 
-Within one feed and one priority you can choose the run order:
+<a id="processing-order"></a>Within one feed and one priority you can choose the run order (**Processing order** in Queue control and in Feed Settings):
 
 - `As queued` keeps queue order. `Oldest first` and `Newest first` follow the publish date; episodes without one go last.
 - The feed's episodes keep the same places in the queue; the order only decides which takes each place. Other feeds are not moved, and priorities still come first.
@@ -578,6 +578,19 @@ When MinusPod generates chapters and the chapters LLM finds parts of the episode
 
 API: `showNotesChapters` (boolean) on `PATCH /api/v1/feeds/{slug}`.
 
+### Chapter density
+
+The four fields under **Chapter density** in Settings > Output > Transcripts and chapters set how finely generated chapters split an episode:
+
+- **Target chapter length (seconds)** - 120 to 3600, default 600.
+- **Transcript window (seconds)** - 600 to 10800, default 2700. One LLM call per window.
+- **Maximum chapters** - 1 to 200, default 40.
+- **Shortest chapter (seconds)** - 30 to 900, default 180. Shorter chapters merge into the previous one.
+
+**Save chapter density** applies them from the next episode.
+
+API: `chapterTargetSeconds`, `chapterWindowSeconds`, `chapterMaxBoundaries` and `chapterMinDurationSeconds` on `PUT /api/v1/settings/ad-detection`. The target may not exceed the window, and the shortest chapter may not exceed the target.
+
 ### Episode duration filters
 
 The feed's **Episode filters** section has optional **Minimum (minutes)** and **Maximum (minutes)** fields. Leave either blank for no limit, then choose **Save duration limits**.
@@ -636,7 +649,7 @@ Global retention is in Settings > Data and security > Storage and retention and 
 - **Keep for N days** sets a window for this feed alone, for example short for a daily news show you never revisit, or long for a show you catch up on slowly.
 - **Archive, never delete** keeps every processed episode indefinitely. Use it for shows that have stopped publishing, where a swept episode is gone for good because the publisher's feed no longer carries it.
 
-An archived feed is also skipped by **Clear all processed audio** in Settings, which otherwise overrides the global retention window. A feed that inherits a globally disabled retention is still wiped by that action. An episode reset this way shows an "Audio removed" chip and is processed again when a podcast app requests it.
+An archived feed is also skipped by **Reset all episodes** in Settings, which otherwise overrides the global retention window. A feed that inherits a globally disabled retention is still wiped by that action. An episode reset this way shows an "Audio removed" chip and is processed again when a podcast app requests it.
 
 Archive keeps the pre-cut original audio as well as the cut version. To archive a show without the uncut copies, set **Original audio** to "Discard the uncut copy" on the same page.
 
@@ -752,7 +765,7 @@ A standby provider can also take over part way through a job when failover activ
 
 ### Several workers
 
-MinusPod runs several worker processes. Each keeps its own copy of provider settings, LLM tunables, timeouts and retries for 5 seconds, so the worker running your job is the one that matters: allow about 5 seconds.
+MinusPod runs several worker processes. Each keeps its own copy of provider settings, LLM tunables, timeouts and retries for 5 seconds, so allow about 5 seconds for the worker running your job to see a change.
 
 - Provider settings: the worker that handled the save sees the change at once, the others within about 5 seconds.
 - LLM tunables and chapter tunables are not refreshed on save, so every worker, including the one that handled it, can lag by up to 5 seconds.
@@ -903,7 +916,7 @@ Disabled patterns, patterns with no match within the Pattern Cleanup unused-days
 
 ### Splice check
 
-A long cut is held for review unless the audio carries evidence of an insertion point near its edges. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
+The global toggle **Hold long cuts without splice evidence** is in Settings > Detection > Ad detection. It holds a cut of 60 seconds or more for review unless the audio carries evidence of an insertion point near its edges. The rule applies only once the feed's splice calibration reads calibrated, after five episodes of history. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
 
 The per-feed **Splice check** setting, under Advanced on the feed's settings page, overrides the global either way, so a feed that can never satisfy the check stops being held without changing your other feeds.
 
@@ -1144,4 +1157,4 @@ API: `adaptiveRefreshEnabled` (boolean) and `adaptiveRefreshMaxMinutes` (integer
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

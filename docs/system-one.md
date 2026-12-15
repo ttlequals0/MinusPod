@@ -124,4 +124,4 @@ System One profiles and credentials are included in Configuration Import / Expor
 
 The adapter is ported from [MinusPodJev](https://github.com/ttlequals0/MinusPodJev), commit `8ef6033459d8d32b3437db915b9175c2241c34f0`. The upstream project is MIT licensed, and its notice is kept in [`src/systemone/LICENSE`](../src/systemone/LICENSE). Server, proxy authentication, response caching, and module-level metrics are not part of MinusPod's native adapter. Sponsor candidate lookup uses MinusPod's existing sponsor service.
 
-[< LLM providers](llm-providers.md) | [Docs index](README.md)
+[< LLM providers](llm-providers.md) | [Docs index](README.md) | [Feature index](feature-index.md)
