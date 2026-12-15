@@ -94,6 +94,8 @@ async function openSection(page: Page) {
   }
   await header.scrollIntoViewIfNeeded();
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
+  // Opening animates max-height for 300 ms inside a clipped box that scrolls to a focused field; a click in that window can lose its mouseup.
+  await expect(page.locator('#adsieve > div').last()).toHaveCSS('max-height', 'none');
 }
 
 test('sync history lists snapshots and restores through a confirm dialog', async ({ page }) => {

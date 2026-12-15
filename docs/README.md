@@ -15,7 +15,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Episode Processing Workflows](workflows.md) - visual map of the pipeline, the five processing modes, re-runs, and failure paths
 - [Videos](videos/README.md) - a UI tour, an animated walk through the pipeline, and one short video per feature, in portrait and landscape cuts, plus how to rebuild and re-record them
 - [Configuration & Experiments](configuration.md) - settings, per-stage LLM tuning, VAD gap detector, provider keys, ad reviewer, AdSieve (Beta), feed refresh and dormant feeds, scheduled backups
-- [Security, Storage & Custom Assets](security-and-storage.md) - remote access, login lockout, backups, custom ad markers
+- [Security, Storage & Custom Assets](security-and-storage.md) - local and remote access, login lockout, backups, custom ad markers
 - [Audio Cue Detection](audio-cues.md) - per-feed cue templates, the find-audio-cues scan, cue types, settings, and tuning
 - [Pattern Cleanup](pattern-cleanup.md) - scheduled or manual LLM review and statistics checks: trims, splits, renames, retirements, false-positive or contamination flags, approve/reject/undo, API
 - [AdSieve (Beta)](adsieve.md) - consent, syncing, voting and submitting patterns, the instance ID, sharing tiers, what is and is never sent, how the open-source server works

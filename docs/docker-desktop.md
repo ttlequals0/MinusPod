@@ -117,6 +117,8 @@ The first start downloads the image, around 3 GB. Wait for the command to finish
 
 A podcast app on your phone must reach the computer by its home-network address, not `localhost`.
 
+This works only with an app that fetches feeds from the phone. [Local access](security-and-storage.md#local-access) lists which apps do.
+
 1. Find the computer's address on your network.
    - Windows: run `ipconfig` and read the IPv4 Address of your Wi-Fi or Ethernet adapter.
    - Mac: open System Settings > Network, choose your connection and read the IP address.

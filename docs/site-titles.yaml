@@ -39,7 +39,7 @@ docs:
     description: "All configuration is in the web UI or REST API: per-stage LLM tuning, provider keys, the ad reviewer, feed refresh and scheduled backups."
   security-and-storage:
     title: "MinusPod security, remote access and backups"
-    description: "Remote access through an optional Cloudflare tunnel, login lockout, backups, storage and custom ad markers."
+    description: "Local access by podcast app, remote access through an optional Cloudflare tunnel, login lockout, backups, storage and custom ad markers."
   audio-cues:
     title: "Audio cue detection: catching ad-break chimes"
     description: "Some shows play a chime or stinger around an ad break. Set up per-feed cue templates, run the find-audio-cues scan and tune the settings."

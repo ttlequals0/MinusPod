@@ -251,6 +251,7 @@
 | Reset all episodes | Deletes processed audio and transcripts; keeps episode rows, history and patterns | [Reset all episodes](web-interface.md#reset-all-episodes) |
 | Scheduled database backups | Writes SQLite snapshots on a cron schedule, or on demand through the API | [Scheduled backups](configuration.md#scheduled-database-backups) |
 | Encrypted backup download | Downloads a passphrase-protected backup and restores from one | [Restore](security-and-storage.md#restore-and-passphrase-rotation) |
+| Local access | Lists the podcast apps that fetch feeds from the device, so MinusPod works on a LAN or VPN address with no public URL | [Local access](security-and-storage.md#local-access) |
 | Cloudflare tunnel | Gives remote access without port forwarding through a Compose tunnel profile | [Cloudflare tunnel](DEPLOYMENT.md#cloudflare-tunnel-optional) |
 
 ## Deployment and images

@@ -105,6 +105,8 @@ A subscribed feed lists an episode as soon as MinusPod discovers it, before it i
 
 Pocket Casts requests an unprocessed episode as soon as it sees it in the feed, which starts processing on feeds that list unprocessed episodes. See [When episodes appear in the feed](#when-episodes-appear-in-the-feed).
 
+Pocket Casts fetches feeds from its own servers, so the feed URL must be public. A LAN or VPN-only address cannot be added; see [Local access](security-and-storage.md#local-access).
+
 ### Recommended setup
 
 Turn on **Authenticated feeds** (Settings > Data and security > Authenticated feeds, described in [Security, Storage & Custom Assets](security-and-storage.md#authenticated-feeds-optional)) and subscribe with the keyed feed URL. A keyed URL is one only your instance's subscribers use. The key rides on the RSS, MP3, transcript, chapter and artwork URLs, so every request Pocket Casts makes for the show is authenticated. Pocket Casts has not fetched that URL before, so it sidesteps the stale copy described under [Served feeds are marked private](#served-feeds-are-marked-private).
