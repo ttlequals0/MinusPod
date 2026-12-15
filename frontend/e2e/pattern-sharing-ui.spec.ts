@@ -156,7 +156,14 @@ for (const theme of THEMES) {
       await shoot(page, 'b1', 'b1-list', theme);
 
       const select = page.getByLabel('Scope');
+      // A new scope is a new query key: the page swaps to a skeleton and rebuilds the list, so the badge is a new element after the response.
+      const filtered = page.waitForResponse((r) => {
+        const u = new URL(r.url());
+        return u.pathname.endsWith('/patterns') && u.searchParams.get('scope') === 'platform';
+      });
       await select.selectOption('platform');
+      await filtered;
+      await expect(tiles).toBeVisible();
       await expect(select).toHaveValue('platform');
       await select.scrollIntoViewIfNeeded();
       await shoot(page, 'b1', 'b1-filter', theme);
