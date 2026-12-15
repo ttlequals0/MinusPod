@@ -778,14 +778,15 @@ def _rerender_crosspass_from_original(slug, episode_id, original_audio_path,
                                       processed_path, planned_cuts,
                                       local_audio_processor, cut_barriers,
                                       hard_barriers=None, segments=None,
-                                      silence_spans=None, *, precise_cut_edges=False):
+                                      silence_spans=None, *, precise_cut_edges=False,
+                                      drop_db=None):
     """Render a final cross-pass union without mutating either input on failure.
     ``silence_spans`` are the pass-1 analyzer's (original coordinates) for the word-gap edge snap."""
     audio_segments = [dict(cut, beep=(cut['action_applied'] == 'beep'))
                       for cut in planned_cuts]
     audio_segments = cuts._snap_cut_edges_to_words(
         slug, episode_id, audio_segments, None, segments, original_audio_path,
-        silence_spans=silence_spans, precise_cut_edges=precise_cut_edges)
+        silence_spans=silence_spans, drop_db=drop_db, precise_cut_edges=precise_cut_edges)
     result = local_audio_processor.process_episode(
         original_audio_path, audio_segments, cut_barriers=cut_barriers,
         hard_barriers=hard_barriers)
@@ -915,7 +916,7 @@ def _render_barriers(hard, markers, rendered_cuts=(), pass1_cuts=None):
 def _recut_processed_audio(slug, episode_id, processed_path, v_ads_to_cut,
                             local_audio_processor,
                             cut_barriers=None, hard_barriers=None, segments=None, *,
-                            precise_cut_edges=False):
+                            precise_cut_edges=False, drop_db=None):
     """Re-cut the pass-1 processed audio with verification ads.
 
     Returns (processed_path, recut_applied, recut_ok): recut_applied is the cut
@@ -931,7 +932,7 @@ def _recut_processed_audio(slug, episode_id, processed_path, v_ads_to_cut,
     # file's audio around each edge instead.
     audio_segments = cuts._snap_cut_edges_to_words(
         slug, episode_id, audio_segments, None, segments, processed_path,
-        precise_cut_edges=precise_cut_edges)
+        drop_db=drop_db, precise_cut_edges=precise_cut_edges)
     recut_result = local_audio_processor.process_episode(
         processed_path, audio_segments,
         cut_barriers=cut_barriers, hard_barriers=hard_barriers)
@@ -994,8 +995,9 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
     v_corroborated_count). ``verification_ok`` is False when the pass did not
     complete, skipped included, so callers do not report a clean scan.
     """
-    # precise_cut_edges: read once per episode (processing.py, threaded via ctx).
+    # precise_cut_edges and cut_edge_pause_drop_db: read once per episode (processing.py, threaded via ctx).
     precise_cut_edges = getattr(ctx, 'precise_cut_edges', False)
+    cut_edge_pause_drop_db = getattr(ctx, 'cut_edge_pause_drop_db', None)
     if skip_verification:
         return 0, [], [], [], processed_path, 0, False, 0
     slug = ctx.slug
@@ -1309,6 +1311,7 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
                             crosspass_plan, local_audio_processor,
                             segments=original_segments, silence_spans=original_silence_spans,
                             precise_cut_edges=precise_cut_edges,
+                            drop_db=cut_edge_pause_drop_db,
                             **_render_barriers(protection.hard_orig, protection.holds_orig))
                     else:
                         audio_logger.info(
@@ -1318,6 +1321,7 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
                             slug, episode_id, processed_path, v_ads_to_cut,
                             local_audio_processor, segments=verification_segments,
                             precise_cut_edges=precise_cut_edges,
+                            drop_db=cut_edge_pause_drop_db,
                             **_render_barriers(protection.hard_proc, protection.holds_orig,
                                                pass1_cuts=protection.pass1_cuts),
                         )

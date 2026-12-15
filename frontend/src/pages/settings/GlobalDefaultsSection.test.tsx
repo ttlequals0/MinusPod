@@ -510,6 +510,35 @@ describe('GlobalDefaultsSection: Precise cut edges toggle', () => {
     const toggle = screen.getByRole('switch', { name: 'Precise cut edges' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
+
+  it('renders pause drop and crossfade inputs and commits changes', async () => {
+    const onDropChange = vi.fn();
+    const onFadeChange = vi.fn();
+    render(
+      <Harness
+        onCommit={() => {}}
+        overrides={{
+          onCutEdgePauseDropDbChange: onDropChange,
+          onCutEdgeCrossfadeMsChange: onFadeChange,
+        }}
+      />,
+    );
+    const dropInput = screen.getByLabelText('Pause drop below speech (dB)') as HTMLInputElement;
+    const fadeInput = screen.getByLabelText('Cut edge crossfade (ms)') as HTMLInputElement;
+    expect(dropInput.value).toBe('15');
+    expect(dropInput.min).toBe('6');
+    expect(dropInput.max).toBe('40');
+    expect(fadeInput.value).toBe('40');
+    expect(fadeInput.min).toBe('0');
+    expect(fadeInput.max).toBe('200');
+    const user = userEvent.setup();
+    await user.clear(dropInput);
+    await user.type(dropInput, '12.5');
+    expect(onDropChange).toHaveBeenLastCalledWith(12.5);
+    await user.clear(fadeInput);
+    await user.type(fadeInput, '80');
+    expect(onFadeChange).toHaveBeenLastCalledWith(80);
+  });
 });
 
 describe('GlobalDefaultsSection: Widen held ads', () => {

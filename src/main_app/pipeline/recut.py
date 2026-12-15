@@ -24,7 +24,7 @@ from config import (
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
     resolve_cue_gated_approval, resolve_held_widen_seconds, resolve_hold_for_review,
-    resolve_max_boundary_shift,
+    resolve_max_boundary_shift, resolve_cut_edge_pause_drop_db, resolve_edge_crossfade_s,
 )
 
 from utils.constants import EpisodeStatus
@@ -447,7 +447,8 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
                     run_stats=None, verification_count=0,
                     audio_cue_detections=0, owns_failure=True, progress=None,
                     podcast_row=None, hold_for_approval=False, extra_markers=None,
-                    precise_cut_edges=False):
+                    precise_cut_edges=False, cut_edge_pause_drop_db=None,
+                    edge_crossfade_s=None):
     """Recut mode (#422): re-cut the retained original from current ad detections.
 
     Re-times the saved transcript; no download, transcription, detection, LLM or
@@ -495,7 +496,11 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             raise Exception("No saved transcript segments; cannot recut")
 
         output_settings, normalize_enabled = common.resolve_output_settings(slug, podcast_row)
-        local_audio_processor = AudioProcessor(**output_settings)
+        drop_db = (resolve_cut_edge_pause_drop_db(db) if cut_edge_pause_drop_db is None
+                   else cut_edge_pause_drop_db)
+        crossfade_s = (resolve_edge_crossfade_s(db, precise_cut_edges=precise_cut_edges)
+                       if edge_crossfade_s is None else edge_crossfade_s)
+        local_audio_processor = AudioProcessor(**output_settings, edge_crossfade_s=crossfade_s)
         original_duration = (local_audio_processor.get_audio_duration(work_path)
                              or (segments[-1]['end'] if segments else 0))
         min_cut_confidence = common.get_min_cut_confidence()
@@ -535,6 +540,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             segments, work_path, original_duration,
             silence_spans=(_stored_silence_spans(slug, episode_id)
                            if precise_cut_edges else None),
+            drop_db=drop_db,
             precise_cut_edges=precise_cut_edges)
 
         audio_logger.info(

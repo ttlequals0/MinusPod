@@ -39,6 +39,7 @@ from config import (
     resolve_ad_detection_exclude_start_seconds,
     resolve_cue_gated_approval, resolve_feed_cue_settings, resolve_hold_for_review,
     coerce_bool_setting, resolve_max_uncorroborated_cut_share, resolve_precise_cut_edges,
+    resolve_cut_edge_pause_drop_db, resolve_edge_crossfade_s,
 )
 
 from database.podcasts import display_dai_platform, is_youtube_feed
@@ -326,6 +327,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     reprocess_mode = episode_data.get('reprocess_mode') if episode_data else None
     # precise_cut_edges: read once per episode, passed to every snap, repair and recut stage.
     precise_cut_edges = resolve_precise_cut_edges(db)
+    cut_edge_pause_drop_db = resolve_cut_edge_pause_drop_db(db)
+    edge_crossfade_s = resolve_edge_crossfade_s(db, precise_cut_edges=precise_cut_edges)
     # Only 'full' skips the learned-pattern DB. 'reprocess', 'llm' (#349) and the
     # default first run all keep patterns; any new mode keeps them unless added here.
     # Under none the patterns are the only detectors, so a full reprocess keeps them.
@@ -344,7 +347,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         recut_ok = recut._recut_episode(slug, episode_id, episode_title, podcast_name,
                               episode_description, start_time, cancel_event,
                               owns_failure=own_failure, extra_markers=sb_markers,
-                              precise_cut_edges=precise_cut_edges)
+                              precise_cut_edges=precise_cut_edges,
+                              cut_edge_pause_drop_db=cut_edge_pause_drop_db,
+                              edge_crossfade_s=edge_crossfade_s)
         if recut_ok:
             sb_stage.stamp_recut(slug, episode_id)
         if recut_ok:
@@ -712,6 +717,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 detection_notes=detection_notes,
                 episode_description=episode_description,
                 precise_cut_edges=precise_cut_edges,
+                cut_edge_pause_drop_db=cut_edge_pause_drop_db,
             )
 
             # ffprobe duration of the original audio: the single timebase for
@@ -998,6 +1004,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     segments, audio_path, episode_duration,
                     silence_spans=getattr(audio_analysis_result, 'silence_spans', None),
                     silence_tunables=getattr(audio_analysis_result, 'silence_tunables', None),
+                    drop_db=cut_edge_pause_drop_db,
                     precise_cut_edges=precise_cut_edges
                 )
 
@@ -1040,7 +1047,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
             output_settings, normalize_enabled = common.resolve_output_settings(
                 slug, podcast_settings)
-            local_audio_processor = AudioProcessor(**output_settings)
+            local_audio_processor = AudioProcessor(
+                **output_settings, edge_crossfade_s=edge_crossfade_s)
 
             # process_episode returns the cuts ffmpeg actually applied (merged,
             # <10s-filtered, end-trimmed); verification mapping and assets must use
@@ -1229,7 +1237,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                    progress=recut_progress,
                                    podcast_row=podcast_settings,
                                    hold_for_approval=True,
-                                   precise_cut_edges=precise_cut_edges):
+                                   precise_cut_edges=precise_cut_edges,
+                                   cut_edge_pause_drop_db=cut_edge_pause_drop_db,
+                                   edge_crossfade_s=edge_crossfade_s):
                     markers_published = True
                     _reconcile_provider_actuals()
                     _fire_post_completion_actions()

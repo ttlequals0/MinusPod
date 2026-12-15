@@ -12,6 +12,8 @@ from api import (
     get_database,
 )
 from config import (
+    CUT_EDGE_CROSSFADE_MS_MAX, CUT_EDGE_CROSSFADE_MS_MIN,
+    CUT_EDGE_PAUSE_DROP_DB_MAX, CUT_EDGE_PAUSE_DROP_DB_MIN,
     HELD_WIDEN_MAX_SECONDS, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN, global_hold_for_review, resolve_adaptive_refresh, resolve_refresh_floor_seconds,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     ALLOWED_AUDIO_BITRATES, ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS, AD_DETECTION_PARALLEL_WINDOWS_MIN,
@@ -1833,6 +1835,8 @@ def _detection_tuning_writes(db, data):
         ('differentialMeasuredCorrMax', 'differential_measured_corr_max', 0.0, 1.0),
         ('differentialHoldMinSeconds', 'differential_hold_min_seconds', 0.0, 120.0),
         ('heldWidenSeconds', 'held_widen_seconds', 0.0, HELD_WIDEN_MAX_SECONDS),
+        ('cutEdgePauseDropDb', 'cut_edge_pause_drop_db', CUT_EDGE_PAUSE_DROP_DB_MIN, CUT_EDGE_PAUSE_DROP_DB_MAX),
+        ('cutEdgeCrossfadeMs', 'cut_edge_crossfade_ms', CUT_EDGE_CROSSFADE_MS_MIN, CUT_EDGE_CROSSFADE_MS_MAX),
     ):
         if field_name not in data:
             continue

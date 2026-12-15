@@ -2618,6 +2618,43 @@ def resolve_held_widen_seconds(db) -> float:
     return value if 0.0 <= value <= HELD_WIDEN_MAX_SECONDS else 0.0
 
 
+CUT_EDGE_PAUSE_DROP_DB_DEFAULT = 15.0
+CUT_EDGE_PAUSE_DROP_DB_MIN = 6.0
+CUT_EDGE_PAUSE_DROP_DB_MAX = 40.0
+CUT_EDGE_CROSSFADE_MS_DEFAULT = 40.0
+CUT_EDGE_CROSSFADE_MS_MIN = 0.0
+CUT_EDGE_CROSSFADE_MS_MAX = 200.0
+
+
+def resolve_cut_edge_pause_drop_db(db=None) -> float:
+    """dB drop below local speech defining a cut-edge pause; defaults cleanly on missing or invalid values."""
+    if not db:
+        return CUT_EDGE_PAUSE_DROP_DB_DEFAULT
+    try:
+        value = float(db.get_setting('cut_edge_pause_drop_db'))
+    except Exception:
+        return CUT_EDGE_PAUSE_DROP_DB_DEFAULT
+    if not (math.isfinite(value) and CUT_EDGE_PAUSE_DROP_DB_MIN <= value <= CUT_EDGE_PAUSE_DROP_DB_MAX):
+        return CUT_EDGE_PAUSE_DROP_DB_DEFAULT
+    return value
+
+
+def resolve_edge_crossfade_s(db=None, *, precise_cut_edges: bool | None = None) -> float:
+    """Equal-power cut crossfade in seconds when precise_cut_edges is enabled, else 0.0."""
+    enabled = resolve_precise_cut_edges(db) if precise_cut_edges is None else bool(precise_cut_edges)
+    if not enabled:
+        return 0.0
+    if not db:
+        return CUT_EDGE_CROSSFADE_MS_DEFAULT / 1000.0
+    try:
+        ms = float(db.get_setting('cut_edge_crossfade_ms'))
+    except Exception:
+        return CUT_EDGE_CROSSFADE_MS_DEFAULT / 1000.0
+    if not (math.isfinite(ms) and CUT_EDGE_CROSSFADE_MS_MIN <= ms <= CUT_EDGE_CROSSFADE_MS_MAX):
+        return CUT_EDGE_CROSSFADE_MS_DEFAULT / 1000.0
+    return ms / 1000.0
+
+
 def resolve_chapter_geometry(settings: dict | None = None):
     """Read (target, window, max_boundaries, min_duration) for chapter density.
 
