@@ -97,8 +97,6 @@ function PanelBody({ data }: { data: AdDistribution }) {
             />
             <Tooltip
               {...tooltipStyle}
-              labelStyle={undefined}
-              itemStyle={undefined}
               contentStyle={{ ...tooltipStyle.contentStyle, fontSize: 12 }}
               labelFormatter={(_label, payload) => payload?.[0]?.payload?.range ?? ''}
               formatter={(value) => {

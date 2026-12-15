@@ -19,6 +19,10 @@ release notes.
 
 - With Precise cut edges on, an edge that already sits in a pause moves up to 0.25 s further into it, inside the same word gap, so the fade stays in the pause. Episodes processed earlier keep their cuts until reprocessed or recut.
 
+### Fixed
+
+- The tooltip value on a podcast's ad distribution chart is readable in the dark theme. It was black on the dark card.
+
 ## [2.104.24] - 2026-12-14
 
 ### Added
