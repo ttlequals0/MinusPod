@@ -239,7 +239,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Offline queue** - An opt-in hold that parks an episode when the LLM provider or Whisper endpoint is unreachable, probes the service every few minutes, and re-queues the episode once it answers. It does not stop the queue: everything not waiting on that service keeps processing. [Configuration > Offline Queue](configuration.md#offline-queue)
 
-**One-line pattern match** - A text pattern match that found only an ad's opening or closing line, so the span is that line. When it is too short to cut, it is held as "Unverified pattern bounds" and the Ad Reviewer looks for the other end. The marker carries `pattern_open_edge` (`start` or `end`) for the end not yet placed. [How It Works > Held for Review](how-it-works.md#held-for-review)
+**One-line pattern match** - A text pattern match that found only an ad's opening or closing line, so the span is only that line. When it is too short to cut, it is held as "Unverified pattern bounds" and the Ad Reviewer looks for the other end. The marker carries `pattern_open_edge` (`start` or `end`) for the end not yet placed. [How It Works > Held for Review](how-it-works.md#held-for-review)
 
 **OPML** - A portable list of podcast subscriptions. Export all or selected feeds using their original URLs or MinusPod's ad-free URLs, then import the file into another podcast app. [Web Interface > OPML export](web-interface.md#opml-export)
 
