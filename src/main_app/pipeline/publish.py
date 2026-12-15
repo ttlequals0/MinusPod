@@ -508,7 +508,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                       audio_path=None, audio_duration=None,
                       previous_cuts=None, original_duration=None,
                       podcast_row=None, run_stats=None, markers=None,
-                      download_outcome=None):
+                      download_outcome=None, prefer_publisher_chapters=False):
     """Pipeline stage: generate VTT transcript and chapters.
 
     regenerate_chapters=False skips the chapter step, whose topic-boundary
@@ -535,9 +535,17 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
     markers, when given, builds topic-boundary hints for the generator prompt
     (chapters_generator.build_segment_hints, AI branch only) and rebuilds the ad
     chapters on every chapter-producing path.
+
+    prefer_publisher_chapters probes embedded and upstream chapters in 'generate' mode too.
     """
     from transcript_generator import TranscriptGenerator
     from chapters_generator import ChaptersGenerator
+
+    def record_chapters_source(source):
+        # Only runs that opted into publisher assets stamp where the chapters came from.
+        if prefer_publisher_chapters and run_stats is not None:
+            run_stats['chapters_source'] = source
+
     pending_assets = {}
     publish_assets = True
     preserving_source = False
@@ -552,7 +560,6 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
         # Successful asset publication includes final segments even when VTT is disabled.
         final_segments = transcript_gen.compute_final_segments(segments, all_cuts, replacement_duration)
         pending_assets['final_segments'] = final_segments
-        pending_assets['transcript_source'] = None
 
         if vtt_enabled is None or vtt_enabled.lower() == 'true':
             vtt_content = transcript_gen.generate_vtt(segments, all_cuts, replacement_duration)
@@ -588,7 +595,8 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                     # (audio_processor.py), so the probe returns the remapped list.
                     # 'generate' never probes and always falls through to the generator.
                     publisher = []
-                    if chapters_mode == CHAPTERS_MODE_AUTO and audio_path:
+                    use_publisher = prefer_publisher_chapters or chapters_mode == CHAPTERS_MODE_AUTO
+                    if use_publisher and audio_path:
                         publisher = probe_chapters(str(audio_path))
                         if publisher is None:
                             # Probe failed (e.g. transient ffprobe error), not "no
@@ -619,6 +627,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                             slug, episode_id, chapters_json, merged, all_cuts,
                             audio_path, audio_duration, merged != base,
                             f"Preserved {len(publisher)} publisher chapter(s) (no AI call)", pending_assets=pending_assets)
+                        record_chapters_source('id3')
                         return
                     # Embedded chapters came up short. Some feeds publish chapters only
                     # as a separate podcast:chapters JSON file (#560), captured at RSS
@@ -626,7 +635,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                     # generating. A failed probe above skips the run to protect embedded
                     # ID3 frames, but a failed fetch (None) has no such risk, so it falls
                     # through to the generator: an unreachable file must not block chapters.
-                    if chapters_mode == CHAPTERS_MODE_AUTO and original_duration:
+                    if use_publisher and original_duration:
                         episode_row = db.get_episode(slug, episode_id)
                         upstream_url = (episode_row or {}).get('upstream_chapters_url')
                         if upstream_url:
@@ -657,6 +666,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                                         all_cuts, audio_path, audio_duration, True,
                                         f"Preserved {len(remapped)} upstream JSON "
                                         f"chapter(s) (no AI call)", pending_assets=pending_assets)
+                                    record_chapters_source('upstream')
                                     return
                     if llm_disabled():
                         # Nothing is attempted, so nothing is degraded.
@@ -673,6 +683,7 @@ def _generate_assets(slug, episode_id, segments, all_cuts, episode_description,
                             audio_logger.info(
                                 f"[{slug}:{episode_id}] LLM disabled; no chapters generated")
                         return
+                    record_chapters_source('generated')
                     chapters_gen = None
                     chapter_setup_failed = False
                     try:

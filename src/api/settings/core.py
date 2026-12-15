@@ -26,7 +26,7 @@ from config import (
     global_hold_for_review,
     ad_chapter_compat_view,
     MIN_CONTENT_BETWEEN_ADS_SECONDS,
-    MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED, MAX_AD_DURATION_WINDOW,
+    MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED, MAX_AD_DURATION_WINDOW, MAX_UNCORROBORATED_CUT_SHARE,
     get_env_backed_int, get_env_backed_str,
     MAX_ARTWORK_BYTES_MIN, MAX_ARTWORK_BYTES_MAX, MAX_RSS_BYTES_MIN,
     MAX_AUDIO_DOWNLOAD_MB_MIN,
@@ -137,6 +137,10 @@ def _build_settings_payload():
         settings, 'chapters_in_notes', registry_default('chapters_in_notes')))
     review_links_in_notes = coerce_bool_setting(common._setting_value(
         settings, 'review_links_in_notes', registry_default('review_links_in_notes')))
+    processing_summary_in_notes = coerce_bool_setting(common._setting_value(
+        settings, 'processing_summary_in_notes', registry_default('processing_summary_in_notes')))
+    use_publisher_assets = coerce_bool_setting(common._setting_value(
+        settings, 'use_publisher_assets', registry_default('use_publisher_assets')))
     only_expose_processed_value = common._setting_value(
         settings, 'only_expose_processed_default',
         registry_default('only_expose_processed_default'))
@@ -388,6 +392,7 @@ def _build_settings_payload():
     max_ad_duration_confirmed = _db_float('max_ad_duration_confirmed_seconds',
                                           MAX_AD_DURATION_CONFIRMED)
     max_llm_window_ad = _db_float('max_llm_window_ad_seconds', MAX_AD_DURATION_WINDOW)
+    max_uncorroborated_cut_share = _db_float('max_uncorroborated_cut_share', MAX_UNCORROBORATED_CUT_SHARE)
 
     # Detection tuning (2.76.0): verification-miss hold/autocut confidence,
     # learning confidence floors, differential correlation/hold thresholds.
@@ -709,6 +714,8 @@ def _build_settings_payload():
         'timeFormat': _sv('time_format', _display_setting(settings, 'time_format')),
         'weekStart': _sv('week_start', _display_setting(settings, 'week_start')),
         'reviewLinksInNotes': _sv('review_links_in_notes', review_links_in_notes),
+        'processingSummaryInNotes': _sv('processing_summary_in_notes', processing_summary_in_notes),
+        'usePublisherAssets': _sv('use_publisher_assets', use_publisher_assets),
         'skipSecondPass': _sv('skip_second_pass', skip_second_pass),
         'transcriptDifferentialEnabled': _sv(
             'transcript_differential_enabled', transcript_differential_enabled),
@@ -824,6 +831,7 @@ def _build_settings_payload():
         'maxAdDurationConfirmedSeconds': _sv('max_ad_duration_confirmed_seconds',
                                              max_ad_duration_confirmed),
         'maxLlmWindowAdSeconds': _sv('max_llm_window_ad_seconds', max_llm_window_ad),
+        'maxUncorroboratedCutShare': _sv('max_uncorroborated_cut_share', max_uncorroborated_cut_share),
         'audioCueDetectionEnabled': _sv('audio_cue_detection_enabled', audio_cue_enabled),
         'audioCueFreqMinHz': _sv('audio_cue_freq_min_hz', audio_cue_freq_min),
         'audioCueFreqMaxHz': _sv('audio_cue_freq_max_hz', audio_cue_freq_max),

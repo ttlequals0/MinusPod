@@ -2,7 +2,7 @@ import { useTransientState } from '../hooks/useTransientState';
 import { pageTitle, heroCard, sectionPad } from '../components/pageStyles';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { mediaUrl } from '../utils/mediaUrl';
-import { redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from '../utils/reprocessMenu';
+import { PASSTHROUGH_OVERRIDE_NOTE, redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from '../utils/reprocessMenu';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { useParams, Link, useLocation } from 'react-router';
@@ -31,7 +31,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { SkeletonPageHeader, SkeletonRows } from '../components/Skeleton';
 import Artwork from '../components/Artwork';
 import { episodeArtworkSrc } from '../utils/artworkUrl';
-import { isFailedStatus } from '../utils/episodeStatus';
+import { isFailedStatus, isPassthroughEpisode } from '../utils/episodeStatus';
 import { sponsorBlockLabel, sponsorBlockSubmitLabel } from '../utils/sponsorBlock';
 import { getYouTubeSettings } from '../api/youtube';
 import StatusBadge from '../components/StatusBadge';
@@ -1170,7 +1170,11 @@ function EpisodeDetail() {
       return causes.length ? `${head} (${causes.join(', ')})` : head;
     });
 
-  const redetectOff = redetectOffTooltip(feed?.processingMode);
+  // A pass-through feed's episode that an explicit reprocess processed can re-detect from its transcript.
+  const feedIsPassthrough = feed?.processingMode === 'passthrough';
+  const processedDespitePassthrough = feedIsPassthrough && !episode.passthroughEnabled
+    && !!episode.processedMode && episode.processedMode !== 'passthrough';
+  const redetectOff = redetectOffTooltip(feed?.processingMode, processedDespitePassthrough);
   const redetectDisabled = !!redetectOff;
   const chaptersRegenerating = regenerateChaptersMutation.isPending
     || !!episode.chaptersRegenerating;
@@ -1190,7 +1194,6 @@ function EpisodeDetail() {
   // The per-episode toggle is redundant once the whole feed already runs
   // pass-through (#746); disable it with an explanatory tooltip rather than
   // hiding it, matching the redetectDisabled pattern above.
-  const feedIsPassthrough = feed?.processingMode === 'passthrough';
   const passthroughToggleLabel = episode.passthroughEnabled ? 'Clear pass-through' : 'Set pass-through';
   const passthroughToggleDisabled = feedIsPassthrough || reprocessBlocked || passthroughMutation.isPending;
   const passthroughToggleTooltip = feedIsPassthrough
@@ -1371,7 +1374,7 @@ function EpisodeDetail() {
               )}
               {sbLabel && <span className="text-xs text-muted-foreground">{sbLabel}</span>}
               {sbSubmitLabel && <span className="text-xs text-muted-foreground">{sbSubmitLabel}</span>}
-              {episode.passthroughEnabled && (
+              {isPassthroughEpisode(episode) && (
                 <span
                   className={`${badgeBase} ${tint.neutral} cursor-help`}
                   title="Served unmodified; ad processing is skipped for this episode"
@@ -1519,6 +1522,9 @@ function EpisodeDetail() {
                 />
               </DemoDisabled>
             </div>
+            {feedIsPassthrough && (
+              <p className="text-sm text-muted-foreground">{PASSTHROUGH_OVERRIDE_NOTE}.</p>
+            )}
             {approveMutation.isError && (
               <p role="alert" className="text-sm text-destructive">
                 {getErrorMessage(approveMutation.error, 'Could not approve this episode.')}

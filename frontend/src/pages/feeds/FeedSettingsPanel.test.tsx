@@ -1884,6 +1884,7 @@ describe('FeedSettingsPanel draft protection for non-notes fields', () => {
 describe.each([
   { label: 'chapters in description', name: 'Chapters in descriptions', field: 'chaptersInNotes' },
   { label: 'review links', name: 'Review links in descriptions', field: 'reviewLinksInNotes' },
+  { label: 'processing summary', name: 'Processing summary in descriptions', field: 'processingSummaryInNotes' },
 ])('FeedSettingsPanel $label control', ({ name, field }) => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1905,6 +1906,37 @@ describe.each([
     renderPanel(makeFeed({ [field]: 'off' }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name }), '');
     expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { [field]: null });
+  });
+});
+
+describe('FeedSettingsPanel publisher assets control', () => {
+  const name = 'Use publisher transcript and chapters';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it.each(['standard', 'keep_content', 'passthrough', 'cue_only'] as const)('is hidden in %s mode', (mode) => {
+    renderPanel(makeFeed({ processingMode: mode }));
+    expect(screen.queryByRole('combobox', { name })).toBeNull();
+  });
+
+  it('shows the global default in Skip ad detection mode', () => {
+    renderPanel(makeFeed({ processingMode: 'skip_detection' }));
+    expect((screen.getByRole('combobox', { name }) as HTMLSelectElement).value).toBe('');
+  });
+
+  it('selecting On fires updateFeed with the override on', async () => {
+    renderPanel(makeFeed({ processingMode: 'skip_detection' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name }), 'on');
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { usePublisherAssets: 'on' });
+  });
+
+  it('selecting the default clears the override', async () => {
+    renderPanel(makeFeed({ processingMode: 'skip_detection', usePublisherAssets: 'off' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name }), '');
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { usePublisherAssets: null });
   });
 });
 

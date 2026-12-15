@@ -16,7 +16,7 @@ import logging
 
 from audio_processor import get_replacement_duration
 from chapter_notes import chapter_notes_for
-from config import resolve_review_links_in_notes
+from config import resolve_processing_summary_in_notes, resolve_review_links_in_notes
 from database.episodes import NOT_AWAITING_APPROVAL
 from database.settings import feed_itunes_block_enabled
 from feed_build_support import active_feed_key, db, rss_parser, storage
@@ -93,7 +93,7 @@ def _emit_podroll(lines: list, entries) -> None:
 
 
 def _channel_artwork_url(slug: str, base: str, feed_auth_key: str | None,
-                         storage_) -> str | None:
+                         storage_, podcast_row: dict | None = None) -> str | None:
     """The cover-minuspod URL, or None when no cover is cached.
 
     cover-minuspod is the only public podcast-level artwork route (routes.py has no unbadged one), so
@@ -104,7 +104,7 @@ def _channel_artwork_url(slug: str, base: str, feed_auth_key: str | None,
     """
     if not storage_.has_artwork(slug):
         return None
-    version = storage_.artwork_version(slug)
+    version = storage_.artwork_version(slug, podcast_row)
     token = '-'.join(p for p in (version, feed_auth_key) if p)
     base_cover = f"{base}/{slug}/cover-minuspod"
     return f"{base_cover}-{token}.jpg" if token else f"{base_cover}.jpg"
@@ -180,6 +180,7 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
                                has_transcript: bool | None = None,
                                has_chapters: bool | None = None,
                                review_links: bool = False,
+                               processing_summary: str | None = None,
                                applied_cuts: dict[str, str] | None = None,
                                replacement_duration: float = 0.0) -> None:
     ep_id = ep['episode_id']
@@ -188,14 +189,16 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
     notes = chapter_notes.get(ep_id)
     description = item_body_html(
         ep.get('description'), slug=slug, episode_id=ep_id, cuts=cuts, notes=notes,
-        replacement_duration=replacement_duration, review_links=review_links)
+        replacement_duration=replacement_duration, review_links=review_links,
+        processing_summary=processing_summary)
 
     lines.append('<item>')
     lines.append(f'  <title>{rss_parser._escape_xml(title_prefix + (ep.get("title") or ""))}</title>')
     lines.append(f'  <description><![CDATA[{rss_parser._escape_cdata(description)}]]></description>')
     content_line = content_encoded_line(
         ep.get('content_encoded'), slug=slug, episode_id=ep_id, cuts=cuts, notes=notes,
-        replacement_duration=replacement_duration, review_links=review_links)
+        replacement_duration=replacement_duration, review_links=review_links,
+        processing_summary=processing_summary)
     if content_line:
         lines.append(content_line)
     lines.append(f'  <guid isPermaLink="false">{ep_id}</guid>')
@@ -254,9 +257,10 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
     """Render a local feed's RSS from DB rows only. No upstream fetch."""
     slug = podcast['slug']
     base = rss_parser._resolved_base_url()
-    chapters, applied_cuts, podcasting2_flags = db.get_feed_render_details(podcast['id'])
-    chapter_notes = chapter_notes_for(db, podcast, chapters)
+    details = db.get_feed_render_details(podcast['id'])
+    chapter_notes = chapter_notes_for(db, podcast, details.chapters)
     review_links = resolve_review_links_in_notes(db, podcast)
+    summaries = details.processing_summaries if resolve_processing_summary_in_notes(db, podcast) else {}
     feed_auth_key = active_feed_key(db)
     channel_json = _load_json_dict(podcast.get('p20_channel_json'))
 
@@ -286,7 +290,7 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
         if category:
             lines.append(f'<itunes:category text="{rss_parser._escape_xml(str(category))}" />')
 
-    _append_channel_image(lines, _channel_artwork_url(slug, base, feed_auth_key, storage), title, channel_link)
+    _append_channel_image(lines, _channel_artwork_url(slug, base, feed_auth_key, storage, podcast), title, channel_link)
 
     # Deliberately keyless (same as RSSParser.modify_feed):
     # the guid seed is the feed's stable identity, so folding the auth key
@@ -318,11 +322,12 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
     lines.append('<podcast:txt purpose="ai-content">true</podcast:txt>')
 
     for ep in episodes:
-        has_transcript, has_chapters = podcasting2_flags.get(ep['episode_id'], (False, False))
+        has_transcript, has_chapters = details.flags.get(ep['episode_id'], (False, False))
         _append_local_episode_item(lines, slug, ep, base, storage, feed_auth_key,
                                    chapter_notes=chapter_notes, review_links=review_links,
+                                   processing_summary=summaries.get(ep['episode_id']),
                                    has_transcript=has_transcript, has_chapters=has_chapters,
-                                   applied_cuts=applied_cuts,
+                                   applied_cuts=details.applied_cuts,
                                    replacement_duration=replacement_duration)
 
     lines.append('</channel>')
@@ -372,9 +377,10 @@ def rebuild_local_feed(slug: str, podcast: dict | None = None) -> bool:
     try:
         raw_cap = podcast.get('max_episodes')
         feed_cap = int(raw_cap) if raw_cap else None
-        episodes = _fetch_local_feed_episodes(db, podcast['id'], feed_cap)
-        xml = build_local_feed_xml(podcast, episodes, storage=storage, db=db)
-        storage.save_rss(slug, xml)
+        with storage.rss_build_lock(slug):
+            episodes = _fetch_local_feed_episodes(db, podcast['id'], feed_cap)
+            xml = build_local_feed_xml(podcast, episodes, storage=storage, db=db)
+            storage.save_rss(slug, xml)
         db.update_podcast(slug, last_checked_at=utc_now_iso())
         invalidate_episode_lookup_cache(slug)
         return True

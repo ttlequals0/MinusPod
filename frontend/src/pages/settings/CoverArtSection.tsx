@@ -45,7 +45,7 @@ function CoverArtSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Adds a small MinusPod badge to a corner of each served feed's cover art so you can tell it from the original.
+            Adds a small MinusPod badge to a corner of each served feed's cover art so you can tell it from the original. Pass-through feeds get a grayscale badge.
           </p>
         </div>
 

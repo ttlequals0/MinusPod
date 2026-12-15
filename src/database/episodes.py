@@ -4,11 +4,12 @@ import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from database.error_text import redact_error, redact_json_error
 from database.fingerprint_cleanup import delete_matches_for_episodes
 from database.marker_refs import replace_marker_refs
+from processing_summary import format_processing_summary
 from database.podcasts import RECENTS_MEMBER_FEED_TYPES
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
@@ -49,6 +50,13 @@ HAS_TRANSCRIPT_SQL = (
 
 # Servable means not held for manual approval; episodes is the only table with the column.
 NOT_AWAITING_APPROVAL = "approval_pending_at IS NULL"
+
+
+class FeedRenderDetails(NamedTuple):
+    chapters: dict[str, str]
+    applied_cuts: dict[str, str]
+    flags: dict[str, tuple[bool, bool]]
+    processing_summaries: dict[str, str]
 
 # Episodes per discovery write transaction. One spanning a large archive feed
 # held the write lock past other writers' 30s busy_timeout ("database is locked").
@@ -314,7 +322,7 @@ class EpisodeMixin:
                       ed.transcript_text,
                       (ed.original_transcript_text IS NOT NULL) as has_original_transcript,
                       {HAS_TRANSCRIPT_SQL.format(a='ed')} AS has_transcript,
-                      ed.transcript_vtt, ed.transcript_source,
+                      ed.transcript_vtt, ed.transcript_source, ed.transcript_source_url,
                       ed.chapters_json, ed.ad_markers_json,
                       ed.first_pass_response, ed.first_pass_prompt,
                       ed.second_pass_prompt, ed.second_pass_response,
@@ -447,7 +455,8 @@ class EpisodeMixin:
                                'season_number', 'p20_item_json',
                                'pending_recut_at', 'chapters_regen_error',
                                'processed_size_bytes', 'first_fetched_at', 'yt_metadata_at',
-                               'approval_pending_at', 'approved_at'):
+                               'approval_pending_at', 'approved_at', 'processed_mode',
+                               'passthrough_enabled'):
                         fields.append(f"{key} = ?")
                         values.append(redact_error(value) if key in _ERROR_KEYS and isinstance(value, str) else value)
 
@@ -555,7 +564,7 @@ class EpisodeMixin:
         """Just the fields a caller needs to decide whether to act on an episode."""
         conn = self.get_connection()
         cursor = conn.execute(
-            """SELECT e.status, e.processed_version, e.passthrough_enabled,
+            """SELECT e.status, e.processed_version, e.passthrough_enabled, e.reprocess_mode,
                       (ed.transcript_vtt IS NOT NULL) AS has_transcript_vtt
                FROM episodes e
                JOIN podcasts p ON e.podcast_id = p.id
@@ -829,6 +838,7 @@ class EpisodeMixin:
             'transcript_text': 'transcript_text', 'transcript_source': 'transcript_source',
             'original_segments': 'original_segments_json',
             'upstream_transcript': 'upstream_transcript_json',
+            'transcript_source_url': 'transcript_source_url',
         }
         json_keys = ('final_segments', 'chapters', 'applied_cuts',
                      'original_segments', 'upstream_transcript')
@@ -853,8 +863,8 @@ class EpisodeMixin:
             """INSERT INTO episode_details
                (episode_id, final_segments_json, chapters_json, applied_cuts_json,
                 transcript_vtt, transcript_text, transcript_source,
-                original_segments_json, upstream_transcript_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                original_segments_json, upstream_transcript_json, transcript_source_url)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(episode_id) DO UPDATE SET
                final_segments_json = CASE WHEN ? THEN excluded.final_segments_json ELSE final_segments_json END,
                chapters_json = CASE WHEN ? THEN excluded.chapters_json ELSE chapters_json END,
@@ -863,7 +873,8 @@ class EpisodeMixin:
                transcript_text = CASE WHEN ? THEN excluded.transcript_text ELSE transcript_text END,
                transcript_source = CASE WHEN ? THEN excluded.transcript_source ELSE transcript_source END,
                original_segments_json = CASE WHEN ? THEN excluded.original_segments_json ELSE original_segments_json END,
-               upstream_transcript_json = CASE WHEN ? THEN excluded.upstream_transcript_json ELSE upstream_transcript_json END""",
+               upstream_transcript_json = CASE WHEN ? THEN excluded.upstream_transcript_json ELSE upstream_transcript_json END,
+               transcript_source_url = CASE WHEN ? THEN excluded.transcript_source_url ELSE transcript_source_url END""",
             (identifier, *values, *present),
         )
         conn.commit()
@@ -1189,10 +1200,10 @@ class EpisodeMixin:
         )
 
     def has_transcript(self, slug: str, episode_id: str) -> bool:
-        """True if a non-empty transcript is saved, without loading the blob (gates #349 LLM-only reprocess).
+        """True if a non-empty Whisper transcript is saved, without loading the blob (gates #349 LLM-only reprocess).
 
-        The ``!= ''`` check matches ``storage.get_transcript``'s truthiness so the
-        guard and the transcript-reuse path agree."""
+        Matches ``storage.get_transcript``'s truthiness; a publisher transcript has no word timings and never counts.
+        """
         db_episode_id = self._get_episode_db_id(slug, episode_id)
         if not db_episode_id:
             return False
@@ -1200,20 +1211,21 @@ class EpisodeMixin:
         row = conn.execute(
             "SELECT 1 FROM episode_details "
             "WHERE episode_id = ? AND transcript_text IS NOT NULL "
-            "AND transcript_text != '' LIMIT 1",
+            "AND transcript_text != '' "
+            "AND COALESCE(transcript_source, '') != 'upstream' LIMIT 1",
             (db_episode_id,)
         ).fetchone()
         return row is not None
 
     def get_episode_ids_with_transcript(self, slug: str) -> set[str]:
         """episode_ids of a feed with a saved non-empty transcript; the batch form
-        of has_transcript (same truthiness rule) for per-episode loops."""
+        of has_transcript (same rules) for per-episode loops."""
         rows = self.get_connection().execute(
             "SELECT e.episode_id FROM episode_details d "
             "JOIN episodes e ON e.id = d.episode_id "
             "JOIN podcasts p ON p.id = e.podcast_id "
             "WHERE p.slug = ? AND d.transcript_text IS NOT NULL "
-            "AND d.transcript_text != ''",
+            "AND d.transcript_text != '' AND COALESCE(d.transcript_source, '') != 'upstream'",
             (slug,)
         ).fetchall()
         return {row['episode_id'] for row in rows}
@@ -1420,6 +1432,7 @@ class EpisodeMixin:
                             "COALESCE(NULLIF(p.title_override, ''), NULLIF(p.title, ''), p.slug) AS source_title, "
                             "p.feed_type AS source_feed_type, p.chapters_in_notes AS source_chapters_in_notes, "
                             "p.review_links_in_notes AS source_review_links_in_notes, "
+                            "p.processing_summary_in_notes AS source_processing_summary_in_notes, "
                             "p.title_skip_patterns AS source_title_skip_patterns, "
                             "p.title_include_patterns AS source_title_include_patterns, "
                             "p.description_skip_patterns AS source_description_skip_patterns, "
@@ -1475,12 +1488,10 @@ class EpisodeMixin:
         params = [since, limit or -1, source_slug, episode_id]
         return bool(self.get_connection().execute(query, params).fetchone())
 
-    def get_feed_render_details(self, podcast_id: int) -> tuple[
-            dict[str, str], dict[str, str], dict[str, tuple[bool, bool]]]:
-        """(chapters, applied_cuts, podcasting2_flags) by episode_id from one scan.
+    def get_feed_render_details(self, podcast_id: int) -> FeedRenderDetails:
+        """Chapters, applied cuts, podcasting2 flags and processing summaries by episode_id from one scan.
 
-        Chapters and cuts cover processed episodes only (their timestamps are on the
-        cut timeline). Flags cover every episode.
+        Chapters, cuts and summaries cover processed episodes only (timestamps are on the cut timeline); flags cover every episode.
         """
         rows = self._feed_detail_rows(podcast_id)
         processed = [r for r in rows if r['status'] == 'processed']
@@ -1490,12 +1501,15 @@ class EpisodeMixin:
                 if r['applied_cuts_json'] is not None}
         flags = {r['episode_id']: (bool(r['has_transcript_vtt']), bool(r['chapters_json']))
                  for r in rows}
-        return chapters, cuts, flags
+        summaries = {r['episode_id']: s for r in processed if (s := format_processing_summary(
+            r['ads_removed'] or 0, r['original_duration'], r['new_duration'], r['processed_mode']))}
+        return FeedRenderDetails(chapters, cuts, flags, summaries)
 
     def _feed_detail_rows(self, podcast_id: int) -> list[dict]:
         """A feed's episodes with the cache-backed feed-rendering fields; fills missing cache rows."""
         rows = [dict(r) for r in self.get_connection().execute(
-            f"""SELECT e.id, e.episode_id, e.status, {self._FEED_DETAIL_COLS}, {self._FEED_PENDING_FILL}
+            f"""SELECT e.id, e.episode_id, e.status, e.ads_removed, e.original_duration,
+                      e.new_duration, e.processed_mode, {self._FEED_DETAIL_COLS}, {self._FEED_PENDING_FILL}
                FROM episodes e {self._FEED_DETAIL_JOINS}
                WHERE e.podcast_id = ?""",  # noqa: S608
             (podcast_id,)).fetchall()]
@@ -1695,6 +1709,7 @@ class EpisodeMixin:
                 ads_removed = 0, ads_removed_firstpass = 0, ads_removed_secondpass = 0,
                 error_message = NULL, ad_detection_status = NULL, rate_limited_since = NULL,
                 pending_recut_at = NULL,  -- deleted audio leaves nothing to recut
+                processed_mode = NULL,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             WHERE podcast_id = ? AND episode_id IN ({placeholders})""",  # noqa: S608
             [podcast['id']] + list(episode_ids)
@@ -2021,8 +2036,9 @@ class EpisodeMixin:
 
     def batch_set_episodes_pending(self, slug: str, episode_ids: list[str],
                                     reprocess_mode: str = None,
-                                    reprocess_requested_at: str = None) -> int:
-        """Set multiple episodes to pending status in one query."""
+                                    reprocess_requested_at: str = None,
+                                    extra_columns: dict | None = None) -> int:
+        """Set multiple episodes pending in one query; ``extra_columns`` are written alongside."""
         if not episode_ids:
             return 0
         conn = self.get_connection()
@@ -2030,9 +2046,12 @@ class EpisodeMixin:
         if not podcast:
             return 0
         placeholders = ','.join('?' for _ in episode_ids)
-        params = [reprocess_mode, reprocess_requested_at, podcast['id']] + list(episode_ids)
+        extra = extra_columns or {}
+        extra_sql = ''.join(f", {column} = ?" for column in extra)
+        params = [reprocess_mode, reprocess_requested_at, *extra.values(),
+                  podcast['id']] + list(episode_ids)
         cursor = conn.execute(
-            f"""UPDATE episodes SET {_REQUEUE_PENDING_SET_SQL}
+            f"""UPDATE episodes SET {_REQUEUE_PENDING_SET_SQL}{extra_sql}
             WHERE podcast_id = ? AND episode_id IN ({placeholders})""",  # noqa: S608
             params
         )
@@ -2054,7 +2073,7 @@ class EpisodeMixin:
         podcast = self.get_podcast_row(slug)
         if not podcast:
             return 0
-        value = 1 if enabled else 0
+        value = 1 if enabled else None  # off means inherit the feed's mode, not force processing
         reprocess_set = set(reprocess_ids or ())
         updated = 0
         for start in range(0, len(episode_ids), DISCOVERY_UPSERT_CHUNK):

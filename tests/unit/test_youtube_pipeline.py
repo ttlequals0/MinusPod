@@ -164,6 +164,7 @@ def test_sponsorblock_only_runs_patterns_with_llm_off_and_skips_verification():
     assert sorted(c['start'] for c in cut) == [10.0, 50.0]
     assert [c.get('sb_uuid') for c in sorted(cut, key=lambda c: c['start'])] == ['u1', None]
     assert after.call_args.args[2].mode == 'sponsorblock'
+    assert fin.call_args.kwargs['run_stats']['processed_mode'] == 'sponsorblock'
 
 
 @pytest.mark.parametrize('markers', [MARKERS, []])
@@ -333,6 +334,7 @@ def test_no_captions_transcribe_off_without_marks_serves_unmodified_when_forced(
     fin.assert_called_once()
     run = after.call_args.args[2]
     assert run.mode == 'passthrough' and run.note == 'no_captions'
+    assert fin.call_args.kwargs['run_stats']['processed_mode'] == 'passthrough'
 
 
 def test_no_captions_transcribe_on_without_marks_runs_whisper():

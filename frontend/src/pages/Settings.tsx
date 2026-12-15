@@ -342,6 +342,8 @@ function Settings() {
   const [chaptersEnabled, setChaptersEnabled] = useState(false);
   const [chaptersInNotes, setChaptersInNotes] = useState(false);
   const [reviewLinksInNotes, setReviewLinksInNotes] = useState(false);
+  const [processingSummaryInNotes, setProcessingSummaryInNotes] = useState(false);
+  const [usePublisherAssets, setUsePublisherAssets] = useState(false);
   const [adChaptersIncludeHeld, setAdChaptersIncludeHeld] = useState(false);
   const [adChapterTitleFormat, setAdChapterTitleFormat] = useState('Ad: {label}');
   const [adChapterHeldTitleFormat, setAdChapterHeldTitleFormat] = useState('Possible ad: {label}');
@@ -355,6 +357,7 @@ function Settings() {
   const [maxAdDurationSeconds, setMaxAdDurationSeconds] = useState(300);
   const [maxAdDurationConfirmedSeconds, setMaxAdDurationConfirmedSeconds] = useState(900);
   const [maxLlmWindowAdSeconds, setMaxLlmWindowAdSeconds] = useState(420);
+  const [maxUncorroboratedCutShare, setMaxUncorroboratedCutShare] = useState(50);
   const [verificationMissHoldMinConfidence, setVerificationMissHoldMinConfidence] = useState(0.6);
   const [verificationMissAutocutMinConfidence, setVerificationMissAutocutMinConfidence] = useState(0);
   const [learningMinConfidence, setLearningMinConfidence] = useState(0.85);
@@ -1054,6 +1057,8 @@ function Settings() {
     { key: 'chaptersEnabled', kind: 'val', useDefault: true, value: chaptersEnabled, set: setChaptersEnabled },
     { key: 'chaptersInNotes', kind: 'val', useDefault: true, value: chaptersInNotes, set: setChaptersInNotes },
     { key: 'reviewLinksInNotes', kind: 'val', useDefault: true, value: reviewLinksInNotes, set: setReviewLinksInNotes },
+    { key: 'processingSummaryInNotes', kind: 'val', useDefault: true, value: processingSummaryInNotes, set: setProcessingSummaryInNotes },
+    { key: 'usePublisherAssets', kind: 'val', useDefault: true, value: usePublisherAssets, set: setUsePublisherAssets },
     { key: 'adChaptersIncludeHeld', kind: 'val', useDefault: true, value: adChaptersIncludeHeld, set: setAdChaptersIncludeHeld },
     { key: 'adChapterTitleFormat', kind: 'str', useDefault: true, value: adChapterTitleFormat, set: setAdChapterTitleFormat },
     { key: 'adChapterHeldTitleFormat', kind: 'str', useDefault: true, value: adChapterHeldTitleFormat, set: setAdChapterHeldTitleFormat },
@@ -1072,6 +1077,7 @@ function Settings() {
     { key: 'maxAdDurationSeconds', kind: 'val', useDefault: true, literal: 300, value: maxAdDurationSeconds, set: setMaxAdDurationSeconds },
     { key: 'maxAdDurationConfirmedSeconds', kind: 'val', useDefault: true, literal: 900, value: maxAdDurationConfirmedSeconds, set: setMaxAdDurationConfirmedSeconds },
     { key: 'maxLlmWindowAdSeconds', kind: 'val', useDefault: true, literal: 420, value: maxLlmWindowAdSeconds, set: setMaxLlmWindowAdSeconds },
+    { key: 'maxUncorroboratedCutShare', kind: 'val', useDefault: true, literal: 50, value: maxUncorroboratedCutShare, set: setMaxUncorroboratedCutShare },
     { key: 'positionalPriorEnabled', kind: 'val', useDefault: true, value: positionalPriorEnabled, set: setPositionalPriorEnabled },
     { key: 'verificationMissHoldMinConfidence', kind: 'val', useDefault: true, literal: 0.6, value: verificationMissHoldMinConfidence, set: setVerificationMissHoldMinConfidence },
     { key: 'verificationMissAutocutMinConfidence', kind: 'val', useDefault: true, literal: 0, value: verificationMissAutocutMinConfidence, set: setVerificationMissAutocutMinConfidence },
@@ -1895,6 +1901,8 @@ function Settings() {
         onMaxAdDurationConfirmedSecondsChange={setMaxAdDurationConfirmedSeconds}
         maxLlmWindowAdSeconds={maxLlmWindowAdSeconds}
         onMaxLlmWindowAdSecondsChange={setMaxLlmWindowAdSeconds}
+        maxUncorroboratedCutShare={maxUncorroboratedCutShare}
+        onMaxUncorroboratedCutShareChange={setMaxUncorroboratedCutShare}
         verificationMissHoldMinConfidence={verificationMissHoldMinConfidence}
         onVerificationMissHoldMinConfidenceChange={setVerificationMissHoldMinConfidence}
         verificationMissAutocutMinConfidence={verificationMissAutocutMinConfidence}
@@ -2036,10 +2044,14 @@ function Settings() {
         chaptersEnabled={chaptersEnabled}
         chaptersInNotes={chaptersInNotes}
         reviewLinksInNotes={reviewLinksInNotes}
+        processingSummaryInNotes={processingSummaryInNotes}
+        usePublisherAssets={usePublisherAssets}
         onVttTranscriptsEnabledChange={setVttTranscriptsEnabled}
         onChaptersEnabledChange={setChaptersEnabled}
         onChaptersInNotesChange={setChaptersInNotes}
         onReviewLinksInNotesChange={setReviewLinksInNotes}
+        onProcessingSummaryInNotesChange={setProcessingSummaryInNotes}
+        onUsePublisherAssetsChange={setUsePublisherAssets}
         chaptersMode={(settings?.chaptersMode?.value ?? settings?.defaults?.chaptersMode ?? 'auto') as 'auto' | 'generate' | 'off'}
         unsupportedChaptersRoute={unsupportedChaptersRoute}
         onChaptersModeChange={(v) => tunableMutation.mutate({ chaptersMode: v })}

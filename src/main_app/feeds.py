@@ -3,6 +3,7 @@ import copy
 import logging
 import random
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -13,8 +14,11 @@ from config import (
     FEED_REFRESH_OUTAGE_MIN_FEEDS,
     FEED_REFRESH_OUTAGE_RETRY_BASE_SECONDS,
     FEED_REFRESH_OUTAGE_RETRY_JITTER_SECONDS,
+    PROCESSING_MODE_PASSTHROUGH,
     episode_matches_feed_filters,
     resolve_adaptive_refresh,
+    resolve_feed_processing_mode,
+    resolve_processing_summary_in_notes,
     resolve_review_links_in_notes,
 )
 
@@ -525,6 +529,24 @@ def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
     return outcome
 
 
+def on_feed_mode_changed(slug, before_row, after_row):
+    """Re-render what a feed's processing mode shows. Returns the refresh outcome, None when nothing changed.
+
+    Only a pass-through flip reaches served output (cover badge); the etag is cleared first so a failed refresh cannot 304.
+    """
+    def passthrough(row):
+        return resolve_feed_processing_mode(row) == PROCESSING_MODE_PASSTHROUGH
+    if passthrough(before_row) == passthrough(after_row):
+        return None
+    db.update_podcast_etag(slug, None, None)
+    outcome = refresh_rss_feed(slug, (after_row or {}).get('source_url'), force=True)
+    try:
+        recents_feed.rebuild_recents_feed()
+    except Exception as e:
+        refresh_logger.warning(f"[{slug}] Recents rebuild after mode change failed: {e}")
+    return outcome
+
+
 def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: bool, meta: dict,
                       manual: bool = False):
     podcast = db.get_podcast_row(slug)
@@ -547,6 +569,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
     # every tick while it keeps failing (last_checked_at is success-only).
     db.update_podcast(slug, last_refresh_attempt_at=utc_now_iso())
 
+    lock_stack = ExitStack()
     try:
         # Get podcast name and etag for conditional fetch
         podcast = db.get_podcast_row(slug)
@@ -571,6 +594,8 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
         if backoff > 0 and not existing_etag and not existing_last_modified:
             return _parse_backoff_skip(slug, backoff)
 
+        # Held until the served RSS is saved, so the fetched body is never staler than a concurrent render.
+        lock_stack.enter_context(storage.rss_build_lock(slug))
         feed_content, new_etag, new_last_modified = rss_parser.fetch_feed_conditional(
             feed_url,
             etag=existing_etag,
@@ -790,6 +815,8 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
         status_service.remove_feed_refresh(slug)
         _refresh_coalesce.invalidate(slug)
         return RefreshOutcome(False, 'internal_error', error='Internal refresh error')
+    finally:
+        lock_stack.close()
 
 
 def refresh_all_feeds(force: bool = False):
@@ -966,6 +993,14 @@ def _without_episodes(parsed_feed, episode_ids):
 
 
 def _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
+    """Render and persist a feed's served RSS. The caller holds storage.rss_build_lock(slug), which is not re-entrant."""
+    _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast)
+    db.update_podcast(slug, last_checked_at=utc_now_iso())
+    # A re-render means the upstream feed moved, so lookups pinned from the old copy are suspect.
+    invalidate_episode_lookup_cache(slug)
+
+
+def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     """Run modify_feed for the current feed/output settings and persist the served RSS.
 
     Both feed_cap and processed_only resolve per-feed override -> global default
@@ -998,9 +1033,11 @@ def _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     # None while feed auth is disabled, so serving reverts to keyless URLs
     # even though the stored key is retained for re-enable.
     feed_auth_key = active_feed_key(db)
-    chapters, applied_cuts, podcasting2_flags = db.get_feed_render_details(podcast['id'])
-    chapter_notes = chapter_notes_for(db, podcast, chapters)
+    details = db.get_feed_render_details(podcast['id'])
+    chapter_notes = chapter_notes_for(db, podcast, details.chapters)
     itunes_block = feed_itunes_block_enabled(db)
+    processing_summaries = ({eid: v for eid, v in details.processing_summaries.items() if eid not in awaiting_ids}
+                     if resolve_processing_summary_in_notes(db, podcast) else None)
     # Hide applies both title and duration exclusions to served RSS.
     hide_filters = podcast if podcast.get('title_skip_action') == 'hide' else {}
     modified_rss = rss_parser.modify_feed(feed_content, slug, storage=storage,
@@ -1016,15 +1053,13 @@ def _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           own_episode_guids=(podcast or {}).get('own_episode_guids'),
                                           hide_filters=hide_filters,
                                           chapter_notes=chapter_notes,
-                                          applied_cuts=applied_cuts,
+                                          applied_cuts=details.applied_cuts,
                                           review_link_ids=review_link_ids,
+                                          processing_summaries=processing_summaries,
                                           itunes_block=itunes_block,
-                                          podcasting2_flags=podcasting2_flags)
+                                          podcasting2_flags=details.flags,
+                                          podcast_row=podcast)
     storage.save_rss(slug, modified_rss)
-    db.update_podcast(slug, last_checked_at=utc_now_iso())
-    # A re-render means the upstream feed moved, so any episode lookups
-    # pinned from the old copy (URL, title, artwork) are now suspect.
-    invalidate_episode_lookup_cache(slug)
 
 
 def rebuild_served_rss(slug, podcast=None):
@@ -1043,11 +1078,13 @@ def rebuild_served_rss(slug, podcast=None):
     if not podcast or not podcast.get('source_url'):
         return False
     try:
-        feed_content = rss_parser.fetch_feed(podcast['source_url'], podcast=podcast)
-        if not feed_content:
-            return False
-        parsed_feed = rss_parser.parse_feed(feed_content, source=slug)
-        _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast)
+        # Fetch under the lock so a slower, staler fetch cannot save over a newer render.
+        with storage.rss_build_lock(slug):
+            feed_content = rss_parser.fetch_feed(podcast['source_url'], podcast=podcast)
+            if not feed_content:
+                return False
+            parsed_feed = rss_parser.parse_feed(feed_content, source=slug)
+            _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast)
         return True
     except Exception as e:
         refresh_logger.warning(f"[{slug}] served RSS rebuild failed: {redact_exc_urls(e)}")

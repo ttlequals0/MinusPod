@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from config import (
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
-    DEFER_SERVICE_LLM, QUEUE_ORDERS, resolve_dormant_feed_days,
+    DEFER_SERVICE_LLM, LANE_LIGHT, QUEUE_ORDERS, REPROCESS_MODE_RECUT, resolve_dormant_feed_days,
 )
 from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
 from database.error_text import redact_error
@@ -72,7 +72,7 @@ WITH claimable AS (
            julianday(q.published_at) AS published_jd,
            CASE WHEN p.queue_order IN ({orders}) THEN p.queue_order ELSE ? END AS feed_order
     FROM auto_process_queue q
-    JOIN podcasts p ON q.podcast_id = p.id
+    JOIN podcasts p ON q.podcast_id = p.id{join_sql}
     WHERE q.status = 'pending'{exclude_sql}
 ),
 ranked AS MATERIALIZED (
@@ -102,10 +102,18 @@ WITH ordered AS (
     SELECT q.id, q.priority, q.created_at AS sort_created_at, q.id AS sort_id,
            q.id AS slot_owner_id
     FROM auto_process_queue q
-    JOIN podcasts p ON q.podcast_id = p.id
+    JOIN podcasts p ON q.podcast_id = p.id{join_sql}
     WHERE q.status = 'pending'{exclude_sql}
 )
 """
+
+# Mirrors config.resolve_run_lane over one joined episodes row `e` (IS keeps a missing row at 0/1, never NULL):
+# a recut or a flagged episode is light; a pass-through feed is light unless the episode is forced to process (0).
+_LANE_JOIN_SQL = "\nLEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id"
+_LIGHT_ROW_SQL = (
+    f"(e.reprocess_mode IS '{REPROCESS_MODE_RECUT}' OR e.passthrough_enabled IS 1 "
+    "OR (COALESCE(p.passthrough_enabled, 0) != 0 AND e.passthrough_enabled IS NOT 0))"
+)
 
 _ORDERED_BY = "o.priority DESC, o.sort_created_at ASC, o.sort_id ASC"
 
@@ -421,22 +429,40 @@ class QueueMixin:
                                    WHERE re.podcast_id = q.podcast_id AND re.episode_id = q.episode_id
                                      AND re.reprocess_requested_at IS NOT NULL))""", [cutoff])
 
-    def _ordered_pending(self, exclude_pairs=(), skip_dormant=False) -> tuple[str, list]:
-        """CTE text and params giving each claimable pending row its place in `ordered`."""
-        global_order = resolve_queue_order(None, self.get_setting('queue_order'))
+    def _claimable_filter(self, exclude_pairs=(), skip_dormant=False, lane=None) -> tuple[str, str, list]:
+        """Join, WHERE tail and params selecting claimable pending rows; `lane` limits them to one lane."""
         exclude_sql = ""
         exclude_params = [value for pair in exclude_pairs for value in pair]
         if exclude_pairs:
             rows_sql = ",".join("(?,?)" for _ in exclude_pairs)
             exclude_sql = f" AND (p.slug, q.episode_id) NOT IN (VALUES {rows_sql})"
+        join_sql = ''
+        if lane is not None:
+            join_sql = _LANE_JOIN_SQL
+            exclude_sql += f" AND {'' if lane == LANE_LIGHT else 'NOT '}{_LIGHT_ROW_SQL}"
         if skip_dormant:
             dormant_sql, dormant_params = self._dormant_exclusion()
             exclude_sql += dormant_sql
             exclude_params += dormant_params
+        return join_sql, exclude_sql, exclude_params
+
+    def has_claimable_queued_episode(self, exclude_episodes=None, lane=None) -> bool:
+        """Plain read: whether a claim in `lane` could find a row now. Stale answers are safe; the claim re-checks."""
+        join_sql, exclude_sql, params = self._claimable_filter(list(exclude_episodes or []), True, lane)
+        return self.get_connection().execute(
+            "SELECT 1 FROM auto_process_queue q JOIN podcasts p ON q.podcast_id = p.id"  # noqa: S608
+            f"{join_sql} WHERE q.status = 'pending'{exclude_sql} LIMIT 1", params,
+        ).fetchone() is not None
+
+    def _ordered_pending(self, exclude_pairs=(), skip_dormant=False,
+                         lane=None) -> tuple[str, list]:
+        """CTE text and params giving each claimable pending row its place in `ordered`; `lane` limits it to one lane."""
+        global_order = resolve_queue_order(None, self.get_setting('queue_order'))
+        join_sql, exclude_sql, exclude_params = self._claimable_filter(exclude_pairs, skip_dormant, lane)
         if not self._window_order_needed(global_order):
             # Every feed is 'queued': the legacy order, served by idx_queue_status_priority.
-            return _QUEUED_ONLY_CTE.format(exclude_sql=exclude_sql), exclude_params  # noqa: S608
-        cte = _ORDERED_PENDING_CTE.format(orders=_QUEUE_ORDERS_SQL, exclude_sql=exclude_sql)  # noqa: S608
+            return _QUEUED_ONLY_CTE.format(exclude_sql=exclude_sql, join_sql=join_sql), exclude_params  # noqa: S608
+        cte = _ORDERED_PENDING_CTE.format(orders=_QUEUE_ORDERS_SQL, exclude_sql=exclude_sql, join_sql=join_sql)  # noqa: S608
         return cte, [global_order, *exclude_params]
 
     def get_pending_queued_episodes(self, limit: int = PENDING_QUEUE_LIMIT,
@@ -454,6 +480,7 @@ class QueueMixin:
                       p.passthrough_enabled as feed_passthrough_enabled,
                       p.skip_ad_detection, p.skip_second_pass, p.detection_mode, p.chapters_mode,
                       e.passthrough_enabled as episode_passthrough_enabled,
+                      e.reprocess_mode as episode_reprocess_mode,
                       COUNT(*) OVER () as total_pending
                FROM ordered o
                JOIN auto_process_queue q ON q.id = o.id
@@ -512,10 +539,10 @@ class QueueMixin:
         ).fetchone()
         return row['n'] if row else 0
 
-    def claim_next_queued_episode(self, exclude_episodes=None) -> dict | None:
-        """Claim the next eligible episode and consume its feed's first queue slot atomically."""
+    def claim_next_queued_episode(self, exclude_episodes=None, lane=None) -> dict | None:
+        """Claim the next eligible episode (of `lane`, or any) and consume its feed's first queue slot atomically."""
         with self.transaction(immediate=True) as conn:
-            cte, params = self._ordered_pending(list(exclude_episodes or []), skip_dormant=True)
+            cte, params = self._ordered_pending(list(exclude_episodes or []), skip_dormant=True, lane=lane)
             row = conn.execute(
                 f"""{cte}
                    SELECT q.*, p.slug as podcast_slug, p.title as podcast_title,

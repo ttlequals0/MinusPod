@@ -1,4 +1,5 @@
 """Storage management with SQLite database and file operations."""
+import fcntl
 import hashlib
 import json
 import logging
@@ -7,6 +8,7 @@ import re
 import threading
 import time
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 import tempfile
@@ -19,10 +21,12 @@ from config import (
     HTTP_TIMEOUT_FETCH,
     count_pending_review,
     get_env_backed_int, MAX_ARTWORK_BYTES_MIN, MAX_ARTWORK_BYTES_MAX,
+    resolve_feed_processing_mode,
 )
 from artwork_watermark import (
     CoverTooLargeError, check_decode_cap,
-    composite_watermark, cover_badge_salt, badge_path, normalize_badge_position,
+    badge_variant_for_mode, composite_watermark, cover_badge_salt, badge_path,
+    normalize_badge_position, BadgeVariant,
 )
 from user_agent import download_user_agent, feed_user_agent
 from utils.episode_paths import (
@@ -92,6 +96,7 @@ _EPISODE_ARTWORK_DIR = "episode-artwork"
 _THUMB_STEM_SUFFIX = ".thumb"
 COVER_THUMB_MAX_SIDE = 256
 _COVER_LOCK_STRIPES = 16
+_RSS_LOCK_FILE = ".rss-build.lock"
 _EPISODE_ARTWORK_TOUCH_SECONDS = 86400
 # Eviction scans a directory at most this often; the cap may be exceeded briefly between scans.
 _EVICT_SCAN_INTERVAL_SECONDS = 60
@@ -206,7 +211,7 @@ def _tree_stats(root) -> tuple[int, int]:
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             pending.append(entry.path)
-                        elif entry.is_file() and not is_peaks_housekeeping_name(entry.name):
+                        elif entry.is_file() and entry.name != _RSS_LOCK_FILE and not is_peaks_housekeeping_name(entry.name):
                             total_size += entry.stat().st_size
                             file_count += 1
                     except OSError:
@@ -271,6 +276,8 @@ class Storage:
         self._evict_last_scan: dict[str, float] = {}
         # Striped so concurrent rows of one shared cover fetch it once.
         self._cover_locks = tuple(threading.Lock() for _ in range(_COVER_LOCK_STRIPES))
+        self._rss_locks: dict[str, threading.Lock] = {}
+        self._rss_locks_guard = threading.Lock()
 
         # slug -> (source mtime_ns, badge salt) of a cover that failed to composite.
         self._watermark_failures: dict[str, tuple] = {}
@@ -867,6 +874,19 @@ class Storage:
             return None
         return self._cover_file(slug, episode_id, touch=touch)
 
+    @contextmanager
+    def rss_build_lock(self, slug: str):
+        """Serialise one feed's render-and-save across threads and processes, so a stale render cannot overwrite a fresher one."""
+        with self._rss_locks_guard:
+            thread_lock = self._rss_locks.setdefault(slug, threading.Lock())
+        with thread_lock:
+            fd = os.open(self.get_podcast_dir(slug) / _RSS_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                yield
+            finally:
+                os.close(fd)
+
     def _cover_lock(self, stem: str) -> threading.Lock:
         return self._cover_locks[hash(stem) % _COVER_LOCK_STRIPES]
 
@@ -1204,7 +1224,12 @@ class Storage:
         change re-composites the cached variant on the next fetch."""
         return normalize_badge_position(self.db.get_setting('artwork_badge_position'))
 
-    def get_watermarked_artwork(self, slug: str) -> tuple[bytes, str] | None:
+    def badge_variant(self, slug: str, podcast_row: dict | None = None) -> BadgeVariant:
+        """Badge variant from the feed's processing mode; pass ``podcast_row`` to skip the lookup."""
+        row = podcast_row if podcast_row is not None else self.db.get_podcast_row(slug)
+        return badge_variant_for_mode(resolve_feed_processing_mode(row) if row else None)
+
+    def get_watermarked_artwork(self, slug: str, podcast_row: dict | None = None) -> tuple[bytes, str] | None:
         """Cover art with the badge composited (issue #420), cached as artwork-minuspod.jpg.
 
         Returns (jpeg_bytes, 'image/jpeg'), or None without source artwork or on compositing failure."""
@@ -1213,11 +1238,12 @@ class Storage:
             return None
         variant_path = podcast_dir / _WATERMARK_VARIANT
         position = self._badge_position()
-        cached = self._read_watermark_variant(slug, podcast_dir, variant_path)
+        variant = self.badge_variant(slug, podcast_row)
+        cached = self._read_watermark_variant(slug, podcast_dir, variant_path, variant)
         if cached:
             return cached, 'image/jpeg'
         with self._cover_lock(f"watermark\n{slug}"):
-            cached = self._read_watermark_variant(slug, podcast_dir, variant_path)
+            cached = self._read_watermark_variant(slug, podcast_dir, variant_path, variant)
             if cached:
                 return cached, 'image/jpeg'
 
@@ -1225,7 +1251,7 @@ class Storage:
             if not found:
                 return None
             try:
-                failure_key = (found[0].stat().st_mtime_ns, cover_badge_salt(position))
+                failure_key = (found[0].stat().st_mtime_ns, cover_badge_salt(position, variant))
             except OSError:
                 return None
             if self._watermark_failures.get(slug) == failure_key:
@@ -1234,7 +1260,7 @@ class Storage:
                 source = found[0].read_bytes()
             except OSError:
                 return None
-            composited = composite_watermark(source, position)
+            composited = composite_watermark(source, position, variant)
             if not composited:
                 self._watermark_failures[slug] = failure_key
                 return None
@@ -1245,23 +1271,24 @@ class Storage:
                     tmp.write(composited)
                     tmp_path = tmp.name
                 os.replace(tmp_path, variant_path)
-                (podcast_dir / _WATERMARK_SALT).write_text(cover_badge_salt(position))
+                (podcast_dir / _WATERMARK_SALT).write_text(cover_badge_salt(position, variant))
             except OSError as e:
                 logger.warning(f"[{slug}] failed caching watermark: {e}")
 
             return composited, 'image/jpeg'
 
     def _read_watermark_variant(self, slug: str, podcast_dir: Path,
-                                variant_path: Path) -> bytes | None:
+                                variant_path: Path, variant: BadgeVariant) -> bytes | None:
         """Cached badge variant bytes when present and fresh, else None."""
-        if variant_path.exists() and not self._watermark_variant_stale(podcast_dir, variant_path):
+        if variant_path.exists() and not self._watermark_variant_stale(
+                podcast_dir, variant_path, variant):
             try:
                 return variant_path.read_bytes()
             except OSError as e:
                 logger.warning(f"[{slug}] failed reading watermark cache: {e}")
         return None
 
-    def artwork_version(self, slug: str) -> str | None:
+    def artwork_version(self, slug: str, podcast_row: dict | None = None) -> str | None:
         """Short content-addressed token to cache-bust the badged cover-art URL.
 
         Changes only when the source cover bytes or the badge (cover_badge_salt) change, since
@@ -1276,10 +1303,10 @@ class Storage:
         if not source:
             return None
         digest = hashlib.md5(source[0], usedforsecurity=False)
-        digest.update(cover_badge_salt(self._badge_position()).encode())
+        digest.update(cover_badge_salt(self._badge_position(), self.badge_variant(slug, podcast_row)).encode())
         return digest.hexdigest()[:8]
 
-    def _watermark_variant_stale(self, podcast_dir, variant_path) -> bool:
+    def _watermark_variant_stale(self, podcast_dir, variant_path, variant: BadgeVariant) -> bool:
         """True if the cached badge variant predates the source cover or badge asset.
 
         Covers the passive refresh path that never clears the cache.
@@ -1292,7 +1319,7 @@ class Storage:
             recorded_salt = (podcast_dir / _WATERMARK_SALT).read_text()
         except OSError:
             recorded_salt = None
-        if recorded_salt != cover_badge_salt(self._badge_position()):
+        if recorded_salt != cover_badge_salt(self._badge_position(), variant):
             return True
         newest = 0.0
         inputs = [podcast_dir / f"artwork{ext}"

@@ -237,3 +237,32 @@ def test_rebuild_embeds_feed_auth_key_and_preserves_episode_ids():
     id_re = _re.compile(r'/episodes/%s/([0-9a-f]{12})' % slug)
     assert f'?key={key}' in keyed and '?key=' not in keyless
     assert sorted(set(id_re.findall(keyless))) == sorted(set(id_re.findall(keyed)))
+
+
+def test_served_cover_url_changes_token_when_feed_goes_passthrough():
+    slug = 'art-passthrough'
+    _seed(slug)
+    mf.db.set_setting('artwork_watermark_enabled', 'true')
+    with patch.object(mf.rss_parser, 'fetch_feed', return_value=_feed_xml()), \
+         patch.object(mf.storage, 'download_artwork', return_value=True):
+        mf.refresh_feed_artwork(slug)
+        before = mf.storage.artwork_version(slug)
+        assert f'/{slug}/cover-minuspod-{before}.jpg' in mf.storage.get_rss(slug)
+        mf.db.update_podcast(slug, passthrough_enabled=1)
+        assert mf.rebuild_served_rss(slug) is True
+    after = mf.storage.artwork_version(slug)
+    assert after != before
+    served = mf.storage.get_rss(slug)
+    assert f'/{slug}/cover-minuspod-{after}.jpg' in served
+    assert f'cover-minuspod-{before}.jpg' not in served
+
+
+def test_recents_cover_keeps_the_standard_badge():
+    from database.podcasts import RECENTS_SLUG
+    mf.db.create_podcast(RECENTS_SLUG, 'recents://', 'Recents', feed_type='recents')
+    try:
+        mf.storage.save_artwork(RECENTS_SLUG, _png(), 'image/png', 'https://example.com/r.png')
+        from artwork_watermark import STANDARD_VARIANT
+        assert mf.storage.badge_variant(RECENTS_SLUG) is STANDARD_VARIANT
+    finally:
+        mf.db.delete_podcast(RECENTS_SLUG)

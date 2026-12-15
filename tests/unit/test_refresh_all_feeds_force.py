@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('refresh_all_force_test_')
+from database.episodes import FeedRenderDetails
 from main_app.feeds import refresh_all_feeds
 import main_app.feeds as _feeds_module
 
@@ -155,7 +156,7 @@ class TestRefreshRSSFeedCoalesceBypass(unittest.TestCase):
         db.is_auto_process_enabled_for_podcast.return_value = False
         db.is_only_expose_processed_for_podcast.return_value = False
         db.get_episode_statuses_for_podcast.return_value = ({}, {})
-        db.get_feed_render_details.return_value = ({}, {}, {})
+        db.get_feed_render_details.return_value = FeedRenderDetails({}, {}, {}, {})
 
         refresh_rss_feed('pod-a', 'https://example.com/a.rss', force=True)
 
@@ -191,7 +192,7 @@ class TestRefreshRSSFeedCoalesceBypass(unittest.TestCase):
         ]
         db.is_only_expose_processed_for_podcast.return_value = False
         db.get_episode_statuses_for_podcast.return_value = ({}, {})
-        db.get_feed_render_details.return_value = ({}, {}, {})
+        db.get_feed_render_details.return_value = FeedRenderDetails({}, {}, {}, {})
         rss_parser.fetch_feed_conditional.side_effect = [
             (b'<rss/>', '"new"', None), (b'<rss/>', '"new"', None),
         ]

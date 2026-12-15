@@ -39,7 +39,7 @@ from config import (
     LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX, LOCAL_UPLOAD_MAX_MB_DEFAULT,
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_DEFAULT,
     MIN_CONTENT_BETWEEN_ADS_SECONDS,
-    MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED, MAX_AD_DURATION_WINDOW,
+    MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED, MAX_AD_DURATION_WINDOW, MAX_UNCORROBORATED_CUT_SHARE,
     REVIEW_MAX_BOUNDARY_SHIFT_DEFAULT,
     AUDIO_CUE_FREQ_MIN_HZ, AUDIO_CUE_FREQ_MAX_HZ, AUDIO_CUE_PROMINENCE_DB,
     AUDIO_CUE_MIN_CONFIDENCE, AUDIO_CUE_TEMPLATE_SCORE,
@@ -701,6 +701,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'review_links_in_notes': SettingSpec(
         default='false', seeded=True, in_ad_reset=True,
         payload_key='reviewLinksInNotes', payload_kind='bool'),
+    'processing_summary_in_notes': SettingSpec(
+        default='false', seeded=True, in_ad_reset=True,
+        payload_key='processingSummaryInNotes', payload_kind='bool'),
+    'use_publisher_assets': SettingSpec(
+        default='false', seeded=True, in_ad_reset=True,
+        payload_key='usePublisherAssets', payload_kind='bool'),
     'skip_second_pass': SettingSpec(
         default='false', seeded=True, in_ad_reset=True,
         payload_key='skipSecondPass', payload_kind='bool'),
@@ -906,6 +912,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'max_ad_duration_confirmed_seconds': SettingSpec(
         default=str(MAX_AD_DURATION_CONFIRMED),
         payload_key='maxAdDurationConfirmedSeconds', payload_kind='float'),
+    # Percent of an episode that uncorroborated cuts may remove before they are held; 0 disables.
+    'max_uncorroborated_cut_share': SettingSpec(
+        default=str(MAX_UNCORROBORATED_CUT_SHARE),
+        payload_key='maxUncorroboratedCutShare', payload_kind='float'),
     # Longest single ad one LLM detection window may report; a feed's max ad
     # duration caps raise it for that feed.
     'max_llm_window_ad_seconds': SettingSpec(

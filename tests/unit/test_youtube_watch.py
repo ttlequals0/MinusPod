@@ -331,7 +331,7 @@ def test_ceiling_transition_is_the_same_whatever_the_ceiling_llm_setting():
         old, replace(base, ceiling_llm_fallback=False), [], NOW)
 
 
-def _passthrough_tick(monkeypatch, feed_passthrough=False, episode_passthrough=0, reachable=True):
+def _passthrough_tick(monkeypatch, feed_passthrough=False, episode_passthrough=None, reachable=True):
     queued = _patch_tick(monkeypatch)
     monkeypatch.setattr(watch.sponsorblock, 'availability', lambda db: (reachable, None))
     monkeypatch.setattr(watch.sponsorblock, 'record_availability', lambda db: reachable)

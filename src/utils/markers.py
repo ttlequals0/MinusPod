@@ -9,9 +9,10 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from itertools import accumulate, pairwise
 
-from config import (CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE, HOLD_REASON_CUE_LOW_CONFIDENCE,
-                    HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_NO_CUE, MERGE_GAP_THRESHOLD,
-                    REVIEWER_HOLD_REASONS, pass2_may_release,
+from config import (AD_CATEGORIES, CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE, DESCRIPTION_CHAPTER_STAGE,
+                    HOLD_REASON_CUE_LOW_CONFIDENCE, HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_NO_CUE,
+                    MERGE_GAP_THRESHOLD, RECUT_PRESERVED_HOLD_REASONS, REPEAT_STAGE, SEGMENT_CATEGORIES,
+                    measured_evidence, pass2_may_release,
                     is_keep_like, is_pending_review, repair_segment_category)
 from utils.community_tags import PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_SPONSORBLOCK
 from utils.constants import EpisodeStatus
@@ -33,6 +34,8 @@ SILENT_ABSORBED_SPANS = 'silent_absorbed_spans'
 # Probe geometry shared with differential_fetcher._probe_block.
 DAI_PROBE_LEAD_S = 0.5
 DAI_PROBE_REF_S = 4.0
+
+NO_AUDIO_CORROBORATION = 'none'
 
 EDGE_TOLERANCE = 0.05
 COVERAGE_GAP_TOLERANCE = 3.0
@@ -275,11 +278,11 @@ def finalize_holds(markers, corrections, hold_for_review: bool, tag: str = '') -
     return closed
 
 
-def reviewer_hold_stands(marker: dict, confirmed: list[dict]) -> bool:
-    """Whether a pending or closed reviewer hold survives a recut."""
+def recut_hold_stands(marker: dict, confirmed: list[dict]) -> bool:
+    """Whether a pending or closed reviewer or cut-share hold survives a recut."""
     reason = stored_hold_reason(marker)
     if (reason is None or marker.get('was_cut')
-            or reason not in REVIEWER_HOLD_REASONS or explicit_override(marker, confirmed)):
+            or reason not in RECUT_PRESERVED_HOLD_REASONS or explicit_override(marker, confirmed)):
         return False
     return not (pass2_may_release({**marker, 'hold_reason': reason}) and covering_confirm(
         marker['start'], marker['end'], confirmed,
@@ -1145,6 +1148,32 @@ def merge_runs(spans, gap: float = 0.0, joins=None) -> list[list[float]]:
         else:
             runs.append([lo, hi])
     return runs
+
+
+def covered_seconds(spans, lo: float, hi: float) -> float:
+    """Seconds of [lo, hi] the union of (start, end) spans covers."""
+    return sum(b - a for a, b in merge_runs(
+        (max(a, lo), min(b, hi)) for a, b in spans if min(b, hi) > max(a, lo)))
+
+
+def is_deliberate_cut(ad: dict) -> bool:
+    """True for a cut the operator asked for: a description chapter or a non-ad show segment."""
+    category = ad.get('category')
+    return (ad.get('detection_stage') == DESCRIPTION_CHAPTER_STAGE
+            or (category in SEGMENT_CATEGORIES and category not in AD_CATEGORIES))
+
+
+def has_independent_evidence(ad: dict) -> bool:
+    """True when something other than a model's say-so backs the cut."""
+    validation = ad.get('validation') or {}
+    return bool(
+        validation.get('user_confirmed')
+        or measured_evidence(ad)
+        or ad.get('corroborated_by')
+        or (validation.get('audio_corroboration') or NO_AUDIO_CORROBORATION) != NO_AUDIO_CORROBORATION
+        or is_sponsorblock_marker(ad)
+        or ad.get('detection_stage') in ('dai_differential', REPEAT_STAGE)
+        or dai_core_spans(ad))
 
 
 def subtract_spans(pieces, spans):

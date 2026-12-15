@@ -1730,7 +1730,7 @@ class TestSetEpisodesPassthrough:
 
         count = temp_db.set_episodes_passthrough(slug, ['ep-1'], False)
         assert count == 1
-        assert temp_db.get_episode(slug, 'ep-1')['passthrough_enabled'] == 0
+        assert temp_db.get_episode(slug, 'ep-1')['passthrough_enabled'] is None
 
     def test_does_not_touch_other_feeds(self, temp_db):
         slug_a = 'passthrough-a'

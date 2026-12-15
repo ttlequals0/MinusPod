@@ -27,11 +27,12 @@ SEGMENTS = [{'start': 0.0, 'end': 5.0, 'text': 'hello'},
             {'start': 5.0, 'end': 10.0, 'text': 'world'}]
 
 
-def _run_pipeline(skip_ad_detection):
+def _run_pipeline(skip_ad_detection, use_publisher_assets=None, download_outcome=None):
     podcast_row = {'id': 1, 'slug': 'skip-feed', 'description': None,
                    'dai_platform': None,
                    'passthrough_enabled': None,
-                   'skip_ad_detection': skip_ad_detection}
+                   'skip_ad_detection': skip_ad_detection,
+                   'use_publisher_assets': use_publisher_assets}
     with ExitStack() as stack:
         p = lambda *a, **k: stack.enter_context(patch.object(*a, **k))
         db = p(processing, 'db')
@@ -44,8 +45,11 @@ def _run_pipeline(skip_ad_detection):
         p(processing, 'get_available_memory_gb', return_value=None)
         p(finalize_stage, 'get_available_memory_gb', return_value=None)
         p(common, 'get_min_cut_confidence', return_value=0.8)
-        p(transcribe, '_download_and_transcribe',
-          return_value=('/tmp/skip.mp3', SEGMENTS))
+        def _download(*_args, outcome, **_kwargs):
+            outcome.update(download_outcome or {})
+            return '/tmp/skip.mp3', SEGMENTS
+
+        download = p(transcribe, '_download_and_transcribe', side_effect=_download)
         differential = p(signals, '_run_differential_fetch', return_value=None)
         audio_analysis = p(signals, '_run_audio_analysis', return_value=None)
         prior = p(processing, 'load_positional_prior', return_value=None)
@@ -83,7 +87,36 @@ def _run_pipeline(skip_ad_detection):
     return {'result': result, 'db': db, 'differential': differential,
             'audio_analysis': audio_analysis, 'prior': prior, 'detect': detect,
             'refine': refine, 'verify': verify,
-            'generate_assets': generate_assets, 'finalize': finalize}
+            'generate_assets': generate_assets, 'finalize': finalize,
+            'download': download}
+
+
+class TestPublisherAssetsOption:
+    def test_skip_mode_with_the_option_asks_for_publisher_assets(self):
+        m = _run_pipeline(skip_ad_detection=1, use_publisher_assets='on')
+
+        assert m['download'].call_args.kwargs['publisher_transcript'] is True
+        assert m['generate_assets'].call_args.kwargs['prefer_publisher_chapters'] is True
+
+    def test_skip_mode_without_the_option_does_not(self):
+        m = _run_pipeline(skip_ad_detection=1)
+
+        assert m['download'].call_args.kwargs['publisher_transcript'] is False
+        assert m['generate_assets'].call_args.kwargs['prefer_publisher_chapters'] is False
+
+    def test_standard_mode_ignores_the_option(self):
+        m = _run_pipeline(skip_ad_detection=None, use_publisher_assets='on')
+
+        assert m['download'].call_args.kwargs['publisher_transcript'] is False
+        assert m['generate_assets'].call_args.kwargs['prefer_publisher_chapters'] is False
+
+    def test_the_transcript_outcome_lands_in_run_stats(self):
+        m = _run_pipeline(skip_ad_detection=1, use_publisher_assets='on', download_outcome={
+            'transcript_source': 'upstream', 'upstream_transcript': 'timed'})
+
+        stats = m['finalize'].call_args.kwargs['run_stats']
+        assert stats['transcript_source'] == 'upstream'
+        assert stats['upstream_transcript'] == 'timed'
 
 
 class TestSkipAdDetection:

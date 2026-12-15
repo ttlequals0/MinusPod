@@ -6,6 +6,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
+from config import LANE_LIGHT, LANE_MAIN, LIGHT_LANE_LIMIT
 from processing_timeouts import get_soft_timeout
 from status_service import StatusService
 from utils.paths import resolve_data_dir
@@ -27,6 +28,11 @@ def is_processing_paused(database=None) -> bool:
 def set_processing_paused(paused: bool, database=None) -> None:
     db = database or Database()
     db.set_system_setting(PROCESSING_PAUSED_KEY, 'true' if paused else 'false')
+
+
+def lane_limit(lane: str, main_limit: int) -> int:
+    """Concurrent runs allowed in `lane`; the main lane's bound is the pool's max_episodes."""
+    return LIGHT_LANE_LIMIT if lane == LANE_LIGHT else main_limit
 
 
 def _pid_stat(pid: int) -> tuple[float, str] | None:
@@ -162,9 +168,10 @@ class ProcessingQueue:
                 pass
         return recovered
 
-    def acquire(self, slug: str, episode_id: str, limit: int = 1,
+    def acquire(self, slug: str, episode_id: str, lane: str = LANE_MAIN, main_limit: int = 1,
                 timeout: float = 0) -> str | None:
-        """Acquire a durable lease and return its immutable run ID."""
+        """Acquire a durable lease in `lane` and return its run ID; a duplicate episode is refused across lanes."""
+        limit = lane_limit(lane, main_limit)
         deadline = time.monotonic() + max(0.0, timeout)
         owner_pid, owner_start = self._owner_identity()
         while True:
@@ -203,7 +210,8 @@ class ProcessingQueue:
                 ).fetchone()
                 active = conn.execute(
                     "SELECT COUNT(*) FROM processing_runs "
-                    "WHERE state IN ('running', 'cancel_requested')"
+                    "WHERE lane = ? AND state IN ('running', 'cancel_requested')",
+                    (lane,),
                 ).fetchone()[0]
                 if blocked or duplicate or active >= max(1, limit):
                     conn.commit()
@@ -211,15 +219,15 @@ class ProcessingQueue:
                     run_id = uuid.uuid4().hex
                     conn.execute(
                         "INSERT INTO processing_runs "
-                        "(run_id, podcast_id, episode_id, owner_pid, owner_pid_start, state) "
-                        "VALUES (?, ?, ?, ?, ?, 'running')",
-                        (run_id, podcast['id'], episode_id, owner_pid, owner_start),
+                        "(run_id, podcast_id, episode_id, owner_pid, owner_pid_start, state, lane) "
+                        "VALUES (?, ?, ?, ?, ?, 'running', ?)",
+                        (run_id, podcast['id'], episode_id, owner_pid, owner_start, lane),
                     )
                     conn.commit()
                     for recovered_slug, recovered_episode, recovered_run in recovered:
                         _sync_status_clear(recovered_slug, recovered_episode, recovered_run)
-                    logger.info("Processing lease acquired for %s:%s (%d/%d)",
-                                slug, episode_id, active + 1, limit)
+                    logger.info("Processing lease acquired for %s:%s (%s lane %d/%d)",
+                                slug, episode_id, lane, active + 1, limit)
                     return run_id
             except Exception as exc:
                 try:
@@ -300,14 +308,16 @@ class ProcessingQueue:
             logger.warning("Could not release processing run %s: %s", run_id, exc)
         return False
 
-    def get_current(self) -> list[tuple[str, str]]:
-        """Return active episodes oldest first without taking a write lock."""
+    def get_current(self, lane: str | None = None) -> list[tuple[str, str]]:
+        """Return active episodes (of `lane`, or all) oldest first without taking a write lock."""
         try:
             rows = self._database().get_connection().execute(
                 "SELECT p.slug, r.episode_id FROM processing_runs r "
                 "JOIN podcasts p ON p.id = r.podcast_id "
                 "WHERE r.state IN ('running', 'cancel_requested') "
-                "ORDER BY r.started_at, r.rowid"
+                "AND (? IS NULL OR r.lane = ?) "
+                "ORDER BY r.started_at, r.rowid",
+                (lane, lane),
             ).fetchall()
             return [(row['slug'], row['episode_id']) for row in rows]
         except Exception as exc:
@@ -330,11 +340,13 @@ class ProcessingQueue:
                            slug, episode_id, exc)
             return '__database_unavailable__'
 
-    def slot_count(self) -> int:
+    def slot_count(self, lane: str | None = None) -> int:
+        """Active runs in `lane`, or in every lane when None."""
         try:
             return self._database().get_connection().execute(
                 "SELECT COUNT(*) FROM processing_runs "
-                "WHERE state IN ('running', 'cancel_requested')"
+                "WHERE state IN ('running', 'cancel_requested') AND (? IS NULL OR lane = ?)",
+                (lane, lane),
             ).fetchone()[0]
         except Exception as exc:
             logger.warning("Could not count durable processing runs: %s", exc)

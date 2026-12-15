@@ -52,12 +52,15 @@ class TranscriptGenerator:
         ad's text. Tests each word midpoint against the raw cut intervals (no merge
         needed: in any interval == in their union).
 
-        Returns the segment unchanged if nothing to trim or no usable word timing,
-        a rebuilt segment if words were dropped, or None if none survive.
+        Returns the segment unchanged if nothing to trim or unusable word timing,
+        a rebuilt segment if words were dropped, or None if none survive. A segment
+        without words (publisher transcript, word-less API backend) is dropped whole.
         """
         words = segment.get('words') or []
+        if not words:
+            return None
         # Key-presence is not enough: the API path can carry JSON nulls as None.
-        if not words or any(not isinstance(w.get('start'), (int, float))
+        if any(not isinstance(w.get('start'), (int, float))
                             or not isinstance(w.get('end'), (int, float))
                             for w in words):
             return segment

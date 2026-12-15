@@ -119,11 +119,8 @@ def capture(
         raise CaptureError(f"Episode already in corpus: {corpus_dir / target.ep_id}")
 
     with httpx.Client(cookies=session.cookies, timeout=60) as client:
-        episode_data = _get(client, f"{target.base_url.rstrip('/')}/api/v1/feeds/{slug}/episodes/{episode_id}")
-        segments_data = _get(
-            client,
-            f"{target.base_url.rstrip('/')}/api/v1/feeds/{slug}/episodes/{episode_id}/original-segments",
-        )
+        episode_data, segments_data = fetch_episode_and_segments(
+            client, f"{target.base_url.rstrip('/')}/api/v1/feeds/{slug}/episodes/{episode_id}")
 
     segments = segments_data.get("segments")
     if not segments:
@@ -197,13 +194,21 @@ def regenerate_windows(ep_id: str, *, corpus_dir: Path) -> int:
     return len(windows)
 
 
-def _get(client: httpx.Client, url: str) -> dict:
+def get_json(client: httpx.Client, url: str) -> dict:
     r = client.get(url)
     if r.status_code == 404:
         raise CaptureError(f"404 from {url}; episode may need reprocess or wrong slug/id")
     if r.status_code != 200:
         raise CaptureError(f"GET {url} returned HTTP {r.status_code}: {r.text[:200]}")
     return r.json()
+
+
+def fetch_episode_and_segments(client: httpx.Client, episode_root: str, check=None) -> tuple[dict, dict]:
+    """GET the episode, then its original-segments; check(episode_data) may raise before the second call."""
+    episode_data = get_json(client, episode_root)
+    if check is not None:
+        check(episode_data)
+    return episode_data, get_json(client, f"{episode_root}/original-segments")
 
 
 def _build_truth_template(episode_data: dict, segments: list[dict]) -> str:

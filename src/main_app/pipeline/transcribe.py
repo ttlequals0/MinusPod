@@ -19,7 +19,7 @@ from utils.log_format import KEEP_URL_QUERY
 from utils.language import get_feed_language_override
 from utils.text import parse_transcript_segments
 
-from main_app.pipeline import common, publish
+from main_app.pipeline import common, passthrough_assets, publish
 from main_app.pipeline.shared import (db, storage, transcriber, sponsor_service)
 
 audio_logger = logging.getLogger('podcast.audio')
@@ -192,11 +192,20 @@ def _forced_transcription_already_done(slug, episode_id, requested_at) -> bool:
     return False
 
 
+def _reuse_stored_publisher_segments(slug, episode_id, segments, audio_path):
+    """Stored publisher segments when they fit the audio, else None so the caller refetches."""
+    if passthrough_assets.implausible_transcript(segments, audio_path):
+        audio_logger.info(f"[{slug}:{episode_id}] Stored publisher transcript does not fit this audio; refetching")
+        return None
+    return segments
+
+
 def _download_and_transcribe(slug, episode_id, episode_url,
                               skip_transcription=False, podcast=None,
                               force_transcription=False, outcome=None,
                               preacquired_audio=None, preloaded_segments=None,
-                              chapter_trim_skip=False, *, sparse=False):
+                              chapter_trim_skip=False, *, sparse=False,
+                              publisher_transcript=False):
     """Pipeline stage: download audio and get/create transcript segments.
 
     ``skip_transcription``: cue_only preset opt-out; returns (audio_path, [])
@@ -214,6 +223,8 @@ def _download_and_transcribe(slug, episode_id, episode_url,
     ``preloaded_segments``: caller-supplied transcript segments (YouTube captions).
     ``chapter_trim_skip``: on a publisher chapter match, skip Whisper and set ``outcome['chapter_trim_markers']``.
     ``sparse``: precise_cut_edges pass-down; the hole repair re-decodes long, near-empty lines too.
+    ``publisher_transcript``: skip-detection opt-in; a timed, plausible publisher transcript replaces
+    Whisper. ``outcome['upstream_transcript']`` records 'timed' or the fallback reason.
 
     Returns (audio_path, segments) or raises on failure.
     """
@@ -237,108 +248,160 @@ def _download_and_transcribe(slug, episode_id, episode_url,
             db.clear_episode_details(slug, episode_id)
         return audio_path, []
 
-    segments = None
-    # A publisher transcript cannot stand in for Whisper output.
-    episode_row = db.get_episode(slug, episode_id) or {}
-    if not force_transcription and episode_row.get('transcript_source') == 'upstream':
-        audio_logger.info(f"[{slug}:{episode_id}] Publisher transcript cannot be reused; transcribing")
-        force_transcription = True
-    transcript_text = None if force_transcription else storage.get_transcript(slug, episode_id)
+    stored_unusable = False
+    upstream_result = None
+    try:
+        segments = None
+        # A publisher transcript cannot stand in for Whisper output.
+        episode_row = db.get_episode(slug, episode_id) or {}
+        stored_upstream = episode_row.get('transcript_source') == 'upstream'
+        current_url = episode_row.get('upstream_transcript_url')
+        reuse_upstream = stored_upstream and publisher_transcript and not force_transcription
+        if reuse_upstream and not (current_url and current_url == episode_row.get('transcript_source_url')):
+            # Stored copy is from another URL, or from before the URL was recorded: fetch fresh.
+            audio_logger.info(f"[{slug}:{episode_id}] Stored publisher transcript is not from the current URL; refetching")
+            reuse_upstream = False
+            force_transcription = True
+        if stored_upstream and not publisher_transcript and not force_transcription:
+            audio_logger.info(f"[{slug}:{episode_id}] Publisher transcript cannot be reused; transcribing")
+            force_transcription = True
+        transcript_text = None if force_transcription else storage.get_transcript(slug, episode_id)
 
-    if transcript_text:
-        # Prefer the saved whisper segments (with word-level timestamps):
-        # parse_transcript_segments drops the word timing that boundary refinement
-        # and detection need (#349). Fall back to the text parse if never saved.
-        segments = db.get_original_segments(slug, episode_id)
+        if transcript_text:
+            # Prefer the saved whisper segments (with word-level timestamps):
+            # parse_transcript_segments drops the word timing that boundary refinement
+            # and detection need (#349). Fall back to the text parse if never saved.
+            segments = db.get_original_segments(slug, episode_id)
+            if segments:
+                kind = 'publisher transcript' if reuse_upstream else 'whisper'
+                detail = '' if reuse_upstream else ' (word-level)'
+                audio_logger.info(f"[{slug}:{episode_id}] Reusing {len(segments)} saved {kind} segments{detail}")
+            elif reuse_upstream:
+                # An untimed publisher text has no segments to reuse.
+                upstream_result = 'untimed'
+            else:
+                segments = parse_transcript_segments(transcript_text)
+
+        audio_path = None
         if segments:
-            audio_logger.info(
-                f"[{slug}:{episode_id}] Reusing {len(segments)} saved whisper segments (word-level)")
-        else:
-            segments = parse_transcript_segments(transcript_text)
-
-    if segments:
-        # Existing usable transcript: reuse it and skip transcription. A
-        # transcript that yields no segments falls through to a fresh
-        # transcription below rather than proceeding with nothing.
-        outcome['segments_reused'] = True
-        duration_min = segments[-1]['end'] / 60
-        audio_logger.info(
-            f"[{slug}:{episode_id}] Found existing transcript: "
-            f"{len(segments)} segments, {duration_min:.1f} min")
-
-        audio_path = _resolve_audio_path(slug, episode_id, episode_url, podcast, outcome, preacquired_audio)
-        if preacquired_audio:
-            audio_logger.info(f"[{slug}:{episode_id}] Transcript repair skipped (YouTube captions)")
-        else:
-            language_override = get_feed_language_override(db, slug)
-            segments, added, empty_holes = _repair_transcript(
-                slug, episode_id, audio_path, segments, language_override,
-                tried=db.get_repair_holes(slug, episode_id), sparse=sparse)
-            db.add_repair_holes(slug, episode_id, empty_holes)
-            if added:
-                # A repair adds segments (and may swap a sparse one) of the same transcription, so it
-                # replaces the write-once originals and is not redone next time.
-                repaired_text = transcriber.segments_to_text(segments)
-                storage.save_transcript(slug, episode_id, repaired_text)
-                db.save_repaired_original_transcript(
-                    slug, episode_id, repaired_text, segments)
-                audio_logger.info(
-                    f"[{slug}:{episode_id}] Stored repaired original transcript "
-                    f"(+{len(added)} segments)")
-    else:
-        audio_path = _resolve_audio_path(slug, episode_id, episode_url, podcast, outcome, preacquired_audio)
-
-        if chapter_trim_skip:
-            markers = publish.pre_cut_chapter_trim_markers(
-                slug, episode_id, audio_path, podcast, outcome,
-                episode_row.get('upstream_chapters_url'))
-            if markers:
-                audio_logger.info(
-                    f"[{slug}:{episode_id}] Publisher chapter matched the Chapter trim rule "
-                    f"({'; '.join(m['reason'] for m in markers)}); transcription and ad detection skipped")
-                outcome['chapter_trim_markers'] = markers
-                if force_transcription:
-                    db.clear_episode_details(slug, episode_id)
-                return audio_path, []
-            audio_logger.info(
-                f"[{slug}:{episode_id}] No publisher chapter matched the Chapter trim rule; "
-                f"transcribing as usual")
-
-        if preloaded_segments:
-            segments = preloaded_segments
-            empty_holes = []
-            outcome['transcript_source'] = 'youtube_captions'
-            _apply_transcript_corrections(slug, episode_id, segments)
-            audio_logger.info(
-                f"[{slug}:{episode_id}] Using YouTube captions as the transcript ({len(segments)} segments)")
-        else:
-            common._publish_status('update_job_stage', slug, episode_id, "pass1:transcribing", 20)
-            audio_logger.info(f"[{slug}:{episode_id}] Starting transcription")
-            language_override = get_feed_language_override(db, slug)
-            with common._measure_run_stage('transcription'):
-                segments = transcriber.transcribe_chunked(
-                    audio_path, language_override=language_override,
-                )
-            if not segments:
-                raise Exception("Failed to transcribe audio")
-
-            _apply_transcript_corrections(slug, episode_id, segments)
-
+            # Existing usable transcript: reuse it and skip transcription. A
+            # transcript that yields no segments falls through to a fresh
+            # transcription below rather than proceeding with nothing.
+            outcome['segments_reused'] = True
             duration_min = segments[-1]['end'] / 60
-            audio_logger.info(f"[{slug}:{episode_id}] Transcription complete: {len(segments)} segments, {duration_min:.1f} min")
+            audio_logger.info(
+                f"[{slug}:{episode_id}] Found existing transcript: "
+                f"{len(segments)} segments, {duration_min:.1f} min")
 
-            segments, _added, empty_holes = _repair_transcript(
-                slug, episode_id, audio_path, segments, language_override, sparse=sparse)
+            audio_path = _resolve_audio_path(slug, episode_id, episode_url, podcast, outcome, preacquired_audio)
+            if reuse_upstream:
+                segments = _reuse_stored_publisher_segments(slug, episode_id, segments, audio_path)
+                if segments:
+                    upstream_result = 'timed'
+                    outcome['transcript_source'] = 'upstream'
+                else:
+                    outcome['segments_reused'] = False
+                    stored_unusable = True
+            elif preacquired_audio:
+                audio_logger.info(f"[{slug}:{episode_id}] Transcript repair skipped (YouTube captions)")
+            else:
+                language_override = get_feed_language_override(db, slug)
+                segments, added, empty_holes = _repair_transcript(
+                    slug, episode_id, audio_path, segments, language_override,
+                    tried=db.get_repair_holes(slug, episode_id), sparse=sparse)
+                db.add_repair_holes(slug, episode_id, empty_holes)
+                if added:
+                    # A repair adds segments (and may swap a sparse one) of the same transcription, so it
+                    # replaces the write-once originals and is not redone next time.
+                    repaired_text = transcriber.segments_to_text(segments)
+                    storage.save_transcript(slug, episode_id, repaired_text)
+                    db.save_repaired_original_transcript(
+                        slug, episode_id, repaired_text, segments)
+                    audio_logger.info(
+                        f"[{slug}:{episode_id}] Stored repaired original transcript "
+                        f"(+{len(added)} segments)")
+        if not segments:
+            audio_path = audio_path or _resolve_audio_path(
+                slug, episode_id, episode_url, podcast, outcome, preacquired_audio)
 
-        transcript_text = transcriber.segments_to_text(segments)
-        if force_transcription:
-            # Wipe the stale row (old transcript, markers, write-once
-            # originals) only now that the fresh transcript exists in
-            # memory (#692); the saves below recreate it.
-            db.clear_episode_details(slug, episode_id)
-        storage.save_transcript(slug, episode_id, transcript_text)
-        storage.save_original_transcript(slug, episode_id, transcript_text)
-        storage.save_original_segments(slug, episode_id, segments)
-        db.add_repair_holes(slug, episode_id, empty_holes, replace=True)
+            if chapter_trim_skip:
+                markers = publish.pre_cut_chapter_trim_markers(
+                    slug, episode_id, audio_path, podcast, outcome,
+                    episode_row.get('upstream_chapters_url'))
+                if markers:
+                    audio_logger.info(
+                        f"[{slug}:{episode_id}] Publisher chapter matched the Chapter trim rule "
+                        f"({'; '.join(m['reason'] for m in markers)}); transcription and ad detection skipped")
+                    outcome['chapter_trim_markers'] = markers
+                    if force_transcription or stored_unusable:
+                        db.clear_episode_details(slug, episode_id)
+                    return audio_path, []
+                audio_logger.info(
+                    f"[{slug}:{episode_id}] No publisher chapter matched the Chapter trim rule; "
+                    f"transcribing as usual")
 
-    return audio_path, segments
+            publisher_segments = None
+            if publisher_transcript and not preloaded_segments:
+                # A stored copy found untimed came from this same URL, so it is not fetched again.
+                if upstream_result is None:
+                    publisher_segments, reason = passthrough_assets.fetch_publisher_segments(
+                        slug, episode_id, episode_row, podcast, outcome, audio_path)
+                    upstream_result = reason or 'timed'
+                if publisher_segments:
+                    audio_logger.info(
+                        f"[{slug}:{episode_id}] Using the publisher transcript "
+                        f"({len(publisher_segments)} segments); Whisper skipped")
+                else:
+                    audio_logger.info(
+                        f"[{slug}:{episode_id}] Publisher transcript not used "
+                        f"({upstream_result}); transcribing")
+
+            if publisher_segments:
+                segments = publisher_segments
+                empty_holes = []
+                outcome['transcript_source'] = 'upstream'
+            elif preloaded_segments:
+                segments = preloaded_segments
+                empty_holes = []
+                outcome['transcript_source'] = 'youtube_captions'
+                _apply_transcript_corrections(slug, episode_id, segments)
+                audio_logger.info(
+                    f"[{slug}:{episode_id}] Using YouTube captions as the transcript ({len(segments)} segments)")
+            else:
+                common._publish_status('update_job_stage', slug, episode_id, "pass1:transcribing", 20)
+                audio_logger.info(f"[{slug}:{episode_id}] Starting transcription")
+                language_override = get_feed_language_override(db, slug)
+                with common._measure_run_stage('transcription'):
+                    segments = transcriber.transcribe_chunked(
+                        audio_path, language_override=language_override,
+                    )
+                if not segments:
+                    raise Exception("Failed to transcribe audio")
+
+                _apply_transcript_corrections(slug, episode_id, segments)
+
+                duration_min = segments[-1]['end'] / 60
+                audio_logger.info(f"[{slug}:{episode_id}] Transcription complete: {len(segments)} segments, {duration_min:.1f} min")
+
+                segments, _added, empty_holes = _repair_transcript(
+                    slug, episode_id, audio_path, segments, language_override, sparse=sparse)
+
+            transcript_text = transcriber.segments_to_text(segments)
+            if force_transcription or stored_unusable:
+                # Wipe the stale row (old transcript, markers, write-once
+                # originals) only now that the fresh transcript exists in
+                # memory (#692); the saves below recreate it.
+                db.clear_episode_details(slug, episode_id)
+            storage.save_transcript(slug, episode_id, transcript_text)
+            storage.save_original_transcript(slug, episode_id, transcript_text)
+            storage.save_original_segments(slug, episode_id, segments)
+            db.add_repair_holes(slug, episode_id, empty_holes, replace=True)
+            # The one write of the source; a Whisper fallback clears a stale 'upstream'.
+            db.save_processing_assets(
+                slug, episode_id, {'transcript_source': 'upstream' if publisher_segments else None,
+                                   'transcript_source_url': current_url if publisher_segments else None})
+
+        return audio_path, segments
+    finally:
+        if upstream_result:
+            outcome['upstream_transcript'] = upstream_result

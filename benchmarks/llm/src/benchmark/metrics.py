@@ -4,6 +4,8 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass, field
 
+from utils.time import overlap_seconds
+
 
 EXACT_METHOD_SCORES: dict[str, float] = {
     "json_array_direct": 1.0,
@@ -298,3 +300,92 @@ def trial_stdev(values: list[float]) -> float:
     if len(values) < 2:
         return 0.0
     return statistics.stdev(values)
+
+
+Span = tuple[float, float]
+
+
+@dataclass
+class SecondsScore:
+    duration: float
+    truth_seconds: float
+    cut_seconds: float
+    overlap_seconds: float
+    false_cut_seconds: float
+    missed_seconds: float
+    precision: float | None
+    recall: float | None
+    no_ad_correct: bool
+
+
+def union_spans(spans: list[Span], *, lo: float = 0.0, hi: float | None = None) -> list[Span]:
+    """Clip spans to [lo, hi], drop empties, merge overlaps; result is sorted and disjoint."""
+    clipped = [(max(s, lo), e if hi is None else min(e, hi)) for s, e in spans]
+    return canonicalize_spans([(s, e) for s, e in clipped if e > s], gap=0)
+
+
+def span_seconds(spans: list[Span]) -> float:
+    return sum(e - s for s, e in spans)
+
+
+def intersect_seconds(a: list[Span], b: list[Span]) -> float:
+    """Seconds shared by two sorted, disjoint span lists."""
+    i = j = 0
+    total = 0.0
+    while i < len(a) and j < len(b):
+        total += overlap_seconds(*a[i], *b[j])
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return total
+
+
+def seconds_ratio(num: float, den: float) -> float | None:
+    return num / den if den > 0 else None
+
+
+def score_seconds(
+    predicted: list[Span],
+    truth: list[Span],
+    duration: float,
+) -> SecondsScore:
+    """Score cut seconds against truth seconds for one episode, each side unioned first.
+
+    Empty side: precision or recall is None when its denominator is empty; no cuts and no truth sets no_ad_correct.
+    """
+    cut = union_spans(predicted, hi=duration)
+    ref = union_spans(truth, hi=duration)
+    cut_s, ref_s = span_seconds(cut), span_seconds(ref)
+    overlap = intersect_seconds(cut, ref)
+    return SecondsScore(
+        duration=duration,
+        truth_seconds=ref_s,
+        cut_seconds=cut_s,
+        overlap_seconds=overlap,
+        false_cut_seconds=cut_s - overlap,
+        missed_seconds=ref_s - overlap,
+        precision=seconds_ratio(overlap, cut_s),
+        recall=seconds_ratio(overlap, ref_s),
+        no_ad_correct=cut_s == 0 and ref_s == 0,
+    )
+
+
+def aggregate_seconds(scores: list[SecondsScore]) -> dict:
+    """Micro average: sum seconds across episodes, then take the ratios; undefined ratios stay None."""
+    cut = sum(s.cut_seconds for s in scores)
+    truth = sum(s.truth_seconds for s in scores)
+    false_cut = sum(s.false_cut_seconds for s in scores)
+    missed = sum(s.missed_seconds for s in scores)
+    return {
+        "episodes": len(scores),
+        "duration": sum(s.duration for s in scores),
+        "truth_seconds": truth,
+        "cut_seconds": cut,
+        "overlap_seconds": sum(s.overlap_seconds for s in scores),
+        "false_cut_seconds": false_cut,
+        "missed_seconds": missed,
+        "precision": seconds_ratio(cut - false_cut, cut),
+        "recall": seconds_ratio(truth - missed, truth),
+        "no_ad_episodes_correct": sum(1 for s in scores if s.no_ad_correct),
+    }

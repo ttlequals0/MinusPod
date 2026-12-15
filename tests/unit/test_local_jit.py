@@ -70,6 +70,7 @@ def test_fresh_episode_reuses_retained_original_no_download(tmp_path):
          patch.object(processing, 'transcriber', mock_t), \
          patch.object(processing, 'sponsor_service', mock_sponsor), \
          patch.object(processing, 'status_service', MagicMock()), \
+         patch.object(db, 'save_processing_assets'), \
          patch.object(transcribe, 'get_feed_language_override',
                       return_value=None), \
          patch.object(transcribe, '_retranscribe_tail_no_vad',
@@ -120,6 +121,7 @@ def test_non_local_missing_original_still_downloads():
          patch.object(processing, 'transcriber', mock_t), \
          patch.object(processing, 'sponsor_service', mock_sponsor), \
          patch.object(processing, 'status_service', MagicMock()), \
+         patch.object(db, 'save_processing_assets'), \
          patch.object(transcribe, 'get_feed_language_override',
                       return_value=None), \
          patch.object(transcribe, '_retranscribe_tail_no_vad',

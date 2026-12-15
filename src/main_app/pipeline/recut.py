@@ -11,7 +11,7 @@ from cancel import ProcessingCancelled, ProcessingHardTimeout, _check_cancel
 from utils.audio import get_audio_codec
 from utils.markers import (EDGE_TOLERANCE, clip_merge_spans, covering_confirm, finalize_holds,
                            held_review_window, is_auto_closed,
-                           parse_ad_markers, reviewer_hold_stands,
+                           parse_ad_markers, recut_hold_stands,
                            reject_barriers, reviewer_reject_stands,
                            spans_match, stored_hold_reason)
 
@@ -19,7 +19,7 @@ from utils.correction_guard import correction_skip_reason, id_suffix, same_span
 from utils.time import overlap_seconds
 
 from config import (
-    count_not_cut, resolve_segment_category_actions_map,
+    PROCESSING_MODE_PASSTHROUGH, count_not_cut, resolve_segment_category_actions_map,
     resolve_transcript_differential,
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
@@ -201,7 +201,7 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
     for a in all_ads:
         if reviewer_reject_stands(a, confirmed_corrections):
             continue  # AdValidator derives and finalizes the reject
-        if reviewer_hold_stands(a, confirmed_corrections) or (
+        if recut_hold_stands(a, confirmed_corrections) or (
                 is_auto_closed(a) and covering_confirm(
                     a['start'], a['end'], confirmed_corrections, prefer_confirmed_span=True) is None):
             # A closed hold returns to its hold unless a person confirmed it; the end-of-recut close redoes it.
@@ -385,6 +385,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
         run_stats.update(passthrough_assets.import_upstream_assets(
             slug, episode_id, episode_data, podcast, outcome=download_outcome))
         run_stats['downloaded_duration'] = round(duration, 2)
+        run_stats['processed_mode'] = PROCESSING_MODE_PASSTHROUGH
         finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                            pass1_cut_count=0, verification_count=0,
                            first_pass_count=0,

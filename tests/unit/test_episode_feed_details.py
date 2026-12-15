@@ -191,7 +191,8 @@ class TestDeletion:
 class TestPerFeedReads:
     def _snapshot(self, db):
         pid = _pid(db)
-        return db.get_feed_render_details(pid)[:2]
+        details = db.get_feed_render_details(pid)
+        return details.chapters, details.applied_cuts
 
     def test_same_results_before_and_after_fill_and_filters(self, seeded):
         _add_episode(seeded, 'd1b2c3d4e5f6', 4, status='discovered')
@@ -211,9 +212,9 @@ class TestPerFeedReads:
                      "applied_cuts_json = 'sentinel2' WHERE episode_id = ?",
                      (_pk(seeded, 'a1b2c3d4e5f6'),))
         conn.commit()
-        chapters, cuts, _ = seeded.get_feed_render_details(pid)
-        assert chapters == {'a1b2c3d4e5f6': 'sentinel'}
-        assert cuts == {'a1b2c3d4e5f6': 'sentinel2'}
+        details = seeded.get_feed_render_details(pid)
+        assert details.chapters == {'a1b2c3d4e5f6': 'sentinel'}
+        assert details.applied_cuts == {'a1b2c3d4e5f6': 'sentinel2'}
 
     def test_cached_null_is_skipped(self, seeded):
         self._snapshot(seeded)
@@ -221,15 +222,15 @@ class TestPerFeedReads:
         seeded.save_episode_details(SLUG, 'b1b2c3d4e5f6', chapters_json=CHAPTERS)
         _recents(seeded)
         seeded.clear_episode_ad_data(SLUG, 'b1b2c3d4e5f6')
-        chapters, cuts, _ = seeded.get_feed_render_details(pid)
-        assert 'b1b2c3d4e5f6' not in chapters
-        assert 'b1b2c3d4e5f6' not in cuts
+        details = seeded.get_feed_render_details(pid)
+        assert 'b1b2c3d4e5f6' not in details.chapters
+        assert 'b1b2c3d4e5f6' not in details.applied_cuts
 
     def test_invalidated_value_is_visible(self, seeded):
         self._snapshot(seeded)
         pid = _pid(seeded)
         seeded.save_applied_cuts(SLUG, 'a1b2c3d4e5f6', [{'start': 1.0, 'end': 2.0}])
-        assert json.loads(seeded.get_feed_render_details(pid)[1]['a1b2c3d4e5f6']) == [
+        assert json.loads(seeded.get_feed_render_details(pid).applied_cuts['a1b2c3d4e5f6']) == [
             {'start': 1.0, 'end': 2.0}]
 
 
@@ -297,7 +298,7 @@ class TestFillIsBestEffort:
         pid = _pid(seeded)
         conn.execute("UPDATE episodes SET title = 'Changed' WHERE episode_id = 'c1b2c3d4e5f6'")
         assert conn.in_transaction
-        assert seeded.get_feed_render_details(pid)[0] == {'a1b2c3d4e5f6': CHAPTERS}
+        assert seeded.get_feed_render_details(pid).chapters == {'a1b2c3d4e5f6': CHAPTERS}
         assert _recents(seeded)['a1b2c3d4e5f6']['chapters_json'] == CHAPTERS
         assert conn.in_transaction
         assert _cache_ids(seeded) == set()
@@ -319,7 +320,7 @@ class TestFillIsBestEffort:
         other.execute('BEGIN IMMEDIATE')
         try:
             start = time.monotonic()
-            assert seeded.get_feed_render_details(pid)[0] == {'a1b2c3d4e5f6': CHAPTERS}
+            assert seeded.get_feed_render_details(pid).chapters == {'a1b2c3d4e5f6': CHAPTERS}
             assert _recents(seeded)['a1b2c3d4e5f6']['chapters_json'] == CHAPTERS
             assert time.monotonic() - start < 10
             assert self._busy_ms(seeded) == NORMAL_BUSY_MS
@@ -357,7 +358,7 @@ class TestBusyTimeoutArgs:
 
 class TestPodcasting2Flags:
     def _flags(self, db):
-        return db.get_feed_render_details(_pid(db))[2]
+        return db.get_feed_render_details(_pid(db)).flags
 
     def _seed_extra(self, db):
         _add_episode(db, 'd1b2c3d4e5f6', 4, status='discovered')

@@ -89,7 +89,7 @@ def test_dispatcher_checks_the_idle_model_while_a_run_is_active(clock, monkeypat
     _queue(1)
     unload = MagicMock(return_value=True)
     monkeypatch.setattr(transcriber_local, 'unload_whisper_if_idle', unload)
-    run_id = ProcessingQueue().acquire(SLUG, 'busy', limit=99)
+    run_id = ProcessingQueue().acquire(SLUG, 'busy', main_limit=99)
     try:
         _run_dispatcher(monkeypatch, lambda: _pool(False, 1), timeout=0.5)
     finally:

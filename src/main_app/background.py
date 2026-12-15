@@ -17,9 +17,9 @@ from community_sync_engine import community_sync_tick
 from gpodder_sync import gpodder_tick
 from config import (
     resolve_download_history_retention_days,
-    DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER,
+    DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER, LANE_LIGHT, LANE_MAIN,
     FEED_REFRESH_OUTAGE_MIN_FEEDS, MAX_EPISODE_RETRIES,
-    PROCESSING_MODE_CUE_ONLY, PROCESSING_MODE_PASSTHROUGH,
+    PROCESSING_MODE_CUE_ONLY, resolve_run_lane,
     resolve_episode_log_retention_days, resolve_processing_mode, resolve_refresh_floor_seconds,
     resolve_skip_transcription, episode_matches_feed_filters,
 )
@@ -156,9 +156,7 @@ def _offline_queue_target_resolver(settings_db):
         episode_row = settings_db.get_episode(slug, episode_id)
         rerun_mode = (episode_row or {}).get('reprocess_mode')
         mode = resolve_processing_mode(podcast_row, episode_row)
-        if rerun_mode == 'recut':
-            return []
-        if mode == PROCESSING_MODE_PASSTHROUGH:
+        if resolve_run_lane(podcast_row, episode_row) == LANE_LIGHT:
             return []
         if service == DEFER_SERVICE_LLM:
             phases = None if snapshot is None else _active_phases_for_admission(
@@ -429,7 +427,7 @@ def background_rss_refresh():
 ClaimResult = Literal['started', 'skipped', 'bounced']
 
 
-def _run_claimed_episode(queued: dict, running: set) -> ClaimResult:
+def _run_claimed_episode(queued: dict, running: set, lane: str) -> ClaimResult:
     """Handle one claim's gates and start inline; the run polls on its own thread.
 
     'started': a waiter thread owns the run. 'skipped': the row was closed
@@ -504,7 +502,7 @@ def _run_claimed_episode(queued: dict, running: set) -> ClaimResult:
 
         # Try to start background processing using the existing queue
         started, reason = start_background_processing(
-            slug, episode_id, original_url, title, podcast_name, description, None, published_at
+            slug, episode_id, original_url, title, podcast_name, description, None, published_at, lane=lane
         )
 
         if started:
@@ -512,7 +510,7 @@ def _run_claimed_episode(queued: dict, running: set) -> ClaimResult:
             # completion and files the verdict, freeing this thread to keep
             # claiming up to the pool's remaining slots.
             waiter = threading.Thread(
-                target=_wait_for_claimed_episode, args=(queue_id, slug, episode_id),
+                target=_wait_and_signal, args=(queue_id, slug, episode_id),
                 daemon=True, name=f"episode-{slug}-{episode_id}")
             try:
                 waiter.start()
@@ -543,6 +541,17 @@ def _run_claimed_episode(queued: dict, running: set) -> ClaimResult:
         db.close_claimed_queue_row(queue_id, 'failed', str(e))
         refresh_logger.error(f"[{slug}:{episode_id}] Auto-process error: {e}")
         return 'skipped'
+
+
+# Set by every waiter as its run ends, so the dispatcher wakes on any run instead of polling one.
+_run_ended = threading.Event()
+
+
+def _wait_and_signal(queue_id: int, slug: str, episode_id: str) -> None:
+    try:
+        _wait_for_claimed_episode(queue_id, slug, episode_id)
+    finally:
+        _run_ended.set()
 
 
 def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None:
@@ -721,9 +730,23 @@ def _maybe_checkpoint_wal(registry) -> None:
             result['logPages'], result['checkpointedPages'], result['durationMs'])
 
 
+def _idle_checks() -> None:
+    transcriber_local.unload_whisper_if_idle()
+    hard_timeout.enforce_if_due()
+
+
+def _wait_for_a_run_to_end(running: set) -> None:
+    """Block until any claimed run ends or one idle interval passes, then run the idle checks."""
+    if not any(waiter.is_alive() for waiter in running):
+        return _idle_checks()
+    _run_ended.wait(timeout=IDLE_WAIT_SECONDS)
+    _run_ended.clear()
+    _idle_checks()
+
+
 def background_queue_processor():
     """Dispatcher: keep up to the pool's max_episodes claimed rows running."""
-    from processing_queue import ProcessingQueue, is_processing_paused
+    from processing_queue import ProcessingQueue, is_processing_paused, lane_limit
     from rate_limit_hold import (
         active_held_pairs, get_active_hold, probe_rate_limit, rate_limit_hold_tick,
     )
@@ -748,8 +771,7 @@ def background_queue_processor():
                     last_maintenance = time.monotonic()
                     _run_maintenance_tick(registry)
 
-                transcriber_local.unload_whisper_if_idle()
-                hard_timeout.enforce_if_due()
+                _idle_checks()
 
                 # Provider health probe (#806): own interval, independent of the
                 # maintenance cadence above.
@@ -823,19 +845,27 @@ def background_queue_processor():
                 nothing_to_claim = False
                 # The registry, not `running`: it also sees runs a Play or
                 # Reprocess started on this leader outside the dispatcher.
-                while registry.slot_count() < limit and not shutdown_event.is_set():
-                    queued = db.claim_next_queued_episode(exclude_episodes=blocked_episodes)
-                    if not queued:
-                        nothing_to_claim = True
-                        break
-                    claimed_any = True
-                    result = _run_claimed_episode(queued, running)
-                    if result == 'started':
-                        backoff = 30
-                    elif result == 'bounced':
-                        bounced = True
-                        break
-                    # 'skipped': row already closed, neither resets backoff nor bounces
+                # Each lane fills to its own bound, so a full lane never blocks the other.
+                for lane in (LANE_MAIN, LANE_LIGHT):
+                    lane_cap = lane_limit(lane, limit)
+                    while registry.slot_count(lane) < lane_cap and not shutdown_event.is_set():
+                        # A plain read first: the claim opens a write transaction even when it finds nothing.
+                        if not db.has_claimable_queued_episode(blocked_episodes, lane):
+                            nothing_to_claim = True
+                            break
+                        queued = db.claim_next_queued_episode(
+                            exclude_episodes=blocked_episodes, lane=lane)
+                        if not queued:
+                            nothing_to_claim = True
+                            break
+                        claimed_any = True
+                        result = _run_claimed_episode(queued, running, lane)
+                        if result == 'started':
+                            backoff = 30
+                        elif result == 'bounced':
+                            bounced = True
+                            break
+                        # 'skipped': row already closed, neither resets backoff nor bounces
 
                 if bounced:
                     # A claim bounced (busy elsewhere, rate-limited); back off
@@ -848,16 +878,14 @@ def background_queue_processor():
                     # so wait longer than the idle tick before repeating it.
                     if nothing_to_claim and (legacy_until or held_pairs):
                         shutdown_event.wait(timeout=HELD_IDLE_WAIT_SECONDS)
+                    elif any(waiter.is_alive() for waiter in running):
+                        _wait_for_a_run_to_end(running)
                     else:
-                        shutdown_event.wait(timeout=IDLE_WAIT_SECONDS if pool.active else 30)
-                elif limit == 1 and running:
-                    # Inactive pool with a run in flight: wait for it, running the idle check
-                    # between timed joins. A gate-skipped claim leaves `running` empty.
-                    run = next(iter(running))
-                    while run.is_alive():
-                        run.join(timeout=IDLE_WAIT_SECONDS)
-                        transcriber_local.unload_whisper_if_idle()
-                        hard_timeout.enforce_if_due()
+                        busy = pool.active or registry.slot_count() > 0
+                        shutdown_event.wait(timeout=IDLE_WAIT_SECONDS if busy else 30)
+                elif running:
+                    # The other lane may have work; wait for a run to end, then claim again.
+                    _wait_for_a_run_to_end(running)
 
             except Exception as e:
                 refresh_logger.error(f"Queue processor error: {e}")

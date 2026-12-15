@@ -20,12 +20,16 @@ function Harness({
   onSave = () => {},
   onChaptersInNotesChange = () => {},
   onReviewLinksInNotesChange = () => {},
+  onProcessingSummaryInNotesChange = () => {},
+  onUsePublisherAssetsChange = () => {},
 }: {
   llmEnabled?: boolean;
   chaptersMode?: 'auto' | 'generate' | 'off';
   onSave?: (payload: UpdateSettingsPayload) => void;
   onChaptersInNotesChange?: (enabled: boolean) => void;
   onReviewLinksInNotesChange?: (enabled: boolean) => void;
+  onProcessingSummaryInNotesChange?: (enabled: boolean) => void;
+  onUsePublisherAssetsChange?: (enabled: boolean) => void;
 }) {
   setLlmEnabled(llmEnabled);
   return (
@@ -34,10 +38,14 @@ function Harness({
       chaptersEnabled
       chaptersInNotes={false}
       reviewLinksInNotes={false}
+      processingSummaryInNotes={false}
+      usePublisherAssets={false}
       onVttTranscriptsEnabledChange={() => {}}
       onChaptersEnabledChange={() => {}}
       onChaptersInNotesChange={onChaptersInNotesChange}
       onReviewLinksInNotesChange={onReviewLinksInNotesChange}
+      onProcessingSummaryInNotesChange={onProcessingSummaryInNotesChange}
+      onUsePublisherAssetsChange={onUsePublisherAssetsChange}
       chaptersMode={chaptersMode}
       onChaptersModeChange={() => {}}
       geometry={{
@@ -116,6 +124,8 @@ describe('chapter density controls', () => {
 describe.each([
   { label: 'chapters', name: 'List chapters in episode descriptions', prop: 'onChaptersInNotesChange' },
   { label: 'review links', name: 'Add review links to episode descriptions', prop: 'onReviewLinksInNotesChange' },
+  { label: 'processing summary', name: 'Add a processing summary to episode descriptions', prop: 'onProcessingSummaryInNotesChange' },
+  { label: 'publisher assets', name: 'Use publisher transcript and chapters', prop: 'onUsePublisherAssetsChange' },
 ])('$label in episode description toggle', ({ name, prop }) => {
   it('fires the change handler when switched on', async () => {
     const onChange = vi.fn();

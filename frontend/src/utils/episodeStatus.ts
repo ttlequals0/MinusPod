@@ -1,4 +1,4 @@
-import { EPISODE_STATUS_KEYS, type EpisodeStatusKey } from '../api/types';
+import { EPISODE_STATUS_KEYS, type EpisodeStatusKey, type ProcessedMode } from '../api/types';
 import { tint } from '../components/badgeStyles';
 
 export const EPISODE_STATUS_COLORS: Record<string, string> = {
@@ -66,3 +66,10 @@ export const EPISODE_STATUS_SHORT_LABELS: Record<EpisodeStatusKey, string> = {
   permanently_failed: 'Perm Fail',
   deferred: 'Queued',
 };
+
+// Pass-through chip: processed in pass-through (feed, episode or YouTube relay) or flagged for it.
+export function isPassthroughEpisode(
+  episode: { processedMode?: ProcessedMode | null; passthroughEnabled?: boolean | null },
+): boolean {
+  return episode.processedMode === 'passthrough' || !!episode.passthroughEnabled;
+}

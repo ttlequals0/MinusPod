@@ -77,7 +77,7 @@ class TestPassthroughEpisode:
         assert kwargs['verification_count'] == 0
         assert kwargs['original_duration'] == 3305.7
         assert kwargs['new_duration'] == 3305.7
-        assert kwargs['run_stats'] == {'mode': 'passthrough',
+        assert kwargs['run_stats'] == {'mode': 'passthrough', 'processed_mode': 'passthrough',
                                        'downloaded_duration': 3305.7,
                                        'upstream_chapters': 3,
                                        'upstream_transcript': 'timed'}

@@ -19,6 +19,8 @@ interface AdDetectionSectionProps {
   onMaxAdDurationConfirmedSecondsChange: (v: number) => void;
   maxLlmWindowAdSeconds: number;
   onMaxLlmWindowAdSecondsChange: (v: number) => void;
+  maxUncorroboratedCutShare: number;
+  onMaxUncorroboratedCutShareChange: (v: number) => void;
   onMinContentBetweenAdsSecondsChange: (value: number) => void;
   verificationMissHoldMinConfidence: number;
   onVerificationMissHoldMinConfidenceChange: (value: number) => void;
@@ -89,6 +91,8 @@ function AdDetectionSection({
   onMaxAdDurationConfirmedSecondsChange,
   maxLlmWindowAdSeconds,
   onMaxLlmWindowAdSecondsChange,
+  maxUncorroboratedCutShare,
+  onMaxUncorroboratedCutShareChange,
   onMinContentBetweenAdsSecondsChange,
   verificationMissHoldMinConfidence,
   onVerificationMissHoldMinConfidenceChange,
@@ -234,6 +238,25 @@ function AdDetectionSection({
             </p>
           </div>
         </LlmGate>
+        <div>
+          <label htmlFor="maxUncorroboratedCutShare" className={labelBase}>
+            Cut share limit (% of episode)
+          </label>
+          <NumberInput
+            id="maxUncorroboratedCutShare"
+            value={maxUncorroboratedCutShare}
+            min={0}
+            max={100}
+            step={5}
+            fallback={50}
+            onCommit={onMaxUncorroboratedCutShareChange}
+            className="w-32"
+            ariaDescribedBy="maxUncorroboratedCutShare-help"
+          />
+          <p id="maxUncorroboratedCutShare-help" className="mt-2 text-sm text-muted-foreground">
+            Cuts with no supporting evidence are held for review when together they exceed this share. 0 disables.
+          </p>
+        </div>
         <div>
           <label className="flex items-center gap-3 cursor-pointer">
             <ToggleSwitch

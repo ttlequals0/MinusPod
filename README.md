@@ -39,6 +39,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 **Publishing**
 - Re-cut RSS feeds per podcast with versioned audio, a replacement sound at each cut, loudness leveling (global or per feed), and lossless MP3 stream copy where the cut allows
 - [Podcasting 2.0](https://docs.minuspod.app/podcasting-2.0/) tags regenerated: transcripts, chapters, AI-content disclosure, value-for-value passed through
+- Optional review links and a processing summary (ads removed, processing mode) in each served episode description
 - Feeds refresh at a pace that follows how each one publishes, and the Podping listener refreshes a feed seconds after the host announces an episode
 - OPML import and export, podcast search from Add feed, an optional cover-art badge, a combined Recents feed, and [local feeds](https://docs.minuspod.app/local-feeds/) built from your own audio files
 - [gPodder sync](https://docs.minuspod.app/gpodder-sync/) pushes your feed URLs to a gPodder server (oPodSync, gpodder.net, Podfetch), so podcast apps that sync with it pick up feeds you add and drop feeds you delete. Off by default.

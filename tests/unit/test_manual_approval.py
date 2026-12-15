@@ -54,9 +54,8 @@ def client():
 
 
 @pytest.fixture
-def no_rebuild():
+def no_rebuild(no_served_rebuild):
     with patch('main_app.feeds.rebuild_served_rss') as refresh, \
-            patch('recents_feed.rebuild_recents_feed'), \
             patch('api.episodes.approval.fire_event') as fired:
         yield refresh, fired
 

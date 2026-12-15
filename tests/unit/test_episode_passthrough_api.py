@@ -231,7 +231,7 @@ class TestSetEpisodesPassthroughEndpoint:
         assert body['updated'] == 1
         assert body['queued'] == 0
         ep1 = db.get_episode(slug, EP1)
-        assert ep1['passthrough_enabled'] == 0
+        assert ep1['passthrough_enabled'] is None
         # Status untouched; disabling does not force a reprocess.
         assert ep1['status'] == 'processed'
 

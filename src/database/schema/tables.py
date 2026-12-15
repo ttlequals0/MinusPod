@@ -36,6 +36,10 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     -- Review links in served descriptions: NULL = global setting,
     -- 'on'/'off' = per-feed override
     review_links_in_notes TEXT,
+    use_publisher_assets TEXT,
+    -- Processing summary in served descriptions: NULL = global setting,
+    -- 'on'/'off' = per-feed override
+    processing_summary_in_notes TEXT,
     -- Ad chapters: NULL = global setting, 'on'/'off' = per-feed override;
     -- the categories override is a JSON category -> bool map layered over global
     ad_chapters_enabled_override TEXT,
@@ -243,6 +247,8 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     -- Low-ad-yield policy rerun stamp: set once, ever, when the policy
     -- requeues this episode. NULL means it has not fired.
     low_yield_rerun_at TEXT,
+    -- Mode the last full run processed the episode in; NULL for rows from before it was recorded.
+    processed_mode TEXT,
     -- Provenance of the current reprocess_requested_at stamp: 'jit' for a
     -- play request, NULL for a person or an automatic rerun.
     reprocess_source TEXT,
@@ -311,6 +317,8 @@ TABLE_DDL['episode_details'] = """CREATE TABLE IF NOT EXISTS episode_details (
     upstream_transcript_json TEXT,
     -- NULL = MinusPod's own Whisper transcript; 'upstream' = imported from the publisher feed.
     transcript_source TEXT,
+    -- Publisher transcript URL the stored 'upstream' segments came from.
+    transcript_source_url TEXT,
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
 )"""
@@ -530,7 +538,8 @@ TABLE_DDL['processing_runs'] = """CREATE TABLE IF NOT EXISTS processing_runs (
     started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     heartbeat_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     finished_at TEXT,
-    route_snapshot_json TEXT
+    route_snapshot_json TEXT,
+    lane TEXT NOT NULL DEFAULT 'main'
 )"""
 
 TABLE_DDL['upload_reservations'] = """CREATE TABLE IF NOT EXISTS upload_reservations (

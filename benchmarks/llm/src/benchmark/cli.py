@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
 import typer
 from dotenv import load_dotenv
 
@@ -14,7 +16,7 @@ from dotenv import load_dotenv
 # regardless of where the user invokes `benchmark` from. Shell-exported vars still win.
 load_dotenv(dotenv_path=Path(__file__).resolve().parents[2] / ".env", override=False)
 
-from . import auth, capture as capture_mod, corpus as corpus_mod, jev, migrate as migrate_mod, parsing, pricing, report as report_mod, runner as runner_mod
+from . import auth, capture as capture_mod, corpus as corpus_mod, e2e as e2e_mod, jev, migrate as migrate_mod, parsing, pricing, report as report_mod, runner as runner_mod
 from .config import BenchmarkConfig, load as load_config
 from .runner import build_work_list, precompute_prompt_hashes
 from .storage import find_call, hash_prompt, read_response, scan_calls
@@ -87,6 +89,25 @@ def capture(
     )
     typer.echo(f"captured: {candidate_dir}")
     typer.echo("Edit truth.txt under that directory, then run: benchmark verify <ep-id>")
+
+
+@app.command()
+def e2e(
+    corpus: Path | None = typer.Option(None, "--corpus", help="Corpus directory (default: the configured corpus)"),
+    episode: list[str] = typer.Option([], "--episode", help="Corpus episode id to score; repeatable"),
+    json_path: Path | None = typer.Option(None, "--json", help="Also write the results as JSON to this path"),
+    config_path: Path = typer.Option(Path("benchmark.toml"), "--config", help="Path to benchmark.toml"),
+) -> None:
+    """Score a running instance's final cuts against corpus truth, in seconds."""
+    _setup_logging()
+    cfg = _load(config_path)
+    session = auth.acquire(cfg.minuspod)
+    corpus_dir = corpus or cfg.corpus.path
+    with httpx.Client(cookies=session.cookies, timeout=60) as client:
+        result = e2e_mod.run_e2e(client, cfg.minuspod.base_url, corpus_dir, only=episode or None)
+    typer.echo(e2e_mod.format_report(result))
+    if json_path:
+        json_path.write_text(json.dumps(result, indent=2))
 
 
 @app.command()

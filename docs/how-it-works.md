@@ -31,7 +31,7 @@ Processing happens on demand when you play an episode, or automatically when new
 | **Pattern Learning** | System learns from corrections, patterns promote from podcast to network to global scope | Automatic |
 | **Confidence Thresholds** | >=80% confidence: cut (configurable); 50-79%: kept for review; <50%: rejected | Automatic |
 | **Keep Content Only** | Inverted detection: the model marks show content and the rest is removed, guarded by safety gates | Feed page > Feed Settings > Processing mode |
-| **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, nothing cut | Feed page > Feed Settings > Processing mode |
+| **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, no ads cut | Feed page > Feed Settings > Processing mode |
 | **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > AI and transcription > Transcription > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
 | **Transcript Diff** | Diffs the Whisper transcript against the publisher's ad-free transcript; gaps corroborate or hold, never auto-cut | Automatic, per-feed opt-out |
 
@@ -58,7 +58,7 @@ A pass-2 detection that overlaps an already-accepted ad is folded into the recut
 - Otherwise, once it clears the hold floor (default 0.60): holds for review with hold reason `verification_miss`, shown as a "Verification catch" chip in [Held for Review](#held-for-review).
 - Below the hold floor: dropped, with a log line naming what was dropped and why.
 
-A pass-2 finding that lands on a span pass 1 deliberately kept under your segment-action map is never cut. It holds for review with hold reason `verification_kept_conflict`.
+A pass-2 finding that lands on a span pass 1 deliberately kept under your segment-action map is never cut. It is dropped. Older episodes can still show a "Verification kept conflict" hold from the earlier rule.
 
 See [Configuration > Detection Tuning](configuration.md#detection-tuning) for both floors.
 
@@ -77,14 +77,15 @@ At the defaults a 60-minute episode is processed as 9 overlapping windows. See [
 Processing admission protects memory and provider capacity:
 
 - One episode processes at a time by default. A remote Whisper pool can raise the limit.
+- Pass-through runs and standalone recuts use a separate light lane. They need no transcription or AI call, so they never wait behind a full job or hold one up. The light lane runs one job at a time, because a recut re-encodes audio with ffmpeg. With the defaults, one full job and one light job can run together. Light jobs keep the same run lease, history, status and cancel behavior as any other run. A YouTube feed's pass-through is decided during the run, so it stays in the main lane.
 - Within an episode, chunk preparation overlaps transcription: ffmpeg cuts and normalizes upcoming chunks while the GPU transcribes the current one (see [Chunked transcription](transcription.md#chunked-transcription)).
 - Processing runs in the background, so the UI stays responsive.
 - Each run has an immutable ID, owner process identity, and heartbeat in SQLite. Only the owner can publish results, update status, or release its slot.
 - A dead owner is recovered at startup or before new work is admitted. Its episode and queue row return to pending without a retry penalty.
 - An optional [processing schedule](configuration.md#processing-schedule) limits new starts to a weekly window. Outside it, queued episodes wait; runs already started finish.
 - The Queue page shows the active episode and the waiting queue in claim order, and can cancel any of them.
-When you request an episode that needs processing:
-1. If nothing is processing, it starts in the background; if another episode is currently processing, it does not. Either way it returns HTTP 503 with `Retry-After: 30`
+When you request an episode that needs processing (for which episodes a feed lists before processing, see [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed)):
+1. If nothing is processing in its lane, it starts in the background; if its lane is full, it does not. Either way it returns HTTP 503 with `Retry-After: 30`
 2. If the queue is busy and the episode gets queued behind another, it returns HTTP 503 with `Retry-After: 60`
 3. Once processed, subsequent requests serve the stored file directly from disk
 
@@ -122,7 +123,15 @@ A fourth outcome is **held for review**. An ad is held when one of these rules b
 - **Uncorroborated cross-fetch differential region** - global tunable. The two fetches measurably differ, but no other stage, overlap, or matched audio cue backs the region as an ad. See [Cross-Fetch Differential](#cross-fetch-differential).
 - **Uncorroborated transcript differential gap** - global tunable, per-feed override. A block of speech is missing from the publisher's transcript, but no other stage backs the region as an ad. See [Transcript Differential](#transcript-differential).
 - **Unverified pattern bounds** - A text pattern matched only an ad's opening or closing line and has no stored ad length, so the span is just that line. Under 7 seconds and at or above the cut threshold, it is held and the Ad Reviewer looks for the other end. A reviewed span of 7 seconds or more is cut, and a match below the cut threshold is rejected.
+- **Large share of episode** - global tunable, off with 0. Cuts with no supporting evidence are held when together they would remove more of the episode than the cut share limit. Cuts backed by a confirmation, a description chapter trim, SponsorBlock, a pattern, fingerprint or cue match, or cross-fetch evidence are not counted or held. See [Cut share limit](configuration.md#cut-share-limit).
 - **Reviewer boundary conflict** - a reviewer proposed moving inside protected evidence from a merged candidate. The original span stays in the audio and the proposed boundaries appear for manual review.
+- **Other reviewer holds** - the Ad Reviewer leaves the cut for you when it cannot settle it. "Reviewer contradiction": its reasoning disagrees with the detected boundaries. "Reviewer reject conflict": it rejected a span that carries measured evidence or a confirmed sponsor. "Unverified bounds": it could not verify both edges and nothing else backs them. "Reviewer unavailable": the review call failed and nothing else backs the bounds. A recut keeps these holds.
+- **Uncorroborated tail** - a gap-based marker within the last seconds of the episode has no audio evidence or transcript corroboration behind it.
+- **No ad language in transcript** - an LLM span with no category, or one flagged only for its audio, contains no sponsor, link, promo code or ad phrase.
+- **Whisper repetition loop** - the span lies mostly inside a run of repeated transcript text, so the transcript cannot show whether it is an ad.
+- **VAD extension limit** - an extension into untranscribed audio is larger than the automatic adjacency limit.
+- **Unproven cue and Low-confidence cue** - the per-feed Cue-only safety policy on cue-only feeds. A cut from a cue template that has not yet matched a paired cue on 3 episodes is held. Under Auto-cut at high confidence, a cut scoring below 0.90 is held. See [Audio Cue Detection](audio-cues.md#cue-only-preset).
+- **Audio changed since confirm** - you confirmed an ad against an earlier download and the episode audio has since changed length, so the saved timestamps no longer apply.
 
 Held ads stay in the audio and the episode publishes with them intact. Each such episode fires the Episode Pending Review notification event. Approve & Recut re-cuts via the Recut Audio mode (no LLM re-run) when the original audio is retained; Dismiss leaves the audio unchanged. The buttons and the "N held" chip are described in [Web Interface > Held for Review](web-interface.md#held-for-review).
 
@@ -399,9 +408,19 @@ The mode is experimental: spot-check the first few episodes after enabling it.
 
 ### Skip Ad Detection
 
-Setting the per-feed **Processing mode** to Skip ad detection (Feed page > Feed Settings) keeps transcription, transcripts, and chapters but skips every detection stage: first-pass detection, verification pass, audio-cue analysis, and the cross-fetch second download. Nothing is cut, so the served audio matches the original. Chapters still make their own LLM call.
+Setting the per-feed **Processing mode** to Skip ad detection (Feed page > Feed Settings) keeps transcription, transcripts, and chapters but skips every detection stage: first-pass detection, verification pass, audio-cue analysis, and the cross-fetch second download. No ads are detected or cut. The only cuts are the feed's own Chapter trim and description trim rules, so without them the served audio matches the original. Chapters still make their own LLM call.
 
-Pass-through, on the same select, skips processing entirely: no transcription or ad removal, so no transcript and no chapters. It still serves through MinusPod, and audio may be transcoded for serving (see [Configuration > Pass-through mode](configuration.md#pass-through-mode)).
+**Use publisher transcript and chapters** (Settings > Output > Transcripts and chapters, per-feed override in Feed Settings, off by default) changes where a Skip ad detection feed gets them. It applies only in this mode; every other mode ignores it.
+
+- Transcript: if the episode's RSS item links a timed transcript (VTT, SRT or JSON), MinusPod uses it instead of running Whisper. An untimed transcript, a failed fetch, or no transcript means Whisper runs as usual.
+- The transcript must fit the audio. It is rejected when its last cue ends more than 5 s after the audio ends, or more than 10 s (the tail repair threshold) before it. Publishers often transcribe a master without the inserted ads, so a length mismatch sends the episode to Whisper.
+- Publisher transcripts have no word timings. A transcript cue that overlaps a cut is left out of the served VTT whole, so the VTT never shows text from removed audio.
+- Chapters: embedded chapters come first, then the linked `podcast:chapters` JSON, even when the feed's chapter mode is Always generate. The chapter model runs only when the publisher gives fewer than two chapters. Chapter mode Off still means no chapters.
+- A reprocess reuses the stored publisher transcript when it came from the episode's current transcript URL and still fits the audio; otherwise it is fetched again. A feed switched back to another mode transcribes with Whisper again.
+- When the publisher supplies both a usable transcript and enough chapters, the run loads no Whisper model and makes no chapter model call.
+- The episode's run stats record what happened: `transcriptSource`, `upstreamTranscript` (`timed`, or the reason it was not used: `none`, `fetch_error`, `untimed`, `implausible`) and `chaptersSource` (`id3`, `upstream` or `generated`).
+
+Pass-through, on the same select, skips transcription and ad removal. It still serves through MinusPod, and audio may be transcoded for serving (see [Configuration > Pass-through mode](configuration.md#pass-through-mode)). The transcript and chapters the publisher links on the RSS item are imported as they are; without them the episode has none.
 
 ### Cue-Only Mode
 

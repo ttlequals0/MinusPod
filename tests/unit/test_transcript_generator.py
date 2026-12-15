@@ -104,12 +104,11 @@ class TestWordLevelTrim:
         # No overlap -> no trim path -> only the pre-existing strip applies.
         assert out[0]['text'] == 'spacing preserved exactly'
 
-    def test_partial_overlap_without_words_falls_back(self):
-        # No word timing available: current behavior (keep whole text).
+    def test_partial_overlap_without_words_is_dropped(self):
+        # No word timing: keeping the segment would leak text from the removed audio.
         seg = {'start': 100.0, 'end': 120.0, 'text': 'mixed line'}
         ads = [{'start': 114.0, 'end': 130.0}]
-        out = self.gen.compute_final_segments([seg], ads)
-        assert out[0]['text'] == 'mixed line'
+        assert self.gen.compute_final_segments([seg], ads) == []
 
     def test_words_missing_timestamps_fall_back(self):
         seg = {'start': 100.0, 'end': 120.0, 'text': 'mixed line',
@@ -147,7 +146,9 @@ class TestComputeFinalSegments:
         segments = [
             _seg(0.0, 30.0, 'show open'),
             _seg(2034.6, 2061.4, 'maintenance engineer Grainger'),
-            _seg(2073.3, 2090.0, 'back to headlines'),
+            {**_seg(2073.3, 2090.0, 'back to headlines'),
+             'words': _words([(2075.5, 2078.0, 'back'), (2078.0, 2080.0, ' to'),
+                              (2080.0, 2090.0, ' headlines')])},
         ]
         ads = [
             {'start': 1969.0, 'end': 2046.0},

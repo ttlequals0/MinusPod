@@ -447,6 +447,16 @@ class TestTtlAndRequeue:
                 'podcast_slug': SLUG, 'episode_id': 'ep-passthrough'}) == []
         run_targets.assert_not_called()
 
+    def test_overridden_passthrough_episode_still_probes_its_services(
+            self, seeded_episode):
+        self._defer('ep-override', '2999-01-01T00:00:00Z', service='whisper')
+        db.update_podcast(SLUG, passthrough_enabled=True)
+        db.upsert_episode(SLUG, 'ep-override', passthrough_enabled=0, reprocess_mode='reprocess')
+        with patch.object(background, '_resolve_route_snapshot', return_value=None):
+            resolve = background._offline_queue_target_resolver(db)
+            assert resolve('whisper', {
+                'podcast_slug': SLUG, 'episode_id': 'ep-override'}) != []
+
 
 class TestServiceAlerts:
     def _defer_llm(self):

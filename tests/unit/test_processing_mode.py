@@ -35,7 +35,7 @@ from config import (
 )
 from ad_detector import AdDetector
 import main_app.processing as processing
-from main_app.pipeline import common, transcribe, signals, detect, admission, recut
+from main_app.pipeline import common, transcribe, signals, detect, admission, recut, passthrough_assets
 import run_context
 from tests.unit.pipeline_run_support import _INACTIVE_FAILOVER_STATE, _PROBE_PHASES_UNSET, _row, _run_pipeline  # noqa: F401
 from api.feeds import _normalize_processing_mode, _normalize_detection_mode
@@ -108,10 +108,17 @@ class TestResolveProcessingMode:
         row = _row(skip=1)
         assert resolve_processing_mode(row, None) == PROCESSING_MODE_SKIP_DETECTION
 
-    def test_feed_already_passthrough_is_unaffected(self):
+    def test_feed_passthrough_is_kept_when_episode_inherits(self):
         row = _row(pt=1)
-        assert resolve_processing_mode(row, {'passthrough_enabled': 0}) == \
+        assert resolve_processing_mode(row, {'passthrough_enabled': None}) == \
             PROCESSING_MODE_PASSTHROUGH
+        assert resolve_processing_mode(row, {}) == PROCESSING_MODE_PASSTHROUGH
+
+    def test_episode_zero_lifts_a_passthrough_feed_to_the_next_mode(self):
+        assert resolve_processing_mode(_row(pt=1), {'passthrough_enabled': 0}) == \
+            PROCESSING_MODE_STANDARD
+        assert resolve_processing_mode(_row(pt=1, skip=1), {'passthrough_enabled': 0}) == \
+            PROCESSING_MODE_SKIP_DETECTION
 
 
 class TestProcessEpisodeModePlumbing:
@@ -187,7 +194,7 @@ class TestProcessEpisodeModePlumbing:
         row = dict(_row(), transcript_differential=1)
         episode = {'upstream_transcript_url': 'https://cdn.example.com/ep1.vtt',
                    'upstream_transcript_type': 'text/vtt'}
-        with patch.object(signals, 'fetch_upstream_transcript',
+        with patch.object(passthrough_assets, 'fetch_upstream_transcript',
                           side_effect=RuntimeError('upstream down')) as fetch:
             m = _run_pipeline(row, episode_row=episode)
         fetch.assert_called_once()

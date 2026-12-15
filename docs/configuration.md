@@ -41,7 +41,9 @@ Settings > Global defaults controls verification and cross-fetch differential:
 - Verification: run or skip.
 - Cross-fetch: run automatically for feeds that look DAI-served, always run, or stay off.
 
-Settings > Transcripts and chapters controls chapter mode: preserve upstream chapters automatically, always generate chapters, or turn chapters off. During normal processing, the mode applies only when Generate Chapters is on.
+Settings > Output > Transcripts and chapters controls chapter mode: preserve upstream chapters automatically, always generate chapters, or turn chapters off. During normal processing, the mode applies only when Generate Chapters is on.
+
+**Use publisher transcript and chapters.** Off by default. It makes a Skip ad detection feed use the transcript and chapters the publisher links instead of Whisper and the chapter model. Set it in the same section, or per feed in Feed Settings (shown only in the Skip ad detection mode). Every other mode ignores it. See [How It Works > Skip Ad Detection](how-it-works.md#skip-ad-detection). API fields: `usePublisherAssets` on `PUT /api/v1/settings/ad-detection` (boolean) and on `PATCH /api/v1/feeds/{slug}` (`on`, `off` or `null` to follow the global setting).
 
 New feeds use each global choice. A feed set to Inherit follows it; an explicit Feed Settings value overrides it. The same controls are in `PUT /api/v1/settings/ad-detection` and `PATCH /api/v1/feeds/{slug}`; see the [OpenAPI specification](../openapi.yaml) for fields and accepted values.
 
@@ -188,6 +190,16 @@ See [Cross-Fetch Differential](how-it-works.md#cross-fetch-differential) for how
 - A show whose mid-roll is one continuous 8 to 10 minute block can be detected as one span by raising either feed value.
 - The verification pass uses the same per-feed cap.
 - API: `PUT /api/v1/settings/ad-detection` with `maxLlmWindowAdSeconds` (number); feed caps are `maxAdDurationOverride` and `maxAdDurationRejectOverride` on `PATCH /api/v1/feeds/{slug}`.
+
+#### Cut share limit
+
+`maxUncorroboratedCutShare` holds cuts with no supporting evidence when together they exceed a share of the episode. It is "Cut share limit" under Settings > Detection > Ad detection, 0 to 100 %, default 50 %. Past it, all of those cuts are held for review with the reason "Large share of episode". 0 turns the guard off.
+
+- A cut counts as supported when it has one of these: a confirmation, a description chapter trim, a SponsorBlock mark, a pattern, fingerprint, cue or manual source, cross-fetch evidence, audio corroboration, or an episode repeat.
+- Intro, outro and recap segments you chose to cut are never counted or held.
+- The share is measured in the first pass, before cut edges are extended or snapped. Cuts added by the verification pass are not counted.
+- A recut keeps these holds until you approve or reject them.
+- API: `PUT /api/v1/settings/ad-detection` with `maxUncorroboratedCutShare` (number, 0 to 100).
 
 ### Tuning LLM behavior per stage
 
@@ -384,18 +396,22 @@ Anthropic and OpenRouter call sites are unaffected by this toggle.
 
 Settings > Output > Cover art has an **Overlay MinusPod badge on cover art** toggle, off by default. When on, MinusPod adds a small badge to a corner of each served feed's cover art, so the filtered version is easy to tell from the original in your podcast app. **Badge position** picks the corner: bottom-right (default), bottom-left, top-right, or top-left. `ARTWORK_BADGE_POSITION` seeds it on a fresh deploy. The badged image is served at `/<slug>/cover-minuspod.jpg`. **Refresh all artwork** in the same section re-renders every feed's cover art; run it after toggling the setting or swapping the badge asset.
 
-<img src="screenshots/cover-art-badge.png" alt="Podcast cover art with the MinusPod badge in the bottom-right corner" width="200">
+Feeds in pass-through mode get a grayscale badge with a white ring instead of the green one, so they stand out from feeds MinusPod cleans. The badge follows the feed's processing mode, so switching a feed into or out of pass-through gives its cover art a new URL.
+
+<img src="screenshots/cover-art-badge.png" alt="Three sample covers with the standard MinusPod badge in the bottom-right corner (top row) and the grayscale pass-through badge (bottom row)" width="600">
 
 ### Pass-through mode
 
-Pass-through is a preset on each feed's **Processing mode** select (Feed Settings); see [Processing modes](workflows.md#processing-modes) for the rest. It stops processing that feed's episodes entirely: each new episode is downloaded and relayed, with no transcription or ad removal. Audio may still be transcoded for serving, so it is not a promise of byte-identical audio; see the caveats below. Use it to archive originals or to pause ad removal on a feed without touching your podcast app.
+Pass-through is a preset on each feed's **Processing mode** select (Feed Settings); see [Processing modes](workflows.md#processing-modes) for the rest. It stops processing that feed's episodes entirely: each new episode is downloaded and relayed, with no transcription or ad removal. Audio may still be transcoded for serving, so it is not a promise of byte-identical audio; see the caveats below. With the cover art badge on, a pass-through feed's cover gets the grayscale badge (see [Cover art badge](#cover-art-badge)). Use it to archive originals or to pause ad removal on a feed without touching your podcast app.
 
 The served feed URL does not change, and switching to another mode resumes full processing for new episodes.
 
 - The serving stack names episode files `.mp3` and declares `audio/mpeg`, so an enclosure that is not already MP3, or whose codec ffprobe cannot identify, is re-encoded to MP3 at the configured bitrate. An MP3 enclosure is relayed as-is.
 - The download size cap (`MINUSPOD_MAX_AUDIO_DOWNLOAD_MB`, default 500) still applies. Raise it before archiving very large episodes.
-- Chapters and a transcript published on the episode's RSS item are imported and shown, with a Publisher transcript badge on the episode page. Episodes already in pass-through pick them up on their next reprocess.
-- Episodes served untouched keep their original audio until you reprocess them. On a Pass-through feed, a full or AI reprocess just re-downloads the current copy; the per-episode Recut action still works on episodes with a retained original and ad markers.
+- Chapters and a transcript published on the episode's RSS item are imported and shown, with a Publisher transcript badge on the episode page. Episodes already in pass-through pick them up on their next reprocess. Skip ad detection feeds can use the same assets with **Use publisher transcript and chapters**.
+- Episodes served untouched keep their original audio until you reprocess them. The per-episode Recut action still works on episodes with a retained original and ad markers.
+- You can still process single episodes of a Pass-through feed. Reprocess, Full reprocess and Re-detect ads run the normal pipeline on the episodes you pick, from the episode page, the row menu, a multi-select or Reprocess all. The episode stays forced to process, and the run cuts the audio as in Standard mode. New episodes, plays of unprocessed episodes, and automatic reruns on the feed stay pass-through. Setting the episode back to pass-through relays it untouched.
+- Re-detect ads needs a saved Whisper transcript. A publisher transcript imported into a pass-through episode does not count, so use Full reprocess first. These runs cost the same Whisper and AI provider time as on a Standard feed, and the cover art badge stays the grayscale pass-through badge.
 
 ### Segment categories
 
@@ -712,7 +728,7 @@ Reprocessing an episode queues a new job, so it also uses the values saved when 
 | Queue and schedule: pause, processing schedule | When a job is about to start. | None. A running job is not stopped by Pause or by the schedule window closing. |
 | Queue and schedule: processing order | Each time the next episode is picked. | None on a running job. It reorders the queued episodes. |
 | Queue and schedule: priority boosts, feed priority | Stamped on an episode when it is queued. Changing a feed's priority restamps that feed's waiting episodes, and the restamp drops any manual or bulk boost they carried. | None. Boost changes apply to episodes queued afterwards. |
-| Queue and schedule: episodes at once (Whisper pool) | When a job is about to start; the queue re-reads it on every pass. Used only while the pool is on with a remote Whisper backend, otherwise one episode runs at a time. | None. Lowering the limit never stops a running job. |
+| Queue and schedule: episodes at once (Whisper pool) | When a job is about to start; the queue re-reads it on every pass. Used only while the pool is on with a remote Whisper backend, otherwise one episode runs at a time. A light-lane job (pass-through or recut) runs beside it, one at a time. | None. Lowering the limit never stops a running job. |
 | Whisper pool: max requests to backend | Re-read on every queue pass, and each transcription request checks the capacity set at the last refresh (a save, a job start or the queue's pass). Only while the pool is on with a remote backend. | Changes how many requests the running job can have in flight. A request already in flight is not cut off. |
 | Provider budgets | When the job reserves budget, just before its first model step. | A change made before that step applies. After it, the job keeps its reservation. |
 | Request and token caps | Before a job starts, and before every model request. | Applies to the running job's next request. |
@@ -1022,7 +1038,7 @@ Off by default. With a remote Whisper backend (`WHISPER_BACKEND=openai-api`) tha
 |---|---|---|---|
 | Whisper pool | `WHISPER_POOL_ENABLED` | off | Nothing below applies while this is off or the backend is local. |
 | Max requests to backend | `WHISPER_POOL_MAX_REQUESTS` | 4 | Transcription requests in flight at once, across every episode. Range 1-64. Set it to what your backend accepts. |
-| Episodes at once | `WHISPER_POOL_MAX_EPISODES` | 1 | Episodes processed concurrently. Range 1-16. |
+| Episodes at once | `WHISPER_POOL_MAX_EPISODES` | 1 | Full episodes processed concurrently. Range 1-16. Pass-through runs and standalone recuts use a separate light lane of one job and do not count against it. |
 
 While the pool is on:
 

@@ -1340,6 +1340,17 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               </GlobalOverrideRow>
 
               <GlobalOverrideRow
+                label="Processing summary"
+                ariaLabel="Processing summary in descriptions"
+                value={feed.processingSummaryInNotes}
+                globalOn={settingsReady ? !!settings.processingSummaryInNotes?.value : undefined}
+                disabled={updateMutation.isPending}
+                onChange={(processingSummaryInNotes) => updateMutation.mutate({ processingSummaryInNotes })}
+              >
+                Adds what was removed and the processing mode.
+              </GlobalOverrideRow>
+
+              <GlobalOverrideRow
                 label="Review links"
                 ariaLabel="Review links in descriptions"
                 value={feed.reviewLinksInNotes}
@@ -1350,6 +1361,19 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 Add episode page, thumbs up and thumbs down links to each processed
                 episode's description.
               </GlobalOverrideRow>
+
+              {processingMode === 'skip_detection' && (
+                <GlobalOverrideRow
+                  label="Publisher assets"
+                  ariaLabel="Use publisher transcript and chapters"
+                  value={feed.usePublisherAssets}
+                  globalOn={settingsReady ? !!settings.usePublisherAssets?.value : undefined}
+                  disabled={updateMutation.isPending}
+                  onChange={(usePublisherAssets) => updateMutation.mutate({ usePublisherAssets })}
+                >
+                  Use the publisher&apos;s transcript and chapters when they fit the audio.
+                </GlobalOverrideRow>
+              )}
 
             </div>
           </CollapsibleSection>
@@ -1460,8 +1484,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               >
                 Evens out quiet and loud passages. Intensity stays global.
               </GlobalOverrideRow>
-              {/* Hide unprocessed episodes from the served feed. Meaningless for a
-                  local feed: nothing is served until it finishes processing. */}
+              {/* Hide unprocessed episodes from the served feed. Local feeds list every episode and ignore it. */}
               {!isLocal && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">
                 <label htmlFor={`feed-hide-unprocessed-${slug}`} className={rowLabel}>Hide unprocessed</label>
@@ -1491,7 +1514,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               {!isLocal && (
                 <TriStateRow
                   label="Require manual approval"
-                  description="New episodes stay out of the served feed until you approve them."
+                  description="Processed episodes stay out of the served feed until you approve them."
                   ariaLabel="Require manual approval"
                   value={feed.requireManualApproval}
                   onChange={(v) => updateMutation.mutate({ requireManualApproval: v })}

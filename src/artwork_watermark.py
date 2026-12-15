@@ -10,10 +10,13 @@ import hashlib
 import logging
 import os
 import warnings
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
+from config import PROCESSING_MODE_PASSTHROUGH
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,7 @@ DEFAULT_BADGE_POSITION = BADGE_POSITIONS[0]
 # light and black art. Fractions are of the chip side unless noted.
 HULU_GREEN = (28, 231, 131)         # #1CE783
 CHIP_FILL = (15, 16, 22, 255)       # near-black backing
-CHIP_RING = (*HULU_GREEN, 255)      # solid ring for edge separation
+PASSTHROUGH_WHITE = (235, 236, 240)  # near-white ring and halo of the pass-through badge
 RADIUS_FRAC = 0.26                  # corner radius
 INNER_FRAC = 0.72                   # waveform size inside the chip
 RING_FRAC = 0.03                    # ring width
@@ -52,6 +55,30 @@ HALO_MARGIN_FRAC = 0.20             # layer padding around the chip for the halo
 HALO_EXPAND_FRAC = 0.02             # halo rect extends past the chip edge
 HALO_BLUR_FRAC = 0.05               # halo blur radius
 HALO_ALPHA = 255
+
+
+@dataclass(frozen=True)
+class BadgeVariant:
+    """Badge look: ring and halo colour, and whether the icon is desaturated."""
+    key: str
+    accent: tuple[int, int, int]
+    grayscale: bool
+
+
+STANDARD_VARIANT = BadgeVariant('standard', HULU_GREEN, False)
+PASSTHROUGH_VARIANT = BadgeVariant('passthrough', PASSTHROUGH_WHITE, True)
+
+
+def badge_variant_for_mode(mode: str | None) -> BadgeVariant:
+    """Pass-through feeds get the grayscale badge; every other mode keeps the standard one."""
+    return PASSTHROUGH_VARIANT if mode == PROCESSING_MODE_PASSTHROUGH else STANDARD_VARIANT
+
+
+def _grayscale_icon(icon: Image.Image) -> Image.Image:
+    """Desaturate the icon, keep its alpha, stretch contrast so the bars stay light on the chip."""
+    r, g, b, a = icon.split()
+    lum = ImageOps.autocontrast(Image.merge('RGB', (r, g, b)).convert('L'), cutoff=1)
+    return Image.merge('RGBA', (lum, lum, lum, a))
 
 
 def badge_path() -> Path | None:
@@ -94,11 +121,11 @@ def normalize_badge_position(position: str | None) -> str:
     return position if position in BADGE_POSITIONS else DEFAULT_BADGE_POSITION
 
 
-def cover_badge_salt(position: str | None = DEFAULT_BADGE_POSITION) -> str:
-    """Badge-identity salt folded into the cover-art cache-bust token. Changes
-    when the badge asset (badge_fingerprint), the rendering revision, or the
-    configured corner changes."""
-    return f"{BADGE_REVISION}:{badge_fingerprint()}:{normalize_badge_position(position)}"
+def cover_badge_salt(position: str | None = DEFAULT_BADGE_POSITION,
+                     variant: BadgeVariant = STANDARD_VARIANT) -> str:
+    """Badge-identity salt for the cover-art cache-bust token; the standard variant adds no suffix, so cached URLs stay valid."""
+    salt = f"{BADGE_REVISION}:{badge_fingerprint()}:{normalize_badge_position(position)}"
+    return salt if variant.key == STANDARD_VARIANT.key else f"{salt}:{variant.key}"
 
 
 # Covers declaring more pixels than this are never decoded (thumbnails and badge alike).
@@ -123,8 +150,9 @@ def check_decode_cap(img: Image.Image, cap: int = COVER_MAX_DECODE_PIXELS) -> No
 SUPERSAMPLE = 4
 
 
-def _build_badge(chip_side: int, waveform: Image.Image) -> tuple[Image.Image, int]:
-    """Render the badge: green halo, near-black rounded chip with a hairline green ring, waveform centered.
+def _build_badge(chip_side: int, waveform: Image.Image,
+                 variant: BadgeVariant = STANDARD_VARIANT) -> tuple[Image.Image, int]:
+    """Render the badge: halo, near-black rounded chip with a hairline ring, waveform centered.
 
     Returns the RGBA layer and the margin between layer edge and visible chip, so the caller can keep
     the chip's inset constant though the layer is larger for the halo."""
@@ -140,18 +168,18 @@ def _build_badge(chip_side: int, waveform: Image.Image) -> tuple[Image.Image, in
     ImageDraw.Draw(halo).rounded_rectangle(
         (chip_box[0] - expand, chip_box[1] - expand,
          chip_box[2] + expand, chip_box[3] + expand),
-        radius=radius + expand, fill=(*HULU_GREEN, HALO_ALPHA))
+        radius=radius + expand, fill=(*variant.accent, HALO_ALPHA))
     # The blurred halo is the base layer; the chip and mark composite on top.
     layer = halo.filter(ImageFilter.GaussianBlur(max(1, int(side * HALO_BLUR_FRAC))))
 
     chip = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
     ImageDraw.Draw(chip).rounded_rectangle(
         chip_box, radius=radius, fill=CHIP_FILL,
-        outline=CHIP_RING, width=max(1, int(side * RING_FRAC)))
+        outline=(*variant.accent, 255), width=max(1, int(side * RING_FRAC)))
     layer.alpha_composite(chip)
 
     inner = max(1, int(side * INNER_FRAC))
-    mark = waveform.resize((inner, inner), Image.LANCZOS)
+    mark = (_grayscale_icon(waveform) if variant.grayscale else waveform).resize((inner, inner), Image.LANCZOS)
     pos = margin * ss + (side - inner) // 2
     layer.alpha_composite(mark, (pos, pos))
 
@@ -160,7 +188,8 @@ def _build_badge(chip_side: int, waveform: Image.Image) -> tuple[Image.Image, in
 
 
 def composite_watermark(base_bytes: bytes,
-                        position: str | None = DEFAULT_BADGE_POSITION) -> bytes | None:
+                        position: str | None = DEFAULT_BADGE_POSITION,
+                        variant: BadgeVariant = STANDARD_VARIANT) -> bytes | None:
     """Overlay the badge on one corner of the cover. Returns JPEG bytes, or None
     if the badge is unavailable or compositing fails (callers fall back to the
     unmodified cover). An unknown position renders bottom-right."""
@@ -185,7 +214,7 @@ def composite_watermark(base_bytes: bytes,
 
         w, h = base.size
         chip_side = max(1, int(min(w, h) * BADGE_SCALE))
-        badge, margin = _build_badge(chip_side, waveform)
+        badge, margin = _build_badge(chip_side, waveform, variant)
         # Inset off the shorter side so a wide or tall cover keeps a square
         # corner inset; a width-derived pad pushed the badge off a banner.
         pad = int(min(w, h) * BADGE_PADDING)

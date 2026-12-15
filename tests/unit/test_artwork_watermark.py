@@ -1,4 +1,5 @@
 """Cover-art MinusPod badge overlay (issue #420): compositor, cached variant in Storage, RSS channel image."""
+import hashlib
 import io
 import warnings
 
@@ -155,16 +156,16 @@ def test_badge_revision_bump_invalidates_cached_variant(monkeypatch):
     st.get_watermarked_artwork(slug)
     podcast_dir = st.get_podcast_dir(slug)
     variant = podcast_dir / 'artwork-minuspod.jpg'
-    assert not st._watermark_variant_stale(podcast_dir, variant)
+    assert not st._watermark_variant_stale(podcast_dir, variant, artwork_watermark.STANDARD_VARIANT)
 
     import storage as storage_module
     monkeypatch.setattr(storage_module, 'cover_badge_salt',
-                        lambda position=None: '999:changed')
-    assert st._watermark_variant_stale(podcast_dir, variant)
+                        lambda position=None, variant=None: '999:changed')
+    assert st._watermark_variant_stale(podcast_dir, variant, artwork_watermark.STANDARD_VARIANT)
 
     st.get_watermarked_artwork(slug)  # recomposites, rewrites the sidecar
     assert (podcast_dir / 'artwork-minuspod.salt').read_text() == '999:changed'
-    assert not st._watermark_variant_stale(podcast_dir, variant)
+    assert not st._watermark_variant_stale(podcast_dir, variant, artwork_watermark.STANDARD_VARIANT)
 
 
 def test_position_change_recomposites_cached_variant():
@@ -180,11 +181,11 @@ def test_position_change_recomposites_cached_variant():
 
     try:
         st.db.set_setting('artwork_badge_position', 'top-left', is_default=False)
-        assert st._watermark_variant_stale(podcast_dir, variant)
+        assert st._watermark_variant_stale(podcast_dir, variant, artwork_watermark.STANDARD_VARIANT)
         after = st.get_watermarked_artwork(slug)[0]
         assert after != before
         assert (podcast_dir / 'artwork-minuspod.salt').read_text().endswith(':top-left')
-        assert not st._watermark_variant_stale(podcast_dir, variant)
+        assert not st._watermark_variant_stale(podcast_dir, variant, artwork_watermark.STANDARD_VARIANT)
     finally:
         st.db.set_setting('artwork_badge_position', 'bottom-right')
 
@@ -342,9 +343,9 @@ def test_composite_downscales_large_cover_before_badge(monkeypatch):
     sides = []
     real = artwork_watermark._build_badge
 
-    def spy(chip_side, waveform):
+    def spy(chip_side, waveform, variant):
         sides.append(chip_side)
-        return real(chip_side, waveform)
+        return real(chip_side, waveform, variant)
 
     monkeypatch.setattr(artwork_watermark, '_build_badge', spy)
     out = artwork_watermark.composite_watermark(_png(size=(4000, 4000)))
@@ -371,3 +372,111 @@ def test_failed_composite_is_remembered_until_artwork_changes(monkeypatch):
     assert st.get_watermarked_artwork(slug) is not None
     assert len(calls) == 2
     assert (st.get_podcast_dir(slug) / 'artwork-minuspod.jpg').exists()
+
+
+# --- pass-through variant (issue #1213) -----------------------------------
+
+PASSTHROUGH = artwork_watermark.PASSTHROUGH_VARIANT
+STANDARD = artwork_watermark.STANDARD_VARIANT
+
+
+def _colored_icon() -> Image.Image:
+    icon = Image.new('RGBA', (64, 64), (10, 200, 120, 255))
+    for x in range(0, 64, 8):
+        for y in range(20, 44):
+            icon.putpixel((x, y), (240, 80, 200, 255))
+    return icon
+
+
+def test_standard_badge_layer_is_unchanged():
+    # Golden hash of the pre-variant implementation's layer for a fixed icon.
+    layer, margin = artwork_watermark._build_badge(100, _colored_icon())
+    assert margin == 20
+    assert hashlib.sha256(layer.tobytes()).hexdigest() == (
+        '58ca8ab5d08ed57623e777b48eef9f43ab87bfc97bf2f5d0065cf23d0172a819')
+    same, _ = artwork_watermark._build_badge(100, _colored_icon(), STANDARD)
+    assert same.tobytes() == layer.tobytes()
+
+
+def test_passthrough_badge_has_white_ring_and_gray_icon():
+    layer, margin = artwork_watermark._build_badge(200, _colored_icon(), PASSTHROUGH)
+    std, _ = artwork_watermark._build_badge(200, _colored_icon(), STANDARD)
+    assert layer.tobytes() != std.tobytes()
+    # Ring sits on the chip edge: sample the middle of the left edge.
+    ring = layer.getpixel((margin + 2, margin + 100))
+    assert min(ring[:3]) > 200 and abs(ring[0] - ring[2]) < 30
+    std_ring = std.getpixel((margin + 2, margin + 100))
+    assert std_ring[1] > std_ring[0] + 100          # standard stays green
+    # Icon region (centre) carries no colour.
+    centre = layer.crop((70, 70, 130, 130))
+    # Bar edges blend with the slightly blue chip fill, so allow a few levels of spread.
+    assert all(max(r, g, b) - min(r, g, b) <= 8 for r, g, b, a in centre.getdata() if a == 255)
+    assert max(max(p[:3]) for p in centre.getdata()) > 100        # bars stay light
+
+
+def test_passthrough_composite_differs_and_has_no_green_halo():
+    std = artwork_watermark.composite_watermark(_png(color=(0, 0, 0)))
+    pt = artwork_watermark.composite_watermark(_png(color=(0, 0, 0)), variant=PASSTHROUGH)
+    assert std and pt and std != pt
+    composed = Image.open(io.BytesIO(pt)).convert('RGB')
+    px = list(composed.crop((280, 280, 400, 400)).getdata())
+    assert not [p for p in px if p[1] > p[0] + 40 and p[1] > p[2] + 40]
+
+
+def test_standard_salt_is_unchanged_and_variant_changes_it():
+    base = f"{artwork_watermark.BADGE_REVISION}:{artwork_watermark.badge_fingerprint()}:top-left"
+    assert artwork_watermark.cover_badge_salt('top-left') == base
+    assert artwork_watermark.cover_badge_salt('top-left', STANDARD) == base
+    assert artwork_watermark.cover_badge_salt('top-left', PASSTHROUGH) == f"{base}:passthrough"
+
+
+def test_badge_variant_for_mode():
+    f = artwork_watermark.badge_variant_for_mode
+    assert f('passthrough') is PASSTHROUGH
+    for mode in ('standard', 'skip_detection', 'keep_content', 'cue_only', None):
+        assert f(mode) is STANDARD
+
+
+def _seed_feed(slug):
+    st.db.create_podcast(slug, f'https://example.com/{slug}.xml', slug)
+    st.save_artwork(slug, _png((200, 30, 30)), 'image/png', 'https://example.com/art.png')
+
+
+def test_storage_serves_variant_by_mode_and_regenerates_on_switch():
+    slug = 'wm-mode-switch'
+    _seed_feed(slug)
+    standard = st.get_watermarked_artwork(slug)[0]
+    token_standard = st.artwork_version(slug)
+    podcast_dir = st.get_podcast_dir(slug)
+    cache = podcast_dir / 'artwork-minuspod.jpg'
+    mtime = cache.stat().st_mtime_ns
+
+    st.db.update_podcast(slug, passthrough_enabled=1)
+    token_pt = st.artwork_version(slug)
+    assert token_pt != token_standard
+    gray = st.get_watermarked_artwork(slug)[0]
+    assert gray != standard
+    assert (podcast_dir / 'artwork-minuspod.salt').read_text().endswith(':passthrough')
+    assert cache.stat().st_mtime_ns != mtime
+
+    st.db.update_podcast(slug, passthrough_enabled=0)
+    assert st.artwork_version(slug) == token_standard
+    assert st.get_watermarked_artwork(slug)[0] == standard
+
+
+def test_standard_feed_cache_is_not_rewritten():
+    slug = 'wm-standard-stable'
+    _seed_feed(slug)
+    st.get_watermarked_artwork(slug)
+    cache = st.get_podcast_dir(slug) / 'artwork-minuspod.jpg'
+    mtime = cache.stat().st_mtime_ns
+    st.get_watermarked_artwork(slug)
+    assert cache.stat().st_mtime_ns == mtime
+
+
+def test_skip_detection_feed_keeps_the_standard_badge():
+    slug = 'wm-skip-detection'
+    _seed_feed(slug)
+    before = st.artwork_version(slug)
+    st.db.update_podcast(slug, skip_ad_detection=1)
+    assert st.artwork_version(slug) == before

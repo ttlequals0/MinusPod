@@ -681,6 +681,7 @@ def test_patch_detection_notes_clear_and_limit(app_client, seeded_feed):
 NOTES_TOGGLES = pytest.mark.parametrize('field,column', [
     ('chaptersInNotes', 'chapters_in_notes'),
     ('reviewLinksInNotes', 'review_links_in_notes'),
+    ('processingSummaryInNotes', 'processing_summary_in_notes'),
 ])
 
 
@@ -692,7 +693,7 @@ def test_get_feed_echoes_null_notes_override(app_client, seeded_feed, field, col
 
 @NOTES_TOGGLES
 @pytest.mark.parametrize('value', ['on', 'off'])
-def test_patch_sets_notes_override(app_client, seeded_feed, field, column, value):
+def test_patch_sets_notes_override(app_client, seeded_feed, no_served_rebuild, field, column, value):
     slug = seeded_feed['slug']
     _authed(app_client)
     resp = app_client.patch(f'/api/v1/feeds/{slug}', json={field: value},
@@ -703,7 +704,7 @@ def test_patch_sets_notes_override(app_client, seeded_feed, field, column, value
 
 
 @NOTES_TOGGLES
-def test_patch_null_clears_notes_override(app_client, seeded_feed, field, column):
+def test_patch_null_clears_notes_override(app_client, seeded_feed, no_served_rebuild, field, column):
     slug = seeded_feed['slug']
     _authed(app_client)
     headers = _csrf_headers(app_client)
@@ -713,14 +714,14 @@ def test_patch_null_clears_notes_override(app_client, seeded_feed, field, column
 
 
 @NOTES_TOGGLES
-def test_patch_rejects_unknown_notes_value(app_client, seeded_feed, field, column):
+def test_patch_rejects_unknown_notes_value(app_client, seeded_feed, no_served_rebuild, field, column):
     _authed(app_client)
     resp = app_client.patch(f"/api/v1/feeds/{seeded_feed['slug']}", json={field: 'maybe'},
                             headers=_csrf_headers(app_client))
     assert resp.status_code == 400
 
 
-@pytest.mark.parametrize('field', ['chaptersInNotes', 'reviewLinksInNotes'])
+@pytest.mark.parametrize('field', ['chaptersInNotes', 'reviewLinksInNotes', 'processingSummaryInNotes'])
 def test_patch_of_a_notes_override_rebuilds_the_recents_feed(app_client, seeded_feed, field):
     _authed(app_client)
     with patch('main_app.feeds.refresh_rss_feed'), \
@@ -729,6 +730,40 @@ def test_patch_of_a_notes_override_rebuilds_the_recents_feed(app_client, seeded_
                                 headers=_csrf_headers(app_client))
     assert resp.status_code == 200
     rebuild.assert_called_once()
+
+
+def test_get_feed_echoes_null_publisher_assets_override(app_client, seeded_feed):
+    _authed(app_client)
+    assert app_client.get(f"/api/v1/feeds/{seeded_feed['slug']}").get_json()['usePublisherAssets'] is None
+
+
+@pytest.mark.parametrize('value', ['on', 'off'])
+def test_patch_sets_publisher_assets_override_without_a_feed_refresh(app_client, seeded_feed, value):
+    slug = seeded_feed['slug']
+    _authed(app_client)
+    with patch('main_app.feeds.refresh_rss_feed') as refresh:
+        resp = app_client.patch(f'/api/v1/feeds/{slug}', json={'usePublisherAssets': value},
+                                headers=_csrf_headers(app_client))
+    assert resp.status_code == 200
+    assert resp.get_json()['usePublisherAssets'] == value
+    assert seeded_feed['db'].get_podcast_by_slug(slug)['use_publisher_assets'] == value
+    refresh.assert_not_called()
+
+
+def test_patch_null_clears_publisher_assets_override(app_client, seeded_feed):
+    slug = seeded_feed['slug']
+    _authed(app_client)
+    headers = _csrf_headers(app_client)
+    app_client.patch(f'/api/v1/feeds/{slug}', json={'usePublisherAssets': 'on'}, headers=headers)
+    resp = app_client.patch(f'/api/v1/feeds/{slug}', json={'usePublisherAssets': None}, headers=headers)
+    assert resp.get_json()['usePublisherAssets'] is None
+
+
+def test_patch_rejects_unknown_publisher_assets_value(app_client, seeded_feed):
+    _authed(app_client)
+    resp = app_client.patch(f"/api/v1/feeds/{seeded_feed['slug']}", json={'usePublisherAssets': 'maybe'},
+                            headers=_csrf_headers(app_client))
+    assert resp.status_code == 400
 
 
 # transcriptDifferential (2.98.0)
@@ -1190,3 +1225,28 @@ def test_legacy_platform_field_sets_a_differing_override_and_clears_on_detected_
     db.update_podcast(slug, dai_platform_override='omny')
     assert _patch(app_client, seeded_feed, {'daiPlatform': ''}).status_code == 200
     assert db.get_podcast_row(slug)['dai_platform_override'] is None
+
+
+@pytest.mark.parametrize('body,expect_refresh', [
+    ({'processingMode': 'passthrough'}, True),
+    ({'passthroughEnabled': True}, True),
+    ({'processingMode': 'standard'}, False),
+])
+def test_patch_flipping_passthrough_refreshes_the_served_feed(app_client, seeded_feed, body, expect_refresh):
+    _authed(app_client)
+    with patch('main_app.feeds.refresh_rss_feed') as refresh:
+        resp = app_client.patch(f"/api/v1/feeds/{seeded_feed['slug']}", json=body,
+                                headers=_csrf_headers(app_client))
+    assert resp.status_code == 200
+    assert refresh.called is expect_refresh
+
+
+def test_patch_resending_passthrough_does_not_refresh(app_client, seeded_feed):
+    slug = seeded_feed['slug']
+    _authed(app_client)
+    headers = _csrf_headers(app_client)
+    with patch('main_app.feeds.refresh_rss_feed'):
+        app_client.patch(f'/api/v1/feeds/{slug}', json={'processingMode': 'passthrough'}, headers=headers)
+    with patch('main_app.feeds.refresh_rss_feed') as refresh:
+        app_client.patch(f'/api/v1/feeds/{slug}', json={'processingMode': 'passthrough'}, headers=headers)
+    refresh.assert_not_called()

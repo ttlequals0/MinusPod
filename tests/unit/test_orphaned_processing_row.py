@@ -4,6 +4,7 @@ The drainer's waiter used to poll only the row status and waited out the whole h
 """
 import os
 import sys
+import threading
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
@@ -63,7 +64,10 @@ class TestWaiterOrphanDetection:
         mock_queue.slot_count.return_value = 0
         mock_queue.get_current.return_value = []
         mock_db = MagicMock()
-        mock_db.claim_next_queued_episode.side_effect = [queue_row, None]
+        # One row, then nothing for either lane: an exhausted list would raise
+        # into the dispatcher's error path and end the loop before the waiter ran.
+        claims = iter([queue_row])
+        mock_db.claim_next_queued_episode.side_effect = lambda **_: next(claims, None)
         mock_db.auto_process_block.return_value = None
         mock_db.get_episode.return_value = episode
 
@@ -85,6 +89,8 @@ class TestWaiterOrphanDetection:
             ev.is_set.side_effect = lambda: stop_after['n'] > 6
             ev.wait.side_effect = fake_wait
             background.background_queue_processor()
+            for waiter in [t for t in threading.enumerate() if t.name.startswith('episode-')]:
+                waiter.join(timeout=10)
 
         return log, mock_db
 

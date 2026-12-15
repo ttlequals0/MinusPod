@@ -783,6 +783,11 @@ describe('Pass-through toggle', () => {
     });
   });
 
+  it('shows the Pass-through chip for an episode processed in pass-through without the episode flag', async () => {
+    renderDetail(makeEpisode({ passthroughEnabled: false, processedMode: 'passthrough' }));
+    expect(await screen.findByText('Pass-through')).toBeTruthy();
+  });
+
   it('clears pass-through with enabled=false when already enabled', async () => {
     const user = userEvent.setup();
     renderDetail(makeEpisode({ passthroughEnabled: true }));
@@ -813,6 +818,23 @@ describe('Pass-through toggle', () => {
     const item = screen.getByRole('menuitem', { name: /^Set pass-through/ });
     expect(item).toHaveProperty('disabled', true);
     expect(item.getAttribute('title')).toBe('This feed already runs in pass-through mode');
+  });
+
+  it('notes that a reprocess processes the episode on a pass-through feed', async () => {
+    setupEpisodeMock(makeEpisode({ passthroughEnabled: false }));
+    (getFeed as ReturnType<typeof vi.fn>).mockResolvedValue({
+      slug: 'test-feed', title: 'Feed', artworkUrl: null, processingMode: 'passthrough',
+    });
+    render(<QueryClientProvider client={makeClient()}><EpisodeDetail /></QueryClientProvider>);
+    expect(await screen.findByText("Overrides this feed's pass-through.")).toBeTruthy();
+  });
+
+  it('hides Re-detect for a publisher transcript', async () => {
+    const user = userEvent.setup();
+    setupEpisodeMock(makeEpisode({ transcriptAvailable: false, transcriptSource: 'upstream' }));
+    render(<QueryClientProvider client={makeClient()}><EpisodeDetail /></QueryClientProvider>);
+    await user.click(await screen.findByRole('button', { name: 'Reprocess' }));
+    expect(screen.queryByRole('menuitem', { name: /Re-detect ads/ })).toBeNull();
   });
 
   it('shows the Pass-through chip on the episode header when set', async () => {

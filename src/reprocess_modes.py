@@ -1,5 +1,6 @@
 """Per-mode reprocess clearing rules, shared by the reprocess API and the
 pipeline's automatic reruns."""
+from config import REPROCESS_MODE_RECUT
 from database.episodes import EPISODE_FRESH_START
 from utils.constants import EpisodeStatus
 from utils.time import utc_now_iso
@@ -11,7 +12,7 @@ REPROCESS_MODE_CLEAR = {
     'reprocess': 'details',
     'full': 'details',
     'llm': 'ad_data',
-    'recut': 'none',
+    REPROCESS_MODE_RECUT: 'none',
 }
 
 
@@ -21,7 +22,7 @@ REPROCESS_MODE_NEEDS_TRANSCRIPT = {
     'reprocess': False,
     'full': False,
     'llm': True,
-    'recut': False,
+    REPROCESS_MODE_RECUT: False,
 }
 
 # 'details' modes re-transcribe, but their clear waits for the transcribe
@@ -29,6 +30,17 @@ REPROCESS_MODE_NEEDS_TRANSCRIPT = {
 # passes force_transcription instead of relying on a pre-cleared row.
 FORCE_TRANSCRIBE_MODES = frozenset(
     mode for mode, clear in REPROCESS_MODE_CLEAR.items() if clear == 'details')
+
+
+# Modes a user can pick to run detection; they override pass-through for the episode (#1215).
+DETECTION_REPROCESS_MODES = frozenset({'reprocess', 'full', 'llm'})
+
+
+def user_request_columns(mode):
+    """Episode columns an explicit reprocess in ``mode`` writes: passthrough_enabled 0 forces processing."""
+    if mode in DETECTION_REPROCESS_MODES:
+        return {'passthrough_enabled': 0}
+    return {}
 
 
 def batch_clear_episodes_for_mode(db, slug, episode_ids, mode):
@@ -59,6 +71,7 @@ def reset_episode_for_reprocess(db, slug, episode_id, mode):
         status=EpisodeStatus.PENDING.value,
         reprocess_mode=mode,
         reprocess_requested_at=utc_now_iso(),
+        **user_request_columns(mode),
         **EPISODE_FRESH_START,
         chapters_regen_error=None,
     )

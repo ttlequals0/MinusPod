@@ -4,10 +4,17 @@ import os
 import sys
 import tempfile
 
+
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='pt-api-test-'))
+
+
+@pytest.fixture(autouse=True)
+def refresh(app_client, no_served_rebuild):
+    """A pass-through flip force-refreshes the served feed; keep it off the network."""
+    return no_served_rebuild.refresh_rss_feed
 
 
 @pytest.fixture
@@ -61,6 +68,23 @@ def test_patch_passthrough_round_trip(app_client, seeded_feed):
                             json={'passthroughEnabled': False}, headers=headers)
     assert resp.status_code == 200
     assert app_client.get(f'/api/v1/feeds/{slug}').get_json()['passthroughEnabled'] is False
+
+
+def test_passthrough_flip_refreshes_the_served_feed_once(app_client, seeded_feed, refresh, no_served_rebuild):
+    slug = seeded_feed['slug']
+    _authed(app_client)
+    headers = _csrf_headers(app_client)
+    refresh.reset_mock()
+    recents = no_served_rebuild.rebuild_recents_feed
+
+    app_client.patch(f'/api/v1/feeds/{slug}', json={'passthroughEnabled': True}, headers=headers)
+    assert refresh.call_count == 1
+    assert refresh.call_args.kwargs == {'force': True}
+    assert recents.call_count == 1
+
+    app_client.patch(f'/api/v1/feeds/{slug}', json={'passthroughEnabled': True}, headers=headers)
+    assert refresh.call_count == 1
+    assert recents.call_count == 1
 
 
 def test_patch_skip_ad_detection_round_trip(app_client, seeded_feed):

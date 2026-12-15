@@ -232,6 +232,16 @@ describe('DashboardEpisodeGroups: projection fields', () => {
     expect(screen.getByTitle('Transcription timed out')).toBeTruthy();
   });
 
+  it('shows the Pass-through chip on a dashboard row from processedMode', () => {
+    renderGroups([{
+      ...feed,
+      latestEpisodes: [episodeSummary({
+        id: 'relay', status: 'completed', processedMode: 'passthrough', hasBeenProcessed: true,
+      })],
+    }]);
+    expect(screen.getByText('Pass-through')).toBeTruthy();
+  });
+
   it('shows the Audio removed chip on a dashboard row from the summary field', () => {
     const purged = { ...feed, latestEpisodes: [
       episodeSummary({ id: 'purged', status: 'discovered', hasBeenProcessed: true, audioRemoved: true }),

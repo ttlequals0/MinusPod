@@ -128,7 +128,7 @@ A failed SponsorBlock lookup is retried at the state's normal interval, capped a
 - A failed lookup waits for the next interval. A failed recut leaves the episode published as it was.
 - Reprocess re-arms the re-check while the episode is inside the window. Turning the setting on arms earlier processed episodes still inside it.
 
-The served feed lists every discovered episode, up to the feed's episode cap, with its upload date. The first play of an unprocessed episode starts processing, and the app retries until the cut is ready. Turn on "Only expose processed episodes" to list finished episodes only. Processed YouTube episodes also appear in the combined Recents feed.
+The served feed lists every discovered episode, up to the feed's episode cap, with its upload date. The first play of an unprocessed episode starts processing, and the app retries until the cut is ready. Turn on "Hide unprocessed" on the feed, or "Only expose processed episodes in feed" globally, to list episodes with a published file only. See [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed). Processed YouTube episodes also appear in the combined Recents feed.
 
 Manual **Process** or **Reprocess** on a waiting episode, or one already served as published, skips the wait. With no marks yet it runs the LLM pipeline, even when the watch ceiling setting is off. With marks it uses them like an automatic run.
 

@@ -162,6 +162,7 @@ def _run_pipeline(first_pass_ads, segment_actions, feed_actions=None):
         db.get_podcast_by_slug.return_value = podcast_row
         db.get_podcast_row.return_value = podcast_row
         db.get_setting.return_value = 'false'
+        db.get_setting_float.side_effect = lambda key, default=None: default
         db.get_all_settings.return_value = {}
         db.resolve_segment_actions.return_value = segment_actions
         audio_processor_mod.get_audio_duration.return_value = 100.0
