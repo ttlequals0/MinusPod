@@ -88,6 +88,15 @@ docs:
   container-security:
     title: "Container security updates in the MinusPod images"
     description: "The pinned security patches for media libraries and base packages in the GPU and CPU images."
+  feature-index:
+    title: "MinusPod feature index"
+    description: "Every MinusPod feature in one table, grouped by area, each linked to the page that documents it."
+  troubleshooting:
+    title: "Troubleshooting MinusPod by symptom"
+    description: "What to check when an ad was missed, show content was cut, an episode is held or stuck, processing is slow or a podcast app shows old notes."
+  limitations:
+    title: "What MinusPod does not do: limitations"
+    description: "Where ad detection can be wrong, what YouTube and local feeds cannot do, platform and access limits, and which features are Beta or experimental."
   glossary:
     title: "MinusPod glossary"
     description: "The terms the MinusPod app uses, in plain words, each linked to the docs that cover it."

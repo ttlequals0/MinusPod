@@ -34,6 +34,9 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Deployment Runbook](DEPLOYMENT.md) - running in production: health checks, backups, updates, common issues
 - [Releasing & Channels](releasing.md) - stable vs edge channels, how releases are tagged and promoted
 - [Container Security Updates](container-security.md) - pinned security patches for media libraries and base packages in the GPU and CPU images
+- [Feature index](feature-index.md) - every feature in one table, each linked to its documentation
+- [Troubleshooting by symptom](troubleshooting.md) - a missed ad, cut show content, held or stuck episodes, slow processing, missing episodes, stale notes in an app, a 401 on the feed
+- [Limitations](limitations.md) - where detection can be wrong, what each source cannot do, platform and access limits, Beta and experimental features
 - [Glossary](glossary.md) - terms the app uses, each linked to the docs that cover it
 - [Design Specs](specs/README.md) - design documents behind larger features, cited by tests that pin a design decision
 - [Demo changelog](demo-changelog.md) - changes to the hosted demo and its tooling

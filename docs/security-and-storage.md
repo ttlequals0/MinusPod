@@ -162,7 +162,7 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription. On an internet-reachable server that can get expensive.
+By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and with `MINUSPOD_ALLOW_PUBLIC_PROCESSING=true` a request for an unprocessed episode starts transcription. On an internet-reachable server that can get expensive. Compose sets it to `false`.
 
 Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
 

@@ -1,0 +1,65 @@
+# Limitations
+
+[< Docs index](README.md) | [Project README](../README.md)
+
+---
+
+## Contents
+
+- [Detection can be wrong](#detection-can-be-wrong)
+- [Where detection is weaker](#where-detection-is-weaker)
+- [Sources](#sources)
+- [Serving and apps](#serving-and-apps)
+- [Resources and platforms](#resources-and-platforms)
+- [Access](#access)
+- [Beta and experimental features](#beta-and-experimental-features)
+
+## Detection can be wrong
+
+A cut can miss part of an ad, or take a few seconds of the show beside one. Safeguards reduce this and do not remove it. Fixes for a specific result are in [Troubleshooting by symptom](troubleshooting.md).
+
+| Safeguard | What it does | What it does not cover |
+|---|---|---|
+| [Held for review](how-it-works.md#held-for-review) | A cut that trips a hold rule (very long, no splice evidence, an uncorroborated differential, a reviewer conflict and others) stays in the audio until you approve it | A wrong cut that trips no rule is cut |
+| [Cut share limit](configuration.md#cut-share-limit) | Holds unsupported cuts that together remove more than 50% of an episode (default; 0 turns it off) | Cuts with independent evidence (a pattern, fingerprint, cue, SponsorBlock mark, differential or your confirmation) and cuts added by the verification pass are not counted |
+| [Verification pass](how-it-works.md#verification-pass) | Re-transcribes the cut audio to find ads that were missed | Does not run when turned off (globally or per feed), in Cue-only mode, or with no LLM |
+| Corrections | Confirm, adjust or add an ad and the next episode with the same ad is cut | Learns only from what you correct |
+
+## Where detection is weaker
+
+- **Dynamically inserted ads** differ per download, so one fetch does not show every variant. The [cross-fetch differential](how-it-works.md#cross-fetch-differential) downloads an episode a second time to compare. By default it runs only on feeds where dynamic insertion is detected, and it doubles that feed's download count in publisher stats.
+- **Without an LLM** a fresh install usually finds zero ads on a regular feed until patterns exist. The verification pass, ad reviewer and chapter generation are off. See [Running without an LLM](llm-providers.md#running-without-an-llm).
+- **Host-read spots without sponsor language** can blend into the show. [Keep content only](how-it-works.md#keep-content-only) targets this.
+- **Non-English shows**: faster-whisper and remote transcription default to English. Set the language or use `auto`; see [Transcription language](transcription.md#transcription-language).
+
+## Sources
+
+- **YouTube**: a video with SponsorBlock marks is cut from the marks and pattern matches only, so an unmarked sponsor read stays in unless Pass 1 detection is on and the video has a transcript. See [What decides the cuts](youtube-feeds.md#what-decides-the-cuts). Some videos need a [cookies file](youtube-feeds.md#cookies).
+- **Local feeds**: no refresh, Podping, cross-fetch differential or duration filters. The original is the only copy and is not in the database backup; see [Retention, backups, and originals](local-feeds.md#retention-backups-and-originals).
+- **Publisher transcripts** are never passed through on an episode with cuts, because their timestamps would not match the cut audio. Pass-through and Skip ad detection episodes can use them. See [Pocket Casts transcripts](feeds-and-usage.md#pocket-casts-transcripts).
+
+## Serving and apps
+
+- MinusPod is not a player. [gPodder sync](gpodder-sync.md) pushes feed subscriptions one way and does not sync playback position.
+- Playing an unprocessed episode returns HTTP 503, usually with `Retry-After`, until the cut is ready. Local feeds play the original instead. Hide unprocessed avoids this; see [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed).
+- Pocket Casts keeps what it first fetched for a feed URL. If it cached a wrong or ad-filled copy, add the feed with `?fresh=1`; see [Served feeds are marked private](feeds-and-usage.md#served-feeds-are-marked-private).
+
+## Resources and platforms
+
+- One episode is processed at a time by default; a remote Whisper pool can raise this. See [Processing Queue](how-it-works.md#processing-queue).
+- RAM planning: 8 GB up to 2 hours, 12 GB for 2 to 4 hours, 16 GB beyond. See [Memory Requirements](installation.md#memory-requirements).
+- The GPU image is amd64 only. The CPU image has amd64 and arm64. On a Mac the GPU is not used inside Docker. See [CPU-only image](installation.md#cpu-only-image-no-gpu).
+
+## Access
+
+- A source run with no password is fully open to anyone on the network, including backup download. Compose sets `MINUSPOD_REQUIRE_AUTH=true`, which refuses the API until a password is set. See [Security recommendations](security-and-storage.md#security-recommendations).
+- Feed URLs are open by default: anyone who learns one can read the RSS and download processed episodes. Compose sets `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, so an unauthenticated request cannot start processing. Lock them with [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
+
+## Beta and experimental features
+
+- [AdSieve](adsieve.md) is in Beta. Report problems as described in [Feedback](adsieve.md#feedback).
+- [Keep content only](how-it-works.md#keep-content-only) and [Cue-only mode](how-it-works.md#cue-only-mode) are experimental. So are Ad addressing mode, Create ads from cue pairs and Text recurrence hints.
+
+---
+
+[< Docs index](README.md) | [Project README](../README.md)

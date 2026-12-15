@@ -133,7 +133,7 @@ A fourth outcome is **held for review**. An ad is held when one of these rules b
 - **Unproven cue and Low-confidence cue** - the per-feed Cue-only safety policy on cue-only feeds. A cut from a cue template that has not yet matched a paired cue on 3 episodes is held. Under Auto-cut at high confidence, a cut scoring below 0.90 is held. See [Audio Cue Detection](audio-cues.md#cue-only-preset).
 - **Audio changed since confirm** - you confirmed an ad against an earlier download and the episode audio has since changed length, so the saved timestamps no longer apply.
 
-Held ads stay in the audio and the episode publishes with them intact. Each such episode fires the Episode Pending Review notification event. Approve & Recut re-cuts via the Recut Audio mode (no LLM re-run) when the original audio is retained; Dismiss leaves the audio unchanged. The buttons and the "N held" chip are described in [Web Interface > Held for Review](web-interface.md#held-for-review).
+Held ads stay in the audio and the episode publishes with them intact. Each such episode fires the Episode Pending Review notification event. Confirm re-cuts via the Recut Audio mode (no LLM re-run) when the original audio is retained; Not ad leaves the audio unchanged. The buttons and the "N held" chip are described in [Web Interface > Held for Review](web-interface.md#held-for-review).
 
 The API returns held ads as `pendingReviewMarkers` on the episode detail response; episode entries carry a `pendingReviewCount` (see `openapi.yaml`).
 

@@ -394,8 +394,8 @@ https://github.com/user-attachments/assets/f6eb6291-5143-47cd-8d48-f7629e7043a2
 
 Ads that cannot auto-cut are held rather than cut; see [How It Works > Held for Review](how-it-works.md#held-for-review) for the causes. The episode publishes with the audio intact, and the Episode Pending Review notification event fires when an episode finishes with held ads (Settings > Data and security > Notifications). Held ads appear on the episode page in an amber "Held for Review" section with two actions per row:
 
-- **Approve & Recut** - stores a confirm correction and immediately re-cuts the original audio if retained; otherwise the button reads Approve and the cut applies on the next reprocess.
-- **Dismiss** - records a rejection and leaves the audio unchanged.
+- **Confirm** - stores a confirm correction. On the last undecided held ad it also recuts the retained original at once; otherwise press **Recut now**, or the cut applies on the next reprocess.
+- **Not ad** - records a rejection and leaves the audio unchanged. A category other than sponsor reads **Keep**.
 
 A thumbs up rating dismisses every held ad on the episode without recording a rejection pattern.
 
