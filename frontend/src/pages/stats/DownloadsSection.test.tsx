@@ -36,6 +36,7 @@ const STATS: DownloadStats = {
   ],
   byPodcast: [{ slug: 'example-podcast', title: 'Example Podcast', downloads: 60, requests: 70, uniqueClients: 5 }],
   byClient: [{ client: 'Overcast', downloads: 33, requests: 44 }],
+  byBlockedClient: [{ client: 'BadBot', downloads: 5, requests: 9 }],
   byDay: [{ date: '2026-01-01', downloads: 2 }, { date: '2026-01-02', downloads: 0 }, { date: '2026-01-03', downloads: 0 }, { date: '2026-01-04', downloads: 5 }],
 };
 
@@ -112,6 +113,23 @@ describe('DownloadsSection', () => {
     await screen.findByRole('table', { name: 'Downloads by subscriber key' });
     const note = screen.queryByText('Showing the 50 keys with the most downloads.');
     expect(!!note).toBe(shown);
+  });
+
+  it('lists blocked clients apart from top clients', async () => {
+    renderSection();
+    const blocked = await screen.findByRole('table', { name: 'Blocked clients by downloads' });
+    expect(within(blocked).getByText('BadBot')).toBeTruthy();
+    expect(screen.getByText('Clients that match a blocked user agent. They are still counted in the totals above.')).toBeTruthy();
+    const top = screen.getByRole('table', { name: 'Top clients by downloads' });
+    expect(within(top).queryByText('BadBot')).toBeNull();
+  });
+
+  it('hides the blocked clients table when there are none', async () => {
+    mockGetDownloadStats.mockResolvedValue({ ...STATS, byBlockedClient: [] });
+    renderSection();
+    await screen.findByRole('table', { name: 'Top clients by downloads' });
+    expect(screen.queryByRole('table', { name: 'Blocked clients by downloads' })).toBeNull();
+    expect(screen.queryByText('Blocked clients')).toBeNull();
   });
 
   it('notes the retention window', async () => {

@@ -161,3 +161,31 @@ def test_by_subscriber_is_capped_at_fifty(app_client, db):
     _dl(db, '198.51.100.1', 'a', '2026-10-14T10:00:00Z')
     rows = _get(app_client).get_json()['bySubscriber']
     assert len(rows) == 50 and rows[0]['label'] == 'key-0' and rows[0]['downloads'] == 3
+
+
+def _block(db, *patterns):
+    db.set_setting('jit_blocked_user_agents', json.dumps(list(patterns)), is_default=False)
+
+
+def test_blocked_clients_are_listed_separately(app_client, db):
+    _dl(db, '203.0.113.1', 'Overcast/3.0', '2026-10-14T10:00:00Z')
+    _dl(db, '203.0.113.2', 'BadBot/1.0', '2026-10-14T10:00:00Z')
+    _dl(db, '203.0.113.3', 'BadBot/2.0', '2026-10-14T10:00:00Z')
+    before = _get(app_client).get_json()
+    assert before['byBlockedClient'] == []
+    _block(db, '^BadBot')
+    after = _get(app_client).get_json()
+    assert [c['client'] for c in after['byClient']] == ['Overcast']
+    assert after['byBlockedClient'] == [{'client': 'BadBot', 'downloads': 2, 'requests': 2}]
+    assert after['totals'] == before['totals']
+
+
+def test_top_ten_applies_to_each_client_list(app_client, db):
+    for i in range(12):
+        _dl(db, f'203.0.113.{i}', f'Good{i}/1.0', '2026-10-14T10:00:00Z')
+        _dl(db, f'198.51.100.{i}', f'Bad{i}/1.0', '2026-10-14T10:00:00Z')
+    _block(db, '^Bad')
+    body = _get(app_client).get_json()
+    assert len(body['byClient']) == 10 and len(body['byBlockedClient']) == 10
+    assert all(c['client'].startswith('Good') for c in body['byClient'])
+    assert all(c['client'].startswith('Bad') for c in body['byBlockedClient'])

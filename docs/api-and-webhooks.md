@@ -406,7 +406,7 @@ Key endpoints:
   - `historyBackfillPending` is true while the one-time fill of match history from older episodes is still running after an upgrade.
   - With `podcastSlug`, rows are limited to that feed and the pattern counts cover the patterns whose scope applies to it, by the rule the matchers use. An unknown `podcastSlug` answers 200 with zeros.
   - `from` is the start of a day in the `tz` zone and `to` includes the whole day it names, as on the other ledger Stats routes. A value that is not a date or ISO 8601 timestamp is a 400.
-- `GET /api/v1/stats/downloads?from=&to=&tz=&podcastSlug=` - Download history summary: `{enabled, retentionDays, totals, bySubscriber, byPodcast, byClient, byDay}`; see [Download History](download-history.md)
+- `GET /api/v1/stats/downloads?from=&to=&tz=&podcastSlug=` - Download history summary: `{enabled, retentionDays, totals, bySubscriber, byPodcast, byClient, byBlockedClient, byDay}`; see [Download History](download-history.md)
 - `GET /api/v1/stats/sponsorblock` - What SponsorBlock marks did on this instance, from stored episode data only. The call sends nothing.
   - Response: `{votingEnabled, voteBlockReason, episodesWithMarks, segmentsUsed, secondsRemoved, segmentsByCategory, episodesWaiting, episodesWatching, episodesExhausted, submissions, votes}`.
   - `submissions` is `{submitted, duplicate, failed}` and `votes` is `{up, down, failed}`.

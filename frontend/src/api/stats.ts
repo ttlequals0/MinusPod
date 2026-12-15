@@ -221,6 +221,7 @@ export interface DownloadStats {
   }[];
   byPodcast: { slug: string; title: string; downloads: number; requests: number; uniqueClients: number }[];
   byClient: { client: string; downloads: number; requests: number }[];
+  byBlockedClient: { client: string; downloads: number; requests: number }[];
   byDay: { date: string; downloads: number }[];
 }
 

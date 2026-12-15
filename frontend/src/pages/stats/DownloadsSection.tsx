@@ -49,13 +49,14 @@ function cardValue(value: ReactNode): ReactNode {
 }
 
 // One column list drives the table and the stacked cards so the two cannot drift.
-function ResponsiveTable<T>({ title, label, columns, rows, rowKey, footnote }: {
-  title: string; label: string; columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; footnote?: string;
+function ResponsiveTable<T>({ title, description, label, columns, rows, rowKey, footnote }: {
+  title: string; description?: string; label: string; columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; footnote?: string;
 }) {
   const [primary, ...rest] = columns;
   return (
     <div>
-      <h3 className={`${cardTitle} mb-3`}>{title}</h3>
+      <h3 className={`${cardTitle} ${description ? 'mb-1' : 'mb-3'}`}>{title}</h3>
+      {description && <p className="mb-3 text-sm text-muted-foreground">{description}</p>}
       <div className={`hidden md:block ${tableCard}`}>
         <div role="region" aria-label={`${label}; scroll for more columns`} tabIndex={0} className="overflow-x-auto">
           <table aria-label={label} className="w-full">
@@ -193,6 +194,11 @@ export default function DownloadsSection({ from, to, podcastSlug }: Props) {
                 rows={data.byPodcast} rowKey={(r) => r.slug} />
               <ResponsiveTable title="Top clients" label="Top clients by downloads" columns={clientColumns}
                 rows={data.byClient} rowKey={(r) => r.client} />
+              {data.byBlockedClient.length > 0 && (
+                <ResponsiveTable title="Blocked clients" label="Blocked clients by downloads" columns={clientColumns}
+                  description="Clients that match a blocked user agent. They are still counted in the totals above."
+                  rows={data.byBlockedClient} rowKey={(r) => r.client} />
+              )}
             </>
           )}
 

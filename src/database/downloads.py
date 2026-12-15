@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from urllib.parse import parse_qsl, urlencode
 
+from config import user_agent_is_jit_blocked
 from database.stats import _date_range_clauses, _day_window
 from utils.text import escape_like
 from utils.time import ISO_FORMAT, parse_iso_utc, resolve_display_timezone, utc_now_iso
@@ -186,7 +187,8 @@ class DownloadHistoryMixin:
         } for r in rows], 'total': total}
 
     def get_download_stats(self, from_date: str | None = None, to_date: str | None = None,
-                           podcast_slug: str | None = None, tz_name: str | None = None) -> dict:
+                           podcast_slug: str | None = None, tz_name: str | None = None,
+                           blocked_user_agents: list[str] | None = None) -> dict:
         """Aggregate episode_downloads over whole local days of `tz_name` (default UTC), by last_seen_at."""
         zone = resolve_display_timezone(tz_name)
         where, params = _date_range_clauses('d.last_seen_at', from_date, to_date, zone)
@@ -236,11 +238,17 @@ class DownloadHistoryMixin:
             params).fetchall()
 
         clients: dict[str, list[int]] = {}
+        blocked_clients: dict[str, list[int]] = {}
         for r in agents:
-            counts = clients.setdefault(client_name(r['user_agent']), [0, 0])
+            bucket = blocked_clients if user_agent_is_jit_blocked(
+                r['user_agent'], blocked_user_agents or []) else clients
+            counts = bucket.setdefault(client_name(r['user_agent']), [0, 0])
             counts[0] += r['downloads']
             counts[1] += r['requests']
-        top_clients = sorted(clients.items(), key=lambda kv: (-kv[1][0], kv[0]))[:STATS_TOP_N]
+
+        def top(group):
+            ranked = sorted(group.items(), key=lambda kv: (-kv[1][0], kv[0]))[:STATS_TOP_N]
+            return [{'client': name, 'downloads': c[0], 'requests': c[1]} for name, c in ranked]
 
         days = Counter()
         for r in quarters:
@@ -279,8 +287,8 @@ class DownloadHistoryMixin:
                 'slug': r['slug'], 'title': r['title'], 'downloads': r['downloads'],
                 'requests': r['requests'], 'uniqueClients': r['clients'],
             } for r in podcasts],
-            'byClient': [{'client': name, 'downloads': c[0], 'requests': c[1]}
-                         for name, c in top_clients],
+            'byClient': top(clients),
+            'byBlockedClient': top(blocked_clients),
             'byDay': by_day,
         }
 

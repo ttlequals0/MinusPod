@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.26] - 2026-12-15
+
+### Changed
+
+- Stats > Downloads lists blocked clients in their own Blocked clients table. Top clients now shows only clients that do not match a blocked user agent. The totals still count blocked clients. In the API, `GET /api/v1/stats/downloads` returns them in `byBlockedClient`.
+
 ## [2.104.25] - 2026-12-15
 
 ### Added

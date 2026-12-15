@@ -12,7 +12,7 @@ from api import (
 )
 import community_consent
 import episode_runs
-from config import resolve_download_history_retention_days
+from config import resolve_download_history_retention_days, resolve_jit_blocked_user_agents
 # The ledger's own billable predicate, so this endpoint lists exactly the rows
 # the totals are summed from rather than re-deriving the rule.
 from database.stats import _day_window, _ledger_row_is_billable
@@ -226,7 +226,9 @@ def get_download_stats():
     return json_response({
         'enabled': db.get_setting_bool('download_history_enabled', True),
         'retentionDays': resolve_download_history_retention_days(db),
-        **db.get_download_stats(**params),
+        **db.get_download_stats(
+            **params,
+            blocked_user_agents=resolve_jit_blocked_user_agents(db.get_setting('jit_blocked_user_agents'))),
     })
 
 

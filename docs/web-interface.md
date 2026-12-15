@@ -490,7 +490,7 @@ The Downloads section sums up podcast app downloads of your episodes. It uses th
 - Four tiles show Downloads, Requests, Unique clients and Episodes downloaded.
 - Downloads per day is a bar chart with one bar per day. Days with no downloads show as zero.
 - By subscriber key has one row per key, up to the 50 with the most downloads: label (or "Unlabeled"), podcast, downloads, requests, distinct IPs and last seen time. A revoked key carries a Revoked badge. Downloads made without a subscriber key are one row named "No subscriber key". Many distinct IPs on one key can mean the key is shared.
-- Top podcasts and Top clients list the ten with the most downloads.
+- Top podcasts and Top clients list the ten with the most downloads. Clients whose user agent is on the blocked list are left out of Top clients and shown in a separate Blocked clients list.
 
 Only days inside the download history retention window are counted, and the section says how many days are kept. If download history is off, the section says so and links to Settings. A subscriber key name or a podcast title opens History > Downloads filtered to it, with the same date range.
 

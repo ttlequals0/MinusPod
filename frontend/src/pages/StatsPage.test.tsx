@@ -202,7 +202,7 @@ vi.mock('../api/stats', () => ({
   getSponsorBlockStats: (...args: unknown[]) => mockGetSponsorBlockStats(...args),
   getDownloadStats: vi.fn().mockResolvedValue({
     enabled: true, retentionDays: 90, totals: { downloads: 0, requests: 0, uniqueClients: 0, uniqueEpisodes: 0 },
-    bySubscriber: [], byPodcast: [], byClient: [], byDay: [],
+    bySubscriber: [], byPodcast: [], byClient: [], byBlockedClient: [], byDay: [],
   }),
 }));
 vi.mock('../api/communityNetwork', async (importOriginal) => ({

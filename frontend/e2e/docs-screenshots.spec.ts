@@ -228,6 +228,7 @@ async function mockPages(page: Page) {
         ],
         byPodcast: [{ slug: SLUG, title: 'Example Podcast', downloads: 128, requests: 164, uniqueClients: 9 }],
         byClient: [{ client: 'AntennaPod', downloads: 70, requests: 90 }, { client: 'Overcast', downloads: 58, requests: 74 }],
+        byBlockedClient: [],
         byDay: [-4, -3, -2, -1, 0].map((d, i) => ({ date: new Date(now + d * 86_400_000).toISOString().slice(0, 10), downloads: 12 + i * 6 })),
       };
     } else if (p === '/stats/sponsorblock') {
