@@ -100,7 +100,7 @@ curl http://localhost:8000/api/v1/health
 }
 ```
 
-The endpoint answers 200 with `"status": "healthy"` when the database and the data directory are usable, and 503 with `"status": "unhealthy"` when `checks.database` or `checks.storage` is false; the container healthcheck relies on this. Inspect the container logs to find the cause. `checks.llm_model_configured` is informational: it never changes `status`, and is always true with `LLM_PROVIDER=none`. For a liveness probe that never touches the database, use `GET /api/v1/health/live`, which returns 200 `{"status": "ok"}` whenever the process runs.
+The endpoint answers 200 with `"status": "healthy"` when the database and the data directory are usable, and 503 with `"status": "unhealthy"` when `checks.database` or `checks.storage` is false. The container healthcheck relies on this. Inspect the container logs to find the cause. `checks.llm_model_configured` is informational: it never changes `status`, and is always true with `LLM_PROVIDER=none`. For a liveness probe that never touches the database, use `GET /api/v1/health/live`, which returns 200 `{"status": "ok"}` whenever the process runs.
 
 ## Common issues
 

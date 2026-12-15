@@ -287,7 +287,7 @@ The transcriber's Voice Activity Detection skips regions it classifies as silenc
 The VAD gap detector runs after the other stages and treats untranscribed spans as ad candidates:
 
 - **Head gap** at the top of the episode: cut whenever the first transcribed segment starts more than `VAD_GAP_START_MIN_SECONDS` (default 3s) into the audio and nothing already covers it.
-- **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (default 8s) AND have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
+- **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (default 8s) and have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
 - **Tail gap** at the bottom: cut when the span is at least `VAD_GAP_TAIL_MIN_SECONDS` (default 3s) and the postroll detector has not already marked it.
 
 Disable with `VAD_GAP_DETECTION_ENABLED=false` or via `PUT /api/v1/settings` `{"vadGapDetectionEnabled": false}`. It is not in the UI.
@@ -496,7 +496,7 @@ Three automatic boosts stack on a feed's base priority. Each size is a setting u
 | New episode | 5 | The episode's publish date is within 48 hours of now, and the global **Process new episodes first** toggle (on by default) is on. |
 | Reprocess All | 0 | Bulk work: Reprocess All on a feed, or segment re-renders. The default of 0 keeps a backlog run behind everything else. |
 
-The defaults follow one rule: a request you make now beats backlog work. Raise the Reprocess All boost only if you want backfills to compete with new releases.
+The defaults put a request you make now ahead of backlog work. Raise the Reprocess All boost only if you want backfills to compete with new releases.
 
 Automatic changes only raise a queued episode's priority: pressing play on a queued episode lifts it to the play boost, and background refreshes never lower a boosted episode.
 
@@ -580,7 +580,14 @@ API: `showNotesChapters` (boolean) on `PATCH /api/v1/feeds/{slug}`.
 
 ### Chapter density
 
-The four fields under **Chapter density** in Settings > Output > Transcripts and chapters set how finely generated chapters split an episode: **Target chapter length (seconds)** (120 to 3600, default 600), **Transcript window (seconds)** (600 to 10800, default 2700, one LLM call per window), **Maximum chapters** (1 to 200, default 40) and **Shortest chapter (seconds)** (30 to 900, default 180, shorter chapters merge into the previous one). **Save chapter density** applies them from the next episode.
+The four fields under **Chapter density** in Settings > Output > Transcripts and chapters set how finely generated chapters split an episode:
+
+- **Target chapter length (seconds)** - 120 to 3600, default 600.
+- **Transcript window (seconds)** - 600 to 10800, default 2700. One LLM call per window.
+- **Maximum chapters** - 1 to 200, default 40.
+- **Shortest chapter (seconds)** - 30 to 900, default 180. Shorter chapters merge into the previous one.
+
+**Save chapter density** applies them from the next episode.
 
 API: `chapterTargetSeconds`, `chapterWindowSeconds`, `chapterMaxBoundaries` and `chapterMinDurationSeconds` on `PUT /api/v1/settings/ad-detection`. The target may not exceed the window, and the shortest chapter may not exceed the target.
 
@@ -758,7 +765,7 @@ A standby provider can also take over part way through a job when failover activ
 
 ### Several workers
 
-MinusPod runs several worker processes. Each keeps its own copy of provider settings, LLM tunables, timeouts and retries for 5 seconds, so the worker running your job is the one that matters: allow about 5 seconds.
+MinusPod runs several worker processes. Each keeps its own copy of provider settings, LLM tunables, timeouts and retries for 5 seconds, so allow about 5 seconds for the worker running your job to see a change.
 
 - Provider settings: the worker that handled the save sees the change at once, the others within about 5 seconds.
 - LLM tunables and chapter tunables are not refreshed on save, so every worker, including the one that handled it, can lag by up to 5 seconds.
@@ -909,7 +916,7 @@ Disabled patterns, patterns with no match within the Pattern Cleanup unused-days
 
 ### Splice check
 
-The global toggle **Hold long cuts without splice evidence** (Settings > Detection > Ad detection) holds a cut of 60 seconds or more for review unless the audio carries evidence of an insertion point near its edges. The rule applies only once the feed's splice calibration reads calibrated, after five episodes of history. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
+The global toggle **Hold long cuts without splice evidence** is in Settings > Detection > Ad detection. It holds a cut of 60 seconds or more for review unless the audio carries evidence of an insertion point near its edges. The rule applies only once the feed's splice calibration reads calibrated, after five episodes of history. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence, and why a feed whose ads are read straight through in one take has every long cut held.
 
 The per-feed **Splice check** setting, under Advanced on the feed's settings page, overrides the global either way, so a feed that can never satisfy the check stops being held without changing your other feeds.
 
