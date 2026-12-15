@@ -223,4 +223,4 @@ docker compose -f docker-compose.cpu.yml up -d --build
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

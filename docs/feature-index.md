@@ -41,7 +41,7 @@
 | Auto-process | Processes new episodes as they appear, inside an optional time window | [Global feed defaults](configuration.md#global-feed-defaults) |
 | Feed refresh and Podping | Refreshes feeds at each show's pace and on Podping announcements | [Feed refresh and Podping](configuration.md#feed-refresh-and-podping) |
 | Dormant feeds | Pauses auto-process for feeds nobody requests | [Dormant feeds](configuration.md#dormant-feeds) |
-| Source feed URL edit | Changes the upstream URL after a publisher moves feeds | [Web interface overview](web-interface.md#overview) |
+| Source feed URL edit | Edits a feed's upstream URL after fetching the new one to validate it | [Source feed URL](web-interface.md#source-feed-url) |
 | OPML export | Exports original or ad-free feed URLs | [OPML export](web-interface.md#opml-export) |
 | gPodder sync | Pushes your feed URLs to a gPodder server | [gPodder sync](gpodder-sync.md#what-it-does) |
 
@@ -109,7 +109,7 @@
 | Pass-through mode | Relays episodes with no transcription or ad removal | [Pass-through mode](configuration.md#pass-through-mode) |
 | Publisher transcript and chapters | Reuses the publisher's transcript and chapters on a Skip ad detection feed | [Global feed defaults](configuration.md#global-feed-defaults) |
 | Reprocess modes | Reruns detection with patterns, LLM only, from the saved transcript, or as a recut | [Reprocessing](configuration.md#reprocessing) |
-| Bulk episode actions | Applies process, reprocess or delete to many episodes | [Web interface overview](web-interface.md#overview) |
+| Bulk episode actions | Processes, reprocesses, re-detects, deletes or sets pass-through on up to 500 episodes | [Bulk actions](web-interface.md#bulk-actions) |
 
 ## Review and corrections
 
@@ -120,7 +120,7 @@
 | Waveform ad editor | Adjusts ad boundaries on the audio waveform | [Waveform ad editor](web-interface.md#waveform-ad-editor) |
 | Adding a new ad | Marks an ad the detector missed | [Adding a new ad](web-interface.md#adding-a-new-ad) |
 | Ad review tab | Triages detections across all podcasts | [Ad Review tab](web-interface.md#ad-review-tab) |
-| Apply recuts | Recuts each waiting episode once after a batch of decisions | [Web interface overview](web-interface.md#overview) |
+| Apply recuts | Recuts each waiting episode once after a batch of decisions | [Apply recuts](web-interface.md#apply-recuts) |
 | Manual approval | Holds a finished episode out of the feed until you approve it | [Manual approval](web-interface.md#manual-approval) |
 | Episode rating | Rates an episode, which also votes on SponsorBlock segments | [Episode rating](web-interface.md#episode-rating) |
 | Review links | Adds review links to served episode descriptions | [Review links](podcasting-2.0.md#review-links-in-episode-descriptions) |
@@ -130,7 +130,7 @@
 | Feature | What it does | Where |
 |---|---|---|
 | Segment actions | Removes, beeps, keeps or marks each segment category | [Segment categories](configuration.md#segment-categories) |
-| Short host asks | Detects short host asks and sponsor thanks, off by default | [Segment categories](configuration.md#segment-categories) |
+| Short host asks | Treats subscribe asks, host promotion and sponsor thank-yous as short ads; off by default | [Segment categories](configuration.md#segment-categories) |
 | Replacement sound | Plays a short sound at each cut; a custom file can replace it | [Output audio](configuration.md#output-audio) |
 | MP3 stream copy | Cuts MP3s without re-encoding where possible | [Output audio](configuration.md#output-audio) |
 | Audio leveling | Evens out loudness globally or per feed | [Audio leveling](configuration.md#audio-leveling) |
@@ -144,6 +144,7 @@
 |---|---|---|
 | Podcast namespace tags | Regenerates transcript, chapters and related tags for the cut audio | [What MinusPod supports](podcasting-2.0.md#what-minuspod-supports) |
 | Chapter modes | Chooses whether chapters come from the show or are generated | [Chapter modes](podcasting-2.0.md#chapter-modes) |
+| Chapter density | Sets target length, shortest length and maximum count of generated chapters | [Chapter density](configuration.md#chapter-density) |
 | Ad chapters | Publishes marked segments as skippable chapters | [Ad chapters](podcasting-2.0.md#ad-chapters) |
 | Chapters in descriptions | Lists chapters in the episode description | [Chapters in descriptions](podcasting-2.0.md#chapters-in-episode-descriptions) |
 | Processing summary | Ends the description with ads removed and the mode used | [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions) |
@@ -159,6 +160,7 @@
 |---|---|---|
 | Processing queue | Runs episodes one at a time by default, in priority order | [Processing queue](how-it-works.md#processing-queue) |
 | Queue priority | Orders feeds High, Normal or Low with automatic boosts | [Queue priority](configuration.md#queue-priority) |
+| Processing order | Picks oldest, newest or as-queued order for a feed's episodes; global default, per-feed override | [Processing order](configuration.md#processing-order) |
 | Light lane | Runs pass-through and recut jobs beside a full run | [Processing queue](how-it-works.md#processing-queue) |
 | Offline queue | Holds episodes while a self-hosted endpoint is down | [Offline queue](configuration.md#offline-queue) |
 | Rate-limit hold | Pauses the queue while the provider reports a reset time | [Rate-limit hold](configuration.md#rate-limit-hold) |
@@ -170,12 +172,12 @@
 
 | Feature | What it does | Where |
 |---|---|---|
-| Anthropic | Calls Claude through the Anthropic API | [Anthropic](llm-providers.md#using-anthropic-directly) |
-| Claude Code wrapper | Uses a Max subscription through the wrapper | [Claude Code wrapper](llm-providers.md#using-claude-code-wrapper-max-subscription) |
-| Ollama | Runs local or cloud Ollama models | [Ollama](llm-providers.md#using-ollama-local-or-cloud) |
-| OpenRouter | Routes requests through OpenRouter | [OpenRouter](llm-providers.md#using-openrouter) |
-| MartLLM | Reaches many hosted models through one OpenAI-compatible API | [MartLLM](llm-providers.md#using-martllm) |
-| LLMTR | Reaches many hosted models with one prepaid API key | [LLMTR](llm-providers.md#using-llmtr) |
+| Anthropic | Hosted Claude models; needs an Anthropic API key | [Anthropic](llm-providers.md#using-anthropic-directly) |
+| Claude Code wrapper | Runs on a Claude Max subscription instead of API credits | [Claude Code wrapper](llm-providers.md#using-claude-code-wrapper-max-subscription) |
+| Ollama | Local models need no key or API cost; Ollama Cloud takes a key | [Ollama](llm-providers.md#using-ollama-local-or-cloud) |
+| OpenRouter | One OpenRouter key reaches 200+ hosted models, including Claude and GPT | [OpenRouter](llm-providers.md#using-openrouter) |
+| MartLLM | One key, via the OpenAI Compatible provider, reaches Claude, GPT, Gemini and others | [MartLLM](llm-providers.md#using-martllm) |
+| LLMTR | Prepaid OpenAI Compatible API; one key reaches Claude, GPT, Gemini and others | [LLMTR](llm-providers.md#using-llmtr) |
 | System One | Uses TypeSafe and compatible providers for detection | [System One](system-one.md#providers-and-credentials) |
 | Per-stage providers | Assigns a provider to each pipeline stage | [Per-stage providers](llm-providers.md#per-stage-providers) |
 | Provider B routing | Splits work across two providers | [Provider B](configuration.md#provider-b) |
@@ -197,7 +199,7 @@
 | AdSieve (Beta) | Receives shared ad patterns and can contribute yours | [AdSieve](adsieve.md#what-it-is) |
 | AdSieve consent | Sends nothing until you choose receive, contribute or neither | [Your choice](adsieve.md#your-choice) |
 | AdSieve network sponsors | Shows the network's sponsor list and totals | [Network sponsor list](adsieve.md#the-network-sponsor-list-and-totals) |
-| AdSieve voting | Votes on received patterns | [Voting](adsieve.md#voting) |
+| AdSieve voting | Upvotes or downvotes received patterns; a downvote turns the pattern off here | [Voting](adsieve.md#voting) |
 | AdSieve submission | Submits your patterns after a readiness check | [Submitting](adsieve.md#submitting-your-own-patterns) |
 
 ## Web interface
@@ -205,17 +207,19 @@
 | Feature | What it does | Where |
 |---|---|---|
 | Dashboard | Lists feeds with artwork and per-status counts | [Dashboard views](web-interface.md#dashboard-views) |
-| Feed detail tabs | Splits a feed into episodes, settings, ad distribution and cues | [Web interface overview](web-interface.md#overview) |
+| Feed detail tabs | Splits a feed into episodes, settings, ad distribution and cues | [Feed detail tabs](web-interface.md#feed-detail-tabs) |
 | Episode player | Plays processed audio with ad markers | [Episode player](web-interface.md#episode-player) |
 | Search | Finds shows, episodes, transcript text, patterns and sponsors | [Search index](web-interface.md#search-index) |
 | Stats dashboard | Charts ads removed, time saved and token use | [Processing stats](web-interface.md#processing-stats) |
-| Processing history | Lists runs with CSV and JSON export | [Web interface overview](web-interface.md#overview) |
-| Queue page | Shows active jobs, the waiting list and episode review | [Web interface overview](web-interface.md#overview) |
+| Processing history | Lists processing runs with failure reasons; exports CSV or JSON | [Processing history](web-interface.md#processing-history) |
+| Queue page | Shows active jobs, the waiting list and episode review | [Queue page](web-interface.md#queue-page) |
 | Themes | Has 32 themes with a light and dark toggle | [Themes](web-interface.md#themes) |
 | Install as an app | Installs the interface on phones, tablets and desktops | [Install as an app](web-interface.md#install-as-an-app) |
-| What's new dialog | Shows changelog sections after an update | [Web interface overview](web-interface.md#overview) |
-| Settings categories | Groups settings into five categories | [Web interface overview](web-interface.md#overview) |
-| System health | Shows service status, feed problems and failover state | [Web interface overview](web-interface.md#overview) |
+| What's new dialog | Shows changelog sections after an update | [What's new dialog](web-interface.md#whats-new-dialog) |
+| Update checks | Checks daily for a newer Stable or Edge release and fires Update Available | [Update checks](web-interface.md#update-checks) |
+| Date and time format | Sets date format, time format and first day of the week | [Date and time](web-interface.md#date-and-time) |
+| Settings categories | Groups settings into General, AI and transcription, Detection, Output and Data and security | [Settings categories](web-interface.md#settings-categories) |
+| System health | Rolls transcriber, Podping, feed refresh and failover into one status badge | [System health](web-interface.md#system-health) |
 
 ## Notifications, webhooks and API
 
@@ -230,7 +234,7 @@
 | Email notifications | Sends the same events by native email | [Email notifications](api-and-webhooks.md#email-notifications) |
 | Download history | Records who downloaded which episode, with optional geo lookup | [Download history](download-history.md#what-is-recorded) |
 | Configuration import and export | Exports and restores settings and feed configuration | [Configuration import and export](configuration-import-export.md#ui-and-api) |
-| Diagnostic export | Exports redacted settings and recent log events | [Web interface overview](web-interface.md#overview) |
+| Diagnostic export | Downloads log events from the last 1, 6 or 24 hours, without logged values | [Diagnostic export](web-interface.md#diagnostic-export) |
 
 ## Security, backups and data
 
@@ -241,10 +245,12 @@
 | Remember me | Keeps a browser signed in for 30 days by default | [Security recommendations](security-and-storage.md#security-recommendations) |
 | Outbound request safety | Blocks server-side requests to private addresses | [Outbound request safety](security-and-storage.md#outbound-request-safety) |
 | Outbound request settings | Sets the User-Agent and download log detail | [Outbound requests](configuration.md#outbound-requests) |
-| Encrypted provider keys | Encrypts stored provider keys when a master passphrase is set | [Database backup sensitivity](security-and-storage.md#database-backup-sensitivity) |
+| Encrypted provider keys | Encrypts stored provider keys when a master passphrase is set | [Provider API Keys](configuration.md#provider-api-keys) |
+| Database stats | Shows SQLite journal mode, file sizes and slow statements, with a passive checkpoint button | [Database stats](web-interface.md#database-stats) |
+| Reset all episodes | Deletes processed audio and transcripts; keeps episode rows, history and patterns | [Reset all episodes](web-interface.md#reset-all-episodes) |
 | Scheduled database backups | Writes SQLite snapshots on a cron schedule, or on demand through the API | [Scheduled backups](configuration.md#scheduled-database-backups) |
 | Encrypted backup download | Downloads a passphrase-protected backup and restores from one | [Restore](security-and-storage.md#restore-and-passphrase-rotation) |
-| Cloudflare tunnel | Exposes the instance through a tunnel profile | [Cloudflare tunnel](DEPLOYMENT.md#cloudflare-tunnel-optional) |
+| Cloudflare tunnel | Gives remote access without port forwarding through a Compose tunnel profile | [Cloudflare tunnel](DEPLOYMENT.md#cloudflare-tunnel-optional) |
 
 ## Deployment and images
 
@@ -253,7 +259,7 @@
 | CPU image | Runs on amd64 and arm64 without a GPU | [CPU-only image](installation.md#cpu-only-image-no-gpu) |
 | Intel hybrid CPU tuning | Tunes threads for Intel performance and efficiency cores | [Intel hybrid CPU tuning](installation.md#intel-hybrid-cpu-tuning-optional) |
 | Sub-path hosting | Serves the UI under a URL prefix | [Sub-path hosting](DEPLOYMENT.md#sub-path-hosting) |
-| Health monitoring | Exposes a health endpoint for monitors | [Health monitoring](DEPLOYMENT.md#health-monitoring) |
+| Health monitoring | Reports database and storage health at /api/v1/health without login | [Health monitoring](DEPLOYMENT.md#health-monitoring) |
 
 ---
 

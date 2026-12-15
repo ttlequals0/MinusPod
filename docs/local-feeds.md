@@ -275,4 +275,4 @@ Local feeds are skipped in `mode=original` OPML export, since there is no upstre
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

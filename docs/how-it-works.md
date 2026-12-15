@@ -447,4 +447,4 @@ The five processing modes (standard, keep content only, skip ad detection, pass-
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

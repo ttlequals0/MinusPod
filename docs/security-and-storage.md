@@ -333,4 +333,4 @@ The `replace.mp3` file will be inserted at each ad break. Keep it short (1-3 sec
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

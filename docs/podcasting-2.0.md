@@ -384,4 +384,4 @@ Per-tag specifications are linked inline from the tables above.
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

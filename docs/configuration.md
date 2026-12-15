@@ -504,7 +504,7 @@ To override by hand, use the -/+ buttons on each row of the **Queue** page (`POS
 
 Changing a feed's queue priority restamps every episode of that feed still pending with the new base priority. API: `queuePriority` on `PATCH /api/v1/feeds/{slug}` (`high`, `normal`, or `low`); the boost sizes are `queueManualBoost`, `queueFreshBoost`, and `queueBulkBoost` (0-100) and the toggle is `processNewEpisodesFirst`, all on `PUT /api/v1/settings`.
 
-Within one feed and one priority you can choose the run order:
+<a id="processing-order"></a>Within one feed and one priority you can choose the run order (**Processing order** in Queue control and in Feed Settings):
 
 - `As queued` keeps queue order. `Oldest first` and `Newest first` follow the publish date; episodes without one go last.
 - The feed's episodes keep the same places in the queue; the order only decides which takes each place. Other feeds are not moved, and priorities still come first.
@@ -578,6 +578,12 @@ When MinusPod generates chapters and the chapters LLM finds parts of the episode
 
 API: `showNotesChapters` (boolean) on `PATCH /api/v1/feeds/{slug}`.
 
+### Chapter density
+
+The four fields under **Chapter density** in Settings > Output > Transcripts and chapters set how finely generated chapters split an episode: **Target chapter length (seconds)** (120 to 3600, default 600), **Transcript window (seconds)** (600 to 10800, default 2700, one LLM call per window), **Maximum chapters** (1 to 200, default 40) and **Shortest chapter (seconds)** (30 to 900, default 180, shorter chapters merge into the previous one). **Save chapter density** applies them from the next episode.
+
+API: `chapterTargetSeconds`, `chapterWindowSeconds`, `chapterMaxBoundaries` and `chapterMinDurationSeconds` on `PUT /api/v1/settings/ad-detection`. The target may not exceed the window, and the shortest chapter may not exceed the target.
+
 ### Episode duration filters
 
 The feed's **Episode filters** section has optional **Minimum (minutes)** and **Maximum (minutes)** fields. Leave either blank for no limit, then choose **Save duration limits**.
@@ -636,7 +642,7 @@ Global retention is in Settings > Data and security > Storage and retention and 
 - **Keep for N days** sets a window for this feed alone, for example short for a daily news show you never revisit, or long for a show you catch up on slowly.
 - **Archive, never delete** keeps every processed episode indefinitely. Use it for shows that have stopped publishing, where a swept episode is gone for good because the publisher's feed no longer carries it.
 
-An archived feed is also skipped by **Clear all processed audio** in Settings, which otherwise overrides the global retention window. A feed that inherits a globally disabled retention is still wiped by that action. An episode reset this way shows an "Audio removed" chip and is processed again when a podcast app requests it.
+An archived feed is also skipped by **Reset all episodes** in Settings, which otherwise overrides the global retention window. A feed that inherits a globally disabled retention is still wiped by that action. An episode reset this way shows an "Audio removed" chip and is processed again when a podcast app requests it.
 
 Archive keeps the pre-cut original audio as well as the cut version. To archive a show without the uncut copies, set **Original audio** to "Discard the uncut copy" on the same page.
 
@@ -1144,4 +1150,4 @@ API: `adaptiveRefreshEnabled` (boolean) and `adaptiveRefreshMaxMinutes` (integer
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

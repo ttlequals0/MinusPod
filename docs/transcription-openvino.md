@@ -203,4 +203,4 @@ Run `sudo intel_gpu_top`, then reprocess an episode from the MinusPod dashboard.
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

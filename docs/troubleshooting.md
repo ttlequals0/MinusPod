@@ -7,6 +7,7 @@
 ## Contents
 
 - [An ad was not removed](#an-ad-was-not-removed)
+- [An episode shows no ads removed](#an-episode-shows-no-ads-removed)
 - [Show content was cut](#show-content-was-cut)
 - [An episode is held for review and nothing was cut](#an-episode-is-held-for-review-and-nothing-was-cut)
 - [An episode is stuck or failed](#an-episode-is-stuck-or-failed)
@@ -32,13 +33,24 @@ What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, mem
 
 ---
 
+## An episode shows no ads removed
+
+- **Nothing was detected or allowed to cut.** A Pass-through or Skip ad detection feed, no LLM provider and no saved patterns, or detections under the cut threshold. See [An ad was not removed](#an-ad-was-not-removed).
+- **Every detection is held.** The episode publishes intact. See [held for review](#an-episode-is-held-for-review-and-nothing-was-cut).
+- **A YouTube video had no SponsorBlock marks.** The episode's SponsorBlock status reads "No SponsorBlock marks, served unmodified" when the watch ceiling passed with Run the LLM pipeline when the watch ceiling passes off (Settings > General > YouTube). Reprocess runs the LLM pipeline. See [Episode states](youtube-feeds.md#episode-states).
+- **The summary line.** With Add a processing summary to episode descriptions on, a Standard episode with no cuts ends with "No ads removed". Pass-through, and Skip ad detection with no cuts, show only the "Mode:" line. See [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions).
+
+---
+
 ## Show content was cut
 
 | Cause | Check | Fix |
 |---|---|---|
 | A bad learned pattern | The cut's Detected Ads row on the episode page shows its detection stage. | Press Not ad on the cut, then Recut now on the episode page. Turn off or fix the pattern on the Patterns page, or use [Pattern Cleanup](pattern-cleanup.md). |
 | Many unsupported cuts together | Held reason "Large share of episode". | Adjust Settings > Detection > Ad detection > Cut share limit (`maxUncorroboratedCutShare`, default 50%, 0 turns it off). See [Cut share limit](configuration.md#cut-share-limit). |
-| You want to review cuts before they publish | Require manual approval is off by default. | Turn it on in Settings > General > Global defaults or Feed Settings. The episode stays out of the feed until Approve and publish. Approve several at once in Queue > Episode review > Awaiting approval. |
+| A cut starts too early or ends too late | Edit ads on the episode page shows the cut's start and end. | Open Edit ads, drag the pins or use Set START at playhead and Set END at playhead, press Confirm, then choose Recut audio from the episode's reprocess menu. See [Waveform ad editor](web-interface.md#waveform-ad-editor). If a cut splits a word, turn on Settings > General > Global defaults > Precise cut edges. |
+
+To review cuts before they publish, turn on Require manual approval in Settings > General > Global defaults or Feed Settings. The episode stays out of the feed until Approve and publish; Queue > Episode review > Awaiting approval approves several at once.
 
 Recut needs the retained original; see Settings > Data and security > Storage and retention.
 
@@ -61,7 +73,7 @@ Held ads stay in the audio and the episode publishes intact. Open the episode pa
 | A run is live but not moving | Queue > In progress. | Cancel it from the Queue page; API steps in [Deployment](DEPLOYMENT.md#episode-stuck-in-processing). |
 | Run exceeded the hard timeout | Error "Processing stopped at the hard timeout" (default 120 minutes). | Raise it in Settings > AI and transcription > Transcription. See [Processing timeouts](transcription.md#processing-timeouts). |
 | Provider 429 | The status bar shows "Provider rate limit" and when it resumes. | Turn on the rate-limit hold in Queue > Queue control. A rate-limited episode is given up after 48 hours. See [Rate-Limit Hold](configuration.md#rate-limit-hold). |
-| Model or Whisper endpoint offline | Failure message on the episode. | Turn on the offline queue (Queue > Queue control), or set a standby. See [Failover](failover.md#what-triggers-it). |
+| Model or Whisper endpoint offline | With the offline queue on, the status bar reads "LLM provider unreachable" or "Whisper endpoint unreachable" and episodes show "queued (offline)". With it off, the failure reason shows in the episode page header. | Turn on the offline queue (Queue > Queue control), or set a standby. See [Failover](failover.md#what-triggers-it). |
 | New work is paused | Queue page > Processing queue: the button reads Resume new work. | Press it. The processing schedule also holds work outside its window. |
 
 Failure reasons show on the history page and in the episode header; see [Episode actions and job state](web-interface.md#episode-actions-and-job-state).
@@ -72,10 +84,10 @@ Failure reasons show on the history page and in the episode header; see [Episode
 
 | Cause | Check | Fix |
 |---|---|---|
-| One episode at a time (the default) | Others show queued. | With a remote Whisper backend, turn on the Whisper pool and raise Episodes at once (`WHISPER_POOL_MAX_EPISODES`, default 1). See [Whisper Pool](configuration.md#whisper-pool). |
+| One episode at a time (the default) | The Queue page lists the others under Waiting with a Position. | With a remote Whisper backend, turn on the Whisper pool and raise Episodes at once (`WHISPER_POOL_MAX_EPISODES`, default 1). See [Whisper Pool](configuration.md#whisper-pool). |
 | Several pass-through or recut jobs | They wait for each other. | Expected: the light lane runs one job at a time. See [Processing Queue](how-it-works.md#processing-queue). |
 | Schedule window closed | The Queue page shows "Processing is outside its schedule". | Change Queue > Queue control > Processing schedule. See [Processing Schedule](configuration.md#processing-schedule). |
-| Backlog ahead of it | Queue page order. | Set the feed's Queue priority, or use the row -/+ buttons. See [Queue priority](configuration.md#queue-priority). |
+| Backlog ahead of it | Position and Priority columns in the Queue page Waiting list. | Set the feed's Queue priority, or use the row -/+ buttons. See [Queue priority](configuration.md#queue-priority). |
 
 ---
 
@@ -93,15 +105,15 @@ Failure reasons show on the history page and in the episode header; see [Episode
 ## The podcast app shows old notes or audio
 
 - **Notes lack the mode line.** The mode line appears only on episodes processed after the mode was recorded; older ones show the cut line only. See [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions).
-- **Pocket Casts shows a stale copy.** It keeps what it fetched for a feed URL. Subscribe with `?fresh=1` appended. See [Served feeds are marked private](feeds-and-usage.md#served-feeds-are-marked-private).
+- **Pocket Casts shows a stale copy.** It keeps what it fetched for a feed URL. Append `?fresh=1` to the feed URL and subscribe to the feed again under that URL in the app. See [Served feeds are marked private](feeds-and-usage.md#served-feeds-are-marked-private).
 - **A proxy serves old audio after a reprocess.** An Edge TTL override replaces the cache headers. See [Cloudflare caching](security-and-storage.md#cloudflare-caching).
 
 ---
 
 ## The feed URL returns 401
 
-Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key; a feed's Security section issues a scoped key. After rotating the global key, re-add the feed. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
+Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key. A feed's Security section issues a scoped key, which gives one device or subscriber access to that feed and can be revoked alone. Regenerate key makes the old global key return 401, so apps holding it must re-add the feed with the new URL; scoped keys keep working. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

@@ -238,4 +238,4 @@ until you turn it on; without it, an unreachable endpoint retries and then gives
 and re-run it to rebuild `docs/images/wf-*.svg`. Colors come from the
 `index.css` tokens, so they track the app's own theme.</sub>
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

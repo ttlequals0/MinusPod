@@ -321,4 +321,4 @@ The system prompt the model receives is editable under Settings > Detection > Pr
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

@@ -1,6 +1,6 @@
 # gPodder sync
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)
 
 Push the feeds MinusPod serves to a gPodder server, so podcast apps that sync with that server pick them up.
 

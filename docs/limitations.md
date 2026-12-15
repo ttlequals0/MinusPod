@@ -62,4 +62,4 @@ A cut can miss part of an ad, or take a few seconds of the show beside one. Safe
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

@@ -116,7 +116,9 @@ If a WAF rule on the feed host filters by user agent, it must accept the Pocket 
 MinusPod adds the `podcast:transcript` tag to an episode only after it is processed and a transcript exists. **Generate VTT Transcripts** must also be on (see [Transcripts](#transcripts) above). Until then the served feed carries no transcript URL for the episode.
 
 - A publisher's transcript is never passed through on a processed episode, because its timestamps would not match the cut audio.
-- A pass-through episode is the exception: MinusPod imports a timed upstream transcript and serves it from its own URL. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio).
+- Two cases use it, and both serve MinusPod's own VTT, not the publisher's URL:
+  - A pass-through episode: MinusPod imports a timed upstream transcript. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio).
+  - A Skip ad detection feed with **Use publisher transcript and chapters** on: a timed transcript that fits the audio replaces Whisper, and cues that overlap a cut are left out. See [Skip Ad Detection](how-it-works.md#skip-ad-detection).
 
 An episode Pocket Casts read before it was processed has no feed transcript until the app reads the feed again. The app may show its own transcript option for it, which can need a Pocket Casts subscription. If an episode still shows no feed transcript after it is processed, use the `?fresh=1` workaround below.
 
@@ -163,4 +165,4 @@ See `openapi.yaml` for full parameter and response details.
 
 ---
 
-[< Docs index](README.md) | [Project README](../README.md)
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)
