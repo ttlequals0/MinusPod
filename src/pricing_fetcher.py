@@ -1,6 +1,6 @@
 """Live pricing fetcher for multi-provider LLM cost tracking.
 
-Sources: OpenRouter API, pricepertoken.com scraping, LiteLLM JSON; seeds
+Sources: OpenRouter-format APIs, Kunavo, pricepertoken.com, LiteLLM JSON; seeds
 DEFAULT_MODEL_PRICING if the live fetch fails and the table is empty.
 """
 import json
@@ -122,6 +122,48 @@ def fetch_openrouter_pricing(url: str = OPENROUTER_MODELS_URL) -> list[dict]:
             'cache_read_cost_per_mtok': _cache_rate_per_mtok(pricing.get('input_cache_read')),
         })
 
+    return results
+
+
+def fetch_kunavo_pricing() -> list[dict]:
+    """Kunavo publishes base USD rates per million tokens separately from /models."""
+    catalog = json.loads(_fetch_capped_body('https://kunavo.com/pricing.json'))
+    if not isinstance(catalog, dict) or catalog.get('currency') != 'USD':
+        raise ValueError('Expected Kunavo pricing in USD')
+    models = catalog.get('models')
+    if not isinstance(models, list):
+        raise ValueError('Expected a Kunavo model list')
+
+    def rate(value) -> float | None:
+        if type(value) not in (int, float) or value < 0:
+            return None
+        try:
+            return float(value) if math.isfinite(value) else None
+        except OverflowError:
+            return None
+
+    results = []
+    for model in models:
+        if not isinstance(model, dict) or model.get('endpoint') != 'chat':
+            continue
+        raw_id = model.get('id')
+        pricing = model.get('pricing')
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            continue
+        if not isinstance(pricing, dict) or pricing.get('unit') != 'per_1m_tokens':
+            continue
+        input_rate, output_rate = rate(pricing.get('input')), rate(pricing.get('output'))
+        if input_rate is None or output_rate is None:
+            continue
+        name = model.get('name')
+        results.append({
+            'match_key': normalize_model_key(raw_id),
+            'raw_model_id': raw_id,
+            'display_name': name if isinstance(name, str) and name else raw_id,
+            'input_cost_per_mtok': input_rate,
+            'output_cost_per_mtok': output_rate,
+            'cache_read_cost_per_mtok': rate(pricing.get('cache_read')),
+        })
     return results
 
 
@@ -297,6 +339,8 @@ def _fetch_single_source(source: dict) -> list[dict]:
     try:
         if source_type == 'openrouter_api':
             return fetch_openrouter_pricing(source.get('url') or OPENROUTER_MODELS_URL)
+        if source_type == 'kunavo':
+            return fetch_kunavo_pricing()
         if source_type == 'pricepertoken':
             return fetch_pricepertoken_pricing(source.get('url', ''))
         if source_type == 'litellm':

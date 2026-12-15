@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- Automatic cost estimates for the OpenAI-compatible endpoint at `api.kunavo.com` use Kunavo's public chat rates, with LiteLLM filling gaps.
+
 ## [2.104.24] - 2026-12-14
 
 ### Added

@@ -484,12 +484,15 @@ Pricing is fetched automatically for the configured provider:
 | OpenRouter | OpenRouter API (`/api/v1/models`) | JSON API |
 | MartLLM (`api.martllm.com`) | MartLLM API (`/v1/models`) | JSON API |
 | LLMTR (`llmtr.com`) | LLMTR API (`/v1/models`) | JSON API |
+| Kunavo (`api.kunavo.com`) | [Public chat rates](https://kunavo.com/pricing.json) | JSON API |
 | OpenAI, Groq, Mistral, DeepSeek, xAI, Together, Fireworks, Perplexity, Google | [pricepertoken.com](https://pricepertoken.com) | HTML scrape |
 | Ollama / localhost | N/A | Always $0 |
 | TypeSafe | Fixed official Jev pricing | $0.042 USD per 1 million input tokens; output tokens are free |
 | System One compatible | Operator pricing override | Unknown unless configured |
 
 Pricing refreshes once every 24 hours in the background. You can also force a refresh with `POST /api/v1/system/model-pricing/refresh`, or view current rates with `GET /api/v1/system/model-pricing`; see [API](api-and-webhooks.md#api).
+
+With `OPENAI_BASE_URL=https://api.kunavo.com/v1`, automatic pricing uses Kunavo's base input, output and cache read rates in USD per million tokens. Estimates omit long-context surcharges and separate cache write fees. The price lookup sends no API key or transcript. Running detection with a hosted model sends transcript text to the provider and can incur charges even with local transcription.
 
 The OpenRouter API and the LiteLLM fallback also publish a cache read rate for some models. When the primary source has none, a later source fills it. An operator override can set it as `cacheReadCostPerMtok`.
 

@@ -2308,9 +2308,9 @@ def _get_pricing_source_mode() -> str:
 def get_pricing_sources(provider: str, base_url: str = '') -> list:
     """Ordered pricing-source chain for the active provider.
 
-    Each element is a source dict: 'type' ('openrouter_api' | 'pricepertoken' | 'litellm' | 'free'), 'url' (fetch URL
-    for openrouter_api and pricepertoken; an openrouter_api URL may be any OpenRouter-format model list) and optional 'provider_filter' (litellm_provider, litellm only). Fetch each
-    source in order: the first source with a key wins, later sources only fill gaps. Address locality never implies
+    Each source has a type (openrouter_api, kunavo, pricepertoken, litellm or free).
+    OpenRouter-format lists and pricepertoken use a URL. LiteLLM accepts an optional provider_filter.
+    The first source with a key wins, later sources only fill gaps. Address locality never implies
     cost; use pricing_source_mode='free' explicitly for self-hosted local models.
     """
     mode = _get_pricing_source_mode()
@@ -2337,6 +2337,9 @@ def get_pricing_sources(provider: str, base_url: str = '') -> list:
 
     # openai-compatible: resolve by base_url domain.
     domain = urlparse(base_url or '').hostname or ''
+
+    if provider == PROVIDER_OPENAI_COMPATIBLE and domain == 'api.kunavo.com':
+        return [{'type': 'kunavo'}, dict(_LITELLM_SOURCE)]
 
     for known_domain, models_url in OPENROUTER_FORMAT_PRICING_URLS.items():
         if host_matches(domain, known_domain):

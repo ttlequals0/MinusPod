@@ -425,6 +425,61 @@ class TestFetchPricingChain:
         assert [(m['match_key'], m['_source']) for m in merged] == [('b', 'litellm')]
 
 
+class TestKunavoPricing:
+    def test_only_the_openai_compatible_host_uses_the_feed_in_auto_mode(self):
+        from config import get_pricing_sources
+
+        base = 'https://api.kunavo.com/v1'
+        with patch('config._get_pricing_source_mode', return_value='auto'):
+            assert [s['type'] for s in get_pricing_sources('openai-compatible', base)] == ['kunavo', 'litellm']
+            other = get_pricing_sources('openai-compatible', 'https://api.kunavo.com.example/v1')
+            assert other == [{'type': 'litellm'}]
+        for mode in ('free', 'litellm'):
+            with patch('config._get_pricing_source_mode', return_value=mode):
+                assert get_pricing_sources('openai-compatible', base) == [{'type': mode}]
+
+    def test_base_rates_are_already_per_million_and_litellm_fills_gaps(self):
+        from pricing_fetcher import fetch_pricing_chain
+
+        price = {'unit': 'per_1m_tokens', 'input': 0.7, 'output': 3.5, 'cache_read': 0.07,
+                 'long_context': {'input': 1.4, 'output': 7}}
+        chat = {'id': 'chat-a', 'name': 'Chat A', 'endpoint': 'chat', 'pricing': price}
+        models = [
+            None, dict(chat, id='missing', pricing={}), dict(chat, id='video', endpoint='video'),
+            dict(chat, id='image', pricing=dict(price, unit='per_image')),
+            dict(chat, id='partial', pricing=dict(price, output=None)),
+            dict(chat, id='negative', pricing=dict(price, input=-1)),
+            dict(chat, id='invalid', pricing=dict(price, output=True)), chat,
+            dict(chat, id='chat-b', pricing=dict(price, input=0, cache_read=None)),
+        ]
+        body = json.dumps({'currency': 'USD', 'models': models}).encode()
+        fallback = [{'match_key': key, 'input_cost_per_mtok': 9, 'cache_read_cost_per_mtok': 1}
+                    for key in ('chata', 'chatb', 'partial')]
+        with patch('pricing_fetcher._fetch_capped_body', return_value=body) as fetch, \
+             patch('pricing_fetcher.fetch_litellm_pricing', return_value=fallback):
+            rows = fetch_pricing_chain([{'type': 'kunavo'}, {'type': 'litellm'}])
+        fetch.assert_called_once_with('https://kunavo.com/pricing.json')
+        a, b, other = rows
+        assert a == {'raw_model_id': 'chat-a', 'match_key': 'chata', 'display_name': 'Chat A',
+                     'input_cost_per_mtok': 0.7, 'output_cost_per_mtok': 3.5,
+                     'cache_read_cost_per_mtok': 0.07, '_source': 'kunavo'}
+        assert b['input_cost_per_mtok'] == 0 and b['cache_read_cost_per_mtok'] == 1
+        assert other['_source'] == 'litellm'
+
+    def test_unsupported_currency_or_unavailable_feed_keeps_litellm(self):
+        from pricing_fetcher import fetch_pricing_chain
+
+        model = {'id': 'x', 'endpoint': 'chat',
+                 'pricing': {'unit': 'per_1m_tokens', 'input': 1, 'output': 2}}
+        euro = json.dumps({'currency': 'EUR', 'models': [model]}).encode()
+        with patch('pricing_fetcher._fetch_capped_body', side_effect=[euro, OSError('offline')]) as fetch, \
+             patch('pricing_fetcher.fetch_litellm_pricing', return_value=[{'match_key': 'x'}]):
+            for _ in range(2):
+                rows = fetch_pricing_chain([{'type': 'kunavo'}, {'type': 'litellm'}])
+                assert rows == [{'match_key': 'x', '_source': 'litellm'}]
+            assert fetch.call_count == 2
+
+
 class TestPricePerTokenScraper:
     """Test the pricepertoken.com HTML scraper."""
 
