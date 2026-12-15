@@ -7,6 +7,7 @@
 ## Contents
 
 - [Remote access and security](#remote-access-and-security)
+- [Local access](#local-access)
 - [Authenticated feeds](#authenticated-feeds-optional)
 - [Provider admission controls](#provider-admission-controls)
 - [Data storage](#data-storage)
@@ -15,6 +16,44 @@
 - [Custom assets](#custom-assets-optional)
 
 ## Remote access and security
+
+### Local access
+
+MinusPod does not need a public address when your podcast app fetches feeds from the phone or computer it runs on. Set `BASE_URL` to an address that device can reach, such as `http://192.168.1.50:8000`, a `.local` name or a VPN address. [Listen on your phone](docker-desktop.md#listen-on-your-phone) has the steps.
+
+An app that fetches feeds from its vendor's servers cannot reach a private address, even when the phone is on the same Wi-Fi as MinusPod. Those apps need a public URL, for example through the [Cloudflare tunnel](#cloudflare-tunnel).
+
+These apps fetch from the device:
+
+| App | Platform | Notes |
+|-----|----------|-------|
+| AntennaPod | Android | Its documentation says [the app itself checks for new episodes](https://antennapod.org/documentation/general/central-distributed). Plain `http://` is allowed. |
+| Apple Podcasts | iOS, macOS | Add the feed with Follow a Show by URL. Self-hosters report that the feed is fetched on the device and works over a VPN such as Tailscale. Apple does not document this. |
+| AnyTime Podcast Player | Android, iOS | Open source. The app parses the feed itself and allows plain `http://`. |
+| Kasts | Linux, Android | Open source. The app fetches feeds itself. |
+| gPodder | Linux, Windows, macOS | Open source desktop client. |
+
+These apps fetch from their own servers and need a public URL:
+
+| App | Notes |
+|-----|-------|
+| Pocket Casts | Its support page says [a feed on a home or local network cannot be added](https://support.pocketcasts.com/knowledge-base/podcast-search/), and names `192.168.x.x` and `10.x.x.x` addresses. |
+| Overcast | Its podcaster page says it [fetches each feed centrally from its servers](https://overcast.fm/podcasterinfo). Audio is downloaded by the phone. |
+| Castro | Its servers [scan every feed for new episodes](https://castro.fm/blog/castro-2-0-the-servers). |
+
+Spotify and Amazon Music cannot follow a feed by URL, so they do not work with MinusPod on any address.
+
+Audiobookshelf fetches podcast feeds from the Audiobookshelf server. A MinusPod feed on a private address may need `DISABLE_SSRF_REQUEST_FILTER` or `SSRF_REQUEST_FILTER_WHITELIST` in its [configuration](https://audiobookshelf.org/docs/documentation/install/configuration).
+
+The lists come from each app's documentation and source code. They were not tested against MinusPod, and an app that is not listed has not been checked. To check one, open the feed URL in the phone's browser. If the browser loads the feed and the app cannot add it, the app fetches from its servers.
+
+Things that stop a device-fetching app from reaching a private address:
+
+- **The phone is off the network.** The app can refresh and download only on the home Wi-Fi or while the VPN is connected.
+- **Plain HTTP.** Android 9 and later [blocks plain `http://` unless the app allows it](https://developer.android.com/privacy-and-security/security-config), and iOS has a similar rule. If an app refuses an `http://` feed, serve MinusPod over HTTPS through a reverse proxy.
+- **iOS Local Network permission.** An iOS app needs this permission to reach a LAN address or a `.local` name. Allow it under Settings > Privacy & Security > Local Network. [VPN addresses are not covered by it](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+
+### Cloudflare tunnel
 
 The docker-compose includes an optional Cloudflare tunnel service for secure remote access without port forwarding:
 
