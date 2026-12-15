@@ -516,7 +516,8 @@ def _snap_completed_cut_tails_to_splice(
 
 def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_validation,
                              segments, audio_path, duration=None, energy_reader=None,
-                             silence_spans=None, silence_tunables=None, *, precise_cut_edges):
+                             silence_spans=None, silence_tunables=None, drop_db=None, *,
+                             precise_cut_edges):
     """With precise_cut_edges, put each cut edge in a pause beside a word boundary, never inside a word.
     Off, a cut drops any edge_pause_s a flag-on run stored; a cut the snap changes is a new dict."""
     if not ads_to_remove:
@@ -538,7 +539,7 @@ def _snap_cut_edges_to_words(slug, episode_id, ads_to_remove, all_ads_with_valid
         snap_ad_boundaries_to_silence(
             [updated], silence_spans or [], tunables['max_distance_seconds'],
             tunables['min_duration_seconds'], word_segments=segments, energy_reader=reader,
-            neighbours=[m for m in pool if m is not ad], duration=duration)
+            neighbours=[m for m in pool if m is not ad], duration=duration, drop_db=drop_db)
         if 'edge_snap' not in updated:
             result.append(ad)
             continue

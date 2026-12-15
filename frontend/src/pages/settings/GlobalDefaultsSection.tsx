@@ -32,6 +32,10 @@ interface GlobalDefaultsSectionProps {
   onRequireManualApprovalDefaultChange: (enabled: boolean) => void;
   preciseCutEdges: boolean;
   onPreciseCutEdgesChange: (enabled: boolean) => void;
+  cutEdgePauseDropDb?: number;
+  onCutEdgePauseDropDbChange?: (value: number) => void;
+  cutEdgeCrossfadeMs?: number;
+  onCutEdgeCrossfadeMsChange?: (value: number) => void;
   heldWidenSeconds: number;
   onHeldWidenSecondsChange: (value: number) => void;
   lowAdYieldAction: LowAdYieldAction;
@@ -71,6 +75,10 @@ function GlobalDefaultsSection({
   onRequireManualApprovalDefaultChange,
   preciseCutEdges,
   onPreciseCutEdgesChange,
+  cutEdgePauseDropDb = 15,
+  onCutEdgePauseDropDbChange = () => {},
+  cutEdgeCrossfadeMs = 40,
+  onCutEdgeCrossfadeMsChange = () => {},
   heldWidenSeconds,
   onHeldWidenSecondsChange,
   lowAdYieldAction,
@@ -401,6 +409,50 @@ function GlobalDefaultsSection({
           <p className="mt-2 text-sm text-muted-foreground">
             Moves each cut edge up to 1.5 s into the nearest pause, so no cut splits a word.
           </p>
+          <div className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="cutEdgePauseDropDb" className={labelBase}>
+                Pause drop below speech (dB)
+              </label>
+              <div className="flex items-center gap-3">
+                <NumberInput
+                  id="cutEdgePauseDropDb"
+                  value={cutEdgePauseDropDb}
+                  min={6}
+                  max={40}
+                  step={0.5}
+                  fallback={15}
+                  ariaDescribedBy="cutEdgePauseDropDb-help"
+                  onCommit={onCutEdgePauseDropDbChange}
+                />
+                <span className="text-sm text-muted-foreground">dB (6 to 40)</span>
+              </div>
+              <p id="cutEdgePauseDropDb-help" className="mt-2 text-sm text-muted-foreground">
+                How many dB below the surrounding speech a pause next to a cut edge must sit (default 15).
+              </p>
+            </div>
+            <div>
+              <label htmlFor="cutEdgeCrossfadeMs" className={labelBase}>
+                Cut edge crossfade (ms)
+              </label>
+              <div className="flex items-center gap-3">
+                <NumberInput
+                  id="cutEdgeCrossfadeMs"
+                  value={cutEdgeCrossfadeMs}
+                  min={0}
+                  max={200}
+                  step={5}
+                  fallback={40}
+                  ariaDescribedBy="cutEdgeCrossfadeMs-help"
+                  onCommit={onCutEdgeCrossfadeMsChange}
+                />
+                <span className="text-sm text-muted-foreground">ms (0 to 200)</span>
+              </div>
+              <p id="cutEdgeCrossfadeMs-help" className="mt-2 text-sm text-muted-foreground">
+                Equal-power crossfade length where kept audio meets kept audio without a replacement clip (0 keeps plain cuts, default 40).
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Widen held ads */}

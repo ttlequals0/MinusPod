@@ -89,6 +89,8 @@ SEED_SNAPSHOT = {
     'splice_evidence_enabled': 'true',
     'differential_hold_min_seconds': '10',
     'held_widen_seconds': '0',
+    'cut_edge_pause_drop_db': '15',
+    'cut_edge_crossfade_ms': '40',
     'differential_measured_corr_max': '0.60',
     'differential_fetch_mode': 'auto',
     'skip_second_pass': 'false',
@@ -287,6 +289,7 @@ EXPECTED_AD_RESET_KEYS = {
     'chapter_title_reasoning_budget', 'chapter_title_reasoning_level',
     'ollama_num_ctx', 'window_size_seconds', 'window_overlap_seconds',
     'held_widen_seconds',
+    'cut_edge_pause_drop_db', 'cut_edge_crossfade_ms',
     'verification_miss_hold_min_confidence',
     'verification_miss_autocut_min_confidence',
     'learning_min_confidence', 'learning_min_confidence_long',
@@ -583,7 +586,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 212
+        assert len(payload_keys) == 214
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

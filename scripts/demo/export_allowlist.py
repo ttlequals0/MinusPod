@@ -273,6 +273,7 @@ _ALLOW_DETECTION_TUNING = (
     'learning_max_pattern_duration', 'differential_measured_corr_max',
     'dai_differential_overrides_keep', 'splice_veto_enabled', 'audio_analysis_enabled', 'splice_evidence_enabled',
     'differential_hold_min_seconds', 'held_widen_seconds',
+    'cut_edge_pause_drop_db', 'cut_edge_crossfade_ms',
 )
 
 _ALLOW_STAGE_TUNABLES = (

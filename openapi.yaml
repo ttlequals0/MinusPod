@@ -10203,6 +10203,25 @@ paths:
                     adjustment outside that window when the recut replays it. Global only. Non-numeric or out-of-range values
                     return 400.
                   example: 0
+                cutEdgePauseDropDb:
+                  type: number
+                  format: float
+                  minimum: 6
+                  maximum: 40
+                  description: >-
+                    Only when preciseCutEdges is on. A pause next to a cut edge is a run of 10 ms frames at least this many
+                    dB under the local speech level (default 15). Non-numeric or out-of-range values return 400.
+                  example: 15
+                cutEdgeCrossfadeMs:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 200
+                  description: >-
+                    Only when preciseCutEdges is on. Equal-power crossfade length in milliseconds where kept audio meets
+                    kept audio without a replacement clip, and the fade curve beside a clip. 0 keeps plain cuts (default 40).
+                    Non-numeric or out-of-range values return 400.
+                  example: 40
             queueManualBoost:
               type: integer
               minimum: 0
@@ -21309,6 +21328,28 @@ components:
           description: >-
             Seconds a held marker's edges may move past the reviewed span, each
             way. 0 disables widening (default). Range 0 to 120.
+          properties:
+            value:
+              type: number
+              format: float
+            isDefault:
+              type: boolean
+        cutEdgePauseDropDb:
+          type: object
+          description: >-
+            dB drop below local speech defining a cut-edge pause when
+            preciseCutEdges is enabled (default 15, range 6 to 40).
+          properties:
+            value:
+              type: number
+              format: float
+            isDefault:
+              type: boolean
+        cutEdgeCrossfadeMs:
+          type: object
+          description: >-
+            Equal-power cut crossfade length in milliseconds when
+            preciseCutEdges is enabled (default 40, range 0 to 200).
           properties:
             value:
               type: number

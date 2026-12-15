@@ -1222,6 +1222,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'held_widen_seconds': SettingSpec(
         default='0', seeded=True, in_ad_reset=True,
         payload_key='heldWidenSeconds', payload_kind='float'),
+    'cut_edge_pause_drop_db': SettingSpec(
+        default='15', seeded=True, in_ad_reset=True,
+        payload_key='cutEdgePauseDropDb', payload_kind='float'),
+    'cut_edge_crossfade_ms': SettingSpec(
+        default='40', seeded=True, in_ad_reset=True,
+        payload_key='cutEdgeCrossfadeMs', payload_kind='float'),
 
     # First retry level when a window exhausts its output budget on reasoning.
     'reasoning_fallback_level': SettingSpec(

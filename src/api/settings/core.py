@@ -412,6 +412,10 @@ def _build_settings_payload():
         'differential_hold_min_seconds', registry_get_default('differential_hold_min_seconds'))
     held_widen_seconds = _db_float(
         'held_widen_seconds', registry_get_default('held_widen_seconds'))
+    cut_edge_pause_drop_db = _db_float(
+        'cut_edge_pause_drop_db', registry_get_default('cut_edge_pause_drop_db'))
+    cut_edge_crossfade_ms = _db_float(
+        'cut_edge_crossfade_ms', registry_get_default('cut_edge_crossfade_ms'))
 
     audio_bitrate = common._setting_value(settings, 'audio_bitrate', DEFAULT_AUDIO_BITRATE)
     audio_encoder_compression_level = common._setting_value(
@@ -876,6 +880,8 @@ def _build_settings_payload():
         'differentialMeasuredCorrMax': _sv('differential_measured_corr_max', differential_measured_corr_max),
         'differentialHoldMinSeconds': _sv('differential_hold_min_seconds', differential_hold_min_seconds),
         'heldWidenSeconds': _sv('held_widen_seconds', held_widen_seconds),
+        'cutEdgePauseDropDb': _sv('cut_edge_pause_drop_db', cut_edge_pause_drop_db),
+        'cutEdgeCrossfadeMs': _sv('cut_edge_crossfade_ms', cut_edge_crossfade_ms),
         'daiDifferentialOverridesKeep': _sv(
             'dai_differential_overrides_keep', dai_differential_overrides_keep),
         'spliceVetoEnabled': _sv('splice_veto_enabled', splice_veto_enabled),
