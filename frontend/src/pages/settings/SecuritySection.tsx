@@ -17,6 +17,7 @@ import { inputBase, labelBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { uiUrl } from '../../urlPrefix';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { IS_DEMO } from '../../demo/flag';
 import { limitsOf } from '../../utils/settingLimits';
 import NewPasswordFields from '../../components/NewPasswordFields';
 import { SetupTokenCleanup, SetupTokenField, SetupUnavailable, setupErrorMessage } from '../../components/SetupAccess';
@@ -105,7 +106,7 @@ function SecuritySection({
   const { data: setupState } = useQuery({
     queryKey: SETUP_STATE_QUERY_KEY,
     queryFn: getSetupState,
-    enabled: isPasswordSet,
+    enabled: isPasswordSet && !IS_DEMO,
     retry: false,
     staleTime: 60_000,
   });
