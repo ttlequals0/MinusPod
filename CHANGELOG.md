@@ -30,11 +30,14 @@ release notes.
 - Updated `openai` to 3.68.0 and `lucide-react` to 1.91.0.
 - The onnxruntime "GPU device discovery failed" message that the transcription helper prints on every model load is now logged at INFO. Transcription was never affected.
 - Documentation links in the app and the README open `https://minuspod.app/docs/`. The old `docs.minuspod.app` address redirects there.
+- Pass 2 can release a detection the reviewer rejected when an edge of it sits on an ad-break cue template match. Such a rejection was already held for review because of the cue, but a pass-2 finding of the same ad was ignored unless the transcript had no words in the span. The existing confidence and coverage rules apply: a finding that covers most of the hold releases it, and a partial one goes to the pass-2 reviewer first.
 
 ### Fixed
 
 - Cancel and Confirm in a confirmation dialog opened from a form, such as the provider key form, no longer submit that form.
 - A Settings section opened right after the page loads no longer stays at a fixed height, which could cut off content that appeared later.
+- A rejected detection that pass 2 released stays cut on later recuts. The second recut took the stored reviewer rejection as final and put the ad back.
+- When a reprocess made a reviewer hold wider than the one pass 2 had approved earlier, the audio outside the approved hold could be cut without review. It now stays held.
 
 ## [2.104.26] - 2026-12-15
 

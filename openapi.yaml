@@ -20518,7 +20518,7 @@ components:
         hold_reason:
           type: [string, 'null']
           enum: [max_duration, no_cue_evidence, uncorroborated_tail, reviewer_contradiction, reviewer_boundary_conflict, reviewer_inconclusive_bounds, estimated_pattern_bounds, reviewer_reject_conflict, reviewer_failed, no_splice_evidence, verification_miss, verification_kept_conflict, differential_uncorroborated, large_vad_gap_extension, cue_template_unproven, cue_low_confidence, no_transcript_evidence, transcript_differential_unreviewed, transcript_loop, confirm_audio_changed, high_cut_share, null]
-          description: Why the marker requires review. reviewer_boundary_conflict means a reviewer proposal crossed protected merged-ad evidence; reviewer_reject_conflict means the reviewer rejected a span backed by measured evidence or a confirmed sponsor, and pass 2 may release it when the transcript had no words in the span (reviewer_saw_no_text); reviewer_failed means the review call failed and no independent evidence backs the bounds.
+          description: Why the marker requires review. reviewer_boundary_conflict means a reviewer proposal crossed protected merged-ad evidence; reviewer_reject_conflict means the reviewer rejected a span backed by measured evidence or a confirmed sponsor, and pass 2 may release it when the transcript had no words in the span (reviewer_saw_no_text) or when an edge of the span sits on an ad-break cue template match; reviewer_failed means the review call failed and no independent evidence backs the bounds.
         reviewer_reasoning:
           type: [string, 'null']
           description: Reviewer explanation when the reviewer evaluated this marker.

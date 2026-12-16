@@ -28,7 +28,6 @@ from config import (
     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
     AUDIO_CUE_ROLE_NON_AD,
     AUDIO_CUE_TYPE_CONTENT_TRANSITION,
-    AUDIO_CUE_SOURCE_TEMPLATE,
     AUDIO_CUE_START_EDGE_ROLES,
     AUDIO_CUE_END_EDGE_ROLES,
     is_pending_review,
@@ -68,7 +67,7 @@ from utils.llm_call import call_llm, call_llm_for_window, schema_format_for
 from utils.llm_response import extract_json_ads_array, extract_json_object
 from utils.markers import (
     COARSE_MEMBER_STAGES, EDGE_TOLERANCE, PATTERN_OPEN_EDGE, carve_fragment, clip_merge_spans,
-    dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
+    cue_snapped_from, dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
     member_spans, precise_edge, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
     silent_absorbed_spans, subtract_spans, timed_span, union_cover,
@@ -131,22 +130,9 @@ def _skips_reviewer(ad, db=None) -> bool:
             or _is_own_segment_match(ad, db))
 
 
-def _cue_snapped_from(ad, edge):
-    """The edge's value before a template cue snap that still holds, else None."""
-    rec = (ad.get('cue_snap') or {}).get(edge) or {}
-    value = finite_number(ad.get(edge))
-    original = finite_number(rec.get('original'))
-    shift = finite_number(rec.get('shift_seconds'))
-    if (value is None or original is None or shift is None or rec.get('template_id') is None
-            or rec.get('source') != AUDIO_CUE_SOURCE_TEMPLATE
-            or abs(value - original - shift) > EDGE_TOLERANCE):
-        return None
-    return original
-
-
 def _pre_snap_edge(ad, edge):
     """The edge where it was before a template cue snap that still holds, else where it is now."""
-    snapped_from = _cue_snapped_from(ad, edge)
+    snapped_from = cue_snapped_from(ad, edge)
     return finite_number(ad.get(edge)) if snapped_from is None else snapped_from
 
 
@@ -206,7 +192,7 @@ def inconclusive_bounds_supported(ad: dict, db) -> bool:
             and abs(end - (pair['end']['cue_start'] - 0.05)) <= EDGE_TOLERANCE):
         return True
 
-    if all(_cue_snapped_from(ad, edge) is not None for edge in ('start', 'end')):
+    if all(cue_snapped_from(ad, edge) is not None for edge in ('start', 'end')):
         return True
 
     pattern_id = ad.get('pattern_id')
