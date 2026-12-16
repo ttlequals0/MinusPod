@@ -60,6 +60,7 @@ SECRET_SETTING_KEYS = frozenset(
         "email_smtp_password",
         "community_instance_id",
         "gpodder_password",
+        "abs_api_key",
     }
 )
 

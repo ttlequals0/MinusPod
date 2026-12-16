@@ -123,6 +123,7 @@ def _gpodder_device_id_valid(value: str) -> bool:
 GPODDER_MAX_TARGET_DEVICES = 20
 GENERATED_SETUP_TOKEN_KEY = 'generated_setup_token'
 GPODDER_INT_BOUNDS = {'gpodder_settle_seconds': (0, 600), 'gpodder_full_check_hours': (0, 168)}
+ABS_INT_BOUNDS = {'abs_max_episodes_to_keep': (0, 1000)}
 
 
 def _gpodder_devices_valid(value: str) -> bool:
@@ -842,6 +843,20 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
         'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
         'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at')},
+    # Audiobookshelf sync: user settings are seeded, run state is not; the route names the API fields.
+    **{key: SettingSpec(default=default, seeded=True, validator=validator)
+       for key, default, validator in (
+           ('abs_enabled', 'false', _one_of('true', 'false')),
+           ('abs_server_url', '', None),
+           ('abs_library_id', '', None),
+           ('abs_folder_id', '', None),
+           ('abs_sync_subscribed', 'true', _one_of('true', 'false')),
+           ('abs_sync_youtube', 'true', _one_of('true', 'false')),
+           ('abs_sync_local', 'false', _one_of('true', 'false')),
+           ('abs_max_episodes_to_keep', '0', _int_in_range(ABS_INT_BOUNDS['abs_max_episodes_to_keep'])),
+           ('abs_remove_on_delete', 'false', _one_of('true', 'false')))},
+    **{key: SettingSpec(resettable=False) for key in (
+        'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts')},
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int',

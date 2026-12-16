@@ -20,6 +20,7 @@ PW = 'correct-password-123456'
 PROVIDER_KEY = 'sk-ant-' + 'z' * 24
 SMTP_PASSWORD = 'smtp-' + 'q' * 16
 WEBHOOK_SECRET = 'hook-' + 'w' * 16
+ABS_API_KEY = 'abs-' + 'k' * 20
 
 
 @pytest.fixture
@@ -31,6 +32,7 @@ def db():
     d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
     d.set_secret('anthropic_api_key', PROVIDER_KEY)
     d.set_secret('email_smtp_password', SMTP_PASSWORD)
+    d.set_secret('abs_api_key', ABS_API_KEY)
     d.set_setting('webhooks', json.dumps([{
         'id': 'h1', 'url': 'https://example.com/hook', 'events': ['Episode Processed'],
         'enabled': True, 'secret': WEBHOOK_SECRET}]))
@@ -40,6 +42,7 @@ def db():
     limiter.enabled = True
     d.set_setting('app_password', '')
     d.set_setting('webhooks', '[]')
+    d.clear_secret('abs_api_key')
     conn.execute("DELETE FROM api_tokens")
     conn.commit()
 
@@ -101,7 +104,7 @@ def _forbidden(db):
 
 MASKED_GETS = [
     '/settings', '/settings/providers', '/settings/webhooks', '/settings/notifications/email',
-    '/settings/db-backup', '/settings/youtube', '/feeds', '/feeds/subscriber-keys',
+    '/settings/db-backup', '/settings/youtube', '/settings/audiobookshelf', '/feeds', '/feeds/subscriber-keys',
     '/system/status', '/system/diagnostic-export', '/system/config-export', '/auth/status',
 ]
 
@@ -113,7 +116,7 @@ def test_masked_reads_never_disclose_operator_credentials_or_provider_keys(db, t
     body = resp.get_data(as_text=True)
     for label, value in _forbidden(db).items():
         assert value and value not in body, f'{path} leaks {label}'
-    for secret in (PROVIDER_KEY, SMTP_PASSWORD, WEBHOOK_SECRET):
+    for secret in (PROVIDER_KEY, SMTP_PASSWORD, WEBHOOK_SECRET, ABS_API_KEY):
         assert secret not in body, f'{path} leaks a stored secret'
 
 

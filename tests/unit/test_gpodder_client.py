@@ -31,14 +31,14 @@ def _body(obj):
 
 @pytest.fixture
 def post():
-    with patch('gpodder_client.safe_post') as m:
+    with patch('utils.sync_http.safe_post') as m:
         m.return_value = FakeResp()
         yield m
 
 
 @pytest.fixture
 def get():
-    with patch('gpodder_client.safe_get') as m:
+    with patch('utils.sync_http.safe_get') as m:
         m.return_value = FakeResp()
         yield m
 

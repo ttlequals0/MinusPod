@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 import community_consent
 import email_service
+import audiobookshelf_sync
 import gpodder_sync
 import webhook_service
 from config import (
@@ -60,6 +61,9 @@ from utils.feed_guid import compute_feed_guid
 GPODDER_PASSWORD_REMOVED = (
     'The gPodder server or username changed without a password, so the saved password was removed. '
     'Enter it again in Settings.')
+ABS_KEY_REMOVED = (
+    'The Audiobookshelf server changed without an API key, so the saved key was removed. '
+    'Enter it again in Settings.')
 FORMAT = 'minuspod-runtime-config'
 FORMAT_VERSION = 1
 MAX_CONFIG_REQUEST_BYTES = 10 * 1024 * 1024
@@ -79,6 +83,8 @@ EXCLUDED_SETTINGS = frozenset({
     'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
     'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
     'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at',
+    # Audiobookshelf run state belongs to this instance
+    'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration
@@ -167,7 +173,7 @@ _YOUTUBE_COLUMN_ORDER = ('youtube_source_kind', 'youtube_source_id', *YOUTUBE_BO
 YOUTUBE_COLUMNS = frozenset(_YOUTUBE_COLUMN_ORDER)
 FEED_COLUMNS = (
     'title', 'description', 'source_url', 'network_id', 'dai_platform', 'dai_platform_override',
-    'network_id_override', 'audio_analysis_override', 'auto_process_override',
+    'network_id_override', 'audio_analysis_override', 'auto_process_override', 'abs_sync_excluded',
     'auto_process_max_age_hours_override',
     'language_override', 'download_user_agent_override', 'feed_user_agent_override',
     'title_override', 'description_override', 'detection_notes', 'detection_mode', 'chapter_notes',
@@ -209,7 +215,7 @@ FEED_JSON_COLUMNS = frozenset({
     'description_skip_patterns', 'categories', 'p20_channel_json',
 })
 FEED_BOOL_COLUMNS = frozenset({
-    'own_episode_guids', 'silence_snap_enabled', 'transition_snap_enabled',
+    'abs_sync_excluded', 'own_episode_guids', 'silence_snap_enabled', 'transition_snap_enabled',
     'splice_veto_enabled', 'cue_gated_approval', 'only_expose_processed_episodes',
     'show_notes_chapters',
     'require_manual_approval',
@@ -851,8 +857,8 @@ def _validate_feed_value(slug, key, value):
 
 
 def _setting_for_key(key, value):
-    # An imported true must not switch a client on: community sync is retired, gPodder pushes only when enabled here.
-    return 'false' if key in ('community_sync_enabled', 'gpodder_enabled') else _setting_to_storage(value)
+    # An imported true must not switch a client on: community sync is retired, gPodder and Audiobookshelf push only when enabled here.
+    return 'false' if key in ('community_sync_enabled', 'gpodder_enabled', 'abs_enabled') else _setting_to_storage(value)
 
 
 def _setting_to_storage(value):
@@ -940,6 +946,7 @@ def _normalize_import_settings(settings, db=None):
         normalized['provider_budget_display_currency'] = normalized[
             'provider_budget_display_currency'].upper()
     _normalize_gpodder_settings(normalized, db)
+    _normalize_audiobookshelf_settings(normalized)
     if 'podping_nodes' in normalized:
         try:
             normalized['podping_nodes'] = normalize_podping_nodes(normalized['podping_nodes'], check_hosts=True)
@@ -971,6 +978,26 @@ def _normalize_gpodder_settings(settings, db):
                 settings[key] = check(settings[key])
             except ValueError as exc:
                 raise ConfigTransferError(gpodder_sync.field_error(key, exc)) from None
+
+
+def _normalize_audiobookshelf_settings(settings):
+    """Apply the Audiobookshelf settings route's URL rule to an imported server; no DNS lookup, since sync stays off."""
+    if 'abs_server_url' in settings:
+        try:
+            settings['abs_server_url'] = audiobookshelf_sync.server_url_text(settings['abs_server_url'], resolve=False)
+        except ValueError as exc:
+            raise ConfigTransferError(audiobookshelf_sync.field_error('abs_server_url', exc)) from None
+
+
+def _apply_audiobookshelf_side_effects(db, settings, before, warnings):
+    """After an Audiobookshelf import: drop an API key that no longer matches the server, then wake the sync."""
+    if audiobookshelf_sync.saved_server(db) != before and not (settings.get('abs_api_key') or '').strip():
+        if db.get_setting('abs_api_key'):
+            warnings.append(ABS_KEY_REMOVED)
+        db.clear_secret('abs_api_key')
+        db.set_setting('abs_enabled', 'false', is_default=False)
+    for key in ('abs_next_attempt_at', 'abs_last_error', 'abs_attempts'):
+        db.clear_setting(key)
 
 
 def _apply_gpodder_side_effects(db, conn, settings, before, warnings):
@@ -1175,6 +1202,8 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                 'title_skip_patterns', 'title_include_patterns', 'description_skip_patterns',
                 'segment_category_actions') and value is not None:
             value = _canonical_json(value) if not isinstance(value, str) else value
+        elif key == 'abs_sync_excluded':
+            value = int(bool(value))  # the column is NOT NULL
         elif key in FEED_BOOL_COLUMNS and value is not None:
             value = int(value)
         if key == 'max_episodes':
@@ -1499,6 +1528,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                 }
                 gpodder_account = (gpodder_sync.saved_account(db)
                                    if any(key.startswith('gpodder_') for key in settings) else None)
+                abs_server = (audiobookshelf_sync.saved_server(db)
+                              if any(key.startswith('abs_') for key in settings) else None)
                 for key, value in settings.items():
                     if key in phase_applied_setting_keys:
                         continue
@@ -1529,6 +1560,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                             db.prune_community_snapshots()
                 if gpodder_account is not None:
                     _apply_gpodder_side_effects(db, conn, settings, gpodder_account, gpodder_warnings)
+                if abs_server is not None:
+                    _apply_audiobookshelf_side_effects(db, settings, abs_server, gpodder_warnings)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,
@@ -1643,6 +1676,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     warnings.extend(gpodder_warnings)
     if settings.get('gpodder_enabled') in (True, 'true'):
         warnings.append('gPodder sync was imported turned off. Turn it on in Settings when this instance should push its feeds.')
+    if settings.get('abs_enabled') in (True, 'true'):
+        warnings.append('Audiobookshelf sync was imported turned off. Turn it on in Settings when this instance should push its episodes.')
     return {'message': 'Configuration imported', 'addedFeeds': added_feeds,
             'updatedFeeds': changed_feeds, 'warnings': warnings}
 

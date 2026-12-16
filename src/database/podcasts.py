@@ -534,7 +534,7 @@ class PodcastMixin:
                 'title', 'description', 'artwork_url', 'artwork_cached',
                 'last_checked_at', 'last_refresh_attempt_at',
                 'source_url', 'network_id', 'dai_platform', 'dai_platform_hint', 'source_guid', 'source_guid_status',
-                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override',
+                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override', 'abs_sync_excluded',
                 'auto_process_max_age_hours_override',
                 'language_override', 'download_user_agent_override', 'feed_user_agent_override',
                 'title_override', 'description_override', 'detection_notes', 'detection_mode', 'chapter_notes',

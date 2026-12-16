@@ -29,7 +29,7 @@ _EMPTIED = (
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
-    'gpodder_pushed', 'pattern_cut_log', 'community_activity', 'community_sponsors',
+    'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'pattern_cut_log', 'community_activity', 'community_sponsors',
 )
 
 # Dropped before export; startup recreates them.
@@ -307,6 +307,10 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
     'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts', 'gpodder_next_attempt_at', 'gpodder_last_check_at',
     'gpodder_device_registered',
+    # Audiobookshelf sync settings and run state; the demo never syncs
+    'abs_enabled', 'abs_server_url', 'abs_library_id', 'abs_folder_id', 'abs_sync_subscribed', 'abs_sync_youtube',
+    'abs_sync_local', 'abs_max_episodes_to_keep', 'abs_remove_on_delete',
+    'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts',
     # Models and failover wiring
     'claude_model', 'verification_model', 'chapters_model', 'detection_provider',
     'verification_provider', 'chapters_provider', 'secondary_provider_enabled',

@@ -434,3 +434,52 @@ def safe_post(
         session = _RevalidatingSession(trust, max_redirects)
     return _send(session, owned, stream, timeout, deadline, lambda t: session.post(
         url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream))
+
+
+def _safe_body_request(
+    method: str,
+    url: str,
+    trust: URLTrust,
+    *,
+    max_redirects: int,
+    timeout: float,
+    data,
+    headers: dict | None,
+    stream: bool,
+    deadline: float | None,
+) -> requests.Response:
+    _validate_for_tier(url, trust)
+    session = _RevalidatingSession(trust, max_redirects)
+    return _send(session, True, stream, timeout, deadline, lambda t: session.request(
+        method, url, timeout=t, data=data, headers=headers, stream=stream))
+
+
+def safe_patch(
+    url: str,
+    trust: URLTrust,
+    *,
+    max_redirects: int = HTTP_MAX_REDIRECTS_API,
+    timeout: float = HTTP_TIMEOUT_FETCH,
+    data=None,
+    headers: dict | None = None,
+    stream: bool = False,
+    deadline: float | None = None,
+) -> requests.Response:
+    """PATCH ``url`` with the same per-hop revalidation as ``safe_post``; with ``stream=True`` the caller closes it."""
+    return _safe_body_request('PATCH', url, trust, max_redirects=max_redirects, timeout=timeout,
+                              data=data, headers=headers, stream=stream, deadline=deadline)
+
+
+def safe_delete(
+    url: str,
+    trust: URLTrust,
+    *,
+    max_redirects: int = HTTP_MAX_REDIRECTS_API,
+    timeout: float = HTTP_TIMEOUT_FETCH,
+    headers: dict | None = None,
+    stream: bool = False,
+    deadline: float | None = None,
+) -> requests.Response:
+    """DELETE ``url`` with the same per-hop revalidation as ``safe_post``; with ``stream=True`` the caller closes it."""
+    return _safe_body_request('DELETE', url, trust, max_redirects=max_redirects, timeout=timeout,
+                              data=None, headers=headers, stream=stream, deadline=deadline)

@@ -1974,6 +1974,7 @@ def get_feed(slug):
         'websiteUrl': podcast.get('website_url'),
         'networkIdOverride': podcast.get('network_id_override'),
         'autoProcessOverride': auto_process_override_result,
+        'audiobookshelfSyncExcluded': bool(podcast.get('abs_sync_excluded')),
         'autoProcessMaxAgeHoursOverride': podcast.get('auto_process_max_age_hours_override'),
         'languageOverride': podcast.get('language_override'),
         # Same rule as the differential stage gate, applied to the feed's
@@ -2165,6 +2166,11 @@ def update_feed(slug):
     # which guards with `if db_value is not None` since there's nothing to clear yet.
     if 'autoProcessOverride' in data:
         updates['auto_process_override'] = _serialize_auto_process(data['autoProcessOverride'])
+
+    if 'audiobookshelfSyncExcluded' in data:
+        if not isinstance(data['audiobookshelfSyncExcluded'], bool):
+            return error_response('audiobookshelfSyncExcluded must be a boolean', 400)
+        updates['abs_sync_excluded'] = int(data['audiobookshelfSyncExcluded'])
 
     if 'autoProcessMaxAgeHoursOverride' in data:
         hours = data['autoProcessMaxAgeHoursOverride']
