@@ -911,11 +911,23 @@ def test_ansi_escapes_are_stripped_from_stderr_log_and_tail(client, caplog):
     caplog.set_level(logging.WARNING)
     info = load(client)
     helper_obj = client._current()
-    clean = '2026 [W:onnxruntime] GPU device discovery failed'
+    clean = '2026 [W:onnxruntime] Some nodes were not assigned to the preferred execution providers'
     list(decode(client, info, segments=1, stderr_text='\x1b[0;93m' + clean + '\x1b[m')[0])
     until(lambda: any(r.levelno == logging.WARNING
                       and r.getMessage() == f'transcription helper stderr: {clean}'
                       for r in caplog.records))
+    assert clean in helper_obj.stderr_tail
+
+
+def test_onnxruntime_gpu_discovery_line_is_logged_at_info_and_kept_in_tail(client, caplog):
+    caplog.set_level(logging.INFO)
+    info = load(client)
+    helper_obj = client._current()
+    clean = '2026 [W:onnxruntime:Default, device_discovery.cc:325 DiscoverDevicesForPlatform] GPU device discovery failed'
+    list(decode(client, info, segments=1, stderr_text='\x1b[0;93m' + clean + '\x1b[m')[0])
+    message = f'transcription helper stderr: {clean}'
+    until(lambda: any(r.getMessage() == message for r in caplog.records))
+    assert [r.levelno for r in caplog.records if r.getMessage() == message] == [logging.INFO]
     assert clean in helper_obj.stderr_tail
 
 

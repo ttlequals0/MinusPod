@@ -27,6 +27,7 @@ release notes.
 - With `SESSION_COOKIE_SECURE` on `auto` and no `BASE_URL` in the environment, the session cookie is Secure when the request is HTTPS or the saved feed address is https. A saved http address no longer makes an HTTPS request non-Secure, and a plain-HTTP login on a LAN address still works.
 - Installs that already had a password or a feed are marked set up and see no new steps.
 - Updated `openai` to 3.68.0 and `lucide-react` to 1.91.0.
+- The onnxruntime "GPU device discovery failed" message that the transcription helper prints on every model load is now logged at INFO. Transcription was never affected.
 
 ### Fixed
 
