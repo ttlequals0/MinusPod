@@ -48,7 +48,7 @@ Each pattern shows its source as a chip: see [On the Patterns page](#on-the-patt
 
 Watch the choice, voting, Protect from sync, sharing and the statistics. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/ttlequals0/MinusPod/raw/main/docs/videos/minuspod-adsieve-landscape.mp4
+https://github.com/user-attachments/assets/c1a6ef71-b01b-4ba0-ac44-57a8b2269aa7
 
 ## Your choice
 

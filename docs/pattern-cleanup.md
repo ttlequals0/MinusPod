@@ -22,9 +22,9 @@ Off by default. A suggestion changes a pattern only after you approve it, except
 - [API](#api)
 - [Settings reference](#settings-reference)
 
-Learned patterns: the list, one created from a confirmed detection, its detail and edit forms, merge suggestions, then Pattern Cleanup from Run now to approve and undo. Portrait cut and the file itself in [Videos](videos/README.md).
+Learned patterns: the list, one pattern's detail and edit forms with a category set and saved, a Pattern Cleanup run from Run now to approve and undo, then the cleanup ledger on a phone. Portrait cut and the file itself in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/d6091622-53ba-4856-985d-7b46c9a8e3f5
+https://github.com/user-attachments/assets/04423e62-b065-4207-bafa-ca0f97fce0d9
 
 ## What it does
 

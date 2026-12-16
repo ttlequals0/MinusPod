@@ -14,7 +14,7 @@ Website: [minuspod.app](https://minuspod.app). Documentation: [minuspod.app/docs
 
 A tour of the web UI. More videos, portrait cuts and the files themselves on the [videos page](https://github.com/ttlequals0/MinusPod/blob/main/docs/videos/README.md).
 
-https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
+https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 
 ## Features
 
@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 
 The transcriber turns the episode into text, an LLM marks the ad segments, FFmpeg cuts them, and Flask serves the modified feed and audio. One episode, end to end:
 
-https://github.com/user-attachments/assets/cf3d38d7-3df6-4e8d-bac1-c5dd720dc4b6
+https://github.com/user-attachments/assets/834f0a42-93ae-4e44-82ba-b0dc920e7039
 
 The full pipeline, including the verification pass, sliding windows, pattern learning, and audio analysis, is in [How it works](https://minuspod.app/docs/how-it-works/).
 
@@ -104,7 +104,7 @@ Open `http://localhost:8000/ui/`, set an application password, confirm the feed 
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 
-https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
+https://github.com/user-attachments/assets/ee8f862a-2a66-4e62-bc5c-bee98fa96c97
 
 Provider keys are encrypted at rest with a key MinusPod generates on a fresh install and shows once during setup. Your own passphrase and setting up from a script are in [Advanced setup](https://minuspod.app/docs/installation/#advanced-setup). The slower `stable` release channel is in [Installation](https://minuspod.app/docs/installation/).
 

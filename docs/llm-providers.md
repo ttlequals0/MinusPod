@@ -40,7 +40,7 @@ Local transcription on the same card needs room too: about 2 GB for faster-whisp
 
 Video walkthrough: two provider slots, a model per stage, failover, and the spend ledger. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/87741bcb-35b4-4712-9f91-36207a697cd5
+https://github.com/user-attachments/assets/56fe1ffe-bf65-411b-8532-d1eeadb8223f
 
 ## Using Anthropic directly
 
