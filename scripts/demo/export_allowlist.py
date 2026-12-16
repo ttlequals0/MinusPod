@@ -39,7 +39,7 @@ DROPPED_TABLE_PREFIXES = ('search_index',)
 _DROP = {
     'podcasts': (
         'download_user_agent_override', 'feed_user_agent_override',
-        'detection_notes', 'chapter_notes', 'last_refresh_error',
+        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending',
     ),
     'episodes': ('error_message', 'sb_last_error', 'quality_notes', 'chapters_regen_error'),
     'processing_history': ('error_message', 'log_file'),
@@ -228,7 +228,7 @@ _ALLOW_VAD = (
 )
 
 _ALLOW_LLM_PROVIDER = (
-    'auto_process_enabled', 'auto_process_max_age_hours',
+    'auto_process_enabled', 'auto_process_max_age_hours', 'feed_add_backfill_count',
     'download_history_enabled', 'download_geo_lookup_enabled',
     'download_history_retention_days', 'artwork_watermark_enabled',
     'artwork_badge_position', 'audio_bitrate', 'audio_encoder_compression_level',

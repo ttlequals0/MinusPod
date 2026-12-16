@@ -9491,6 +9491,11 @@ paths:
                   minimum: 1
                   maximum: 720
                   description: Only episodes published within this many hours are auto-queued (default 48). Feeds can override it.
+                feedAddBackfillCount:
+                  type: integer
+                  minimum: 0
+                  maximum: 25
+                  description: When a feed is added, also queue its newest N episodes for processing regardless of age (default 0, off). Applies to the first refresh only and not to configuration imports.
                 maxFeedEpisodes:
                   type: integer
                   minimum: 10
@@ -21986,6 +21991,16 @@ components:
               description: Only episodes published within this many hours are auto-queued. Default 48.
             isDefault:
               type: boolean
+        feedAddBackfillCount:
+          type: object
+          properties:
+            value:
+              type: integer
+              minimum: 0
+              maximum: 25
+              description: Newest episodes queued when a feed is added, regardless of age. Default 0 (off).
+            isDefault:
+              type: boolean
         maxFeedEpisodes:
           type: object
           properties:
@@ -23229,6 +23244,8 @@ components:
             autoProcessEnabled:
               type: boolean
             autoProcessMaxAgeHours:
+              type: integer
+            feedAddBackfillCount:
               type: integer
             maxFeedEpisodes:
               type: integer

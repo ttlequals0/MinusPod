@@ -1181,6 +1181,8 @@ EPISODE_LOG_LEVELS = (EPISODE_LOG_LEVEL_DEBUG, EPISODE_LOG_LEVEL_INFO)
 
 AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT = 48
 AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS = (1, 720)
+FEED_ADD_BACKFILL_COUNT_DEFAULT = 0
+FEED_ADD_BACKFILL_COUNT_BOUNDS = (0, 25)
 
 DOWNLOAD_HISTORY_RETENTION_DAYS_MIN = 1
 DOWNLOAD_HISTORY_RETENTION_DAYS_MAX = 3650
@@ -1587,6 +1589,16 @@ AUTO_PROCESS_MAX_AGE_ERROR = 'must be an integer between {} and {}'.format(
 def valid_auto_process_max_age(value) -> bool:
     """True for an int (not bool) inside the auto-process age bounds."""
     lo, hi = AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS
+    return isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
+
+
+FEED_ADD_BACKFILL_COUNT_ERROR = 'must be an integer between {} and {}'.format(
+    *FEED_ADD_BACKFILL_COUNT_BOUNDS)
+
+
+def valid_feed_add_backfill_count(value) -> bool:
+    """True for an int (not bool) inside the add-feed backfill bounds."""
+    lo, hi = FEED_ADD_BACKFILL_COUNT_BOUNDS
     return isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
 
 

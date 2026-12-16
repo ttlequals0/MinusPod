@@ -16,6 +16,7 @@ from config import (
     TAIL_RETRANSCRIBE_MIN_SECONDS, TAIL_RETRANSCRIBE_MAX_SECONDS,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
+    FEED_ADD_BACKFILL_COUNT_BOUNDS, FEED_ADD_BACKFILL_COUNT_DEFAULT,
     normalize_model_key, ENV_BACKED_SETTINGS, resolve_env_backed_default,
     coerce_bool_setting, get_env_backed_int,
     STAGE_TUNABLE_DEFAULTS,
@@ -954,6 +955,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default=str(AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT), seeded=True,
         validator=_int_in_range(AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS),
         payload_key='autoProcessMaxAgeHours', payload_kind='int'),
+    'feed_add_backfill_count': SettingSpec(
+        default=str(FEED_ADD_BACKFILL_COUNT_DEFAULT), seeded=True,
+        validator=_int_in_range(FEED_ADD_BACKFILL_COUNT_BOUNDS),
+        payload_key='feedAddBackfillCount', payload_kind='int'),
     'feed_auth_enabled': SettingSpec(
         env_backed=True,
         payload_key='feedAuthEnabled',

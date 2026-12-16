@@ -1481,7 +1481,8 @@ def _add_youtube_feed(data, db):
                 data['onlyExposeProcessedEpisodes'])
         updates.update(mode_updates)
         with db.transaction() as conn:
-            db.create_podcast(slug, canonical, title, feed_type='youtube', conn=conn)
+            db.create_podcast(slug, canonical, title, feed_type='youtube', conn=conn,
+                              backfill_pending=True)
             db.update_podcast(slug, conn=conn, **updates)
         if data.get('artworkUrl'):
             get_storage().download_artwork(slug, [data['artworkUrl']])
@@ -1635,7 +1636,7 @@ def add_feed():
 
     # Create podcast
     try:
-        db.create_podcast(slug, source_url)
+        db.create_podcast(slug, source_url, backfill_pending=True)
         logger.info(f"Created new feed: {slug} -> {safe_url_for_log(source_url)}")
         if 'downloadUserAgentOverride' in data:
             db.update_podcast(slug, download_user_agent_override=download_ua_override)
@@ -1800,7 +1801,7 @@ def import_opml():
 
         # Create podcast
         try:
-            db.create_podcast(slug, source_url, title or None)
+            db.create_podcast(slug, source_url, title or None, backfill_pending=True)
             imported.append({'url': source_url, 'slug': slug})
             logger.info(f"OPML import: Created feed {slug}")
         except Exception as e:

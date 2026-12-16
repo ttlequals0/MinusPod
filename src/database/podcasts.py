@@ -487,11 +487,13 @@ class PodcastMixin:
         return float(val) if val is not None else None
 
     def create_podcast(self, slug: str, source_url: str, title: str = None,
-                        feed_type: str = 'subscribed', conn=None) -> int:
+                        feed_type: str = 'subscribed', conn=None,
+                        backfill_pending: bool = False) -> int:
         """Create a new podcast. Returns podcast ID.
 
         New feeds get own_episode_guids=1 (#598). feed_type is immutable after
-        creation (not in update_podcast's whitelist).
+        creation (not in update_podcast's whitelist). backfill_pending marks a feed
+        added through the add flow so its first discovery applies feed_add_backfill_count.
         """
         own_conn = conn is None
         if own_conn:
@@ -499,14 +501,20 @@ class PodcastMixin:
         cursor = conn.execute(
             """INSERT INTO podcasts
                (slug, source_url, title, own_episode_guids, feed_type,
-                skip_second_pass, differential_fetch_mode)
-               VALUES (?, ?, ?, 1, ?, NULL, NULL)""",
-            (slug, source_url, title, feed_type)
+                skip_second_pass, differential_fetch_mode, backfill_pending)
+               VALUES (?, ?, ?, 1, ?, NULL, NULL, ?)""",
+            (slug, source_url, title, feed_type, int(backfill_pending))
         )
         self.bump_gpodder_change(conn)
         if own_conn:
             conn.commit()
         return cursor.lastrowid
+
+    def clear_backfill_pending(self, slug: str) -> None:
+        """Mark a feed's add-time backfill as consumed."""
+        conn = self.get_connection()
+        conn.execute("UPDATE podcasts SET backfill_pending = 0 WHERE slug = ?", (slug,))
+        conn.commit()
 
     def update_podcast(self, slug: str, conn=None, **kwargs) -> bool:
         """Update podcast fields. Pass conn to join an existing transaction

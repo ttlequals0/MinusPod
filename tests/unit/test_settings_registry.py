@@ -151,6 +151,7 @@ SEED_SNAPSHOT = {
     'adaptive_refresh_enabled': 'true',
     'adaptive_refresh_max_minutes': '60',
     'auto_process_max_age_hours': '48',
+    'feed_add_backfill_count': '0',
     'dormant_feed_days': '0',
     'unfetched_retention_days': '0',
     'fetched_retention_grace_days': '3',
@@ -586,7 +587,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 214
+        assert len(payload_keys) == 215
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

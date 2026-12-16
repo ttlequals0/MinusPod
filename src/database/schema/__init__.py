@@ -738,6 +738,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('last_refresh_error', 'TEXT'),
             ('last_refresh_error_at', 'TEXT'),
             ('last_refresh_failure_at', 'TEXT'),
+            ('backfill_pending', 'INTEGER NOT NULL DEFAULT 0'),
             # Adaptive refresh schedule; NULL next_refresh_at is due now
             ('next_refresh_at', 'TEXT'),
             ('refresh_interval_seconds', 'INTEGER'),

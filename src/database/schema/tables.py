@@ -62,6 +62,8 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     last_refresh_error TEXT,
     last_refresh_error_at TEXT,
     last_refresh_failure_at TEXT,
+    -- 1 until the first successful discovery after the feed was added (feed_add_backfill_count).
+    backfill_pending INTEGER NOT NULL DEFAULT 0,
     -- Adaptive refresh schedule; hints come from Cache-Control, Retry-After, podcast:updateFrequency, sy:*.
     next_refresh_at TEXT,
     refresh_interval_seconds INTEGER,

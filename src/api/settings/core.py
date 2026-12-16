@@ -246,6 +246,7 @@ def _build_settings_payload():
         return common._setting_value(settings, key, registry_default(key))
 
     auto_process_max_age_hours = _int_setting('auto_process_max_age_hours')
+    feed_add_backfill_count = _int_setting('feed_add_backfill_count')
     queue_manual_boost = _int_setting('queue_manual_boost')
     queue_fresh_boost = _int_setting('queue_fresh_boost')
     queue_bulk_boost = _int_setting('queue_bulk_boost')
@@ -648,6 +649,7 @@ def _build_settings_payload():
         'whisperModel': _sv('whisper_model', whisper_model),
         'autoProcessEnabled': _sv('auto_process_enabled', auto_process_enabled),
         'autoProcessMaxAgeHours': _sv('auto_process_max_age_hours', auto_process_max_age_hours),
+        'feedAddBackfillCount': _sv('feed_add_backfill_count', feed_add_backfill_count),
         'maxFeedEpisodes': _sv('max_feed_episodes', max_feed_episodes),
         'rssRefreshIntervalMinutes': _sv(
             'rss_refresh_interval_minutes', rss_refresh_interval_minutes),
