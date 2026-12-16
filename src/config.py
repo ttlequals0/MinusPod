@@ -367,10 +367,37 @@ def _is_wordless_reject_hold(hold: dict) -> bool:
             and hold.get('reviewer_saw_no_text') is True)
 
 
+EDGE_TOLERANCE = 0.05
+
+
+def finite_number(value) -> float | None:
+    """Value as a finite float, or None when it is not one."""
+    if isinstance(value, bool):  # float(True) == 1.0, not a timestamp
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def cue_snapped_from(ad: dict, edge: str) -> float | None:
+    """The edge's value before a template cue snap that still holds, else None."""
+    rec = (ad.get('cue_snap') or {}).get(edge)
+    if not isinstance(rec, dict):
+        return None
+    value = finite_number(ad.get(edge))
+    original = finite_number(rec.get('original'))
+    shift = finite_number(rec.get('shift_seconds'))
+    if (value is None or original is None or shift is None or rec.get('template_id') is None
+            or rec.get('source') != AUDIO_CUE_SOURCE_TEMPLATE
+            or abs(value - original - shift) > EDGE_TOLERANCE):
+        return None
+    return original
+
+
 def _is_cue_backed_reject_hold(hold: dict) -> bool:
     """A reviewer reject hold with an edge still on a template ad-break cue; a remainder pass 2 left out never counts."""
-    # Lazy: utils.markers imports this module at top level.
-    from utils.markers import cue_snapped_from
     return (hold.get('hold_reason') == HOLD_REASON_REVIEWER_REJECT_CONFLICT
             and not hold.get('pass2_hold_remainder')
             and any(cue_snapped_from(hold, edge) is not None

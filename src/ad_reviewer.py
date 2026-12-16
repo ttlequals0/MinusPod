@@ -30,6 +30,7 @@ from config import (
     AUDIO_CUE_TYPE_CONTENT_TRANSITION,
     AUDIO_CUE_START_EDGE_ROLES,
     AUDIO_CUE_END_EDGE_ROLES,
+    cue_snapped_from,
     is_pending_review,
     is_template_cue,
     measured_evidence,
@@ -67,7 +68,7 @@ from utils.llm_call import call_llm, call_llm_for_window, schema_format_for
 from utils.llm_response import extract_json_ads_array, extract_json_object
 from utils.markers import (
     COARSE_MEMBER_STAGES, EDGE_TOLERANCE, PATTERN_OPEN_EDGE, carve_fragment, clip_merge_spans,
-    cue_snapped_from, dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
+    dai_core_bounds, dai_core_spans, dai_probe_spans, edge_support,
     finite_number, hard_member_spans, hard_members, invalidate_tail_provenance,
     member_spans, precise_edge, reviewer_independent_spans, set_reviewer_locks, span_bounds, spans_match,
     silent_absorbed_spans, subtract_spans, timed_span, union_cover,
