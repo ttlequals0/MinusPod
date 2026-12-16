@@ -37,7 +37,7 @@ describe('WhatsNewDialog', () => {
       + 'but [bad](javascript:alert(1)) and [odd](notes.md) (#5)';
     render(<WhatsNewDialog current="1" sections={[{ version: '1', date: '', body }]} onClose={vi.fn()} />);
     const docs = screen.getByRole('link', { name: 'How it works' });
-    expect(docs.getAttribute('href')).toBe('https://docs.minuspod.app/how-it-works/#segment-categories');
+    expect(docs.getAttribute('href')).toBe('https://minuspod.app/docs/how-it-works/#segment-categories');
     expect(docs.getAttribute('target')).toBe('_blank');
     expect(docs.getAttribute('rel')).toBe('noopener noreferrer');
     expect(screen.getByRole('link', { name: 'Site' }).getAttribute('href')).toBe('https://example.com/x');

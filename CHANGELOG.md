@@ -19,6 +19,7 @@ release notes.
 - Feed address: the address written into feeds can be saved from the setup screen or Settings instead of `BASE_URL`. `BASE_URL` still wins and locks the field. A saved address applies without a restart.
 - `docker-compose.apple-silicon.yml`: the CPU compose file with the remote transcription backend pointed at a Parakeet server running natively on the Mac (`host.docker.internal:8080`), because Docker Desktop cannot give a container the Mac GPU. Untested on real hardware. See [MinusPod on Apple Silicon](docs/apple-silicon.md).
 - API: `GET /api/v1/setup/state`, `POST /api/v1/setup/complete`, `GET /api/v1/setup/encryption-key`, `POST /api/v1/setup/encryption-key/acknowledge` and `PUT /api/v1/settings/base-url` (session only, so an API token gets 403, and each change is logged). `GET /api/v1/auth/status` gains `setupTokenSource` and `setupComplete`, and `settings` in `GET /api/v1/system/status` gains `baseUrlSource`.
+- A First-time setup video in `docs/videos`, embedded in Installation and Docker Desktop. It walks a fresh install through the password, feed address, encryption key and AdSieve choice.
 
 ### Changed
 
@@ -28,6 +29,7 @@ release notes.
 - Installs that already had a password or a feed are marked set up and see no new steps.
 - Updated `openai` to 3.68.0 and `lucide-react` to 1.91.0.
 - The onnxruntime "GPU device discovery failed" message that the transcription helper prints on every model load is now logged at INFO. Transcription was never affected.
+- Documentation links in the app and the README open `https://minuspod.app/docs/`. The old `docs.minuspod.app` address redirects there.
 
 ### Fixed
 
@@ -506,7 +508,7 @@ release notes.
 - The instance ID. Receive and contribute makes a random private ID, which needs secret encryption. Settings shows it on demand, copies it, and accepts a pasted one to use the same identity on another instance. Pasting replaces the current ID, and the old one cannot be recovered unless you copied it. API tokens cannot read or set it. The server stores only a hash of it.
 - The server URL is a setting. The default is the public AdSieve server. It must use HTTPS, except for localhost and loopback addresses, and port 0 is rejected. API tokens cannot change it. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. Patterns the new server does not list are removed at the next sync, except ones you protected or edited. MinusPod does not follow redirects from the AdSieve server, so the instance ID is only ever sent to the server you configured. Settings asks you to confirm a change.
 - Pattern Cleanup can review a chosen set. `POST /api/v1/patterns/cleanup/run` takes `patternIds` and reviews exactly those patterns, your own and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`.
-- New and changed API fields and routes: `GET` and `PUT /api/v1/settings/community-sync`, `GET /api/v1/settings/community-sync/instance-id`, `POST /api/v1/community-patterns/sync`, `GET /api/v1/community-patterns/sync-status`, `POST /api/v1/community-patterns/submit`, `GET /api/v1/community-patterns/outbox`, `DELETE /api/v1/community-patterns/all`, `adsieveEditState` on patterns, `adsieveVoteOffer` in the corrections response and `patternServer` on the status routes. API tokens that send `serverUrl` or `instanceId` get a 403 with code `session_only_field`. See [AdSieve (Beta)](https://docs.minuspod.app/adsieve/) and the API reference.
+- New and changed API fields and routes: `GET` and `PUT /api/v1/settings/community-sync`, `GET /api/v1/settings/community-sync/instance-id`, `POST /api/v1/community-patterns/sync`, `GET /api/v1/community-patterns/sync-status`, `POST /api/v1/community-patterns/submit`, `GET /api/v1/community-patterns/outbox`, `DELETE /api/v1/community-patterns/all`, `adsieveEditState` on patterns, `adsieveVoteOffer` in the corrections response and `patternServer` on the status routes. API tokens that send `serverUrl` or `instanceId` get a 403 with code `session_only_field`. See [AdSieve (Beta)](https://minuspod.app/docs/adsieve/) and the API reference.
 - On the first start after the upgrade, MinusPod adds columns to the patterns table and a table for queued votes and submissions. It changes no existing pattern and loses nothing.
 - A **CPU threads** setting for local transcription, in Settings > Transcription. It sets how many threads faster-whisper uses on the CPU, from 0 to 64. 0 keeps the default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy. It has no effect on CUDA, Parakeet or a remote backend. `WHISPER_CPU_THREADS` seeds it, and the API field is `whisperCpuThreads` on `GET` and `PUT /api/v1/settings/ad-detection`. A change loads the model again on the next transcription.
 

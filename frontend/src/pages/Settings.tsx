@@ -1452,7 +1452,7 @@ function Settings() {
           <h1 className={pageTitle}>Settings</h1>
           <div className="flex items-center gap-3 shrink-0">
             <a
-              href="https://docs.minuspod.app/"
+              href="https://minuspod.app/docs/"
               target="_blank"
               rel="noopener noreferrer"
               className={docsLink}
