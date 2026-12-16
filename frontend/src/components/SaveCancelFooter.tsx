@@ -13,6 +13,7 @@ export default function SaveCancelFooter({ onCancel, onSave, pending, saveLabel 
   return (
     <>
       <button
+        type="button"
         onClick={onCancel}
         className={`${dialogFooterBtn} ${btnOutline}`}
       >
@@ -20,6 +21,7 @@ export default function SaveCancelFooter({ onCancel, onSave, pending, saveLabel 
       </button>
       <DemoDisabled>
         <button
+          type="button"
           onClick={onSave}
           disabled={pending}
           className={`${dialogFooterBtn} ${btnPrimary}`}

@@ -64,6 +64,7 @@
 | faster-whisper | Transcribes in the container on GPU or CPU | [Whisper](transcription.md#whisper-faster-whisper) |
 | Parakeet | Transcribes locally with Parakeet TDT, the recommended local backend | [Parakeet](transcription.md#parakeet) |
 | Remote Whisper APIs | Sends audio to whisper.cpp, Groq, OpenAI or OpenRouter | [Remote Whisper APIs](transcription.md#remote-whisper-apis) |
+| Parakeet on Apple Silicon (untested) | Calls a Parakeet server running natively on a Mac, with a compose file | [MinusPod on Apple Silicon](apple-silicon.md) |
 | Intel GPU (OpenVINO) | Offloads Whisper to an Intel GPU | [OpenVINO](transcription-openvino.md#how-it-fits-together) |
 | AMD GPU (ROCm) | Runs whisper.cpp on an AMD GPU | [AMD GPU](amd-whisper.md#how-it-fits-together) |
 | Transcription language | Pins a language globally or per feed | [Language](transcription.md#transcription-language) |
@@ -241,16 +242,18 @@
 
 | Feature | What it does | Where |
 |---|---|---|
+| First-run setup | Sets the password, feed address and encryption key in the browser with no `.env`; a setup token is asked for only through a proxy or from a public address | [Quick Start](installation.md#quick-start) |
 | Password login | Protects the UI and API with a password | [Security recommendations](security-and-storage.md#security-recommendations) |
 | Login lockout | Locks out repeated failed logins by client IP | [Client IP for login lockout](security-and-storage.md#client-ip-for-login-lockout) |
 | Remember me | Keeps a browser signed in for 30 days by default | [Security recommendations](security-and-storage.md#security-recommendations) |
 | Outbound request safety | Refuses feed-supplied URLs that point at private or cloud-metadata addresses | [Outbound request safety](security-and-storage.md#outbound-request-safety) |
 | Outbound request settings | Sets the User-Agent and download log detail | [Outbound requests](configuration.md#outbound-requests) |
-| Encrypted provider keys | Encrypts stored provider keys when a master passphrase is set | [Provider API Keys](configuration.md#provider-api-keys) |
+| Encrypted provider keys | Encrypts stored provider keys with your master passphrase, or a key generated on a fresh install | [Provider key encryption](security-and-storage.md#provider-key-encryption) |
+| Feed address | Saves the public address used in feeds from setup or Settings; the `BASE_URL` variable wins when set | [Quick Start](installation.md#quick-start) |
 | Database stats | Shows SQLite journal mode, file sizes and slow statements, with a passive checkpoint button | [Database stats](web-interface.md#database-stats) |
 | Reset all episodes | Deletes processed audio and transcripts; keeps episode rows, history and patterns | [Reset all episodes](web-interface.md#reset-all-episodes) |
 | Scheduled database backups | Writes SQLite snapshots on a cron schedule, or on demand through the API | [Scheduled backups](configuration.md#scheduled-database-backups) |
-| Encrypted backup download | Downloads a passphrase-protected backup and restores from one | [Restore](security-and-storage.md#restore-and-passphrase-rotation) |
+| Encrypted backup download | Downloads a backup protected by the passphrase or generated key and restores from one | [Restore](security-and-storage.md#restore-and-passphrase-rotation) |
 | Local access | Lists the podcast apps that fetch feeds from the device, so MinusPod works on a LAN or VPN address with no public URL | [Local access](security-and-storage.md#local-access) |
 | Cloudflare tunnel | Gives remote access without port forwarding through a Compose tunnel profile | [Cloudflare tunnel](DEPLOYMENT.md#cloudflare-tunnel-optional) |
 

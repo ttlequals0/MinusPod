@@ -13,6 +13,12 @@ DEFAULT_TRUSTED_NETWORKS = (
 
 DIRECT_PEER_KEY = 'minuspod.direct_peer'
 
+# Peers that may set the first password without a token: loopback, RFC 1918 and link-local only.
+_TOKENLESS_SETUP_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16',
+    '::1/128', 'fc00::/7', 'fe80::/10',
+))
+
 
 def direct_peer(environ):
     """Socket peer address, unaffected by forwarded headers."""
@@ -28,6 +34,12 @@ def parse_peer(value):
     if peer.version == 6 and peer.ipv4_mapped:
         return peer.ipv4_mapped
     return peer
+
+
+def is_tokenless_setup_peer(value) -> bool:
+    """True only for the explicit loopback, private and link-local allow-list; IPv4-mapped IPv6 is unwrapped first."""
+    peer = parse_peer(value)
+    return peer is not None and any(peer in network for network in _TOKENLESS_SETUP_NETWORKS if network.version == peer.version)
 
 
 def parse_trusted_networks(raw):

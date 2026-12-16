@@ -23,11 +23,11 @@ const lines = xml.trim().split('\n').map((l) => esc(l)
 const page = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Roboto:wght@500;700&display=swap">
 <style>
-html,body{margin:0;background:#15181D;color:#F3F5F7;width:1000px;height:900px;overflow:hidden}
-.bar{height:64px;display:flex;align-items:center;padding:0 28px;background:#1F242B;border-bottom:1px solid #3A4049;font:500 20px Roboto;color:#9AA3AD}
-.bar b{color:#F3F5F7;font-weight:700;margin-right:14px}
-pre{margin:0;padding:26px 30px;font:400 18.5px/1.55 'Roboto Mono';color:#C9D1D9;white-space:pre}
-.tag{color:#5ABFDD} .p2{color:#00C9A7;font-weight:500} .str{color:#FFB900}
+html,body{margin:0;background:#0D1017;color:#C5C3BD;width:1000px;height:900px;overflow:hidden}
+.bar{height:64px;display:flex;align-items:center;padding:0 28px;background:#141821;border-bottom:1px solid #1B1F29;font:500 20px Roboto;color:#9CA4B5}
+.bar b{color:#C5C3BD;font-weight:700;margin-right:14px}
+pre{margin:0;padding:26px 30px;font:400 18.5px/1.55 'Roboto Mono';color:#C5C3BD;white-space:pre}
+.tag{color:#59C2FF} .p2{color:#AAD94C;font-weight:500} .str{color:#E6B450}
 </style></head><body>
 <div class="bar"><b>Served feed</b> rss.xml for the local feed, Podcasting 2.0 namespace</div>
 <pre>${lines.join('\n')}</pre></body></html>`;

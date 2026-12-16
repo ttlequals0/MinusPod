@@ -13,6 +13,8 @@ from pathlib import Path
 
 from flask import Response, abort, jsonify, request, send_file
 
+from base_url import base_url_state, get_base_url
+
 from api import (
     api, limiter, log_request, json_response, error_response,
     get_database, get_storage, _get_version, _start_time, apply_url_prefix,
@@ -37,6 +39,7 @@ from pricing_fetcher import force_refresh_pricing
 from secrets_crypto import (
     count_plaintext_secrets,
     is_available as crypto_available,
+    master_passphrase,
     encrypt_backup_file,
 )
 from db_backup_service import backup_now, BackupDestinationError, BackupInProgressError
@@ -173,6 +176,7 @@ def get_system_status():
 
     retention_days = int(db.get_setting('retention_days') or '30')
     plaintext_secrets = count_plaintext_secrets(db)
+    base_url = base_url_state(db)
     if request.args.get('probe') == '1':
         community_status.refresh_reachable(db)
 
@@ -194,7 +198,8 @@ def get_system_status():
         'settings': {
             'retentionDays': retention_days,
             **_effective_whisper_config(db),
-            'baseUrl': os.environ.get('BASE_URL', 'http://localhost:8000')
+            'baseUrl': base_url['value'],
+            'baseUrlSource': base_url['source'],
         },
         'stats': {
             'totalTimeSaved': db.get_total_time_saved(),
@@ -448,7 +453,7 @@ def backup_database():
     # A plaintext copy holds the Flask secret key, which would let a token forge a session.
     if not encrypt_requested and current_auth().token_id is not None:
         return error_response('API tokens can only download encrypted backups', 403)
-    passphrase = os.environ.get('MINUSPOD_MASTER_PASSPHRASE')
+    passphrase = master_passphrase()[0]
     if encrypt_requested and not passphrase:
         logger.warning(
             "Encrypted database backup refused: encryption is unavailable ip=%s",
@@ -554,7 +559,7 @@ def export_config():
     from utils.gpu import get_gpu_device_name
     from webhook_service import load_webhooks
 
-    base_host = (urlsplit(os.environ.get('BASE_URL', 'http://localhost:8000')).hostname or '').lower()
+    base_host = (urlsplit(get_base_url()).hostname or '').lower()
     instance_hosts = frozenset({h for h in (base_host, 'localhost') if h})
     domain_identity = build_domain_identity(base_host)
 

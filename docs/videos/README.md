@@ -10,17 +10,19 @@ or music can be added in the posting app. The landscape cuts also play inline in
 
 | Video | Portrait | Landscape | Length | What it shows | Production |
 |---|---|---|---|---|---|
-| UI tour | [minuspod-demo.mp4](minuspod-demo.mp4) | [minuspod-demo-landscape.mp4](minuspod-demo-landscape.mp4) | 108 s | A tour of the web interface: the dashboard, the What's new dialog shown after an upgrade, the processing queue, detected ads, the waveform editor, review, patterns, search, stats, settings and the 32 themes. The tour ends with the processing mode select on Add feed, then YouTube feeds: adding a show by name, SponsorBlock marks, the episode rating and the YouTube settings. | Recorded from a running instance. |
+| UI tour | [minuspod-demo.mp4](minuspod-demo.mp4) | [minuspod-demo-landscape.mp4](minuspod-demo-landscape.mp4) | 115 s | A tour of the web interface: the dashboard, the What's new dialog shown after an upgrade, the processing queue, detected ads, the waveform editor, review, patterns, search, stats, settings and the 32 themes. The tour ends with the processing mode select on Add feed, then YouTube feeds: adding a show by name, SponsorBlock marks, the episode rating and the YouTube settings. | Recorded from a running instance. |
 | Getting started | [minuspod-getting-started.mp4](minuspod-getting-started.mp4) | [minuspod-getting-started-landscape.mp4](minuspod-getting-started-landscape.mp4) | 63 s | Adding a podcast on a phone and playing it without its ads, start to finish. In the installed app you search for a podcast, add it, watch the episode move through the queue and copy the feed URL. In a podcast app you paste the URL, follow the show, download the episode and play it. | Animated with placeholder data, source in [getting-started/](getting-started/). |
 | How it works | [minuspod-how-it-works.mp4](minuspod-how-it-works.mp4) | [minuspod-how-it-works-landscape.mp4](minuspod-how-it-works-landscape.mp4) | 107 s | Follows one episode through all eleven pipeline stages, from download and transcription through ad detection, validation and cutting to the published feed. The video ends with the learning loop and what happens when a stage fails. | Animated, source in [how-it-works/](how-it-works/). Follows [How It Works](../how-it-works.md) and [Episode Processing Workflows](../workflows.md). |
-| Review queue | [minuspod-review-queue.mp4](minuspod-review-queue.mp4) | [minuspod-review-queue-landscape.mp4](minuspod-review-queue-landscape.mp4) | 40 s | Takes a held detection from the queue to the waveform editor. The span is played and confirmed, the episode is recut, and the decision shows on the record. | Recorded. |
+| First-time setup | [minuspod-setup.mp4](minuspod-setup.mp4) | [minuspod-setup-landscape.mp4](minuspod-setup-landscape.mp4) | 42 s | Walks a fresh install through first-run setup in the browser: choosing a password, confirming the feed address, saving the encryption key, and choosing how to use AdSieve. | Recorded on a disposable instance with an empty data folder, opened on localhost so no setup token is asked. |
+| Review queue | [minuspod-review-queue.mp4](minuspod-review-queue.mp4) | [minuspod-review-queue-landscape.mp4](minuspod-review-queue-landscape.mp4) | 38 s | Takes a held detection from the queue to the waveform editor. The span is played and confirmed, the episode is recut, and the decision shows on the record. | Recorded. |
 | Audio cues | [minuspod-audio-cues.mp4](minuspod-audio-cues.mp4) | [minuspod-audio-cues-landscape.mp4](minuspod-audio-cues-landscape.mp4) | 44 s | Finds a show's ad-break chime on one episode, then shows the cue templates and their health on the feed, the cross-episode scan, cuts that snapped to a cue, and the cue settings. | Recorded. |
 | Processing modes | [minuspod-processing-modes.mp4](minuspod-processing-modes.mp4) | [minuspod-processing-modes-landscape.mp4](minuspod-processing-modes-landscape.mp4) | 73 s | Runs one episode under each of the five processing modes, then covers the segment categories and the remove, beep, keep and mark actions. | Animated, source in [processing-modes/](processing-modes/). |
 | Local feeds | [minuspod-local-feeds.mp4](minuspod-local-feeds.mp4) | [minuspod-local-feeds-landscape.mp4](minuspod-local-feeds-landscape.mp4) | 63 s | Creates a feed from your own files with cover art, uploads an episode, runs it through the pipeline and finds it next to your subscriptions. | Recorded. |
 | Providers and cost | [minuspod-providers.mp4](minuspod-providers.mp4) | [minuspod-providers-landscape.mp4](minuspod-providers-landscape.mp4) | 48 s | Shows the two provider slots, a model picked for each stage, failover, and the spend ledger from provider down to a single episode. | Recorded. |
 | Podcasting 2.0 | [minuspod-podcasting-2.mp4](minuspod-podcasting-2.mp4) | [minuspod-podcasting-2-landscape.mp4](minuspod-podcasting-2-landscape.mp4) | 37 s | Shows chapters and a transcript for the cut audio, the namespace tags in the served feed, and the chapter settings. | Recorded, plus one rendered feed excerpt. |
-| Patterns | [minuspod-patterns.mp4](minuspod-patterns.mp4) | [minuspod-patterns-landscape.mp4](minuspod-patterns-landscape.mp4) | 70 s | Shows the list of learned patterns, a pattern created from a confirmed detection, and its detail and edit forms. Merge suggestions and a Pattern Cleanup run come next, from Run now to approve and undo. | Recorded. |
+| Patterns | [minuspod-patterns.mp4](minuspod-patterns.mp4) | [minuspod-patterns-landscape.mp4](minuspod-patterns-landscape.mp4) | 57 s | Shows the list of learned patterns and the detail and edit forms of one pattern. A Pattern Cleanup run comes next, from Run now to approve and undo, then the cleanup ledger on a phone. | Recorded. |
 | YouTube feeds | [minuspod-youtube.mp4](minuspod-youtube.mp4) | [minuspod-youtube-landscape.mp4](minuspod-youtube-landscape.mp4) | 71 s | Adds a YouTube show by searching for its name and previewing it, then opens the feed page and its YouTube panel. The rest covers SponsorBlock marks on an episode, rating, submitting reviewed segments, the status bar during a SponsorBlock outage, and the settings with a generated user ID. | Recorded. Rating, submit and generate are answered by in-page mocks. |
+| AdSieve | [minuspod-adsieve.mp4](minuspod-adsieve.mp4) | [minuspod-adsieve-landscape.mp4](minuspod-adsieve-landscape.mp4) | 62 s | Shows the AdSieve setting and its instance ID, then AdSieve patterns on the Patterns page with voting and Protect from sync. Next it shares one of your own patterns, from the readiness check to the sent result, and it ends on the AdSieve statistics on a phone. | Recorded. Votes, Protect from sync and the submit are answered by in-page mocks. The readiness check is the real read-only call. |
 
 ## Rebuilding the animated videos
 
@@ -32,7 +34,7 @@ frame driver they share live in [lib/canvas.js](lib/canvas.js). Every frame is a
 pure function of time, so [render.mjs](render.mjs) steps `window.render(t)` at
 30 fps, screenshots each frame with Playwright, and ffmpeg encodes the sequence.
 The logo comes from `frontend/public/logo-dark.svg` and the colors mirror the
-app's dark theme tokens, so the video tracks the app's own look.
+app's default Ayu dark theme tokens, so the video tracks the app's own look.
 The getting-started page also loads `frontend/public/icon-512.png` for the app
 icon and the cover badge, and the podcast app it shows is invented.
 
@@ -78,7 +80,7 @@ instance, driven by Playwright so every take is the same. The tooling lives in
 | `devices.json` | Pixel size, scale factor and default X display of the phone, laptop and desktop shapes. |
 | `screenshot.mjs` | Headless screenshot of a page after some actions, for planning a beat before recording it. |
 | `beats/<video>.mjs` | The beats of one video: a device, a URL, off-camera setup and the on-camera actions. |
-| `beats/<video>.json` | The cut: which clip, from when, for how long, with what caption, framed how. |
+| `beats/<video>.json` | The cut: which clip, from when, for how long, with what caption, framed how. An optional `"crf"` (default 18) sets the H.264 quality, so a long landscape cut can fit under the upload cap; the UI tour uses 23. |
 | `compose.py` | Frames each clip in a phone or laptop shape, adds the caption, joins the beats with crossfades. |
 | `targets.example.json` | The instance URL, the feeds and episodes each video uses, and the strings that must never appear. |
 | `feedcard.mjs` | Renders a served RSS feed as a code card clip, for the Podcasting 2.0 video. |
@@ -126,7 +128,7 @@ from Liberation Sans.
    the `output` field of the beats file. Pass beat indexes after the mode to
    rebuild only those segments while tuning a crop or a caption.
 
-A beat may export a `mock(page, T)` hook that registers `page.route` handlers before navigation. The YouTube beats use it to answer rating, submit and generate in the page, so the instance is untouched.
+A beat may export a `mock(page, T)` hook that registers `page.route` handlers before navigation. The YouTube beats use it to answer rating, submit and generate in the page, so the instance is untouched. The AdSieve beats do the same for votes, Protect from sync and submit, let the read-only readiness check through with a placeholder Show ID, and add a catch-all that aborts any other write, so nothing is written to the instance or sent to AdSieve.
 
 The UI tour beats live in `beats/demo.mjs` and are read-only: they navigate, scroll and open dialogs, and never save, confirm, rate, submit or generate anything.
 
@@ -138,15 +140,27 @@ detection call. Take a
 configuration export and a database backup first, and point `targets.json` at
 an episode you are happy to see change.
 
-Three safeguards keep instance details out of the video. Before a take, and
+The setup video needs a fresh data folder, so it runs against a disposable instance with `MINUSPOD_REQUIRE_AUTH=true` and no `BASE_URL`, setup token or passphrase, opened directly on localhost. Its beats file sets `SETTINGS` for no session cookie, a drawn pointer and visible password inputs. Point `TARGETS` at a targets file for that instance and reset the data folder before every take.
+
+Five safeguards keep instance details out of the video. Before a take, and
 every 400 ms while it runs, `hideSensitive` walks the rendered text, image alt
 text and input values, a dropdown's selected value included. It blanks the row or field
 around anything that matches a pattern from `targets.json`, and around any URL
-in an input. `leakCheck` runs the same walk and refuses the take if a match is
+in an input, except the default AdSieve server URL. Empty inputs are never hits. `leakCheck` runs the same walk and refuses the take if a match is
 still visible, so a dialog or toast opened mid-beat is covered too. After
 composing, `ocrcheck.py out/*.mp4` reads every second of the finished video,
 because the frontend can draw text the DOM check does not see, such as chart
 labels on a canvas.
+
+Two more work on what the page receives. When `targets.json` has `excludeShows`,
+`dropExcludedShows` filters the app's own `GET /api/v1/` JSON responses in the
+browser and removes any list item that mentions an excluded show, so no card,
+chart bar, search row or dropdown entry is drawn for it. Nothing is sent to or
+changed on the instance. Episode ids shown as text, "episode" followed by 8 hex
+characters, are rewritten on the page to the placeholder `a1b2c3d4` instead of
+being blanked. A pattern dialog's "Origin episode" and "Podcast" values become
+`a1b2c3d4e5f6` and `example-podcast` the same way, as soon as the dialog opens,
+and `leakCheck` refuses a take if "Origin episode" shows anything else.
 
 To add a video, write `beats/<name>.mjs` with a `BEATS` object (`dev`, `url`
 or a function of the targets, optional `prep`, `run`), a matching
@@ -173,6 +187,7 @@ and the doc that covers the feature carries that URL on a line of its own:
 | UI tour | [Project README](../../README.md), [Web Interface](../web-interface.md) |
 | Getting started | [Project README, Quick start](../../README.md#quick-start), [Finding Feeds & Usage](../feeds-and-usage.md) |
 | How it works | [How It Works](../how-it-works.md) |
+| First-time setup | [Installation, Quick Start](../installation.md#quick-start), [Docker Desktop](../docker-desktop.md#open-minuspod-and-add-a-feed) |
 | Review queue | [Web Interface, Held for Review](../web-interface.md#held-for-review) |
 | Audio cues | [Audio Cue Detection](../audio-cues.md) |
 | Processing modes | [Episode Processing Workflows, Processing modes](../workflows.md#processing-modes) |
@@ -181,6 +196,7 @@ and the doc that covers the feature carries that URL on a line of its own:
 | Podcasting 2.0 | [Podcasting 2.0](../podcasting-2.0.md) |
 | Patterns | [Pattern Cleanup](../pattern-cleanup.md) |
 | YouTube feeds | [YouTube Feeds](../youtube-feeds.md) |
+| AdSieve | [AdSieve](../adsieve.md) |
 
 To replace a video, re-record or re-render it and commit the new files here.
 Then drag the new landscape file into a comment on a pull request or issue in

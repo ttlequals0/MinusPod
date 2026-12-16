@@ -12,7 +12,7 @@
 - [Optional](#optional)
 - [Deprecated](#deprecated)
 
-After editing `.env`, run `docker compose up -d`. `docker compose restart` keeps the old values.
+After you edit `.env`, run `docker compose up -d` (for the CPU file, `docker compose -f docker-compose.cpu.yml up -d`). `docker compose restart` keeps the old values. A fresh install needs no `.env` at all: the password, feed address and encryption key are set in the browser, and a value set here wins over the same setting saved in the app.
 
 **Standard** is what a typical deployment sets, **Security** is hardening, **Advanced** holds tuning knobs, and **Optional** holds opt-in features.
 
@@ -33,7 +33,7 @@ After editing `.env`, run `docker compose up -d`. `docker compose restart` keeps
 | `ANTHROPIC_BASE_URL` | _(anthropic default)_ | Anthropic API base URL. Override for private proxies. |
 | `OPENAI_API_KEY` | `not-needed` | API key for OpenAI-compatible endpoint (not required for Ollama or local wrappers). An empty value counts as unset. |
 | `OPENAI_MODEL` | _(none)_ | Model id that seeds `claude_model`, `verification_model`, and `chapters_model` whenever one of those settings is unset. No shipped default exists: **required for Ollama** (e.g. `qwen3:14b`) and needed for OpenAI-compatible/OpenRouter unless you pick a model in Settings > AI and transcription > AI models. Once a setting has a stored value the env var no longer touches it. Processing fails, with a message pointing at AI models, until every model setting is configured. There is no `LLM_MODEL` variable. |
-| `BASE_URL` | `http://localhost:8000` | Public URL for generated feed links |
+| `BASE_URL` | _(unset)_ | Public URL for generated feed links. Optional: the address can be saved on the setup screen or under Settings instead. When set, it wins over the saved address and locks the Settings field. With neither, links use `http://localhost:8000`. |
 | `UI_BASE_URL` | _(falls back to BASE_URL)_ | Public URL for UI links in webhooks (set if UI is on a different domain than feeds) |
 | `WHISPER_MODEL` | `small` (GPU), `tiny` (CPU image) | faster-whisper backend only. Model size. `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`, plus `.en` variants |
 | `WHISPER_DEVICE` | `cuda` (GPU image), `cpu` (CPU image/source) | `cuda` or `cpu`; applies to both local backends. Set to `cpu` with the CPU image or remote backend. Seeds the **Device** setting in Settings > AI and transcription > Transcription (`auto`, `cpu` or `cuda`); the stored setting wins once saved. |
@@ -64,11 +64,12 @@ After editing `.env`, run `docker compose up -d`. `docker compose restart` keeps
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MINUSPOD_MASTER_PASSPHRASE` | _(unset)_ | Unlocks encrypted provider-key store. Strongly recommended for production; first boot migrates plaintext rows to `enc:v1:`. Losing it makes stored keys unrecoverable (env fallback still works). |
+| `MINUSPOD_MASTER_PASSPHRASE` | _(unset)_ | Unlocks the encrypted provider-key store. Optional: a fresh install with no password and no stored provider keys generates a key file in the data directory instead, and the setup screen shows it once to back up. When set, it always wins over the generated key. Setting it on an install that ran without one migrates plaintext rows to `enc:v1:` on the next boot. Losing the passphrase or key makes stored keys unrecoverable (env fallback still works). |
 | `MINUSPOD_REQUIRE_AUTH` | `true` in Compose | Refuse the API until an application password is set. Direct source runs default to `false` for development compatibility. |
-| `MINUSPOD_SETUP_TOKEN` | _(unset)_ | One-time header value for first-password setup. When set, every peer except direct loopback must send it as `X-MinusPod-Setup-Token`, including a browser on the same computer through a published Docker port (it arrives from the Docker bridge) and other private addresses, whether or not `MINUSPOD_REQUIRE_AUTH` is on. Remove it after setup. |
+| `MINUSPOD_SETUP_TOKEN` | _(unset)_ | One-time header value for first-password setup. Optional. With it unset, first-time setup from a direct connection on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10` needs no token. A generated one-time token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`) or from any other address, including the carrier-grade NAT range `100.64.0.0/10` that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED` is true. MinusPod logs it once at startup (`docker compose logs minuspod`) and deletes it when the password is set. A value set here wins over the generated token. When set, every peer except direct loopback must send it as `X-MinusPod-Setup-Token`, including Docker bridge and other private addresses, whether or not `MINUSPOD_REQUIRE_AUTH` is on. Remove it after setup. |
+| `MINUSPOD_SETUP_TOKEN_REQUIRED` | _(unset)_ | Set to `true` to require the generated setup token from every caller except a direct loopback connection, including callers on a private network. A `MINUSPOD_SETUP_TOKEN` value already requires it. |
 | `MINUSPOD_ALLOW_PUBLIC_PROCESSING` | `false` in Compose | Allow an unauthenticated podcast request to start processing an unprocessed episode. Authenticated feed credentials can start processing regardless. Direct source runs default to `true` for compatibility. |
-| `SESSION_COOKIE_SECURE` | `auto` in Compose | Follow `BASE_URL`. Set `true` or `false` only when proxy termination makes that result incorrect. An unset value uses the same automatic behavior. |
+| `SESSION_COOKIE_SECURE` | `auto` in Compose | `auto` (or unset) follows the feed address: an environment `BASE_URL` decides at startup. Otherwise the cookie is Secure when the request is HTTPS or the saved feed address is https, so a saved http address never makes an HTTPS request non-Secure. Set `true` or `false` only when proxy termination makes that result incorrect; an explicit value always wins. |
 | `SESSION_COOKIE_SAMESITE` | `Strict` | Override to `Lax` only if a specific integration breaks. |
 | `MINUSPOD_ENABLE_HSTS` | `false` | Set to `true` once the deployment is HTTPS-only. Do not enable it on a dual-protocol setup: HSTS pins browsers to HTTPS. |
 | `MINUSPOD_URL_PREFIX` | empty | Serve the app under a reverse-proxy sub-path such as `/minuspod`, so the UI is at `/minuspod/ui/` and feeds at `/minuspod/<slug>`. `BASE_URL` must include the same prefix. The first segment cannot be `ui`, `api`, `episodes`, `health`, `opml` or `login`. See [Sub-path hosting](DEPLOYMENT.md#sub-path-hosting). |

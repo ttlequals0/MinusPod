@@ -11,6 +11,7 @@
 - [Authenticated feeds](#authenticated-feeds-optional)
 - [Provider admission controls](#provider-admission-controls)
 - [Data storage](#data-storage)
+- [Provider key encryption](#provider-key-encryption)
 - [Database backups](#database-backup-sensitivity)
 - [Restore and passphrase rotation](#restore-and-passphrase-rotation)
 - [Custom assets](#custom-assets-optional)
@@ -19,7 +20,7 @@
 
 ### Local access
 
-MinusPod does not need a public address when your podcast app fetches feeds from the phone or computer it runs on. Set `BASE_URL` to an address that device can reach, such as `http://192.168.1.50:8000`, a `.local` name or a VPN address. [Listen on your phone](docker-desktop.md#listen-on-your-phone) has the steps.
+MinusPod does not need a public address when your podcast app fetches feeds from the phone or computer it runs on. Set the feed address (under Settings, or with `BASE_URL`) to an address that device can reach, such as `http://192.168.1.50:8000`, a `.local` name or a VPN address. [Listen on your phone](docker-desktop.md#listen-on-your-phone) has the steps.
 
 An app that fetches feeds from its vendor's servers cannot reach a private address, even when the phone is on the same Wi-Fi as MinusPod. Those apps need a public URL, for example through the [Cloudflare tunnel](#cloudflare-tunnel).
 
@@ -67,7 +68,7 @@ The tunnel exposes the admin interface to the public internet. Unless all of the
 
 1. Set a password via Settings > Data and security > Security.
 2. `SESSION_COOKIE_SECURE=true` (the default).
-3. `MINUSPOD_MASTER_PASSPHRASE` set so provider API keys are encrypted at rest.
+3. An encryption key so provider API keys are encrypted at rest: your own `MINUSPOD_MASTER_PASSPHRASE`, or the key a fresh install generates (see [Provider key encryption](#provider-key-encryption)).
 4. Cloudflare WAF rule blocking `/ui` and `/api` (see below). The docs and OpenAPI spec live under `/api/v1/docs` and `/api/v1/openapi.yaml`, so they're already covered by the `/api` block.
 5. `MINUSPOD_TRUSTED_PROXY_COUNT=1` (see [Client IP for login lockout](#client-ip-for-login-lockout)).
 
@@ -81,7 +82,7 @@ The login lockout (5 fails / 15 min / 15 min block) keys on `request.remote_addr
 - Multi-proxy chain (e.g., Cloudflare -> nginx -> MinusPod): set the count to the number of proxies you actually trust. Too high a count lets an attacker spoof their client IP by prepending entries to `X-Forwarded-For`.
 - Forwarded headers are honored only when the connecting peer is a trusted proxy: `MINUSPOD_TRUSTED_PROXIES` (comma-separated IPs or CIDRs), defaulting to loopback and private ranges.
 - When a proxy or tunnel is the only entry point, set `MINUSPOD_TRUSTED_PROXIES` to its address. Also set `MINUSPOD_BIND_ADDRESS=127.0.0.1`, or remove the published host port, so clients cannot reach the app directly.
-- First-run setup without a token is allowed only from a direct loopback connection with no forwarding headers.
+- First-run setup without a token is allowed from a direct loopback connection, or from a private or link-local address (listed under Security recommendations) when MinusPod generated the token. A request with a forwarding header always needs the token.
 
 **Leaving `MINUSPOD_TRUSTED_PROXY_COUNT=0` on a proxy-fronted deployment has these effects:**
 
@@ -112,11 +113,11 @@ Operator checklist:
 
 - Serve over HTTPS (`SESSION_COOKIE_SECURE=true` is the default).
 - `MINUSPOD_TRUSTED_PROXY_COUNT=1` if behind a reverse proxy (see above).
-- `MINUSPOD_MASTER_PASSPHRASE` set so provider keys encrypt at rest. The
-  passphrase encrypts stored API keys; it is not a login credential and does not
-  restrict access on its own. The instance stays open until a login password is
-  also set.
-- Set a password in Settings > Data and security > Security. **Without one the instance is fully open**: anyone with network access can read everything, change settings, delete feeds, and download a full database backup over the API. With `MINUSPOD_MASTER_PASSPHRASE` unset, that backup also carries the session-signing key and provider keys in plaintext.
+- An encryption key so provider keys encrypt at rest: `MINUSPOD_MASTER_PASSPHRASE`,
+  or the key a fresh install generates. The key encrypts stored API keys; it is not
+  a login credential and does not restrict access on its own. The instance stays open
+  until a login password is also set.
+- Set a password in Settings > Data and security > Security. **Without one the instance is fully open**: anyone with network access can read everything, change settings, delete feeds, and download a full database backup over the API. With no encryption key, that backup also carries the session-signing key and provider keys in plaintext.
 - `MINUSPOD_ENABLE_HSTS=true` once the deployment is HTTPS-only.
 - WAF block on `/ui` and `/api`. Public feed paths must stay reachable: `/<slug>`, `/episodes/<slug>/<episode>.mp3`, `.vtt`, `/chapters.json`, and `/api/v1/feeds/<slug>/artwork`. With `MINUSPOD_URL_PREFIX` set, every path here and the `/ui` and `/api` expression below gain the prefix.
 
@@ -124,7 +125,11 @@ MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork ma
 
 Compose requires a password before normal API use.
 
-- First-time setup: only a direct loopback connection needs no token. A browser on the same computer reaching a published Docker port is not loopback and needs the token. Remote setup needs `MINUSPOD_SETUP_TOKEN` in the `X-MinusPod-Setup-Token` header. When the variable is set, the token is required even if `MINUSPOD_REQUIRE_AUTH` is off; direct loopback still needs none.
+- First-time setup: from a direct connection (no `X-Forwarded-For` or `Forwarded` header) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10`, the page needs no token. Open it and set a password. A setup token is needed when the page is reached through a reverse proxy or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
+  - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted when the password is set.
+  - `MINUSPOD_SETUP_TOKEN` in the environment still works and wins over the generated one. When it is set, the token is required from every caller except a direct loopback connection, even if `MINUSPOD_REQUIRE_AUTH` is off. Remove it after setup.
+  - Until a password is set, anyone who can reach the page on the local network can set it, so set one right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
+  - If the token does not work, see [Cannot get past the setup screen](troubleshooting.md#cannot-get-past-the-setup-screen).
 - Later changes use the current password instead of CSRF.
 - A normal session lasts 24 hours from its last use by default. A sign-in that ticks "Remember me" lasts 30 days from its last use. Set both lengths in Settings > Data and security > Security. Leave "Remember me" unticked on a shared device.
 - Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's.
@@ -262,11 +267,26 @@ All data is stored in the `./data` directory:
 
 Runs as UID 1000 (`minuspod`). First boot chowns the data volume, then drops privileges. Override with `APP_UID` / `APP_GID` if your host volume belongs to a different UID, or bypass entirely with `docker run --user <N>`.
 
+### Provider key encryption
+
+Provider API keys saved through the UI or API are encrypted at rest with a key derived from a passphrase. The passphrase comes from one of two places:
+
+| Source | When | Where it lives |
+|---|---|---|
+| `MINUSPOD_MASTER_PASSPHRASE` | You set it in the environment. | Your `.env` or deployment. It always wins over a generated key. |
+| Generated key | A fresh install: no `MINUSPOD_MASTER_PASSPHRASE`, no password and no stored provider keys. | A file named `.encryption_key` in the data directory, mode `0600`. |
+
+- The setup screen shows a generated key once so you can save a copy. Settings > Data and security > Security shows it again and records whether you confirmed saving it. The same value is served by `GET /api/v1/setup/encryption-key`, which needs a browser session and a password. If the setup screen cannot load the key, you can retry or skip. Skipping does not mark the key as saved, and Settings > Data and security > Security keeps a reminder until you confirm.
+- The key is needed to restore an encrypted database backup. Keep a copy somewhere other than beside the backup.
+- An install that already ran without a passphrase is not changed: no key is generated and existing provider keys stay as they are until you set `MINUSPOD_MASTER_PASSPHRASE`.
+- A key stored beside the database does not protect a copy of the whole data folder. Anyone who copies the folder gets the database and the key together. Set your own `MINUSPOD_MASTER_PASSPHRASE`, kept outside the data folder, if that matters to you.
+- To move from a generated key to your own passphrase, stop every worker and run `python scripts/rotate_master_passphrase.py`. Enter the new passphrase twice (the script does not ask for the current one when the key is generated), then set `MINUSPOD_MASTER_PASSPHRASE` to the new value before starting MinusPod. Once every value is verified under the new passphrase, the script renames the key file to `.encryption_key.retired-<timestamp>` in the data directory. It is never deleted, and you still need it to open backups made before the rotation. The in-app rotation (`POST /api/v1/settings/providers/rotate-passphrase`) only reports that rotation must run offline. See [Restore and passphrase rotation](#restore-and-passphrase-rotation).
+
 ### Database backup sensitivity
 
 The SQLite backup files produced by `GET /api/v1/system/backup`, by the periodic cleanup task, and by scheduled backups (see below) all contain:
 
-- Provider API keys (encrypted with `MINUSPOD_MASTER_PASSPHRASE` when set; plaintext legacy rows otherwise)
+- Provider API keys (encrypted with `MINUSPOD_MASTER_PASSPHRASE` or the generated key when one exists; plaintext legacy rows otherwise)
 - Flask session signing key
 - Webhook HMAC secrets
 - Password hash (scrypt)
@@ -274,8 +294,8 @@ The SQLite backup files produced by `GET /api/v1/system/backup`, by the periodic
 
 Treat the file like a credential. `GET /api/v1/system/backup` requests an encrypted download by default.
 
-- Encryption requires `MINUSPOD_MASTER_PASSPHRASE` and a restart after setting it.
-- Without the passphrase the request returns HTTP 409 `backup_encryption_unavailable`; an encryption failure returns HTTP 500. Neither falls back to plaintext.
+- Encryption requires an encryption key: `MINUSPOD_MASTER_PASSPHRASE` (run `docker compose up -d` after setting it) or the generated key.
+- Without a key the request returns HTTP 409 `backup_encryption_unavailable`; an encryption failure returns HTTP 500. Neither falls back to plaintext.
 - Plaintext requires an explicit `encrypted=false` query, and the web UI puts that download behind a separate warning and confirmation.
 - The audit log records whether each download was encrypted.
 
@@ -307,6 +327,17 @@ MINUSPOD_MASTER_PASSPHRASE=your-passphrase \
 
 The restore command refuses an existing destination and stale `-wal` or `-shm` sidecars, verifies `PRAGMA integrity_check`, and publishes with mode `0600`.
 
+The script finds the passphrase itself: `MINUSPOD_MASTER_PASSPHRASE` wins, otherwise it reads the generated key file in the data directory. Leave the variable off when this data directory made the backup.
+
+A fresh install or another machine has its own generated key, which cannot open the backup. To restore there:
+
+1. Stop the app.
+2. Set `MINUSPOD_MASTER_PASSPHRASE` to the saved key, or replace the key file (`.encryption_key`) in the data directory with the saved key.
+3. Run `restore_backup.py` as above.
+4. Start the app with that same setting.
+
+Without the saved key, the provider keys in the backup cannot be recovered. This is why the setup screen asks you to save it.
+
 Keep the old `podcast.db` until the prepared file passes review. With every worker stopped, move the old database and its sidecars out of the data directory, move the prepared file to `podcast.db`, then start MinusPod. Never place a restored database beside stale sidecars from another database.
 
 Rotate the provider-key passphrase offline:
@@ -315,14 +346,14 @@ Rotate the provider-key passphrase offline:
 python scripts/rotate_master_passphrase.py
 ```
 
-The script refuses to run while an application worker is running. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
+The script refuses to run while an application worker is running, and it asks for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
 
 ### Decrypting a backup
 
-Encrypted `MPBK02` backup files use AES-GCM with a key derived from `MINUSPOD_MASTER_PASSPHRASE` via PBKDF2 with 600,000 iterations and SHA-256. Decryption needs two things:
+Encrypted `MPBK02` backup files use AES-GCM with a key derived from the encryption passphrase via PBKDF2 with 600,000 iterations and SHA-256. Decryption needs two things:
 
 1. The encrypted file.
-2. The same `MINUSPOD_MASTER_PASSPHRASE` that produced it.
+2. The same passphrase that produced it: your `MINUSPOD_MASTER_PASSPHRASE`, or the generated key. `decrypt_backup.py` finds it the way `restore_backup.py` does. `decrypt_backup_standalone.py` has no app imports, so for a generated key set `MINUSPOD_MASTER_PASSPHRASE` to the key when you run it.
 
 The ship-in-repo CLI handles this:
 

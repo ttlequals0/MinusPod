@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -279,6 +280,65 @@ describe('CollapsibleSection body clipping', () => {
       });
       expect(body().style.maxHeight).toBe('0px');
       expect(body().className).toContain('overflow-hidden');
+    } finally {
+      height.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('settles to none when a throttled collapse frame is still queued as the section opens', () => {
+    vi.useFakeTimers();
+    const queue = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { queue.set(nextId, cb); return nextId++; });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { queue.delete(id); });
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+    try {
+      render(
+        <CollapsibleSection title="Clip Section" storageKey="clip-throttled" defaultOpen={false}>
+          <div>body content</div>
+        </CollapsibleSection>,
+      );
+      // The mount-time collapse frame has not run yet when the user opens the section.
+      toggle();
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(body().style.maxHeight).toBe('none');
+      // A throttled tab runs the stale frame late.
+      act(() => { [...queue.values()].forEach((cb) => cb(0)); queue.clear(); });
+      expect(body().style.maxHeight).toBe('none');
+      expect(body().className).not.toContain('overflow-hidden');
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not clip content that grows after the section has opened', () => {
+    vi.useFakeTimers();
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+    function Growing() {
+      const [more, setMore] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setMore(true)}>grow</button>
+          <div>body content</div>
+          {more && <div>late rows</div>}
+        </>
+      );
+    }
+    try {
+      render(
+        <CollapsibleSection title="Clip Section" storageKey="clip-grow" defaultOpen={false}>
+          <Growing />
+        </CollapsibleSection>,
+      );
+      toggle();
+      act(() => { vi.advanceTimersByTime(300); });
+      act(() => { screen.getByRole('button', { name: 'grow' }).click(); });
+      expect(screen.getByText('late rows')).toBeTruthy();
+      expect(body().style.maxHeight).toBe('none');
+      expect(body().className).not.toContain('overflow-hidden');
     } finally {
       height.mockRestore();
       vi.useRealTimers();

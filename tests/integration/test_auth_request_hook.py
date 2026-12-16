@@ -174,18 +174,21 @@ def test_anonymous_page_requests_survive_a_database_failure(client, db_down, pat
 
 
 def test_signed_in_page_gets_a_csrf_cookie_with_one_read_per_setting(client, db, clock, monkeypatch):
+    monkeypatch.delenv('BASE_URL', raising=False)
     _signed_in(client, db, clock)
     reads = _count_reads(monkeypatch)
     resp = client.get('/ui/')
     assert _set_cookie(resp, CSRF_COOKIE_NAME) is not None
+    # base_url: the Secure flag follows the saved address when env BASE_URL is unset, read once per request
     assert sorted(reads) == sorted(['app_password', auth_state.AUTH_GENERATION_KEY,
-                                    'session_lifetime_hours'])
+                                    'session_lifetime_hours', 'base_url'])
 
 
 def test_no_password_anonymous_status_is_authenticated(client, db):
     db.set_setting('app_password', '')
     assert client.get('/api/v1/auth/status').get_json() == {
-        'passwordSet': False, 'authenticated': True, 'setupRequired': False, 'setupAccess': 'none'}
+        'passwordSet': False, 'authenticated': True, 'setupRequired': False, 'setupAccess': 'none',
+        'setupTokenSource': None, 'setupComplete': False}
 
 
 @pytest.fixture
@@ -210,7 +213,7 @@ def test_setup_token_gate_reads_the_password_itself(hookless_client, db, monkeyp
     db.set_setting('app_password', '')
     monkeypatch.setenv('MINUSPOD_REQUIRE_AUTH', 'true')
     resp = hookless_client.put('/api/v1/auth/password', json={'newPassword': PW},
-                               environ_base={'REMOTE_ADDR': '203.0.113.10'})
+                               environ_base={'REMOTE_ADDR': '93.184.216.34'})
     assert resp.status_code == 403
     assert not db.get_setting('app_password')
 
@@ -223,12 +226,12 @@ def first_run_gate(db, monkeypatch):
 
 
 @pytest.mark.parametrize('peer, headers, status', [
-    ('203.0.113.10', {'X-Forwarded-For': '127.0.0.1'}, 403),
-    ('127.0.0.1', {'X-Forwarded-For': '203.0.113.10'}, 403),
-    ('127.0.0.1', {'Forwarded': 'for=203.0.113.10'}, 403),
+    ('93.184.216.34', {'X-Forwarded-For': '127.0.0.1'}, 403),
+    ('127.0.0.1', {'X-Forwarded-For': '93.184.216.34'}, 403),
+    ('127.0.0.1', {'Forwarded': 'for=93.184.216.34'}, 403),
     ('127.0.0.1', {}, None),
     ('::ffff:127.0.0.1', {}, None),
-    ('::ffff:203.0.113.5', {}, 403),
+    ('::ffff:93.184.216.35', {}, 403),
 ])
 def test_setup_loopback_exemption_needs_a_direct_loopback_peer(hookless_client, first_run_gate, peer, headers, status):
     resp = hookless_client.put('/api/v1/auth/password', json={'newPassword': PW},
@@ -241,7 +244,7 @@ def test_setup_uses_the_direct_socket_peer(hookless_client, first_run_gate):
     resp = hookless_client.put(
         '/api/v1/auth/password', json={'newPassword': PW},
         environ_base={'REMOTE_ADDR': '127.0.0.1',
-                      'minuspod.direct_peer': '203.0.113.10'})
+                      'minuspod.direct_peer': '93.184.216.34'})
     assert resp.status_code == 403
 
 
@@ -301,7 +304,7 @@ def test_blank_stored_session_lengths_export_report_the_default_and_log_in(clien
     assert (body['sessionLifetimeHours']['value'], body['sessionRememberDays']['value']) == (24, 30)
     client.post('/api/v1/auth/logout')
     resp = client.post('/api/v1/auth/login', json={'password': PW},
-                       environ_base={'REMOTE_ADDR': '203.0.113.10'})
+                       environ_base={'REMOTE_ADDR': '93.184.216.34'})
     assert resp.status_code == 200, resp.get_json()
     assert abs(_lifetime_seconds(_set_cookie(resp, 'session')) - 24 * 3600) < 60
 

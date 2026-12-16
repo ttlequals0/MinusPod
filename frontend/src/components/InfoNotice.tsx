@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { touchTarget } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 
-export const NO_LLM_DOCS_URL = 'https://docs.minuspod.app/llm-providers/#running-without-an-llm';
-export const REVIEWER_DOCS_URL = 'https://docs.minuspod.app/configuration/#ad-reviewer';
+export const NO_LLM_DOCS_URL = 'https://minuspod.app/docs/llm-providers/#running-without-an-llm';
+export const REVIEWER_DOCS_URL = 'https://minuspod.app/docs/configuration/#ad-reviewer';
 
 interface InfoNoticeProps {
   children: ReactNode;

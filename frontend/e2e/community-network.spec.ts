@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { apiPath, fulfillJson, notMocked } from './fixtures/api-mock';
 import { shoot, SHOTS } from './fixtures/shots';
 import { sharedStub, sponsorRow, syncStatus } from './fixtures/stubs';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
@@ -56,8 +57,7 @@ interface Mock { sponsorStatus?: string; statsStatus?: string; previews?: unknow
 
 async function mockApi(page: Page, { sponsorStatus = 'ok', statsStatus = 'ok', previews }: Mock = {}) {
   await page.route('**/api/v1/**', async (route: Route) => {
-    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
-    let status = 200;
+    const p = apiPath(route);
     let body: unknown;
     if (p === '/sponsors') body = { sponsors: LOCAL };
     else if (p === '/community-patterns/network-sponsors') body = NETWORK(sponsorStatus);
@@ -74,8 +74,8 @@ async function mockApi(page: Page, { sponsorStatus = 'ok', statsStatus = 'ok', p
       body = preview(sent.overrides?.['101']?.sponsor ?? 'Acme', !sent.overrides?.['101']);
     } else if (p === '/feeds') body = { feeds: [] };
     else if (sharedStub(p) !== undefined) body = sharedStub(p);
-    else { status = 503; body = { error: 'not mocked' }; }
-    await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    else return notMocked(route);
+    await fulfillJson(route, 200, body);
   });
 }
 

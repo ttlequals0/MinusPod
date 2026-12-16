@@ -253,8 +253,8 @@ _secret_state_logged = False
 def _log_snapshot_secret_state(db, final, summary) -> None:
     """Log once per process what a snapshot exposes.
 
-    Provider secrets are ciphertext whenever MINUSPOD_MASTER_PASSPHRASE is set (Database.set_secret
-    encrypts on write), so a passphrase is the safe case; the exposed case is a snapshot with none.
+    Provider secrets are ciphertext whenever an encryption key exists (Database.set_secret
+    encrypts on write), so a key is the safe case; the exposed case is a snapshot with none.
     """
     global _secret_state_logged
     if _secret_state_logged:
@@ -281,7 +281,7 @@ def _log_snapshot_secret_state(db, final, summary) -> None:
         logger.info(
             'db_backup: snapshot at %s has encrypted provider secrets. The '
             'key-derivation salt is inside the file, so keep the passphrase '
-            'somewhere other than beside the backup. %s',
+            '(or the generated key shown in the app) somewhere other than beside the backup. %s',
             final, summary,
         )
     else:

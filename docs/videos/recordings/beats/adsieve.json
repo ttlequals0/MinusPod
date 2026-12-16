@@ -1,0 +1,18 @@
+{
+ "output": "minuspod-adsieve",
+ "crf": 23,
+ "beats": [
+  {"card": true, "dur": 3.4, "head": "", "sub": "MinusPod learns ad patterns. AdSieve lets instances share them.", "logo": "logo-dark.png"},
+  {"clip": "settings", "dev": "laptop", "start": 0.4, "dur": 5.5, "crop": [200, 60, 1600, 1740], "head": "You choose first.", "sub": "Receive only, receive and contribute, or neither. Nothing is sent to AdSieve until you answer."},
+  {"clip": "settings", "dev": "laptop", "start": 7.2, "dur": 5.5, "crop": [200, 60, 1600, 1740], "head": "A random ID goes with your votes.", "sub": "AdSieve keeps only its hash. Feed names, feed URLs and episode IDs are never sent."},
+  {"clip": "cards", "dev": "phone", "start": 1.2, "dur": 7.4, "head": "Patterns that others learned.", "sub": "Filter by source to see what AdSieve sent. Unproven means it has not matched on your feeds yet."},
+  {"clip": "cards", "dev": "phone", "start": 9.0, "dur": 8.2, "head": "Vote on what you receive.", "sub": "A thumbs up marks a pattern good. A downvote asks for a reason and turns it off here."},
+  {"clip": "cards", "dev": "phone", "start": 18.2, "dur": 5.0, "head": "Protect the ones you rely on.", "sub": "Protect from sync keeps an AdSieve pattern as it is. A sync never changes your own patterns."},
+  {"clip": "share", "dev": "laptop", "start": 8.4, "dur": 4.6, "crop": [0, 40, 2000, 1580], "head": "Share a pattern of your own.", "sub": "The Share tab checks readiness first and lists exactly what would be sent."},
+  {"clip": "share", "dev": "laptop", "start": 13.0, "dur": 4.8, "crop": [0, 40, 2000, 1580], "head": "The narrowest tier comes first.", "sub": "Show, network, ad platform or all, as the pattern allows. Nothing leaves until you press Share."},
+  {"clip": "share", "dev": "laptop", "start": 17.8, "dur": 5.2, "crop": [0, 40, 2000, 1580], "head": "Then it is queued and sent.", "sub": "The result shows on the pattern: published, a variant, or counted as an upvote."},
+  {"clip": "stats", "dev": "phone", "start": 0.8, "dur": 6.5, "head": "See what it did for you.", "sub": "Ads cut by AdSieve patterns, time saved and top sponsors, counted on this instance."},
+  {"clip": "stats", "dev": "phone", "start": 7.6, "dur": 6.0, "head": "And what you did.", "sub": "Votes sent, patterns contributed, and the ones you protected or edited."},
+  {"card": true, "dur": 3.8, "head": "AdSieve (Beta)", "sub": "Receive, vote and share if you want to. Nothing is sent until you choose.", "small": "https://minuspod.app/", "logo": "logo-dark.png"}
+ ]
+}

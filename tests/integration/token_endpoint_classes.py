@@ -263,6 +263,8 @@ TOKEN_ALLOWED = frozenset({
     'api.unprotect_pattern',
     'api.update_ad_detection_settings',
     'api.update_audio_settings',
+    'api.get_setup_state',
+    'api.complete_setup',
     'api.update_community_sync_settings',
     'api.update_cue_template_route',
     'api.update_email_notification_settings',

@@ -7,6 +7,7 @@ import CopyButton from '../../components/CopyButton';
 import SubscriberKeysPanel from '../../components/SubscriberKeysPanel';
 import AllSubscriberKeys from './AllSubscriberKeys';
 import DownloadHistorySettings from './DownloadHistorySettings';
+import FeedAddressSettings from './FeedAddressSettings';
 import { feedDisplayTitle } from '../../utils/feedTitle';
 import { sortFeeds } from '../../utils/feedSort';
 import { getSettings, updateSettings, regenerateFeedKey } from '../../api/settings';
@@ -72,8 +73,10 @@ function AuthenticatedFeedsSection() {
   }
 
   return (
-    <CollapsibleSection title="Authenticated feeds" subtitle="Require a key in feed URLs" anchorId="authenticated-feeds">
+    <CollapsibleSection title="Authenticated feeds" subtitle="Feed address and key in feed URLs" anchorId="authenticated-feeds">
       <div className="space-y-4">
+        <FeedAddressSettings />
+        <div className="border-t border-border" />
         <div>
           <label className="flex items-center gap-3 cursor-pointer">
             <DemoDisabled>

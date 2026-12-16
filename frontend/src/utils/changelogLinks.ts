@@ -1,4 +1,4 @@
-const DOCS_SITE = 'https://docs.minuspod.app';
+const DOCS_SITE = 'https://minuspod.app/docs';
 const DOC_PAGE_RE = /^docs\/([a-z0-9-]+)\.md(#[A-Za-z0-9_-]+)?$/;
 
 export const MARKDOWN_LINK_RE = /(\[[^\]\n]+\]\([^)\s]+\))/g;

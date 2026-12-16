@@ -13,6 +13,8 @@ export const selectBase = inputBase;
 export const textareaBase = fieldChrome;
 // Attribute variants outrank the field chrome's border and ring, so an invalid field reads red with or without focus.
 export const invalidField = 'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive aria-invalid:focus-visible:ring-destructive';
+// Error banner under a centered card form.
+export const formErrorBox = 'p-3 rounded-lg bg-destructive/10 text-destructive text-sm text-center [text-wrap:balance]';
 export const labelBase = 'block text-sm font-medium text-foreground mb-1.5';
 export const filterGrid = 'grid grid-cols-1 min-[375px]:grid-cols-2 gap-4';
 export const underToggle = 'sm:ml-14';

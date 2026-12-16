@@ -15,6 +15,7 @@ import json
 import logging
 
 from audio_processor import get_replacement_duration
+from base_url import scoped
 from chapter_notes import chapter_notes_for
 from config import resolve_processing_summary_in_notes, resolve_review_links_in_notes
 from database.episodes import NOT_AWAITING_APPROVAL
@@ -252,6 +253,7 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
     lines.append('</item>')
 
 
+@scoped
 def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
                          channel_link: str | None = None) -> str:
     """Render a local feed's RSS from DB rows only. No upstream fetch."""

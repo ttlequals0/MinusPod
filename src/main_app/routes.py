@@ -20,6 +20,7 @@ from werkzeug.exceptions import NotFound
 from werkzeug.utils import safe_join
 
 import config
+from base_url import get_base_url
 from api import apply_url_prefix, image_response, public_path
 from config import (
     FEED_REQUEST_TOUCH_INTERVAL_SECONDS,
@@ -636,7 +637,7 @@ def register_routes(app):
             # Issue #193: cached RSS keeps stale enclosure URLs when BASE_URL
             # changes between renders. Force a refresh on prefix mismatch.
             cached_base = extract_cached_base_url(cached_rss)
-            current_base = os.getenv('BASE_URL', 'http://localhost:8000')
+            current_base = get_base_url()
             if cached_base is not None and cached_base != current_base:
                 should_refresh = True
                 force_refresh = True
@@ -1050,7 +1051,7 @@ def register_routes(app):
                 f"no auth key provided or is invalid "
                 f"[{client_ip()}]")
             abort(401)
-        base_url = os.getenv('BASE_URL', 'http://localhost:8000')
+        base_url = get_base_url()
         xml = build_opml_xml(db.get_all_podcast_rows(), mode, base_url, key)
         feed_logger.info(f"Served OPML via URL (mode={mode})")
         # mimetype (not content_type): Werkzeug appends charset=utf-8 for

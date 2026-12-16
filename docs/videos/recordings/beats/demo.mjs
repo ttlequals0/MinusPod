@@ -45,11 +45,14 @@ export const BEATS = {
     run: async (p) => { await sleep(2000); await smoothScroll(p, 520, 3200); await sleep(800); } },
   search: { dev: 'phone', url: '/search',
     prep: async (p) => { await p.locator('#library-search').waitFor(); },
-    run: async (p, T) => { await sleep(1000); await typeSlow(p.locator('#library-search'), T.demo.searchTerm, 110); await sleep(2000); await smoothScroll(p, 500, 2400); await sleep(800); } },
+    run: async (p, T) => { await sleep(1000); await typeSlow(p.locator('#library-search'), T.demo.searchTerm, 110); await sleep(2500); await smoothScroll(p, 330, 2400); await sleep(800); } },
   stats: { dev: 'laptop', url: '/stats',
     run: async (p) => { await sleep(1800); await smoothScroll(p, 800, 3600); await sleep(600); } },
   settings: { dev: 'laptop', url: '/settings',
-    prep: (p) => openSection(p, /^AI models/, 130, { settings: true }),
+    prep: async (p) => {
+      if (!(await p.getByRole('button', { name: /^AI models/ }).count())) await p.getByRole('button', { name: /^AI and transcription/ }).click();
+      await openSection(p, /^AI models/, 130, { settings: true });
+    },
     run: async (p) => { await sleep(2500); await smoothScroll(p, 500, 3000); await sleep(500); } },
   // Picks theme buttons in Settings, then toggles light and dark; the choice lives in localStorage only.
   themes: { dev: 'laptop', url: '/settings',
@@ -59,7 +62,7 @@ export const BEATS = {
       for (const n of ['Mocha', 'Nord', 'Pink', 'Gruvbox', 'Solarized']) { await p.getByRole('button', { name: new RegExp(`^${n}(\\s*\\(dark only\\))?$`) }).click(); await sleep(900); }
       const t = p.getByRole('button', { name: 'Toggle theme' });
       await t.click(); await sleep(1300); await t.click(); await sleep(1300);
-      await p.getByRole('button', { name: /^Default(\s*\(dark only\))?$/ }).click(); await sleep(1200);
+      await p.getByRole('button', { name: /^Ayu(\s*\(dark only\))?$/ }).click(); await sleep(1200);
     } },
   // Opens the Advanced group and the Processing mode select; the select is closed again and nothing is added.
   addmode: { dev: 'phone', url: '/add',
@@ -82,7 +85,7 @@ export const BEATS = {
     prep: async (p) => { await p.evaluate(() => window.scrollTo(0, 0)); },
     run: async (p) => {
       await sleep(2500); await smoothScroll(p, 360, 2200); await sleep(1200);
-      const h = await expandSection(p, /^YouTube/); await smoothScroll(p, await h.evaluate((el) => el.getBoundingClientRect().top - 130), 1400); await sleep(2500);
+      const h = p.getByRole('tab', { name: /^YouTube/ }); await h.click(); await sleep(800); await smoothScroll(p, await h.evaluate((el) => el.getBoundingClientRect().top - 130), 1400); await sleep(2500);
     } },
   // Scrolls to the SponsorBlock line, then the Rate this episode card (no thumb is clicked).
   ytepisode: { dev: 'laptop', url: ytEp,

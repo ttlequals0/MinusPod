@@ -4,7 +4,6 @@ import logging
 import hashlib
 import io
 import math
-import os
 import re
 import threading
 import time
@@ -28,6 +27,7 @@ from feedparser.sanitizer import _sanitize_html as sanitize_html
 from defusedxml.ElementTree import fromstring as defused_fromstring
 
 import feed_schedule
+from base_url import get_base_url, scoped
 import feed_problems
 from utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from utils.episode_paths import episode_public_url
@@ -482,20 +482,13 @@ def _note_exception_meta(exc, meta):
 class RSSParser:
     def __init__(self, base_url: str = None):
         self._explicit_base_url = base_url
-        self.base_url = base_url or os.getenv('BASE_URL', 'http://localhost:8000')
+        self.base_url = base_url or get_base_url()
 
     def _resolved_base_url(self) -> str:
-        """Resolve BASE_URL per call (issue #193).
-
-        Order: explicit constructor arg > env > self.base_url > localhost. Resolving per call avoids
-        mutating self.base_url on the parser singleton shared across gunicorn threads.
-        """
+        """The explicit constructor URL, else the effective one; never stored on the shared parser (#193)."""
         if getattr(self, '_explicit_base_url', None) is not None:
             return self._explicit_base_url
-        env = os.getenv('BASE_URL')
-        if env is not None:
-            return env
-        return getattr(self, 'base_url', 'http://localhost:8000')
+        return get_base_url()
 
     def fetch_feed(self, url: str, timeout: int = 30, podcast=None) -> str | None:
         """Fetch RSS feed from URL. Pass podcast to honor its feed UA override."""
@@ -1190,6 +1183,7 @@ class RSSParser:
             return hashlib.md5(clean_guid.encode(), usedforsecurity=False).hexdigest()[:12]
         return hashlib.md5(episode_url.encode(), usedforsecurity=False).hexdigest()[:12]
 
+    @scoped
     def modify_feed(self, feed_content: str, slug: str, storage=None,
                     max_episodes: int = 300,
                     extra_episodes: list[dict] | None = None,

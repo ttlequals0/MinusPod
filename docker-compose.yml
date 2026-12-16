@@ -25,14 +25,14 @@ services:
       # typesafe, systemone-compatible, or none (no LLM, no key or model needed)
       # See .env.example for full configuration options per provider
       - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
-      - OPENAI_BASE_URL=${OPENAI_BASE_URL}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - OPENAI_MODEL=${OPENAI_MODEL}
-      - TYPESAFE_API_KEY=${TYPESAFE_API_KEY}
-      - SYSTEMONE_API_KEY=${SYSTEMONE_API_KEY}
-      - SYSTEMONE_BASE_URL=${SYSTEMONE_BASE_URL}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-}
+      - TYPESAFE_API_KEY=${TYPESAFE_API_KEY:-}
+      - SYSTEMONE_API_KEY=${SYSTEMONE_API_KEY:-}
+      - SYSTEMONE_BASE_URL=${SYSTEMONE_BASE_URL:-}
 
       # =================================================================
       # Whisper Configuration
@@ -51,7 +51,8 @@ services:
       # =================================================================
       # Server Configuration
       # =================================================================
-      - BASE_URL=${BASE_URL:-http://localhost:8000}
+      # Empty means use the address saved in the app (Setup or Settings).
+      - BASE_URL=${BASE_URL:-}
       # Internal listen port. Default 8000. Useful for host networking or
       # running multiple instances. Ignored when GUNICORN_BIND is set.
       - MINUSPOD_PORT=${MINUSPOD_PORT:-8000}
@@ -76,6 +77,8 @@ services:
       - MINUSPOD_MASTER_PASSPHRASE=${MINUSPOD_MASTER_PASSPHRASE:-}
       - MINUSPOD_REQUIRE_AUTH=${MINUSPOD_REQUIRE_AUTH:-true}
       - MINUSPOD_SETUP_TOKEN=${MINUSPOD_SETUP_TOKEN:-}
+      # true: only direct loopback sets the first password without the setup token.
+      - MINUSPOD_SETUP_TOKEN_REQUIRED=${MINUSPOD_SETUP_TOKEN_REQUIRED:-}
       - MINUSPOD_ALLOW_PUBLIC_PROCESSING=${MINUSPOD_ALLOW_PUBLIC_PROCESSING:-false}
 
       # Auto follows BASE_URL. Override only for unusual proxy setups.
@@ -197,7 +200,7 @@ services:
     image: cloudflare/cloudflared
     command: tunnel run
     environment:
-      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
     depends_on:
       - minuspod
     logging:

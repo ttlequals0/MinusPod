@@ -4,14 +4,18 @@ Secrets live in the ``settings`` table as ``enc:v1:<b64(nonce)>:<b64(ciphertext_
 The DEK is derived once per process (PBKDF2-HMAC-SHA256) from ``MINUSPOD_MASTER_PASSPHRASE``
 and a random 16-byte salt stored as ``provider_crypto_salt``. Locked when the passphrase is
 unset: check ``is_available()`` or handle ``CryptoUnavailableError``.
+
+The passphrase comes from env, else from a key file generated once on a fresh install.
 """
 import base64
 import datetime
+import fcntl
 import logging
 import os
 import secrets
 import struct
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -59,16 +63,124 @@ SECRET_SETTING_KEYS = frozenset(
     }
 )
 
+PASSPHRASE_ENV = "MINUSPOD_MASTER_PASSPHRASE"
+SOURCE_ENV = "env"
+SOURCE_GENERATED = "generated"
+SOURCE_NONE = "none"
+KEY_FILE_NAME = ".encryption_key"
+_KEY_LOCK_NAME = ".encryption_key.lock"
+KEY_BACKUP_ACK_SETTING = "encryption_key_backup_acknowledged"
+
 _lock = threading.Lock()
 _dek_cache: bytes | None = None
+# (path, key or None for a miss, monotonic expiry); a hit never expires, a miss does so another worker's key is seen.
+_key_file_cache: tuple[Path, str | None, float] | None = None
+_MISS_TTL_SECONDS = 2.0
 
 
 class CryptoUnavailableError(RuntimeError):
     """Raised when provider encryption is requested but not configured."""
 
 
+class NoPassphraseError(ValueError):
+    """Neither MINUSPOD_MASTER_PASSPHRASE nor a generated key file supplies a passphrase."""
+
+
+def key_file_path() -> Path:
+    return resolve_data_dir() / KEY_FILE_NAME
+
+
+def _read_key_file() -> str | None:
+    """The generated passphrase, or None; misses are cached briefly so an unkeyed install does not stat per call."""
+    global _key_file_cache
+    path = key_file_path()
+    cached = _key_file_cache
+    if cached is not None and cached[0] == path and (cached[1] is not None or time.monotonic() < cached[2]):
+        return cached[1]
+    try:
+        value = path.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        value = None
+    _key_file_cache = (path, value, time.monotonic() + _MISS_TTL_SECONDS)
+    return value
+
+
+def master_passphrase() -> tuple[str | None, str]:
+    """The encryption passphrase and its source: env always wins over the generated key file."""
+    env = os.environ.get(PASSPHRASE_ENV)
+    if env:
+        return env, SOURCE_ENV
+    generated = _read_key_file()
+    if generated:
+        return generated, SOURCE_GENERATED
+    return None, SOURCE_NONE
+
+
+MISSING_KEY_HELP = (
+    "no encryption passphrase: set MINUSPOD_MASTER_PASSPHRASE, or put the generated key in the "
+    "key file in the data directory"
+)
+
+
+def retire_generated_key() -> Path | None:
+    """Rename the key file aside, never deleting it; None when there is none to retire."""
+    global _key_file_cache
+    path = key_file_path()
+    if not path.exists():
+        return None
+    retired = path.with_name(
+        f"{KEY_FILE_NAME}.retired-{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}")
+    os.replace(path, retired)
+    _key_file_cache = None
+    return retired
+
+
+def passphrase_source() -> str:
+    return master_passphrase()[1]
+
+
 def is_available() -> bool:
-    return bool(os.environ.get("MINUSPOD_MASTER_PASSPHRASE"))
+    return master_passphrase()[0] is not None
+
+
+def ensure_generated_key(db) -> bool:
+    """Create the key file on a fresh install; skipped with env, a password, a stored secret or a key file."""
+    if is_available():
+        return True
+    if db.get_setting("app_password") or count_stored_secrets(db):
+        return False
+    global _key_file_cache
+    path = key_file_path()
+    lock_fd = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = os.open(str(path.parent / _KEY_LOCK_NAME), os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        # Re-check under the lock, past any cached miss: another worker may have won, or a secret was saved.
+        _key_file_cache = None
+        if is_available():
+            return True
+        if db.get_setting("app_password") or count_stored_secrets(db):
+            return False
+        tmp = path.with_name(f".{KEY_FILE_NAME}.{uuid.uuid4().hex}.tmp")
+        try:
+            fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(secrets.token_urlsafe(32) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+            _key_file_cache = None
+        finally:
+            tmp.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("could not create the generated encryption key; provider keys stay unencrypted", exc_info=True)
+        return False
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
+    logger.info("generated an encryption key for provider API keys in the data directory")
+    return True
 
 
 def is_ciphertext(value: str | None) -> bool:
@@ -123,9 +235,9 @@ def _derive_dek(db) -> bytes:
     global _dek_cache
     if _dek_cache is not None:
         return _dek_cache
-    passphrase = os.environ.get("MINUSPOD_MASTER_PASSPHRASE")
+    passphrase = master_passphrase()[0]
     if not passphrase:
-        raise CryptoUnavailableError("MINUSPOD_MASTER_PASSPHRASE is not set")
+        raise CryptoUnavailableError("MINUSPOD_MASTER_PASSPHRASE is not set and no generated key file exists")
     with _lock:
         if _dek_cache is not None:
             return _dek_cache
@@ -142,9 +254,10 @@ def _derive_dek(db) -> bytes:
 
 def reset_cache() -> None:
     """Test hook: clear the cached DEK."""
-    global _dek_cache
+    global _dek_cache, _key_file_cache
     with _lock:
         _dek_cache = None
+        _key_file_cache = None
 
 
 def rotate(db, old_passphrase: str, new_passphrase: str) -> int:
@@ -157,9 +270,12 @@ def rotate(db, old_passphrase: str, new_passphrase: str) -> int:
     next restart, or boot-time DEK derivation will not match. The new DEK is cached in
     this worker only; other workers fail to decrypt until the container restarts.
     """
-    current = os.environ.get("MINUSPOD_MASTER_PASSPHRASE")
+    current, source = master_passphrase()
     if not current:
         raise CryptoUnavailableError("MINUSPOD_MASTER_PASSPHRASE is not set")
+    # A rotation would leave the key file stale and unreadable ciphertext after the next restart.
+    if source != SOURCE_ENV:
+        raise CryptoUnavailableError("rotation needs MINUSPOD_MASTER_PASSPHRASE set to the current passphrase")
     if old_passphrase != current:
         raise ValueError("current passphrase mismatch")
     if not new_passphrase:
@@ -413,8 +529,8 @@ def migrate_plaintext_secrets(db) -> dict:
 
     if not is_available():
         logger.warning(
-            "plaintext secret migration skipped: MINUSPOD_MASTER_PASSPHRASE "
-            "is not set; set it and restart to encrypt provider keys at rest"
+            "plaintext secret migration skipped: no encryption key; set "
+            "MINUSPOD_MASTER_PASSPHRASE and restart to encrypt provider keys at rest"
         )
         return result
 

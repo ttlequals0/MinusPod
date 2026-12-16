@@ -10,6 +10,7 @@ vi.mock('./api/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api/auth')>()),
   getAuthStatus: () => statusCall(),
 }));
+vi.mock('./components/SetupStepsGate', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('./pages/FirstRunSetup', () => ({ default: () => <div>first run screen</div> }));
 
 function Where() {

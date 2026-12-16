@@ -209,6 +209,7 @@ export function ConfirmModal({
       footer={(
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button
+            type="button"
             onClick={onCancel}
             disabled={pending}
             className={`${dialogFooterBtn} ${btnOutline}`}
@@ -216,6 +217,7 @@ export function ConfirmModal({
             Cancel
           </button>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={pending}
             className={`${dialogFooterBtn} ${destructive ? btnDestructive : btnPrimary}`}

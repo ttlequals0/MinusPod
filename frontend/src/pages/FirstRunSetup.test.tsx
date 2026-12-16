@@ -7,10 +7,11 @@ import { ApiError } from '../api/client';
 const mockRefreshStatus = vi.fn();
 const mockSetPassword = vi.fn();
 let access: 'none' | 'token' | 'unavailable' = 'token';
+let source: 'env' | 'generated' | null = 'env';
 
 vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light' }) }));
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ setupAccess: access, refreshStatus: mockRefreshStatus }),
+  useAuth: () => ({ setupAccess: access, setupTokenSource: source, refreshStatus: mockRefreshStatus }),
 }));
 vi.mock('../api/auth', () => ({ setPassword: (...args: unknown[]) => mockSetPassword(...args) }));
 
@@ -26,6 +27,7 @@ beforeEach(() => {
   mockRefreshStatus.mockReset().mockResolvedValue({});
   mockSetPassword.mockReset().mockResolvedValue({});
   access = 'token';
+  source = 'env';
 });
 
 describe('FirstRunSetup', () => {
@@ -34,6 +36,35 @@ describe('FirstRunSetup', () => {
     expect(screen.getByText(/This is a new install/)).toBeTruthy();
     expect(screen.getByLabelText('Setup token')).toBeTruthy();
     expect(screen.getAllByText(/MINUSPOD_SETUP_TOKEN/).length).toBeGreaterThan(0);
+  });
+
+  it('tells a generated token to be found in the container log', () => {
+    source = 'generated';
+    render(<FirstRunSetup />);
+    expect(screen.getByText('docker compose logs minuspod').tagName).toBe('CODE');
+    expect(screen.getByText(/reverse proxy or from outside your local network/)).toBeTruthy();
+    expect(screen.queryByText('-f docker-compose.cpu.yml')).toBeNull();
+    expect(screen.queryByText('.env')).toBeNull();
+  });
+
+  it('skips the done screen for a generated token', async () => {
+    source = 'generated';
+    const user = userEvent.setup();
+    render(<FirstRunSetup />);
+    await fill(user, PW, PW, 'tok');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    await waitFor(() => expect(mockRefreshStatus).toHaveBeenCalled());
+    expect(screen.queryByText('Password set.')).toBeNull();
+  });
+
+  it('asks for docker compose up -d, not a restart, after an env token', async () => {
+    const user = userEvent.setup();
+    render(<FirstRunSetup />);
+    await fill(user, PW, PW, 'tok');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    expect(await screen.findByText('Password set.')).toBeTruthy();
+    expect(screen.getByText('docker compose up -d').tagName).toBe('CODE');
+    expect(screen.queryByText(/restart MinusPod/)).toBeNull();
   });
 
   it('hides the token field when none is needed and refreshes after setting the password', async () => {

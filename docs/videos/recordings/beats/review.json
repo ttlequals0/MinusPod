@@ -28,7 +28,7 @@
     1570
    ],
    "head": "Each hold says why.",
-   "sub": "A known sponsor pattern, estimated bounds, 95% confidence. Nothing is cut until you decide."
+   "sub": "A known pattern, unverified bounds, 99% confidence. Nothing is cut until you decide."
   },
   {
    "clip": "modal",
@@ -48,7 +48,7 @@
    "clip": "confirm",
    "dev": "laptop",
    "start": 0.8,
-   "dur": 8.0,
+   "dur": 6.0,
    "crop": [
     48,
     60,
@@ -77,7 +77,7 @@
    "dur": 4.2,
    "head": "Review queue",
    "sub": "Borderline calls wait for you. The rest ships on its own.",
-   "small": "github.com/ttlequals0/MinusPod",
+   "small": "https://minuspod.app/",
    "logo": "logo-dark.png"
   }
  ]

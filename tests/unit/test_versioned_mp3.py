@@ -118,8 +118,7 @@ class TestRssEnclosureUrl:
 
     def test_db_item_url_unversioned(self):
         from rss_parser import RSSParser
-        parser = RSSParser.__new__(RSSParser)
-        parser.base_url = "https://example.com"
+        parser = RSSParser(base_url="https://example.com")
         lines: list = []
         ep = {
             "episode_id": "abc123def456",
@@ -132,8 +131,7 @@ class TestRssEnclosureUrl:
 
     def test_db_item_url_versioned(self):
         from rss_parser import RSSParser
-        parser = RSSParser.__new__(RSSParser)
-        parser.base_url = "https://example.com"
+        parser = RSSParser(base_url="https://example.com")
         lines: list = []
         ep = {
             "episode_id": "abc123def456",
@@ -149,8 +147,7 @@ class TestRssDescriptionRemap:
 
     def test_db_item_description_timestamps_shift(self):
         from rss_parser import RSSParser
-        parser = RSSParser.__new__(RSSParser)
-        parser.base_url = "https://example.com"
+        parser = RSSParser(base_url="https://example.com")
         lines: list = []
         ep = {"episode_id": "abc123def456", "title": "T", "processed_version": 0,
               "description": "<p>05:00 Topic</p>"}

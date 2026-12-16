@@ -11,6 +11,7 @@ import Layout from './components/Layout';
 import ChunkLoadRecovery, { ClearChunkLoadRecoveryMarkers } from './components/ChunkLoadRecovery';
 import GlobalStatusBar from './components/GlobalStatusBar';
 import { SkeletonPageHeader, SkeletonRows } from './components/Skeleton';
+import SetupStepsGate from './components/SetupStepsGate';
 import { btnBase, btnSecondary } from './components/buttonStyles';
 import { UI_BASE } from './urlPrefix';
 
@@ -63,7 +64,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
   }, []);
   if (isLoading && !graceOver) return <RouteFallback />;
   if (setupRequired) return <Suspense fallback={<RouteFallback />}><FirstRunSetup /></Suspense>;
-  return <>{children}</>;
+  return <SetupStepsGate>{children}</SetupStepsGate>;
 }
 
 function RootLayout() {

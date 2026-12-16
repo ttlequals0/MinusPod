@@ -8,14 +8,34 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.27] - 2026-12-16
+
+### Added
+
+- A fresh install needs no `.env` file. Download the compose file, create `data`, run `docker compose up -d`, and finish in the browser.
+- Setup token: first-time setup from a direct connection on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10` needs no token. Open the page and set a password. A token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`) or from any other address, including the `100.64.0.0/10` range Tailscale uses. For those cases MinusPod generates a one-time token and logs it once at startup. Read it with `docker compose logs minuspod` (CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). It is deleted when the password is set. `MINUSPOD_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller except direct loopback. `MINUSPOD_SETUP_TOKEN` in the environment still works, wins, and is required from everyone except direct loopback.
+- Until a password is set, anyone who can reach the page on the local network can set it. With Docker Desktop, a port forwarded from the internet looks like a local connection, so set the password right after the first start.
+- Encryption key: a fresh install with no `MINUSPOD_MASTER_PASSPHRASE`, no password and no stored provider keys generates a key file in the data folder and uses it to encrypt provider API keys. Setup shows the key once so you can save it, and Settings > Data and security > Security shows it again. You need it to restore an encrypted database backup. `MINUSPOD_MASTER_PASSPHRASE` always wins, and installs that already run without one are not changed. A key stored beside the database does not protect a copy of the whole data folder.
+- Feed address: the address written into feeds can be saved from the setup screen or Settings instead of `BASE_URL`. `BASE_URL` still wins and locks the field. A saved address applies without a restart.
+- `docker-compose.apple-silicon.yml`: the CPU compose file with the remote transcription backend pointed at a Parakeet server running natively on the Mac (`host.docker.internal:8080`), because Docker Desktop cannot give a container the Mac GPU. Untested on real hardware. See [MinusPod on Apple Silicon](docs/apple-silicon.md).
+- API: `GET /api/v1/setup/state`, `POST /api/v1/setup/complete`, `GET /api/v1/setup/encryption-key`, `POST /api/v1/setup/encryption-key/acknowledge` and `PUT /api/v1/settings/base-url` (session only, so an API token gets 403, and each change is logged). `GET /api/v1/auth/status` gains `setupTokenSource` and `setupComplete`, and `settings` in `GET /api/v1/system/status` gains `baseUrlSource`.
+- A First-time setup video in `docs/videos`, embedded in Installation and Docker Desktop. It walks a fresh install through the password, feed address, encryption key and AdSieve choice. The docs screenshots and all the other videos were redone in the default Ayu theme, and a new AdSieve video is embedded in the AdSieve docs page.
 
 ### Changed
 
+- Both compose files now pass `BASE_URL=${BASE_URL:-}` and give empty defaults to variables that had none, so starting with no `.env` prints no warnings.
+- The setup screens say to run `docker compose up -d` after editing `.env`, because `docker compose restart` keeps the old values.
+- With `SESSION_COOKIE_SECURE` on `auto` and no `BASE_URL` in the environment, the session cookie is Secure when the request is HTTPS or the saved feed address is https. A saved http address no longer makes an HTTPS request non-Secure, and a plain-HTTP login on a LAN address still works.
+- Installs that already had a password or a feed are marked set up and see no new steps.
+- Updated `openai` to 3.68.0 and `lucide-react` to 1.91.0.
+- The onnxruntime "GPU device discovery failed" message that the transcription helper prints on every model load is now logged at INFO. Transcription was never affected.
+- Documentation links in the app and the README open `https://minuspod.app/docs/`. The old `docs.minuspod.app` address redirects there.
 - Pass 2 can release a detection the reviewer rejected when an edge of it sits on an ad-break cue template match. Such a rejection was already held for review because of the cue, but a pass-2 finding of the same ad was ignored unless the transcript had no words in the span. The existing confidence and coverage rules apply: a finding that covers most of the hold releases it, and a partial one goes to the pass-2 reviewer first.
 
 ### Fixed
 
+- Cancel and Confirm in a confirmation dialog opened from a form, such as the provider key form, no longer submit that form.
+- A Settings section opened right after the page loads no longer stays at a fixed height, which could cut off content that appeared later.
 - A rejected detection that pass 2 released stays cut on later recuts. The second recut took the stored reviewer rejection as final and put the ad back.
 - When a reprocess made a reviewer hold wider than the one pass 2 had approved earlier, the audio outside the approved hold could be cut without review. It now stays held.
 
@@ -491,7 +511,7 @@ release notes.
 - The instance ID. Receive and contribute makes a random private ID, which needs secret encryption. Settings shows it on demand, copies it, and accepts a pasted one to use the same identity on another instance. Pasting replaces the current ID, and the old one cannot be recovered unless you copied it. API tokens cannot read or set it. The server stores only a hash of it.
 - The server URL is a setting. The default is the public AdSieve server. It must use HTTPS, except for localhost and loopback addresses, and port 0 is rejected. API tokens cannot change it. Changing it downloads the patterns again, and changing the host discards votes and submissions that have not been sent. Patterns the new server does not list are removed at the next sync, except ones you protected or edited. MinusPod does not follow redirects from the AdSieve server, so the instance ID is only ever sent to the server you configured. Settings asks you to confirm a change.
 - Pattern Cleanup can review a chosen set. `POST /api/v1/patterns/cleanup/run` takes `patternIds` and reviews exactly those patterns, your own and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with `not_edited`.
-- New and changed API fields and routes: `GET` and `PUT /api/v1/settings/community-sync`, `GET /api/v1/settings/community-sync/instance-id`, `POST /api/v1/community-patterns/sync`, `GET /api/v1/community-patterns/sync-status`, `POST /api/v1/community-patterns/submit`, `GET /api/v1/community-patterns/outbox`, `DELETE /api/v1/community-patterns/all`, `adsieveEditState` on patterns, `adsieveVoteOffer` in the corrections response and `patternServer` on the status routes. API tokens that send `serverUrl` or `instanceId` get a 403 with code `session_only_field`. See [AdSieve (Beta)](https://docs.minuspod.app/adsieve/) and the API reference.
+- New and changed API fields and routes: `GET` and `PUT /api/v1/settings/community-sync`, `GET /api/v1/settings/community-sync/instance-id`, `POST /api/v1/community-patterns/sync`, `GET /api/v1/community-patterns/sync-status`, `POST /api/v1/community-patterns/submit`, `GET /api/v1/community-patterns/outbox`, `DELETE /api/v1/community-patterns/all`, `adsieveEditState` on patterns, `adsieveVoteOffer` in the corrections response and `patternServer` on the status routes. API tokens that send `serverUrl` or `instanceId` get a 403 with code `session_only_field`. See [AdSieve (Beta)](https://minuspod.app/docs/adsieve/) and the API reference.
 - On the first start after the upgrade, MinusPod adds columns to the patterns table and a table for queued votes and submissions. It changes no existing pattern and loses nothing.
 - A **CPU threads** setting for local transcription, in Settings > Transcription. It sets how many threads faster-whisper uses on the CPU, from 0 to 64. 0 keeps the default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy. It has no effect on CUDA, Parakeet or a remote backend. `WHISPER_CPU_THREADS` seeds it, and the API field is `whisperCpuThreads` on `GET` and `PUT /api/v1/settings/ad-detection`. A change loads the model again on the next transcription.
 

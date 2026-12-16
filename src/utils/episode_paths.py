@@ -4,10 +4,12 @@ import re
 import time
 from pathlib import Path
 
+from base_url import get_base_url
+
 
 def episode_ui_url(slug: str, episode_id: str) -> str:
     """Absolute web UI URL of an episode page (UI_BASE_URL, else BASE_URL)."""
-    base = (os.environ.get('UI_BASE_URL') or os.environ.get('BASE_URL', 'http://localhost:8000')).rstrip('/')
+    base = (os.environ.get('UI_BASE_URL') or get_base_url()).rstrip('/')
     return f"{base}/ui/feeds/{slug}/episodes/{episode_id}"
 
 

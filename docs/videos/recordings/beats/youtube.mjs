@@ -41,7 +41,7 @@ export const BEATS = {
     prep: async (p) => { await p.evaluate(() => window.scrollTo(0, 0)); },
     run: async (p) => {
       await sleep(1800); await smoothScroll(p, 340, 1800); await sleep(800);
-      const h = await expandSection(p, /^YouTube/); await smoothScroll(p, await h.evaluate((el) => el.getBoundingClientRect().top - 130), 1400); await sleep(2200);
+      const h = p.getByRole('tab', { name: /^YouTube/ }); await h.click(); await sleep(800); await smoothScroll(p, await h.evaluate((el) => el.getBoundingClientRect().top - 130), 1400); await sleep(2200);
     } },
   episode: { dev: 'laptop', url: ytEp,
     prep: async (p) => { await p.evaluate(() => window.scrollTo(0, 0)); },

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import gpodder_client
+from base_url import configured_base_url
 from community_hold import backoff_delay
 from database.settings import (
     GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_default,
@@ -143,7 +144,7 @@ def _blocked_reason(db) -> str | None:
         return 'not_configured'
     if gpodder_client.valid_gpodder_server_url(server) is not None:
         return 'invalid_server_url'
-    return _base_url_reason(os.environ.get('BASE_URL'))
+    return _base_url_reason(configured_base_url(db).strip())
 
 
 def _text(db, key: str) -> str | None:
@@ -178,7 +179,7 @@ def status(db) -> dict:
 
 def desired_urls(db, rows: list[dict] | None = None) -> dict[str, dict]:
     """Served URL to {slug, feed_type, upstream} for every feed the kind switches allow."""
-    base_url = (os.environ.get('BASE_URL') or '').strip()
+    base_url = configured_base_url(db).strip()
     if _base_url_reason(base_url):
         return {}
     key = active_feed_key(db)

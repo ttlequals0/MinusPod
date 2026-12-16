@@ -3,6 +3,7 @@ from a cross-feed membership query with every item under its source slug."""
 import logging
 
 from audio_processor import get_replacement_duration
+from base_url import scoped
 from config import resolve_toggle
 from processing_summary import format_processing_summary
 from database.podcasts import RECENTS_SLUG, is_recents_feed, recents_cutoff
@@ -24,6 +25,7 @@ def _processing_summary_for(ep: dict, default: bool) -> str | None:
                                      ep.get('new_duration'), ep.get('processed_mode')) or None
 
 
+@scoped
 def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) -> str:
     base = rss_parser._resolved_base_url()
     feed_auth_key = active_feed_key(db)

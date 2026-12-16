@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <style>
-  html, body { margin: 0; background: #15181D; }
+  html, body { margin: 0; background: #0D1017; }
   canvas { display: block; }
 </style>
 </head>
@@ -16,11 +16,11 @@
 <script src="../lib/canvas.js"></script>
 <script>
 // Shared helpers, palette and the render driver come from ../lib/canvas.js; this file holds the phone, its screens and the scenes.
-// Screens draw in a 360 px wide logical space scaled into the phone; the app uses the default Slate dark theme tokens.
-const T = { bg: '#272B30', card: '#3B4045', border: '#34383D', input: '#51575C', fg: '#FAFAFA', mut: '#D4D4D4', secFg: '#CCCCCC', primary: C.primary, ink: '#272B30',
-  warn: C.warn, ok: C.ok, bad: '#F49190', blue: '#60A5FA', purple: C.purple };
+// Screens draw in a 360 px wide logical space scaled into the phone; the app uses the default Ayu dark theme tokens.
+const T = { bg: '#0D1017', card: '#141821', border: '#1B1F29', input: '#1B1F29', fg: '#C5C3BD', mut: '#9CA4B5', secFg: '#BFBDB6', primary: C.primary, ink: C.primaryFg,
+  warn: C.warn, ok: C.ok, bad: '#D95757', blue: '#60A5FA', purple: C.purple };
 // Badge tints are 20 percent of the hue behind its on-tint text, as in the app.
-const TINT = { blue: [T.blue, '#D2E6FE'], purple: [T.purple, '#EDDCFE'], warning: [T.warn, '#FFF5DB'], success: [T.ok, '#CBFEE4'], destructive: [T.bad, '#FCE2E2'] };
+const TINT = { blue: [T.blue, '#D2E6FE'], purple: [T.purple, '#EDDCFE'], warning: [T.warn, '#FFF5DB'], success: [T.ok, '#CBFEE4'], destructive: [T.bad, '#F4CDCD'] };
 // Invented podcast app with its own light palette.
 const K = { bg: '#F4F6FA', card: '#FFFFFF', ink: '#1A2233', mut: '#5B6577', line: '#DDE2EC', acc: '#C2255C' };
 
@@ -233,7 +233,7 @@ function queueScreen(pct) {
   for (const [i, n] of ['Queue control', 'Processing queue'].entries()) { const y = (idle ? 304 : 416) + i * 56; fillRR(14, y, 332, 46, 10, T.card); strokeRR(14, y, 332, 46, 10, T.border, 1); text(n, 26, y + 28, font(700, 15), T.fg); icoCaret(328, y + 23, T.mut); }
   ctx.restore();
   if (!idle) {
-    ctx.fillStyle = '#1E2227'; ctx.fillRect(0, 0, LW, 52); ctx.fillStyle = T.border; ctx.fillRect(0, 51, LW, 1);
+    ctx.fillStyle = '#0A0C11'; ctx.fillRect(0, 0, LW, 52); ctx.fillStyle = T.border; ctx.fillRect(0, 51, LW, 1);
     ctx.fillStyle = T.ok; ctx.beginPath(); ctx.arc(16, 38, 4, 0, Math.PI * 2); ctx.fill();
     text(stage, 28, 43, font(500, 13), T.warn); fillRR(232, 36, 54, 4, 2, T.card); fillRR(232, 36, 54 * pct / 100, 4, 2, T.warn);
     text(`${Math.round(pct)}%`, 316, 43, font(400, 13), T.mut, 'right'); icoCaret(340, 38, T.mut);
@@ -253,7 +253,7 @@ function detailScreen(rows) {
 }
 function notification(p) {
   if (p <= 0) return; const y = lerp(-110, 28, eo(p)), x = 8;
-  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6; fillRR(x, y, 344, 98, 18, '#3B4048'); ctx.restore();
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6; fillRR(x, y, 344, 98, 18, '#1B1F29'); ctx.restore();
   ctx.save(); ctx.translate(x + 12, y + 12); ctx.scale(0.45, 0.45); homeIcon(0, 0, 'mp', 0); ctx.restore();
   text('MinusPod', x + 48, y + 26, font(500, 13), T.mut); text('now', x + 330, y + 26, font(400, 13), T.mut, 'right');
   text('Episode Processed', x + 14, y + 54, font(700, 14), T.fg); text(SHOW, x + 14, y + 72, font(400, 13), T.mut); text(EPS[0], x + 14, y + 88, font(400, 13), T.mut);
@@ -404,7 +404,7 @@ add(5, 'Play it without the ads', 'The episode is shorter because the ads are go
 add(3, '', '', (lt, d) => splash(lt, d, () => {
   text('Your podcasts, minus the ads.', 0, 90, font(700, 60), C.fg, 'center');
   text('Self-hosted. Open source.', 0, 160, font(400, 42), C.muted, 'center', eo(seg(lt, 0.5, 0.6)));
-  text('github.com/ttlequals0/MinusPod', 0, 250, font(500, 36), C.teal, 'center', eo(seg(lt, 0.9, 0.6)));
+  text('https://minuspod.app/', 0, 250, font(500, 36), C.teal, 'center', eo(seg(lt, 0.9, 0.6)));
 }));
 
 finish((sc, fade) => rail(sc.rail, fade));

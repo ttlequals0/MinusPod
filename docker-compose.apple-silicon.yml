@@ -1,0 +1,180 @@
+# =============================================================================
+# MinusPod on an Apple Silicon Mac, with Parakeet running on the Mac itself.
+# UNTESTED on real hardware: written from the projects' documentation and source.
+#
+# Docker Desktop cannot give a container the Mac GPU or Neural Engine, so an
+# accelerated Parakeet cannot run in a container here. It runs natively on macOS
+# as a small OpenAI-compatible server, and this container reaches it through
+# host.docker.internal. This is the CPU image (native arm64) with the remote
+# transcription backend pointed at that server.
+#
+# One-time steps on the Mac, before starting this file:
+#   1. brew install dokterbob/macos-speech-server/macos-speech-server
+#   2. brew services start macos-speech-server
+#      The first start downloads about 700 MB of models and takes several minutes.
+#      It listens on 127.0.0.1:8080 and serves Parakeet TDT 0.6B v3 by default.
+#   3. Check it: curl -s -F file=@sample.wav -F response_format=verbose_json \
+#        -F 'timestamp_granularities[]=word' http://127.0.0.1:8080/v1/audio/transcriptions
+#      The reply must contain a top-level "words" array. MinusPod needs it.
+#
+# Then:
+#   mkdir -p data
+#   docker compose -f docker-compose.apple-silicon.yml up -d
+# Open http://localhost:8000/ui/ and finish setup. The full guide, with the
+# limits and other options, is docs/apple-silicon.md.
+#
+# Differences from docker-compose.cpu.yml (diff the two to confirm):
+#   - this header
+#   - the WHISPER_BACKEND, WHISPER_API_BASE_URL and WHISPER_API_MODEL defaults
+#     and the comment above them
+# Every variable is still overridable from the shell or an .env file, and saved
+# Settings take precedence over these defaults.
+# =============================================================================
+
+services:
+  minuspod:
+    image: ttlequals0/minuspod:${MINUSPOD_VERSION:-cpu}
+    stop_grace_period: ${MINUSPOD_STOP_GRACE_PERIOD:-360s}
+    # Uncomment to build locally from Dockerfile.cpu instead of pulling.
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile.cpu
+    # No `platform:` pin - the CPU image is published as a multi-arch
+    # manifest (linux/amd64 + linux/arm64). Docker picks the matching
+    # variant automatically. Add `platform: linux/amd64` here only if you
+    # need to force amd64 emulation on an arm64 host.
+    # The container ships a non-root `minuspod` user at UID/GID 1000
+    # (entrypoint.sh drops root via setpriv after fixing volume ownership).
+    # Override here to pin a specific APP_UID/APP_GID if your volume is
+    # owned by a different user, e.g. `user: "2000:2000"`.
+    # user: "1000:1000"
+    ports:
+      - "${MINUSPOD_BIND_ADDRESS:-0.0.0.0}:${MINUSPOD_PORT:-8000}:${MINUSPOD_PORT:-8000}"
+    volumes:
+      - ./data:/app/data
+      # Optional: bake in your own replace.mp3, the sound played where ads were
+      # removed. Usually unnecessary: Settings > Audio > Replacement audio
+      # uploads one to ./data, which takes precedence and survives a rebuild.
+      # - ./assets:/app/assets:ro
+    environment:
+      # =================================================================
+      # LLM Provider Configuration (set in .env file)
+      # =================================================================
+      # LLM_PROVIDER: anthropic (default), openrouter, openai-compatible, ollama,
+      # typesafe, systemone-compatible, or none (no LLM, no key or model needed)
+      - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-}
+      - TYPESAFE_API_KEY=${TYPESAFE_API_KEY:-}
+      - SYSTEMONE_API_KEY=${SYSTEMONE_API_KEY:-}
+      - SYSTEMONE_BASE_URL=${SYSTEMONE_BASE_URL:-}
+
+      # =================================================================
+      # Transcription configuration, remote Parakeet on the Mac
+      # =================================================================
+      # openai-api sends audio to the Mac server (host.docker.internal is the
+      # Mac). Use local or parakeet to run inside the container instead.
+      # Saved settings take precedence. The server ignores the model name.
+      - WHISPER_BACKEND=${WHISPER_BACKEND:-openai-api}
+      - WHISPER_MODEL=${WHISPER_MODEL:-tiny}
+      - WHISPER_DEVICE=${WHISPER_DEVICE:-cpu}
+      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-auto}
+      - WHISPER_CPU_THREADS=${WHISPER_CPU_THREADS:-0}
+      - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-en}
+      - WHISPER_API_BASE_URL=${WHISPER_API_BASE_URL:-http://host.docker.internal:8080/v1}
+      - WHISPER_API_KEY=${WHISPER_API_KEY:-}
+      - WHISPER_API_MODEL=${WHISPER_API_MODEL:-parakeet-tdt-0.6b-v3}
+
+      # =================================================================
+      # Server Configuration
+      # =================================================================
+      # Empty means use the address saved in the app (Setup or Settings).
+      - BASE_URL=${BASE_URL:-}
+      # Internal listen port. Default 8000. Useful for host networking or
+      # running multiple instances. Ignored when GUNICORN_BIND is set.
+      - MINUSPOD_PORT=${MINUSPOD_PORT:-8000}
+      # Log output: text (default, human-readable) or json (one object per
+      # line with a level field a shipper can read).
+      - LOG_FORMAT=${LOG_FORMAT:-text}
+      # Log verbosity: DEBUG, INFO (default), WARNING, ERROR.
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # Server log targets: unset = console, empty = disabled, path = file.
+      # - GUNICORN_ACCESS_LOG=/app/data/access.log
+      # - GUNICORN_ERROR_LOG=/app/data/error.log
+
+      # Per-episode download size cap in MB. Raise for feeds with very
+      # long or high-bitrate episodes; failure messages name this var.
+      - MAX_AUDIO_DOWNLOAD_MB=${MAX_AUDIO_DOWNLOAD_MB:-500}
+
+      # =================================================================
+      # 2.0.0+ Security (defaults shown; override via .env when needed)
+      # =================================================================
+      # Encrypts provider API keys and API-downloaded database backups.
+      - MINUSPOD_MASTER_PASSPHRASE=${MINUSPOD_MASTER_PASSPHRASE:-}
+      - MINUSPOD_REQUIRE_AUTH=${MINUSPOD_REQUIRE_AUTH:-true}
+      - MINUSPOD_SETUP_TOKEN=${MINUSPOD_SETUP_TOKEN:-}
+      # true: only direct loopback sets the first password without the setup token.
+      - MINUSPOD_SETUP_TOKEN_REQUIRED=${MINUSPOD_SETUP_TOKEN_REQUIRED:-}
+      - MINUSPOD_ALLOW_PUBLIC_PROCESSING=${MINUSPOD_ALLOW_PUBLIC_PROCESSING:-false}
+
+      # Auto follows BASE_URL. Override only for unusual proxy setups.
+      # serving over plain HTTP.
+      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-auto}
+      - SESSION_COOKIE_SAMESITE=${SESSION_COOKIE_SAMESITE:-Strict}
+      - SESSION_LIFETIME_HOURS=${SESSION_LIFETIME_HOURS:-24}
+      - SESSION_REMEMBER_DAYS=${SESSION_REMEMBER_DAYS:-30}
+
+      # Set once the deployment is HTTPS-only. HSTS traps browsers so
+      # do not flip this on a dual-protocol setup.
+      - MINUSPOD_ENABLE_HSTS=${MINUSPOD_ENABLE_HSTS:-false}
+
+      # Use a shared backend to enforce exact limits across workers.
+      - RATE_LIMIT_STORAGE_URI=${RATE_LIMIT_STORAGE_URI:-memory-threadsafe://}
+
+      # Opt-in error reporting. URL or DSN from sentry.io.
+      # - SENTRY_DSN=${SENTRY_DSN}
+
+      # =================================================================
+      # Reverse proxy / tunnel
+      # =================================================================
+      # Number of trusted proxy hops in front of this container.
+      # 0 (default) = no proxy. 1 = one proxy (Cloudflare, nginx, Traefik).
+      # See README "Client IP for login lockout".
+      - MINUSPOD_TRUSTED_PROXY_COUNT=${MINUSPOD_TRUSTED_PROXY_COUNT:-0}
+      # Comma-separated IPs/CIDRs allowed to send X-Forwarded-For. Empty =
+      # loopback and private ranges. Set to your proxy's address when known.
+      - MINUSPOD_TRUSTED_PROXIES=${MINUSPOD_TRUSTED_PROXIES:-}
+
+      # Optional sub-path hosting, e.g. /minuspod. BASE_URL must include it.
+      # - MINUSPOD_URL_PREFIX=${MINUSPOD_URL_PREFIX:-}
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:$${MINUSPOD_PORT:-8000}/api/v1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    restart: unless-stopped
+    expose:
+      - "${MINUSPOD_PORT:-8000}"
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    cap_add:
+      # The entrypoint chowns the data volume and drops root via setpriv, which
+      # needs these caps; under a bare cap_drop: ALL it crash-loops. Omit this
+      # block if you set `user:` above (the entrypoint then needs no caps).
+      - SETUID
+      - SETGID
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER

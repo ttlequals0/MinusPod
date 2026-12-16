@@ -1,12 +1,15 @@
 from datetime import datetime, timedelta, timezone
 
+from flask import g
 from flask.sessions import SecureCookieSessionInterface
 from itsdangerous import BadSignature
 
 from api.auth_state import (
     SESSION_LAST_USED_KEY, SESSION_REMEMBERED_KEY, auth_check_failed, cookie_auth,
-    session_limit_seconds, stored_auth, valid_last_used,
+    session_cookie_secure, session_limit_seconds, stored_auth, valid_last_used,
 )
+
+_WRITES_COOKIE = 'session_cookie_is_written'
 
 
 class IdleExpiryCookieSessionInterface(SecureCookieSessionInterface):
@@ -15,6 +18,8 @@ class IdleExpiryCookieSessionInterface(SecureCookieSessionInterface):
     def save_session(self, app, session, response):
         # Resolve first so an expired or revoked session is deleted, not re-signed empty.
         cookie_auth()
+        setattr(g, _WRITES_COOKIE, bool(session) and self.should_set_cookie(app, session)
+                or (not session and session.modified))
         result = super().save_session(app, session, response)
         # A route marks a versioned, private-cacheable response; Vary: Cookie would defeat that cache.
         if getattr(response, 'skip_cookie_vary', False):
@@ -24,6 +29,13 @@ class IdleExpiryCookieSessionInterface(SecureCookieSessionInterface):
             else:
                 response.headers.pop('Vary', None)
         return result
+
+    def get_cookie_secure(self, app):
+        configured = super().get_cookie_secure(app)
+        # Flask asks on every response; only one that writes or deletes the cookie needs the saved address.
+        if not g.get(_WRITES_COOKIE):
+            return configured
+        return session_cookie_secure(configured)
 
     def should_set_cookie(self, app, session):
         state = cookie_auth()
