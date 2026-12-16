@@ -5,7 +5,7 @@
 // (a search term whose first result is an uncategorized pattern; the edit beat sets its category to Sponsor).
 import { sleep, smoothScroll, jumpTo, typeSlow, waitForWaveform, openSection, watchMasks } from '../helpers.mjs';
 const findPattern = async (p, T, term = T.patterns.sponsor) => { const s = p.locator('#patterns-search'); await s.waitFor(); await s.fill(term); await sleep(1500); await jumpTo(p, p.getByTestId('pattern-card').first(), 140); };
-// Opens one pattern's detail dialog (a mask observer hides its episode id and feed slug from the first frame): the card carrying `#<id>`, or the first card when no id is given (the laptop width renders cards, not rows).
+// Opens a pattern's detail dialog: the card with `#<id>`, or the first card. Masks watch from the first frame.
 const openDetail = async (p, id) => { await watchMasks(p); const card = id ? p.getByTestId('pattern-card').filter({ hasText: `#${id}` }).first() : p.getByTestId('pattern-card').first(); await card.getByText(/^#\d+$/).click(); await p.getByRole('dialog').waitFor(); await sleep(600); };
 export const BEATS = {
   list: { dev: 'laptop', url: '/patterns',

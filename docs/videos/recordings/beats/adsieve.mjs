@@ -1,5 +1,8 @@
-// AdSieve video. Shoot order: settings (laptop), cards (phone), share (laptop), stats (phone). Targets: adsieve.sharePattern (id of a learned pattern with a clean single-sponsor read, on a subscribed feed that has a source GUID) and adsieve.shareSearch (text that finds it).
-// Every write (vote, protect, submit) is answered in the page; the readiness POST is read-only on the server and goes through with a placeholder Show ID. A catch-all aborts any other non-GET /api/v1 request.
+// AdSieve video. Shoot order: settings (laptop), cards (phone), share (laptop), stats (phone).
+// Targets: adsieve.sharePattern (a learned pattern with a clean single-sponsor read, on a subscribed
+// feed with a source GUID) and adsieve.shareSearch (text that finds it).
+// Writes (vote, protect, submit) are answered in the page. The readiness POST is read-only on the
+// server and sent with a placeholder Show ID. Any other non-GET /api/v1 request is aborted.
 import { sleep, smoothScroll, jumpTo, openSection, watchMasks } from '../helpers.mjs';
 const api = (path) => new RegExp(`/api/v1${path}(\\?.*)?$`);
 const reply = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -58,7 +61,7 @@ async function mockCards(p, T) {
   });
 }
 
-// Readiness (read-only on the server, no outbound call) goes to the instance with the Show ID swapped for a placeholder; submit and outbox are mocked.
+// Readiness is a real read-only call with a placeholder Show ID; submit and outbox are mocked.
 async function mockShare(p, T) {
   await guardWrites(p);
   const id = Number(T.adsieve.sharePattern);
@@ -93,7 +96,7 @@ export const BEATS = {
   // Mocked: POST /patterns/{id}/vote and POST|DELETE /patterns/{id}/protect, laid over the real AdSieve list.
   cards: { dev: 'phone', url: '/patterns',
     mock: mockCards,
-    // Visiting the AdSieve list once off camera puts it in the query cache, so the filter change does not flash a skeleton.
+    // Visit the list once off camera so the filter change does not flash a skeleton.
     prep: async (p) => {
       await p.locator('#patterns-source').selectOption('community'); await p.getByTestId('pattern-card').first().waitFor(); await sleep(1500);
       await p.locator('#patterns-source').selectOption('all'); await p.getByTestId('pattern-card').first().getByText('Local', { exact: true }).waitFor(); await sleep(1500);
@@ -122,7 +125,7 @@ export const BEATS = {
       await third.getByRole('button', { name: 'Unprotect' }).waitFor({ timeout: 8000 }); await sleep(3200);
       mark('end', t0);
     } },
-  // Mocked: POST /community-patterns/submit and GET /community-patterns/outbox; POST /patterns/preview-export is the real read-only readiness check.
+  // Mocked: submit and outbox. POST /patterns/preview-export is the real read-only readiness check.
   share: { dev: 'laptop', url: '/patterns',
     mock: mockShare,
     prep: async (p, T) => { await p.locator('#patterns-search').waitFor(); await jumpTo(p, p.getByText('Source', { exact: true }).first(), 130); },

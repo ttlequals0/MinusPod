@@ -134,7 +134,7 @@ const MASK_EPISODE_IDS = () => {
   const re = /(episode\s+)(?!a1b2c3d4\b)[0-9a-f]{8}\b/gi, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
   while ((n = w.nextNode())) if (re.test(n.textContent)) { re.lastIndex = 0; n.textContent = n.textContent.replace(re, '$1a1b2c3d4'); } else re.lastIndex = 0;
 };
-// A pattern dialog's "Origin episode:" and "Podcast:" rows carry a real episode id and feed slug; rewrite the value, matched on the label.
+// Rewrite the "Origin episode:" and "Podcast:" values in a pattern dialog to placeholders.
 const MASK_PATTERN_ROWS = () => {
   const FIX = { 'Origin episode:': 'a1b2c3d4e5f6', 'Podcast:': 'example-podcast' }, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; const labels = [];
   while ((n = w.nextNode())) if (FIX[n.textContent.trim()]) labels.push(n);
@@ -144,7 +144,7 @@ const MASK_PATTERN_ROWS = () => {
     if (first) first.textContent = FIX[l.textContent.trim()];
   }
 };
-// Masks on every DOM change, before paint, so a dialog opened mid-take never shows a real id or slug for a frame.
+// Re-apply the masks on every DOM change so a dialog opened mid-take never shows a real id or slug.
 export async function watchMasks(page) {
   await page.evaluate((src) => { const fns = src.map((f) => new Function(`return (${f})`)()); const run = () => fns.forEach((f) => f()); run(); new MutationObserver(run).observe(document.body, { childList: true, subtree: true, characterData: true }); }, [String(MASK_EPISODE_IDS), String(MASK_PATTERN_ROWS)]);
 }
