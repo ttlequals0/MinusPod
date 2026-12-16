@@ -367,11 +367,27 @@ def _is_wordless_reject_hold(hold: dict) -> bool:
             and hold.get('reviewer_saw_no_text') is True)
 
 
+def _is_cue_backed_reject_hold(hold: dict) -> bool:
+    """A reviewer reject hold with an edge still on a template ad-break cue; a remainder pass 2 left out never counts."""
+    # Lazy: utils.markers imports this module at top level.
+    from utils.markers import cue_snapped_from
+    return (hold.get('hold_reason') == HOLD_REASON_REVIEWER_REJECT_CONFLICT
+            and not hold.get('pass2_hold_remainder')
+            and any(cue_snapped_from(hold, edge) is not None
+                    and hold['cue_snap'][edge].get('cue_type') in AD_BREAK_CUE_TYPES
+                    for edge in ('start', 'end')))
+
+
+def _is_releasable_reject_hold(hold: dict) -> bool:
+    """A reviewer reject hold a pass-2 re-detection may settle: wordless, or backed by an ad-break cue."""
+    return _is_wordless_reject_hold(hold) or _is_cue_backed_reject_hold(hold)
+
+
 def pass2_may_autoapprove(hold: dict) -> bool:
-    """Whether a pass-2 re-detection may auto-approve this hold: the allowlist or a wordless reject."""
+    """Whether a pass-2 re-detection may auto-approve this hold: the allowlist or a releasable reject."""
     if hold.get(OVERRULED_TRIM_KEY):
         return False
-    return hold.get('hold_reason') in PASS2_AUTOAPPROVE_HOLD_REASONS or _is_wordless_reject_hold(hold)
+    return hold.get('hold_reason') in PASS2_AUTOAPPROVE_HOLD_REASONS or _is_releasable_reject_hold(hold)
 
 
 # Holds a reviewed pass-2 subspan may release: the auto-approve set plus the reviewer
@@ -387,7 +403,7 @@ def pass2_may_release(hold: dict) -> bool:
     """Whether a reviewed pass-2 subspan, or a pass-2 confirm on recut, may release this hold."""
     if hold.get(OVERRULED_TRIM_KEY):
         return False
-    return hold.get('hold_reason') in PASS2_REVIEWED_RELEASE_HOLD_REASONS or _is_wordless_reject_hold(hold)
+    return hold.get('hold_reason') in PASS2_REVIEWED_RELEASE_HOLD_REASONS or _is_releasable_reject_hold(hold)
 
 # Of those, the reasons a pass-2 ad may only corroborate by covering the held span, never by agreeing with the
 # reviewer's stored proposal: that proposal is the trim the hold was created to block, so approving it would
@@ -1758,6 +1774,8 @@ CUE_CUT_CATEGORY = {
     'ad_break_start': 'sponsor',
     'ad_break_end': 'sponsor',
 }
+# Cue types that mark an ad break. Explicit, so an unknown or missing type never counts as one.
+AD_BREAK_CUE_TYPES = frozenset({'ad_break_boundary', 'ad_break_start', 'ad_break_end'})
 CUE_MATCH_STAGE = 'cue_match'
 AUDIO_CUE_TYPE_DEFAULT = 'ad_break_boundary'
 AUDIO_CUE_TYPE_CONTENT_TRANSITION = 'content_transition'

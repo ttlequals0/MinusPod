@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from config import (
+    RECUT_PRESERVED_HOLD_REASONS,
     CUE_MATCH_STAGE, DESCRIPTION_CHAPTER_STAGE,
     MIN_AD_DURATION, SHORT_AD_WARN, LONG_AD_WARN, MAX_AD_DURATION,
     MAX_AD_DURATION_CONFIRMED, LOW_CONFIDENCE,
@@ -73,6 +74,7 @@ from utils.markers import (
     reviewer_reject_stands,
     SILENT_ABSORBED_SPANS,
     learning_bounds,
+    stored_hold_reason,
     subtract_spans,
     union_cover,
 )
@@ -953,6 +955,9 @@ class AdValidator:
             seen_start = min(confirmed['start'], span['start'])
             seen_end = max(confirmed['end'], span['end'])
             reason = ad.get('hold_reason') or confirmed.get('hold_reason')
+            if confirmed.get('auto_filed') and stored_hold_reason(ad) in RECUT_PRESERVED_HOLD_REASONS:
+                # Validation cannot re-derive this hold, so a wider hold than the confirm was filed for stays held.
+                seen_start, seen_end = min(seen_start, ad['start']), max(seen_end, ad['end'])
             if confirmed.get('auto_filed') and reason:
                 residue_ads.extend(self._held_remainders(
                     ad, span, seen_start, seen_end, reason))

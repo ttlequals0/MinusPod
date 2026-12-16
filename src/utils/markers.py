@@ -9,8 +9,10 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from itertools import accumulate, pairwise
 
-from config import (AD_CATEGORIES, CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE, DESCRIPTION_CHAPTER_STAGE,
+from config import (AD_CATEGORIES, AUDIO_CUE_SOURCE_TEMPLATE, CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE,
+                    DESCRIPTION_CHAPTER_STAGE,
                     HOLD_REASON_CUE_LOW_CONFIDENCE, HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_NO_CUE,
+                    HOLD_REASON_REVIEWER_REJECT_CONFLICT,
                     MERGE_GAP_THRESHOLD, RECUT_PRESERVED_HOLD_REASONS, REPEAT_STAGE, SEGMENT_CATEGORIES,
                     measured_evidence, pass2_may_release,
                     is_keep_like, is_pending_review, repair_segment_category)
@@ -169,6 +171,21 @@ def invalidate_word_timed_edges(marker: dict) -> None:
             marker.pop(f'word_timed_{edge}', None)
 
 
+def cue_snapped_from(ad: dict, edge: str) -> float | None:
+    """The edge's value before a template cue snap that still holds, else None."""
+    rec = (ad.get('cue_snap') or {}).get(edge)
+    if not isinstance(rec, dict):
+        return None
+    value = finite_number(ad.get(edge))
+    original = finite_number(rec.get('original'))
+    shift = finite_number(rec.get('shift_seconds'))
+    if (value is None or original is None or shift is None or rec.get('template_id') is None
+            or rec.get('source') != AUDIO_CUE_SOURCE_TEMPLATE
+            or abs(value - original - shift) > EDGE_TOLERANCE):
+        return None
+    return original
+
+
 def is_reviewer_rejected(marker: dict) -> bool:
     """Whether the reviewer rejected this marker outright (no hold)."""
     # was_cut is ignored so a reject wrongly saved as cut repairs on the next recut.
@@ -211,9 +228,20 @@ def explicit_override(marker: dict, confirmed: list[dict]) -> bool:
     return covering_confirm(marker['start'], marker['end'], user_confirms(confirmed)) is not None
 
 
+def _reject_released_by_pass2(marker: dict, confirmed: list[dict]) -> bool:
+    """Whether this reject was a hold that pass 2 corroborated and its auto-filed confirm released.
+
+    A hold closed before the release applied was never cut, so its reject stands."""
+    return (bool(marker.get('pass2_corroborated')) and not is_auto_closed(marker)
+            and covering_confirm(
+                marker['start'], marker['end'], confirmed, prefer_confirmed_span=True,
+                where=lambda c: auto_confirm_releases(c, HOLD_REASON_REVIEWER_REJECT_CONFLICT)) is not None)
+
+
 def reviewer_reject_stands(marker: dict, confirmed: list[dict]) -> bool:
-    """Whether a reviewer reject survives: only a user confirm or adjustment lifts it."""
-    return is_reviewer_rejected(marker) and not explicit_override(marker, confirmed)
+    """Whether a reviewer reject survives: a user confirm or adjustment lifts it, or the pass-2 release of its hold."""
+    return (is_reviewer_rejected(marker) and not explicit_override(marker, confirmed)
+            and not _reject_released_by_pass2(marker, confirmed))
 
 
 def reject_barriers(markers: list[dict], confirmed: list[dict]) -> list[dict]:

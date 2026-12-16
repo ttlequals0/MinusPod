@@ -9,16 +9,13 @@ from tests.app_bootstrap import bootstrap
 
 bootstrap('pass2_textless_reject_release_')
 
-import json
-from unittest.mock import MagicMock
-
 from ad_reviewer import ReviewVerdict
 from config import HOLD_REASON_REVIEWER_REJECT_CONFLICT, is_pending_review
-from main_app import processing
-from main_app.pipeline import recut, review, verify
+from main_app.pipeline import review, verify
 from main_app.pipeline.verify import _gate_verification_ads_by_confidence
 from tests.unit.pass2_test_utils import (
-    _approval_db, _filed_confirms, _recut_validate, _release_confirm, _user_corrections)
+    _approval_db, _filed_confirms, _recut, _recut_validate, _release_confirm,
+    _user_corrections)
 from tests.unit.reviewer_test_utils import _mock_episode_meta, _resp, _reviewer
 
 
@@ -162,38 +159,6 @@ def test_a_partial_finding_makes_a_wordless_reject_hold_a_release_candidate():
 
     assert [(sub['start'], sub['end'], h is hold) for sub, h in candidates] == [
         (1160.0, 1168.0, True)]
-
-
-def _recut_db(monkeypatch, marker, confirms):
-    db = MagicMock()
-    db.get_episode.return_value = {'ad_markers_json': json.dumps([marker])}
-    db.get_episode_corrections.return_value = []
-    db.get_false_positive_corrections.return_value = []
-    db.get_confirmed_corrections.return_value = confirms
-    db.get_podcast_by_slug.return_value = {'id': 42}
-    db.get_podcast_row.return_value = {'id': 42}
-    db.get_podcast_cue_settings_overrides.return_value = {}
-    db.get_episode_audio_analysis.return_value = None
-    db.get_episode_dai_differential.return_value = None
-    db.get_episode_upstream_transcript.return_value = None
-    db.resolve_segment_actions.return_value = {}
-    db.get_setting.return_value = None
-    db.get_setting_bool.side_effect = lambda k, default=False, **kw: default
-    db.get_setting_float.side_effect = lambda k, default=None: default
-    monkeypatch.setattr(processing, 'db', db)
-
-
-def _recut(monkeypatch, hold, filed):
-    """Recut the stored hold with the confirm pass 2 filed, as the database returns it."""
-    confirm = _release_confirm(
-        (filed['original_bounds']['start'], filed['original_bounds']['end']),
-        (filed['corrected_bounds']['start'], filed['corrected_bounds']['end']),
-        reason=filed['source_hold_reason'])
-    stored = {k: v for k, v in hold.items() if not k.startswith('_')}
-    _recut_db(monkeypatch, stored, [confirm])
-    ads_to_remove, all_ads, _keep, _rejects = recut._build_recut_ad_list(
-        'slug', 'ep', [], 3000.0, '', 0.80, corrections=_user_corrections('slug', 'ep'))
-    return ads_to_remove, all_ads
 
 
 def test_recut_cuts_a_wordless_reject_hold_pass2_approved(monkeypatch):

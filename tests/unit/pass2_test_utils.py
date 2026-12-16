@@ -1,4 +1,5 @@
 """Shared markers and a verification-pass driver for pass-2 tests; import after bootstrap."""
+import json
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -7,7 +8,7 @@ from ad_reviewer import ReviewResult, ReviewVerdict
 from ad_validator import AdValidator
 from audio_processor import AudioProcessor, get_replacement_duration
 from main_app import processing
-from main_app.pipeline import detect, verify
+from main_app.pipeline import detect, recut, verify
 from main_app.pipeline import review
 from utils.time import adjust_timestamp
 
@@ -85,6 +86,41 @@ def _release_confirm(hold_span, span, reason=NO_SPLICE, hold_id=None):
             'auto_filed': True, 'confirmed_span': {'start': span[0], 'end': span[1]},
             **({'hold_reason': reason} if reason else {}),
             **({'hold_id': hold_id} if hold_id else {})}
+
+
+def _recut_db(monkeypatch, marker, confirms):
+    db = MagicMock()
+    db.get_episode.return_value = {'ad_markers_json': json.dumps([marker])}
+    db.get_episode_corrections.return_value = []
+    db.get_false_positive_corrections.return_value = []
+    db.get_confirmed_corrections.return_value = confirms
+    db.get_podcast_by_slug.return_value = {'id': 42}
+    db.get_podcast_row.return_value = {'id': 42}
+    db.get_podcast_cue_settings_overrides.return_value = {}
+    db.get_episode_audio_analysis.return_value = None
+    db.get_episode_dai_differential.return_value = None
+    db.get_episode_upstream_transcript.return_value = None
+    db.resolve_segment_actions.return_value = {}
+    db.get_setting.return_value = None
+    db.get_setting_bool.side_effect = lambda k, default=False, **kw: default
+    db.get_setting_float.side_effect = lambda k, default=None: default
+    monkeypatch.setattr(processing, 'db', db)
+
+
+def _recut(monkeypatch, hold, filed):
+    """Recut the stored hold with the confirm pass 2 filed, as the database returns it."""
+    bounds = filed['corrected_bounds'] or filed['original_bounds']
+    confirm = _release_confirm(
+        (filed['original_bounds']['start'], filed['original_bounds']['end']),
+        (bounds['start'], bounds['end']),
+        reason=filed['source_hold_reason'])
+    if not filed['corrected_bounds']:
+        del confirm['confirmed_span']
+    stored = {k: v for k, v in hold.items() if not k.startswith('_')}
+    _recut_db(monkeypatch, stored, [confirm])
+    ads_to_remove, all_ads, _keep, _rejects = recut._build_recut_ad_list(
+        'slug', 'ep', [], 3000.0, '', 0.80, corrections=_user_corrections('slug', 'ep'))
+    return ads_to_remove, all_ads
 
 
 def _recut_validate(markers, confirms):

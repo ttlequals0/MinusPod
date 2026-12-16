@@ -8,6 +8,17 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Changed
+
+- Pass 2 can release a detection the reviewer rejected when an edge of it sits on an ad-break cue template match. Such a rejection was already held for review because of the cue, but a pass-2 finding of the same ad was ignored unless the transcript had no words in the span. The existing confidence and coverage rules apply: a finding that covers most of the hold releases it, and a partial one goes to the pass-2 reviewer first.
+
+### Fixed
+
+- A rejected detection that pass 2 released stays cut on later recuts. The second recut took the stored reviewer rejection as final and put the ad back.
+- When a reprocess made a reviewer hold wider than the one pass 2 had approved earlier, the audio outside the approved hold could be cut without review. It now stays held.
+
 ## [2.104.26] - 2026-12-15
 
 ### Changed
