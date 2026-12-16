@@ -15,6 +15,7 @@
 - [New episodes are not appearing](#new-episodes-are-not-appearing)
 - [The podcast app shows old notes or audio](#the-podcast-app-shows-old-notes-or-audio)
 - [The feed URL returns 401](#the-feed-url-returns-401)
+- [Stuck on the setup token screen](#stuck-on-the-setup-token-screen)
 
 What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
 
@@ -114,6 +115,25 @@ Failure reasons show on the history page, and on the episode page when you hover
 ## The feed URL returns 401
 
 Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key. A feed's Security section issues per-subscriber keys for that feed, each revocable alone. Regenerate key makes the old global key return 401, so re-add the feed with the new URL; subscriber keys keep working. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
+
+---
+
+## Stuck on the setup token screen
+
+The screen appears when the running container has no `MINUSPOD_SETUP_TOKEN`. Check:
+
+```bash
+docker compose exec minuspod printenv MINUSPOD_SETUP_TOKEN
+```
+
+If it prints nothing, look for one of these causes:
+
+- `docker compose restart` was used. It keeps the old environment. Run `docker compose up -d` to recreate the container.
+- The compose file predates 2.96.22 and lacks the `- MINUSPOD_SETUP_TOKEN=${MINUSPOD_SETUP_TOKEN:-}` line. Download the current file.
+- `.env` is not in the same folder as the compose file, or is not named exactly `.env`. Windows editors can save `.env.txt`.
+- The token contains `$`, which Compose reads as a variable reference. Use letters and digits, for example `openssl rand -hex 32`.
+
+`docker compose config | grep SETUP_TOKEN` shows the value Compose will pass. For the CPU image add `-f docker-compose.cpu.yml` to each `docker compose` command.
 
 ---
 
