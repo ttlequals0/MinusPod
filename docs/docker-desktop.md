@@ -51,6 +51,7 @@ The setup makes a folder with a `.env` settings file and a `data` folder, then d
 
 - Replace `your-key-here` with your API key.
 - Replace `long-random-string-you-will-not-lose` with a long random phrase of your own and keep a copy somewhere safe. It encrypts the provider keys you save in MinusPod, and restoring an encrypted backup needs the same phrase.
+- Replace `long-random-one-time-value` with letters and digits of your own. It is the one-time setup token for your first visit.
 - For no LLM, remove the `ANTHROPIC_API_KEY` and `OPENAI_MODEL` lines and add `LLM_PROVIDER=none`.
 
 ### Windows (PowerShell)
@@ -70,6 +71,7 @@ Create the `.env` file. This command writes plain ASCII text, which Docker reads
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
 MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
+MINUSPOD_SETUP_TOKEN=long-random-one-time-value
 OPENAI_MODEL=claude-haiku-4-5
 "@ | Set-Content -Encoding ascii .env
 ```
@@ -96,6 +98,7 @@ cat > .env << EOF
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
 MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
+MINUSPOD_SETUP_TOKEN=long-random-one-time-value
 OPENAI_MODEL=claude-haiku-4-5
 EOF
 
@@ -108,7 +111,7 @@ The first start downloads the image, around 3 GB. Wait for the command to finish
 ## Open MinusPod and add a feed
 
 1. Open [http://localhost:8000/ui/](http://localhost:8000/ui/) in a browser on the same computer.
-2. Set an application password when asked. MinusPod refuses protected access until you do.
+2. Enter the setup token from `.env` and set an application password when asked. MinusPod refuses protected access until you do. Then delete the `MINUSPOD_SETUP_TOKEN` line from `.env` and apply the change with `docker compose -f docker-compose.cpu.yml up -d`.
 3. If you did not set `OPENAI_MODEL`, choose a model under Settings > AI and transcription > AI Models. Skip this with `LLM_PROVIDER=none`.
 4. Add a feed. Use the search in Add feed, or paste an RSS address. [Finding feeds and usage](feeds-and-usage.md) covers both.
 5. Copy the MinusPod feed address shown for that feed. Paste it into your podcast app instead of the original address.
@@ -175,6 +178,7 @@ The GPU image uses the same `.env` and `data` folder. It is around 8 GB. There i
 | Port 8000 is in use or "port is already allocated" | Another program uses port 8000. Stop it, or set `MINUSPOD_PORT=8001` in `.env` and open `http://localhost:8001/ui/`. Change `BASE_URL` to the same port. |
 | Settings in `.env` are ignored on Windows | The file may be named `.env.txt`. Run `dir -Force`, then `Rename-Item .env.txt .env`. |
 | "no such file or directory" or "no configuration file provided" | Run the command from the `minuspod` folder that holds `docker-compose.cpu.yml`. Use `dir` (Windows) or `ls` (Mac) to check. Download the file again if it is missing. |
+| The page asks for a setup token that is not set | See [Stuck on the setup token screen](troubleshooting.md#stuck-on-the-setup-token-screen). |
 | The page does not load | Docker Desktop must be running. Give MinusPod a minute after the start, then read the logs. |
 | Feeds stop working when the computer sleeps | MinusPod serves feeds and audio from your computer. While it sleeps or Docker Desktop is closed, podcast apps cannot fetch episodes. Change the power settings, or run MinusPod on a machine that stays on. |
 | Transcription is slow | The CPU image transcribes on the processor, with the `tiny` Whisper model by default. On an Apple silicon Mac the GPU is not used inside Docker. A remote backend can take this work off your computer. See [Remote Whisper APIs](transcription.md#remote-whisper-apis). |

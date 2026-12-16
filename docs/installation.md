@@ -106,6 +106,7 @@ cat > .env << EOF
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
 MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
+MINUSPOD_SETUP_TOKEN=$(openssl rand -hex 32)
 OPENAI_MODEL=claude-haiku-4-5
 EOF
 
@@ -117,9 +118,9 @@ docker compose up -d                            # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d  # CPU image
 ```
 
-Access the web UI at `http://localhost:8000/ui/` to add and manage feeds. On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md).
+Access the web UI at `http://localhost:8000/ui/` to add and manage feeds. The first visit asks for the setup token from `.env` and a new password. Once the password is set, remove `MINUSPOD_SETUP_TOKEN` from `.env` and run `docker compose up -d` (add `-f docker-compose.cpu.yml` for the CPU image). On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md).
 
-Compose refuses protected API access until you set an application password under Settings > Data and security > Security. Remote setup requires `MINUSPOD_SETUP_TOKEN` in `.env` and the same value in the `X-MinusPod-Setup-Token` header (loopback needs no token):
+Compose refuses protected API access until you set an application password under Settings > Data and security > Security. Remote setup requires `MINUSPOD_SETUP_TOKEN` in `.env` and the same value in the `X-MinusPod-Setup-Token` header (only a direct loopback connection needs no token). A browser reaching a published Docker port such as `localhost:8000` is not loopback, so it needs the token too. If the page says the token is missing, see [Stuck on the setup token screen](troubleshooting.md#stuck-on-the-setup-token-screen). From a script:
 
 ```bash
 curl -sS -X PUT http://your-server:8000/api/v1/auth/password \
@@ -165,6 +166,7 @@ If you only follow YouTube sources, MinusPod can cut sponsor segments from commu
    cat > .env << EOF
    BASE_URL=http://localhost:8000
    MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
+   MINUSPOD_SETUP_TOKEN=$(openssl rand -hex 32)
    EOF
    mkdir -p data
    docker compose -f docker-compose.cpu.yml up -d

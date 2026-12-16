@@ -124,7 +124,7 @@ MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork ma
 
 Compose requires a password before normal API use.
 
-- First-time setup: loopback needs no token. Remote setup needs `MINUSPOD_SETUP_TOKEN` in the `X-MinusPod-Setup-Token` header. When the variable is set, the token is required even if `MINUSPOD_REQUIRE_AUTH` is off; direct loopback still needs none.
+- First-time setup: only a direct loopback connection needs no token. A browser on the same computer reaching a published Docker port is not loopback and needs the token. Remote setup needs `MINUSPOD_SETUP_TOKEN` in the `X-MinusPod-Setup-Token` header. When the variable is set, the token is required even if `MINUSPOD_REQUIRE_AUTH` is off; direct loopback still needs none.
 - Later changes use the current password instead of CSRF.
 - A normal session lasts 24 hours from its last use by default. A sign-in that ticks "Remember me" lasts 30 days from its last use. Set both lengths in Settings > Data and security > Security. Leave "Remember me" unticked on a shared device.
 - Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's.

@@ -93,6 +93,7 @@ cat > .env << EOF
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
 MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
+MINUSPOD_SETUP_TOKEN=$(openssl rand -hex 32)
 OPENAI_MODEL=claude-haiku-4-5
 EOF
 
@@ -104,7 +105,7 @@ docker compose up -d                              # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 ```
 
-Open `http://localhost:8000/ui/`, set an application password, and add a feed.
+Open `http://localhost:8000/ui/`, enter the setup token from `.env` and set an application password, then add a feed. Afterward remove the token from `.env` and run `docker compose up -d`.
 
 - The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `.env` and `data/` directory.
 - On Apple silicon Macs, use the CPU image and set `WHISPER_BACKEND=openai-api` for faster transcription (see [Transcription](https://docs.minuspod.app/transcription/)).
