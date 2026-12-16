@@ -13,13 +13,25 @@ import sys
 
 from gunicorn.glogging import Logger
 
+from utils.feed_port import parse_feed_port
 from utils.http import redact_feed_credentials
 from utils.log_format import (
     QueryStringRedactingFilter, guard_handler_errors, install_exception_hooks, make_formatter)
 
 _app_port = os.environ.get("MINUSPOD_PORT", "8000")
 _env_bind = os.environ.get("GUNICORN_BIND", "")
-bind = [b.strip() for b in _env_bind.split(",") if b.strip()] or [f"0.0.0.0:{_app_port}"]
+_env_binds = [b.strip() for b in _env_bind.split(",") if b.strip()]
+_main_port = None if _env_binds or not _app_port.isdigit() else int(_app_port)
+_feed_port = parse_feed_port(os.environ.get("MINUSPOD_FEED_PORT"), _main_port)
+if _env_binds:
+    bind = _env_binds
+    # Every address on the feed port would leave no way to reach the UI or API.
+    if _feed_port and all(b.endswith(f":{_feed_port}") for b in bind):
+        raise ValueError("GUNICORN_BIND needs an address on a port other than MINUSPOD_FEED_PORT")
+else:
+    bind = [f"0.0.0.0:{_app_port}"]
+    if _feed_port:
+        bind.append(f"0.0.0.0:{_feed_port}")
 workers = int(os.environ.get("GUNICORN_WORKERS", "2"))
 threads = int(os.environ.get("GUNICORN_THREADS", "8"))
 timeout = int(os.environ.get("GUNICORN_TIMEOUT", "600"))
@@ -136,6 +148,10 @@ def post_fork(server, worker):
 def when_ready(server):
     """Master, after all workers booted."""
     _log.info("gunicorn when_ready: workers=%s threads=%s", workers, threads)
+    if _feed_port and not any(b.endswith(f":{_feed_port}") for b in bind):
+        server.log.warning(
+            "MINUSPOD_FEED_PORT=%d is set but GUNICORN_BIND has no address on that port; "
+            "the feed-only listener is not reachable.", _feed_port)
     # In-process limiter storage is per-process, so N workers means ~N x the
     # declared rate limits (login lockout is DB-backed and unaffected).
     storage = os.environ.get("RATE_LIMIT_STORAGE_URI", "memory-threadsafe://")

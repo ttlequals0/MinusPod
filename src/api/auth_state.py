@@ -14,6 +14,7 @@ from config import coerce_bool_setting, get_env_backed_int
 from database import Database
 from database.api_tokens import TOKEN_PREFIX
 from database.settings import GENERATED_SETUP_TOKEN_KEY
+from utils.feed_port import configured_feed_port
 from utils.trusted_proxy import direct_peer, is_tokenless_setup_peer, parse_peer
 from utils.session_defaults import base_url_is_https
 from utils.validation import is_public_ip_for_lockout
@@ -405,9 +406,14 @@ def recheck_auth(db) -> AuthState:
 def session_cookie_secure(configured: bool) -> bool:
     """Secure flag for this response: the startup value, or the base URL / request when auto and no env BASE_URL."""
     explicit = os.environ.get('SESSION_COOKIE_SECURE')
-    if (explicit is not None and explicit.strip().lower() != 'auto') or env_base_url() is not None:
+    if explicit is not None and explicit.strip().lower() != 'auto':
         return configured
     if not has_request_context():
+        return configured
+    # BASE_URL is the public feed address when a feed listener is on, so only the request decides.
+    if configured_feed_port():
+        return request.is_secure
+    if env_base_url() is not None:
         return configured
     url = effective_base_url()[0]
     # Follow the request so plain-http LAN logins work; an https address turns Secure on but a saved http one never off.

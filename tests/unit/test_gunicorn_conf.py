@@ -176,3 +176,49 @@ def test_post_fork_routes_uncaught_exceptions_through_logging(monkeypatch):
     mod.post_fork(MagicMock(), MagicMock())
     assert threading.excepthook is log_format._log_uncaught_thread
     assert sys.excepthook is log_format._log_uncaught
+
+
+def _bind_conf(monkeypatch, port=None, feed=None, bind=None):
+    for name, value in (("MINUSPOD_PORT", port), ("MINUSPOD_FEED_PORT", feed), ("GUNICORN_BIND", bind)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    return _load_conf(monkeypatch, 1, None)
+
+
+def test_bind_defaults_to_main_port_only(monkeypatch):
+    assert _bind_conf(monkeypatch).bind == ["0.0.0.0:8000"]
+    assert _bind_conf(monkeypatch, feed="").bind == ["0.0.0.0:8000"]
+
+
+def test_bind_adds_feed_port(monkeypatch):
+    assert _bind_conf(monkeypatch, port="9000", feed="9010").bind == ["0.0.0.0:9000", "0.0.0.0:9010"]
+
+
+@pytest.mark.parametrize("feed", ["abc", "0", "65536", "8000"])
+def test_bind_rejects_invalid_feed_port(monkeypatch, feed):
+    with pytest.raises(ValueError, match="MINUSPOD_FEED_PORT"):
+        _bind_conf(monkeypatch, feed=feed)
+
+
+@pytest.mark.parametrize("bind,warns", [
+    ("127.0.0.1:8000", True),
+    ("0.0.0.0:8000,0.0.0.0:8010", False),
+])
+def test_explicit_bind_is_used_unchanged_and_warns_only_without_feed_address(monkeypatch, bind, warns):
+    mod = _bind_conf(monkeypatch, feed="8010", bind=bind)
+    assert mod.bind == bind.split(",")
+    server = MagicMock()
+    mod.when_ready(server)
+    assert server.log.warning.called is warns
+
+
+def test_explicit_bind_only_on_feed_port_fails(monkeypatch):
+    with pytest.raises(ValueError, match="GUNICORN_BIND"):
+        _bind_conf(monkeypatch, feed="8010", bind="0.0.0.0:8010,[::]:8010")
+
+
+def test_explicit_bind_ignores_main_port_value(monkeypatch):
+    binds = _bind_conf(monkeypatch, port="8010", feed="8010", bind="0.0.0.0:8000,0.0.0.0:8010").bind
+    assert binds == ["0.0.0.0:8000", "0.0.0.0:8010"]

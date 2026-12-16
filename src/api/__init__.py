@@ -171,6 +171,9 @@ def check_auth():
     if request.endpoint in AUTH_HOOK_EXEMPT_ENDPOINTS:
         return None
 
+    if _is_public_artwork_request(path, request.method):
+        return None
+
     state = resolve_auth()
     if state is None:
         # Fail closed: a missing session check must never read as a real signed-out state.
@@ -181,9 +184,6 @@ def check_auth():
         return error_response('This endpoint requires a signed-in session; API tokens cannot use it', 403)
 
     if path in AUTH_EXEMPT_PATHS:
-        return None
-
-    if _is_public_artwork_request(path, request.method):
         return None
 
     if not state.password_set:

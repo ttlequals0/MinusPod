@@ -168,6 +168,10 @@ PUBLIC_FEED_ENDPOINTS = frozenset({
     'health_check',
 })
 
+# The only endpoints reachable on the feed-only listener (GET/HEAD); a new route is blocked there by default.
+FEED_LISTENER_ENDPOINTS = (
+    PUBLIC_FEED_ENDPOINTS - {'favicon', 'apple_touch_icon', 'health_check'}) | {'api.get_artwork'}
+
 # Stale-while-revalidate guard: at most one in-flight background refresh
 # thread per slug. refresh_rss_feed's 30 s coalesce window in feeds.py
 # additionally dedupes the upstream fetch against the scheduler.
