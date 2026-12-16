@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <style>
-  html, body { margin: 0; background: #15181D; }
+  html, body { margin: 0; background: #0D1017; }
   canvas { display: block; }
 </style>
 </head>
@@ -29,10 +29,10 @@ function tape(x, y, w, h, { blocks = [], cut = 0, removed = () => false, alpha =
   const gone = blocks.filter(removed), cw = w * (1 - cut * span(gone));
   ctx.save(); ctx.globalAlpha *= alpha;
   ctx.save(); rr(x, y, cw, h, h / 2); ctx.clip();
-  ctx.fillStyle = '#2B4652'; ctx.fillRect(x, y, cw, h);
-  ctx.fillStyle = 'rgba(90,191,221,0.18)'; for (let i = 0; i < cw; i += 34) ctx.fillRect(x + i, y, 14, h);
+  ctx.fillStyle = '#383122'; ctx.fillRect(x, y, cw, h);
+  ctx.fillStyle = 'rgba(230,180,80,0.18)'; for (let i = 0; i < cw; i += 34) ctx.fillRect(x + i, y, 14, h);
   if (wave > 0) {
-    ctx.strokeStyle = `rgba(243,245,247,${0.55 * wave})`; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.strokeStyle = `rgba(197,195,189,${0.55 * wave})`; ctx.lineWidth = 3; ctx.beginPath();
     for (let i = 0; i <= cw; i += 6) { const n = Math.sin(i * 0.11 + t * 6) * Math.sin(i * 0.037 + 1.3) * Math.sin(i * 0.013 + t); const a = (h * 0.42) * Math.abs(n); ctx.moveTo(x + i, y + h / 2 - a); ctx.lineTo(x + i, y + h / 2 + a); }
     ctx.stroke();
   }

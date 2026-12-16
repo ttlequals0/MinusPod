@@ -9,8 +9,8 @@ const BOX = { top: 520, bottom: 1700 };                      // portrait y range
 const LS = { capX: 72, capW: 760, scale: (OUT_H - 80) / (BOX.bottom - BOX.top) };
 LS.x = OUT_W - 72 - W * LS.scale;
 const C = {
-  bg: '#15181D', fg: '#F3F5F7', muted: '#9AA3AD', dim: '#5F6873', border: '#3A4049', card: '#1F242B', card2: '#272D35',
-  primary: '#5ABFDD', ad: '#EF5F5D', ok: '#05DF73', warn: '#FFB900', teal: '#00C9A7', purple: '#C084FC',
+  bg: '#0D1017', fg: '#C5C3BD', muted: '#9CA4B5', dim: '#5D6475', border: '#1B1F29', card: '#141821', card2: '#1B1F29',
+  primary: '#E6B450', primaryFg: '#0F1115', ad: '#EF5F5D', ok: '#05DF73', warn: '#FFB900', teal: '#00C9A7', purple: '#C084FC',
 };
 // One content column shared by the tape, cards and gate; colX maps an episode fraction into it.
 const COL_W = 880, COL_X = (W - COL_W) / 2, colX = (f) => COL_X + f * COL_W;
@@ -51,7 +51,7 @@ function pill(label, x, y, color, { weight = 500, size = 26, align = 'left', fil
   const px = align === 'center' ? x - pw / 2 : align === 'right' ? x - pw : x;
   ctx.save(); ctx.globalAlpha *= filled ? 1 : 0.18; fillRR(px, y, pw, ph, ph / 2, color); ctx.restore();
   strokeRR(px, y, pw, ph, ph / 2, color, 1.5);
-  text(label, px + pw / 2, y + ph / 2 + size * 0.36, font(weight, size), filled ? C.bg : color, 'center');
+  text(label, px + pw / 2, y + ph / 2 + size * 0.36, font(weight, size), filled ? C.primaryFg : color, 'center');
   return pw;
 }
 // Centered row of pills; items are [label, color, alpha].

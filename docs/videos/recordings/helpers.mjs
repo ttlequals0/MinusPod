@@ -21,7 +21,7 @@ export function sessionCookie() {
   if (!value) throw new Error('set MINUSPOD_SESSION to the session cookie value, or MINUSPOD_COOKIES to a cookies.txt path');
   return value;
 }
-// A logged-in dark-theme browser context sized for one device; `scale` 1 gives CSS pixels for headless screenshots.
+// A logged-in browser context, Ayu dark unless localStorage already names a theme, sized for one device; `scale` 1 gives CSS pixels for headless screenshots.
 // `anonymous` skips the session cookie, for a beats file that walks first-run setup on a fresh instance.
 export async function openContext(browser, T, device, { scale = DEVICES[device].DSF, anonymous = false } = {}) {
   const DEV = DEVICES[device];
@@ -32,7 +32,7 @@ export async function openContext(browser, T, device, { scale = DEVICES[device].
   if (!health.ok) throw new Error(`health check failed: HTTP ${health.status}`);
   const { version } = await health.json();
   await ctx.addInitScript((v) => {
-    localStorage.setItem('theme', 'dark'); if (!localStorage.getItem('themeId')) localStorage.setItem('themeId', 'slate');
+    localStorage.setItem('theme', 'dark'); if (!localStorage.getItem('themeId')) localStorage.setItem('themeId', 'ayu');
     if (!localStorage.getItem('whatsNewSeenVersion')) localStorage.setItem('whatsNewSeenVersion', JSON.stringify(v));
   }, version);
   return ctx;

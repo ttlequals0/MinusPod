@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <style>
-  html, body { margin: 0; background: #15181D; }
+  html, body { margin: 0; background: #0D1017; }
   canvas { display: block; }
 </style>
 </head>
@@ -39,10 +39,10 @@ function tape(x, y, w, h, opts = {}) {
   ctx.save(); ctx.globalAlpha *= alpha;
   ctx.save();
   rr(x, y, cw, h, h / 2); ctx.clip();
-  ctx.fillStyle = '#2B4652'; ctx.fillRect(x, y, cw, h);
-  ctx.fillStyle = 'rgba(90,191,221,0.18)'; for (let i = 0; i < cw; i += 34) ctx.fillRect(x + i, y, 14, h);
+  ctx.fillStyle = '#383122'; ctx.fillRect(x, y, cw, h);
+  ctx.fillStyle = 'rgba(230,180,80,0.18)'; for (let i = 0; i < cw; i += 34) ctx.fillRect(x + i, y, 14, h);
   if (wave > 0) {
-    ctx.strokeStyle = `rgba(243,245,247,${0.55 * wave})`; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.strokeStyle = `rgba(197,195,189,${0.55 * wave})`; ctx.lineWidth = 3; ctx.beginPath();
     for (let i = 0; i <= cw; i += 6) { const n = Math.sin(i * 0.11 + t * 6) * Math.sin(i * 0.037 + 1.3) * Math.sin(i * 0.013 + t); const a = (h * 0.42) * Math.abs(n); ctx.moveTo(x + i, y + h / 2 - a); ctx.lineTo(x + i, y + h / 2 + a); }
     ctx.stroke();
   }
@@ -77,7 +77,7 @@ function rail(active, alpha) {
     STAGES.forEach((s, i) => {
       const on = ai.includes(i);
       if (on) fillRR(x, y, cw, 40, 20, C.primary); else strokeRR(x, y, cw, 40, 20, i < last ? C.muted : C.border, 1.5);
-      text(String(i + 1).padStart(2, '0'), x + cw / 2, y + 28, font(700, 22), on ? C.bg : i < last ? C.muted : C.dim, 'center');
+      text(String(i + 1).padStart(2, '0'), x + cw / 2, y + 28, font(700, 22), on ? C.primaryFg : i < last ? C.muted : C.dim, 'center');
       x += cw + gap;
     });
     text(active.map((s, i) => `${String(ai[i] + 1).padStart(2, '0')} ${s}`).join('   +   '), labelX, y + 86, font(500, 28), C.primary, labelAlign);
@@ -243,7 +243,7 @@ add(7.4, 'Boundary review.', 'Opt-in. A second model call reads 60 seconds of tr
   const adW = 260, adjust = eio(seg(lt, 2.8, 0.9)) * 44;
   const p0 = eo(seg(lt, 0.1, 0.7));
   reveal(p0, () => {
-    fillRR(COL_X, y, COL_W, h, 12, '#2B4652');
+    fillRR(COL_X, y, COL_W, h, 12, '#383122');
     fillRR(cx - adW / 2 - adjust, y, adW + adjust, h, 0, C.ad);
     text('candidate ad', cx, y - 24, font(700, 26), C.ad, 'center');
     [[COL_X + 20, cx - adW / 2 - 30, '60 s before'], [cx + adW / 2 + 30, COL_X + COL_W - 20, '60 s after']].forEach(([a, b, lab]) => {

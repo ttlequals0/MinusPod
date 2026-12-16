@@ -5,10 +5,10 @@ const PASSWORD = 'correct-horse-battery-staple';
 export const SETTINGS = { anonymous: true, pointer: true, showInputs: true };
 const mark = (name, t0) => console.log(`mark ${name} ${((Date.now() - t0) / 1000).toFixed(1)}`);
 export const BEATS = {
-  walk: { dev: 'laptop', url: '/',
+  walk: { dev: 'phone', url: '/',
     run: async (p) => {
       const t0 = Date.now();
-      await p.getByRole('heading', { name: 'Welcome to MinusPod' }).waitFor(); await p.mouse.move(500, 700); await sleep(2200);
+      await p.getByRole('heading', { name: 'Welcome to MinusPod' }).waitFor(); await p.mouse.move(195, 520); await sleep(2200);
       mark('password', t0);
       await pointerType(p, p.getByRole('textbox', { name: 'New password' }), PASSWORD);
       await pointerType(p, p.getByRole('textbox', { name: 'Confirm password' }), PASSWORD);

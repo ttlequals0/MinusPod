@@ -15,7 +15,8 @@ OUT = f'{D}/work-{MODE}-{VIDEO}'; os.makedirs(OUT, exist_ok=True); os.makedirs(f
 FPS = 30
 XF = 0.35  # crossfade between beats, seconds
 DEVICES = json.load(open(f'{D}/devices.json'))
-BG = (21, 24, 29); FG = (243, 245, 247); MUTED = (154, 163, 173); TEAL = (0, 201, 167); BORDER = (58, 64, 73)
+# Ayu dark tokens from frontend/src/themes/themes.ts: background, foreground, muted-foreground, primary, border.
+BG = (13, 16, 23); FG = (197, 195, 189); MUTED = (156, 164, 181); TEAL = (230, 180, 80); BORDER = (27, 31, 41)
 F_BOLD = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 F_REG = '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'
 if MODE == 'portrait':
@@ -132,7 +133,7 @@ def concat(segs, durs, final):
         offset += durs[i - 1] - XF
         tag = '[v]' if i == len(segs) - 1 else f'[x{i}]'
         fc.append(f"{prev}[{i}:v]xfade=transition=fade:duration={XF}:offset={offset:.3f}{tag}"); prev = tag
-    run(['ffmpeg', '-y', '-loglevel', 'error', *inputs, '-filter_complex', ';'.join(fc), '-map', '[v]', '-c:v', 'libx264', '-crf', '18', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-r', str(FPS), final])
+    run(['ffmpeg', '-y', '-loglevel', 'error', *inputs, '-filter_complex', ';'.join(fc), '-map', '[v]', '-c:v', 'libx264', '-crf', str(SPEC.get('crf', 18)), '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-r', str(FPS), final])
 
 beats = SPEC['beats']
 for b in beats:

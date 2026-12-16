@@ -1,5 +1,6 @@
 {
  "output": "minuspod-demo",
+ "crf": 23,
  "beats": [
   {
    "card": true,
@@ -55,7 +56,7 @@
   {
    "clip": "editor",
    "dev": "laptop",
-   "start": 8.9,
+   "start": 2.0,
    "dur": 5.2,
    "crop": [
     104,
@@ -97,8 +98,8 @@
   {
    "clip": "search",
    "dev": "phone",
-   "start": 0.5,
-   "dur": 6,
+   "start": 2.4,
+   "dur": 4.6,
    "head": "Search everything.",
    "sub": "Titles, transcripts and patterns."
   },
@@ -134,7 +135,7 @@
    "clip": "themes",
    "dev": "laptop",
    "start": 1.0,
-   "dur": 8,
+   "dur": 9.8,
    "head": "Thirty-two themes, light and dark.",
    "sub": "Pick one in Settings. It applies at once.",
    "crop": [
@@ -155,8 +156,8 @@
   {
    "clip": "ytadd",
    "dev": "phone",
-   "start": 0.5,
-   "dur": 8,
+   "start": 2.5,
+   "dur": 11.0,
    "head": "Add a YouTube show by name.",
    "sub": "Podcast results are flagged. Look up before you add."
   },
@@ -164,7 +165,7 @@
    "clip": "ytfeed",
    "dev": "laptop",
    "start": 0.3,
-   "dur": 6,
+   "dur": 9.5,
    "crop": [
     48,
     100,
