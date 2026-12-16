@@ -95,6 +95,10 @@ The first start downloads the image, around 3 GB. Wait for the command to finish
 
 ## Open MinusPod and add a feed
 
+Watch setup start to finish, including the AdSieve choice. The portrait cut and the file are in [Videos](videos/README.md).
+
+https://github.com/ttlequals0/MinusPod/raw/main/docs/videos/minuspod-setup-landscape.mp4
+
 1. Open [http://localhost:8000/ui/](http://localhost:8000/ui/) in a browser on the same computer and choose an application password. MinusPod refuses protected access until you do.
 2. Confirm the feed address (for this computer, `http://localhost:8000`), then save the encryption key shown. You need it to restore an encrypted database backup.
 3. Choose an AI provider and model under Settings > AI and transcription. Choose None to run without an LLM.

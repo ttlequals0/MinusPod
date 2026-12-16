@@ -113,6 +113,10 @@ docker compose -f docker-compose.cpu.yml up -d  # CPU image
 3. Save the encryption key shown. MinusPod generated it to encrypt provider API keys, and you need it to restore an encrypted database backup. It is stored in the data folder, and Settings > Data and security > Security can show it again.
 4. Choose an AI provider and model under Settings > AI and transcription, or finish later. Choosing None as the provider needs no model or key.
 
+Watch setup start to finish, including the AdSieve choice. The portrait cut and the file are in [Videos](videos/README.md).
+
+https://github.com/ttlequals0/MinusPod/raw/main/docs/videos/minuspod-setup-landscape.mp4
+
 On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md). To configure MinusPod with environment variables or from a script instead, see [Advanced setup](#advanced-setup).
 
 ### Advanced setup

@@ -22,10 +22,11 @@ export function sessionCookie() {
   return value;
 }
 // A logged-in dark-theme browser context sized for one device; `scale` 1 gives CSS pixels for headless screenshots.
-export async function openContext(browser, T, device, { scale = DEVICES[device].DSF } = {}) {
+// `anonymous` skips the session cookie, for a beats file that walks first-run setup on a fresh instance.
+export async function openContext(browser, T, device, { scale = DEVICES[device].DSF, anonymous = false } = {}) {
   const DEV = DEVICES[device];
   const ctx = await browser.newContext({ viewport: { width: DEV.W / DEV.DSF, height: DEV.H / DEV.DSF }, deviceScaleFactor: scale, isMobile: device === 'phone', hasTouch: device === 'phone', colorScheme: 'dark' });
-  await ctx.addCookies([{ name: 'session', value: sessionCookie(), domain: T.cookieDomain, path: '/', httpOnly: true, secure: true }]);
+  if (!anonymous) await ctx.addCookies([{ name: 'session', value: sessionCookie(), domain: T.cookieDomain, path: '/', httpOnly: true, secure: true }]);
   // The What's new dialog opens once per browser after an upgrade, so a fresh context marks the running version as seen.
   const health = await fetch(T.baseUrl.replace(/\/ui\/?$/, '') + '/api/v1/health', { signal: AbortSignal.timeout(5000) });
   if (!health.ok) throw new Error(`health check failed: HTTP ${health.status}`);
@@ -46,6 +47,10 @@ export const PAGE_CSS = {
   * { caret-color: transparent !important; }`,
   other: '* { caret-color: transparent !important; }',
 };
+
+// A beats file that types a throwaway password sets this so password and URL inputs stay visible; text matches are still hidden.
+let showInputs = false;
+export const setShowInputs = (v) => { showInputs = v; };
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Targets name processed episodes as "slug/id".
@@ -83,13 +88,13 @@ export async function openSection(p, re, offset = 130, { settings = false } = {}
 
 // Every rendered text node (a dropdown's selected value included), image alt text and input value that matches the sensitive pattern, or any URL in an input.
 // Returns the elements to hide, each lifted to the smallest ancestor that has other content (the row or block the hit sits in).
-const SENSITIVE_HITS = ({ pattern, hide, collapse }) => {
+const SENSITIVE_HITS = ({ pattern, hide, collapse, inputs }) => {
   const RE = new RegExp(pattern, 'i'), hits = [];
   const visible = (e) => { for (; e; e = e.parentElement) { if (e.tagName === 'OPTION') { if (!e.selected) return false; continue; } if (/^(SCRIPT|STYLE|NOSCRIPT)$/.test(e.tagName)) return false; const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || cs.display === 'none') return false; } return true; };
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
   while ((n = w.nextNode())) if (RE.test(n.textContent) && visible(n.parentElement)) hits.push([n.parentElement, n.textContent]);
   document.querySelectorAll('img[alt]').forEach((i) => { if (RE.test(i.alt) && visible(i)) hits.push([i, i.alt]); });
-  document.querySelectorAll('input, textarea').forEach((i) => { if (i.type !== 'hidden' && visible(i) && (i.type === 'password' || i.type === 'url' || /https?:\/\//.test(i.value) || RE.test(i.value))) hits.push([i, i.value]); });
+  if (inputs) document.querySelectorAll('input, textarea').forEach((i) => { if (i.type !== 'hidden' && visible(i) && (i.type === 'password' || i.type === 'url' || /https?:\/\//.test(i.value) || RE.test(i.value))) hits.push([i, i.value]); });
   // A text hit hides its row; an input hit climbs to the labelled row around it (the "Feed URL:" line, a settings field).
   const hasText = (el) => { const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t; while ((t = tw.nextNode())) if (t.textContent.trim() && !t.parentElement.closest('svg')) return true; return false; };
   if (hide) hits.forEach(([el, t]) => {
@@ -103,10 +108,10 @@ const SENSITIVE_HITS = ({ pattern, hide, collapse }) => {
   });
   return hits.map(([, t]) => t.trim().slice(0, 60));
 };
-export async function hideSensitive(page, T, { collapse = false } = {}) { await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: true, collapse }); }
+export async function hideSensitive(page, T, { collapse = false } = {}) { await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: true, collapse, inputs: !showInputs }); }
 // The same walk after hiding: anything still rendered that matches is a leak, and the take is refused.
 export async function leakCheck(page, T, name) {
-  const hits = await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: false });
+  const hits = await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: false, inputs: !showInputs });
   if (hits.length) throw new Error(`LEAK in ${name}: ${hits[0]}`);
 }
 // Resolve once a waveform canvas inside the open dialog has drawn real peaks, not a blank or loading box.
@@ -136,3 +141,34 @@ export function guard(page, T, name, every = 400) {
   }, every);
   return async () => { clearInterval(timer); while (busy) await sleep(50); if (error) throw error; };
 }
+
+// Page-drawn pointer dot and click ripple; the recorder does not capture the real cursor. Install with ctx.addInitScript(POINTER, size).
+export const POINTER = (size) => {
+  const install = () => {
+    if (document.getElementById('demo-cursor')) return;
+    const style = document.createElement('style');
+    style.textContent = `#demo-cursor { position: fixed; z-index: 2147483647; left: -99px; top: -99px; width: ${size}px; height: ${size}px; margin: -${size / 2}px 0 0 -${size / 2}px; border-radius: 50%; background: rgba(255,255,255,0.35); border: 2px solid rgba(255,255,255,0.95); box-shadow: 0 0 0 1px rgba(0,0,0,0.5); pointer-events: none; transition: transform 90ms ease-out, background 90ms; }
+      #demo-cursor.down { transform: scale(0.7); background: rgba(232,178,74,0.9); }
+      .demo-ripple { position: fixed; z-index: 2147483646; width: ${size}px; height: ${size}px; margin: -${size / 2}px 0 0 -${size / 2}px; border-radius: 50%; border: 3px solid rgba(232,178,74,0.95); pointer-events: none; animation: demo-ripple 550ms ease-out forwards; }
+      @keyframes demo-ripple { to { transform: scale(3.4); opacity: 0; } }`;
+    document.head.appendChild(style);
+    const dot = document.createElement('div'); dot.id = 'demo-cursor'; document.body.appendChild(dot);
+    const place = (e) => { if (e.clientX < 5 && e.clientY < 5) return; dot.style.left = e.clientX + 'px'; dot.style.top = e.clientY + 'px'; };
+    document.addEventListener('mousemove', place, true);
+    document.addEventListener('mousedown', (e) => {
+      place(e); dot.classList.add('down');
+      const ring = document.createElement('div'); ring.className = 'demo-ripple'; ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px';
+      document.body.appendChild(ring); setTimeout(() => ring.remove(), 600);
+    }, true);
+    document.addEventListener('mouseup', () => dot.classList.remove('down'), true);
+  };
+  if (document.body) install(); else document.addEventListener('DOMContentLoaded', install);
+};
+// Glide the pointer to the element, hold, then click where the pointer is.
+export async function pointerClick(page, locator) {
+  await locator.waitFor({ state: 'visible' }); await locator.scrollIntoViewIfNeeded();
+  const b = await locator.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 28 }); await sleep(350);
+  await page.mouse.down(); await sleep(110); await page.mouse.up(); await sleep(450);
+}
+export async function pointerType(page, locator, text, delay = 55) { await pointerClick(page, locator); await locator.pressSequentially(text, { delay }); await sleep(350); }

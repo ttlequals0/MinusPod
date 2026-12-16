@@ -13,6 +13,7 @@ or music can be added in the posting app. The landscape cuts also play inline in
 | UI tour | [minuspod-demo.mp4](minuspod-demo.mp4) | [minuspod-demo-landscape.mp4](minuspod-demo-landscape.mp4) | 108 s | A tour of the web interface: the dashboard, the What's new dialog shown after an upgrade, the processing queue, detected ads, the waveform editor, review, patterns, search, stats, settings and the 32 themes. The tour ends with the processing mode select on Add feed, then YouTube feeds: adding a show by name, SponsorBlock marks, the episode rating and the YouTube settings. | Recorded from a running instance. |
 | Getting started | [minuspod-getting-started.mp4](minuspod-getting-started.mp4) | [minuspod-getting-started-landscape.mp4](minuspod-getting-started-landscape.mp4) | 63 s | Adding a podcast on a phone and playing it without its ads, start to finish. In the installed app you search for a podcast, add it, watch the episode move through the queue and copy the feed URL. In a podcast app you paste the URL, follow the show, download the episode and play it. | Animated with placeholder data, source in [getting-started/](getting-started/). |
 | How it works | [minuspod-how-it-works.mp4](minuspod-how-it-works.mp4) | [minuspod-how-it-works-landscape.mp4](minuspod-how-it-works-landscape.mp4) | 107 s | Follows one episode through all eleven pipeline stages, from download and transcription through ad detection, validation and cutting to the published feed. The video ends with the learning loop and what happens when a stage fails. | Animated, source in [how-it-works/](how-it-works/). Follows [How It Works](../how-it-works.md) and [Episode Processing Workflows](../workflows.md). |
+| First-time setup | [minuspod-setup.mp4](minuspod-setup.mp4) | [minuspod-setup-landscape.mp4](minuspod-setup-landscape.mp4) | 42 s | Walks a fresh install through first-run setup in the browser: choosing a password, confirming the feed address, saving the encryption key, and choosing how to use AdSieve. | Recorded on a disposable instance with an empty data folder, opened on localhost so no setup token is asked. |
 | Review queue | [minuspod-review-queue.mp4](minuspod-review-queue.mp4) | [minuspod-review-queue-landscape.mp4](minuspod-review-queue-landscape.mp4) | 40 s | Takes a held detection from the queue to the waveform editor. The span is played and confirmed, the episode is recut, and the decision shows on the record. | Recorded. |
 | Audio cues | [minuspod-audio-cues.mp4](minuspod-audio-cues.mp4) | [minuspod-audio-cues-landscape.mp4](minuspod-audio-cues-landscape.mp4) | 44 s | Finds a show's ad-break chime on one episode, then shows the cue templates and their health on the feed, the cross-episode scan, cuts that snapped to a cue, and the cue settings. | Recorded. |
 | Processing modes | [minuspod-processing-modes.mp4](minuspod-processing-modes.mp4) | [minuspod-processing-modes-landscape.mp4](minuspod-processing-modes-landscape.mp4) | 73 s | Runs one episode under each of the five processing modes, then covers the segment categories and the remove, beep, keep and mark actions. | Animated, source in [processing-modes/](processing-modes/). |
@@ -138,6 +139,8 @@ detection call. Take a
 configuration export and a database backup first, and point `targets.json` at
 an episode you are happy to see change.
 
+The setup video needs a fresh data folder, so it runs against a disposable instance with `MINUSPOD_REQUIRE_AUTH=true` and no `BASE_URL`, setup token or passphrase, opened directly on localhost. Its beats file sets `SETTINGS` for no session cookie, a drawn pointer and visible password inputs. Point `TARGETS` at a targets file for that instance and reset the data folder before every take.
+
 Three safeguards keep instance details out of the video. Before a take, and
 every 400 ms while it runs, `hideSensitive` walks the rendered text, image alt
 text and input values, a dropdown's selected value included. It blanks the row or field
@@ -173,6 +176,7 @@ and the doc that covers the feature carries that URL on a line of its own:
 | UI tour | [Project README](../../README.md), [Web Interface](../web-interface.md) |
 | Getting started | [Project README, Quick start](../../README.md#quick-start), [Finding Feeds & Usage](../feeds-and-usage.md) |
 | How it works | [How It Works](../how-it-works.md) |
+| First-time setup | [Installation, Quick Start](../installation.md#quick-start), [Docker Desktop](../docker-desktop.md#open-minuspod-and-add-a-feed) |
 | Review queue | [Web Interface, Held for Review](../web-interface.md#held-for-review) |
 | Audio cues | [Audio Cue Detection](../audio-cues.md) |
 | Processing modes | [Episode Processing Workflows, Processing modes](../workflows.md#processing-modes) |

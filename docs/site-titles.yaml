@@ -112,6 +112,9 @@ videos:
   getting-started:
     title: "How to add a podcast and play it without ads"
     description: "Search for a podcast in MinusPod, add it and copy the feed URL into your podcast app. The episode downloads and plays with the ads cut."
+  setup:
+    title: "First-time setup of MinusPod in the browser"
+    description: "Set a password, confirm the feed address, save the encryption key and choose how to use AdSieve on a fresh MinusPod install."
   how-it-works:
     title: "How MinusPod removes ads from an episode"
     description: "Follow one episode through the eleven pipeline stages, from download and transcription to ad detection, cutting and the published feed."
