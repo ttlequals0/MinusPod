@@ -19,7 +19,7 @@ release notes.
 - Feed address: the address written into feeds can be saved from the setup screen or Settings instead of `BASE_URL`. `BASE_URL` still wins and locks the field. A saved address applies without a restart.
 - `docker-compose.apple-silicon.yml`: the CPU compose file with the remote transcription backend pointed at a Parakeet server running natively on the Mac (`host.docker.internal:8080`), because Docker Desktop cannot give a container the Mac GPU. Untested on real hardware. See [MinusPod on Apple Silicon](docs/apple-silicon.md).
 - API: `GET /api/v1/setup/state`, `POST /api/v1/setup/complete`, `GET /api/v1/setup/encryption-key`, `POST /api/v1/setup/encryption-key/acknowledge` and `PUT /api/v1/settings/base-url` (session only, so an API token gets 403, and each change is logged). `GET /api/v1/auth/status` gains `setupTokenSource` and `setupComplete`, and `settings` in `GET /api/v1/system/status` gains `baseUrlSource`.
-- A First-time setup video in `docs/videos`, embedded in Installation and Docker Desktop. It walks a fresh install through the password, feed address, encryption key and AdSieve choice.
+- A First-time setup video in `docs/videos`, embedded in Installation and Docker Desktop. It walks a fresh install through the password, feed address, encryption key and AdSieve choice. The docs screenshots and nine of the other videos were redone in the default Ayu theme.
 
 ### Changed
 

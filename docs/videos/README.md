@@ -33,7 +33,7 @@ frame driver they share live in [lib/canvas.js](lib/canvas.js). Every frame is a
 pure function of time, so [render.mjs](render.mjs) steps `window.render(t)` at
 30 fps, screenshots each frame with Playwright, and ffmpeg encodes the sequence.
 The logo comes from `frontend/public/logo-dark.svg` and the colors mirror the
-app's dark theme tokens, so the video tracks the app's own look.
+app's default Ayu dark theme tokens, so the video tracks the app's own look.
 The getting-started page also loads `frontend/public/icon-512.png` for the app
 icon and the cover badge, and the podcast app it shows is invented.
 
@@ -79,7 +79,7 @@ instance, driven by Playwright so every take is the same. The tooling lives in
 | `devices.json` | Pixel size, scale factor and default X display of the phone, laptop and desktop shapes. |
 | `screenshot.mjs` | Headless screenshot of a page after some actions, for planning a beat before recording it. |
 | `beats/<video>.mjs` | The beats of one video: a device, a URL, off-camera setup and the on-camera actions. |
-| `beats/<video>.json` | The cut: which clip, from when, for how long, with what caption, framed how. |
+| `beats/<video>.json` | The cut: which clip, from when, for how long, with what caption, framed how. An optional `"crf"` (default 18) sets the H.264 quality, so a long landscape cut can fit under the upload cap; the UI tour uses 23. |
 | `compose.py` | Frames each clip in a phone or laptop shape, adds the caption, joins the beats with crossfades. |
 | `targets.example.json` | The instance URL, the feeds and episodes each video uses, and the strings that must never appear. |
 | `feedcard.mjs` | Renders a served RSS feed as a code card clip, for the Podcasting 2.0 video. |
@@ -141,7 +141,7 @@ an episode you are happy to see change.
 
 The setup video needs a fresh data folder, so it runs against a disposable instance with `MINUSPOD_REQUIRE_AUTH=true` and no `BASE_URL`, setup token or passphrase, opened directly on localhost. Its beats file sets `SETTINGS` for no session cookie, a drawn pointer and visible password inputs. Point `TARGETS` at a targets file for that instance and reset the data folder before every take.
 
-Three safeguards keep instance details out of the video. Before a take, and
+Five safeguards keep instance details out of the video. Before a take, and
 every 400 ms while it runs, `hideSensitive` walks the rendered text, image alt
 text and input values, a dropdown's selected value included. It blanks the row or field
 around anything that matches a pattern from `targets.json`, and around any URL
@@ -150,6 +150,14 @@ still visible, so a dialog or toast opened mid-beat is covered too. After
 composing, `ocrcheck.py out/*.mp4` reads every second of the finished video,
 because the frontend can draw text the DOM check does not see, such as chart
 labels on a canvas.
+
+Two more work on what the page receives. When `targets.json` has `excludeShows`,
+`dropExcludedShows` filters the app's own `GET /api/v1/` JSON responses in the
+browser and removes any list item that mentions an excluded show, so no card,
+chart bar, search row or dropdown entry is drawn for it. Nothing is sent to or
+changed on the instance. Episode ids shown as text, "episode" followed by 8 hex
+characters, are rewritten on the page to the placeholder `a1b2c3d4` instead of
+being blanked.
 
 To add a video, write `beats/<name>.mjs` with a `BEATS` object (`dev`, `url`
 or a function of the targets, optional `prep`, `run`), a matching
