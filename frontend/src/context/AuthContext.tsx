@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { getAuthStatus, login as apiLogin, logout as apiLogout, AuthStatus, SetupAccess } from '../api/auth';
+import { getAuthStatus, login as apiLogin, logout as apiLogout, AuthStatus, SetupAccess, SetupTokenSource } from '../api/auth';
 import { ApiError, lockoutSeconds } from '../api/client';
 
 export type LoginResult =
@@ -14,6 +14,9 @@ interface AuthContextType {
   isPasswordSet: boolean;
   setupRequired: boolean;
   setupAccess: SetupAccess | null;
+  setupTokenSource: SetupTokenSource | null;
+  // null when signed out or unknown; only an explicit false opens the setup steps.
+  setupComplete: boolean | null;
   login: (password: string, rememberMe: boolean) => Promise<LoginResult>;
   logout: () => Promise<void>;
   refreshStatus: () => Promise<AuthStatus>;
@@ -87,6 +90,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isPasswordSet: authStatus.passwordSet,
         setupRequired: authStatus.setupRequired === true,
         setupAccess: authStatus.setupAccess ?? null,
+        setupTokenSource: authStatus.setupTokenSource ?? null,
+        setupComplete: typeof authStatus.setupComplete === 'boolean' ? authStatus.setupComplete : null,
         login,
         logout,
         refreshStatus,

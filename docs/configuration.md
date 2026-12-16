@@ -300,10 +300,10 @@ Set the Anthropic, OpenAI-compatible, OpenRouter, Ollama, and remote Whisper key
 
 Two things must be in place first:
 
-1. `MINUSPOD_MASTER_PASSPHRASE` set in the container environment. The encryption key is derived from it (PBKDF2), so treat it like any production secret: back it up, keep it stable, and do not commit it. To rotate, stop every worker and run `python scripts/rotate_master_passphrase.py`. The online rotation endpoint refuses the request because sibling workers cannot safely receive a new passphrase.
+1. An encryption passphrase: `MINUSPOD_MASTER_PASSPHRASE` in the container environment, or the key a fresh install generates in the data directory and shows during setup. The encryption key is derived from it (PBKDF2), so treat it like any production secret: back it up, keep it stable, and do not commit it. To rotate, stop every worker and run `python scripts/rotate_master_passphrase.py`. The online rotation endpoint refuses the request because sibling workers cannot safely receive a new passphrase. See [Provider key encryption](security-and-storage.md#provider-key-encryption).
 2. An admin password set in the UI, so Settings is reachable. The password gates the surface only and is not part of the crypto. Changing it leaves stored keys untouched.
 
-If the passphrase is missing, the key inputs collapse to a "Setup required" note and the API returns `409 provider_crypto_unavailable`. Env-var credentials keep working. GET responses never include key values, only booleans plus a `db`/`env`/`none` source marker.
+If no passphrase or generated key exists, the key inputs collapse to a "Setup required" note and the API returns `409 provider_crypto_unavailable`. Env-var credentials keep working. GET responses never include key values, only booleans plus a `db`/`env`/`none` source marker.
 
 ### Provider B
 
@@ -775,7 +775,7 @@ MinusPod runs several worker processes. Each keeps its own copy of provider sett
 
 ### Environment variables
 
-An environment variable is read at app start, so changing one needs a restart. For the per-stage LLM controls it sets only the default: a value saved in Settings takes over; see [Environment variables](environment-variables.md#llm-stage-tunables). `WHISPER_DEVICE` has no stored setting, so it changes only with a restart.
+An environment variable is read at app start, so after changing one run `docker compose up -d`, because `docker compose restart` keeps the old values. For the per-stage LLM controls it sets only the default: a value saved in Settings takes over; see [Environment variables](environment-variables.md#llm-stage-tunables). `WHISPER_DEVICE` has no stored setting, so it changes only when the container is recreated with `docker compose up -d`.
 
 ### Changing settings safely
 
@@ -1121,7 +1121,7 @@ Cron examples (all UTC):
 
 A destination that fails validation is refused on save and on every run. Back up now then answers 409 with the reason and logs a warning, and `GET /api/v1/settings/db-backup` returns the reason as `destError`.
 
-Snapshots are plain SQLite files and are never encrypted, even with `MINUSPOD_MASTER_PASSPHRASE` set. For filenames, restore steps, and destination directory permissions, see [Scheduled database backups](security-and-storage.md#scheduled-database-backups) in the security guide.
+Snapshots are plain SQLite files and are never encrypted, even with an encryption key set. For filenames, restore steps, and destination directory permissions, see [Scheduled database backups](security-and-storage.md#scheduled-database-backups) in the security guide.
 
 ## Feed Refresh and Podping
 

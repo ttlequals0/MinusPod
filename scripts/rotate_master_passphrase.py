@@ -12,11 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from database import Database
 from maintenance_lock import acquire_offline_lock, release_lock
-from secrets_crypto import decrypt, is_ciphertext, reset_cache, rotate
+from secrets_crypto import (
+    SOURCE_GENERATED, decrypt, is_ciphertext, master_passphrase, reset_cache, retire_generated_key, rotate,
+)
 
 
 def main() -> int:
-    old = getpass.getpass('Current master passphrase: ')
+    old, source = master_passphrase()
+    if source != SOURCE_GENERATED:
+        old = getpass.getpass('Current master passphrase: ')
     new = getpass.getpass('New master passphrase: ')
     confirm = getpass.getpass('Confirm new master passphrase: ')
     if not old or not new or new != confirm:
@@ -34,6 +38,8 @@ def main() -> int:
             value = info.get('value') if isinstance(info, dict) else None
             if is_ciphertext(value):
                 decrypt(db, value)
+        # Only after every row decrypts under the new passphrase; renamed, never deleted.
+        retired = retire_generated_key() if source == SOURCE_GENERATED else None
     except Exception:
         print('rotation failed; the database was left unchanged or must be restored from the pre-rotation backup', file=sys.stderr)
         return 1
@@ -42,6 +48,8 @@ def main() -> int:
             release_lock(lock_fd)
     print(f'rotated {count} encrypted settings')
     print('Update MINUSPOD_MASTER_PASSPHRASE before starting MinusPod')
+    if retired is not None:
+        print(f'The generated key file was renamed to {retired.name}; keep it to read backups made before this rotation')
     return 0
 
 

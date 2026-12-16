@@ -507,7 +507,8 @@ def send_test_email(db=None):
                        'turn them on first')
     if cfg.username and not cfg.password and db.get_setting('email_smtp_password'):
         return False, ('A password is stored but cannot be decrypted; check '
-                       'MINUSPOD_MASTER_PASSPHRASE, then save the password again')
+                       'the encryption key (MINUSPOD_MASTER_PASSPHRASE or the '
+                       'generated key), then save the password again')
     rows = [
         ('What', 'Test email from MinusPod'),
         ('SMTP server', f"{cfg.host}:{cfg.port} ({cfg.security})"),

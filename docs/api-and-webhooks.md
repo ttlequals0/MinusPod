@@ -23,19 +23,28 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-CSRF-
 
 - The built-in UI sends it. An external client must echo the cookie on each write.
 - Requests that carry an [API token](#api-tokens) need no CSRF header.
-- `PUT /auth/password` is exempt: initial remote setup uses `X-MinusPod-Setup-Token`, and a later change requires `currentPassword`.
+- `PUT /auth/password` is exempt: initial setup uses `X-MinusPod-Setup-Token` when a token is required, and a later change requires `currentPassword`.
 - Logout can clear stale unauthenticated state, but an authenticated logout still needs CSRF.
 
-`GET /api/v1/auth/status` needs no sign-in and returns `passwordSet`, `authenticated`, `setupRequired` and `setupAccess`.
+`GET /api/v1/auth/status` needs no sign-in and returns `passwordSet`, `authenticated`, `setupRequired`, `setupAccess`, `setupTokenSource` and `setupComplete`.
 
 - `setupRequired` is true when the server requires a password (`MINUSPOD_REQUIRE_AUTH`) and none is set.
+- `setupComplete` is true once first-run setup is finished, the same value as `complete` in `GET /api/v1/setup/state`. It is null unless the caller is signed in.
 - While no password is set, `setupAccess` says what this caller needs to set the first one with `PUT /api/v1/auth/password`:
-  - `none`: nothing. A direct loopback caller, or no required auth and no setup token.
-  - `token`: send `MINUSPOD_SETUP_TOKEN` in `X-MinusPod-Setup-Token`.
-  - `unavailable`: a remote caller on a server with no setup token. Set `MINUSPOD_SETUP_TOKEN` and restart, or use the server itself.
-- Once a password is set, `setupAccess` is `null`.
+  - `none`: nothing. A direct loopback caller, a direct caller on a private network when the server generated the token and `MINUSPOD_SETUP_TOKEN_REQUIRED` is not true, or no required auth and no setup token.
+  - `token`: send the setup token in `X-MinusPod-Setup-Token`. It is `MINUSPOD_SETUP_TOKEN`, or a one-time token the server generated and logged at startup. A generated token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from a public address, or when `MINUSPOD_SETUP_TOKEN_REQUIRED` is true.
+  - `unavailable`: a remote caller and no token could be generated or read. Set `MINUSPOD_SETUP_TOKEN` and run `docker compose up -d`, or use the server itself.
+- `setupTokenSource` says where the token comes from: `env` (`MINUSPOD_SETUP_TOKEN`), `generated` (read it with `docker compose logs minuspod`) or `null`. The token itself is never returned.
+- Once a password is set, `setupAccess` and `setupTokenSource` are `null`.
 - A wrong setup token gets a 403 and does not count toward the route's limit of 3 requests per hour. Five wrong tokens from a public IP address lock that address out for 15 minutes with a 429 that carries `Retry-After`.
 - Setting `MINUSPOD_SETUP_TOKEN` applies the same check when required auth is off.
+
+First-run setup routes (all need authentication, and writes need CSRF):
+
+- `GET /api/v1/setup/state` - Setup progress: `complete`, `baseUrl` (`value` and `source`: `env`, `saved` or `default`), `encryptionKey` (`source`: `env`, `generated` or `none`, and `backupAcknowledged`) and `llmConfigured` (true when the LLM provider is `none`, or a model and any needed key are set). Installs that had a password or a feed before this existed read as complete.
+- `POST /api/v1/setup/complete` - Mark setup finished.
+- `GET /api/v1/setup/encryption-key` - The key the app generated on a fresh install, needed to restore an encrypted backup. Session only (an API token gets 403), not cached, limited to 30/hour. 404 when the key is not app-generated, 409 until a password is set.
+- `POST /api/v1/setup/encryption-key/acknowledge` - Record that the key was saved. Session only; 404 when the key is not app-generated.
 
 `POST /api/v1/auth/login` accepts an optional boolean `rememberMe` (default false; any other type is a 400).
 
@@ -460,6 +469,7 @@ Key endpoints:
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
+- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. 400 for an invalid address, 409 while the `BASE_URL` environment variable is set, limited to 30/hour. The effective value and its source (`baseUrlSource`: `env`, `saved` or `default`) are also in `settings` of `GET /api/v1/system/status`.
 - `GET/PUT /api/v1/settings/retention` - Get or update retention configuration. Omitted fields keep their value. See [Unfetched-episode retention](configuration.md#unfetched-episode-retention).
   - `retentionDays`: how long the processed audio survives.
   - `originalRetentionDays`: how long the pre-cut original survives. The server clamps it to `retentionDays` on save.

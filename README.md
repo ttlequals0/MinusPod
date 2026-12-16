@@ -88,33 +88,25 @@ Whisper and Parakeet sizing and RAM/VRAM figures are in [Installation](https://d
 curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.cpu.yml  # CPU image
 curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.yml      # NVIDIA GPU image
 
-# 2. Create environment file
-cat > .env << EOF
-ANTHROPIC_API_KEY=your-key-here
-BASE_URL=http://localhost:8000
-MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
-OPENAI_MODEL=claude-haiku-4-5
-EOF
-
-# 3. Create data directory
+# 2. Create data directory
 mkdir -p data
 
-# 4. Run (pick one)
+# 3. Run (pick one)
 docker compose up -d                              # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 ```
 
-Open `http://localhost:8000/ui/`, set an application password, and add a feed.
+Open `http://localhost:8000/ui/`, set an application password, confirm the feed address, save the encryption key it shows, choose an AI provider under Settings > AI and transcription, and add a feed. To configure MinusPod with environment variables instead, see [Advanced setup](https://docs.minuspod.app/installation/#advanced-setup).
 
-- The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `.env` and `data/` directory.
-- On Apple silicon Macs, use the CPU image and set `WHISPER_BACKEND=openai-api` for faster transcription (see [Transcription](https://docs.minuspod.app/transcription/)).
+- The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `data/` directory.
+- On Apple silicon Macs, use the CPU image and a remote Whisper server for faster transcription (see [Transcription](https://docs.minuspod.app/transcription/)), or try the untested [Apple Silicon guide](https://docs.minuspod.app/apple-silicon/) with Parakeet running natively on the Mac.
 - On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://docs.minuspod.app/docker-desktop/).
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 
 https://github.com/user-attachments/assets/8a997cba-20a1-40aa-b437-058d57306f45
 
-`MINUSPOD_MASTER_PASSPHRASE` encrypts provider keys at rest, so set it before you store any. Remote first-time setup, public processing, and the slower `stable` release channel are in [Installation](https://docs.minuspod.app/installation/#quick-start).
+Provider keys are encrypted at rest with a key MinusPod generates on a fresh install and shows once during setup. Your own passphrase and setting up from a script are in [Advanced setup](https://docs.minuspod.app/installation/#advanced-setup). The slower `stable` release channel is in [Installation](https://docs.minuspod.app/installation/).
 
 ## Documentation
 

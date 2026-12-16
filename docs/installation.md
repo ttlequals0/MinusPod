@@ -11,6 +11,7 @@
 - [Parakeet sizing](#parakeet-sizing)
 - [Checking resource use](#checking-resource-use)
 - [Quick Start](#quick-start)
+- [Advanced setup](#advanced-setup)
 - [CPU-only image (no GPU)](#cpu-only-image-no-gpu)
 - [Docker Desktop on Windows and macOS](docker-desktop.md)
 - [Without an LLM](#without-an-llm)
@@ -92,51 +93,80 @@ Record the image version, CPU/GPU, backend, episode duration, highest observed c
 
 ## Quick Start
 
-Before processing an episode, set `BASE_URL`, configure provider access (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, or `OPENAI_BASE_URL` for a local endpoint), and choose a model. With `LLM_PROVIDER=none` neither is needed. `OPENAI_MODEL` seeds the model settings, or choose each model under Settings > AI and transcription > AI models. Env vars seed unset settings; stored values win afterward.
-
-Compose starts without `MINUSPOD_MASTER_PASSPHRASE`. Set it to encrypt provider keys saved through the UI and API-downloaded database backups.
+Download the compose file, create the data folder, start it, then finish in the browser:
 
 ```bash
 # 1. Get the compose files (or git clone the repo instead)
 curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.cpu.yml  # CPU image
 curl -fsSLO https://raw.githubusercontent.com/ttlequals0/MinusPod/main/docker-compose.yml      # NVIDIA GPU image
 
-# 2. Create environment file
+# 2. Create data directory
+mkdir -p data
+
+# 3. Run (pick one)
+docker compose up -d                            # NVIDIA GPU image
+docker compose -f docker-compose.cpu.yml up -d  # CPU image
+```
+
+1. Open `http://localhost:8000/ui/` and choose an application password.
+2. Confirm the feed address podcast apps will use. This is the address written into every feed; change it later under Settings.
+3. Save the encryption key shown. MinusPod generated it to encrypt provider API keys, and you need it to restore an encrypted database backup. It is stored in the data folder, and Settings > Data and security > Security can show it again.
+4. Choose an AI provider and model under Settings > AI and transcription, or finish later. Choosing None as the provider needs no model or key.
+
+On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md). To configure MinusPod with environment variables or from a script instead, see [Advanced setup](#advanced-setup).
+
+### Advanced setup
+
+Every setting can also come from environment variables. Put them in a `.env` file beside the compose file. A value set there wins over the same setting saved in the app and over a generated key or token. After you edit `.env`, run `docker compose up -d` (or the CPU command above), because `docker compose restart` keeps the old values. Every variable is listed in [Environment variables](environment-variables.md).
+
+```bash
 cat > .env << EOF
 ANTHROPIC_API_KEY=your-key-here
 BASE_URL=http://localhost:8000
 MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
 OPENAI_MODEL=claude-haiku-4-5
+MINUSPOD_SETUP_TOKEN=a-long-random-one-time-value
 EOF
-
-# 3. Create data directory
-mkdir -p data
-
-# 4. Run (pick one)
-docker compose up -d                            # NVIDIA GPU image
-docker compose -f docker-compose.cpu.yml up -d  # CPU image
 ```
 
-Access the web UI at `http://localhost:8000/ui/` to add and manage feeds. On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md).
+- `BASE_URL` sets the feed address and locks the field in Settings.
+- `MINUSPOD_MASTER_PASSPHRASE` encrypts provider keys and API-downloaded database backups. When it is set, MinusPod does not generate a key. Pick a long random value and keep it somewhere separate from the database.
+- `MINUSPOD_SETUP_TOKEN` replaces the generated token and is required from every caller except a direct loopback connection. Remove it after setup.
+- `OPENAI_MODEL` seeds the model settings, or choose each model under Settings > AI and transcription > AI models. Env vars seed unset settings; stored values win afterward.
 
-Compose refuses protected API access until you set an application password under Settings > Data and security > Security. Remote setup requires `MINUSPOD_SETUP_TOKEN` in `.env` and the same value in the `X-MinusPod-Setup-Token` header (loopback needs no token):
+An existing install that already runs without a passphrase is not changed. Its provider keys stay as they are until you set `MINUSPOD_MASTER_PASSPHRASE`. Setting it later migrates existing plaintext rows to `enc:v1:` encrypted storage on the next boot, after a mandatory SQLite snapshot in `data/backups/`. See [Provider key encryption](security-and-storage.md#provider-key-encryption).
+
+#### Setup token
+
+Until a password is set, anyone who can reach the page on the local network can set it, so set the password right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
+
+MinusPod asks for a setup token only when the setup page is reached through a reverse proxy or from a public address. Opening MinusPod directly on the local network avoids it. When a token is asked for, MinusPod generates a one-time token and logs it once at startup. Read it with one of these, depending on which compose file you started:
+
+```bash
+docker compose logs minuspod
+docker compose -f docker-compose.cpu.yml logs minuspod
+```
+
+The token is deleted once the password is set. To always require it, even on the local network, set `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. To choose your own token, set `MINUSPOD_SETUP_TOKEN`.
+
+#### Setting the password from a script
+
+Compose refuses protected API access until you set an application password under Settings > Data and security > Security. To set it from a script instead of the browser, send the setup token in the `X-MinusPod-Setup-Token` header when one is required:
 
 ```bash
 curl -sS -X PUT http://your-server:8000/api/v1/auth/password \
   -H 'Content-Type: application/json' \
-  -H 'X-MinusPod-Setup-Token: one-time-setup-token' \
+  -H 'X-MinusPod-Setup-Token: token-from-the-logs' \
   --data '{"newPassword":"a-long-application-password"}'
 ```
 
-Remove the token after setup. For why Compose requires a password and how `MINUSPOD_REQUIRE_AUTH` works, see [Security recommendations](security-and-storage.md#security-recommendations) and [Environment Variables](environment-variables.md#security).
-
-`MINUSPOD_MASTER_PASSPHRASE` is strongly recommended for production. Without it, provider API keys go into the database as plaintext. Setting it later migrates existing plaintext rows to `enc:v1:` encrypted storage on the next boot, after a mandatory SQLite snapshot in `data/backups/`. Restoring an encrypted API download requires the same passphrase that created it, so pick a long random value and keep it somewhere separate from the database.
+For why Compose requires a password and how `MINUSPOD_REQUIRE_AUTH` works, see [Security recommendations](security-and-storage.md#security-recommendations) and [Environment Variables](environment-variables.md#security).
 
 ### CPU-only image (no GPU)
 
 The CPU variant drops the bundled NVIDIA/CUDA Python wheels: the image is around 3 GB instead of ~12 GB. It is a multi-arch manifest for `linux/amd64` and `linux/arm64`, and Docker picks the right architecture. The GPU image is amd64-only. On an Apple silicon Mac the CPU image runs natively as arm64, but the Mac GPU is not used inside Docker, so use `WHISPER_BACKEND=openai-api` for faster transcription.
 
-Reuse the same `.env` and `data/` directory as the Quick Start, then:
+Reuse the same `data/` directory (and the same `.env`, if you use one) as the Quick Start, then:
 
 ```bash
 docker compose -f docker-compose.cpu.yml up -d
@@ -149,9 +179,11 @@ That pulls `ttlequals0/minuspod:cpu` (the floating CPU tag). The `:latest` tag i
 
 The CPU image transcribes locally with `faster-whisper` or Parakeet. For Parakeet, set `WHISPER_BACKEND=parakeet` and keep `WHISPER_DEVICE=cpu`. A remote backend (`WHISPER_BACKEND=openai-api`) also works: Groq, OpenAI, or a self-hosted whisper.cpp server (see `docker-compose.whisper.yml`). See [Remote Whisper APIs](transcription.md#remote-whisper-apis) for the `.env` settings.
 
+On an Apple Silicon Mac, `docker-compose.apple-silicon.yml` is the CPU file with the remote backend pointed at a Parakeet server running natively on the Mac (untested). See [MinusPod on Apple Silicon](apple-silicon.md).
+
 ### Without an LLM
 
-To run with no model, set `LLM_PROVIDER=none` in `.env` (or choose None under Settings > AI and transcription > LLM provider) and leave the provider keys out. Transcription still runs, and the cuts described in [Choose a setup](#choose-a-setup) apply.
+To run with no model, choose None under Settings > AI and transcription > LLM provider (or set `LLM_PROVIDER=none` in `.env`) and leave the provider keys out. Transcription still runs, and the cuts described in [Choose a setup](#choose-a-setup) apply.
 
 A fresh install on None finds little or nothing on a regular podcast feed until you mark ads with Add ad, or confirm or adjust a marker. Those actions save patterns and audio fingerprints that cut the same ad in later episodes (confirm and adjust need word times for a span inside a transcript segment, see the link below). SponsorBlock marks cover YouTube feeds only. See [Running without an LLM](llm-providers.md#running-without-an-llm) for how fingerprints are made and what is switched off.
 
@@ -159,16 +191,14 @@ A fresh install on None finds little or nothing on a regular podcast feed until 
 
 If you only follow YouTube sources, MinusPod can cut sponsor segments from community SponsorBlock marks with no LLM provider and no GPU. This recipe keeps Whisper idle: no setting removes the transcription backend from the image.
 
-1. Use the CPU image (`docker-compose.cpu.yml`) with a minimal `.env`. No provider key is needed:
+1. Use the CPU image (`docker-compose.cpu.yml`). No provider key is needed:
 
    ```bash
-   cat > .env << EOF
-   BASE_URL=http://localhost:8000
-   MINUSPOD_MASTER_PASSPHRASE=long-random-string-you-will-not-lose
-   EOF
    mkdir -p data
    docker compose -f docker-compose.cpu.yml up -d
    ```
+
+   Open the setup page and finish the steps as in the Quick Start.
 
 2. Open Settings > General > YouTube and turn on **Enable YouTube feeds**. Leave **Use YouTube captions as the transcript** on and **Transcribe when captions are missing** off (both are the defaults).
 3. Turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** in Settings > General > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, it keeps waiting for marks and is served unmodified once the watch ceiling passes.

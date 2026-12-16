@@ -45,6 +45,7 @@ function CopyButton({
   return (
     <>
     <button
+      type="button"
       onClick={handleCopy}
       className={`${baseClass} transition-colors ${
         copied

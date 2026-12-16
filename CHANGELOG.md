@@ -8,6 +8,31 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.27] - 2026-12-16
+
+### Added
+
+- A fresh install needs no `.env` file. Download the compose file, create `data`, run `docker compose up -d`, and finish in the browser.
+- Setup token: first-time setup from a private network with a direct connection needs no token. Open the page and set a password. A token is asked for only through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`) or from a public address. For those cases MinusPod generates a one-time token and logs it once at startup. Read it with `docker compose logs minuspod` (CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). It is deleted when the password is set. `MINUSPOD_SETUP_TOKEN_REQUIRED=true` asks for the token from every caller except direct loopback. `MINUSPOD_SETUP_TOKEN` in the environment still works, wins, and is required from everyone except direct loopback.
+- Until a password is set, anyone who can reach the page on the local network can set it. With Docker Desktop, a port forwarded from the internet looks like a local connection, so set the password right after the first start.
+- Encryption key: a fresh install with no `MINUSPOD_MASTER_PASSPHRASE`, no password and no stored provider keys generates a key file in the data folder and uses it to encrypt provider API keys. Setup shows the key once so you can save it, and Settings > Data and security > Security shows it again. You need it to restore an encrypted database backup. `MINUSPOD_MASTER_PASSPHRASE` always wins, and installs that already run without one are not changed. A key stored beside the database does not protect a copy of the whole data folder.
+- Feed address: the address written into feeds can be saved from the setup screen or Settings instead of `BASE_URL`. `BASE_URL` still wins and locks the field. A saved address applies without a restart.
+- `docker-compose.apple-silicon.yml`: the CPU compose file with the remote transcription backend pointed at a Parakeet server running natively on the Mac (`host.docker.internal:8080`), because Docker Desktop cannot give a container the Mac GPU. Untested on real hardware. See [MinusPod on Apple Silicon](docs/apple-silicon.md).
+- API: `GET /api/v1/setup/state`, `POST /api/v1/setup/complete`, `GET /api/v1/setup/encryption-key`, `POST /api/v1/setup/encryption-key/acknowledge` and `PUT /api/v1/settings/base-url`. `GET /api/v1/auth/status` gains `setupTokenSource` and `setupComplete`, and `settings` in `GET /api/v1/system/status` gains `baseUrlSource`.
+
+### Changed
+
+- Both compose files now pass `BASE_URL=${BASE_URL:-}` and give empty defaults to variables that had none, so starting with no `.env` prints no warnings.
+- The setup screens say to run `docker compose up -d` after editing `.env`, because `docker compose restart` keeps the old values.
+- With `SESSION_COOKIE_SECURE` on `auto` and no `BASE_URL` in the environment, the session cookie follows the saved feed address. With none saved, it is Secure only when the request itself is HTTPS, so a plain-HTTP login on a LAN address works and an HTTPS one stays Secure.
+- Installs that already had a password or a feed are marked set up and see no new steps.
+- Updated `openai` to 3.68.0 and `lucide-react` to 1.91.0.
+
+### Fixed
+
+- Cancel and Confirm in a confirmation dialog opened from a form, such as the provider key form, no longer submit that form.
+- A Settings section opened right after the page loads no longer stays at a fixed height, which could cut off content that appeared later.
+
 ## [2.104.26] - 2026-12-15
 
 ### Changed

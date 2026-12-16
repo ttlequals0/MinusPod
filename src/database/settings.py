@@ -120,6 +120,7 @@ def _gpodder_device_id_valid(value: str) -> bool:
 
 
 GPODDER_MAX_TARGET_DEVICES = 20
+GENERATED_SETUP_TOKEN_KEY = 'generated_setup_token'
 GPODDER_INT_BOUNDS = {'gpodder_settle_seconds': (0, 600), 'gpodder_full_check_hours': (0, 168)}
 
 
@@ -1709,7 +1710,24 @@ class SettingsMixin:
             self._upsert_setting(
                 conn, 'auth_session_generation', str(value), is_default=False
             )
+            if new_hash:
+                # Same transaction as the password, so a crash cannot leave a live token behind it.
+                conn.execute("DELETE FROM settings WHERE key = ?", (GENERATED_SETUP_TOKEN_KEY,))
             return value, revoked
+
+    def get_or_create_generated_setup_token(self, candidate: str) -> str | None:
+        """The stored one-time setup token, storing ``candidate`` if absent; None once a password exists."""
+        with self._settings_write() as conn:
+            password = conn.execute(
+                "SELECT value FROM settings WHERE key = 'app_password'").fetchone()
+            if password is not None and password['value']:
+                return None
+            row = conn.execute(
+                "SELECT value FROM settings WHERE key = ?", (GENERATED_SETUP_TOKEN_KEY,)).fetchone()
+            if row is not None and row['value']:
+                return row['value']
+            self._upsert_setting(conn, GENERATED_SETUP_TOKEN_KEY, candidate, is_default=False)
+            return candidate
 
     def merge_setting(self, key: str, merge_fn) -> str:
         """Rewrite a setting as merge_fn(stored_value_or_None) -> new value.

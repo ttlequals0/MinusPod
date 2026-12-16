@@ -30,7 +30,7 @@ The settings and actions are also in the REST API; see [API & Webhooks](api-and-
 
 ## Set it up
 
-1. Make sure `BASE_URL` is set to the public address of this instance (see [BASE_URL](#base_url)).
+1. Make sure the feed address is set to the public address of this instance, in the setup screen, Settings, or `BASE_URL` (see [BASE_URL](#base_url)).
 2. Open Settings, General, Integrations, gPodder sync.
 3. Turn on **Enable gPodder sync**.
 4. Enter **Server URL**, **Username** and **Password**. Example: `https://sync.example.com`, `alice`.
@@ -138,7 +138,7 @@ A configuration import brings the gPodder settings in turned off. Turn sync on i
 
 ## BASE_URL
 
-Pushed URLs are built from `BASE_URL`. While it is unset, or points at `localhost`, a loopback address or `0.0.0.0`, sync is blocked so that no `http://localhost:8000` URL reaches your apps. Set it to the public address of this instance, then restart. See [Environment Variables](environment-variables.md).
+Pushed URLs are built from the feed address: the `BASE_URL` environment variable, or the address saved in Settings. While neither is set, or the address points at `localhost`, a loopback address or `0.0.0.0`, sync is blocked so that no `http://localhost:8000` URL reaches your apps. Set it to the public address of this instance. A saved address applies without a restart; after changing `BASE_URL` in `.env`, run `docker compose up -d`. See [Environment Variables](environment-variables.md).
 
 ## Troubleshooting
 
@@ -148,7 +148,7 @@ The status line under the settings shows the last result.
 |---|---|---|
 | Enter the server URL, username and password. | One of the three is not saved. | Fill in and save. |
 | The saved password cannot be read. Enter it again. | The stored password cannot be decrypted, for example after the secret key changed. | Enter the password again and save. |
-| Set BASE_URL to the public address of this server. Feeds cannot be pushed with a local address. | `BASE_URL` is unset or local. | Set it and restart. |
+| Set BASE_URL to the public address of this server. Feeds cannot be pushed with a local address. | The feed address is unset or local. | Set it in Settings (or `BASE_URL` in `.env`, then run `docker compose up -d`). |
 | The server URL is not valid. | The saved URL breaks the [URL rules](#server-url-rules). | Correct it and save. |
 | The server refused the username or password. | Wrong credentials, or a Podfetch admin user. | Check the credentials. Sync resumes after a change, a save or **Sync now**. |
 | The server could not be reached. MinusPod will try again. | Network error, timeout, or a 429 or 5xx answer. | Check the server and the URL. MinusPod retries. |

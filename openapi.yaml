@@ -47,6 +47,8 @@ tags:
     description: >-
       Authentication management. Direct source runs may be passwordless;
       shipped Compose deployments require first-password setup.
+  - name: Setup
+    description: First-run setup state, the generated encryption key and the saved feed address.
   - name: Feeds
     description: Podcast feed management
   - name: Episodes
@@ -116,9 +118,25 @@ paths:
                     description: |
                       What this caller needs to set the first password with `PUT /auth/password`. Null once a password is set.
                       `none` means nothing is needed: a direct loopback caller, or no required auth and no setup token.
-                      `token` means the `X-MinusPod-Setup-Token` header, because the server has `MINUSPOD_SETUP_TOKEN` set.
-                      `unavailable` means a remote caller on a server with no setup token. Setup from that machine
-                      is impossible until the operator sets one and restarts.
+                      `token` means the `X-MinusPod-Setup-Token` header: the `MINUSPOD_SETUP_TOKEN` value, or a one-time
+                      token the server generated and logged at startup (see `setupTokenSource`).
+                      `unavailable` means a remote caller and no token could be generated or read.
+                      `none` also covers a caller on a loopback, private or link-local address with no forwarding
+                      header when no `MINUSPOD_SETUP_TOKEN` is set, unless `MINUSPOD_SETUP_TOKEN_REQUIRED` is true
+                      (then only direct loopback needs nothing). Public peers and proxied requests need the token.
+                  setupComplete:
+                    type: [boolean, 'null']
+                    description: |
+                      Whether first-run setup is complete, the same value as `complete` in `GET /setup/state`.
+                      Null unless the caller is authenticated, so an unauthenticated caller learns nothing.
+                  setupTokenSource:
+                    type: [string, 'null']
+                    enum: [env, generated, null]
+                    description: |
+                      Where the setup token comes from, so the setup page can say where to find it. `env` is
+                      `MINUSPOD_SETUP_TOKEN`; `generated` is a one-time token the server logs once per start (for
+                      example `docker compose logs minuspod`) and deletes when the first password is set. Null once a
+                      password is set, or when no token applies. The token itself is never returned.
 
   /auth/login:
     post:
@@ -11730,6 +11748,213 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /setup/state:
+    get:
+      tags: [Setup]
+      summary: First-run setup state
+      description: >-
+        Whether first-run setup is complete, the effective feed address and where it comes from, the encryption key
+        source and whether the operator confirmed saving a generated key, and whether the LLM provider is ready.
+        Installs that already had a password or feeds when this was added read as complete.
+      operationId: getSetupState
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Setup state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [complete, baseUrl, encryptionKey, llmConfigured]
+                properties:
+                  complete: { type: boolean }
+                  baseUrl:
+                    $ref: '#/components/schemas/EffectiveBaseUrl'
+                  encryptionKey:
+                    type: object
+                    required: [source, backupAcknowledged]
+                    properties:
+                      source:
+                        type: string
+                        enum: [env, generated, none]
+                        description: '`env` is MINUSPOD_MASTER_PASSPHRASE, `generated` a key the app created on a fresh install, `none` means provider keys are stored unencrypted'
+                      backupAcknowledged:
+                        type: boolean
+                        description: True once the operator confirmed saving a generated key
+                  llmConfigured:
+                    type: boolean
+                    description: True when the LLM provider is none (nothing to configure), or a model is set and the provider has the key it needs
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /setup/complete:
+    post:
+      tags: [Setup]
+      summary: Mark first-run setup complete
+      operationId: completeSetup
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Setup marked complete
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [complete]
+                properties:
+                  complete: { type: boolean }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /setup/encryption-key:
+    get:
+      tags: [Setup]
+      summary: Show the generated encryption key
+      description: >-
+        Returns the key the app generated on a fresh install, needed to restore an encrypted database backup.
+        404 when the key comes from MINUSPOD_MASTER_PASSPHRASE or no key exists. 409 until a password is set.
+        Session only: an API token gets 403. The response is not cached. Limited to 30/hour.
+      operationId: getEncryptionKey
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The generated key
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key]
+                properties:
+                  key: { type: string }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: The key is not app-generated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: No password is set yet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /setup/encryption-key/acknowledge:
+    post:
+      tags: [Setup]
+      summary: Confirm the generated encryption key is saved
+      description: >-
+        Session only, so an API token gets 403. Returns 404 when the key is not app-generated.
+      operationId: acknowledgeEncryptionKey
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Acknowledged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backupAcknowledged]
+                properties:
+                  backupAcknowledged: { type: boolean }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: The key is not app-generated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /settings/base-url:
+    put:
+      tags: [Settings]
+      summary: Save the public feed address
+      description: >-
+        Saves the address used in feed, enclosure and OPML URLs, effective without a restart on every worker.
+        Must be http or https with a host, no credentials, query or fragment; a trailing slash is removed. When
+        `MINUSPOD_URL_PREFIX` is set the path must end with it. Rejected with 409 while the `BASE_URL` environment
+        variable is set, because the variable wins. Limited to 30/hour.
+      operationId: updateBaseUrl
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [baseUrl]
+              properties:
+                baseUrl:
+                  type: string
+                  example: 'http://your-server:8000'
+      responses:
+        '200':
+          description: Saved; the effective address
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [baseUrl]
+                properties:
+                  baseUrl:
+                    $ref: '#/components/schemas/EffectiveBaseUrl'
+        '400':
+          description: baseUrl missing, not a string or not a valid address
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The BASE_URL environment variable is set
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /settings/retention:
     get:
       tags:
@@ -20609,6 +20834,16 @@ components:
           description: Relative quality compared to other models
           example: Better
 
+    EffectiveBaseUrl:
+      type: object
+      required: [value, source]
+      properties:
+        value: { type: string, example: 'http://localhost:8000' }
+        source:
+          type: string
+          enum: [env, saved, default]
+          description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `default` neither'
+
     ProviderStatus:
       type: object
       properties:
@@ -23183,6 +23418,11 @@ components:
               description: scheme://host of the remote transcription endpoint, or null when transcription is local
             baseUrl:
               type: string
+              description: Effective public feed address (see `baseUrlSource`)
+            baseUrlSource:
+              type: string
+              enum: [env, saved, default]
+              description: '`env` is the BASE_URL environment variable, `saved` the address saved in the app, `default` neither'
         stats:
           type: object
           properties:

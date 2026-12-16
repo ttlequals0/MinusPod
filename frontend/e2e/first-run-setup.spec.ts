@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { apiPath, fulfillJson, notMocked } from './fixtures/api-mock';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { settingsFixture } from './fixtures/settings-page';
 import { SHOTS, shoot } from './fixtures/shots';
@@ -16,10 +17,10 @@ async function mockApi(page: Page, where: 'first-run' | 'settings', access: Acce
   const seen: { token: string | undefined; body: unknown }[] = [];
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
-    const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
-    const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const p = apiPath(route);
+    const json = (status: number, body: unknown) => fulfillJson(route, status, body);
     if (p === '/auth/status') {
-      if (passwordSet) return json(200, { passwordSet: true, authenticated: where === 'settings', setupRequired: false, setupAccess: null });
+      if (passwordSet) return json(200, { passwordSet: true, authenticated: where === 'settings', setupRequired: false, setupAccess: null, setupComplete: where === 'settings' ? true : null });
       return json(200, {
         passwordSet: false, authenticated: where === 'settings', setupRequired: where === 'first-run', setupAccess: access,
       });
@@ -30,7 +31,7 @@ async function mockApi(page: Page, where: 'first-run' | 'settings', access: Acce
       return json(put.status, put.body);
     }
     if (where === 'settings' && p === '/settings') return json(200, settingsFixture());
-    return where === 'first-run' ? json(503, { error: 'Set the application password before using the API' }) : json(404, { error: 'not mocked' });
+    return where === 'first-run' ? json(503, { error: 'Set the application password before using the API' }) : notMocked(route);
   });
   return seen;
 }

@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from secrets_crypto import decrypt_backup_file, decrypt_bytes
+from secrets_crypto import NO_PASSPHRASE_MESSAGE, decrypt_backup_file, decrypt_bytes, master_passphrase
 
 
 def main() -> int:
@@ -30,11 +30,11 @@ def main() -> int:
     src = Path(sys.argv[1])
     dst = Path(sys.argv[2])
 
-    if not os.environ.get("MINUSPOD_MASTER_PASSPHRASE"):
-        print("error: MINUSPOD_MASTER_PASSPHRASE is required", file=sys.stderr)
+    passphrase = master_passphrase()[0]
+    if not passphrase:
+        print(f"error: {NO_PASSPHRASE_MESSAGE}", file=sys.stderr)
         return 3
 
-    passphrase = os.environ["MINUSPOD_MASTER_PASSPHRASE"]
     with src.open('rb') as source:
         magic = source.read(7)
     if magic == b'MPBK02\x00':

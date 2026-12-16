@@ -14,6 +14,7 @@
 - [Remote Whisper APIs](#remote-whisper-apis)
   - [whisper.cpp with Docker (NVIDIA GPU)](#whispercpp-with-docker-nvidia-gpu)
   - [whisper.cpp on Apple Silicon (native)](#whispercpp-on-apple-silicon-native)
+  - [Parakeet on Apple Silicon (native)](#parakeet-on-apple-silicon-native)
   - [Intel GPU (OpenVINO Model Server)](#intel-gpu-openvino-model-server)
   - [AMD GPU (ROCm whisper.cpp)](#amd-gpu-rocm-whispercpp)
   - [Testing a remote endpoint](#testing-a-remote-endpoint)
@@ -219,6 +220,16 @@ WHISPER_DEVICE=cpu
 ```
 
 > **Linux users:** Replace `host.docker.internal` with your host IP, or add `extra_hosts: ["host.docker.internal:host-gateway"]` to your Docker service definition.
+
+### Parakeet on Apple Silicon (native)
+
+> **Untested.** This setup was written from the server's documentation and source and has not been run on a Mac with MinusPod. Treat it as a starting point and report what you find.
+
+Docker Desktop cannot give a container the Mac GPU or Neural Engine, so Parakeet cannot be accelerated inside the container. Instead, run a Parakeet server natively on the Mac and let MinusPod call it as a remote backend. [macos-speech-server](https://github.com/dokterbob/macos-speech-server) runs Parakeet TDT 0.6B v3 through FluidAudio on the Neural Engine and exposes `POST /v1/audio/transcriptions`. The step-by-step guide, with its compose file, is [MinusPod on Apple Silicon](apple-silicon.md).
+
+Other Mac Parakeet servers do not fit. The MLX-based `mlx-audio` server returns only `text` for Parakeet in `verbose_json`, and `parakeet-api` documents its word and segment timestamps as placeholders. `parakeet-ane-server` returns a single whole-clip segment with no words.
+
+If word timings or accuracy are a concern, [whisper.cpp on Apple Silicon (native)](#whispercpp-on-apple-silicon-native) is the documented and better-understood Mac option.
 
 ### Intel GPU (OpenVINO Model Server)
 

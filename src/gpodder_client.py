@@ -11,7 +11,9 @@ import requests
 
 from utils.app_version import app_user_agent
 from utils.safe_http import URLTrust, read_response_capped, safe_get, safe_post
-from utils.url import SSRFError, check_resolved_ip
+from utils.url import (
+    SSRFError, URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, check_resolved_ip, url_structure_problem,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,18 +51,12 @@ def valid_gpodder_server_url(url: str) -> str | None:
     """None when the URL is acceptable, else a short reason."""
     if not isinstance(url, str) or not url.strip() or any(c in url for c in ' \t\r\n'):
         return 'Enter a server URL'
-    try:
-        parts = urlsplit(url)
-        host = (parts.hostname or '').lower()
-        parts.port  # noqa: B018 - raises ValueError on a bad port
-    except ValueError:
-        return 'Server URL is not valid'
-    if parts.username is not None or parts.password is not None:
-        return 'Server URL must not contain credentials'
-    if parts.query or parts.fragment or '?' in url or '#' in url:
-        return 'Server URL must not contain a query or fragment'
-    if not host:
-        return 'Server URL needs a host'
+    parts, problem = url_structure_problem(url)
+    reasons = {URL_INVALID: 'Server URL is not valid', URL_CREDENTIALS: 'Server URL must not contain credentials',
+               URL_QUERY: 'Server URL must not contain a query or fragment', URL_NO_HOST: 'Server URL needs a host'}
+    if problem:
+        return reasons[problem]
+    host = parts.hostname.lower()
     if parts.scheme == 'https':
         return None
     if parts.scheme == 'http':

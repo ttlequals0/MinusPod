@@ -13,6 +13,9 @@ docs:
   docker-desktop:
     title: "Run MinusPod on Windows or macOS with Docker Desktop"
     description: "Step-by-step setup with the CPU image on a Windows or Mac computer, plus phone access, updates and an optional NVIDIA GPU."
+  apple-silicon:
+    title: "Run MinusPod on an Apple Silicon Mac with Parakeet"
+    description: "An untested guide to the CPU image on a Mac, with a Parakeet server running natively on the Mac for faster transcription."
   environment-variables:
     title: "MinusPod environment variables reference"
     description: "Every MinusPod environment variable, grouped into standard, security, advanced and optional settings."

@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import uuid
+from base_url import close_scope, get_base_url, open_scope
 from utils.session_defaults import _default_session_cookie_secure
 from utils.paths import resolve_data_dir
 from utils.trusted_proxy import PeerGatedProxyFix, parse_trusted_networks
@@ -30,7 +31,7 @@ import defusedxml
 # xml.sax, so this also hardens RSS ingestion.
 defusedxml.defuse_stdlib()
 
-from flask import Flask, request
+from flask import Flask, g, request
 from flask_compress import Compress
 
 import config
@@ -129,7 +130,7 @@ from audio_analysis import AudioAnalyzer
 from sponsor_service import SponsorService
 from status_service import StatusService
 from pattern_service import PatternService
-from secrets_crypto import migrate_plaintext_secrets
+from secrets_crypto import ensure_generated_key, migrate_plaintext_secrets
 from utils.subprocess_registry import terminate_all
 
 # Initialize components
@@ -244,6 +245,7 @@ get_private_feed_hosts()  # logs invalid MINUSPOD_PRIVATE_FEED_HOSTS entries onc
 # passphrase. Idempotent on ``enc:v1:`` rows, so racing gunicorn workers cannot
 # corrupt the DB; backup filenames include PID and a UUID suffix.
 try:
+    ensure_generated_key(db)
     migrate_plaintext_secrets(db)
 except Exception as e:
     audio_logger.warning(f"Secret migration failed: {e}")
@@ -566,7 +568,7 @@ compress.init_app(app)
 
 # Import and register API blueprint
 from api import api as api_blueprint, init_limiter, limiter, register_api_routing_errors
-from api.auth_state import load_request_auth
+from api.auth_state import announce_generated_setup_token, cookie_auth, load_request_auth, session_cookie_secure
 from main_app.session_interface import IdleExpiryCookieSessionInterface
 app.session_interface = IdleExpiryCookieSessionInterface()
 app.register_blueprint(api_blueprint)
@@ -609,6 +611,17 @@ def _echo_request_id(response):
     return response
 
 
+@app.before_request
+def _open_base_url_scope():
+    """One base-URL settings read per request, shared by feed URLs and the cookie Secure flag."""
+    g.base_url_scope_token = open_scope()
+
+
+@app.teardown_request
+def _close_base_url_scope(_exc):
+    close_scope(g.pop('base_url_scope_token', None))
+
+
 @app.after_request
 def _apply_csrf_cookie(response):
     """Mint a CSRF cookie alongside the session cookie so the frontend can set
@@ -625,6 +638,9 @@ def _apply_csrf_cookie(response):
     if request.endpoint in PUBLIC_FEED_ENDPOINTS:
         return response
     cookie_secure = app.config.get('SESSION_COOKIE_SECURE', True)
+    state = cookie_auth()
+    if state is not None and state.signed_in:
+        cookie_secure = session_cookie_secure(cookie_secure)
     return apply_csrf_cookie(response, cookie_secure)
 
 
@@ -751,6 +767,7 @@ def _startup():
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
         community_outbox.release_stranded(db)
+        announce_generated_setup_token(db)
 
     # Register signal handlers for graceful shutdown (every worker needs them).
     for shutdown_signal in (signal.SIGTERM, signal.SIGINT):
@@ -763,7 +780,7 @@ def _startup():
     if _background_threads_enabled():
         stall_watchdog.start()
 
-    base_url = os.getenv('BASE_URL', 'http://localhost:8000')
+    base_url = get_base_url(db)
 
     if is_leader:
         from utils.app_version import APP_VERSION

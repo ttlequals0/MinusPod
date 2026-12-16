@@ -2,6 +2,7 @@ import { ApiError, formatLockoutWait, getErrorMessage, lockoutSeconds } from '..
 import { inputBase, labelBase } from './fieldStyles';
 import { tableLink } from './tableStyles';
 import { REPO_URL } from '../utils/repo';
+import type { SetupTokenSource } from '../api/auth';
 
 const INSTALL_DOCS_URL = `${REPO_URL}/blob/main/docs/installation.md`;
 const envName = 'font-mono text-xs bg-muted px-1 py-0.5 rounded';
@@ -17,11 +18,12 @@ export function SetupEnvName({ children }: { children: string }) {
   return <code className={envName}>{children}</code>;
 }
 
-export function SetupTokenField({ value, onChange, disabled, autoFocus }: {
+export function SetupTokenField({ value, onChange, disabled, autoFocus, source }: {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
   autoFocus?: boolean;
+  source?: SetupTokenSource | null;
 }) {
   return (
     <div>
@@ -39,7 +41,15 @@ export function SetupTokenField({ value, onChange, disabled, autoFocus }: {
         className={`${inputBase} w-full`}
       />
       <p id="setup-token-help" className="mt-1 text-sm text-muted-foreground">
-        Use the value of <SetupEnvName>MINUSPOD_SETUP_TOKEN</SetupEnvName> from your <SetupEnvName>.env</SetupEnvName> file.
+        {source === 'generated' ? (
+          <>
+            MinusPod asks for this token when you open it through a reverse proxy or from outside your local network.
+            Find it with <SetupEnvName>docker compose logs minuspod</SetupEnvName>, or open MinusPod directly on your
+            local network to skip it.
+          </>
+        ) : (
+          <>Use the value of <SetupEnvName>MINUSPOD_SETUP_TOKEN</SetupEnvName> from your <SetupEnvName>.env</SetupEnvName> file.</>
+        )}
       </p>
     </div>
   );
@@ -54,7 +64,7 @@ export function SetupUnavailable() {
       <ul className="list-disc pl-5 space-y-2 text-foreground">
         <li>
           Set <SetupEnvName>MINUSPOD_SETUP_TOKEN</SetupEnvName> in <SetupEnvName>.env</SetupEnvName>,
-          restart MinusPod, then reload this page.
+          run <SetupEnvName>docker compose up -d</SetupEnvName>, then reload this page.
         </li>
         <li>Open MinusPod in a browser on the server itself.</li>
       </ul>
@@ -63,5 +73,15 @@ export function SetupUnavailable() {
         Installation guide
       </a>
     </div>
+  );
+}
+
+// `up -d` because a plain restart does not re-read .env.
+export function SetupTokenCleanup() {
+  return (
+    <>
+      Remove <SetupEnvName>MINUSPOD_SETUP_TOKEN</SetupEnvName> from <SetupEnvName>.env</SetupEnvName>, then
+      run <SetupEnvName>docker compose up -d</SetupEnvName> so the token is no longer active.
+    </>
   );
 }

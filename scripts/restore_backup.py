@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from maintenance_lock import acquire_offline_lock, release_lock
-from secrets_crypto import decrypt_backup_file
+from secrets_crypto import NO_PASSPHRASE_MESSAGE, NoPassphraseError, decrypt_backup_file, master_passphrase
 
 
 def _integrity_check(path: Path) -> None:
@@ -43,7 +43,7 @@ def restore(source: Path, destination: Path, passphrase: str | None) -> None:
             magic = stream.read(7)
         if magic == b'MPBK02\x00':
             if not passphrase:
-                raise ValueError('MINUSPOD_MASTER_PASSPHRASE is required')
+                raise NoPassphraseError(NO_PASSPHRASE_MESSAGE)
             decrypt_backup_file(source, tmp, passphrase)
         elif magic == b'MPBK01\x00':
             raise ValueError(
@@ -80,10 +80,12 @@ def main() -> int:
         lock_fd = acquire_offline_lock(args.output.parent)
         restore(
             args.input, args.output,
-            os.environ.get('MINUSPOD_MASTER_PASSPHRASE'),
+            master_passphrase()[0],
         )
-    except Exception:
+    except Exception as exc:
         print('restore failed; the destination was not published', file=sys.stderr)
+        if isinstance(exc, NoPassphraseError):
+            print(f'error: {exc}', file=sys.stderr)
         return 1
     finally:
         if lock_fd is not None:

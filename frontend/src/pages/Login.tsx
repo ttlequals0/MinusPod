@@ -2,18 +2,16 @@ import { useState, FormEvent } from 'react';
 import { useNavigate, Navigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { formatLockoutWait } from '../api/client';
-import { useTheme } from '../context/ThemeContext';
 import { takeLoginRedirect } from '../utils/loginRedirect';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { btnLg, btnPrimary } from '../components/buttonStyles';
+import { btnCardPrimary } from '../components/buttonStyles';
 import Checkbox from '../components/Checkbox';
-import { inputBase } from '../components/fieldStyles';
-import { uiUrl } from '../urlPrefix';
+import { formErrorBox, inputBase } from '../components/fieldStyles';
+import SetupShell from '../components/SetupShell';
 
 function Login() {
   const navigate = useNavigate();
   const { login, isAuthenticated, isPasswordSet, isLoading, refreshStatus } = useAuth();
-  const { theme } = useTheme();
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,20 +72,7 @@ function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="w-full max-w-sm">
-        <div className="bg-card border border-border rounded-lg p-8">
-          <div className="text-center mb-8">
-            <img
-              src={uiUrl(theme === 'dark' ? '/logo-dark.svg' : '/logo.svg')}
-              alt="MinusPod"
-              width={520}
-              height={160}
-              className="h-10 w-auto mx-auto"
-            />
-            <p className="text-sm text-muted-foreground mt-2">Enter password to continue</p>
-          </div>
-
+    <SetupShell intro="Enter password to continue">
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>
               <label htmlFor="password" className="sr-only">
@@ -113,7 +98,7 @@ function Login() {
             />
 
             {error && (
-              <div role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm text-center [text-wrap:balance]">
+              <div role="alert" className={formErrorBox}>
                 {error}
               </div>
             )}
@@ -121,14 +106,12 @@ function Login() {
             <button
               type="submit"
               disabled={isSubmitting || !password}
-              className={`${btnLg} ${btnPrimary} w-full`}
+              className={btnCardPrimary}
             >
               {isSubmitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
-        </div>
-      </div>
-    </div>
+    </SetupShell>
   );
 }
 

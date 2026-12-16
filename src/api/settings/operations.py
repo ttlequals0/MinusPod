@@ -47,6 +47,7 @@ from db_backup_service import (
 from utils.cron import is_valid_expression
 from utils.time import utc_now_iso
 from api.auth_state import current_auth
+from base_url import BASE_URL_SETTING, base_url_state, env_base_url, forget_scoped_base_url, normalize_base_url
 from api.settings import common
 
 logger = logging.getLogger('podcast.api')
@@ -74,6 +75,26 @@ def regenerate_feed_auth_key():
     db.bump_gpodder_change()
     logger.info("Feed auth key regenerated")
     return json_response({'feedAuthKey': new_key})
+
+
+@api.route('/settings/base-url', methods=['PUT'])
+@limiter.limit('30 per hour')
+@log_request
+def update_base_url():
+    """Save the public feed address. Body: {"baseUrl"}. 409 while the BASE_URL env var is set."""
+    if env_base_url() is not None:
+        return error_response('BASE_URL is set in the environment; remove it to change the address here', 409)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response('Request body required', 400)
+    url, problem = normalize_base_url(data.get('baseUrl'))
+    if problem:
+        return error_response(problem, 400)
+    db = get_database()
+    db.set_setting(BASE_URL_SETTING, url, is_default=False)
+    logger.info("Saved base URL changed by %s", request.remote_addr)
+    forget_scoped_base_url()
+    return json_response({'baseUrl': base_url_state(db)})
 
 
 @api.route('/settings/retention', methods=['GET'])

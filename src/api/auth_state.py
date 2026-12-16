@@ -3,15 +3,19 @@
 import logging
 import math
 import os
+import secrets
 import time
 from dataclasses import dataclass, replace
 
 from flask import g, has_request_context, request, session
 
-from config import get_env_backed_int
+from base_url import SOURCE_DEFAULT, effective_base_url, env_base_url
+from config import coerce_bool_setting, get_env_backed_int
 from database import Database
 from database.api_tokens import TOKEN_PREFIX
+from database.settings import GENERATED_SETUP_TOKEN_KEY
 from utils.trusted_proxy import direct_peer, parse_peer
+from utils.session_defaults import base_url_is_plaintext_http
 from utils.validation import is_public_ip_for_lockout
 
 
@@ -34,6 +38,7 @@ SESSION_ONLY_ENDPOINTS = frozenset({
     'api.rotate_master_passphrase', 'api.get_sb_user_id', 'api.get_community_instance_id',
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
+    'api.get_encryption_key', 'api.acknowledge_encryption_key',
 })
 BEARER_INVALID = 'invalid'
 BEARER_LOCKED = 'locked'
@@ -43,6 +48,11 @@ _SETUP_KEY_PREFIX = 'setup:'
 SETUP_NONE = 'none'
 SETUP_TOKEN = 'token'
 SETUP_UNAVAILABLE = 'unavailable'
+SETUP_SOURCE_ENV = 'env'
+SETUP_SOURCE_GENERATED = 'generated'
+_SETUP_TOKEN_BYTES = 32
+# Generated tokens already announced by this process, so the log line is not repeated.
+_announced_setup_tokens: set[str] = set()
 _HOLDER = 'auth_holder'
 
 
@@ -81,6 +91,14 @@ def session_limit_seconds(remembered: bool) -> int:
 
 def current_generation(db) -> int:
     return db.get_setting_int(AUTH_GENERATION_KEY, default=0)
+
+
+SETUP_COMPLETED_SETTING = 'setup_completed'
+
+
+def setup_is_complete(db) -> bool:
+    """The one reading of the first-run completion flag, shared by /auth/status and /setup/state."""
+    return db.get_setting_bool(SETUP_COMPLETED_SETTING)
 
 
 def password_is_set(db) -> bool:
@@ -129,18 +147,65 @@ def record_attempt(db, ip: str, ok: bool, key: str | None = None) -> None:
         db.record_auth_failure(key or ip)
 
 
-def setup_access(token: str | None = None) -> str:
-    """What this caller needs to set the first password: none, token, or unavailable (no token configured)."""
-    if token is None:
-        token = os.environ.get('MINUSPOD_SETUP_TOKEN', '')
-    # Setting a token opts in to the gate even when required auth is off.
+def effective_setup_token(db=None) -> tuple[str | None, str | None]:
+    """(token, source) for the first password: env wins; a generated token exists only while auth is forced and no password is set."""
+    env = os.environ.get('MINUSPOD_SETUP_TOKEN', '')
+    if env:
+        return env, SETUP_SOURCE_ENV
+    if not _auth_forced():
+        return None, None
+    db = db or Database()
+    try:
+        if password_is_set(db):
+            return None, None
+        token = db.get_setting(GENERATED_SETUP_TOKEN_KEY) or db.get_or_create_generated_setup_token(
+            secrets.token_urlsafe(_SETUP_TOKEN_BYTES))
+    except Exception:
+        logger.exception("Could not read or create the generated setup token")
+        return None, None
+    return (token, SETUP_SOURCE_GENERATED) if token else (None, None)
+
+
+def _setup_token_required() -> bool:
+    return coerce_bool_setting(os.environ.get('MINUSPOD_SETUP_TOKEN_REQUIRED', ''))
+
+
+def announce_generated_setup_token(db=None) -> None:
+    """Log the generated token once per process while no password exists; the only place it is logged."""
+    token, source = effective_setup_token(db)
+    if source != SETUP_SOURCE_GENERATED or token in _announced_setup_tokens:
+        return
+    _announced_setup_tokens.add(token)
+    opening = ("First-run setup: enter this setup token on the setup page to set the password" if _setup_token_required()
+               else "First-run setup needs no token from a private network; to set the password through a reverse "
+                    "proxy or from a public address, enter this setup token")
+    logger.warning("%s: %s (find it again with `docker compose logs minuspod`)", opening, token)
+
+
+@dataclass(frozen=True)
+class SetupDecision:
+    """What this caller needs to set the first password, and the token that would satisfy it."""
+    access: str
+    token: str | None
+    source: str | None
+
+
+def setup_decision(db=None) -> SetupDecision:
+    """The one decision behind /auth/status and the password route; access is none, token or unavailable."""
+    token, source = effective_setup_token(db)
+    # Setting an env token opts in to the gate even when required auth is off.
     if not _auth_forced() and not token:
-        return SETUP_NONE
+        return SetupDecision(SETUP_NONE, token, source)
     forwarded = 'X-Forwarded-For' in request.headers or 'Forwarded' in request.headers
     parsed = parse_peer(direct_peer(request.environ))
-    if not forwarded and parsed is not None and parsed.is_loopback:
-        return SETUP_NONE
-    return SETUP_TOKEN if token else SETUP_UNAVAILABLE
+    if not forwarded and parsed is not None:
+        if parsed.is_loopback:
+            return SetupDecision(SETUP_NONE, token, source)
+        # Only generated-token installs: an env token or the opt-out keeps every non-loopback caller gated.
+        if (source == SETUP_SOURCE_GENERATED and not _setup_token_required()
+                and not is_public_ip_for_lockout(str(parsed))):
+            return SetupDecision(SETUP_NONE, token, source)
+    return SetupDecision(SETUP_TOKEN if token else SETUP_UNAVAILABLE, token, source)
 
 
 def _check_bearer(db, token: str, required: bool) -> AuthState:
@@ -335,3 +400,15 @@ def recheck_auth(db) -> AuthState:
         holder = _holder(create=True)
         holder.state, holder.pending, holder.failed = None, False, True
         raise
+
+
+def session_cookie_secure(configured: bool) -> bool:
+    """Secure flag for this response: the startup value, or the base URL / request when auto and no env BASE_URL."""
+    explicit = os.environ.get('SESSION_COOKIE_SECURE')
+    if (explicit is not None and explicit.strip().lower() != 'auto') or env_base_url() is not None:
+        return configured
+    if not has_request_context():
+        return configured
+    url, source = effective_base_url()
+    # Nothing configured: trust the request itself, so plain-http LAN logins work and https stays Secure.
+    return request.is_secure if source == SOURCE_DEFAULT else not base_url_is_plaintext_http(url)

@@ -6,6 +6,7 @@ from api import (
     api, log_request, json_response, error_response,
     get_database, coded_error_response, limiter,
 )
+from base_url import get_base_url
 from utils import preview_cache
 import community_consent
 import community_sync_engine
@@ -215,7 +216,7 @@ def _build_settings_payload():
     opml_modified_url = opml_original_url = None
     if feed_auth_enabled and feed_auth_key:
         # Reuse the keyed-URL shaper so the ?key= convention lives in one place.
-        _opml_base = os.environ.get('BASE_URL', 'http://localhost:8000')
+        _opml_base = get_base_url(db)
         opml_modified_url = modified_feed_url(_opml_base, 'opml/modified.opml', feed_auth_key)
         opml_original_url = modified_feed_url(_opml_base, 'opml/original.opml', feed_auth_key)
 

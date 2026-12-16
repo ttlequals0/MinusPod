@@ -351,6 +351,7 @@ EXPECTED_SESSION_ONLY = {
     'api.get_community_instance_id',
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
+    'api.get_encryption_key', 'api.acknowledge_encryption_key',
 }
 
 

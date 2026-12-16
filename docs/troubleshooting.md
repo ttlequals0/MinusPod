@@ -15,6 +15,7 @@
 - [New episodes are not appearing](#new-episodes-are-not-appearing)
 - [The podcast app shows old notes or audio](#the-podcast-app-shows-old-notes-or-audio)
 - [The feed URL returns 401](#the-feed-url-returns-401)
+- [Cannot get past the setup screen](#cannot-get-past-the-setup-screen)
 
 What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
 
@@ -114,6 +115,50 @@ Failure reasons show on the history page, and on the episode page when you hover
 ## The feed URL returns 401
 
 Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key. A feed's Security section issues per-subscriber keys for that feed, each revocable alone. Regenerate key makes the old global key return 401, so re-add the feed with the new URL; subscriber keys keep working. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
+
+---
+
+## Cannot get past the setup screen
+
+The setup page asks for a setup token when it is reached through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from a public address, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true` or `MINUSPOD_SETUP_TOKEN` is set. There are two ways out:
+
+- Open MinusPod directly on the local network, for example `http://<server-address>:8000/ui/`, with no proxy in between. A direct connection from a private network needs no token unless you set one of the two variables above.
+- Read the token from the container log and enter it on the setup page.
+
+**Where the token is.** With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token and logs it once at startup. Read it from the logs:
+
+```bash
+docker compose logs minuspod
+```
+
+For the CPU file:
+
+```bash
+docker compose -f docker-compose.cpu.yml logs minuspod
+```
+
+Look for the line that starts with "First-run setup". The token is deleted when the password is set. While no password exists it is logged again on each start, so a restart shows it again.
+
+**If you set `MINUSPOD_SETUP_TOKEN` in `.env`,** it wins over a generated token. Check what the container sees:
+
+```bash
+docker compose exec minuspod printenv MINUSPOD_SETUP_TOKEN
+```
+
+For the CPU file:
+
+```bash
+docker compose -f docker-compose.cpu.yml exec minuspod printenv MINUSPOD_SETUP_TOKEN
+```
+
+| Cause | Check | Fix |
+|---|---|---|
+| The container was restarted, not recreated | `printenv` prints nothing or the old value. `docker compose restart` keeps the old environment. | Run `docker compose up -d` (CPU: `docker compose -f docker-compose.cpu.yml up -d`). |
+| The compose file is older than 2.96.22 | The file has no `- MINUSPOD_SETUP_TOKEN=${MINUSPOD_SETUP_TOKEN:-}` line. | Download the current compose file, then run `up -d`. |
+| `.env` is not beside the compose file, or is saved as `.env.txt` | `ls -a` (Windows: `dir -Force`) in the folder you run `docker compose` from. | Move it beside the compose file or rename it to `.env`, then run `up -d`. |
+| The token contains a `$` | Compose reads `$` in `.env` as a variable, so the value changes. | Use a token without `$`, or write it as `$$`. |
+
+If none of these apply, remove `MINUSPOD_SETUP_TOKEN` from `.env`, run `docker compose up -d`, and use the generated token from the logs. See [Security and storage](security-and-storage.md#security-recommendations).
 
 ---
 

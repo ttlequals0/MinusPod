@@ -1,16 +1,15 @@
 import { useState, FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
 import { setPassword } from '../api/auth';
-import { btnLg, btnPrimary } from '../components/buttonStyles';
+import { btnCardPrimary } from '../components/buttonStyles';
+import { formErrorBox } from '../components/fieldStyles';
 import NewPasswordFields from '../components/NewPasswordFields';
-import { SetupEnvName, SetupTokenField, SetupUnavailable, setupErrorMessage } from '../components/SetupAccess';
+import SetupShell from '../components/SetupShell';
+import { SetupTokenCleanup, SetupTokenField, SetupUnavailable, setupErrorMessage } from '../components/SetupAccess';
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../utils/passwordRules';
-import { uiUrl } from '../urlPrefix';
 
 function FirstRunSetup() {
-  const { setupAccess, refreshStatus } = useAuth();
-  const { theme } = useTheme();
+  const { setupAccess, setupTokenSource, refreshStatus } = useAuth();
   const [token, setToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -18,6 +17,8 @@ function FirstRunSetup() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const needsToken = setupAccess === 'token';
+  // A generated token vanishes with the password; only an env token needs removing.
+  const needsCleanup = needsToken && setupTokenSource !== 'generated';
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -30,7 +31,7 @@ function FirstRunSetup() {
     setIsSubmitting(true);
     try {
       await setPassword(newPassword, undefined, undefined, needsToken ? token.trim() : undefined);
-      if (needsToken) setDone(true);
+      if (needsCleanup) setDone(true);
       else await refreshStatus();
     } catch (err) {
       setError(setupErrorMessage(err));
@@ -45,10 +46,9 @@ function FirstRunSetup() {
       <div className="space-y-6">
         <p role="status" className="text-sm text-foreground">Password set.</p>
         <p className="text-sm text-muted-foreground">
-          Remove <SetupEnvName>MINUSPOD_SETUP_TOKEN</SetupEnvName> from <SetupEnvName>.env</SetupEnvName> and
-          restart MinusPod so the token is no longer active.
+          <SetupTokenCleanup />
         </p>
-        <button type="button" onClick={() => void refreshStatus()} className={`${btnLg} ${btnPrimary} w-full`}>
+        <button type="button" onClick={() => void refreshStatus()} className={btnCardPrimary}>
           Continue
         </button>
       </div>
@@ -58,7 +58,7 @@ function FirstRunSetup() {
   } else {
     body = (
       <form onSubmit={handleSubmit} className="space-y-6">
-        {needsToken && <SetupTokenField value={token} onChange={setToken} disabled={isSubmitting} autoFocus />}
+        {needsToken && <SetupTokenField value={token} onChange={setToken} disabled={isSubmitting} autoFocus source={setupTokenSource} />}
         <div className="space-y-4">
           <NewPasswordFields
             newPassword={newPassword}
@@ -74,14 +74,14 @@ function FirstRunSetup() {
           />
         </div>
         {error && (
-          <div id="first-run-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm text-center [text-wrap:balance]">
+          <div id="first-run-error" role="alert" className={formErrorBox}>
             {error}
           </div>
         )}
         <button
           type="submit"
           disabled={isSubmitting || !newPassword || !confirmPassword || (needsToken && !token.trim())}
-          className={`${btnLg} ${btnPrimary} w-full`}
+          className={btnCardPrimary}
         >
           {isSubmitting ? 'Setting password...' : 'Set password'}
         </button>
@@ -90,26 +90,9 @@ function FirstRunSetup() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="w-full max-w-sm">
-        <div className="bg-card border border-border rounded-lg p-8">
-          <div className="text-center mb-8">
-            <img
-              src={uiUrl(theme === 'dark' ? '/logo-dark.svg' : '/logo.svg')}
-              alt="MinusPod"
-              width={520}
-              height={160}
-              className="h-10 w-auto mx-auto"
-            />
-            <h1 className="text-lg font-semibold text-foreground mt-4">Welcome to MinusPod</h1>
-            <p className="text-sm text-muted-foreground mt-2 [text-wrap:balance]">
-              This is a new install. Set an application password before you use it.
-            </p>
-          </div>
-          {body}
-        </div>
-      </div>
-    </div>
+    <SetupShell title="Welcome to MinusPod" intro="This is a new install. Set an application password before you use it.">
+      {body}
+    </SetupShell>
   );
 }
 

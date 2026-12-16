@@ -62,6 +62,28 @@ BASE_URL_USERINFO_ERROR = (
 )
 
 
+URL_INVALID = 'invalid'
+URL_CREDENTIALS = 'credentials'
+URL_QUERY = 'query'
+URL_NO_HOST = 'no_host'
+
+
+def url_structure_problem(url: str):
+    """(parts, problem): the first structural fault of a URL, or None; parts is None only when it cannot parse."""
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError:
+        return None, URL_INVALID
+    if parts.username is not None or parts.password is not None:
+        return parts, URL_CREDENTIALS
+    if parts.query or parts.fragment or '?' in url or '#' in url:
+        return parts, URL_QUERY
+    if not parts.hostname:
+        return parts, URL_NO_HOST
+    return parts, None
+
+
 def url_has_userinfo(url) -> bool:
     """True when a URL embeds userinfo credentials."""
     if not isinstance(url, str):

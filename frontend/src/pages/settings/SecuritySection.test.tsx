@@ -35,6 +35,15 @@ vi.mock('../../api/settings', () => ({
   updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
 }));
 
+const mockGetSetupState = vi.fn();
+const mockGetEncryptionKey = vi.fn();
+
+vi.mock('../../api/setup', () => ({
+  SETUP_STATE_QUERY_KEY: ['setup', 'state'],
+  getSetupState: (...args: unknown[]) => mockGetSetupState(...args),
+  getEncryptionKey: (...args: unknown[]) => mockGetEncryptionKey(...args),
+}));
+
 const NO_PASSWORD_TEXT = /No password is set, so anyone with network access has full control/;
 const PASSPHRASE_TEXT = /The master passphrase encrypts stored API keys but does not limit access to the app\. Set a password below to protect it\./;
 
@@ -72,6 +81,11 @@ beforeEach(() => {
   mockUpdateSettings.mockResolvedValue({ message: 'ok' });
   mockListApiTokens.mockResolvedValue([]);
   mockSetPassword.mockResolvedValue({ message: 'ok', passwordSet: true, apiTokensRevoked: 0 });
+  mockGetSetupState.mockResolvedValue({
+    complete: true, baseUrl: { value: 'http://x', source: 'default' },
+    encryptionKey: { source: 'none', backupAcknowledged: false }, llmConfigured: true,
+  });
+  mockGetEncryptionKey.mockResolvedValue('placeholder-key-0123456789');
 });
 
 describe('SecuritySection hardened controls', () => {
@@ -81,6 +95,46 @@ describe('SecuritySection hardened controls', () => {
     expect(screen.queryByRole('button', { name: /Rotate Master Passphrase/ })).toBeNull();
   });
 
+});
+
+describe('SecuritySection generated encryption key', () => {
+  const generated = (backupAcknowledged: boolean) => mockGetSetupState.mockResolvedValue({
+    complete: true, baseUrl: { value: 'http://x', source: 'default' },
+    encryptionKey: { source: 'generated', backupAcknowledged }, llmConfigured: true,
+  });
+
+  it('renders without a key control when the state call fails', async () => {
+    mockGetSetupState.mockRejectedValue(new Error('Unexpected setup state response'));
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    await screen.findByText(/Stop every MinusPod worker/);
+    expect(screen.queryByRole('button', { name: 'Show encryption key' })).toBeNull();
+  });
+
+  it('offers no key control unless the key was generated', async () => {
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    await screen.findByText(/Stop every MinusPod worker/);
+    expect(screen.queryByRole('button', { name: 'Show encryption key' })).toBeNull();
+  });
+
+  it('reveals the key only on request, hides it again and reminds until it is acknowledged', async () => {
+    generated(false);
+    const user = userEvent.setup();
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    const show = await screen.findByRole('button', { name: 'Show encryption key' });
+    expect(screen.getByText(/You have not confirmed that you saved this key/)).toBeTruthy();
+    expect(mockGetEncryptionKey).not.toHaveBeenCalled();
+    await user.click(show);
+    expect(await screen.findByText('placeholder-key-0123456789')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Hide encryption key' }));
+    expect(screen.queryByText('placeholder-key-0123456789')).toBeNull();
+  });
+
+  it('drops the reminder once the backup is acknowledged', async () => {
+    generated(true);
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    await screen.findByRole('button', { name: 'Show encryption key' });
+    expect(screen.queryByText(/You have not confirmed/)).toBeNull();
+  });
 });
 
 describe('SecuritySection warning: no password, no passphrase', () => {
