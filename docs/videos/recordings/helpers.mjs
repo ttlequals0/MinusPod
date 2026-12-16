@@ -115,7 +115,7 @@ const SENSITIVE_HITS = ({ pattern, hide, collapse, inputs }) => {
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
   while ((n = w.nextNode())) if (RE.test(n.textContent) && visible(n.parentElement)) hits.push([n.parentElement, n.textContent]);
   document.querySelectorAll('img[alt]').forEach((i) => { if (RE.test(i.alt) && visible(i)) hits.push([i, i.alt]); });
-  if (inputs) document.querySelectorAll('input, textarea').forEach((i) => { if (i.type !== 'hidden' && visible(i) && (i.type === 'password' || i.type === 'url' || /https?:\/\//.test(i.value) || RE.test(i.value))) hits.push([i, i.value]); });
+  if (inputs) document.querySelectorAll('input, textarea').forEach((i) => { if (i.type !== 'hidden' && visible(i) && i.value !== '' && i.value !== 'https://adsieve.minuspod.app' && (i.type === 'password' || i.type === 'url' || /https?:\/\//.test(i.value) || RE.test(i.value))) hits.push([i, i.value]); });
   // A text hit hides its row; an input hit climbs to the labelled row around it (the "Feed URL:" line, a settings field).
   const hasText = (el) => { const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let t; while ((t = tw.nextNode())) if (t.textContent.trim() && !t.parentElement.closest('svg')) return true; return false; };
   if (hide) hits.forEach(([el, t]) => {
@@ -134,11 +134,27 @@ const MASK_EPISODE_IDS = () => {
   const re = /(episode\s+)(?!a1b2c3d4\b)[0-9a-f]{8}\b/gi, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
   while ((n = w.nextNode())) if (re.test(n.textContent)) { re.lastIndex = 0; n.textContent = n.textContent.replace(re, '$1a1b2c3d4'); } else re.lastIndex = 0;
 };
-export async function hideSensitive(page, T, { collapse = false } = {}) { await page.evaluate(MASK_EPISODE_IDS); await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: true, collapse, inputs: !showInputs }); }
+// A pattern dialog's "Origin episode:" and "Podcast:" rows carry a real episode id and feed slug; rewrite the value, matched on the label.
+const MASK_PATTERN_ROWS = () => {
+  const FIX = { 'Origin episode:': 'a1b2c3d4e5f6', 'Podcast:': 'example-podcast' }, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; const labels = [];
+  while ((n = w.nextNode())) if (FIX[n.textContent.trim()]) labels.push(n);
+  for (const l of labels) {
+    const val = l.parentElement.nextElementSibling; if (!val || val.textContent.trim() === FIX[l.textContent.trim()]) continue;
+    const t = document.createTreeWalker(val, NodeFilter.SHOW_TEXT); let first = null, x; while ((x = t.nextNode())) { if (!first) first = x; else x.textContent = ''; }
+    if (first) first.textContent = FIX[l.textContent.trim()];
+  }
+};
+// Masks on every DOM change, before paint, so a dialog opened mid-take never shows a real id or slug for a frame.
+export async function watchMasks(page) {
+  await page.evaluate((src) => { const fns = src.map((f) => new Function(`return (${f})`)()); const run = () => fns.forEach((f) => f()); run(); new MutationObserver(run).observe(document.body, { childList: true, subtree: true, characterData: true }); }, [String(MASK_EPISODE_IDS), String(MASK_PATTERN_ROWS)]);
+}
+export async function hideSensitive(page, T, { collapse = false } = {}) { await page.evaluate(MASK_EPISODE_IDS); await page.evaluate(MASK_PATTERN_ROWS); await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: true, collapse, inputs: !showInputs }); }
 // The same walk after hiding: anything still rendered that matches is a leak, and the take is refused.
 export async function leakCheck(page, T, name) {
   const hits = await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: false, inputs: !showInputs });
   if (hits.length) throw new Error(`LEAK in ${name}: ${hits[0]}`);
+  const row = await page.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.textContent.trim() !== 'Origin episode:') continue; const v = n.parentElement.nextElementSibling?.textContent.trim(); if (v !== 'a1b2c3d4e5f6') return v ? 'a value other than the placeholder' : 'an empty value'; } return null; });
+  if (row) throw new Error(`LEAK in ${name}: Origin episode shows ${row}`);
 }
 // Resolve once a waveform canvas inside the open dialog has drawn real peaks, not a blank or loading box.
 export async function waitForWaveform(p, timeout = 60000) {

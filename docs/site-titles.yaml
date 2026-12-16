@@ -142,3 +142,6 @@ videos:
   youtube:
     title: "YouTube playlists and channels as an ad-free podcast feed"
     description: "Add a YouTube playlist or channel by name and follow it in any podcast app. SponsorBlock marks are cut first, and you can rate or submit segments."
+  adsieve:
+    title: "How MinusPod shares ad patterns through AdSieve"
+    description: "Choose what your instance does with AdSieve, then receive, vote on, protect and share ad patterns. Nothing is sent until you choose."

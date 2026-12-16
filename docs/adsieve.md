@@ -46,6 +46,10 @@ AdSieve is a separate project with its own server and data. It is not affiliated
 
 Each pattern shows its source as a chip: see [On the Patterns page](#on-the-patterns-page).
 
+Watch the choice, voting, Protect from sync, sharing and the statistics. The portrait cut and the file are in [Videos](videos/README.md).
+
+https://github.com/ttlequals0/MinusPod/raw/main/docs/videos/minuspod-adsieve-landscape.mp4
+
 ## Your choice
 
 The first time the app loads, it asks what this instance should do with

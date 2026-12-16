@@ -3,10 +3,10 @@
 // (an episode with one held marker; the create beat confirms it with a sponsor name, which learns a pattern and recuts),
 // patterns.sponsor (the name to give it), patterns.patternId (the pattern the detail beat opens after searching for that name), patterns.editSearch
 // (a search term whose first result is an uncategorized pattern; the edit beat sets its category to Sponsor).
-import { sleep, smoothScroll, jumpTo, typeSlow, waitForWaveform, openSection } from '../helpers.mjs';
-const findPattern = async (p, T, term = T.patterns.sponsor) => { const s = p.locator('#patterns-search'); await s.waitFor(); await s.fill(term); await sleep(1500); await jumpTo(p, p.getByRole('table').first(), 140); };
-// Opens one pattern's detail dialog: the row carrying `#<id>`, or the first row when no id is given.
-const openDetail = async (p, id) => { const row = id ? p.getByRole('row').filter({ hasText: `#${id}` }).first() : p.getByRole('row').nth(1); await row.click(); await p.getByRole('dialog').waitFor(); await sleep(600); };
+import { sleep, smoothScroll, jumpTo, typeSlow, waitForWaveform, openSection, watchMasks } from '../helpers.mjs';
+const findPattern = async (p, T, term = T.patterns.sponsor) => { const s = p.locator('#patterns-search'); await s.waitFor(); await s.fill(term); await sleep(1500); await jumpTo(p, p.getByTestId('pattern-card').first(), 140); };
+// Opens one pattern's detail dialog (a mask observer hides its episode id and feed slug from the first frame): the card carrying `#<id>`, or the first card when no id is given (the laptop width renders cards, not rows).
+const openDetail = async (p, id) => { await watchMasks(p); const card = id ? p.getByTestId('pattern-card').filter({ hasText: `#${id}` }).first() : p.getByTestId('pattern-card').first(); await card.getByText(/^#\d+$/).click(); await p.getByRole('dialog').waitFor(); await sleep(600); };
 export const BEATS = {
   list: { dev: 'laptop', url: '/patterns',
     prep: async (p) => { await jumpTo(p, p.getByText(/^Scope$/).first(), 130); },
@@ -33,8 +33,9 @@ export const BEATS = {
     prep: async (p, T) => { await findPattern(p, T, T.patterns.editSearch); await openDetail(p, T.patterns.editId); },
     run: async (p) => {
       await sleep(1200); await p.getByRole('dialog').getByRole('button', { name: /^Edit$/ }).click(); await sleep(1800);
-      await p.getByRole('dialog').locator('select').first().selectOption('sponsor'); await sleep(1500);
-      await p.getByRole('dialog').getByRole('button', { name: /^Save$/ }).click(); await sleep(3500);
+      await p.getByRole('dialog').locator('#pattern-category').selectOption('sponsor'); await sleep(1500);
+      // PATTERNS_NO_SAVE=1 shows the filled form and cancels, so the pattern is left unchanged.
+      await p.getByRole('dialog').getByRole('button', { name: process.env.PATTERNS_NO_SAVE ? /^Cancel$/ : /^Save$/ }).click(); await sleep(3500);
     } },
   cleanuprun: { dev: 'laptop', url: '/settings',
     prep: (p) => openSection(p, /^Pattern cleanup/i, 110, { settings: true }),
