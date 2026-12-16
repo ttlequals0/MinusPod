@@ -12,7 +12,7 @@ Website: [minuspod.app](https://minuspod.app). Documentation: [minuspod.app/docs
   <img src="docs/screenshots/dashboard-mobile-nord.png" alt="MinusPod dashboard on mobile" width="185" />
 </p>
 
-A tour of the web UI. More videos, portrait cuts and the files themselves on the [videos page](https://minuspod.app/docs/videos/).
+A tour of the web UI. More videos, portrait cuts and the files themselves on the [videos page](https://github.com/ttlequals0/MinusPod/blob/main/docs/videos/README.md).
 
 https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
 
@@ -130,7 +130,7 @@ The [full docs index](https://minuspod.app/docs/) covers the rest: audio cues, A
 
 ## Contributing
 
-Bug reports, feature requests, and pull requests are welcome. Open an issue first for larger changes so we can agree on the approach. See the [contributor guide](https://minuspod.app/docs/contributing/) for development setup, build instructions, and tests. Ad pattern pull requests are closed; benchmark results through [Benchmark Contributing](https://minuspod.app/docs/benchmarks/llm/contributing/). Fork-derived features and community bug reports are credited in the CHANGELOG entry that ships them.
+Bug reports, feature requests, and pull requests are welcome. Open an issue first for larger changes so we can agree on the approach. See the [contributor guide](https://github.com/ttlequals0/MinusPod/blob/main/docs/CONTRIBUTING.md) for development setup, build instructions, and tests. Ad pattern pull requests are closed; benchmark results through [Benchmark Contributing](https://minuspod.app/docs/benchmarks/llm/contributing/). Fork-derived features and community bug reports are credited in the CHANGELOG entry that ships them.
 
 ## Disclaimer
 
