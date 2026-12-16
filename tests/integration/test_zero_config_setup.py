@@ -150,7 +150,8 @@ def test_private_peers_are_not_locked_out_when_a_token_is_required(client, db, m
 
 # peer, forwarded header, env token, required flag -> access needed. Status and the password route must agree.
 PEERS = {'loopback': '127.0.0.1', 'private': LAN, 'linklocal': '169.254.1.5', 'public': REMOTE,
-         'mapped-private': '::ffff:192.168.1.20', 'unparseable': 'not-an-ip'}
+         'mapped-private': '::ffff:192.168.1.20', 'unparseable': 'not-an-ip', 'cgnat': '100.64.1.1',
+         'documentation': '203.0.113.5'}
 
 
 @pytest.mark.parametrize('peer', sorted(PEERS))
@@ -367,6 +368,20 @@ def test_put_base_url_is_refused_while_env_is_set(client, db, monkeypatch):
     assert db.get_setting('base_url') is None
     status = client.get('/api/v1/system/status').get_json()['settings']
     assert (status['baseUrl'], status['baseUrlSource']) == ('https://pods.example.com', 'env')
+
+
+def test_put_base_url_is_session_only_and_logs_the_change(client, db, caplog):
+    db.set_setting('app_password', generate_password_hash(PW))
+    token = db.create_api_token('base-url-scripts')['token']
+    resp = app.test_client().put('/api/v1/settings/base-url', json={'baseUrl': 'http://x.local'},
+                                 headers={'Authorization': f'Bearer {token}'})
+    assert resp.status_code == 403 and db.get_setting('base_url') is None
+    headers = authenticate_test_client(client)
+    db.set_setting('base_url', 'http://old.test')
+    with caplog.at_level(logging.INFO, logger='podcast.api'):
+        assert client.put('/api/v1/settings/base-url', json={'baseUrl': 'http://new.test'},
+                          headers=headers).status_code == 200
+    assert 'from http://old.test to http://new.test' in caplog.text
 
 
 def test_put_base_url_needs_csrf(client, db):

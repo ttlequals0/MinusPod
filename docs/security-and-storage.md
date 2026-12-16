@@ -82,7 +82,7 @@ The login lockout (5 fails / 15 min / 15 min block) keys on `request.remote_addr
 - Multi-proxy chain (e.g., Cloudflare -> nginx -> MinusPod): set the count to the number of proxies you actually trust. Too high a count lets an attacker spoof their client IP by prepending entries to `X-Forwarded-For`.
 - Forwarded headers are honored only when the connecting peer is a trusted proxy: `MINUSPOD_TRUSTED_PROXIES` (comma-separated IPs or CIDRs), defaulting to loopback and private ranges.
 - When a proxy or tunnel is the only entry point, set `MINUSPOD_TRUSTED_PROXIES` to its address. Also set `MINUSPOD_BIND_ADDRESS=127.0.0.1`, or remove the published host port, so clients cannot reach the app directly.
-- First-run setup without a token is allowed from a direct loopback connection, or from a private-network address when MinusPod generated the token. A request with a forwarding header always needs the token.
+- First-run setup without a token is allowed from a direct loopback connection, or from a private or link-local address (listed under Security recommendations) when MinusPod generated the token. A request with a forwarding header always needs the token.
 
 **Leaving `MINUSPOD_TRUSTED_PROXY_COUNT=0` on a proxy-fronted deployment has these effects:**
 
@@ -125,7 +125,7 @@ MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork ma
 
 Compose requires a password before normal API use.
 
-- First-time setup: from a private network with a direct connection (no `X-Forwarded-For` or `Forwarded` header), the page needs no token. Open it and set a password. A setup token is needed when the page is reached through a reverse proxy or from a public address, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
+- First-time setup: from a direct connection (no `X-Forwarded-For` or `Forwarded` header) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10`, the page needs no token. Open it and set a password. A setup token is needed when the page is reached through a reverse proxy or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
   - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted when the password is set.
   - `MINUSPOD_SETUP_TOKEN` in the environment still works and wins over the generated one. When it is set, the token is required from every caller except a direct loopback connection, even if `MINUSPOD_REQUIRE_AUTH` is off. Remove it after setup.
   - Until a password is set, anyone who can reach the page on the local network can set it, so set one right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.

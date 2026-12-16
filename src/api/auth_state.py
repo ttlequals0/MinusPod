@@ -9,13 +9,13 @@ from dataclasses import dataclass, replace
 
 from flask import g, has_request_context, request, session
 
-from base_url import SOURCE_DEFAULT, effective_base_url, env_base_url
+from base_url import effective_base_url, env_base_url
 from config import coerce_bool_setting, get_env_backed_int
 from database import Database
 from database.api_tokens import TOKEN_PREFIX
 from database.settings import GENERATED_SETUP_TOKEN_KEY
-from utils.trusted_proxy import direct_peer, parse_peer
-from utils.session_defaults import base_url_is_plaintext_http
+from utils.trusted_proxy import direct_peer, is_tokenless_setup_peer, parse_peer
+from utils.session_defaults import base_url_is_https
 from utils.validation import is_public_ip_for_lockout
 
 
@@ -38,7 +38,7 @@ SESSION_ONLY_ENDPOINTS = frozenset({
     'api.rotate_master_passphrase', 'api.get_sb_user_id', 'api.get_community_instance_id',
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
-    'api.get_encryption_key', 'api.acknowledge_encryption_key',
+    'api.get_encryption_key', 'api.acknowledge_encryption_key', 'api.update_base_url',
 })
 BEARER_INVALID = 'invalid'
 BEARER_LOCKED = 'locked'
@@ -197,13 +197,13 @@ def setup_decision(db=None) -> SetupDecision:
     if not _auth_forced() and not token:
         return SetupDecision(SETUP_NONE, token, source)
     forwarded = 'X-Forwarded-For' in request.headers or 'Forwarded' in request.headers
-    parsed = parse_peer(direct_peer(request.environ))
+    peer = direct_peer(request.environ)
+    parsed = parse_peer(peer)
     if not forwarded and parsed is not None:
         if parsed.is_loopback:
             return SetupDecision(SETUP_NONE, token, source)
         # Only generated-token installs: an env token or the opt-out keeps every non-loopback caller gated.
-        if (source == SETUP_SOURCE_GENERATED and not _setup_token_required()
-                and not is_public_ip_for_lockout(str(parsed))):
+        if source == SETUP_SOURCE_GENERATED and not _setup_token_required() and is_tokenless_setup_peer(peer):
             return SetupDecision(SETUP_NONE, token, source)
     return SetupDecision(SETUP_TOKEN if token else SETUP_UNAVAILABLE, token, source)
 
@@ -409,6 +409,6 @@ def session_cookie_secure(configured: bool) -> bool:
         return configured
     if not has_request_context():
         return configured
-    url, source = effective_base_url()
-    # Nothing configured: trust the request itself, so plain-http LAN logins work and https stays Secure.
-    return request.is_secure if source == SOURCE_DEFAULT else not base_url_is_plaintext_http(url)
+    url = effective_base_url()[0]
+    # Follow the request so plain-http LAN logins work; an https address turns Secure on but a saved http one never off.
+    return request.is_secure or base_url_is_https(url)

@@ -120,9 +120,9 @@ Authenticated feeds is on and the request has no valid `?key=`. Settings > Data 
 
 ## Cannot get past the setup screen
 
-The setup page asks for a setup token when it is reached through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from a public address, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true` or `MINUSPOD_SETUP_TOKEN` is set. There are two ways out:
+The setup page asks for a setup token when it is reached through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from an address outside loopback and the private ranges (including the `100.64.0.0/10` range that Tailscale uses), or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true` or `MINUSPOD_SETUP_TOKEN` is set. There are two ways out:
 
-- Open MinusPod directly on the local network, for example `http://<server-address>:8000/ui/`, with no proxy in between. A direct connection from a private network needs no token unless you set one of the two variables above.
+- Open MinusPod directly on its local network address, for example `http://<server-address>:8000/ui/`, with no proxy in between and not over a Tailscale address. A direct connection from a private address needs no token unless you set one of the two variables above.
 - Read the token from the container log and enter it on the setup page.
 
 **Where the token is.** With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token and logs it once at startup. Read it from the logs:

@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from maintenance_lock import acquire_offline_lock, release_lock
-from secrets_crypto import NO_PASSPHRASE_MESSAGE, NoPassphraseError, decrypt_backup_file, master_passphrase
+from secrets_crypto import MISSING_KEY_HELP, NoPassphraseError, decrypt_backup_file, master_passphrase
 
 
 def _integrity_check(path: Path) -> None:
@@ -43,7 +43,7 @@ def restore(source: Path, destination: Path, passphrase: str | None) -> None:
             magic = stream.read(7)
         if magic == b'MPBK02\x00':
             if not passphrase:
-                raise NoPassphraseError(NO_PASSPHRASE_MESSAGE)
+                raise NoPassphraseError(MISSING_KEY_HELP)
             decrypt_backup_file(source, tmp, passphrase)
         elif magic == b'MPBK01\x00':
             raise ValueError(

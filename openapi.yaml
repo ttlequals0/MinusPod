@@ -11906,7 +11906,7 @@ paths:
         Saves the address used in feed, enclosure and OPML URLs, effective without a restart on every worker.
         Must be http or https with a host, no credentials, query or fragment; a trailing slash is removed. When
         `MINUSPOD_URL_PREFIX` is set the path must end with it. Rejected with 409 while the `BASE_URL` environment
-        variable is set, because the variable wins. Limited to 30/hour.
+        variable is set, because the variable wins. Session only: an API token gets 403. Limited to 30/hour.
       operationId: updateBaseUrl
       security:
         - sessionCookie: []
@@ -11943,7 +11943,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
-          description: Missing CSRF token
+          description: Called with an API token, or missing CSRF token
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

@@ -31,8 +31,8 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-CSRF-
 - `setupRequired` is true when the server requires a password (`MINUSPOD_REQUIRE_AUTH`) and none is set.
 - `setupComplete` is true once first-run setup is finished, the same value as `complete` in `GET /api/v1/setup/state`. It is null unless the caller is signed in.
 - While no password is set, `setupAccess` says what this caller needs to set the first one with `PUT /api/v1/auth/password`:
-  - `none`: nothing. A direct loopback caller, a direct caller on a private network when the server generated the token and `MINUSPOD_SETUP_TOKEN_REQUIRED` is not true, or no required auth and no setup token.
-  - `token`: send the setup token in `X-MinusPod-Setup-Token`. It is `MINUSPOD_SETUP_TOKEN`, or a one-time token the server generated and logged at startup. A generated token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from a public address, or when `MINUSPOD_SETUP_TOKEN_REQUIRED` is true.
+  - `none`: nothing. A direct loopback caller, a direct caller on `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7` or `fe80::/10` when the server generated the token and `MINUSPOD_SETUP_TOKEN_REQUIRED` is not true, or no required auth and no setup token.
+  - `token`: send the setup token in `X-MinusPod-Setup-Token`. It is `MINUSPOD_SETUP_TOKEN`, or a one-time token the server generated and logged at startup. A generated token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from any other address (including the `100.64.0.0/10` range Tailscale uses), or when `MINUSPOD_SETUP_TOKEN_REQUIRED` is true.
   - `unavailable`: a remote caller and no token could be generated or read. Set `MINUSPOD_SETUP_TOKEN` and run `docker compose up -d`, or use the server itself.
 - `setupTokenSource` says where the token comes from: `env` (`MINUSPOD_SETUP_TOKEN`), `generated` (read it with `docker compose logs minuspod`) or `null`. The token itself is never returned.
 - Once a password is set, `setupAccess` and `setupTokenSource` are `null`.
@@ -469,7 +469,7 @@ Key endpoints:
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
-- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. 400 for an invalid address, 409 while the `BASE_URL` environment variable is set, limited to 30/hour. The effective value and its source (`baseUrlSource`: `env`, `saved` or `default`) are also in `settings` of `GET /api/v1/system/status`.
+- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. 400 for an invalid address, 409 while the `BASE_URL` environment variable is set, limited to 30/hour. Session only (an API token gets 403); each change is logged with the old and new address. The effective value and its source (`baseUrlSource`: `env`, `saved` or `default`) are also in `settings` of `GET /api/v1/system/status`.
 - `GET/PUT /api/v1/settings/retention` - Get or update retention configuration. Omitted fields keep their value. See [Unfetched-episode retention](configuration.md#unfetched-episode-retention).
   - `retentionDays`: how long the processed audio survives.
   - `originalRetentionDays`: how long the pre-cut original survives. The server clamps it to `retentionDays` on save.

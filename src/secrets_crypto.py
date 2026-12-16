@@ -116,7 +116,7 @@ def master_passphrase() -> tuple[str | None, str]:
     return None, SOURCE_NONE
 
 
-NO_PASSPHRASE_MESSAGE = (
+MISSING_KEY_HELP = (
     "no encryption passphrase: set MINUSPOD_MASTER_PASSPHRASE, or put the generated key in the "
     "key file in the data directory"
 )

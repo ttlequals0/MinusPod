@@ -140,7 +140,7 @@ An existing install that already runs without a passphrase is not changed. Its p
 
 Until a password is set, anyone who can reach the page on the local network can set it, so set the password right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
 
-MinusPod asks for a setup token only when the setup page is reached through a reverse proxy or from a public address. Opening MinusPod directly on the local network avoids it. When a token is asked for, MinusPod generates a one-time token and logs it once at startup. Read it with one of these, depending on which compose file you started:
+MinusPod asks for a setup token when the setup page is reached through a reverse proxy or from any address outside this list: loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, and for IPv6 `::1`, `fc00::/7` and `fe80::/10`. The carrier-grade NAT range `100.64.0.0/10`, which Tailscale uses, is not on it, so first-time setup over a Tailscale address asks for the token. Opening MinusPod directly on its local network address avoids it. When a token is asked for, MinusPod generates a one-time token and logs it once at startup. Read it with one of these, depending on which compose file you started:
 
 ```bash
 docker compose logs minuspod

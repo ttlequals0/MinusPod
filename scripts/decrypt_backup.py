@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from secrets_crypto import NO_PASSPHRASE_MESSAGE, decrypt_backup_file, decrypt_bytes, master_passphrase
+from secrets_crypto import MISSING_KEY_HELP, decrypt_backup_file, decrypt_bytes, master_passphrase
 
 
 def main() -> int:
@@ -32,7 +32,7 @@ def main() -> int:
 
     passphrase = master_passphrase()[0]
     if not passphrase:
-        print(f"error: {NO_PASSPHRASE_MESSAGE}", file=sys.stderr)
+        print(f"error: {MISSING_KEY_HELP}", file=sys.stderr)
         return 3
 
     with src.open('rb') as source:

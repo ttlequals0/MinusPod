@@ -91,8 +91,9 @@ def update_base_url():
     if problem:
         return error_response(problem, 400)
     db = get_database()
+    old = db.get_setting(BASE_URL_SETTING)
     db.set_setting(BASE_URL_SETTING, url, is_default=False)
-    logger.info("Saved base URL changed by %s", request.remote_addr)
+    logger.info("Saved base URL changed from %s to %s by %s", old or '(none)', url, request.remote_addr)
     forget_scoped_base_url()
     return json_response({'baseUrl': base_url_state(db)})
 
