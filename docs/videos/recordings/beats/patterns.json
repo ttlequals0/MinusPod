@@ -8,6 +8,6 @@
   {"clip": "cleanuprun", "dev": "laptop", "start": 0.4, "dur": 7.5, "crop": [48, 60, 1904, 1500], "head": "Pattern Cleanup, scheduled or on demand.", "sub": "A model reads your learned patterns and proposes trims, splits, renames, retirements and flags. Experimental, off by default."},
   {"clip": "cleanup", "dev": "laptop", "start": 0.4, "dur": 14.6, "crop": [48, 60, 1904, 1740], "head": "Nothing changes until you approve.", "sub": "Each suggestion shows before and after. Approve, reject, or undo an approval."},
   {"clip": "cleanupstats", "dev": "phone", "start": 0.5, "dur": 7.0, "head": "The ledger keeps score.", "sub": "Suggested, applied and reverted, and what each run cost."},
-  {"card": true, "dur": 4.2, "head": "Patterns", "sub": "Your corrections, remembered. The next episode matches them for free, before the model reads.", "small": "github.com/ttlequals0/MinusPod", "logo": "logo-dark.png"}
+  {"card": true, "dur": 4.2, "head": "Patterns", "sub": "Your corrections, remembered. The next episode matches them for free, before the model reads.", "small": "https://minuspod.app/", "logo": "logo-dark.png"}
  ]
 }

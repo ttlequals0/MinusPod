@@ -404,7 +404,7 @@ add(5, 'Play it without the ads', 'The episode is shorter because the ads are go
 add(3, '', '', (lt, d) => splash(lt, d, () => {
   text('Your podcasts, minus the ads.', 0, 90, font(700, 60), C.fg, 'center');
   text('Self-hosted. Open source.', 0, 160, font(400, 42), C.muted, 'center', eo(seg(lt, 0.5, 0.6)));
-  text('github.com/ttlequals0/MinusPod', 0, 250, font(500, 36), C.teal, 'center', eo(seg(lt, 0.9, 0.6)));
+  text('https://minuspod.app/', 0, 250, font(500, 36), C.teal, 'center', eo(seg(lt, 0.9, 0.6)));
 }));
 
 finish((sc, fade) => rail(sc.rail, fade));

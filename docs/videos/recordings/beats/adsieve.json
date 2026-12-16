@@ -13,6 +13,6 @@
   {"clip": "share", "dev": "laptop", "start": 17.8, "dur": 5.2, "crop": [0, 40, 2000, 1580], "head": "Then it is queued and sent.", "sub": "The result shows on the pattern: published, a variant, or counted as an upvote."},
   {"clip": "stats", "dev": "phone", "start": 0.8, "dur": 6.5, "head": "See what it did for you.", "sub": "Ads cut by AdSieve patterns, time saved and top sponsors, counted on this instance."},
   {"clip": "stats", "dev": "phone", "start": 7.6, "dur": 6.0, "head": "And what you did.", "sub": "Votes sent, patterns contributed, and the ones you protected or edited."},
-  {"card": true, "dur": 3.8, "head": "AdSieve (Beta)", "sub": "Receive, vote and share if you want to. Nothing is sent until you choose.", "small": "github.com/ttlequals0/MinusPod", "logo": "logo-dark.png"}
+  {"card": true, "dur": 3.8, "head": "AdSieve (Beta)", "sub": "Receive, vote and share if you want to. Nothing is sent until you choose.", "small": "https://minuspod.app/", "logo": "logo-dark.png"}
  ]
 }
