@@ -28,7 +28,7 @@
     1570
    ],
    "head": "Each hold says why.",
-   "sub": "A known sponsor pattern, estimated bounds, 95% confidence. Nothing is cut until you decide."
+   "sub": "A known pattern, unverified bounds, 99% confidence. Nothing is cut until you decide."
   },
   {
    "clip": "modal",
@@ -48,7 +48,7 @@
    "clip": "confirm",
    "dev": "laptop",
    "start": 0.8,
-   "dur": 8.0,
+   "dur": 6.0,
    "crop": [
     48,
     60,

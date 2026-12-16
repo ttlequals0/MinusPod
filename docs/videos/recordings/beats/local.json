@@ -12,7 +12,7 @@
    "clip": "create",
    "dev": "phone",
    "start": 0.6,
-   "dur": 13.5,
+   "dur": 13.0,
    "head": "Create a local feed.",
    "sub": "A title, a slug and cover art. MinusPod serves it like any subscribed show."
   },
@@ -34,7 +34,7 @@
    "clip": "upload",
    "dev": "laptop",
    "start": 0.8,
-   "dur": 11.5,
+   "dur": 9.8,
    "crop": [
     48,
     60,
@@ -48,7 +48,7 @@
    "clip": "process",
    "dev": "laptop",
    "start": 0.5,
-   "dur": 5.8,
+   "dur": 8.0,
    "crop": [
     48,
     60,
