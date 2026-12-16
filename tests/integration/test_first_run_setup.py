@@ -48,7 +48,8 @@ def _put(client, peer, token=None, password=PW):
 
 def test_loopback_needs_nothing(client):
     assert _status(client, '127.0.0.1') == {
-        'passwordSet': False, 'authenticated': False, 'setupRequired': True, 'setupAccess': 'none'}
+        'passwordSet': False, 'authenticated': False, 'setupRequired': True, 'setupAccess': 'none',
+        'setupTokenSource': 'generated', 'setupComplete': None}
 
 
 def test_remote_with_token_configured_needs_a_token(client, monkeypatch):
@@ -58,9 +59,9 @@ def test_remote_with_token_configured_needs_a_token(client, monkeypatch):
     assert TOKEN not in str(body)
 
 
-def test_remote_without_token_is_unavailable(client):
+def test_remote_without_env_token_gets_a_generated_one(client):
     body = _status(client, REMOTE)
-    assert (body['setupRequired'], body['setupAccess']) == (True, 'unavailable')
+    assert (body['setupRequired'], body['setupAccess'], body['setupTokenSource']) == (True, 'token', 'generated')
 
 
 def test_forwarded_loopback_is_still_remote(client, monkeypatch):

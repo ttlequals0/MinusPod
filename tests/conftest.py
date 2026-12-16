@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from tests import credential_scrub  # noqa: F401  (scrubs provider credentials on import)
 from database import Database
+import secrets_crypto
 from llm_client import clear_settings_cache
 from storage import Storage
 from tests.model_guard import _no_real_model_loads  # noqa: F401  (autouse fixture)
@@ -85,6 +86,14 @@ _THREAD_ALLOWLIST = (
     'asyncio_',  # event-loop helpers of third-party clients
 )
 _THREAD_JOIN_TIMEOUT_S = 5.0
+
+
+@pytest.fixture(autouse=True)
+def _no_generated_encryption_key():
+    """App import on a fresh test database generates a key file; tests that need one create it themselves."""
+    secrets_crypto.key_file_path().unlink(missing_ok=True)
+    secrets_crypto.reset_cache()
+    yield
 
 
 @pytest.fixture(autouse=True)

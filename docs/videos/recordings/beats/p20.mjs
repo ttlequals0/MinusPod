@@ -8,8 +8,9 @@ export const BEATS = {
     prep: async (p) => { await p.getByRole('button', { name: /Show more/ }).first().click(); await sleep(500); await jumpTo(p, p.getByRole('group', { name: 'Episode player' }), 90); },
     run: async (p) => { await sleep(2000); const next = p.getByRole('button', { name: 'Next chapter' }); await next.click(); await sleep(1800); await next.click(); await sleep(2200); } },
   transcript: { dev: 'laptop', url: ep,
-    prep: (p) => jumpTo(p, p.getByRole('button', { name: /View transcript/ }), 500),
-    run: async (p, T) => { await sleep(1200); await p.getByRole('button', { name: /View transcript/ }).click(); await p.getByRole('dialog').waitFor(); await sleep(2500); await p.getByLabel(/Highlight ads/).check(); await sleep(2500); await typeSlow(p.getByRole('dialog').getByPlaceholder(/Word or phrase/), T.p20.searchTerm, 110); await sleep(3500); } },
+    // Transcript is a tab under the player now; park the player under the header so the tab strip and panel fit.
+    prep: (p) => jumpTo(p, p.locator('button, [role="tab"]').filter({ hasText: /^Transcript/ }).first(), 130),
+    run: async (p, T) => { await sleep(1200); await p.locator('button, [role="tab"]').filter({ hasText: /^Transcript/ }).first().click(); await sleep(2500); await p.getByLabel(/Highlight ads/).check(); await sleep(2500); await typeSlow(p.getByPlaceholder(/Word or phrase/), T.p20.searchTerm, 110); await sleep(3500); } },
   p20settings: { dev: 'phone', url: '/settings',
     prep: (p) => openSection(p, /^Transcripts and chapters/i, 90, { settings: true }),
     run: async (p) => { await sleep(1500); await smoothScroll(p, 1000, 5600); await sleep(1000); } },

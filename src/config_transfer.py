@@ -67,6 +67,8 @@ EXCLUDED_SETTINGS = frozenset({
     'pattern_cleanup_schedule_anchor', 'provider_budget_fx_fetched_at',
     'provider_budget_fx_source_date', 'provider_budget_fx_rate',
     'provider_crypto_salt', 'provider_config_revision', 'config_transfer_revision',
+    # instance-local setup state: saved address, generated token, key acknowledgement
+    'base_url', 'setup_completed', 'generated_setup_token', 'encryption_key_backup_acknowledged',
     # pattern server consent, identity and sync state belong to this instance
     'community_consent', 'community_instance_id', 'community_sync_cursor', 'community_sync_slot',
     'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',

@@ -132,13 +132,15 @@ function CollapsibleSection({
         return () => clearTimeout(timer);
       }
     } else {
-      // Collapse: first set explicit height, then 0
+      // Collapse: first set explicit height, then 0. Cancelled on reopen: a throttled frame that fired after the
+      // open timer would re-pin a pixel height that nothing ever settles back to 'none'.
       const el = contentRef.current;
       if (el) {
         setMaxHeight(`${el.scrollHeight}px`);
-        requestAnimationFrame(() => {
+        const frame = requestAnimationFrame(() => {
           setMaxHeight('0px');
         });
+        return () => cancelAnimationFrame(frame);
       }
     }
   }, [openState]);

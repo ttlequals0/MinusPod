@@ -178,7 +178,7 @@ own unless all of these hold:
 
 One episode under each of the five modes, then segment categories and the remove, beep, keep and mark actions. Portrait cut and the file itself in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/15f21248-7cb2-4944-bdf9-5053940fb791
+https://github.com/user-attachments/assets/63d7ee89-9393-4c74-a00f-131c42cc570d
 
 ---
 

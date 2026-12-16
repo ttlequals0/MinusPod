@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { DEVICES, PAGE_CSS, loadTargets, openContext, sleep, hideSensitive, leakCheck, guard } from './helpers.mjs';
+import { DEVICES, PAGE_CSS, POINTER, loadTargets, openContext, setShowInputs, sleep, hideSensitive, leakCheck, guard } from './helpers.mjs';
 
 const args = process.argv.slice(2);
 const di = args.indexOf('--display'); const display = di >= 0 ? args.splice(di, 2)[1] : null;
@@ -14,12 +14,15 @@ const DEV = DEVICES[device]; if (!DEV || !beatsFile || !beatNames.length) { cons
 const DISPLAY = display || DEV.display;
 const T = loadTargets();
 
-const { BEATS } = await import(pathToFileURL(path.resolve(beatsFile)).href);
+// SETTINGS (optional): anonymous skips the session cookie, pointer draws a visible cursor, showInputs keeps input values visible.
+const { BEATS, SETTINGS = {} } = await import(pathToFileURL(path.resolve(beatsFile)).href);
 const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'clips', path.basename(beatsFile, '.mjs'));
 fs.mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch({ channel: 'chromium', headless: false, env: { ...process.env, DISPLAY },
   args: [`--force-device-scale-factor=${DEV.DSF}`, '--window-position=0,0', '--hide-scrollbars', '--disable-infobars', '--no-first-run', '--autoplay-policy=no-user-gesture-required'] });
-const ctx = await openContext(browser, T, device);
+const ctx = await openContext(browser, T, device, { anonymous: !!SETTINGS.anonymous });
+setShowInputs(!!SETTINGS.showInputs);
+if (SETTINGS.pointer) await ctx.addInitScript(POINTER, device === 'phone' ? 30 : 24);
 const page = await ctx.newPage();
 const cdp = await ctx.newCDPSession(page);
 const { windowId } = await cdp.send('Browser.getWindowForTarget');

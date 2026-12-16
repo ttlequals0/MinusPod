@@ -91,7 +91,7 @@
    "dur": 4.2,
    "head": "Your model, your bill",
    "sub": "Run it fully local with Ollama, or mix providers per stage.",
-   "small": "github.com/ttlequals0/MinusPod",
+   "small": "https://minuspod.app/",
    "logo": "logo-dark.png"
   }
  ]

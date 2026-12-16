@@ -20,5 +20,5 @@ export const BEATS = {
     run: async (p) => { await sleep(1200); await p.getByRole('dialog').getByRole('button', { name: /^Confirm$/ }).click(); await sleep(12000); } },
   after: { dev: 'laptop', url: ep,
     prep: (p) => jumpTo(p, p.getByText(/^Detected ads \(/i).first(), 150),
-    run: async (p) => { await sleep(2500); await p.getByRole('button', { name: /\d+ segments/ }).first().click(); await sleep(4500); } },
+    run: async (p) => { await sleep(2500); const seg = p.getByRole('button', { name: /\d+ segments/ }).first(); if (await seg.count()) { await seg.click(); await sleep(4500); } else await sleep(3000); } },
 };

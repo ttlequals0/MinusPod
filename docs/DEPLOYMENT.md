@@ -42,13 +42,13 @@ Multiple MinusPod containers or hosts sharing the same SQLite database and data 
 
 ## Minimum production environment
 
-Set these three on day one:
+Nothing is required in `.env` on day one: the password, feed address and encryption key are set in the browser. These are the values you can set up front:
 
 | Variable | Why |
 |----------|-----|
 | `ANTHROPIC_API_KEY` (or other provider key) | Required for LLM ad detection. Not needed with `LLM_PROVIDER=none`, which uses only the detectors that need no model. See [Running without an LLM](llm-providers.md#running-without-an-llm) |
-| `BASE_URL` | Public URL embedded in generated RSS feeds |
-| `MINUSPOD_MASTER_PASSPHRASE` | Encrypts provider keys and downloadable backups at rest. Store it separately from the backup. |
+| `BASE_URL` | Public URL embedded in generated RSS feeds. Optional: it can be saved on the setup screen or in Settings. When set here it wins and locks that field. |
+| `MINUSPOD_MASTER_PASSPHRASE` | Encrypts provider keys and downloadable backups at rest. Optional: a fresh install generates its own key and shows it during setup. Store whichever you use separately from the backup. |
 
 Behind a reverse proxy or Cloudflare tunnel, also set:
 
@@ -172,7 +172,7 @@ curl -sS -b cookies.txt \
   http://localhost:8000/api/v1/system/backup
 ```
 
-When `MINUSPOD_MASTER_PASSPHRASE` is set, new downloads use the self-contained `MPBK02` envelope and require the passphrase that created them. Legacy `MPBK01` downloads also require an intact database from the same instance. See [restore and passphrase rotation](security-and-storage.md#restore-and-passphrase-rotation). Append `?encrypted=false` only when another protection layer covers the plaintext file. A script can send an [API token](api-and-webhooks.md#api-tokens) instead of the cookie; a token can download encrypted backups only.
+When an encryption key exists (`MINUSPOD_MASTER_PASSPHRASE` or the generated key), new downloads use the self-contained `MPBK02` envelope and require the passphrase that created them. Legacy `MPBK01` downloads also require an intact database from the same instance. See [restore and passphrase rotation](security-and-storage.md#restore-and-passphrase-rotation). Append `?encrypted=false` only when another protection layer covers the plaintext file. A script can send an [API token](api-and-webhooks.md#api-tokens) instead of the cookie; a token can download encrypted backups only.
 
 ### Manual filesystem backup
 
@@ -257,10 +257,10 @@ location / {
 
 ## Security notes
 
-- Set `MINUSPOD_MASTER_PASSPHRASE` to encrypt provider API keys at rest. Without it they sit as plaintext in the SQLite DB. See [Security & Storage](security-and-storage.md).
+- Provider API keys are encrypted at rest when an encryption key exists: your own `MINUSPOD_MASTER_PASSPHRASE`, or the key a fresh install generates. An older install that ran without one keeps plaintext keys in the SQLite DB until you set the passphrase. See [Provider key encryption](security-and-storage.md#provider-key-encryption).
 - Password, setup token, and public-processing policy: see [Security recommendations](security-and-storage.md#security-recommendations), [Provider admission controls](security-and-storage.md#provider-admission-controls), and [Environment Variables](environment-variables.md#security).
 - Bind `MINUSPOD_BIND_ADDRESS=127.0.0.1` when a local proxy, VPN, or wrapper is the only intended entry point.
-- `SESSION_COOKIE_SECURE=auto` follows `BASE_URL`. Set it explicitly only for an unusual proxy setup.
+- `SESSION_COOKIE_SECURE=auto` follows the feed address: an environment `BASE_URL` decides, otherwise the cookie is Secure when the request is HTTPS or the saved feed address is https. Set it explicitly only for an unusual proxy setup.
 - RSS URLs are public by default. Authenticated Feeds adds an existing global credential or a revocable key scoped to one feed. Treat every credential-bearing URL like a password.
 - Cloudflare Tunnel or a VPN is recommended for remote access. Direct port-forwarding works but skips Cloudflare's WAF.
 - The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`, then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. `docker-compose.cpu.yml` has the same block.

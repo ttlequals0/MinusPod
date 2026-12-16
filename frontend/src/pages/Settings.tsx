@@ -225,7 +225,7 @@ function Settings() {
     : { href: apiUrl('/docs'), target: '_blank', rel: 'noopener noreferrer' };
   const queryClient = useQueryClient();
   const location = useLocation();
-  const { isPasswordSet, setupAccess, logout, refreshStatus } = useAuth();
+  const { isPasswordSet, setupAccess, setupTokenSource, logout, refreshStatus } = useAuth();
 
   const [systemPrompt, setSystemPrompt] = useState('');
   const [verificationPrompt, setVerificationPrompt] = useState('');
@@ -1452,7 +1452,7 @@ function Settings() {
           <h1 className={pageTitle}>Settings</h1>
           <div className="flex items-center gap-3 shrink-0">
             <a
-              href="https://docs.minuspod.app/"
+              href="https://minuspod.app/docs/"
               target="_blank"
               rel="noopener noreferrer"
               className={docsLink}
@@ -2157,6 +2157,7 @@ function Settings() {
       <SecuritySection
         isPasswordSet={isPasswordSet}
         setupAccess={setupAccess}
+        setupTokenSource={setupTokenSource}
         logout={logout}
         refreshStatus={refreshStatus}
         cryptoReady={providersState?.cryptoReady ?? false}

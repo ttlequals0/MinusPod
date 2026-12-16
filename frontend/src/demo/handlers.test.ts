@@ -52,6 +52,7 @@ test('writes are rejected with the demo error', async () => {
 test('download and audio GETs are rejected', async () => {
   expect((await call('/system/backup'))?.status).toBe(403);
   expect((await call('/cue-templates/3/export'))?.status).toBe(403);
+  expect((await call('/setup/encryption-key'))?.status).toBe(403);
   expect((await call('/feeds/a/episodes/e1/processed.mp3'))?.status).toBe(403);
 });
 

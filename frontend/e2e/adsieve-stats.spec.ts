@@ -27,7 +27,8 @@ async function mockApi(page: Page, state: State) {
       body = syncStatus(state === 'error' ? 'contribute' : state);
     } else if (p === '/feeds') body = { feeds: [] };
     else if (sharedStub(p) !== undefined) body = sharedStub(p);
-    else { status = 503; body = { error: 'not mocked' }; }
+    // 404, not 503: the client retries a 503 with backoff, which holds the page skeleton for about 4 s.
+    else { status = 404; body = { error: 'not mocked' }; }
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }

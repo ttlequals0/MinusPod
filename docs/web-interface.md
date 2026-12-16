@@ -31,7 +31,7 @@
 
 A tour of the web UI. Portrait cut and the file itself in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/2078724e-ca79-4368-a901-3817f9a0d213
+https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 
 ## Overview
 
@@ -394,7 +394,7 @@ If a show plays a recurring ding or stinger around its ad breaks, MinusPod can l
 
 A held detection from the queue to the waveform editor: play the span, confirm it, watch the recut.
 
-https://github.com/user-attachments/assets/f6eb6291-5143-47cd-8d48-f7629e7043a2
+https://github.com/user-attachments/assets/d8633adf-f379-4691-8ebd-3aa4639c3cc4
 
 Ads that cannot auto-cut are held rather than cut; see [How It Works > Held for Review](how-it-works.md#held-for-review) for the causes. The episode publishes with the audio intact, and the Episode Pending Review notification event fires when an episode finishes with held ads (Settings > Data and security > Notifications). Held ads appear on the episode page in an amber "Held for Review" section with two actions per row:
 

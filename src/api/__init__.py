@@ -16,7 +16,7 @@ from config import normalize_model_key, LOCAL_UPLOAD_MAX_MB_DEFAULT
 from api.auth_state import (
     AUTH_HOOK_EXEMPT_ENDPOINTS, BEARER_LOCKED, SESSION_ONLY_ENDPOINTS, SETUP_NONE, SETUP_UNAVAILABLE,
     active_lockout, bearer_lockout_key, note_missing_auth, password_is_set, record_attempt,
-    resolve_auth, setup_access, setup_lockout_key,
+    resolve_auth, setup_decision, setup_lockout_key,
 )
 from api.csrf import validate as csrf_validate
 from llm_client import LLMDisabledError
@@ -129,13 +129,13 @@ def locked_out_response(locked_until):
 
 def _setup_gate_error():
     """Error response when this caller may not set the first password, else None."""
-    expected = os.environ.get('MINUSPOD_SETUP_TOKEN', '')
-    access = setup_access(expected)
-    if access == SETUP_NONE:
-        return None
-    if access == SETUP_UNAVAILABLE:
-        return error_response('Remote setup requires a setup token', 403)
     db = get_database()
+    decision = setup_decision(db)
+    if decision.access == SETUP_NONE:
+        return None
+    if decision.access == SETUP_UNAVAILABLE:
+        return error_response('Remote setup requires a setup token', 403)
+    expected = decision.token or ''
     ip = request.remote_addr or ''
     key = setup_lockout_key(ip)
     locked_until = active_lockout(db, ip, key)
@@ -638,4 +638,4 @@ def _enrich_models_with_pricing(models: list) -> None:
 # Import all sub-modules to trigger route registration. `status` is aliased so
 # the submodule name does not shadow the `status` parameter of json_response /
 # error_response defined above.
-from api import feeds, episodes, local_episodes, history, settings, system, config_transfer, patterns, pattern_cleanup, patterns_audio, sponsors, status as _status_routes, auth, search, podcast_search, stats, providers, cue_templates, cue_detections, detections, podping, failover, youtube, community_submit, community_network
+from api import feeds, episodes, local_episodes, history, settings, system, config_transfer, patterns, pattern_cleanup, patterns_audio, sponsors, status as _status_routes, auth, search, podcast_search, stats, providers, cue_templates, cue_detections, detections, podping, failover, youtube, community_submit, community_network, setup

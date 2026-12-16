@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
 
 export type SetupAccess = 'none' | 'token' | 'unavailable';
+export type SetupTokenSource = 'env' | 'generated';
 
 export interface AuthStatus {
   passwordSet: boolean;
@@ -8,6 +9,9 @@ export interface AuthStatus {
   // Missing on servers that predate first-run setup.
   setupRequired?: boolean;
   setupAccess?: SetupAccess | null;
+  setupTokenSource?: SetupTokenSource | null;
+  // Whether first-run setup is finished; null when not signed in, missing on older servers.
+  setupComplete?: boolean | null;
 }
 
 interface LoginResponse {

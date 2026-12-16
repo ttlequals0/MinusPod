@@ -1,0 +1,68 @@
+{
+ "output": "minuspod-setup",
+ "beats": [
+  {
+   "card": true,
+   "dur": 3.6,
+   "head": "",
+   "sub": "A fresh install sets itself up in the browser.",
+   "logo": "logo-dark.png"
+  },
+  {
+   "clip": "walk",
+   "dev": "phone",
+   "start": 1.0,
+   "dur": 4.0,
+   "head": "It starts with a password.",
+   "sub": "Open MinusPod from a private network and there is no setup token to find first."
+  },
+  {
+   "clip": "walk",
+   "dev": "phone",
+   "start": 5.0,
+   "dur": 7.0,
+   "head": "Choose a password.",
+   "sub": "Type it twice and select Set password."
+  },
+  {
+   "clip": "walk",
+   "dev": "phone",
+   "start": 12.0,
+   "dur": 4.2,
+   "head": "Confirm the feed address.",
+   "sub": "Podcast apps use it to reach MinusPod, and it is written into every feed."
+  },
+  {
+   "clip": "walk",
+   "dev": "phone",
+   "start": 16.2,
+   "dur": 8.2,
+   "head": "Save the encryption key.",
+   "sub": "It protects saved provider keys and restores an encrypted backup. Copy it, tick the box, continue."
+  },
+  {
+   "clip": "walk",
+   "dev": "phone",
+   "start": 24.6,
+   "dur": 3.4,
+   "head": "Finish.",
+   "sub": "An AI provider is still needed to find ads. Pick one now or later in Settings."
+  },
+  {
+   "clip": "walk",
+   "dev": "phone",
+   "start": 28.4,
+   "dur": 9.5,
+   "head": "Choose how to use AdSieve.",
+   "sub": "Receive and contribute downloads shared patterns and lets you vote and submit. You can change it later."
+  },
+  {
+   "card": true,
+   "dur": 4.2,
+   "head": "First-time setup",
+   "sub": "A password, a feed address and a key. Then you are in.",
+   "small": "https://minuspod.app/",
+   "logo": "logo-dark.png"
+  }
+ ]
+}

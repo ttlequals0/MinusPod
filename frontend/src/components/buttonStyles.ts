@@ -8,12 +8,15 @@ export const btnPadY = 'py-1.5';
 export const btnBase = `${btnShape} px-3 ${btnPadY} ${focusRing}`;
 export const btnLg = `${btnShape} px-4 py-2 ${focusRing}`;
 export const btnPrimary = 'bg-primary text-primary-foreground hover:bg-primary/90';
+// Full-width primary action for the centered card forms (sign in, first run, setup steps).
+export const btnCardPrimary = `${btnLg} ${btnPrimary} w-full`;
 export const btnSecondary = 'bg-secondary text-secondary-foreground hover:bg-secondary/80';
 // Outline-style buttons render with the secondary recipe since 2.60.0 (#534):
 // the old `border border-border hover:bg-accent` recipe was nearly invisible
 // in dark mode. Kept as a separate name so call sites keep their intent.
 export const btnOutline = btnSecondary;
 export const btnGhost = 'text-muted-foreground hover:text-foreground hover:bg-accent';
+export const btnCardGhost = `${btnLg} ${btnGhost} w-full`;
 export const btnDestructive = 'bg-destructive text-destructive-foreground hover:bg-destructive/90';
 export const btnSuccess = 'bg-success text-success-foreground hover:bg-success/90';
 

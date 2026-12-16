@@ -13,7 +13,7 @@ export function DemoBanner() {
       <div className="safe-x safe-x-wide mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4">
         <p className="py-2">{DEMO_BANNER}</p>
         <div className="flex items-center">
-          <a href="https://docs.minuspod.app/" target="_blank" rel="noreferrer" className={link}>Docs</a>
+          <a href="https://minuspod.app/docs/" target="_blank" rel="noreferrer" className={link}>Docs</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer" className={link}>GitHub</a>
         </div>
       </div>

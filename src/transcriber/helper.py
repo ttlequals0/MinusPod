@@ -40,6 +40,8 @@ STDERR_TAIL_LINES = 20
 STDERR_LINE_MAX = 500
 STDERR_READ_MAX = 64 * 1024
 ANSI_CSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
+# Benign onnxruntime warning printed on every model load.
+BENIGN_STDERR_PARTS = ('onnxruntime', 'GPU device discovery failed')
 MAX_ATTEMPTS = 3
 
 _TERMINAL = ('loaded', 'done', 'result', 'error', 'pong')
@@ -679,7 +681,8 @@ class HelperClient:
                 return
         line = ANSI_CSI_RE.sub('', line)[:STDERR_LINE_MAX]
         helper.stderr_tail.append(line)
-        logger.warning(f"transcription helper stderr: {line}")
+        level = logging.INFO if all(part in line for part in BENIGN_STDERR_PARTS) else logging.WARNING
+        logger.log(level, f"transcription helper stderr: {line}")
 
     def _wait_frame(self, helper: _Helper, request: _Request) -> dict:
         while True:

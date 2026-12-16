@@ -2847,6 +2847,8 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_episode_passthrough_zero_to_null(conn)
 
+        self._run_setup_completed_for_existing_installs(conn)
+
         self._run_ad_patterns_platform_scope(conn)
 
         self._run_ad_patterns_sponsorblock_source(conn)
@@ -3103,6 +3105,23 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Episode pass-through flag migration failed, retrying on the next start: {e}")
+
+    def _run_setup_completed_for_existing_installs(self, conn, gate='setup_completed_existing_installs_v1'):
+        """One-shot: an install with a password or any feed reads as set up; never raises."""
+        try:
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+                return
+            password = conn.execute("SELECT value FROM settings WHERE key = 'app_password'").fetchone()
+            if (password is not None and password['value']) or conn.execute(
+                    "SELECT 1 FROM podcasts LIMIT 1").fetchone():
+                conn.execute(
+                    """INSERT OR IGNORE INTO settings (key, value, is_default, updated_at)
+                       VALUES ('setup_completed', 'true', 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))""")
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Setup-completed migration failed, retrying on the next start: {e}")
 
     def _run_trim_podcast_network_id_overrides(self, conn, gate='trim_podcast_network_id_overrides'):
         """One-shot: trim padded podcasts.network_id_override values and null blank ones; never raises."""

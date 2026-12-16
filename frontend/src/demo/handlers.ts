@@ -13,6 +13,8 @@ const DOWNLOAD_PATHS = new Set([
   '/history/export',
   '/feeds/export-opml',
   '/patterns/export',
+  // Returns a secret on a real install, so the demo never answers it.
+  '/setup/encryption-key',
 ]);
 const DOWNLOAD_PATTERNS = [/^\/cue-templates\/[^/]+\/(export|audio)$/, /\.mp3$/];
 const RUN_LOG = /\/runs\/\d+\/log$/;

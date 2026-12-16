@@ -1,14 +1,15 @@
 """Authentication routes: /auth/* endpoints."""
 import logging
-import os
 
 from flask import current_app, request
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from database.api_tokens import MAX_NAME_LENGTH, ApiTokenError
+from base_url import get_base_url
 from utils.session_defaults import base_url_is_https
 from api.auth_state import (
-    active_lockout, authenticate_session, current_auth, password_is_set, record_attempt, setup_access, sign_out,
+    active_lockout, announce_generated_setup_token, session_cookie_secure, authenticate_session, current_auth, password_is_set, record_attempt,
+    setup_decision, setup_is_complete, sign_out,
 )
 from api.csrf import validate as csrf_validate
 
@@ -37,9 +38,9 @@ def _warn_if_session_cookie_unstorable():
     plain HTTP. Called right after authenticating so the warning lands next to
     the successful-login line in the operator's logs."""
     if _session_cookie_will_be_dropped(
-        current_app.config.get('SESSION_COOKIE_SECURE', True),
+        session_cookie_secure(current_app.config.get('SESSION_COOKIE_SECURE', True)),
         request.is_secure,
-        os.environ.get('BASE_URL', ''),
+        get_base_url(),
     ):
         logger.warning(
             "Login authenticated over plain HTTP while SESSION_COOKIE_SECURE is "
@@ -55,14 +56,19 @@ def _warn_if_session_cookie_unstorable():
 @log_request
 def auth_status():
     """Return password and session state, plus first-run setup needs; no auth required."""
+    db = get_database()
     auth = current_auth()
     setup_required = auth.required and not auth.password_set
+    # Revealed only before a password exists, so a configured instance discloses nothing.
+    setup = None if auth.password_set else setup_decision(db)
     return json_response({
         'passwordSet': auth.password_set,
         'authenticated': auth.authenticated,
         'setupRequired': setup_required,
-        # Revealed only before a password exists, so a configured instance discloses nothing.
-        'setupAccess': None if auth.password_set else setup_access(),
+        'setupAccess': setup and setup.access,
+        'setupTokenSource': setup and setup.source,
+        # Learned only by an authenticated caller, so the UI needs no second request in the common case.
+        'setupComplete': setup_is_complete(db) if auth.authenticated else None,
     })
 
 
@@ -185,6 +191,7 @@ def auth_set_password():
             return error_response('Password changed; try again', 409)
         sign_out(db)
         logger.info(f"Password protection removed by {request.remote_addr}")
+        announce_generated_setup_token(db)
         return json_response({
             'message': 'Password protection removed',
             'passwordSet': False,
