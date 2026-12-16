@@ -7,9 +7,9 @@ MinusPod is a self-hosted server that strips ads from podcasts and YouTube shows
 Website: [minuspod.app](https://minuspod.app). Documentation: [minuspod.app/docs](https://minuspod.app/docs/). Demo: [demo.minuspod.app](https://demo.minuspod.app). Community: [r/MinusPod](https://www.reddit.com/r/MinusPod/).
 
 <p align="center">
-  <img src="docs/screenshots/dashboard-desktop-nord.png" alt="MinusPod dashboard on desktop" width="600" />
+  <img src="docs/screenshots/dashboard-desktop.png" alt="MinusPod dashboard on desktop" width="600" />
   &nbsp;
-  <img src="docs/screenshots/dashboard-mobile-nord.png" alt="MinusPod dashboard on mobile" width="185" />
+  <img src="docs/screenshots/dashboard-mobile.png" alt="MinusPod dashboard on mobile" width="185" />
 </p>
 
 A tour of the web UI. More videos, portrait cuts and the files themselves on the [videos page](https://github.com/ttlequals0/MinusPod/blob/main/docs/videos/README.md).
