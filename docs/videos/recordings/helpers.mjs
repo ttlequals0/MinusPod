@@ -35,7 +35,24 @@ export async function openContext(browser, T, device, { scale = DEVICES[device].
     localStorage.setItem('theme', 'dark'); if (!localStorage.getItem('themeId')) localStorage.setItem('themeId', 'ayu');
     if (!localStorage.getItem('whatsNewSeenVersion')) localStorage.setItem('whatsNewSeenVersion', JSON.stringify(v));
   }, version);
+  if (T.excludeShows?.length) await dropExcludedShows(ctx, T);
   return ctx;
+}
+// Excluded shows are removed from the app's own GET JSON, so no card, chart bar or row renders for them; hideSensitive stays as the backstop.
+async function dropExcludedShows(ctx, T) {
+  const RE = new RegExp(T.excludeShows.join('|'), 'i'), origin = new URL(T.baseUrl).origin;
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const hit = (v) => typeof v === 'string' ? RE.test(v) : Array.isArray(v) ? v.some(hit) : isObj(v) ? Object.values(v).some(hit) : false;
+  const strip = (v) => Array.isArray(v) ? v.filter((e) => !(isObj(e) && hit(e))).map(strip) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, strip(x)])) : v;
+  await ctx.route((u) => u.origin === origin && u.pathname.startsWith('/api/v1/'), async (route) => {
+    const req = route.request();
+    if (req.method() !== 'GET' || !['fetch', 'xhr'].includes(req.resourceType())) return route.fallback();
+    try {
+      const res = await route.fetch();
+      if (!res.ok() || !/json/i.test(res.headers()['content-type'] || '')) return await route.fulfill({ response: res });
+      return await route.fulfill({ response: res, body: JSON.stringify(strip(await res.json())) });
+    } catch { return route.fallback(); }
+  });
 }
 // Phone takes get the app's touch-target sizes; every take loses the text caret.
 export const PAGE_CSS = {
@@ -82,7 +99,11 @@ export async function collapseNotifications(p) {
 }
 // Expand a section and park its header `offset` px from the top; `settings` first folds the Notifications group.
 export async function openSection(p, re, offset = 130, { settings = false } = {}) {
-  if (settings) await collapseNotifications(p);
+  if (settings) {
+    // Sections sit in group tabs ("General (6)"); open the tab that holds this one.
+    for (const tab of await p.getByRole('button', { name: /\(\d+\)$/ }).all()) { if (await p.getByRole('button', { name: re }).count()) break; await tab.click(); await sleep(400); }
+    await collapseNotifications(p);
+  }
   const h = await expandSection(p, re); await jumpTo(p, h, offset); return h;
 }
 
@@ -108,7 +129,12 @@ const SENSITIVE_HITS = ({ pattern, hide, collapse, inputs }) => {
   });
   return hits.map(([, t]) => t.trim().slice(0, 60));
 };
-export async function hideSensitive(page, T, { collapse = false } = {}) { await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: true, collapse, inputs: !showInputs }); }
+// Episode ids (and prefixes) rendered as "episode xxxxxxxx" are rewritten to a placeholder, not blanked.
+const MASK_EPISODE_IDS = () => {
+  const re = /(episode\s+)(?!a1b2c3d4\b)[0-9a-f]{8}\b/gi, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+  while ((n = w.nextNode())) if (re.test(n.textContent)) { re.lastIndex = 0; n.textContent = n.textContent.replace(re, '$1a1b2c3d4'); } else re.lastIndex = 0;
+};
+export async function hideSensitive(page, T, { collapse = false } = {}) { await page.evaluate(MASK_EPISODE_IDS); await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: true, collapse, inputs: !showInputs }); }
 // The same walk after hiding: anything still rendered that matches is a leak, and the take is refused.
 export async function leakCheck(page, T, name) {
   const hits = await page.evaluate(SENSITIVE_HITS, { pattern: T.sensitive, hide: false, inputs: !showInputs });
