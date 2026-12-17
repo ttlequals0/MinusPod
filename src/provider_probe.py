@@ -148,7 +148,8 @@ def probe_systemone_connection(provider: str, base_url: str | None, api_key: str
         base_url = TYPESAFE_BASE_URL
     elif not isinstance(base_url, str) or not base_url.strip():
         return {**result, 'detail': 'Enter a base URL first.'}
-    url, headers = models_request(base_url, api_key)
+    _, headers = models_request(base_url, api_key)
+    url = llm_client._systemone_models_url(base_url)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
             url, trust=URLTrust.OPERATOR_CONFIGURED,

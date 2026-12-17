@@ -10,6 +10,10 @@ release notes.
 
 ## [2.104.28] - 2026-12-17
 
+### Added
+
+- OpenRouter decision models work through the System One compatible provider: set the base URL to `https://openrouter.ai/api/v1` and use an OpenRouter key. With that base URL the model list and Test connection use OpenRouter's catalog of decision models. Before, the list showed none of those models. Tested with `typesafe/jev-1.14`. See [System One](docs/system-one.md#using-openrouter).
+
 ### Fixed
 
 - Processing no longer fails with `unsupported format string passed to NoneType.__format__` on a host where available memory cannot be read, such as one without `/proc/meminfo` and without `psutil`. Every episode failed there before transcription started.

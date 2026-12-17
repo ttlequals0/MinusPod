@@ -1016,7 +1016,7 @@ class SystemOneClient(LLMClient):
         headers.update(_opencode_headers(self.base_url))
         try:
             response = safe_get(
-                f'{self.base_url}/models', trust=URLTrust.OPERATOR_CONFIGURED,
+                _systemone_models_url(self.base_url), trust=URLTrust.OPERATOR_CONFIGURED,
                 timeout=HTTP_TIMEOUT_API, max_redirects=HTTP_MAX_REDIRECTS_API,
                 headers=headers,
             )
@@ -2360,11 +2360,24 @@ def get_llm_client(force_new: bool = False) -> LLMClient:
 _OPENCODE_SESSION_ID = uuid.uuid4().hex
 
 
+def _host_is(base_url: str, domain: str) -> bool:
+    """True when base_url's host is domain or a subdomain of it."""
+    host = (urlparse(base_url or '').hostname or '').lower()
+    return host == domain or host.endswith(f'.{domain}')
+
+
 def _opencode_headers(base_url: str) -> dict[str, str]:
-    host = (urlparse(base_url).hostname or '').lower()
-    if host != 'opencode.ai' and not host.endswith('.opencode.ai'):
+    if not _host_is(base_url, 'opencode.ai'):
         return {}
     return {'x-opencode-session': _OPENCODE_SESSION_ID, 'x-opencode-client': 'minuspod'}
+
+
+def _systemone_models_url(base_url: str) -> str:
+    """OpenRouter lists decision models only under output_modalities=decisions."""
+    url = f'{base_url.rstrip("/")}/models'
+    if _host_is(base_url, 'openrouter.ai'):
+        return f'{url}?output_modalities=decisions'
+    return url
 
 
 def _build_client(provider: str, base_url: str | None = None,

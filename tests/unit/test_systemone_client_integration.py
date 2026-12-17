@@ -547,3 +547,35 @@ def test_probe_dispatch_mark_crossing_deadline_has_no_dispatch_latency_or_http_s
     assert tuple(row) == (0, None)
     assert temp_db.get_systemone_stats()['requests'] == 0
     assert fake_http.payloads == []
+
+
+@pytest.mark.parametrize('base_url,expected_url', [
+    ('https://openrouter.ai/api/v1', 'https://openrouter.ai/api/v1/models?output_modalities=decisions'),
+    ('https://openrouter.ai/api/v1/', 'https://openrouter.ai/api/v1/models?output_modalities=decisions'),
+    ('https://api.openrouter.ai/v1', 'https://api.openrouter.ai/v1/models?output_modalities=decisions'),
+    ('https://example.com/v1', 'https://example.com/v1/models'),
+    ('https://example.com/v1/', 'https://example.com/v1/models'),
+    ('https://openrouter.ai.example.com/v1', 'https://openrouter.ai.example.com/v1/models'),
+    ('https://example.com/openrouter.ai/v1', 'https://example.com/openrouter.ai/v1/models'),
+])
+def test_systemone_models_url_only_filters_openrouter_hosts(base_url, expected_url):
+    assert llm_client._systemone_models_url(base_url) == expected_url
+
+
+def test_list_models_requests_catalog_url_and_parses_entries(monkeypatch):
+    requested = []
+
+    def fake_get(url, **kwargs):
+        requested.append(url)
+        return httpx.Response(200, request=httpx.Request('GET', url), json={'data': [
+            {'id': 'acme/jev-one', 'name': 'Acme Jev One', 'created': 1700000000},
+            {'id': 'acme/jev-two'},
+        ]})
+
+    monkeypatch.setattr(llm_client, 'safe_get', fake_get)
+    client = llm_client.SystemOneClient(
+        PROVIDER_SYSTEMONE_COMPATIBLE, base_url='https://openrouter.ai/api/v1/', api_key='test-key')
+    models = client.list_models(bypass_cache=True)
+    assert requested == ['https://openrouter.ai/api/v1/models?output_modalities=decisions']
+    assert [(m.id, m.name) for m in models] == [
+        ('acme/jev-one', 'Acme Jev One'), ('acme/jev-two', 'acme/jev-two')]

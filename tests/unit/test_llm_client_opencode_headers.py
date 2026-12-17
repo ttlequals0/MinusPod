@@ -30,6 +30,10 @@ def test_other_endpoints_get_no_opencode_headers():
     assert _build('https://notopencode.ai/v1').extra_headers == {}
 
 
+def test_opencode_subdomain_gets_headers():
+    assert 'x-opencode-session' in llm_client._opencode_headers('https://api.opencode.ai/v1')
+
+
 def test_models_probe_sends_the_opencode_headers():
     from api.providers import _models_request
     _, headers = _models_request('https://opencode.ai/zen/go/v1', 'k')
