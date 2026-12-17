@@ -1,26 +1,8 @@
 """gPodder API v2 client. Every call returns a Result and never raises."""
 import base64
-import ipaddress
 
-from utils.sync_http import Result, normalize_server_url, path_segment as _seg, send_json  # noqa: F401 - normalize_server_url is re-exported
-from utils.url import (
-    SSRFError, URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, check_resolved_ip, url_structure_problem,
-)
-
-
-def _private_host(host: str) -> bool:
-    """True for localhost and literal loopback or private addresses; metadata and link-local never."""
-    if host == 'localhost':
-        return True
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    try:
-        check_resolved_ip(str(addr), allow_private=True)
-    except SSRFError:
-        return False
-    return addr.is_loopback or addr.is_private
+from utils.sync_http import Result, path_segment as _seg, send_json
+from utils.url import URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, plain_http_reason, url_structure_problem
 
 
 def valid_gpodder_server_url(url: str) -> str | None:
@@ -36,7 +18,8 @@ def valid_gpodder_server_url(url: str) -> str | None:
     if parts.scheme == 'https':
         return None
     if parts.scheme == 'http':
-        return None if _private_host(host) else 'Plain HTTP is only allowed for local and private-network hosts'
+        return (None if plain_http_reason(host, parts.port or 80, 'refuse') is None
+                else 'Plain HTTP is only allowed for local and private-network hosts')
     return 'Server URL must start with https://'
 
 

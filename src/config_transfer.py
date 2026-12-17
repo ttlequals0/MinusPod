@@ -8,8 +8,10 @@ import math
 import os
 import re
 from datetime import datetime, timezone
+from collections.abc import Callable
 from email.utils import parseaddr
 from functools import partial
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import community_consent
@@ -38,6 +40,7 @@ from db_backup_service import (
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
+from sync_common import field_error
 from systemone.tuning import (
     LEGACY_REVIEW_FIELDS, SystemOneSettingsError, drop_legacy_review_fields, merge_profile,
     profile_from_snapshot,
@@ -67,7 +70,8 @@ ABS_KEY_REMOVED = (
 FORMAT = 'minuspod-runtime-config'
 FORMAT_VERSION = 1
 MAX_CONFIG_REQUEST_BYTES = 10 * 1024 * 1024
-EXCLUDED_SETTINGS = frozenset({
+RUN_STATE_SETTINGS = frozenset(key for key, spec in SETTINGS_REGISTRY.items() if spec.run_state)
+EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'pattern_cleanup_schedule_anchor', 'provider_budget_fx_fetched_at',
     'provider_budget_fx_source_date', 'provider_budget_fx_rate',
     'provider_crypto_salt', 'provider_config_revision', 'config_transfer_revision',
@@ -79,12 +83,6 @@ EXCLUDED_SETTINGS = frozenset({
     'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
     'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
     'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
-    # gPodder run state belongs to this instance
-    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
-    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
-    'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at',
-    # Audiobookshelf run state belongs to this instance
-    'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration
@@ -857,8 +855,8 @@ def _validate_feed_value(slug, key, value):
 
 
 def _setting_for_key(key, value):
-    # An imported true must not switch a client on: community sync is retired, gPodder and Audiobookshelf push only when enabled here.
-    return 'false' if key in ('community_sync_enabled', 'gpodder_enabled', 'abs_enabled') else _setting_to_storage(value)
+    # An imported true must not switch a client on: community sync is retired, a sync integration pushes only when enabled here.
+    return 'false' if key in NEVER_IMPORTED_ENABLED else _setting_to_storage(value)
 
 
 def _setting_to_storage(value):
@@ -977,7 +975,7 @@ def _normalize_gpodder_settings(settings, db):
             try:
                 settings[key] = check(settings[key])
             except ValueError as exc:
-                raise ConfigTransferError(gpodder_sync.field_error(key, exc)) from None
+                raise ConfigTransferError(field_error(key, exc)) from None
 
 
 def _normalize_audiobookshelf_settings(settings):
@@ -986,29 +984,51 @@ def _normalize_audiobookshelf_settings(settings):
         try:
             settings['abs_server_url'] = audiobookshelf_sync.server_url_text(settings['abs_server_url'], resolve=False)
         except ValueError as exc:
-            raise ConfigTransferError(audiobookshelf_sync.field_error('abs_server_url', exc)) from None
+            raise ConfigTransferError(field_error('abs_server_url', exc)) from None
 
 
-def _apply_audiobookshelf_side_effects(db, settings, before, warnings):
-    """After an Audiobookshelf import: drop an API key that no longer matches the server, then wake the sync."""
-    if audiobookshelf_sync.saved_server(db) != before and not (settings.get('abs_api_key') or '').strip():
-        if db.get_setting('abs_api_key'):
-            warnings.append(ABS_KEY_REMOVED)
-        db.clear_secret('abs_api_key')
-        db.set_setting('abs_enabled', 'false', is_default=False)
+def _wake_gpodder(db, conn):
+    db.clear_setting('gpodder_next_attempt_at')
+    db.bump_gpodder_change(conn)
+
+
+def _wake_audiobookshelf(db, conn):
     for key in ('abs_next_attempt_at', 'abs_last_error', 'abs_attempts'):
         db.clear_setting(key)
 
 
-def _apply_gpodder_side_effects(db, conn, settings, before, warnings):
-    """After a gPodder import: drop a password that no longer matches the account, then wake the sync."""
-    if gpodder_sync.saved_account(db) != before and not (settings.get('gpodder_password') or '').strip():
-        if db.get_setting('gpodder_password'):
-            warnings.append(GPODDER_PASSWORD_REMOVED)
-        db.clear_secret('gpodder_password')
-        db.set_setting('gpodder_enabled', 'false', is_default=False)
-    db.clear_setting('gpodder_next_attempt_at')
-    db.bump_gpodder_change(conn)
+class SyncIntegration(NamedTuple):
+    """One sync integration as the import sees it."""
+    prefix: str
+    enabled_key: str
+    secret_key: str
+    identity: Callable
+    secret_removed_warning: str
+    imported_off_warning: str
+    wake: Callable
+
+
+SYNC_INTEGRATIONS = (
+    SyncIntegration(
+        'gpodder_', 'gpodder_enabled', 'gpodder_password', gpodder_sync.saved_account, GPODDER_PASSWORD_REMOVED,
+        'gPodder sync was imported turned off. Turn it on in Settings when this instance should push its feeds.',
+        _wake_gpodder),
+    SyncIntegration(
+        'abs_', 'abs_enabled', 'abs_api_key', audiobookshelf_sync.saved_server, ABS_KEY_REMOVED,
+        'Audiobookshelf sync was imported turned off. Turn it on in Settings when this instance should push its episodes.',
+        _wake_audiobookshelf),
+)
+NEVER_IMPORTED_ENABLED = frozenset({'community_sync_enabled', *(i.enabled_key for i in SYNC_INTEGRATIONS)})
+
+
+def _apply_sync_side_effects(integration, db, conn, settings, before, warnings):
+    """After a sync import: drop a secret that no longer matches the account or server, then wake the sync."""
+    if integration.identity(db) != before and not (settings.get(integration.secret_key) or '').strip():
+        if db.get_setting(integration.secret_key):
+            warnings.append(integration.secret_removed_warning)
+        db.clear_secret(integration.secret_key)
+        db.set_setting(integration.enabled_key, 'false', is_default=False)
+    integration.wake(db, conn)
 
 
 def _stored_source(row):
@@ -1488,7 +1508,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     priority_changes = []
     refresh_slugs = set()
     mode_before = {}
-    gpodder_warnings = []
+    sync_warnings = []
     rss_fields = {
         'max_episodes', 'only_expose_processed_episodes', 'title_override',
         'description_override',
@@ -1526,10 +1546,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     'typesafe_api_key': 'typesafe',
                     'systemone_api_key': 'systemone-compatible',
                 }
-                gpodder_account = (gpodder_sync.saved_account(db)
-                                   if any(key.startswith('gpodder_') for key in settings) else None)
-                abs_server = (audiobookshelf_sync.saved_server(db)
-                              if any(key.startswith('abs_') for key in settings) else None)
+                sync_before = {i.prefix: i.identity(db) for i in SYNC_INTEGRATIONS
+                               if any(key.startswith(i.prefix) for key in settings)}
                 for key, value in settings.items():
                     if key in phase_applied_setting_keys:
                         continue
@@ -1558,10 +1576,10 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                         db.set_setting(key, _setting_for_key(key, value), is_default=False)
                         if key == 'community_snapshots_keep':
                             db.prune_community_snapshots()
-                if gpodder_account is not None:
-                    _apply_gpodder_side_effects(db, conn, settings, gpodder_account, gpodder_warnings)
-                if abs_server is not None:
-                    _apply_audiobookshelf_side_effects(db, settings, abs_server, gpodder_warnings)
+                for integration in SYNC_INTEGRATIONS:
+                    if integration.prefix in sync_before:
+                        _apply_sync_side_effects(
+                            integration, db, conn, settings, sync_before[integration.prefix], sync_warnings)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,
@@ -1673,11 +1691,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(
         db, changed_feeds + added_feeds, priority_changes, refresh_slugs, mode_before)
-    warnings.extend(gpodder_warnings)
-    if settings.get('gpodder_enabled') in (True, 'true'):
-        warnings.append('gPodder sync was imported turned off. Turn it on in Settings when this instance should push its feeds.')
-    if settings.get('abs_enabled') in (True, 'true'):
-        warnings.append('Audiobookshelf sync was imported turned off. Turn it on in Settings when this instance should push its episodes.')
+    warnings.extend(sync_warnings)
+    warnings.extend(i.imported_off_warning for i in SYNC_INTEGRATIONS if settings.get(i.enabled_key) in (True, 'true'))
     return {'message': 'Configuration imported', 'addedFeeds': added_feeds,
             'updatedFeeds': changed_feeds, 'warnings': warnings}
 

@@ -6,15 +6,11 @@ import audiobookshelf_sync
 import secrets_crypto
 from api import get_database
 from tests.integration.fingerprint_helpers import csrf
+from tests.sync_helpers import reset_sync_settings
 from tests.integration.openapi_conformance import assert_response_conforms
 from utils.sync_http import Result
 
 URL = '/api/v1/settings/audiobookshelf'
-KEYS = (
-    'abs_enabled', 'abs_server_url', 'abs_library_id', 'abs_folder_id', 'abs_sync_subscribed', 'abs_sync_youtube',
-    'abs_sync_local', 'abs_max_episodes_to_keep', 'abs_remove_on_delete', 'abs_enabled_at',
-    'abs_next_attempt_at', 'abs_last_error', 'abs_attempts',
-)
 FULL = {
     'enabled': True, 'serverUrl': 'https://abs.example.com', 'libraryId': 'lib_p', 'folderId': 'fol_1',
     'syncSubscribed': False, 'syncYoutube': False, 'syncLocal': True,
@@ -27,15 +23,9 @@ def db(app_client, monkeypatch):
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-abs')
     secrets_crypto.reset_cache()
     database = get_database()
-
-    def reset():
-        for key in KEYS:
-            database.clear_setting(key)
-        database.clear_secret('abs_api_key')
-
-    reset()
+    reset_sync_settings(database, 'abs_', ('abs_api_key',))
     yield database
-    reset()
+    reset_sync_settings(database, 'abs_', ('abs_api_key',))
     secrets_crypto.reset_cache()
 
 

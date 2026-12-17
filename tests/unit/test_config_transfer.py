@@ -1413,3 +1413,21 @@ def test_audiobookshelf_feed_opt_out_round_trips_through_export_and_import(temp_
     preview = config_transfer.build_preview(temp_db, document, 'everything')
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
     assert temp_db.get_podcast_by_slug('example-podcast')['abs_sync_excluded'] == 1
+
+
+@pytest.mark.parametrize('key', ['abs_library_id', 'abs_folder_id'])
+def test_audiobookshelf_import_rejects_an_invalid_id(abs_account, key):
+    with pytest.raises(config_transfer.ConfigTransferError):
+        _import(abs_account, {key: 'has space'})
+    with pytest.raises(config_transfer.ConfigTransferError):
+        _import(abs_account, {key: 'x' * 201})
+
+
+def test_run_state_settings_are_declared_once_in_the_registry():
+    expected = {f'gpodder_{k}' for k in ('change_seq', 'changed_at', 'synced_seq', 'identity', 'last_success_at',
+                                         'last_error', 'attempts', 'next_attempt_at', 'device_registered',
+                                         'last_check_at')}
+    expected |= {f'abs_{k}' for k in ('enabled_at', 'identity', 'last_error', 'last_success_at', 'next_attempt_at',
+                                      'attempts')}
+    assert config_transfer.RUN_STATE_SETTINGS == expected
+    assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS

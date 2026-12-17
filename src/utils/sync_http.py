@@ -16,6 +16,7 @@ TIMEOUT_S = 20
 BODY_DEADLINE_S = 60
 MAX_BODY_BYTES = 4 * 1024 * 1024
 DETAIL_MAX = 200
+BODY_METHODS = ('POST', 'PATCH')
 
 
 @dataclass(frozen=True)
@@ -70,14 +71,11 @@ def send_json(method: str, url: str, headers: dict, payload=None, *, label: str,
     try:
         headers = {'User-Agent': app_user_agent(), 'Accept': 'application/json', **headers}
         options = dict(timeout=TIMEOUT_S, stream=True, headers=headers, max_redirects=0, deadline=deadline)
-        if method in ('GET', 'DELETE'):
-            call = safe_get if method == 'GET' else safe_delete
-            response = call(url, URLTrust.OPERATOR_CONFIGURED, **options)
-        else:
+        if method in BODY_METHODS:
             headers['Content-Type'] = 'application/json'
-            data = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-            call = safe_post if method == 'POST' else safe_patch
-            response = call(url, URLTrust.OPERATOR_CONFIGURED, data=data, **options)
+            options['data'] = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        sender = {'GET': safe_get, 'POST': safe_post, 'PATCH': safe_patch, 'DELETE': safe_delete}[method]
+        response = sender(url, URLTrust.OPERATOR_CONFIGURED, **options)
         status = response.status_code
         body = _decode(read_response_capped(response, max_bytes, deadline=deadline))
         kind = status_kind(status)

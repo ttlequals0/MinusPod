@@ -1,5 +1,6 @@
 """Audiobookshelf sync: the podcast created per feed and the episodes already handed over."""
 from database.episodes import NOT_AWAITING_APPROVAL
+from utils.constants import DEFAULT_FEED_KIND
 from utils.time import utc_now_iso
 
 
@@ -7,10 +8,7 @@ class AudiobookshelfMixin:
     """abs_podcasts and abs_pushed rows, plus the one query that finds episodes still to push."""
 
     def abs_settings(self) -> dict[str, str]:
-        """Every abs_ settings row in one query."""
-        rows = self.get_connection().execute(
-            "SELECT key, value FROM settings WHERE key LIKE 'abs\\_%' ESCAPE '\\'").fetchall()
-        return {row['key']: row['value'] for row in rows}
+        return self.settings_with_prefix('abs_')
 
     def abs_podcast_rows(self) -> list[dict]:
         """Every created podcast with its feed title; gone is true once the feed no longer exists."""
@@ -70,7 +68,7 @@ class AudiobookshelfMixin:
                   AND e.{NOT_AWAITING_APPROVAL}
                   AND COALESCE(e.processed_at, e.updated_at) >= ?
                   AND p.abs_sync_excluded = 0 AND p.deletion_requested_at IS NULL
-                  AND COALESCE(p.feed_type, 'subscribed') IN ({marks})
+                  AND COALESCE(p.feed_type, '{DEFAULT_FEED_KIND}') IN ({marks})
                   AND NOT EXISTS (SELECT 1 FROM abs_pushed x WHERE x.slug = p.slug AND x.episode_id = e.episode_id)
                 ORDER BY p.slug, e.published_at""",  # noqa: S608
             (since_iso, *kinds)).fetchall()

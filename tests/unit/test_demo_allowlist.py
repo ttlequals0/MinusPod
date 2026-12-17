@@ -83,6 +83,13 @@ def test_every_registry_setting_is_classified():
     assert not (DEMO_SETTINGS_ALLOW & DEMO_SETTINGS_EXCLUDE)
 
 
+def test_sync_run_state_comes_from_the_registry_flag_and_is_excluded():
+    flagged = {k for k, spec in SETTINGS_REGISTRY.items() if spec.run_state}
+    assert flagged and 'gpodder_change_seq' in flagged and 'abs_enabled_at' in flagged
+    assert flagged <= DEMO_SETTINGS_EXCLUDE
+    assert not {'abs_enabled', 'abs_server_url', 'gpodder_enabled'} & flagged  # user settings stay listed by hand
+
+
 def test_prompt_overrides_and_timezone_are_not_allowed():
     assert not ((PROMPT_OVERRIDES | {'notification_timezone'}) & DEMO_SETTINGS_ALLOW)
 

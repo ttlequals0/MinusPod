@@ -18,6 +18,11 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from database.settings import SETTINGS_REGISTRY
+
+# Sync run state is derived from the registry flag, so a new run-state key is declared once.
+RUN_STATE_SETTINGS = frozenset(key for key, spec in SETTINGS_REGISTRY.items() if spec.run_state)
+
 # Tables whose rows are deleted but whose schema is kept. search_index and
 # search_index_changes are placeholders so the TABLE_DDL coverage test passes;
 # snapshot.py drops them through DROPPED_TABLE_PREFIXES.
@@ -292,7 +297,7 @@ DEMO_SETTINGS_ALLOW: frozenset[str] = frozenset(
 # Registry keys neither allowed nor matched by the credential/URL deny regex,
 # dropped on purpose (provider/model/failover wiring, spend and rate limits,
 # per-operator identifiers, runtime state). The demo uses registry defaults.
-DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
+DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',
@@ -304,13 +309,9 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
     'gpodder_enabled', 'gpodder_server_url', 'gpodder_username', 'gpodder_device_id',
     'gpodder_target_devices', 'gpodder_sync_subscribed', 'gpodder_sync_youtube', 'gpodder_sync_local',
     'gpodder_sync_recents', 'gpodder_replace_originals', 'gpodder_settle_seconds', 'gpodder_full_check_hours',
-    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
-    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts', 'gpodder_next_attempt_at', 'gpodder_last_check_at',
-    'gpodder_device_registered',
     # Audiobookshelf sync settings and run state; the demo never syncs
     'abs_enabled', 'abs_server_url', 'abs_library_id', 'abs_folder_id', 'abs_sync_subscribed', 'abs_sync_youtube',
     'abs_sync_local', 'abs_max_episodes_to_keep', 'abs_remove_on_delete',
-    'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts',
     # Models and failover wiring
     'claude_model', 'verification_model', 'chapters_model', 'detection_provider',
     'verification_provider', 'chapters_provider', 'secondary_provider_enabled',

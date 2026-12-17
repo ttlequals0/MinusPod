@@ -4,6 +4,7 @@ import pytest
 import config_transfer
 import secrets_crypto
 from database import Database
+from tests.sync_helpers import sync_db
 from database.settings import SETTINGS_REGISTRY, registry_default
 from utils.secret_writes import set_or_clear_secret
 
@@ -13,13 +14,7 @@ STATE_KEYS = ('abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_succ
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-abs-db')
-    secrets_crypto.reset_cache()
-    Database._instance = None  # type: ignore[attr-defined]
-    instance = Database(data_dir=str(tmp_path))
-    yield instance
-    Database._instance = None  # type: ignore[attr-defined]
-    secrets_crypto.reset_cache()
+    yield from sync_db(tmp_path, monkeypatch, passphrase='test-pass-abs-db')
 
 
 def test_upgrade_creates_tables_and_column_and_loses_no_rows(tmp_path):

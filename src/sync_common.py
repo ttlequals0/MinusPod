@@ -3,9 +3,11 @@ import fcntl
 import os
 from datetime import datetime, timezone
 
+from community_hold import backoff_delay
 from database.settings import registry_bool
+from utils.constants import DEFAULT_FEED_KIND
 from utils.paths import resolve_data_dir
-from utils.time import parse_iso_utc
+from utils.time import iso_after, parse_iso_utc
 
 FEED_KINDS = ('subscribed', 'youtube', 'local', 'recents')
 
@@ -20,7 +22,7 @@ def field_error(label: str, exc: ValueError) -> str:
 
 
 def feed_kind(row: dict) -> str:
-    return row.get('feed_type') or 'subscribed'
+    return row.get('feed_type') or DEFAULT_FEED_KIND
 
 
 def enabled_feed_kinds(db, switches: dict[str, str]) -> set[str]:
@@ -36,6 +38,47 @@ def clear_if_set(db, *keys: str) -> None:
     for key in keys:
         if db.get_setting(key):
             db.clear_setting(key)
+
+
+def text_setting(db, key: str) -> str | None:
+    return db.get_setting(key) or None
+
+
+def sync_state(enabled: bool, blocked: str | None, last_error: str | None, pending) -> str:
+    """off, blocked, error, pending or idle; pending is a zero-argument callable, asked only when it matters."""
+    if not enabled:
+        return 'off'
+    if blocked:
+        return 'blocked'
+    if last_error:
+        return 'error'
+    return 'pending' if pending() else 'idle'
+
+
+def schedule_retry(db, prefix: str, error: str) -> None:
+    """Count a failed pass, back the next attempt off and record the error."""
+    attempts = db.get_setting_int(f'{prefix}_attempts') + 1
+    set_text(db, f'{prefix}_attempts', attempts)
+    set_text(db, f'{prefix}_next_attempt_at', iso_after(backoff_delay(attempts)))
+    set_text(db, f'{prefix}_last_error', error)
+
+
+def reset_retry(db, prefix: str) -> None:
+    if db.get_setting_int(f'{prefix}_attempts'):
+        set_text(db, f'{prefix}_attempts', 0)
+    clear_if_set(db, f'{prefix}_next_attempt_at')
+
+
+def retry_gate(snap, prefix: str, stopping, settings_unchanged: bool = True) -> bool | None:
+    """False when a pass must not run yet, True when a retry is due, None when the caller decides.
+
+    A stopping error holds the pass only while settings_unchanged."""
+    next_attempt = parse_iso_utc(snap.rows.get(f'{prefix}_next_attempt_at') or None)
+    if next_attempt:
+        return datetime.now(timezone.utc) >= next_attempt
+    if snap.rows.get(f'{prefix}_last_error') in stopping and settings_unchanged:
+        return False
+    return None
 
 
 def run_exclusive(lock_name: str, run, busy):

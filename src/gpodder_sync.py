@@ -2,23 +2,22 @@
 import ipaddress
 import json
 import logging
-from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import gpodder_client
 from base_url import configured_base_url
-from community_hold import backoff_delay
 from database.settings import (
     GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_default,
     registry_int,
 )
 from feed_build_support import active_feed_key
 from sync_common import (
-    FEED_KINDS, SettingsSnapshot, UrlReasonError, clear_if_set, enabled_feed_kinds, feed_kind, field_error,  # noqa: F401
-    run_exclusive, set_text,
+    FEED_KINDS, SettingsSnapshot, UrlReasonError, clear_if_set, enabled_feed_kinds, feed_kind, reset_retry,
+    retry_gate, run_exclusive, schedule_retry, set_text, sync_state, text_setting,
 )
 from utils.opml import modified_feed_url
-from utils.time import iso_after, parse_iso_utc, utc_now_iso
+from utils.sync_http import normalize_server_url
+from utils.time import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +49,7 @@ def server_url_text(value) -> str:
     reason = gpodder_client.valid_gpodder_server_url(value) if value else None
     if reason:
         raise UrlReasonError(reason)
-    return gpodder_client.normalize_server_url(value) if value else ''
+    return normalize_server_url(value) if value else ''
 
 
 def username_text(value) -> str:
@@ -81,7 +80,7 @@ def target_devices_text(value, own_device: str) -> str:
 def saved_account(db) -> tuple[str, str]:
     """Saved (normalised server URL, username)."""
     server = registry_current_value(db, 'gpodder_server_url') or ''
-    return (gpodder_client.normalize_server_url(server) if server else '',
+    return (normalize_server_url(server) if server else '',
             registry_current_value(db, 'gpodder_username') or '')
 
 
@@ -130,32 +129,19 @@ def _blocked_reason(db) -> str | None:
     return _base_url_reason(configured_base_url(db).strip())
 
 
-def _text(db, key: str) -> str | None:
-    return db.get_setting(key) or None
-
-
 def status(db) -> dict:
     """State, blocked reason and run history for the settings page."""
-    blocked = None
-    last_error = _text(db, 'gpodder_last_error')
-    if not registry_bool(db, 'gpodder_enabled'):
-        state = 'off'
-    else:
-        blocked = _blocked_reason(db) or ('password_unreadable' if last_error == 'password_unreadable' else None)
-        if blocked:
-            state = 'blocked'
-        elif last_error:
-            state = 'error'
-        elif db.get_setting_int('gpodder_change_seq') != db.get_setting_int('gpodder_synced_seq'):
-            state = 'pending'
-        else:
-            state = 'idle'
+    last_error = text_setting(db, 'gpodder_last_error')
+    enabled = registry_bool(db, 'gpodder_enabled')
+    blocked = enabled and (_blocked_reason(db) or ('password_unreadable' if last_error == 'password_unreadable' else None))
+    state = sync_state(enabled, blocked or None, last_error,
+                       lambda: db.get_setting_int('gpodder_change_seq') != db.get_setting_int('gpodder_synced_seq'))
     return {
         'state': state,
-        'blockedReason': blocked,
-        'lastSuccessAt': _text(db, 'gpodder_last_success_at'),
+        'blockedReason': blocked or None,
+        'lastSuccessAt': text_setting(db, 'gpodder_last_success_at'),
         'lastError': last_error,
-        'nextAttemptAt': _text(db, 'gpodder_next_attempt_at'),
+        'nextAttemptAt': text_setting(db, 'gpodder_next_attempt_at'),
         'pushed': db.gpodder_pushed_counts(),
     }
 
@@ -236,16 +222,11 @@ def _push_device(db, server, username, password, device, adds, removes) -> tuple
 
 def _finish(db, seq: int, fatal: str | None, errors: list[str]) -> None:
     if fatal == 'retry':
-        attempts = db.get_setting_int('gpodder_attempts') + 1
-        set_text(db, 'gpodder_attempts', attempts)
-        set_text(db, 'gpodder_next_attempt_at', iso_after(backoff_delay(attempts)))
-        set_text(db, 'gpodder_last_error', 'server_unreachable')
+        schedule_retry(db, 'gpodder', 'server_unreachable')
         return
     set_text(db, 'gpodder_synced_seq', seq)
     set_text(db, 'gpodder_last_check_at', utc_now_iso())
-    if db.get_setting_int('gpodder_attempts'):
-        set_text(db, 'gpodder_attempts', 0)
-    clear_if_set(db, 'gpodder_next_attempt_at')
+    reset_retry(db, 'gpodder')
     if errors:
         set_text(db, 'gpodder_last_error', errors[0])
         return
@@ -275,7 +256,7 @@ def _run(db) -> dict:
         set_text(db, 'gpodder_last_error', 'password_unreadable')
         return {'ran': False, 'ok': False, 'detail': 'password_unreadable', 'devices': {}}
     server, username, password = creds
-    identity = f'{gpodder_client.normalize_server_url(server)}\n{username}'
+    identity = f'{normalize_server_url(server)}\n{username}'
     if db.get_setting('gpodder_identity') != identity:
         db.gpodder_clear_pushed()
         set_text(db, 'gpodder_device_registered', '')
@@ -316,17 +297,16 @@ def gpodder_tick(db=None) -> None:
     snap = SettingsSnapshot(db.gpodder_settings())
     if not registry_bool(snap, 'gpodder_enabled'):
         return
-    next_attempt = parse_iso_utc(snap.rows.get('gpodder_next_attempt_at') or None)
-    if next_attempt:
-        if datetime.now(timezone.utc) < next_attempt:
-            return
-    elif snap.rows.get('gpodder_last_error') in STOPPING_ERRORS and snap.as_int('gpodder_change_seq') == snap.as_int('gpodder_synced_seq'):
+    changed = snap.as_int('gpodder_change_seq') != snap.as_int('gpodder_synced_seq')
+    gate = retry_gate(snap, 'gpodder', STOPPING_ERRORS, settings_unchanged=not changed)
+    if gate is False:
         return
-    elif snap.as_int('gpodder_change_seq') != snap.as_int('gpodder_synced_seq'):
-        if not snap.elapsed('gpodder_changed_at', registry_int(snap, 'gpodder_settle_seconds')):
-            return
-    else:
-        hours = registry_int(snap, 'gpodder_full_check_hours')
-        if hours <= 0 or not snap.elapsed('gpodder_last_check_at', hours * 3600):
-            return
+    if gate is None:
+        if changed:
+            if not snap.elapsed('gpodder_changed_at', registry_int(snap, 'gpodder_settle_seconds')):
+                return
+        else:
+            hours = registry_int(snap, 'gpodder_full_check_hours')
+            if hours <= 0 or not snap.elapsed('gpodder_last_check_at', hours * 3600):
+                return
     reconcile(db)

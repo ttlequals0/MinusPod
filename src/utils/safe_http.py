@@ -404,7 +404,8 @@ def safe_head(
         session.close()
 
 
-def safe_post(
+def safe_request(
+    method: str,
     url: str,
     trust: URLTrust,
     *,
@@ -418,13 +419,9 @@ def safe_post(
     session: requests.Session | None = None,
     deadline: float | None = None,
 ) -> requests.Response:
-    """POST ``url`` via a session that revalidates every redirect hop.
+    """Send ``method`` to ``url`` with per-hop revalidation as in ``safe_get``; raises ``SSRFError`` on rejected URLs.
 
-    Same per-hop trust-tier revalidation as ``safe_get``. Raises ``SSRFError``
-    on rejected URLs. With ``stream=True`` the caller closes the response.
-    A caller-supplied ``session`` (from new_revalidating_session) is reused and
-    never closed here. ``deadline`` as in ``safe_get``.
-    """
+    A caller-supplied ``session`` is reused and never closed; with ``stream=True`` the caller closes the response."""
     _validate_for_tier(url, trust)
     owned = session is None
     if not owned and deadline is not None:
@@ -432,54 +429,30 @@ def safe_post(
         raise ValueError("deadline cannot be combined with a caller-supplied session")
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
-    return _send(session, owned, stream, timeout, deadline, lambda t: session.post(
-        url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream))
+    return _send(session, owned, stream, timeout, deadline, lambda t: session.request(
+        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream))
 
 
-def _safe_body_request(
-    method: str,
-    url: str,
-    trust: URLTrust,
-    *,
-    max_redirects: int,
-    timeout: float,
-    data,
-    headers: dict | None,
-    stream: bool,
-    deadline: float | None,
-) -> requests.Response:
-    _validate_for_tier(url, trust)
-    session = _RevalidatingSession(trust, max_redirects)
-    return _send(session, True, stream, timeout, deadline, lambda t: session.request(
-        method, url, timeout=t, data=data, headers=headers, stream=stream))
+def safe_post(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,
+              timeout: float = HTTP_TIMEOUT_FETCH, data=None, json=None, files=None, headers: dict | None = None,
+              stream: bool = False, session: requests.Session | None = None,
+              deadline: float | None = None) -> requests.Response:
+    """POST via ``safe_request``."""
+    return safe_request('POST', url, trust, max_redirects=max_redirects, timeout=timeout, data=data, json=json,
+                        files=files, headers=headers, stream=stream, session=session, deadline=deadline)
 
 
-def safe_patch(
-    url: str,
-    trust: URLTrust,
-    *,
-    max_redirects: int = HTTP_MAX_REDIRECTS_API,
-    timeout: float = HTTP_TIMEOUT_FETCH,
-    data=None,
-    headers: dict | None = None,
-    stream: bool = False,
-    deadline: float | None = None,
-) -> requests.Response:
-    """PATCH ``url`` with the same per-hop revalidation as ``safe_post``; with ``stream=True`` the caller closes it."""
-    return _safe_body_request('PATCH', url, trust, max_redirects=max_redirects, timeout=timeout,
-                              data=data, headers=headers, stream=stream, deadline=deadline)
+def safe_patch(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,
+               timeout: float = HTTP_TIMEOUT_FETCH, data=None, headers: dict | None = None, stream: bool = False,
+               session: requests.Session | None = None, deadline: float | None = None) -> requests.Response:
+    """PATCH via ``safe_request``."""
+    return safe_request('PATCH', url, trust, max_redirects=max_redirects, timeout=timeout, data=data,
+                        headers=headers, stream=stream, session=session, deadline=deadline)
 
 
-def safe_delete(
-    url: str,
-    trust: URLTrust,
-    *,
-    max_redirects: int = HTTP_MAX_REDIRECTS_API,
-    timeout: float = HTTP_TIMEOUT_FETCH,
-    headers: dict | None = None,
-    stream: bool = False,
-    deadline: float | None = None,
-) -> requests.Response:
-    """DELETE ``url`` with the same per-hop revalidation as ``safe_post``; with ``stream=True`` the caller closes it."""
-    return _safe_body_request('DELETE', url, trust, max_redirects=max_redirects, timeout=timeout,
-                              data=None, headers=headers, stream=stream, deadline=deadline)
+def safe_delete(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,
+                timeout: float = HTTP_TIMEOUT_FETCH, headers: dict | None = None, stream: bool = False,
+                session: requests.Session | None = None, deadline: float | None = None) -> requests.Response:
+    """DELETE via ``safe_request``."""
+    return safe_request('DELETE', url, trust, max_redirects=max_redirects, timeout=timeout, headers=headers,
+                        stream=stream, session=session, deadline=deadline)

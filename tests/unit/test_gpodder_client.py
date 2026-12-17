@@ -7,6 +7,7 @@ import pytest
 import requests
 
 import gpodder_client as gc
+from utils.sync_http import normalize_server_url
 
 BASE = 'https://sync.example.com'
 
@@ -156,4 +157,16 @@ def test_followed_redirect_error_is_redirect_not_retry(get):
     ('https://sync.example.com', 'https://sync.example.com'),
 ])
 def test_normalize_server_url(raw, expected):
-    assert gc.normalize_server_url(raw) == expected
+    assert normalize_server_url(raw) == expected
+
+
+@pytest.mark.parametrize('host', ['0.0.0.0', '0.1.2.3', '240.0.0.1', '255.255.255.255', '[::]', '[fd00:ec2::254]',
+                                  '[::ffff:240.0.0.1]', '[::ffff:0.0.0.0]'])
+def test_url_refuses_unspecified_reserved_and_metadata_literals(host):
+    # These were accepted before the plain-HTTP check was shared with Audiobookshelf.
+    assert gc.valid_gpodder_server_url(f'http://{host}')
+
+
+@pytest.mark.parametrize('host', ['[::ffff:10.0.0.1]', '[::ffff:127.0.0.1]', '192.0.2.1'])
+def test_url_still_accepts_mapped_private_literals(host):
+    assert gc.valid_gpodder_server_url(f'http://{host}') is None

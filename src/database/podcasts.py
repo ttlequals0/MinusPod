@@ -492,8 +492,7 @@ class PodcastMixin:
         """Create a new podcast. Returns podcast ID.
 
         New feeds get own_episode_guids=1 (#598). feed_type is immutable after
-        creation (not in update_podcast's whitelist). backfill_pending marks a feed
-        added through the add flow so its first discovery applies feed_add_backfill_count.
+        creation (not in update_podcast's whitelist). backfill_pending marks a feed added through the add flow.
         """
         own_conn = conn is None
         if own_conn:
@@ -509,12 +508,6 @@ class PodcastMixin:
         if own_conn:
             conn.commit()
         return cursor.lastrowid
-
-    def clear_backfill_pending(self, slug: str) -> None:
-        """Mark a feed's add-time backfill as consumed."""
-        conn = self.get_connection()
-        conn.execute("UPDATE podcasts SET backfill_pending = 0 WHERE slug = ?", (slug,))
-        conn.commit()
 
     def update_podcast(self, slug: str, conn=None, **kwargs) -> bool:
         """Update podcast fields. Pass conn to join an existing transaction
@@ -534,7 +527,7 @@ class PodcastMixin:
                 'title', 'description', 'artwork_url', 'artwork_cached',
                 'last_checked_at', 'last_refresh_attempt_at',
                 'source_url', 'network_id', 'dai_platform', 'dai_platform_hint', 'source_guid', 'source_guid_status',
-                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override', 'abs_sync_excluded',
+                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override', 'abs_sync_excluded', 'backfill_pending',
                 'auto_process_max_age_hours_override',
                 'language_override', 'download_user_agent_override', 'feed_user_agent_override',
                 'title_override', 'description_override', 'detection_notes', 'detection_mode', 'chapter_notes',

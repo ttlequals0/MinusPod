@@ -7,9 +7,8 @@ import pytest
 
 import gpodder_client
 import gpodder_sync
-import secrets_crypto
-from database import Database
 from gpodder_client import Result
+from tests.sync_helpers import RecordingFake, sync_db
 from utils.time import utc_now_iso
 
 BASE = 'https://pods.example.com'
@@ -18,25 +17,17 @@ SERVER = 'https://sync.example.com'
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-gpodder-sync')
-    monkeypatch.setenv('DATA_DIR', str(tmp_path))
-    monkeypatch.setenv('BASE_URL', BASE)
-    secrets_crypto.reset_cache()
-    Database._instance = None  # type: ignore[attr-defined]
-    instance = Database(data_dir=str(tmp_path))
-    instance.set_setting('gpodder_enabled', 'true', is_default=False)
-    instance.set_setting('gpodder_server_url', SERVER, is_default=False)
-    instance.set_setting('gpodder_username', 'alice', is_default=False)
-    instance.set_secret('gpodder_password', 'pw')
-    yield instance
-    Database._instance = None  # type: ignore[attr-defined]
-    secrets_crypto.reset_cache()
+    yield from sync_db(
+        tmp_path, monkeypatch, passphrase='test-pass-gpodder-sync', base_url=BASE,
+        settings={'gpodder_enabled': 'true', 'gpodder_server_url': SERVER, 'gpodder_username': 'alice'},
+        secrets={'gpodder_password': 'pw'})
 
 
-class FakeClient:
+class FakeClient(RecordingFake):
     """Records upload_changes calls; `script` maps device id to a list of Results (last repeats)."""
 
     def __init__(self, monkeypatch):
+        super().__init__(monkeypatch, gpodder_client, ())
         self.uploads = []
         self.registers = []
         self.script = {}

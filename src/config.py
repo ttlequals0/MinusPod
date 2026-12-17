@@ -3085,6 +3085,9 @@ SETTING_CONSTRAINTS = {
     'community_snapshots_keep': SettingConstraint(
         'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
+    'gpodder_settle_seconds': SettingConstraint('int', 0, 600),
+    'gpodder_full_check_hours': SettingConstraint('int', 0, 168),
+    'abs_max_episodes_to_keep': SettingConstraint('int', 0, 1000),
     'whisper_cpu_threads': SettingConstraint('int', 0, 64),
     'community_consent': SettingConstraint('choice', options=CONSENTS),
     'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),

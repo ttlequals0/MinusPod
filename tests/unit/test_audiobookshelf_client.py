@@ -7,6 +7,7 @@ import pytest
 import requests
 
 import audiobookshelf_client as ac
+from utils.sync_http import normalize_server_url
 
 BASE = 'https://abs.example.com'
 TOKEN = 'example-token-value'
@@ -58,29 +59,29 @@ def test_url_refuses(url):
 
 
 def test_http_hostname_resolving_only_to_private_addresses_is_accepted():
-    with patch('audiobookshelf_client.resolve_and_check', return_value=_addrinfo('192.168.1.9', '10.0.0.2')):
+    with patch('utils.url.resolve_and_check', return_value=_addrinfo('192.168.1.9', '10.0.0.2')):
         assert ac.valid_server_url('http://abs.lan:13378') is None
 
 
 @pytest.mark.parametrize('addresses', [('8.8.8.8',), ('192.168.1.9', '8.8.8.8'), ('224.0.0.1',)])
 def test_http_hostname_resolving_to_any_public_or_multicast_address_is_refused(addresses):
-    with patch('audiobookshelf_client.resolve_and_check', return_value=_addrinfo(*addresses)):
+    with patch('utils.url.resolve_and_check', return_value=_addrinfo(*addresses)):
         assert ac.valid_server_url('http://abs.example.com') == ac.HTTP_REASON
 
 
 def test_http_hostname_resolving_to_metadata_address_is_refused():
     from utils.url import SSRFError
-    with patch('audiobookshelf_client.resolve_and_check', side_effect=SSRFError('Blocked cloud metadata IP')):
+    with patch('utils.url.resolve_and_check', side_effect=SSRFError('Blocked cloud metadata IP')):
         assert ac.valid_server_url('http://abs.example.com') == ac.HTTP_REASON
 
 
 def test_http_hostname_that_does_not_resolve_is_refused_with_its_own_reason():
-    with patch('audiobookshelf_client.resolve_and_check', side_effect=socket.gaierror(socket.EAI_NONAME, 'x')):
+    with patch('utils.url.resolve_and_check', side_effect=socket.gaierror(socket.EAI_NONAME, 'x')):
         assert 'resolve' in ac.valid_server_url('http://nowhere.invalid')
 
 
 def test_resolve_false_skips_the_lookup():
-    with patch('audiobookshelf_client.resolve_and_check') as lookup:
+    with patch('utils.url.resolve_and_check') as lookup:
         assert ac.valid_server_url('http://abs.lan', resolve=False) is None
     lookup.assert_not_called()
 
@@ -142,16 +143,16 @@ def test_libraries_keep_podcast_libraries_with_their_folders(transport):
     assert r.data == [{'id': 'lib_p', 'name': 'Podcasts', 'folders': [{'id': 'fol_1', 'path': '/podcasts'}]}]
 
 
-def test_find_item_by_feed_url_ignores_trailing_slash_and_key(transport):
+def test_library_feed_urls_and_matching_ignore_trailing_slash_and_key(transport):
     transport['GET'].return_value = FakeResp(200, _body({'results': [
         {'id': 'li_other', 'media': {'metadata': {'feedUrl': 'https://pods.example.com/other'}}},
-        {'id': 'li_1', 'media': {'metadata': {'feedUrl': 'https://Pods.Example.com/example-podcast/?key=old'}}}]}))
-    r = ac.find_item_by_feed_url(BASE, TOKEN, 'lib_p', 'https://pods.example.com/example-podcast?key=new')
-    assert r.ok and r.data == 'li_1'
+        {'id': 'li_1', 'media': {'metadata': {'feedUrl': 'https://Pods.Example.com/example-podcast/?key=old'}}},
+        {'id': 'li_2', 'media': {'metadata': {}}}, 'junk']}))
+    r = ac.list_library_feed_urls(BASE, TOKEN, 'lib_p')
     assert transport['GET'].call_args.args[0] == f'{BASE}/api/libraries/lib_p/items?limit=0'
-    assert transport['GET'].call_args.kwargs.get('headers')
-    none = ac.find_item_by_feed_url(BASE, TOKEN, 'lib_p', 'https://pods.example.com/missing')
-    assert none.ok and none.data is None
+    assert [i['id'] for i in r.data] == ['li_other', 'li_1']
+    assert ac.item_id_for_feed_url(r.data, 'https://pods.example.com/example-podcast?key=new') == 'li_1'
+    assert ac.item_id_for_feed_url(r.data, 'https://pods.example.com/missing') is None
 
 
 def test_create_podcast_request_shape_and_auto_download_on(transport):
@@ -219,7 +220,7 @@ def test_path_segments_are_encoded(transport):
     ('https://abs.example.com:13378/Base//', 'https://abs.example.com:13378/Base'),
 ])
 def test_normalize_server_url(raw, expected):
-    assert ac.normalize_server_url(raw) == expected
+    assert normalize_server_url(raw) == expected
 
 
 def test_feed_url_identity_tolerates_a_bad_port():
@@ -267,7 +268,7 @@ def test_every_request_checks_the_server_url_with_dns_before_sending(transport):
     calls = []
     with patch('audiobookshelf_client.valid_server_url', side_effect=lambda url, resolve=True: calls.append(resolve)):
         ac.list_podcast_libraries(BASE, TOKEN)
-        ac.find_item_by_feed_url(BASE, TOKEN, 'l', 'https://x/y')
+        ac.list_library_feed_urls(BASE, TOKEN, 'l')
         ac.create_podcast(BASE, TOKEN, 'l', 'f', '/p/x', {})
         ac.get_item_episode_urls(BASE, TOKEN, 'i')
         ac.get_queued_download_urls(BASE, TOKEN, 'i')

@@ -1,11 +1,9 @@
 """Audiobookshelf API client. Every call returns a Result and never raises."""
-import ipaddress
-import socket
 from urllib.parse import parse_qsl, urlsplit
 
-from utils.sync_http import Result, normalize_server_url, path_segment as _seg, send_json  # noqa: F401 - normalize_server_url is re-exported
+from utils.sync_http import Result, path_segment as _seg, send_json
 from utils.url import (
-    SSRFError, URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, check_resolved_ip, resolve_and_check,
+    PLAIN_HTTP_UNRESOLVED, URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, plain_http_reason,
     url_structure_problem,
 )
 
@@ -17,41 +15,11 @@ NOT_ADMIN_DETAIL = 'The API key works but its user is not an admin. The key must
 HTTP_REASON = 'Plain HTTP is only allowed for localhost and private-network hosts'
 
 
-def _private_address(addr) -> bool:
-    """Loopback or private, never multicast, reserved, unspecified or link-local."""
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
-    if addr.is_loopback:  # ::1 sits inside Python's reserved ::/8, so test it first
-        return True
-    if addr.is_multicast or addr.is_reserved or addr.is_unspecified or addr.is_link_local:
-        return False
-    return addr.is_private
-
-
 def _plain_http_reason(host: str, port: int, resolve: bool) -> str | None:
-    """None when plain HTTP is acceptable for the host: localhost, a private literal or a name resolving only to private addresses."""
-    if host == 'localhost':
+    reason = plain_http_reason(host, port, 'resolve' if resolve else 'accept')
+    if reason is None:
         return None
-    try:
-        literal = ipaddress.ip_address(host)
-    except ValueError:
-        literal = None
-    if literal is not None:
-        try:
-            check_resolved_ip(str(literal), allow_private=True)
-        except SSRFError:
-            return HTTP_REASON
-        return None if _private_address(literal) else HTTP_REASON
-    if not resolve:
-        return None
-    try:
-        infos = resolve_and_check(host, port, allow_private=True)
-    except SSRFError:
-        return HTTP_REASON
-    except (socket.gaierror, OSError):
-        return 'Could not resolve the server host name'
-    addresses = [ipaddress.ip_address(info[4][0]) for info in infos]
-    return None if all(_private_address(a) for a in addresses) else HTTP_REASON
+    return 'Could not resolve the server host name' if reason == PLAIN_HTTP_UNRESOLVED else HTTP_REASON
 
 
 def valid_server_url(url: str, resolve: bool = True) -> str | None:
@@ -114,22 +82,27 @@ def list_podcast_libraries(server: str, token: str) -> Result:
     return Result(True, result.status, 'ok', '', libraries)
 
 
-def find_item_by_feed_url(server: str, token: str, library_id: str, feed_url: str) -> Result:
-    """data is the id of the library item whose feed URL matches, or None."""
+def list_library_feed_urls(server: str, token: str, library_id: str) -> Result:
+    """The library's podcasts as [{id, feedUrl}]."""
     result = _send('GET', server, f'/api/libraries/{_seg(library_id)}/items?limit=0', token,
                    max_bytes=LARGE_BODY_BYTES)
     if not result.ok:
         return result
-    wanted = feed_url_identity(feed_url)
     rows = result.data.get('results') if isinstance(result.data, dict) else None
+    items = []
     for item in rows if isinstance(rows, list) else []:
         if not isinstance(item, dict):
             continue
         metadata = (item.get('media') or {}).get('metadata') or {}
-        if (isinstance(item.get('id'), str) and isinstance(metadata.get('feedUrl'), str)
-                and feed_url_identity(metadata['feedUrl']) == wanted):
-            return Result(True, result.status, 'ok', '', item['id'])
-    return Result(True, result.status, 'ok', '', None)
+        if isinstance(item.get('id'), str) and isinstance(metadata.get('feedUrl'), str):
+            items.append({'id': item['id'], 'feedUrl': metadata['feedUrl']})
+    return Result(True, result.status, 'ok', '', items)
+
+
+def item_id_for_feed_url(items: list[dict], feed_url: str) -> str | None:
+    """The id of the listed podcast whose feed URL matches, ignoring a trailing slash and the key value."""
+    wanted = feed_url_identity(feed_url)
+    return next((i['id'] for i in items if feed_url_identity(i['feedUrl']) == wanted), None)
 
 
 def create_podcast(server: str, token: str, library_id: str, folder_id: str, path: str,
@@ -192,10 +165,7 @@ def get_user_type(server: str, token: str) -> Result:
 
 
 def check_connection(server: str, token: str) -> Result:
-    """Probe with the library list, then the user type; data is the number of podcast libraries.
-
-    A user who is not root or admin fails as kind auth, since only those can create podcasts.
-    """
+    """Probe the library list and the user type; a user who is not root or admin fails as kind auth."""
     result = list_podcast_libraries(server, token)
     if not result.ok:
         return result

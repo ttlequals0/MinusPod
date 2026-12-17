@@ -8,8 +8,7 @@ import pytest
 
 import audiobookshelf_client as ac
 import audiobookshelf_sync as sync
-import secrets_crypto
-from database import Database
+from tests.sync_helpers import RecordingFake, sync_db
 from utils.episode_paths import episode_relative_path
 from utils.sync_http import Result
 
@@ -24,57 +23,29 @@ EP1, EP2, EP3 = 'a1b2c3d4e5f6', 'b2c3d4e5f6a1', 'c3d4e5f6a1b2'
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-abs-sync')
-    monkeypatch.setenv('DATA_DIR', str(tmp_path))
-    monkeypatch.setenv('BASE_URL', BASE)
-    secrets_crypto.reset_cache()
-    Database._instance = None  # type: ignore[attr-defined]
-    instance = Database(data_dir=str(tmp_path))
-    for key, value in (('abs_enabled', 'true'), ('abs_server_url', SERVER), ('abs_library_id', 'lib_p'),
-                       ('abs_folder_id', 'fol_1'), ('abs_enabled_at', ENABLED_AT)):
-        instance.set_setting(key, value, is_default=False)
-    instance.set_secret('abs_api_key', TOKEN)
-    yield instance
-    Database._instance = None  # type: ignore[attr-defined]
-    secrets_crypto.reset_cache()
+    yield from sync_db(
+        tmp_path, monkeypatch, passphrase='test-pass-abs-sync', base_url=BASE,
+        settings={'abs_enabled': 'true', 'abs_server_url': SERVER, 'abs_library_id': 'lib_p',
+                  'abs_folder_id': 'fol_1', 'abs_enabled_at': ENABLED_AT},
+        secrets={'abs_api_key': TOKEN})
 
 
-class FakeAbs:
+class FakeAbs(RecordingFake):
     """In-memory Audiobookshelf; `fail` maps a function name to a callable(args) -> Result or None."""
 
     def __init__(self, monkeypatch):
-        self.calls = []
+        super().__init__(monkeypatch, ac, (
+            'list_podcast_libraries', 'list_library_feed_urls', 'create_podcast', 'get_item_episode_urls',
+            'get_queued_download_urls', 'download_episodes', 'update_feed_url', 'delete_item'))
         self.items = {}
-        self.fail = {}
         self.counter = 0
         self.libraries = [{'id': 'lib_p', 'name': 'Podcasts', 'folders': [{'id': 'fol_1', 'path': '/podcasts'}]}]
-        for name in ('list_podcast_libraries', 'find_item_by_feed_url', 'create_podcast', 'get_item_episode_urls',
-                     'get_queued_download_urls', 'download_episodes', 'update_feed_url', 'delete_item'):
-            monkeypatch.setattr(ac, name, self._wrap(name))
-
-    def _wrap(self, name):
-        def call(server, token, *args):
-            assert token == TOKEN and server == SERVER
-            self.calls.append((name, args))
-            hook = self.fail.get(name)
-            if hook and (result := hook(args)) is not None:
-                return result
-            return getattr(self, f'_{name}')(*args)
-        return call
-
-    def names(self):
-        return [c[0] for c in self.calls]
-
-    def args(self, name):
-        return [c[1] for c in self.calls if c[0] == name]
 
     def _list_podcast_libraries(self):
         return Result(True, 200, 'ok', '', self.libraries)
 
-    def _find_item_by_feed_url(self, library_id, feed_url):
-        wanted = ac.feed_url_identity(feed_url)
-        found = next((i for i, v in self.items.items() if ac.feed_url_identity(v['feed_url']) == wanted), None)
-        return Result(True, 200, 'ok', '', found)
+    def _list_library_feed_urls(self, library_id):
+        return Result(True, 200, 'ok', '', [{'id': i, 'feedUrl': v['feed_url']} for i, v in self.items.items()])
 
     def _create_podcast(self, library_id, folder_id, path, metadata, keep=0):
         self.counter += 1
@@ -394,7 +365,7 @@ def test_one_feed_failing_does_not_block_another(db, abs_):
 def test_auth_error_stops_retries_until_settings_change(db, abs_):
     feed(db)
     episode(db, EP1)
-    abs_.fail['find_item_by_feed_url'] = lambda a: Result(False, 403, 'auth', 'admin')
+    abs_.fail['list_library_feed_urls'] = lambda a: Result(False, 403, 'auth', 'admin')
     sync.audiobookshelf_tick(db)
     assert db.get_setting('abs_last_error') == 'token_refused'
     assert db.get_setting('abs_next_attempt_at') is None
@@ -411,7 +382,7 @@ def test_auth_error_stops_retries_until_settings_change(db, abs_):
 def test_network_failure_backs_off_and_the_tick_waits(db, abs_):
     feed(db)
     episode(db, EP1)
-    abs_.fail['find_item_by_feed_url'] = lambda a: Result(False, None, 'retry', 'request failed')
+    abs_.fail['list_library_feed_urls'] = lambda a: Result(False, None, 'retry', 'request failed')
     sync.audiobookshelf_tick(db)
     first = db.get_setting('abs_next_attempt_at')
     assert db.get_setting_int('abs_attempts') == 1 and first
@@ -446,6 +417,8 @@ def test_unreadable_token_makes_no_calls_and_blocks(db, abs_, monkeypatch):
 
 
 def test_missing_base_url_or_configuration_blocks(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
     monkeypatch.delenv('BASE_URL')
     db.set_setting('base_url', '', is_default=False)
     assert sync.status(db)['blockedReason'] == 'base_url_unset'
@@ -471,7 +444,7 @@ def test_changing_server_or_library_forgets_what_was_handed_over(db, abs_):
     abs_.libraries = [{'id': 'lib_q', 'name': 'Q', 'folders': [{'id': 'fol_1', 'path': '/q'}]}]
     sync.reconcile(db)
     assert [r['library_id'] for r in db.abs_podcast_rows()] == ['lib_q']
-    assert abs_.names().count('find_item_by_feed_url') == 2  # looked up again on the new library
+    assert abs_.names().count('list_library_feed_urls') == 2  # listed again for the new library
     assert db.abs_counts() == {'podcasts': 1, 'episodes': 1}
 
 
@@ -548,3 +521,73 @@ def test_recents_has_no_switch_and_is_never_synced(db, abs_):
     episode(db, EP1, slug='recents-feed')
     sync.reconcile(db)
     assert abs_.calls == []
+
+
+def test_library_list_is_fetched_once_per_pass_for_every_new_feed(db, abs_):
+    feed(db)
+    feed(db, OTHER, title='Other Podcast')
+    episode(db, EP1)
+    episode(db, EP2, slug=OTHER)
+    sync.reconcile(db)
+    assert abs_.names().count('list_library_feed_urls') == 1
+    assert abs_.names().count('create_podcast') == 2
+
+
+class _Counting:
+    """Counts what the idle tick touches: queries, secret reads, lock opens and the pass object."""
+
+    def __init__(self, db, monkeypatch):
+        self.queries = 0
+        self.secrets = 0
+        self.locks = 0
+        self.passes = 0
+        real_get_secret = db.get_secret
+        monkeypatch.setattr(db, 'get_secret', lambda key: (setattr(self, 'secrets', self.secrets + 1), real_get_secret(key))[1])
+        monkeypatch.setattr(sync, 'run_exclusive', lambda *a, **k: setattr(self, 'locks', self.locks + 1))
+        real_pass = sync._Pass
+        monkeypatch.setattr(sync, '_Pass', lambda *a: setattr(self, 'passes', self.passes + 1) or real_pass(*a))
+        for name in ('abs_settings', 'abs_podcast_rows', 'abs_candidate_episodes'):
+            real = getattr(db, name)
+            monkeypatch.setattr(db, name, self._count(real))
+
+    def _count(self, real):
+        def call(*args):
+            self.queries += 1
+            return real(*args)
+        return call
+
+
+def test_off_tick_costs_one_settings_read_and_nothing_else(db, abs_, monkeypatch):
+    db.set_setting('abs_enabled', 'false', is_default=False)
+    seen = _Counting(db, monkeypatch)
+    sync.audiobookshelf_tick(db)
+    assert (seen.queries, seen.secrets, seen.locks, seen.passes) == (1, 0, 0, 0)
+
+
+def test_idle_tick_reads_settings_once_and_skips_the_key_lock_and_pass(db, abs_, monkeypatch):
+    feed(db)
+    sync.reconcile(db)
+    seen = _Counting(db, monkeypatch)
+    sync.audiobookshelf_tick(db)
+    # One settings read, one podcast-row query and one candidate query.
+    assert seen.queries == 3 and (seen.secrets, seen.locks, seen.passes) == (0, 0, 0)
+    assert abs_.calls == []
+
+
+def test_idle_tick_writes_nothing_once_the_first_pass_is_recorded(db, abs_, monkeypatch):
+    feed(db)
+    sync.reconcile(db)
+    stamp = db.get_setting('abs_last_success_at')
+    writes = []
+    real_set = db.set_setting
+    monkeypatch.setattr(db, 'set_setting', lambda *a, **k: writes.append(a) or real_set(*a, **k))
+    sync.audiobookshelf_tick(db)
+    assert writes == [] and db.get_setting('abs_last_success_at') == stamp
+
+
+def test_tick_with_work_takes_the_lock(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    seen = _Counting(db, monkeypatch)
+    sync.audiobookshelf_tick(db)
+    assert seen.locks == 1
