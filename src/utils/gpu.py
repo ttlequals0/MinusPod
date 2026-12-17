@@ -212,7 +212,7 @@ def log_selected_gpu() -> None:
         _gpu_logged = summary is not None or pynvml is None or _nvml_ready is False
 
 
-def get_available_memory_gb(device: str = "cuda") -> tuple[float | None, str]:
+def get_available_memory_gb(device: str) -> tuple[float | None, str]:
     """Memory available for transcription as (GB, "gpu" | "system" | "unknown")."""
     if device == "cuda":
         gpu_mem = get_available_gpu_memory_gb()

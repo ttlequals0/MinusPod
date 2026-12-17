@@ -78,7 +78,7 @@ class TestUpdatesWhileChecksOff:
         import update_checker
         self._off(client)
         try:
-            with patch.dict(update_checker._cache, {'at': 0.0, 'releases': None}), \
+            with patch.dict(update_checker._cache, {'at': 0.0, 'releases': None, 'failure': None}), \
                     patch('update_checker.fetch_releases',
                           side_effect=AssertionError('network call')):
                 r = client.get('/api/v1/system/updates')
@@ -95,7 +95,7 @@ class TestUpdatesWhileChecksOff:
         import update_checker
         self._off(client)
         try:
-            with patch.dict(update_checker._cache, {'at': 0.0, 'releases': None}), \
+            with patch.dict(update_checker._cache, {'at': 0.0, 'releases': None, 'failure': None}), \
                     patch('update_checker.fetch_releases', return_value=[]) as f:
                 r = client.get('/api/v1/system/updates?refresh=true')
             assert r.status_code == 200, r.data

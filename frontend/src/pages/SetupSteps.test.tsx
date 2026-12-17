@@ -14,9 +14,10 @@ const mocks = vi.hoisted(() => ({
   completeSetup: vi.fn(),
   navigate: vi.fn(),
   refreshStatus: vi.fn(),
+  auth: { isPasswordSet: true },
 }));
 
-vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ refreshStatus: mocks.refreshStatus }) }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ refreshStatus: mocks.refreshStatus, isPasswordSet: mocks.auth.isPasswordSet }) }));
 
 vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light' }) }));
 vi.mock('../api/setup', () => ({ SETUP_STATE_QUERY_KEY: ['setup', 'state'], ...mocks }));
@@ -40,6 +41,7 @@ function renderSteps(s: SetupState) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.auth.isPasswordSet = true;
   mocks.saveBaseUrl.mockImplementation(async (v: string) => ({ baseUrl: { value: v, source: 'saved' } }));
   mocks.getEncryptionKey.mockResolvedValue('placeholder-key-0123456789');
   mocks.acknowledgeEncryptionKey.mockResolvedValue({ backupAcknowledged: true });
@@ -150,6 +152,24 @@ describe('SetupSteps', () => {
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(await screen.findByText('Step 3 of 3')).toBeTruthy();
     expect(mocks.acknowledgeEncryptionKey).not.toHaveBeenCalled();
+  });
+
+  it('does not request the key while no password is set, and shows why', async () => {
+    mocks.auth.isPasswordSet = false;
+    const user = userEvent.setup();
+    await keyStep(user);
+    expect((await screen.findByRole('alert')).textContent).toContain('Set the application password');
+    expect(mocks.getEncryptionKey).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mocks.refreshStatus).toHaveBeenCalled();
+    expect(mocks.getEncryptionKey).not.toHaveBeenCalled();
+  });
+
+  it('requests the key once when a password is set', async () => {
+    const user = userEvent.setup();
+    await keyStep(user);
+    expect(await screen.findByText('placeholder-key-0123456789')).toBeTruthy();
+    expect(mocks.getEncryptionKey).toHaveBeenCalledTimes(1);
   });
 
   it('skips the key step when it is acknowledged or not generated', () => {

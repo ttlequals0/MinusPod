@@ -47,8 +47,14 @@ function AddressStep({ state, onNext }: { state: SetupState; onNext: () => void 
 
 function KeyStep({ onNext }: { onNext: () => void }) {
   const queryClient = useQueryClient();
-  const { key, error: keyError, loading, load } = useEncryptionKey();
-  useEffect(load, [load]);
+  const { isPasswordSet, refreshStatus } = useAuth();
+  const { key, error: loadError, loading, load } = useEncryptionKey();
+  // The server refuses the key until a password is set, so do not ask.
+  useEffect(() => { if (isPasswordSet) load(); }, [isPasswordSet, load]);
+  const keyError = isPasswordSet
+    ? loadError
+    : 'Set the application password before viewing the encryption key';
+  const retry = isPasswordSet ? load : () => { void refreshStatus(); };
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +88,7 @@ function KeyStep({ onNext }: { onNext: () => void }) {
         </button>
         {keyError && (
           <>
-            <button type="button" onClick={load} className={btnCardGhost}>Try again</button>
+            <button type="button" onClick={retry} className={btnCardGhost}>Try again</button>
             {/* Moves on without acknowledging, so the Settings reminder stays. */}
             <button type="button" onClick={onNext} className={btnCardGhost}>Skip for now</button>
           </>

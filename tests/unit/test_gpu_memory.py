@@ -144,6 +144,14 @@ def test_unreadable_gpu_memory_warns_and_uses_system(monkeypatch, caplog):
     assert 'sizing chunks from system RAM' in caplog.text
 
 
+def test_cpu_device_does_not_warn_about_gpu_memory(monkeypatch, caplog):
+    monkeypatch.setattr(gpu, 'pynvml', None)
+    monkeypatch.setattr(gpu, 'get_available_system_memory_gb', lambda: 8.0)
+    with caplog.at_level(logging.WARNING, logger=gpu.logger.name):
+        assert gpu.get_available_memory_gb('cpu') == (8.0, 'system')
+    assert 'sizing chunks from system RAM' not in caplog.text
+
+
 class FakeCuda:
     def __init__(self, init_rc=0, get_rc=0, bus_rc=0):
         self.init_rc, self.get_rc, self.bus_rc = init_rc, get_rc, bus_rc

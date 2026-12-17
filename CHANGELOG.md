@@ -8,6 +8,15 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.28] - 2026-12-17
+
+### Fixed
+
+- Processing no longer fails with `unsupported format string passed to NoneType.__format__` on a host where available memory cannot be read, such as one without `/proc/meminfo` and without `psutil`. Every episode failed there before transcription started.
+- The `GPU memory unreadable, sizing chunks from system RAM` warning is logged only when the transcription device is `cuda`. A CPU host logged it twice per episode.
+- Update check: after a failed request to GitHub, MinusPod waits 5 minutes before asking again. Until then it answers from the last good list if it has one, and repeats the error if not. Before, every call to `GET /api/v1/system/updates` during an outage sent a new request. When GitHub answers with an error such as a rate limit, its message is now in the log line.
+- First-time setup no longer requests the encryption key when no password is set. The server refuses that request.
+
 ## [2.104.27] - 2026-12-16
 
 ### Added
