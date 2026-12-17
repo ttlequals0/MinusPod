@@ -289,11 +289,8 @@ def reconcile(db) -> dict:
                          lambda: {'ran': False, 'ok': False, 'detail': 'already running', 'devices': {}})
 
 
-def gpodder_tick(db=None) -> None:
+def gpodder_tick(db) -> None:
     """Background tick: run a pass for a due retry, a settled change or a due full check."""
-    if db is None:
-        from main_app import db as app_db  # main_app imports this module at load, so a top-level import cycles
-        db = app_db
     snap = SettingsSnapshot(db.gpodder_settings())
     if not registry_bool(snap, 'gpodder_enabled'):
         return
