@@ -23,6 +23,8 @@ export const DEFAULT_ALLOW = [
   '/community-patterns/network-stats',
   // fetched only on Refresh list; the demo has no sync configured
   '/settings/gpodder/devices',
+  // fetched only once a server and key are saved, and the demo has none
+  '/settings/audiobookshelf/libraries',
   // read only when a password is set, and the demo has none
   '/setup/state',
   // fetched only when Show encryption key is pressed, which needs that state; the demo refuses it anyway

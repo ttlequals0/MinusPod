@@ -47,6 +47,8 @@ function Harness({ onCommit, overrides }: {
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
         onAutoProcessMaxAgeHoursChange={() => {}}
+        feedAddBackfillCount={0}
+        onFeedAddBackfillCountChange={vi.fn()}
         dormantFeedDays={0}
         onDormantFeedDaysChange={() => {}}
         rssRefreshIntervalMinutes={minutes}
@@ -103,6 +105,8 @@ function PodpingHarness({ onCommit }: { onCommit: (payload: PodpingState) => voi
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
         onAutoProcessMaxAgeHoursChange={() => {}}
+        feedAddBackfillCount={0}
+        onFeedAddBackfillCountChange={vi.fn()}
         dormantFeedDays={0}
         onDormantFeedDaysChange={() => {}}
         rssRefreshIntervalMinutes={15}
@@ -207,6 +211,22 @@ describe('GlobalDefaultsSection: Podping notifications toggle', () => {
   });
 });
 
+describe('GlobalDefaultsSection: feed add backfill', () => {
+  it('renders the field with its bounds and help text and commits a typed value', async () => {
+    const onChange = vi.fn();
+    render(<Harness onCommit={() => {}} overrides={{ onFeedAddBackfillCountChange: onChange }} />);
+    const input = screen.getByLabelText('Episodes to process when a feed is added') as HTMLInputElement;
+    expect(input.value).toBe('0');
+    expect(input.min).toBe('0');
+    expect(input.max).toBe('25');
+    expect(screen.getByText(/processed regardless of age\. 0 turns it off\./)).toBeDefined();
+    const user = userEvent.setup();
+    await user.clear(input);
+    await user.type(input, '5');
+    expect(onChange).toHaveBeenLastCalledWith(5);
+  });
+});
+
 describe('GlobalDefaultsSection: auto-process window', () => {
   it('renders the field with its help text and commits a typed value', async () => {
     const onChange = vi.fn();
@@ -272,6 +292,8 @@ function LowAdYieldHarness({ onCommit }: { onCommit: (payload: LowAdYieldState) 
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
         onAutoProcessMaxAgeHoursChange={() => {}}
+        feedAddBackfillCount={0}
+        onFeedAddBackfillCountChange={vi.fn()}
         dormantFeedDays={0}
         onDormantFeedDaysChange={() => {}}
         rssRefreshIntervalMinutes={15}
@@ -355,6 +377,8 @@ function EpisodeLogHarness({ onCommit }: { onCommit: (payload: EpisodeLogState) 
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
         onAutoProcessMaxAgeHoursChange={() => {}}
+        feedAddBackfillCount={0}
+        onFeedAddBackfillCountChange={vi.fn()}
         dormantFeedDays={0}
         onDormantFeedDaysChange={() => {}}
         rssRefreshIntervalMinutes={15}
@@ -441,6 +465,8 @@ function TextRecurrenceHintsHarness({ onCommit }: { onCommit: (payload: TextRecu
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
         onAutoProcessMaxAgeHoursChange={() => {}}
+        feedAddBackfillCount={0}
+        onFeedAddBackfillCountChange={vi.fn()}
         dormantFeedDays={0}
         onDormantFeedDaysChange={() => {}}
         rssRefreshIntervalMinutes={15}

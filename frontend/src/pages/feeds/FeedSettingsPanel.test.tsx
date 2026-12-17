@@ -47,6 +47,12 @@ vi.mock('../../api/cueTemplates', () => ({
 }));
 
 const mockGetSettings = vi.fn();
+const mockGetAudiobookshelf = vi.fn();
+
+vi.mock('../../api/audiobookshelf', () => ({
+  AUDIOBOOKSHELF_QUERY_KEY: ['audiobookshelfSettings'],
+  getAudiobookshelfSettings: (...args: unknown[]) => mockGetAudiobookshelf(...args),
+}));
 
 vi.mock('../../api/settings', () => ({
   getSettings: (...args: unknown[]) => mockGetSettings(...args),
@@ -65,6 +71,7 @@ function makeFeed(overrides: Partial<Feed> = {}): Feed {
 }
 
 mockGetSettings.mockResolvedValue({});
+mockGetAudiobookshelf.mockResolvedValue({ enabled: false });
 
 function makeCueTemplate(overrides: Partial<CueTemplate> = {}): CueTemplate {
   return {
@@ -2282,5 +2289,46 @@ describe('FeedSettingsPanel ad platform override', () => {
     expect(screen.getByText('Text hint: unlisted-host')).toBeDefined();
     await screen.findByText('Add network');
     expect(screen.queryByRole('button', { name: 'Use as platform' })).toBeNull();
+  });
+});
+
+describe('FeedSettingsPanel Audiobookshelf exclusion switch', () => {
+  const NAME = 'Exclude from Audiobookshelf sync';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSettings.mockResolvedValue({});
+    mockGetAudiobookshelf.mockResolvedValue({ enabled: true });
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it('is hidden while the integration is off', async () => {
+    mockGetAudiobookshelf.mockResolvedValue({ enabled: false });
+    renderPanel(makeFeed());
+    await waitFor(() => expect(mockGetAudiobookshelf).toHaveBeenCalled());
+    expect(screen.queryByRole('switch', { name: NAME })).toBeNull();
+  });
+
+  it('is hidden when the settings request fails', async () => {
+    mockGetAudiobookshelf.mockRejectedValue(new Error('boom'));
+    renderPanel(makeFeed());
+    await waitFor(() => expect(mockGetAudiobookshelf).toHaveBeenCalled());
+    expect(screen.queryByRole('switch', { name: NAME })).toBeNull();
+  });
+
+  it('renders off by default and turning it on fires updateFeed', async () => {
+    renderPanel(makeFeed());
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await userEvent.click(toggle);
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audiobookshelfSyncExcluded: true });
+  });
+
+  it('shows an excluded feed as on and turning it off fires updateFeed', async () => {
+    renderPanel(makeFeed({ audiobookshelfSyncExcluded: true }));
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(toggle);
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audiobookshelfSyncExcluded: false });
   });
 });

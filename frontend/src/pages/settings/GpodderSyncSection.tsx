@@ -1,13 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { SkeletonRows } from '../../components/Skeleton';
 import Checkbox from '../../components/Checkbox';
-import NumberInput from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import QueryError from '../../components/QueryError';
 import { DemoDisabled } from '../../components/DemoDisabled';
-import { ApiError, getErrorMessage } from '../../api/client';
+import { getErrorMessage } from '../../api/client';
 import {
   GPODDER_DEVICES_QUERY_KEY,
   GPODDER_FULL_CHECK_RANGE,
@@ -26,14 +25,12 @@ import {
   type GpodderWritable,
 } from '../../api/gpodder';
 import { btnBase, btnGhost, btnPrimary, btnSecondary } from '../../components/buttonStyles';
-import { inputBase, labelBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { formatTimeAgo, plural } from '../../utils/format';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
 import ConnectionTestButton from './ConnectionTestButton';
-
-const callout = 'rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning';
+import { callout, NOTE_CLASS, NumberRow, normalizeUrl, sameValue, syncErrorText, TextField, type SyncNote } from './syncFormParts';
 
 const BASE_URL_TEXT = 'Set BASE_URL to the public address of this server. Feeds cannot be pushed with a local address.';
 
@@ -66,11 +63,6 @@ function statusLine(status: GpodderSettings['status']): string {
   return `Last sync ${formatTimeAgo(status.lastSuccessAt)}, ${plural(feeds, 'feed')} on ${plural(counts.length, 'device')}`;
 }
 
-function syncErrorText(e: unknown): string {
-  if (e instanceof ApiError && e.status === 409) return 'A sync is already running.';
-  return getErrorMessage(e, 'Could not start a sync.');
-}
-
 function syncResultText(r: GpodderSyncResult): string {
   if (r.ok) {
     const all = Object.values(r.devices);
@@ -88,88 +80,6 @@ const writableKeys = (d: GpodderSettings) => Object.keys(d.defaults) as (keyof G
 function pickWritable(d: GpodderSettings): GpodderWritable {
   return Object.fromEntries(writableKeys(d).map((k) => [k, d[k]])) as unknown as GpodderWritable;
 }
-
-function normalizeUrl(raw: string): string {
-  const text = raw.trim();
-  try {
-    const u = new URL(text);
-    return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
-  } catch {
-    return text;
-  }
-}
-
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-interface TextFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  autoComplete?: string;
-  placeholder?: string;
-  className?: string;
-  error?: string | null;
-  children?: ReactNode;
-}
-
-function TextField({ id, label, value, onChange, type = 'text', autoComplete = 'off', placeholder, className = '', error, children }: TextFieldProps) {
-  return (
-    <div>
-      <label htmlFor={id} className={labelBase}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        className={`${inputBase} w-full ${className}`}
-        value={value}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
-      {children}
-    </div>
-  );
-}
-
-interface NumberRowProps {
-  id: string;
-  label: string;
-  value: number;
-  range: [number, number];
-  fallback: number;
-  onCommit: (v: number) => void;
-  help?: string;
-}
-
-function NumberRow({ id, label, value, range, fallback, onCommit, help }: NumberRowProps) {
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor={id} className="text-sm text-foreground flex-1 min-w-0">{label}</label>
-        <NumberInput
-          id={id}
-          className="w-24 shrink-0"
-          value={value}
-          min={range[0]}
-          max={range[1]}
-          fallback={fallback}
-          step={1}
-          parse={parseInt}
-          ariaDescribedBy={help ? `${id}-help` : undefined}
-          onCommit={onCommit}
-        />
-      </div>
-      {help && <p id={`${id}-help`} className="text-sm text-muted-foreground">{help}</p>}
-    </div>
-  );
-}
-
-type SyncNote = { tone: 'success' | 'warning' | 'error'; text: string };
-const NOTE_CLASS: Record<SyncNote['tone'], string> = { success: 'text-success', warning: 'text-warning', error: 'text-destructive' };
 
 type SaveMutation = UseMutationResult<GpodderSettings, Error, GpodderSettingsUpdate>;
 

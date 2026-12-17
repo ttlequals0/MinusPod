@@ -18,5 +18,6 @@ test('wildcards match one segment and allow list may use wildcards', () => {
   assert.deepEqual(uncovered(['/cue-templates/*/export'], []), []);
   assert.deepEqual(uncovered(['/auth/tokens'], []), []);
   assert.deepEqual(uncovered(['/settings/gpodder/devices'], []), []);
+  assert.deepEqual(uncovered(['/settings/audiobookshelf/libraries'], []), []);
   assert.deepEqual(uncovered(['/setup/state', '/setup/encryption-key'], []), []);
 });
