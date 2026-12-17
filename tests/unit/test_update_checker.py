@@ -1,7 +1,10 @@
+import json
 import sys
 import time
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 
@@ -99,8 +102,13 @@ class FakeDb:
         self.settings[key] = value
 
 
+def expire_backoff():
+    at, msg = update_checker._cache['failure']
+    update_checker._cache['failure'] = (at - update_checker.FAILURE_BACKOFF_S - 1, msg)
+
+
 def reset_cache():
-    update_checker._cache = {'at': 0.0, 'releases': None}
+    update_checker._cache = {'at': 0.0, 'releases': None, 'failure': None}
 
 
 class TestGetReleasesCache:
@@ -135,6 +143,66 @@ class TestGetReleasesCache:
             update_checker.get_releases()
             update_checker._cache['at'] = time.time() - update_checker.CACHE_TTL_S - 1
             update_checker.get_releases()
+        assert f.call_count == 2
+
+
+@pytest.mark.parametrize('payload,expected', [
+    ({'message': 'API rate limit exceeded'},
+     'unexpected GitHub releases payload: API rate limit exceeded'),
+    ({'message': 'x' * 500}, 'unexpected GitHub releases payload: ' + 'x' * 200),
+    ({'other': 1}, 'unexpected GitHub releases payload'),
+])
+def test_non_list_payload_error(payload, expected):
+    with patch.object(update_checker, 'get_capped',
+                      return_value=json.dumps(payload).encode()):
+        with pytest.raises(ValueError) as exc:
+            update_checker.fetch_releases()
+    assert str(exc.value) == expected
+
+
+class TestFailureBackoff:
+    def setup_method(self):
+        reset_cache()
+
+    def test_second_call_within_backoff_does_not_fetch(self):
+        with patch.object(update_checker, 'fetch_releases',
+                          side_effect=ValueError('boom')) as f:
+            for force in (False, True):
+                with pytest.raises(ValueError, match='boom'):
+                    update_checker.get_releases(force=force)
+        assert f.call_count == 1
+
+    def test_stale_cache_served_during_backoff(self):
+        update_checker._cache.update(
+            {'at': time.time() - update_checker.CACHE_TTL_S - 1, 'releases': RELEASES})
+        with patch.object(update_checker, 'fetch_releases',
+                          side_effect=ValueError('boom')) as f:
+            with pytest.raises(ValueError):
+                update_checker.get_releases()
+            assert update_checker.get_releases() == RELEASES
+        assert f.call_count == 1
+
+    def test_backoff_expiry_retries(self):
+        with patch.object(update_checker, 'fetch_releases',
+                          side_effect=ValueError('boom')) as f:
+            with pytest.raises(ValueError):
+                update_checker.get_releases()
+            expire_backoff()
+            with pytest.raises(ValueError):
+                update_checker.get_releases()
+        assert f.call_count == 2
+
+    def test_success_clears_failure(self):
+        with patch.object(update_checker, 'fetch_releases',
+                          side_effect=ValueError('boom')):
+            with pytest.raises(ValueError):
+                update_checker.get_releases()
+        expire_backoff()
+        with patch.object(update_checker, 'fetch_releases', return_value=RELEASES) as f:
+            assert update_checker.get_releases() == RELEASES
+            assert update_checker.get_releases() == RELEASES
+            update_checker._cache['at'] = time.time() - 60
+            assert update_checker.get_releases(force=True) == RELEASES
         assert f.call_count == 2
 
 
@@ -202,6 +270,23 @@ class TestUpdateCheckTick:
                           side_effect=ValueError('boom')):
             update_checker.update_check_tick(db)   # must not raise
         assert 'update_check_last_run' not in db.settings
+
+    def test_stale_answer_during_outage_does_not_stamp_run(self):
+        db = self._db()
+        update_checker._cache = {'at': 0.0, 'releases': RELEASES,
+                                 'failure': (time.time(), 'boom')}
+        with patch.object(update_checker, 'fetch_releases') as fetch, \
+             patch('webhook_service.fire_update_available_event') as fire:
+            update_checker.update_check_tick(db)
+        fetch.assert_not_called()
+        fire.assert_not_called()
+        assert 'update_check_last_run' not in db.settings
+
+    def test_stored_failure_message_is_capped(self):
+        with patch.object(update_checker, 'fetch_releases',
+                          side_effect=RuntimeError('x' * 500)), pytest.raises(RuntimeError):
+            update_checker.get_releases()
+        assert len(update_checker._cache['failure'][1]) == 200
 
 
 class TestUpdateAvailableFormatting:

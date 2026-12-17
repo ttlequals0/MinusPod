@@ -27,7 +27,8 @@ SEGMENTS = [{'start': 0.0, 'end': 5.0, 'text': 'hello'},
             {'start': 5.0, 'end': 10.0, 'text': 'world'}]
 
 
-def _run_pipeline(skip_ad_detection, use_publisher_assets=None, download_outcome=None):
+def _run_pipeline(skip_ad_detection, use_publisher_assets=None, download_outcome=None,
+                  memory=None):
     podcast_row = {'id': 1, 'slug': 'skip-feed', 'description': None,
                    'dai_platform': None,
                    'passthrough_enabled': None,
@@ -42,8 +43,8 @@ def _run_pipeline(skip_ad_detection, use_publisher_assets=None, download_outcome
         p(processing.ad_detector, 'get_model', return_value='test-model')
         p(processing.ad_detector, 'get_verification_model', return_value='test-model')
         p(processing, 'start_episode_token_tracking')
-        p(processing, 'get_available_memory_gb', return_value=None)
-        p(finalize_stage, 'get_available_memory_gb', return_value=None)
+        p(processing, 'get_available_memory_gb', return_value=memory)
+        p(finalize_stage, 'get_available_memory_gb', return_value=memory)
         p(common, 'get_min_cut_confidence', return_value=0.8)
         def _download(*_args, outcome, **_kwargs):
             outcome.update(download_outcome or {})
@@ -117,6 +118,13 @@ class TestPublisherAssetsOption:
         stats = m['finalize'].call_args.kwargs['run_stats']
         assert stats['transcript_source'] == 'upstream'
         assert stats['upstream_transcript'] == 'timed'
+
+
+class TestUnknownMemoryReading:
+    def test_unreadable_memory_does_not_fail_the_episode(self):
+        m = _run_pipeline(skip_ad_detection=1, memory=(None, 'unknown'))
+
+        assert m['result'] is True
 
 
 class TestSkipAdDetection:

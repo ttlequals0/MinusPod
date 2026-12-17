@@ -12,6 +12,7 @@ from config import (
     resolve_episode_log_level,
     resolve_episode_log_storage,
     LOW_AD_YIELD_ACTION_MODES,
+    resolve_whisper_device,
 )
 
 from llm_client import get_episode_token_totals, llm_disabled
@@ -268,7 +269,7 @@ def _log_completion_summary(slug, episode_id, pass1_cut_count, *, verification_c
 
     # Periodic memory cleanup to prevent fragmentation over many processing cycles
     clear_gpu_memory()
-    mem_info = get_available_memory_gb()
+    mem_info = get_available_memory_gb(resolve_whisper_device())
     if mem_info is not None and mem_info[0] is not None:
         mem_val, mem_desc = mem_info
         audio_logger.info(f"[{slug}:{episode_id}] Post-cleanup memory: {mem_val:.1f} GB ({mem_desc})")

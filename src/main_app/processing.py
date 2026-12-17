@@ -39,7 +39,7 @@ from config import (
     resolve_ad_detection_exclude_start_seconds,
     resolve_cue_gated_approval, resolve_feed_cue_settings, resolve_hold_for_review,
     coerce_bool_setting, resolve_max_uncorroborated_cut_share, resolve_precise_cut_edges,
-    resolve_cut_edge_pause_drop_db, resolve_edge_crossfade_s,
+    resolve_cut_edge_pause_drop_db, resolve_edge_crossfade_s, resolve_whisper_device,
 )
 
 from database.podcasts import display_dai_platform, is_youtube_feed
@@ -496,8 +496,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
     try:
         audio_logger.info(f"[{slug}:{episode_id}] Starting: \"{episode_title}\"")
-        mem_info = get_available_memory_gb()
-        if mem_info is not None:
+        mem_info = get_available_memory_gb(resolve_whisper_device())
+        if mem_info is not None and mem_info[0] is not None:
             mem_val, mem_desc = mem_info
             audio_logger.info(f"[{slug}:{episode_id}] Available memory: {mem_val:.1f} GB ({mem_desc})")
         min_cut_confidence = common.get_min_cut_confidence()

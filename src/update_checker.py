@@ -80,10 +80,11 @@ RELEASES_URL = f'https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10
 RELEASES_MAX_BYTES = 2 * 1024 * 1024
 CACHE_TTL_S = 6 * 3600
 REFRESH_MIN_INTERVAL_S = 30
+FAILURE_BACKOFF_S = 300
 
 _cache_lock = threading.Lock()
 _fetch_lock = threading.Lock()
-_cache = {'at': 0.0, 'releases': None}
+_cache = {'at': 0.0, 'releases': None, 'failure': None}
 
 
 def fetch_releases():
@@ -95,13 +96,15 @@ def fetch_releases():
                  'User-Agent': app_user_agent()})
     releases = json.loads(body.decode('utf-8'))
     if not isinstance(releases, list):
-        raise ValueError('unexpected GitHub releases payload')
+        detail = releases.get('message') if isinstance(releases, dict) else None
+        suffix = f': {detail[:200]}' if isinstance(detail, str) and detail else ''
+        raise ValueError(f'unexpected GitHub releases payload{suffix}')
     return releases
 
 
 def get_releases(force=False):
     """Cached releases list. force bypasses the TTL but a live fetch is
-    still throttled to once per REFRESH_MIN_INTERVAL_S."""
+    still throttled. A failed fetch is not retried for FAILURE_BACKOFF_S."""
 
     def _cached(force_inner):
         with _cache_lock:
@@ -120,10 +123,22 @@ def get_releases(force=False):
         cached = _cached(force)
         if cached is not None:
             return cached
-        releases = fetch_releases()
+        with _cache_lock:
+            failure, stale = _cache['failure'], _cache['releases']
+        if failure is not None and time.time() - failure[0] < FAILURE_BACKOFF_S:
+            if stale is not None:
+                return stale
+            raise ValueError(failure[1])
+        try:
+            releases = fetch_releases()
+        except Exception as e:
+            with _cache_lock:
+                _cache['failure'] = (time.time(), (str(e) or type(e).__name__)[:200])
+            raise
         with _cache_lock:
             _cache['releases'] = releases
             _cache['at'] = time.time()
+            _cache['failure'] = None
         return releases
 
 
@@ -165,6 +180,11 @@ def update_check_tick(db):
         status = get_update_status(db)
     except Exception as e:
         logger.warning(f"Update check failed: {e}")
+        return
+    with _cache_lock:
+        outage = _cache['failure'] is not None
+    if outage:
+        # Answered from an old list; leave the run unstamped so the next tick retries.
         return
     db.set_setting('update_check_last_run', now.isoformat())
     if not status['updateAvailable']:
