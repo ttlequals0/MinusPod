@@ -89,7 +89,7 @@ Changing the key, or turning authentication on or off, changes every URL. MinusP
 
 ## Replacing the original feed
 
-**Remove the original feed when adding the MinusPod one** is off by default. When on, MinusPod also removes the original podcast URL of a subscribed feed from the server as it adds the MinusPod URL, so the app does not list the show twice.
+**Remove the original feed when adding the MinusPod one** is off by default. When on, MinusPod also removes the original podcast URL of a subscribed feed from the server as it adds the MinusPod URL. That way the app does not list the show twice.
 
 - Subscribed feeds only. Local, YouTube and Recents feeds have no original URL.
 - Best effort. The original is removed only when the server holds exactly the same URL. An app that stored a different spelling keeps its subscription.

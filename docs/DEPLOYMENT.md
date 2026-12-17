@@ -157,7 +157,7 @@ docker info | grep -i nvidia
 docker compose exec minuspod nvidia-smi
 ```
 
-If GPU not available, set `WHISPER_DEVICE=cpu` (slower but works).
+If no GPU is available, set `WHISPER_DEVICE=cpu` (slower but works).
 
 ## Backup and recovery
 
@@ -263,7 +263,7 @@ location / {
 - `SESSION_COOKIE_SECURE=auto` follows the feed address: an environment `BASE_URL` decides, otherwise the cookie is Secure when the request is HTTPS or the saved feed address is https. Set it explicitly only for an unusual proxy setup.
 - RSS URLs are public by default. Authenticated Feeds adds an existing global credential or a revocable key scoped to one feed. Treat every credential-bearing URL like a password.
 - Cloudflare Tunnel or a VPN is recommended for remote access. Direct port-forwarding works but skips Cloudflare's WAF.
-- The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`, then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. `docker-compose.cpu.yml` has the same block.
+- The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`. It then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. `docker-compose.cpu.yml` has the same block.
 
 ---
 

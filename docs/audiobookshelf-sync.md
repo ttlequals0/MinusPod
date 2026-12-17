@@ -102,7 +102,7 @@ The result of a manual run reads, for example, "Synced: 2 podcasts added, 5 epis
 
 ## Changing the feed address or key
 
-When the feed address (`BASE_URL` or the saved address) or the feed key changes, or authenticated feeds are switched on or off, the feed URL of every podcast MinusPod created changes. The next pass rewrites the feed URL in Audiobookshelf to the new one. You do not need to change anything in Audiobookshelf. With authenticated feeds on, each feed URL in Audiobookshelf contains your feed key, and the section shows a warning.
+When the feed address (`BASE_URL` or the saved address) or the feed key changes, the feed URL of every podcast MinusPod created changes. The same happens when authenticated feeds are switched on or off. The next pass rewrites the feed URL in Audiobookshelf to the new one. You do not need to change anything in Audiobookshelf. With authenticated feeds on, each feed URL in Audiobookshelf contains your feed key, and the section shows a warning.
 
 ## Deleting a feed
 
@@ -122,7 +122,7 @@ MinusPod remembers which podcasts it created and which episodes it handed over. 
 
 ## Status and troubleshooting
 
-The status line under the settings shows the last result: "Never synced", "Last sync 3m ago: 4 podcasts, 40 episodes" (the counts are what MinusPod handed over), or the last error. In the API the state is one of:
+The status line under the settings shows the last result. It reads "Never synced", "Last sync 3m ago: 4 podcasts, 40 episodes" (the counts are what MinusPod handed over), or the last error. In the API the state is one of:
 
 | State | Meaning |
 |---|---|
@@ -157,10 +157,17 @@ An error for one feed does not stop the others. It is recorded as the error code
 
 Retries:
 
-- After an unreachable server or a server error, MinusPod retries with a growing delay: 1 minute, 5 minutes, 30 minutes, 2 hours, then every 6 hours, whether or not anything else changed. A pass with no error resets the delay.
+- After an unreachable server or a server error, MinusPod retries with a growing delay, whether or not anything else changed. The delays are 1 minute, 5 minutes, 30 minutes, 2 hours, then every 6 hours. A pass with no error resets the delay.
 - A refused key, a redirect, an unreadable saved key and a missing library stop the schedule. Saving the settings clears the error and lets it run again. **Sync now** runs a pass at once.
 
-**Test connection** has its own messages: "The server URL is not valid.", "The server does not offer the Audiobookshelf API. Check the server URL.", "Could not reach the server. Check the URL and that the server is running." and "The server returned HTTP N." It also needs the saved server URL and API key, or the values in the request. A saved key is not sent to a changed server.
+**Test connection** has its own messages:
+
+- "The server URL is not valid."
+- "The server does not offer the Audiobookshelf API. Check the server URL."
+- "Could not reach the server. Check the URL and that the server is running."
+- "The server returned HTTP N."
+
+Test connection needs the saved server URL and API key, or the values in the request. A saved key is not sent to a changed server.
 
 ## Security
 
