@@ -3,7 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AudiobookshelfSyncSection, { detailText } from './AudiobookshelfSyncSection';
-import type { AudiobookshelfSettings, AudiobookshelfWritable } from '../../api/audiobookshelf';
+import type { AudiobookshelfSettings } from '../../api/audiobookshelf';
+import { AUDIOBOOKSHELF_DEFAULTS } from '../../api/audiobookshelfDefaults';
 import { ApiError } from '../../api/client';
 import { hasUnsavedChanges } from '../../hooks/useUnsavedChanges';
 
@@ -23,10 +24,7 @@ vi.mock('../../api/audiobookshelf', async (orig) => ({
 const demoFlag = vi.hoisted(() => ({ on: false }));
 vi.mock('../../demo/flag', () => ({ get IS_DEMO() { return demoFlag.on; } }));
 
-const defaults: AudiobookshelfWritable = {
-  enabled: false, serverUrl: '', libraryId: '', folderId: '', syncSubscribed: true, syncYoutube: true,
-  syncLocal: false, maxEpisodesToKeep: 0, removeOnDelete: false,
-};
+const defaults = AUDIOBOOKSHELF_DEFAULTS;
 
 const base: AudiobookshelfSettings = {
   ...defaults,
@@ -131,16 +129,16 @@ describe('AudiobookshelfSyncSection', () => {
     expect(screen.queryByText(/not encrypted/)).toBeNull();
     await userEvent.clear(url);
     await userEvent.type(url, 'http://192.168.1.5:13378');
-    expect(screen.getByText('This connection is not encrypted. The API key is sent in clear text.')).toBeDefined();
+    expect(screen.getByText('This connection is not encrypted.')).toBeDefined();
   });
 
   it('shows the feed key note only when authenticated feeds are on', async () => {
     const { unmount } = renderSection(withStatus({}, { feedAuthEnabled: true }));
-    expect(await screen.findByText(/Authenticated feeds are on, so each feed URL in Audiobookshelf contains your feed key/)).toBeDefined();
+    expect(await screen.findByText('Feed URLs in Audiobookshelf include your feed key. Changing the key updates them.')).toBeDefined();
     unmount();
     renderSection();
     await screen.findByLabelText('Server URL');
-    expect(screen.queryByText(/Authenticated feeds are on/)).toBeNull();
+    expect(screen.queryByText(/include your feed key/)).toBeNull();
   });
 
   describe('libraries', () => {
@@ -179,7 +177,7 @@ describe('AudiobookshelfSyncSection', () => {
 
     it('asks to save the connection before loading libraries', async () => {
       renderSection(withStatus({}, { apiKeyConfigured: false }));
-      expect(await screen.findByText('Save the server URL and API key to load your libraries.')).toBeDefined();
+      expect(await screen.findByText('Save the server URL and API key first.')).toBeDefined();
       expect(mockLibraries).not.toHaveBeenCalled();
     });
 
@@ -194,7 +192,7 @@ describe('AudiobookshelfSyncSection', () => {
     it('shows an empty state with a retry when there are no podcast libraries', async () => {
       mockLibraries.mockResolvedValueOnce({ libraries: [] });
       renderSection();
-      expect(await screen.findByText('No podcast libraries found. Create one in Audiobookshelf, then retry.')).toBeDefined();
+      expect(await screen.findByText('No podcast libraries found. Create one in Audiobookshelf.')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
     });
   });
@@ -204,15 +202,15 @@ describe('AudiobookshelfSyncSection', () => {
     renderSection();
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Local' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'YouTube' }));
-    await userEvent.click(screen.getByRole('switch', { name: 'Also remove the podcast from Audiobookshelf when a feed is deleted' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Remove from Audiobookshelf when a feed is deleted' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ syncLocal: true, syncYoutube: false, removeOnDelete: true }));
   });
 
   it.each([
-    ['not_configured', 'Enter the server URL and API key, then choose a library and folder.'],
+    ['not_configured', 'Enter the server URL and API key and choose a library.'],
     ['invalid_server_url', 'The server URL is not valid.'],
-    ['base_url_unset', 'Set BASE_URL to the public address of this server. Audiobookshelf cannot fetch feeds without it.'],
+    ['base_url_unset', 'Set BASE_URL to the public address of this server.'],
     ['token_unreadable', 'The saved API key cannot be read. Enter it again.'],
   ] as const)('shows the blocked notice for %s', async (blockedReason, text) => {
     renderSection(withStatus({ state: 'blocked', blockedReason }));
@@ -228,25 +226,25 @@ describe('AudiobookshelfSyncSection', () => {
   it('shows the last sync summary', async () => {
     const recent = new Date(Date.now() - 5 * 60_000).toISOString();
     renderSection(withStatus({ lastSuccessAt: recent, counts: { podcasts: 3, episodes: 12 } }));
-    expect(await screen.findByText('Last sync 5m ago, 3 podcasts and 12 episodes in Audiobookshelf')).toBeDefined();
+    expect(await screen.findByText('Last sync 5m ago: 3 podcasts, 12 episodes')).toBeDefined();
   });
 
   it('shows plain text for each last error and strips the feed suffix', async () => {
     renderSection(withStatus({ state: 'error', lastError: 'token_refused' }));
     expect(await screen.findByText('Audiobookshelf refused the API key.')).toBeDefined();
-    expect(detailText('server_unreachable:example-podcast')).toBe('The server could not be reached. MinusPod will try again.');
-    expect(detailText('library_missing')).toBe('The chosen library no longer exists. Choose another one.');
+    expect(detailText('server_unreachable:example-podcast')).toBe('Could not reach the server. Retrying.');
+    expect(detailText('library_missing')).toBe('The library no longer exists. Choose another.');
     expect(detailText('something_else')).toBe('something_else');
   });
 
   it.each([
-    [{ ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0 }, 'Sync finished. 2 created, 5 queued, 1 updated.'],
-    [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 3 }, 'Sync finished. 3 removed.'],
-    [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Already up to date.'],
+    [{ ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0 }, 'Synced: 2 podcasts added, 5 episodes sent, 1 podcast updated.'],
+    [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 3 }, 'Synced: 3 podcasts removed.'],
+    [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Nothing to sync.'],
     [{ ran: false, ok: false, detail: 'disabled', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Audiobookshelf sync is off.'],
-    [{ ran: false, ok: false, detail: 'base_url_unset', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Set BASE_URL to the public address of this server. Audiobookshelf cannot fetch feeds without it.'],
+    [{ ran: false, ok: false, detail: 'base_url_unset', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Set BASE_URL to the public address of this server.'],
     [{ ran: true, ok: false, detail: 'token_refused', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Audiobookshelf refused the API key.'],
-    [{ ran: true, ok: false, detail: 'server_unreachable:example-podcast', created: 1, pushed: 0, updated: 0, removed: 0 }, 'The server could not be reached. MinusPod will try again.'],
+    [{ ran: true, ok: false, detail: 'server_unreachable:example-podcast', created: 1, pushed: 0, updated: 0, removed: 0 }, 'Could not reach the server. Retrying.'],
   ])('runs Sync now and shows a sentence for %#', async (result, text) => {
     mockSync.mockResolvedValue(result);
     renderSection();
@@ -266,7 +264,7 @@ describe('AudiobookshelfSyncSection', () => {
     expect((await screen.findByText('Audiobookshelf refused the API key.')).getAttribute('role')).toBe('alert');
     mockSync.mockResolvedValueOnce({ ran: true, ok: true, detail: 'ok', created: 1, pushed: 0, updated: 0, removed: 0 });
     await userEvent.click(screen.getByRole('button', { name: 'Sync now' }));
-    expect((await screen.findByText('Sync finished. 1 created.')).className).toContain('text-success');
+    expect((await screen.findByText('Synced: 1 podcast added.')).className).toContain('text-success');
   });
 
   it('shows the already-running message on a 409', async () => {

@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
+import { noOverflow } from './fixtures/settings-section';
 import { emailSettings, gpodderSettings, audiobookshelfSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
 
 const feed = {
@@ -46,9 +47,6 @@ async function mockApi(page: Page, patches: Record<string, unknown>[]) {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
-
-const noOverflow = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test('the feed audio leveling override shows the global value and saves each choice', async ({ page }, info) => {
   const patches: Record<string, unknown>[] = [];

@@ -193,7 +193,7 @@ async function mockPages(page: Page) {
         stats: { totalTimeSaved: 3600, totalInputTokens: 120000, totalOutputTokens: 8000, totalLlmCost: 0.42 },
       };
     } else if (p === '/settings/gpodder') body = gpodderSettings;
-    } else if (p === '/settings/audiobookshelf') body = audiobookshelfSettings;
+    else if (p === '/settings/audiobookshelf') body = audiobookshelfSettings;
     else if (p === '/settings/email') body = emailSettings;
     else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/stats/adsieve') {

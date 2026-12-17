@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { SkeletonRows } from '../../components/Skeleton';
 import Checkbox from '../../components/Checkbox';
@@ -30,25 +30,23 @@ import { formatTimeAgo, plural } from '../../utils/format';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
 import ConnectionTestButton from './ConnectionTestButton';
-import { callout, NOTE_CLASS, NumberRow, normalizeUrl, sameValue, syncErrorText, TextField, type SyncNote } from './syncFormParts';
+import { callout, COMMON_DETAIL_TEXT, NumberRow, normalizeUrl, sameValue, SyncNoteLine, TextField } from './syncFormParts';
+import { pickWritable, useSyncNow, useSyncSettings, writableKeys } from './syncSettingsHooks';
 
 const BASE_URL_TEXT = 'Set BASE_URL to the public address of this server. Feeds cannot be pushed with a local address.';
 
-const BLOCKED_TEXT: Record<GpodderBlockedReason, string> = {
+const BLOCKED_TEXT: Record<Exclude<GpodderBlockedReason, 'invalid_server_url'>, string> = {
   not_configured: 'Enter the server URL, username and password.',
   password_unreadable: 'The saved password cannot be read. Enter it again.',
   base_url_unset: BASE_URL_TEXT,
   base_url_loopback: BASE_URL_TEXT,
-  invalid_server_url: 'The server URL is not valid.',
 };
 
 export function detailText(code: string): string {
-  if (code in BLOCKED_TEXT) return BLOCKED_TEXT[code as GpodderBlockedReason];
+  if (code in BLOCKED_TEXT) return BLOCKED_TEXT[code as keyof typeof BLOCKED_TEXT];
+  if (code in COMMON_DETAIL_TEXT) return COMMON_DETAIL_TEXT[code];
   if (code === 'disabled') return 'gPodder sync is off.';
   if (code === 'credentials_refused') return 'The server refused the username or password.';
-  if (code === 'server_unreachable') return 'The server could not be reached. MinusPod will try again.';
-  if (code === 'server_redirected') return 'The server redirected the request. Use the final URL, for example https instead of http.';
-  if (code === 'bad_request') return 'The server rejected the request.';
   if (code.startsWith('device_not_found:')) return `Device ${code.slice('device_not_found:'.length)} was not found on the server.`;
   return code;
 }
@@ -74,21 +72,12 @@ function syncResultText(r: GpodderSyncResult): string {
   return detailText(r.ran ? deviceError || r.detail : r.detail);
 }
 
-// The defaults block names exactly the writable fields.
-const writableKeys = (d: GpodderSettings) => Object.keys(d.defaults) as (keyof GpodderWritable)[];
-
-function pickWritable(d: GpodderSettings): GpodderWritable {
-  return Object.fromEntries(writableKeys(d).map((k) => [k, d[k]])) as unknown as GpodderWritable;
-}
-
 type SaveMutation = UseMutationResult<GpodderSettings, Error, GpodderSettingsUpdate>;
 
 function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation }) {
-  const qc = useQueryClient();
   const [draft, setDraft] = useState<GpodderWritable>(() => pickWritable(data));
   const [password, setPassword] = useState('');
   const [clearPassword, setClearPassword] = useState(false);
-  const [syncNote, setSyncNote] = useState<SyncNote | null>(null);
   const set = <K extends keyof GpodderWritable>(key: K, value: GpodderWritable[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
@@ -122,14 +111,7 @@ function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation
   const toggleTarget = (id: string, on: boolean) =>
     set('targetDevices', on ? [...draft.targetDevices, id] : draft.targetDevices.filter((t) => t !== id));
 
-  const syncNow = useMutation({
-    mutationFn: syncGpodderNow,
-    onSuccess: (r) => {
-      setSyncNote({ tone: !r.ran ? 'warning' : r.ok ? 'success' : 'error', text: syncResultText(r) });
-      qc.invalidateQueries({ queryKey: GPODDER_QUERY_KEY });
-    },
-    onError: (e: unknown) => setSyncNote({ tone: 'error', text: syncErrorText(e) }),
-  });
+  const syncNow = useSyncNow(syncGpodderNow, syncResultText, GPODDER_QUERY_KEY);
 
   const { status } = data;
   const blockedText = status.state === 'blocked' && status.blockedReason ? detailText(status.blockedReason) : null;
@@ -286,15 +268,13 @@ function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation
               type="button"
               className={`${btnBase} ${btnSecondary}`}
               disabled={!canSync || syncNow.isPending}
-              onClick={() => { setSyncNote(null); syncNow.mutate(); }}
+              onClick={syncNow.start}
             >
               {syncNow.isPending ? 'Syncing...' : 'Sync now'}
             </button>
           </DemoDisabled>
         </div>
-        {syncNote && (
-          <p role={syncNote.tone === 'error' ? 'alert' : 'status'} className={`text-sm ${NOTE_CLASS[syncNote.tone]}`}>{syncNote.text}</p>
-        )}
+        <SyncNoteLine note={syncNow.note} />
         <div className="flex flex-wrap items-center gap-2">
           <DemoDisabled>
             <button
@@ -328,19 +308,15 @@ function formKey(d: GpodderSettings): string {
 
 function GpodderSyncSection() {
   const qc = useQueryClient();
-  const save = useMutation({
-    mutationFn: (body: GpodderSettingsUpdate) => updateGpodderSettings(body),
-    onSuccess: (updated, body) => {
-      qc.setQueryData(GPODDER_QUERY_KEY, updated);
+  const { query: { data, isPending, isError, isFetching, refetch }, save } = useSyncSettings<GpodderSettings, GpodderSettingsUpdate>({
+    queryKey: GPODDER_QUERY_KEY,
+    load: getGpodderSettings,
+    update: updateGpodderSettings,
+    onSaved: (_updated, body) => {
       if ('serverUrl' in body || 'username' in body || 'password' in body) {
         qc.invalidateQueries({ queryKey: GPODDER_DEVICES_QUERY_KEY });
       }
     },
-  });
-  const { data, isPending, isError, isFetching, refetch } = useQuery({
-    queryKey: GPODDER_QUERY_KEY,
-    queryFn: getGpodderSettings,
-    refetchInterval: (q) => (q.state.data?.status.state === 'pending' ? 5_000 : false),
   });
   return (
     <CollapsibleSection title="gPodder sync" subtitle="Push your MinusPod feeds to a gPodder server" anchorId="gpodder-sync">

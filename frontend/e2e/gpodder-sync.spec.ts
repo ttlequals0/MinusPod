@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
+import { capture, expectTargets, noOverflow, openSection as openSettingsSection } from './fixtures/settings-section';
 import { sharedStub, processingTimeouts } from './fixtures/stubs';
 
 const KEY_WARNING = /Authenticated feeds are on, so each pushed URL contains your feed key/;
@@ -40,39 +41,7 @@ async function mockApi(page: Page, gpodder: Record<string, unknown>, extraSettin
   });
 }
 
-async function openSection(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('settings-section-gpodder-sync', 'true'));
-  await page.goto('settings#gpodder-sync');
-  const section = page.locator('[data-search-key="settings-section-gpodder-sync"]');
-  await expect(section.getByRole('button', { name: 'Save' })).toBeVisible({ timeout: 15_000 });
-  await section.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(400);
-  return section;
-}
-
-const noOverflow = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-
-async function expectTargets(page: Page, section: ReturnType<Page['locator']>) {
-  const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-  if (!coarse) return;
-  const failures: string[] = [];
-  for (const el of await section.locator('button:visible, [role=switch]:visible, input:visible').all()) {
-    if (await el.getAttribute('aria-expanded') !== null) continue;
-    const box = await el.boundingBox();
-    if (box && box.height < 44) failures.push(`${(await el.innerText().catch(() => '')).trim() || (await el.getAttribute('aria-label')) || (await el.getAttribute('id'))}: ${box.height}px`);
-  }
-  expect(failures).toEqual([]);
-}
-
-// Scrolls so the given heading sits near the top, then takes the viewport capture.
-async function capture(page: Page, section: ReturnType<Page['locator']>, name: string, anchor?: string) {
-  const width = page.viewportSize()!.width;
-  const target = anchor ? section.getByText(anchor, { exact: true }).first() : section;
-  await target.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'instant' }));
-  await page.waitForTimeout(250);
-  await shoot(page, `${name}-${width}`);
-}
+const openSection = (page: Page) => openSettingsSection(page, 'gpodder-sync');
 
 test('configured and idle section with two devices', async ({ page }) => {
   await mockApi(page, configured);

@@ -2,7 +2,7 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import { LOW_AD_YIELD_ACTION_LABELS } from '../../utils/lowAdYield';
 import type { EpisodeLogLevel, LowAdYieldAction } from '../../api/types';
 import { AUTO_PROCESS_WINDOW, FEED_ADD_BACKFILL } from '../../api/types';
-import NumberInput from '../../components/NumberInput';
+import NumberInput, { parseInteger } from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import PodpingServersSection from './PodpingServersSection';
 import { selectBase, labelBase } from '../../components/fieldStyles';
@@ -146,7 +146,7 @@ function GlobalDefaultsSection({
               max={AUTO_PROCESS_WINDOW.max}
               step={1}
               fallback={AUTO_PROCESS_WINDOW.default}
-              parse={(text) => Math.round(parseFloat(text))}
+              parse={parseInteger}
               ariaDescribedBy="autoProcessMaxAgeHours-help"
               onCommit={onAutoProcessMaxAgeHoursChange}
             />
@@ -170,14 +170,14 @@ function GlobalDefaultsSection({
               max={FEED_ADD_BACKFILL.max}
               step={1}
               fallback={FEED_ADD_BACKFILL.default}
-              parse={(text) => Math.round(parseFloat(text))}
+              parse={parseInteger}
               ariaDescribedBy="feedAddBackfillCount-help"
               onCommit={onFeedAddBackfillCountChange}
             />
             <span className="text-sm text-muted-foreground">episodes ({FEED_ADD_BACKFILL.min} to {FEED_ADD_BACKFILL.max})</span>
           </div>
           <p id="feedAddBackfillCount-help" className="mt-2 text-sm text-muted-foreground">
-            The newest episodes of a newly added feed are processed regardless of age. 0 turns it off.
+            The newest episodes are processed regardless of age. 0 turns it off.
           </p>
         </div>
 

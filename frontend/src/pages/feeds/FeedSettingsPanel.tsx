@@ -198,6 +198,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
     queryKey: AUDIOBOOKSHELF_QUERY_KEY,
     queryFn: getAudiobookshelfSettings,
     retry: false,
+    staleTime: 5 * 60_000,
   });
   const unsupportedChapterRoute = isSystemOneChapterRoute(settings);
   const nativeChapterGenerationBlocked = unsupportedChapterRoute
@@ -1562,13 +1563,10 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                         checked={feed.audiobookshelfSyncExcluded === true}
                         onChange={(v) => updateMutation.mutate({ audiobookshelfSyncExcluded: v })}
                         disabled={updateMutation.isPending}
-                        ariaLabel="Exclude from Audiobookshelf sync"
+                        ariaLabel="Exclude from sync"
                       />
-                      <span>Exclude from Audiobookshelf sync</span>
+                      <span>Exclude from sync</span>
                     </label>
-                    <p className="text-xs text-muted-foreground">
-                      Keeps this feed out of Audiobookshelf.
-                    </p>
                   </div>
                 </div>
               )}

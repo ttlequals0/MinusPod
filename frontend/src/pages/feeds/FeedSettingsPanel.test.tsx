@@ -2293,7 +2293,7 @@ describe('FeedSettingsPanel ad platform override', () => {
 });
 
 describe('FeedSettingsPanel Audiobookshelf exclusion switch', () => {
-  const NAME = 'Exclude from Audiobookshelf sync';
+  const NAME = 'Exclude from sync';
 
   beforeEach(() => {
     vi.clearAllMocks();

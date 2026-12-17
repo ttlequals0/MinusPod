@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { SkeletonRows } from '../../components/Skeleton';
 import Checkbox from '../../components/Checkbox';
@@ -29,67 +29,56 @@ import { formatTimeAgo, plural } from '../../utils/format';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
 import ConnectionTestButton from './ConnectionTestButton';
-import { callout, NOTE_CLASS, NumberRow, normalizeUrl, sameValue, syncErrorText, TextField, type SyncNote } from './syncFormParts';
+import { callout, COMMON_DETAIL_TEXT, NumberRow, normalizeUrl, sameValue, SyncNoteLine, TextField } from './syncFormParts';
+import { pickWritable, useSyncNow, useSyncSettings, writableKeys } from './syncSettingsHooks';
 
-const BLOCKED_TEXT: Record<AudiobookshelfBlockedReason, string> = {
-  not_configured: 'Enter the server URL and API key, then choose a library and folder.',
-  invalid_server_url: 'The server URL is not valid.',
-  base_url_unset: 'Set BASE_URL to the public address of this server. Audiobookshelf cannot fetch feeds without it.',
+const BLOCKED_TEXT: Record<Exclude<AudiobookshelfBlockedReason, 'invalid_server_url'>, string> = {
+  not_configured: 'Enter the server URL and API key and choose a library.',
+  base_url_unset: 'Set BASE_URL to the public address of this server.',
   token_unreadable: 'The saved API key cannot be read. Enter it again.',
 };
 
 const ERROR_TEXT: Record<string, string> = {
   disabled: 'Audiobookshelf sync is off.',
   token_refused: 'Audiobookshelf refused the API key.',
-  server_unreachable: 'The server could not be reached. MinusPod will try again.',
-  server_redirected: 'The server redirected the request. Use the final URL, for example https instead of http.',
-  bad_request: 'The server rejected the request.',
-  not_found: 'Audiobookshelf could not find the item. MinusPod will try again.',
-  library_missing: 'The chosen library no longer exists. Choose another one.',
+  not_found: 'Audiobookshelf could not find the item. Retrying.',
+  library_missing: 'The library no longer exists. Choose another.',
   'already running': 'A sync is already running.',
 };
 
+const REMOVE_ON_DELETE_LABEL = 'Remove from Audiobookshelf when a feed is deleted';
+
 export function detailText(code: string): string {
-  if (code in BLOCKED_TEXT) return BLOCKED_TEXT[code as AudiobookshelfBlockedReason];
+  if (code in BLOCKED_TEXT) return BLOCKED_TEXT[code as keyof typeof BLOCKED_TEXT];
   // Per-feed failures arrive as "<code>:<feed slug>".
   const base = code.split(':')[0];
-  return ERROR_TEXT[base] ?? code;
+  return ERROR_TEXT[base] ?? COMMON_DETAIL_TEXT[base] ?? code;
 }
 
 function statusLine(status: AudiobookshelfSettings['status']): string {
   if (status.lastError) return detailText(status.lastError);
   if (!status.lastSuccessAt) return 'Never synced';
   const { podcasts, episodes } = status.counts;
-  return `Last sync ${formatTimeAgo(status.lastSuccessAt)}, ${plural(podcasts, 'podcast')} and ${plural(episodes, 'episode')} in Audiobookshelf`;
+  return `Last sync ${formatTimeAgo(status.lastSuccessAt)}: ${plural(podcasts, 'podcast')}, ${plural(episodes, 'episode')}`;
 }
 
 function syncResultText(r: AudiobookshelfSyncResult): string {
-  if (r.ran && r.ok) {
-    const parts = [
-      r.created && `${r.created} created`,
-      r.pushed && `${r.pushed} queued`,
-      r.updated && `${r.updated} updated`,
-      r.removed && `${r.removed} removed`,
-    ].filter(Boolean);
-    return parts.length ? `Sync finished. ${parts.join(', ')}.` : 'Already up to date.';
-  }
-  return detailText(r.detail);
-}
-
-const writableKeys = (d: AudiobookshelfSettings) => Object.keys(d.defaults) as (keyof AudiobookshelfWritable)[];
-
-function pickWritable(d: AudiobookshelfSettings): AudiobookshelfWritable {
-  return Object.fromEntries(writableKeys(d).map((k) => [k, d[k]])) as unknown as AudiobookshelfWritable;
+  if (!(r.ran && r.ok)) return detailText(r.detail);
+  const parts = [
+    r.created && `${plural(r.created, 'podcast')} added`,
+    r.pushed && `${plural(r.pushed, 'episode')} sent`,
+    r.updated && `${plural(r.updated, 'podcast')} updated`,
+    r.removed && `${plural(r.removed, 'podcast')} removed`,
+  ].filter(Boolean);
+  return parts.length ? `Synced: ${parts.join(', ')}.` : 'Nothing to sync.';
 }
 
 type SaveMutation = UseMutationResult<AudiobookshelfSettings, Error, AudiobookshelfSettingsUpdate>;
 
 function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save: SaveMutation }) {
-  const qc = useQueryClient();
   const [draft, setDraft] = useState<AudiobookshelfWritable>(() => pickWritable(data));
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
-  const [syncNote, setSyncNote] = useState<SyncNote | null>(null);
   const set = <K extends keyof AudiobookshelfWritable>(key: K, value: AudiobookshelfWritable[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
@@ -105,38 +94,30 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
   const libraries = librariesQuery.data?.libraries ?? [];
   const chosenLibrary = libraries.find((l) => l.id === draft.libraryId);
   const soleFolder = chosenLibrary?.folders.length === 1 ? chosenLibrary.folders[0] : null;
-  // A library with one folder needs no choice, so it is picked for the operator.
-  const effective: AudiobookshelfWritable = { ...draft, folderId: draft.folderId || soleFolder?.id || '' };
+  // A library with one folder needs no choice, so the folder is set for the operator.
+  if (soleFolder && !draft.folderId) setDraft((d) => ({ ...d, folderId: soleFolder.id }));
   const pickLibrary = (id: string) => {
     const folders = libraries.find((l) => l.id === id)?.folders ?? [];
     setDraft((d) => ({ ...d, libraryId: id, folderId: folders.length === 1 ? folders[0].id : '' }));
   };
 
-  const changed = writableKeys(data).filter((k) => !sameValue(effective[k], data[k]));
+  const changed = writableKeys(data).filter((k) => !sameValue(draft[k], data[k]));
   const keyChange: string | null = clearKey ? '' : apiKey ? apiKey : null;
   const dirty = changed.length > 0 || keyChange !== null;
-  const serverMoved = !!effective.serverUrl.trim() && normalizeUrl(effective.serverUrl) !== normalizeUrl(data.serverUrl);
+  const serverMoved = !!draft.serverUrl.trim() && normalizeUrl(draft.serverUrl) !== normalizeUrl(data.serverUrl);
   const keyRequired = serverMoved && !apiKey.trim() ? 'Enter the API key again when changing the server.' : null;
   const connectionDirty = serverMoved || keyChange !== null;
   const invalid = !!keyRequired;
   useUnsavedChanges(dirty);
 
-  const syncNow = useMutation({
-    mutationFn: syncAudiobookshelfNow,
-    onSuccess: (r) => {
-      setSyncNote({ tone: !r.ran ? 'warning' : r.ok ? 'success' : 'error', text: syncResultText(r) });
-      qc.invalidateQueries({ queryKey: AUDIOBOOKSHELF_QUERY_KEY });
-    },
-    onError: (e: unknown) => setSyncNote({ tone: 'error', text: syncErrorText(e) }),
-  });
+  const syncNow = useSyncNow(syncAudiobookshelfNow, syncResultText, AUDIOBOOKSHELF_QUERY_KEY);
 
   const { status } = data;
   const blockedText = status.state === 'blocked' && status.blockedReason ? detailText(status.blockedReason) : null;
   const showPlainHttp = draft.serverUrl.trim().toLowerCase().startsWith('http://');
   const canSync = data.enabled && status.state !== 'blocked' && !dirty;
   const libraryMissing = !!librariesQuery.data && !!draft.libraryId && !chosenLibrary;
-  const mustSaveFirst = 'Save the server URL and API key to load your libraries.';
-
+  
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -151,7 +132,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
 
       {data.feedAuthEnabled && (
         <p role="alert" className={callout}>
-          Authenticated feeds are on, so each feed URL in Audiobookshelf contains your feed key. Changing the key updates them automatically.
+          Feed URLs in Audiobookshelf include your feed key. Changing the key updates them.
         </p>
       )}
       {blockedText && <p role="alert" className={callout}>{blockedText}</p>}
@@ -167,7 +148,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
           onChange={(v) => set('serverUrl', v)}
         >
           {showPlainHttp && (
-            <p role="alert" className="mt-2 text-sm text-warning">This connection is not encrypted. The API key is sent in clear text.</p>
+            <p role="alert" className="mt-2 text-sm text-warning">This connection is not encrypted.</p>
           )}
         </TextField>
         <TextField
@@ -216,13 +197,13 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
           )}
         </div>
         {!configured ? (
-          <p className="text-sm text-muted-foreground">{mustSaveFirst}</p>
+          <p className="text-sm text-muted-foreground">Save the server URL and API key first.</p>
         ) : librariesQuery.isPending ? (
           <SkeletonRows count={1} />
         ) : librariesQuery.isError ? (
           <p role="alert" className="text-sm text-destructive">{getErrorMessage(librariesQuery.error, 'Could not load the libraries.')}</p>
         ) : libraries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No podcast libraries found. Create one in Audiobookshelf, then retry.</p>
+          <p className="text-sm text-muted-foreground">No podcast libraries found. Create one in Audiobookshelf.</p>
         ) : (
           <div className="space-y-3 max-w-md">
             <div>
@@ -244,7 +225,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
                 <select
                   id="audiobookshelf-folder"
                   className={`${selectBase} w-full`}
-                  value={effective.folderId}
+                  value={draft.folderId}
                   onChange={(e) => set('folderId', e.target.value)}
                 >
                   <option value="">Choose a folder</option>
@@ -281,9 +262,9 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
             <ToggleSwitch
               checked={draft.removeOnDelete}
               onChange={(v) => set('removeOnDelete', v)}
-              ariaLabel="Also remove the podcast from Audiobookshelf when a feed is deleted"
+              ariaLabel={REMOVE_ON_DELETE_LABEL}
             />
-            <span className="text-sm text-foreground">Also remove the podcast from Audiobookshelf when a feed is deleted</span>
+            <span className="text-sm text-foreground">{REMOVE_ON_DELETE_LABEL}</span>
           </label>
           <p className="text-sm text-muted-foreground">Downloaded files are never deleted.</p>
         </div>
@@ -299,15 +280,13 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
               type="button"
               className={`${btnBase} ${btnSecondary}`}
               disabled={!canSync || syncNow.isPending}
-              onClick={() => { setSyncNote(null); syncNow.mutate(); }}
+              onClick={syncNow.start}
             >
               {syncNow.isPending ? 'Syncing...' : 'Sync now'}
             </button>
           </DemoDisabled>
         </div>
-        {syncNote && (
-          <p role={syncNote.tone === 'error' ? 'alert' : 'status'} className={`text-sm ${NOTE_CLASS[syncNote.tone]}`}>{syncNote.text}</p>
-        )}
+        <SyncNoteLine note={syncNow.note} />
         <div className="flex flex-wrap items-center gap-2">
           <DemoDisabled>
             <button
@@ -316,7 +295,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
               disabled={!dirty || invalid || save.isPending}
               onClick={() => {
                 const body: AudiobookshelfSettingsUpdate = {};
-                for (const k of changed) (body as Record<string, unknown>)[k] = effective[k];
+                for (const k of changed) (body as Record<string, unknown>)[k] = draft[k];
                 if (keyChange !== null) body.apiKey = keyChange;
                 save.mutate(body, { onSuccess: () => { setApiKey(''); setClearKey(false); } });
               }}
@@ -341,19 +320,13 @@ function formKey(d: AudiobookshelfSettings): string {
 
 function AudiobookshelfSyncSection() {
   const qc = useQueryClient();
-  const save = useMutation({
-    mutationFn: (body: AudiobookshelfSettingsUpdate) => updateAudiobookshelfSettings(body),
-    onSuccess: (updated, body) => {
-      qc.setQueryData(AUDIOBOOKSHELF_QUERY_KEY, updated);
-      if ('serverUrl' in body || 'apiKey' in body) {
-        qc.invalidateQueries({ queryKey: AUDIOBOOKSHELF_LIBRARIES_QUERY_KEY });
-      }
-    },
-  });
-  const { data, isPending, isError, isFetching, refetch } = useQuery({
+  const { query: { data, isPending, isError, isFetching, refetch }, save } = useSyncSettings<AudiobookshelfSettings, AudiobookshelfSettingsUpdate>({
     queryKey: AUDIOBOOKSHELF_QUERY_KEY,
-    queryFn: getAudiobookshelfSettings,
-    refetchInterval: (q) => (q.state.data?.status.state === 'pending' ? 5_000 : false),
+    load: getAudiobookshelfSettings,
+    update: updateAudiobookshelfSettings,
+    onSaved: (_updated, body) => {
+      if ('serverUrl' in body || 'apiKey' in body) qc.invalidateQueries({ queryKey: AUDIOBOOKSHELF_LIBRARIES_QUERY_KEY });
+    },
   });
   return (
     <CollapsibleSection title="Audiobookshelf sync" subtitle="Send your MinusPod feeds to an Audiobookshelf library" anchorId="audiobookshelf-sync">

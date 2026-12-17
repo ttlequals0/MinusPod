@@ -2,6 +2,8 @@ import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useEffect, useRef, useState } from 'react';
 import { inputBase } from './fieldStyles';
 
+export const parseInteger = (text: string) => Math.round(parseFloat(text));
+
 interface NumberInputProps {
   value: number;
   min: number;

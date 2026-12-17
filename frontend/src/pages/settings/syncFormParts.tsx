@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
-import NumberInput from '../../components/NumberInput';
+import NumberInput, { parseInteger } from '../../components/NumberInput';
 import { inputBase, labelBase } from '../../components/fieldStyles';
 
 export const callout = 'rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning';
@@ -79,7 +79,7 @@ export function NumberRow({ id, label, value, range, fallback, onCommit, help }:
           max={range[1]}
           fallback={fallback}
           step={1}
-          parse={parseInt}
+          parse={parseInteger}
           ariaDescribedBy={help ? `${id}-help` : undefined}
           onCommit={onCommit}
         />
@@ -90,4 +90,17 @@ export function NumberRow({ id, label, value, range, fallback, onCommit, help }:
 }
 
 export type SyncNote = { tone: 'success' | 'warning' | 'error'; text: string };
-export const NOTE_CLASS: Record<SyncNote['tone'], string> = { success: 'text-success', warning: 'text-warning', error: 'text-destructive' };
+const NOTE_CLASS: Record<SyncNote['tone'], string> = { success: 'text-success', warning: 'text-warning', error: 'text-destructive' };
+
+// Wording both sync panels share; each panel adds its own codes.
+export const COMMON_DETAIL_TEXT: Record<string, string> = {
+  invalid_server_url: 'The server URL is not valid.',
+  server_unreachable: 'Could not reach the server. Retrying.',
+  server_redirected: 'The server redirected the request. Use its final URL.',
+  bad_request: 'The server rejected the request.',
+};
+
+export function SyncNoteLine({ note }: { note: SyncNote | null }) {
+  if (!note) return null;
+  return <p role={note.tone === 'error' ? 'alert' : 'status'} className={`text-sm ${NOTE_CLASS[note.tone]}`}>{note.text}</p>;
+}
