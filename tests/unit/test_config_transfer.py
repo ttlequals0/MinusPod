@@ -1429,5 +1429,9 @@ def test_run_state_settings_are_declared_once_in_the_registry():
                                          'last_check_at')}
     expected |= {f'abs_{k}' for k in ('enabled_at', 'identity', 'last_error', 'last_success_at', 'next_attempt_at',
                                       'attempts')}
+    expected |= {f'community_{k}' for k in (
+        'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
+        'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
+        'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS

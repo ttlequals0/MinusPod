@@ -77,12 +77,8 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'provider_crypto_salt', 'provider_config_revision', 'config_transfer_revision',
     # instance-local setup state: saved address, generated token, key acknowledgement
     'base_url', 'setup_completed', 'generated_setup_token', 'encryption_key_backup_acknowledged',
-    # pattern server consent, identity and sync state belong to this instance
-    'community_consent', 'community_instance_id', 'community_sync_cursor', 'community_sync_slot',
-    'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
-    'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
-    'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
-    'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
+    # pattern server consent and identity belong to this instance; its sync run state is flagged in the registry
+    'community_consent', 'community_instance_id', 'community_sync_slot',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration

@@ -90,6 +90,15 @@ def test_sync_run_state_comes_from_the_registry_flag_and_is_excluded():
     assert not {'abs_enabled', 'abs_server_url', 'gpodder_enabled'} & flagged  # user settings stay listed by hand
 
 
+def test_community_run_state_is_flagged_and_excluded_from_export_and_demo():
+    import config_transfer
+    keys = {'community_sync_cursor', 'community_sync_full_pending', 'community_server_hold_until',
+            'community_server_changed', 'community_sync_languages'}
+    assert all(SETTINGS_REGISTRY[k].run_state for k in keys)
+    assert keys <= config_transfer.EXCLUDED_SETTINGS and keys <= DEMO_SETTINGS_EXCLUDE
+    assert not SETTINGS_REGISTRY['community_consent'].run_state  # consent stays listed by hand
+
+
 def test_prompt_overrides_and_timezone_are_not_allowed():
     assert not ((PROMPT_OVERRIDES | {'notification_timezone'}) & DEMO_SETTINGS_ALLOW)
 

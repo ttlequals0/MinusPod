@@ -260,6 +260,7 @@ class _Pass:
         present = {k for k in map(episode_key, [*have.data, *queued.data]) if k}
         already = [ep['episode_id'] for ep in episodes if (slug, ep['episode_id']) in present]
         todo = [ep for ep in episodes if (slug, ep['episode_id']) not in present]
+        sent = 0
         for start in range(0, len(todo), PUSH_BATCH):
             batch = todo[start:start + PUSH_BATCH]
             payload = [_episode_payload(ep, episode_public_url(
@@ -267,6 +268,7 @@ class _Pass:
             result = audiobookshelf_client.download_episodes(self.server, self.token, item_id, payload)
             if not result.ok:
                 if result.kind == 'not_found':
+                    self.pushed -= sent  # earlier batches went to the vanished item
                     if not retry:
                         self.db.abs_drop_podcast(slug)
                         raise _FeedError(_fail(result))
@@ -275,6 +277,7 @@ class _Pass:
                 raise _FeedError(_fail(result))
             self.db.abs_record_pushed(slug, [ep['episode_id'] for ep in batch])
             self.pushed += len(batch)
+            sent += len(batch)
         if already:
             self.db.abs_record_pushed(slug, already)
 

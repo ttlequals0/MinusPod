@@ -340,15 +340,15 @@ def _refresh_youtube_feed(slug, podcast, force, record_failure) -> RefreshOutcom
             refresh_logger.info(f"[{slug}] Discovered {inserted} new video(s)")
         scheduled = 0
         cutoff = datetime.now(timezone.utc) - timedelta(hours=db.get_auto_process_max_age_hours(podcast))
-        candidates = []
         if db.is_auto_process_enabled_for_podcast(slug, podcast=podcast):
+            candidates = []
             for ep in episodes:
                 published = parse_iso_utc(ep.get('published'))
                 if ep_statuses.get(ep['id']) in (None, 'discovered') and published:
                     candidates.append((ep, published, published))
-        for ep, published in _select_for_queue(slug, podcast, cutoff, candidates, 'video'):
-            if yt_watch.schedule_new_episode(db, slug, ep['id'], resolved, published, podcast):
-                scheduled += 1
+            for ep, published in _select_for_queue(slug, podcast, cutoff, candidates, 'video'):
+                if yt_watch.schedule_new_episode(db, slug, ep['id'], resolved, published, podcast):
+                    scheduled += 1
         if scheduled:
             refresh_logger.info(f"[{slug}] {scheduled} video(s) waiting for SponsorBlock")
         if not podcast.get('artwork_cached') and datetime.now(timezone.utc) >= _youtube_artwork_retry_at.get(slug, _EPOCH):
@@ -392,6 +392,7 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
 def _select_for_queue(slug, podcast, cutoff, items, label):
     """Pick the (item, extra) pairs to queue from (item, published, extra) candidates and clear the backfill marker.
 
+    Call only when auto-process is on for the feed, so the marker outlasts refreshes that queue nothing.
     A feed still marked backfill_pending also takes its newest feed_add_backfill_count items of any age."""
     pending = bool(podcast.get('backfill_pending'))
     count = db.get_feed_add_backfill_count() if pending else 0
@@ -489,8 +490,6 @@ def _discover_and_queue(slug, podcast, feed_content, parsed_feed, channel_elem):
         refresh_logger.info(
             f"[{slug}] Feed dormant (no recent feed requests); "
             f"new episodes wait for a client to fetch the feed")
-    if podcast.get('backfill_pending') and not auto_process:
-        db.update_podcast(slug, backfill_pending=0)
     return inserted, queued_count
 
 

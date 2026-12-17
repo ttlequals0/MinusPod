@@ -316,6 +316,43 @@ def test_deleted_feed_removes_the_item_when_asked(db, abs_):
     assert db.abs_counts() == {'podcasts': 0, 'episodes': 0}
 
 
+def _delete_after_sync(db, abs_, *, excluded, remove):
+    db.set_setting('abs_remove_on_delete', 'true' if remove else 'false', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    if excluded:
+        db.update_podcast(SLUG, abs_sync_excluded=1)
+    db.delete_podcast(SLUG)
+    abs_.calls.clear()
+    return sync.reconcile(db)
+
+
+def test_deleted_excluded_feed_keeps_its_item_even_when_removal_is_on(db, abs_):
+    outcome = _delete_after_sync(db, abs_, excluded=True, remove=True)
+    assert outcome['removed'] == 0 and abs_.calls == [] and 'li_1' in abs_.items
+    assert db.abs_podcast_rows() == [] and db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def test_deleted_excluded_feed_row_is_gone_before_any_pass_runs(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.update_podcast(SLUG, abs_sync_excluded=1)
+    db.delete_podcast(SLUG)
+    assert db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def test_deleted_feed_that_is_not_excluded_still_removes_the_item(db, abs_):
+    outcome = _delete_after_sync(db, abs_, excluded=False, remove=True)
+    assert outcome['removed'] == 1 and [c[0] for c in abs_.calls] == ['delete_item'] and 'li_1' not in abs_.items
+
+
+def test_deleted_excluded_feed_with_removal_off_does_nothing(db, abs_):
+    outcome = _delete_after_sync(db, abs_, excluded=True, remove=False)
+    assert outcome['removed'] == 0 and abs_.calls == [] and 'li_1' in abs_.items
+
+
 def test_deleted_feed_whose_item_is_already_gone_counts_as_done(db, abs_):
     db.set_setting('abs_remove_on_delete', 'true', is_default=False)
     feed(db)
@@ -348,6 +385,27 @@ def test_library_item_deleted_in_audiobookshelf_is_recreated_in_the_same_pass(db
     assert db.abs_counts()['episodes'] == 2
     assert sync.reconcile(db)['pushed'] == 0
     assert abs_.pushed_urls() == [url(EP1), url(EP2)]
+
+
+def test_recreate_after_an_earlier_batch_counts_each_episode_once(db, abs_, monkeypatch):
+    monkeypatch.setattr(sync, 'PUSH_BATCH', 1)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    episode(db, EP2)
+    episode(db, EP3)
+    real = abs_._download_episodes
+
+    def vanish_on_second_batch(item_id, episodes):
+        if len(abs_.args('download_episodes')) == 2 and item_id == 'li_1':
+            abs_.items.pop('li_1')
+        return real(item_id, episodes)
+
+    abs_._download_episodes = vanish_on_second_batch
+    out = sync.reconcile(db)
+    assert (out['ok'], out['created'], out['pushed']) == (True, 1, 2)
+    assert db.abs_counts()['episodes'] == 3
+    assert sorted(abs_.items['li_2']['queued']) == sorted([url(EP2), url(EP3)])
 
 
 def test_recreated_item_that_is_also_gone_does_not_loop(db, abs_, monkeypatch):

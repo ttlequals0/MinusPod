@@ -14,6 +14,7 @@ import config_transfer
 import main_app.feeds as feeds_mod
 from main_app import app, db as main_db
 from utils.time import utc_now
+from youtube import discovery as yt_discovery
 
 _RFC822 = '%a, %d %b %Y %H:%M:%S +0000'
 
@@ -118,12 +119,14 @@ class TestBackfillQueueing:
         main_db.set_setting('auto_process_enabled', 'false', is_default=False)
         _discover(slug, _episodes([1, 500, 600]))
         assert _queued(slug) == set()
+        assert _pending(slug) == 1
 
     def test_feed_override_off_queues_nothing(self, slug):
         _set_count(3)
         main_db.update_podcast(slug, auto_process_override='false')
         _discover(slug, _episodes([1, 500, 600]))
         assert _queued(slug) == set()
+        assert _pending(slug) == 1
 
     def test_marker_cleared_after_discovery_even_when_count_is_zero(self, slug):
         assert _pending(slug) == 1
@@ -158,6 +161,50 @@ class TestMarkerLifecycle:
         _set_count(3)
         _refresh(slug, _rss([500, 600, 700, 800, 900]))
         assert len(_queued(slug)) == 3
+
+    def test_rss_marker_survives_auto_process_off_and_backfills_once_it_is_on(self, slug):
+        _set_count(2)
+        body = _rss([500, 600, 700])
+        main_db.update_podcast(slug, auto_process_override='false')
+        assert _refresh(slug, body).success
+        assert _pending(slug) == 1
+        assert _queued(slug) == set()
+        main_db.update_podcast(slug, auto_process_override='true')
+        assert _refresh(slug, body).success
+        assert _pending(slug) == 0
+        assert len(_queued(slug)) == 2
+
+    def test_youtube_marker_survives_auto_process_off_and_backfills_once_it_is_on(self, settings):
+        name = 'backfill-youtube'
+        main_db.create_podcast(name, 'youtube://playlist/PL1', 'YT', feed_type='youtube', backfill_pending=True)
+        main_db.update_podcast(name, youtube_source_kind='playlist', youtube_source_id='PL1',
+                               auto_process_override='false')
+        main_db.set_setting('youtube_enabled', 'true', is_default=False)
+        _set_count(2)
+        videos = [{'id': f'vid00000000{i}', 'video_id': f'vid00000000{i}', 'url': f'https://www.youtube.com/watch?v={i}',
+                   'title': f'Video {i}', 'description': '', 'artwork_url': None, 'episode_number': None,
+                   'rss_duration': 60.0, 'upstream_chapters_url': None, 'upstream_transcript_url': None,
+                   'upstream_transcript_type': None,
+                   'published': (utc_now() - timedelta(hours=500 + 100 * i)).isoformat()} for i in range(3)]
+
+        def refresh():
+            with patch.object(yt_discovery, 'list_videos', return_value=videos), \
+                    patch.object(feeds_mod, 'rebuild_youtube_feed', return_value=True):
+                return feeds_mod.refresh_rss_feed(name, 'youtube://playlist/PL1', force=True)
+
+        def waiting():
+            return {v['id'] for v in videos if main_db.get_episode(name, v['id'])['sb_state'] == 'waiting'}
+
+        try:
+            assert refresh().success
+            assert _pending(name) == 1
+            assert waiting() == set()
+            main_db.update_podcast(name, auto_process_override='true')
+            assert refresh().success
+            assert _pending(name) == 0
+            assert len(waiting()) == 2
+        finally:
+            main_db.delete_podcast(name)
 
     def test_existing_feed_without_marker_never_backfills(self, settings):
         name = 'backfill-existing'

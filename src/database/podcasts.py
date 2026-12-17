@@ -678,6 +678,12 @@ class PodcastMixin:
             "DELETE FROM auto_process_queue WHERE podcast_id IN "
             "(SELECT id FROM podcasts WHERE slug = ?)", (slug,))
 
+        # An excluded feed's Audiobookshelf entry is not ours to remove: forget it with the feed.
+        for table in ('abs_podcasts', 'abs_pushed'):
+            conn.execute(
+                f"DELETE FROM {table} WHERE slug = ? AND EXISTS "  # noqa: S608
+                "(SELECT 1 FROM podcasts WHERE slug = ? AND abs_sync_excluded = 1)", (slug, slug))
+
         cursor = conn.execute(
             "DELETE FROM podcasts WHERE slug = ?", (slug,)
         )
