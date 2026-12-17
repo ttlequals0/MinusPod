@@ -24,8 +24,10 @@ def db(app_client, monkeypatch):
     secrets_crypto.reset_cache()
     database = get_database()
     reset_sync_settings(database, 'abs_', ('abs_api_key',))
+    database.abs_clear_all()
     yield database
     reset_sync_settings(database, 'abs_', ('abs_api_key',))
+    database.abs_clear_all()
     secrets_crypto.reset_cache()
 
 
@@ -279,6 +281,9 @@ def test_feed_opt_out_is_read_and_written(app_client, db):
         assert app_client.get(f'/api/v1/feeds/{slug}').get_json()['audiobookshelfSyncExcluded'] is False
         resp = app_client.patch(f'/api/v1/feeds/{slug}', json={'audiobookshelfSyncExcluded': True}, headers=csrf(app_client))
         assert resp.status_code == 200, resp.get_json()
+        assert resp.get_json()['audiobookshelfSyncExcluded'] is True
+        listed = next(f for f in app_client.get('/api/v1/feeds').get_json()['feeds'] if f['slug'] == slug)
+        assert listed['audiobookshelfSyncExcluded'] is True
         got = app_client.get(f'/api/v1/feeds/{slug}')
         assert_response_conforms('get', '/feeds/{slug}', got)
         assert got.get_json()['audiobookshelfSyncExcluded'] is True

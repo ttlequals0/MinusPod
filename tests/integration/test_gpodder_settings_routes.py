@@ -23,8 +23,10 @@ def db(app_client, monkeypatch):
     secrets_crypto.reset_cache()
     database = get_database()
     reset_sync_settings(database, 'gpodder_', ('gpodder_password',))
+    database.gpodder_clear_pushed()
     yield database
     reset_sync_settings(database, 'gpodder_', ('gpodder_password',))
+    database.gpodder_clear_pushed()
     secrets_crypto.reset_cache()
 
 

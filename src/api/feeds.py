@@ -933,6 +933,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
     return {
         'slug': podcast['slug'],
         'feedType': podcast.get('feed_type', 'subscribed'),
+        'audiobookshelfSyncExcluded': bool(podcast.get('abs_sync_excluded')),
         'title': podcast['title'] or podcast['slug'],
         'titleOverride': podcast.get('title_override'),
         'descriptionOverride': podcast.get('description_override'),
@@ -1974,7 +1975,6 @@ def get_feed(slug):
         'websiteUrl': podcast.get('website_url'),
         'networkIdOverride': podcast.get('network_id_override'),
         'autoProcessOverride': auto_process_override_result,
-        'audiobookshelfSyncExcluded': bool(podcast.get('abs_sync_excluded')),
         'autoProcessMaxAgeHoursOverride': podcast.get('auto_process_max_age_hours_override'),
         'languageOverride': podcast.get('language_override'),
         # Same rule as the differential stage gate, applied to the feed's

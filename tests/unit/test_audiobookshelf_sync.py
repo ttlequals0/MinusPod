@@ -335,18 +335,34 @@ def test_opted_out_feed_keeps_its_rows(db, abs_):
     assert db.abs_counts()['podcasts'] == 1
 
 
-def test_library_item_deleted_in_audiobookshelf_is_recreated_for_the_next_episode(db, abs_):
+def test_library_item_deleted_in_audiobookshelf_is_recreated_in_the_same_pass(db, abs_):
     feed(db)
     episode(db, EP1)
     sync.reconcile(db)
     abs_.items.clear()
     episode(db, EP2)
-    sync.reconcile(db)
-    assert db.abs_podcast_rows() == []
-    sync.reconcile(db)
+    out = sync.reconcile(db)
+    assert (out['ok'], out['created'], out['pushed']) == (True, 1, 1)
     assert db.abs_podcast_rows()[0]['library_item_id'] == 'li_2'
     assert abs_.pushed_urls() == [url(EP1), url(EP2)]
     assert db.abs_counts()['episodes'] == 2
+    assert sync.reconcile(db)['pushed'] == 0
+    assert abs_.pushed_urls() == [url(EP1), url(EP2)]
+
+
+def test_recreated_item_that_is_also_gone_does_not_loop(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    abs_.items.clear()
+    episode(db, EP2)
+    monkeypatch.setattr(ac, 'get_item_episode_urls', lambda *a, **k: Result(False, 404, 'not_found', 'x'))
+    out = sync.reconcile(db)
+    assert out['ok'] is False
+    assert out['created'] == 1 and out['pushed'] == 0
+    assert len(abs_.args('create_podcast')) == 2
+    assert db.abs_podcast_rows() == []
+    assert db.abs_counts()['episodes'] == 1
 
 
 def test_one_feed_failing_does_not_block_another(db, abs_):

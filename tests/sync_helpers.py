@@ -5,6 +5,8 @@ from database import Database
 
 def sync_db(tmp_path, monkeypatch, *, passphrase, base_url=None, settings=None, secrets=None):
     """Yield a fresh Database with a master passphrase, optional BASE_URL, settings and encrypted secrets."""
+    import main_app  # noqa: F401  # lazy: loads at test time; binds the app db before this one replaces the singleton
+    previous = Database._instance
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', passphrase)
     if base_url:
         monkeypatch.setenv('DATA_DIR', str(tmp_path))
@@ -17,7 +19,7 @@ def sync_db(tmp_path, monkeypatch, *, passphrase, base_url=None, settings=None, 
     for key, value in (secrets or {}).items():
         instance.set_secret(key, value)
     yield instance
-    Database._instance = None  # type: ignore[attr-defined]
+    Database._instance = previous  # type: ignore[attr-defined]
     secrets_crypto.reset_cache()
 
 

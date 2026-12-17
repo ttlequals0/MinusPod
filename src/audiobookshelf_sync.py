@@ -236,12 +236,22 @@ class _Pass:
                 break
         raise _FeedError(_fail(result))
 
-    def push(self, slug: str, item_id: str, episodes: list[dict]) -> None:
+    def _recreate(self, slug: str, item_id: str, episodes: list[dict]) -> None:
+        """The item vanished: drop its row and push to a fresh podcast, once."""
+        self.db.abs_drop_podcast(slug)
+        if self._library_items is not None:
+            self._library_items = [i for i in self._library_items if i.get('id') != item_id]
+        self.push(slug, self.ensure_podcast(slug, episodes[0].get('podcast_title')), episodes, retry=False)
+
+    def push(self, slug: str, item_id: str, episodes: list[dict], retry: bool = True) -> None:
         """Hand over the episodes Audiobookshelf has neither stored nor queued."""
         have = audiobookshelf_client.get_item_episode_urls(self.server, self.token, item_id)
         if not have.ok:
             if have.kind == 'not_found':
-                self.db.abs_drop_podcast(slug)
+                if not retry:
+                    self.db.abs_drop_podcast(slug)
+                    raise _FeedError(_fail(have))
+                self._recreate(slug, item_id, episodes)
                 return
             raise _FeedError(_fail(have))
         queued = audiobookshelf_client.get_queued_download_urls(self.server, self.token, item_id)
@@ -257,7 +267,10 @@ class _Pass:
             result = audiobookshelf_client.download_episodes(self.server, self.token, item_id, payload)
             if not result.ok:
                 if result.kind == 'not_found':
-                    self.db.abs_drop_podcast(slug)
+                    if not retry:
+                        self.db.abs_drop_podcast(slug)
+                        raise _FeedError(_fail(result))
+                    self._recreate(slug, item_id, episodes)
                     return
                 raise _FeedError(_fail(result))
             self.db.abs_record_pushed(slug, [ep['episode_id'] for ep in batch])
@@ -407,11 +420,8 @@ def reconcile(db, snap=None) -> dict:
     return run_exclusive(LOCK_NAME, lambda: _run(db), lambda: _outcome(False, False, 'already running'))
 
 
-def audiobookshelf_tick(db=None) -> None:
+def audiobookshelf_tick(db) -> None:
     """Background tick: run a pass unless the integration is off, a retry is not yet due or a settings change is awaited."""
-    if db is None:
-        from main_app import db as app_db  # main_app imports this module at load, so a top-level import cycles
-        db = app_db
     snap = SettingsSnapshot(db.abs_settings())
     if registry_bool(snap, 'abs_enabled') and retry_gate(snap, 'abs', STOPPING_ERRORS) is not False:
         reconcile(db, snap)

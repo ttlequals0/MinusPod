@@ -18637,7 +18637,7 @@ components:
           description: Override auto-process setting for this feed (null uses global setting)
         audiobookshelfSyncExcluded:
           type: boolean
-          description: True keeps this feed out of Audiobookshelf sync. Returned by the single-feed GET.
+          description: True keeps this feed out of Audiobookshelf sync.
         autoProcessMaxAgeHoursOverride:
           type:
             - integer
