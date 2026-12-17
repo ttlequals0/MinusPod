@@ -1,6 +1,10 @@
 """Fixtures and fakes shared by the gPodder and Audiobookshelf sync tests."""
-import secrets_crypto
-from database import Database
+from tests.app_bootstrap import bootstrap
+
+bootstrap('sync_helpers_test_')
+
+import secrets_crypto  # noqa: E402
+from database import Database  # noqa: E402
 
 
 def sync_db(tmp_path, monkeypatch, *, passphrase, base_url=None, settings=None, secrets=None):
