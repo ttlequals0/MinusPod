@@ -140,8 +140,8 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        MinusPod creates each podcast in Audiobookshelf when its next episode finishes, then queues finished episodes for download.
-        Episodes processed before this is turned on are not pushed. Audiobookshelf must be able to reach the feed address of this server.
+        New episodes are sent to Audiobookshelf when they finish processing. Older episodes are not sent.
+        Audiobookshelf must be able to reach your feed address.
       </p>
 
       <label className="flex items-center gap-3 cursor-pointer">
@@ -356,7 +356,7 @@ function AudiobookshelfSyncSection() {
     refetchInterval: (q) => (q.state.data?.status.state === 'pending' ? 5_000 : false),
   });
   return (
-    <CollapsibleSection title="Audiobookshelf sync" subtitle="Add your MinusPod podcasts to an Audiobookshelf library" anchorId="audiobookshelf-sync">
+    <CollapsibleSection title="Audiobookshelf sync" subtitle="Send your MinusPod feeds to an Audiobookshelf library" anchorId="audiobookshelf-sync">
       {isError ? (
         <QueryError title="Could not load Audiobookshelf sync settings." onRetry={() => void refetch()} retrying={isFetching} />
       ) : isPending || !data ? (

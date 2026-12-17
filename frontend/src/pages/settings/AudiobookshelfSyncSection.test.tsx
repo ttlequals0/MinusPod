@@ -67,7 +67,7 @@ describe('AudiobookshelfSyncSection', () => {
     expect(key.placeholder).toBe('Saved');
     expect(screen.getByText('The key must belong to an Audiobookshelf admin user.')).toBeDefined();
     expect(screen.getByText('Never synced')).toBeDefined();
-    expect(screen.getByText(/Episodes processed before this is turned on are not pushed/)).toBeDefined();
+    expect(screen.getByText(/Older episodes are not sent/)).toBeDefined();
     expect(screen.getByText('Downloaded files are never deleted.')).toBeDefined();
   });
 
