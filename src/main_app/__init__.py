@@ -575,7 +575,9 @@ compress.init_app(app)
 
 # Import and register API blueprint
 from api import api as api_blueprint, init_limiter, limiter, register_api_routing_errors
-from api.auth_state import announce_generated_setup_token, cookie_auth, load_request_auth, session_cookie_secure
+from api.auth_state import (
+    announce_generated_setup_token, cookie_auth, ensure_generated_setup_token, load_request_auth, session_cookie_secure,
+)
 from main_app.session_interface import IdleExpiryCookieSessionInterface
 app.session_interface = IdleExpiryCookieSessionInterface()
 app.register_blueprint(api_blueprint)
@@ -785,6 +787,8 @@ def _startup():
         reconcile_startup_state(db)
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
+    else:
+        ensure_generated_setup_token(db)
 
     # Register signal handlers for graceful shutdown (every worker needs them).
     for shutdown_signal in (signal.SIGTERM, signal.SIGINT):

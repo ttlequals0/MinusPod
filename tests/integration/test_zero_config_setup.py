@@ -9,7 +9,7 @@ from werkzeug.security import generate_password_hash
 import secrets_crypto
 from api import limiter
 from api import setup as setup_routes
-from api.auth_state import _announced_setup_tokens, announce_generated_setup_token, effective_setup_token
+from api.auth_state import _announced_setup_tokens, announce_generated_setup_token, effective_setup_token, ensure_generated_setup_token
 from database import Database
 from main_app import app
 
@@ -44,6 +44,7 @@ def db(monkeypatch):
 
 @pytest.fixture
 def client(db):
+    ensure_generated_setup_token(db)
     with app.test_client() as c:
         yield c
 
@@ -66,10 +67,39 @@ def _signed_in(client, db):
 # ---- Part A: generated setup token ----
 
 def test_generated_token_is_long_stored_and_shared(db):
-    token, source = effective_setup_token(db)
+    token, source = effective_setup_token(db, create=True)
     assert source == 'generated' and len(token) >= 43
     assert db.get_setting(TOKEN_KEY) == token
     assert effective_setup_token(Database()) == (token, 'generated')
+
+
+def test_anonymous_status_never_creates_the_token(db):
+    with app.test_client() as c:
+        body = _status(c)
+        assert _put(c, REMOTE, 'x').status_code == 403
+    assert db.get_setting(TOKEN_KEY) is None
+    assert (body['setupAccess'], body['setupTokenSource']) == ('unavailable', None)
+    assert effective_setup_token(db) == (None, None)
+
+
+def test_status_performs_no_write_without_a_token_row(db):
+    conn = db.get_connection()
+    before = conn.total_changes
+    with app.test_client() as c:
+        _status(c)
+    assert db.get_setting(TOKEN_KEY) is None
+    assert conn.total_changes == before
+
+
+def test_startup_ensure_makes_status_report_token_access(db):
+    ensure_generated_setup_token(db)
+    token = db.get_setting(TOKEN_KEY)
+    assert token
+    with app.test_client() as c:
+        body = _status(c)
+    assert (body['setupAccess'], body['setupTokenSource']) == ('token', 'generated')
+    ensure_generated_setup_token(db)
+    assert db.get_setting(TOKEN_KEY) == token
 
 
 def test_status_discloses_the_source_not_the_token(client, db):
@@ -79,7 +109,7 @@ def test_status_discloses_the_source_not_the_token(client, db):
 
 
 def test_generated_token_sets_the_password_and_is_deleted(client, db):
-    token = effective_setup_token(db)[0]
+    token = effective_setup_token(db, create=True)[0]
     assert _put(client, REMOTE, 'wrong').status_code == 403
     assert _put(client, REMOTE).status_code == 403
     assert _put(client, REMOTE, token).status_code == 200
@@ -97,6 +127,7 @@ def test_a_stale_token_row_is_ignored_once_a_password_exists(db):
 
 
 def test_env_token_wins_and_keeps_its_semantics(client, db, monkeypatch):
+    db.clear_setting(TOKEN_KEY)
     monkeypatch.setenv('MINUSPOD_SETUP_TOKEN', 'env-token')
     assert effective_setup_token(db) == ('env-token', 'env')
     assert _status(client)['setupTokenSource'] == 'env'
@@ -112,6 +143,7 @@ def test_env_token_gates_even_when_auth_is_not_required(client, db, monkeypatch)
 
 
 def test_no_generated_token_when_auth_is_not_required(client, db, monkeypatch):
+    db.clear_setting(TOKEN_KEY)
     monkeypatch.setenv('MINUSPOD_REQUIRE_AUTH', 'false')
     body = _status(client)
     assert (body['setupAccess'], body['setupTokenSource']) == ('none', None)
@@ -133,7 +165,7 @@ def test_private_peer_needs_no_token_by_default(client, db):
 
 
 def test_wrong_generated_tokens_lock_out_a_public_ip(client, db):
-    token = effective_setup_token(db)[0]
+    token = effective_setup_token(db, create=True)[0]
     for _ in range(5):
         assert _put(client, REMOTE, 'nope').status_code == 403
     assert _put(client, REMOTE, token).status_code == 429
@@ -142,7 +174,7 @@ def test_wrong_generated_tokens_lock_out_a_public_ip(client, db):
 
 def test_private_peers_are_not_locked_out_when_a_token_is_required(client, db, monkeypatch):
     monkeypatch.setenv('MINUSPOD_SETUP_TOKEN_REQUIRED', 'true')
-    token = effective_setup_token(db)[0]
+    token = effective_setup_token(db, create=True)[0]
     for _ in range(6):
         assert _put(client, LAN, 'nope').status_code == 403
     assert _put(client, LAN, token).status_code == 200
@@ -186,7 +218,7 @@ def test_a_set_password_closes_tokenless_setup(client, db):
 
 
 def test_token_is_logged_once_while_no_password_exists(db, caplog):
-    token = effective_setup_token(db)[0]
+    token = effective_setup_token(db, create=True)[0]
     with caplog.at_level(logging.WARNING, logger='podcast.api'):
         announce_generated_setup_token(db)
         announce_generated_setup_token(db)
@@ -218,6 +250,7 @@ def test_token_is_not_logged_once_a_password_exists_or_for_an_env_token(db, capl
 
 def test_removing_the_password_makes_and_announces_a_new_token(client, db, caplog):
     headers = _signed_in(client, db)
+    db.clear_setting(TOKEN_KEY)
     with caplog.at_level(logging.WARNING, logger='podcast.api'):
         resp = client.put('/api/v1/auth/password', json={'currentPassword': PW, 'newPassword': ''},
                           headers=headers)
