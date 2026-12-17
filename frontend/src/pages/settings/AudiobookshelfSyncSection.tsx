@@ -94,8 +94,8 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
   const libraries = librariesQuery.data?.libraries ?? [];
   const chosenLibrary = libraries.find((l) => l.id === draft.libraryId);
   const soleFolder = chosenLibrary?.folders.length === 1 ? chosenLibrary.folders[0] : null;
-  // A library with one folder needs no choice, so the folder is set for the operator.
-  if (soleFolder && !draft.folderId) setDraft((d) => ({ ...d, folderId: soleFolder.id }));
+  // A library with one folder needs no choice: it is the effective folder without tripping the leave-page guard; Save still stores it.
+  const effectiveFolderId = draft.folderId || soleFolder?.id || '';
   const pickLibrary = (id: string) => {
     const folders = libraries.find((l) => l.id === id)?.folders ?? [];
     setDraft((d) => ({ ...d, libraryId: id, folderId: folders.length === 1 ? folders[0].id : '' }));
@@ -104,6 +104,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
   const changed = writableKeys(data).filter((k) => !sameValue(draft[k], data[k]));
   const keyChange: string | null = clearKey ? '' : apiKey ? apiKey : null;
   const dirty = changed.length > 0 || keyChange !== null;
+  const folderPending = effectiveFolderId !== data.folderId;
   const serverMoved = !!draft.serverUrl.trim() && normalizeUrl(draft.serverUrl) !== normalizeUrl(data.serverUrl);
   const keyRequired = serverMoved && !apiKey.trim() ? 'Enter the API key again when changing the server.' : null;
   const connectionDirty = serverMoved || keyChange !== null;
@@ -115,7 +116,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
   const { status } = data;
   const blockedText = status.state === 'blocked' && status.blockedReason ? detailText(status.blockedReason) : null;
   const showPlainHttp = draft.serverUrl.trim().toLowerCase().startsWith('http://');
-  const canSync = data.enabled && status.state !== 'blocked' && !dirty;
+  const canSync = data.enabled && status.state !== 'blocked' && !dirty && !folderPending;
   const libraryMissing = !!librariesQuery.data && !!draft.libraryId && !chosenLibrary;
   
   return (
@@ -225,7 +226,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
                 <select
                   id="audiobookshelf-folder"
                   className={`${selectBase} w-full`}
-                  value={draft.folderId}
+                  value={effectiveFolderId}
                   onChange={(e) => set('folderId', e.target.value)}
                 >
                   <option value="">Choose a folder</option>
@@ -292,10 +293,11 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
             <button
               type="button"
               className={`${btnBase} ${btnPrimary}`}
-              disabled={!dirty || invalid || save.isPending}
+              disabled={!(dirty || folderPending) || invalid || save.isPending}
               onClick={() => {
                 const body: AudiobookshelfSettingsUpdate = {};
                 for (const k of changed) (body as Record<string, unknown>)[k] = draft[k];
+                if (folderPending) body.folderId = effectiveFolderId;
                 if (keyChange !== null) body.apiKey = keyChange;
                 save.mutate(body, { onSuccess: () => { setApiKey(''); setClearKey(false); } });
               }}
@@ -303,7 +305,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
               {save.isPending ? 'Saving...' : 'Save'}
             </button>
           </DemoDisabled>
-          {save.isSuccess && !dirty && <SavedBadge />}
+          {save.isSuccess && !dirty && !folderPending && <SavedBadge />}
         </div>
         {save.isError && (
           <p role="alert" className="text-sm text-destructive">{getErrorMessage(save.error, 'Could not save Audiobookshelf sync settings.')}</p>

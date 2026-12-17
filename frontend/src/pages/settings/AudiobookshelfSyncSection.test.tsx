@@ -159,6 +159,24 @@ describe('AudiobookshelfSyncSection', () => {
       await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ libraryId: 'lib1', folderId: 'fold1' }));
     });
 
+    it('enables Save for a sole folder that was never stored without tripping the leave guard', async () => {
+      mockUpdate.mockResolvedValue(base);
+      renderSection(withStatus({}, { libraryId: 'lib1', folderId: '' }));
+      expect(await screen.findByText('Folder: /podcasts')).toBeDefined();
+      expect(hasUnsavedChanges()).toBe(false);
+      expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ folderId: 'fold1' }));
+    });
+
+    it('requires a folder choice when the saved library has several folders', async () => {
+      renderSection(withStatus({}, { libraryId: 'lib2', folderId: '' }));
+      const folder = (await screen.findByLabelText('Folder')) as HTMLSelectElement;
+      expect(folder.value).toBe('');
+      expect(hasUnsavedChanges()).toBe(false);
+      expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
     it('shows a folder select for a library with several folders', async () => {
       mockUpdate.mockResolvedValue(base);
       renderSection();
