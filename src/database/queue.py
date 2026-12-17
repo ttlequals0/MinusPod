@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from config import (
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
+    FEED_ADD_BACKFILL_COUNT_BOUNDS, FEED_ADD_BACKFILL_COUNT_DEFAULT,
     DEFER_SERVICE_LLM, LANE_LIGHT, QUEUE_ORDERS, REPROCESS_MODE_RECUT, resolve_dormant_feed_days,
 )
 from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
@@ -201,6 +202,12 @@ class QueueMixin:
                                          AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT)
         lo, hi = AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS
         return min(max(hours, lo), hi)
+
+    def get_feed_add_backfill_count(self) -> int:
+        """How many of a new feed's newest episodes are queued on its first refresh."""
+        lo, hi = FEED_ADD_BACKFILL_COUNT_BOUNDS
+        count = self.get_setting_int('feed_add_backfill_count', FEED_ADD_BACKFILL_COUNT_DEFAULT)
+        return min(max(count, lo), hi)
 
     def queue_episode_for_processing(self, slug: str, episode_id: str,
                                       original_url: str, title: str = None,

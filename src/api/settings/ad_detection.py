@@ -35,8 +35,8 @@ from config import (
     EPISODE_LOG_LEVELS,
     EPISODE_LOG_RETENTION_DAYS_MIN, EPISODE_LOG_RETENTION_DAYS_MAX,
     DOWNLOAD_HISTORY_RETENTION_DAYS_MIN, DOWNLOAD_HISTORY_RETENTION_DAYS_MAX,
-    AUTO_PROCESS_MAX_AGE_ERROR,
-    valid_auto_process_max_age,
+    AUTO_PROCESS_MAX_AGE_ERROR, FEED_ADD_BACKFILL_COUNT_ERROR,
+    valid_auto_process_max_age, valid_feed_add_backfill_count,
     DORMANT_FEED_DAYS_MIN, DORMANT_FEED_DAYS_MAX,
     MAX_LLM_WINDOW_AD_MIN, MAX_LLM_WINDOW_AD_MAX, MAX_UNCORROBORATED_CUT_SHARE_MAX,
     USER_AGENT_MAX_LENGTH, validate_user_agent,
@@ -388,6 +388,8 @@ def _validate_processing_defaults_payload(data):
             return f'{key} must be a boolean', 400
     if 'autoProcessMaxAgeHours' in data and not valid_auto_process_max_age(data['autoProcessMaxAgeHours']):
         return f'autoProcessMaxAgeHours {AUTO_PROCESS_MAX_AGE_ERROR}', 400
+    if 'feedAddBackfillCount' in data and not valid_feed_add_backfill_count(data['feedAddBackfillCount']):
+        return f'feedAddBackfillCount {FEED_ADD_BACKFILL_COUNT_ERROR}', 400
     if 'downloadHistoryRetentionDays' in data:
         days = data['downloadHistoryRetentionDays']
         if (not isinstance(days, int) or isinstance(days, bool)
@@ -727,6 +729,11 @@ def _apply_processing_flags(db, data):
         db.set_setting('auto_process_max_age_hours',
                        str(data['autoProcessMaxAgeHours']), is_default=False)
         logger.info(f"Updated auto-process max age to {data['autoProcessMaxAgeHours']} hours")
+
+    if 'feedAddBackfillCount' in data:
+        db.set_setting('feed_add_backfill_count',
+                       str(data['feedAddBackfillCount']), is_default=False)
+        logger.info(f"Updated add-feed backfill count to {data['feedAddBackfillCount']}")
 
     if 'maxFeedEpisodes' in data:
         try:

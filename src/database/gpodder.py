@@ -21,10 +21,7 @@ class GpodderMixin:
             conn.commit()
 
     def gpodder_settings(self) -> dict[str, str]:
-        """Every gpodder_ settings row in one query."""
-        rows = self.get_connection().execute(
-            "SELECT key, value FROM settings WHERE key LIKE 'gpodder\\_%' ESCAPE '\\'").fetchall()
-        return {row['key']: row['value'] for row in rows}
+        return self.settings_with_prefix('gpodder_')
 
     def gpodder_pushed_rows(self, device_id: str) -> list[dict]:
         rows = self.get_connection().execute(

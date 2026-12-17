@@ -1355,3 +1355,83 @@ def test_import_flipping_passthrough_refreshes_the_served_feed(temp_db, monkeypa
 
     assert refreshed == (['selected-feed'] if expect_refresh else [])
     assert recents == ([1] if expect_refresh else [])
+
+
+@pytest.fixture
+def abs_account(temp_db, monkeypatch, master_passphrase):
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    temp_db.set_setting('abs_server_url', 'https://abs.example.com', is_default=False)
+    temp_db.set_setting('abs_library_id', 'lib_old', is_default=False)
+    temp_db.set_setting('abs_enabled', 'true', is_default=False)
+    set_or_clear_secret(temp_db, 'abs_api_key', 'old-token')
+    return temp_db
+
+
+def test_audiobookshelf_import_forces_sync_off_with_a_warning_and_keeps_ids(abs_account):
+    result = _import(abs_account, {'abs_enabled': 'true', 'abs_library_id': 'lib_new', 'abs_folder_id': 'fol_new',
+                                   'abs_api_key': 'new-token'})
+    assert abs_account.get_setting('abs_enabled') == 'false'
+    assert abs_account.get_setting('abs_library_id') == 'lib_new' and abs_account.get_setting('abs_folder_id') == 'fol_new'
+    assert abs_account.get_secret('abs_api_key') == 'new-token'
+    assert any('Audiobookshelf sync was imported turned off' in w for w in result['warnings'])
+
+
+def test_audiobookshelf_import_other_server_without_key_clears_the_key(abs_account):
+    abs_account.set_setting('abs_last_error', 'token_refused', is_default=False)
+    result = _import(abs_account, {'abs_server_url': 'https://other.example.org/'})
+    assert abs_account.get_setting('abs_server_url') == 'https://other.example.org'
+    assert abs_account.get_secret('abs_api_key') is None
+    assert abs_account.get_setting('abs_enabled') == 'false' and abs_account.get_setting('abs_last_error') is None
+    assert config_transfer.ABS_KEY_REMOVED in result['warnings']
+
+
+def test_audiobookshelf_import_same_server_other_spelling_keeps_the_key(abs_account):
+    result = _import(abs_account, {'abs_server_url': 'HTTPS://Abs.Example.com/'})
+    assert abs_account.get_secret('abs_api_key') == 'old-token'
+    assert config_transfer.ABS_KEY_REMOVED not in result['warnings']
+
+
+def test_audiobookshelf_import_never_takes_run_state(abs_account):
+    document = _document({'abs_enabled_at': '2020-01-01T00:00:00Z', 'abs_last_error': 'x'})
+    with pytest.raises(config_transfer.ConfigTransferError):
+        config_transfer.build_preview(abs_account, document, 'global')
+
+
+def test_audiobookshelf_import_rejects_a_plain_http_public_server(abs_account):
+    with pytest.raises(config_transfer.ConfigTransferError):
+        _import(abs_account, {'abs_server_url': 'http://8.8.8.8'})
+
+
+def test_audiobookshelf_feed_opt_out_round_trips_through_export_and_import(temp_db, monkeypatch):
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    temp_db.create_podcast('example-podcast', 'https://example.com/a.xml', 'Example')
+    temp_db.update_podcast('example-podcast', abs_sync_excluded=1)
+    document = config_transfer.export_config(temp_db, '2.98.2')
+    feed = next(f for f in document['feeds'] if f['slug'] == 'example-podcast')
+    assert feed['settings']['abs_sync_excluded'] is True
+    temp_db.update_podcast('example-podcast', abs_sync_excluded=0)
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    assert temp_db.get_podcast_by_slug('example-podcast')['abs_sync_excluded'] == 1
+
+
+@pytest.mark.parametrize('key', ['abs_library_id', 'abs_folder_id'])
+def test_audiobookshelf_import_rejects_an_invalid_id(abs_account, key):
+    with pytest.raises(config_transfer.ConfigTransferError):
+        _import(abs_account, {key: 'has space'})
+    with pytest.raises(config_transfer.ConfigTransferError):
+        _import(abs_account, {key: 'x' * 201})
+
+
+def test_run_state_settings_are_declared_once_in_the_registry():
+    expected = {f'gpodder_{k}' for k in ('change_seq', 'changed_at', 'synced_seq', 'identity', 'last_success_at',
+                                         'last_error', 'attempts', 'next_attempt_at', 'device_registered',
+                                         'last_check_at')}
+    expected |= {f'abs_{k}' for k in ('enabled_at', 'identity', 'last_error', 'last_success_at', 'next_attempt_at',
+                                      'attempts')}
+    expected |= {f'community_{k}' for k in (
+        'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
+        'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
+        'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
+    assert config_transfer.RUN_STATE_SETTINGS == expected
+    assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS

@@ -487,11 +487,12 @@ class PodcastMixin:
         return float(val) if val is not None else None
 
     def create_podcast(self, slug: str, source_url: str, title: str = None,
-                        feed_type: str = 'subscribed', conn=None) -> int:
+                        feed_type: str = 'subscribed', conn=None,
+                        backfill_pending: bool = False) -> int:
         """Create a new podcast. Returns podcast ID.
 
         New feeds get own_episode_guids=1 (#598). feed_type is immutable after
-        creation (not in update_podcast's whitelist).
+        creation (not in update_podcast's whitelist). backfill_pending marks a feed added through the add flow.
         """
         own_conn = conn is None
         if own_conn:
@@ -499,9 +500,9 @@ class PodcastMixin:
         cursor = conn.execute(
             """INSERT INTO podcasts
                (slug, source_url, title, own_episode_guids, feed_type,
-                skip_second_pass, differential_fetch_mode)
-               VALUES (?, ?, ?, 1, ?, NULL, NULL)""",
-            (slug, source_url, title, feed_type)
+                skip_second_pass, differential_fetch_mode, backfill_pending)
+               VALUES (?, ?, ?, 1, ?, NULL, NULL, ?)""",
+            (slug, source_url, title, feed_type, int(backfill_pending))
         )
         self.bump_gpodder_change(conn)
         if own_conn:
@@ -526,7 +527,7 @@ class PodcastMixin:
                 'title', 'description', 'artwork_url', 'artwork_cached',
                 'last_checked_at', 'last_refresh_attempt_at',
                 'source_url', 'network_id', 'dai_platform', 'dai_platform_hint', 'source_guid', 'source_guid_status',
-                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override',
+                'network_id_override', 'dai_platform_override', 'audio_analysis_override', 'auto_process_override', 'abs_sync_excluded', 'backfill_pending',
                 'auto_process_max_age_hours_override',
                 'language_override', 'download_user_agent_override', 'feed_user_agent_override',
                 'title_override', 'description_override', 'detection_notes', 'detection_mode', 'chapter_notes',
@@ -676,6 +677,12 @@ class PodcastMixin:
         conn.execute(
             "DELETE FROM auto_process_queue WHERE podcast_id IN "
             "(SELECT id FROM podcasts WHERE slug = ?)", (slug,))
+
+        # An excluded feed's Audiobookshelf entry is not ours to remove: forget it with the feed.
+        for table in ('abs_podcasts', 'abs_pushed'):
+            conn.execute(
+                f"DELETE FROM {table} WHERE slug = ? AND EXISTS "  # noqa: S608
+                "(SELECT 1 FROM podcasts WHERE slug = ? AND abs_sync_excluded = 1)", (slug, slug))
 
         cursor = conn.execute(
             "DELETE FROM podcasts WHERE slug = ?", (slug,)

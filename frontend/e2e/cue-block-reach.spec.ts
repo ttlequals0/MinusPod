@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
-import { emailSettings, gpodderSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
+import { emailSettings, gpodderSettings, audiobookshelfSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
 
 const HELP = 'If ads follow an ad-break cue within this many seconds, the cut starts at the cue and the gaps between them are cut. 0 turns it off.';
 
@@ -37,6 +37,7 @@ async function mockApi(page: Page, patches: Record<string, unknown>[]) {
     else if (p === '/system/updates') body = { current: { version: '2.104.16' }, stable: null, edge: null, channel: 'stable', updateAvailable: false };
     else if (p === '/settings/youtube') body = youtubeSettings;
     else if (p === '/settings/gpodder') body = gpodderSettings;
+    else if (p === '/settings/audiobookshelf') body = audiobookshelfSettings;
     else if (p === '/settings/notifications/email') body = emailSettings;
     else if (p === '/settings/update-check') body = { enabled: true, channel: 'stable' };
     else if (p === '/settings/webhooks') body = { webhooks: [] };

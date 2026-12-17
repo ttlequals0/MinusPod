@@ -1,50 +1,8 @@
 """gPodder API v2 client. Every call returns a Result and never raises."""
 import base64
-import ipaddress
-import json
-import logging
-import time
-from dataclasses import dataclass
-from urllib.parse import quote, urlsplit
 
-import requests
-
-from utils.app_version import app_user_agent
-from utils.safe_http import URLTrust, read_response_capped, safe_get, safe_post
-from utils.url import (
-    SSRFError, URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, check_resolved_ip, url_structure_problem,
-)
-
-logger = logging.getLogger(__name__)
-
-TIMEOUT_S = 20
-BODY_DEADLINE_S = 60
-MAX_BODY_BYTES = 4 * 1024 * 1024
-DETAIL_MAX = 200
-
-
-@dataclass(frozen=True)
-class Result:
-    ok: bool
-    status: int | None
-    kind: str  # ok, auth, bad_request, not_found, redirect (3xx, never followed), retry (5xx or network), invalid_url
-    detail: str = ''
-    data: object | None = None
-
-
-def _private_host(host: str) -> bool:
-    """True for localhost and literal loopback or private addresses; metadata and link-local never."""
-    if host == 'localhost':
-        return True
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    try:
-        check_resolved_ip(str(addr), allow_private=True)
-    except SSRFError:
-        return False
-    return addr.is_loopback or addr.is_private
+from utils.sync_http import Result, path_segment as _seg, send_json
+from utils.url import URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, plain_http_reason, url_structure_problem
 
 
 def valid_gpodder_server_url(url: str) -> str | None:
@@ -60,83 +18,20 @@ def valid_gpodder_server_url(url: str) -> str | None:
     if parts.scheme == 'https':
         return None
     if parts.scheme == 'http':
-        return None if _private_host(host) else 'Plain HTTP is only allowed for local and private-network hosts'
+        return (None if plain_http_reason(host, parts.port or 80, 'refuse') is None
+                else 'Plain HTTP is only allowed for local and private-network hosts')
     return 'Server URL must start with https://'
-
-
-def normalize_server_url(url: str) -> str:
-    """Lowercase scheme and host and drop trailing slashes; the path prefix is kept."""
-    parts = urlsplit(url.strip())
-    host = (parts.hostname or '').lower()
-    if ':' in host:
-        host = f'[{host}]'
-    port = f':{parts.port}' if parts.port else ''
-    return f'{parts.scheme.lower()}://{host}{port}{parts.path.rstrip("/")}'
 
 
 def _auth_header(username: str, password: str) -> str:
     return 'Basic ' + base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
 
 
-def _seg(value: str) -> str:
-    return quote(str(value), safe='')
-
-
-def _decode(raw: bytes):
-    try:
-        return json.loads(raw) if raw else None
-    except ValueError:
-        return None
-
-
-def _kind(status: int) -> str:
-    if 200 <= status < 300:
-        return 'ok'
-    if status in (401, 403):
-        return 'auth'
-    if status == 400:
-        return 'bad_request'
-    if status == 404:
-        return 'not_found'
-    if 300 <= status < 400:
-        return 'redirect'
-    return 'retry'
-
-
 def _send(method: str, server: str, path: str, username: str, password: str, payload=None) -> Result:
-    """One request; a body that is not valid JSON on a 2xx comes back as ok with data None."""
     if valid_gpodder_server_url(server) is not None:
         return Result(False, None, 'invalid_url', 'invalid server URL')
-    response = None
-    deadline = time.monotonic() + BODY_DEADLINE_S
-    try:
-        url = server.strip().rstrip('/') + path
-        headers = {'User-Agent': app_user_agent(), 'Accept': 'application/json',
-                   'Authorization': _auth_header(username, password)}
-        if method == 'GET':
-            response = safe_get(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True,
-                                headers=headers, max_redirects=0, deadline=deadline)
-        else:
-            headers['Content-Type'] = 'application/json'
-            data = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-            response = safe_post(url, URLTrust.OPERATOR_CONFIGURED, timeout=TIMEOUT_S, stream=True,
-                                 data=data, headers=headers, max_redirects=0, deadline=deadline)
-        status = response.status_code
-        body = _decode(read_response_capped(response, MAX_BODY_BYTES, deadline=deadline))
-        kind = _kind(status)
-        result = Result(kind == 'ok', status, kind, '' if kind == 'ok' else f'HTTP {status}', body)
-    except requests.TooManyRedirects:
-        result = Result(False, None, 'redirect', 'redirected')
-    except Exception as exc:  # noqa: BLE001 - the contract is never to raise
-        result = Result(False, None, 'retry', f'request failed: {type(exc).__name__}'[:DETAIL_MAX])
-    finally:
-        if response is not None:
-            try:
-                response.close()
-            except Exception:  # noqa: BLE001
-                pass
-    logger.info('gpodder %s %s', method, result.status if result.status is not None else result.kind)
-    return result
+    return send_json(method, server.strip().rstrip('/') + path,
+                     {'Authorization': _auth_header(username, password)}, payload, label='gpodder')
 
 
 def register_device(server: str, username: str, password: str, device_id: str,

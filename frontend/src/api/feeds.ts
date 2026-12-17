@@ -472,7 +472,7 @@ export async function reprocessEpisode(
 
 type FeedPatchKey =
   | 'sourceUrl' | 'title' | 'description' | 'p20' | 'networkId'
-  | 'networkIdOverride' | 'daiPlatformOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride'
+  | 'networkIdOverride' | 'daiPlatformOverride' | 'autoProcessOverride' | 'autoProcessMaxAgeHoursOverride' | 'audiobookshelfSyncExcluded'
   | 'languageOverride' | 'downloadUserAgentOverride' | 'feedUserAgentOverride' | 'titleOverride'
   | 'descriptionOverride' | 'detectionNotes' | 'chapterNotes' | 'showNotesChapters' | 'detectionMode' | 'chaptersMode'
   | 'differentialFetchMode' | 'chaptersInNotes' | 'reviewLinksInNotes' | 'processingSummaryInNotes' | 'usePublisherAssets' | 'queuePriority'

@@ -120,7 +120,7 @@ the mode is applied only when Generate Chapters is on.
 2. The feed's separate `podcast:chapters` JSON file, captured at the last feed refresh. MinusPod fetches it, remaps its timestamps the same way, and uses it when at least two chapters survive.
 3. AI-generated chapters.
 
-A failed or malformed JSON fetch counts as unknown, not as "no chapters", and falls back to generation. If the embedded probe itself fails (for example a transient ffprobe error), the chapter step is skipped for that run so the ID3 frames the cut step wrote are not overwritten.
+A failed or malformed JSON fetch counts as unknown, not as "no chapters", and falls back to generation. If the embedded probe itself fails (for example a transient ffprobe error), the chapter step is skipped for that run. That way the ID3 frames the cut step wrote are not overwritten.
 
 Encrypted, compressed, restricted, or malformed ID3 chapter tags stop processing
 before existing audio and chapter data are replaced.
@@ -314,7 +314,11 @@ line per feed, hidden when the listener is off:
 
 The API carries more detail:
 
-- `podpingCoverage` on the feeds endpoints separates the reasons a feed reads as never: the publisher declined Podping, the publisher opted in but nothing has arrived, the host was seen pinging other feeds in the last 30 days, or nothing is known.
+- `podpingCoverage` on the feeds endpoints separates the reasons a feed reads as never:
+  - the publisher declined Podping
+  - the publisher opted in but nothing has arrived
+  - the host was seen pinging other feeds in the last 30 days
+  - nothing is known
 - `podpingUses` and `podpingHiveAccounts` return the parsed declaration.
 - `GET /api/v1/podping/hosts` lists every domain the listener has seen announcing feeds, which confirms the listener is receiving traffic at all.
 - A feed that stays on never while `/podping/hosts` shows its host pinging usually means MinusPod's stored source URL does not match what the host announces.

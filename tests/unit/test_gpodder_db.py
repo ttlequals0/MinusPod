@@ -6,6 +6,7 @@ import pytest
 import config_transfer
 import secrets_crypto
 from database import Database
+from tests.sync_helpers import sync_db
 from database.settings import SETTINGS_REGISTRY, registry_default
 from utils.secret_writes import set_or_clear_secret
 
@@ -18,13 +19,7 @@ STATE_KEYS = (
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-gpodder')
-    secrets_crypto.reset_cache()
-    Database._instance = None  # type: ignore[attr-defined]
-    instance = Database(data_dir=str(tmp_path))
-    yield instance
-    Database._instance = None  # type: ignore[attr-defined]
-    secrets_crypto.reset_cache()
+    yield from sync_db(tmp_path, monkeypatch, passphrase='test-pass-gpodder')
 
 
 def _seq(db):

@@ -26,7 +26,7 @@ To find RSS feeds manually:
 
 ### No RSS feed at all
 
-If a show never had an RSS feed to begin with, such as your own recordings or an archive of downloaded episodes, see [Local Feeds](local-feeds.md) for building a feed from your own audio files instead of finding one to subscribe to. For a show that only exists on YouTube, see [YouTube Feeds](youtube-feeds.md).
+If a show never had an RSS feed to begin with, such as your own recordings or an archive of downloaded episodes, see [Local Feeds](local-feeds.md). That page covers building a feed from your own audio files instead of finding one to subscribe to. For a show that only exists on YouTube, see [YouTube Feeds](youtube-feeds.md).
 
 ## Usage
 
@@ -72,11 +72,17 @@ SSRF_REQUEST_FILTER_WHITELIST=minuspod.local,192.168.1.100
 
 This is a comma-separated list of domains excluded from Audiobookshelf's SSRF filter. See [Audiobookshelf Security docs](https://www.audiobookshelf.org/docs/#security) for details.
 
+MinusPod can also send new episodes to an Audiobookshelf library as they finish processing. See [Audiobookshelf sync](audiobookshelf-sync.md).
+
 ### Feeds on a private or LAN host
 
 MinusPod blocks private, loopback and LAN feed source addresses by default (SSRF protection). If a feed source is on a private address (a LAN Audiobookshelf server or a self-hosted feed), there are two options:
 
-- Recommended: list only the hosts you need in `MINUSPOD_PRIVATE_FEED_HOSTS`, a comma-separated mix of hostnames, IP addresses and CIDR ranges, for example `MINUSPOD_PRIVATE_FEED_HOSTS=nas.lan,192.168.1.0/24`. A hostname entry allows that exact name (case-insensitive) on any private address. An IP or CIDR entry allows any hostname that resolves entirely inside the range. Loopback, link-local, unspecified and cloud metadata addresses are allowed only by an exact single-address entry (a bare IP, `/32` or `/128`), never by a hostname or a wider range such as `127.0.0.0/8`, `169.254.0.0/16` or `fd00::/8`. Other private hosts stay blocked.
+- Recommended: list only the hosts you need in `MINUSPOD_PRIVATE_FEED_HOSTS`, a comma-separated mix of hostnames, IP addresses and CIDR ranges, for example `MINUSPOD_PRIVATE_FEED_HOSTS=nas.lan,192.168.1.0/24`.
+  - A hostname entry allows that exact name (case-insensitive) on any private address.
+  - An IP or CIDR entry allows any hostname that resolves entirely inside the range.
+  - Loopback, link-local, unspecified and cloud metadata addresses are allowed only by an exact single-address entry (a bare IP, `/32` or `/128`). A hostname or a wider range such as `127.0.0.0/8`, `169.254.0.0/16` or `fd00::/8` never allows them.
+  - Other private hosts stay blocked.
 - All or nothing: `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS=true` allows every private feed source address and skips the port check.
 
 Feed URLs must use port 80, 443, 8080 or 8443, otherwise the add fails with "Blocked port". To use another port on a listed host, add it to the entry as `host:port`, for example `MINUSPOD_PRIVATE_FEED_HOSTS=nas.lan:8000,192.168.1.7:3000,[fd00::5]:3000`. The entry also allows that host on the default ports, opens only that exact port, and applies to a hostname or a single IP, not a CIDR range.

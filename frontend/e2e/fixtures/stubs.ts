@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { AUDIOBOOKSHELF_OFF } from '../../src/api/audiobookshelfDefaults';
 
 // API bodies the AdSieve specs stub the same way.
 
@@ -42,6 +43,8 @@ export const gpodderSettings = {
   feedAuthEnabled: false, status: { state: 'off', blockedReason: null, lastSuccessAt: null, lastError: null, nextAttemptAt: null, pushed: {} },
   defaults: { enabled: false, serverUrl: '', username: '', deviceId: 'minuspod', targetDevices: [], syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false, settleSeconds: 30, fullCheckHours: 24 },
 };
+
+export const audiobookshelfSettings = AUDIOBOOKSHELF_OFF;
 
 export const emailSettings = {
   enabled: false, events: [], smtpHost: '', smtpPort: 587, smtpSecurity: 'starttls', smtpUsername: '',

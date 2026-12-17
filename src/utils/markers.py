@@ -9,12 +9,12 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from itertools import accumulate, pairwise
 
-from config import (AD_CATEGORIES, AUDIO_CUE_SOURCE_TEMPLATE, CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE,
-                    DESCRIPTION_CHAPTER_STAGE,
+from config import (AD_CATEGORIES, CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE,
+                    DESCRIPTION_CHAPTER_STAGE, EDGE_TOLERANCE,
                     HOLD_REASON_CUE_LOW_CONFIDENCE, HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_NO_CUE,
                     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
                     MERGE_GAP_THRESHOLD, RECUT_PRESERVED_HOLD_REASONS, REPEAT_STAGE, SEGMENT_CATEGORIES,
-                    measured_evidence, pass2_may_release,
+                    finite_number, measured_evidence, pass2_may_release,
                     is_keep_like, is_pending_review, repair_segment_category)
 from utils.community_tags import PATTERN_SOURCE_LOCAL, PATTERN_SOURCE_SPONSORBLOCK
 from utils.constants import EpisodeStatus
@@ -39,7 +39,6 @@ DAI_PROBE_REF_S = 4.0
 
 NO_AUDIO_CORROBORATION = 'none'
 
-EDGE_TOLERANCE = 0.05
 COVERAGE_GAP_TOLERANCE = 3.0
 
 
@@ -63,17 +62,6 @@ def is_sponsorblock_marker(marker: dict | None) -> bool:
 def learned_pattern_source(marker: dict | None) -> str:
     """The ad_patterns.source for a pattern learned from this marker."""
     return PATTERN_SOURCE_SPONSORBLOCK if is_sponsorblock_marker(marker) else PATTERN_SOURCE_LOCAL
-
-
-def finite_number(value) -> float | None:
-    """Value as a finite float, or None when it is not one."""
-    if isinstance(value, bool):  # float(True) == 1.0, not a timestamp
-        return None
-    try:
-        number = float(value)
-    except (OverflowError, TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def positive_duration(value) -> float | None:
@@ -169,21 +157,6 @@ def invalidate_word_timed_edges(marker: dict) -> None:
         if (f'word_timed_{edge}' in marker
                 and not word_timed_edge_valid(marker, edge)):
             marker.pop(f'word_timed_{edge}', None)
-
-
-def cue_snapped_from(ad: dict, edge: str) -> float | None:
-    """The edge's value before a template cue snap that still holds, else None."""
-    rec = (ad.get('cue_snap') or {}).get(edge)
-    if not isinstance(rec, dict):
-        return None
-    value = finite_number(ad.get(edge))
-    original = finite_number(rec.get('original'))
-    shift = finite_number(rec.get('shift_seconds'))
-    if (value is None or original is None or shift is None or rec.get('template_id') is None
-            or rec.get('source') != AUDIO_CUE_SOURCE_TEMPLATE
-            or abs(value - original - shift) > EDGE_TOLERANCE):
-        return None
-    return original
 
 
 def is_reviewer_rejected(marker: dict) -> bool:

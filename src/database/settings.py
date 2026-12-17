@@ -16,6 +16,7 @@ from config import (
     TAIL_RETRANSCRIBE_MIN_SECONDS, TAIL_RETRANSCRIBE_MAX_SECONDS,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
+    FEED_ADD_BACKFILL_COUNT_BOUNDS, FEED_ADD_BACKFILL_COUNT_DEFAULT,
     normalize_model_key, ENV_BACKED_SETTINGS, resolve_env_backed_default,
     coerce_bool_setting, get_env_backed_int,
     STAGE_TUNABLE_DEFAULTS,
@@ -121,7 +122,12 @@ def _gpodder_device_id_valid(value: str) -> bool:
 
 GPODDER_MAX_TARGET_DEVICES = 20
 GENERATED_SETUP_TOKEN_KEY = 'generated_setup_token'
-GPODDER_INT_BOUNDS = {'gpodder_settle_seconds': (0, 600), 'gpodder_full_check_hours': (0, 168)}
+ID_MAX_CHARS = 200
+
+
+def _resource_id_valid(value: str) -> bool:
+    """An id copied from another server: empty, or up to ID_MAX_CHARS characters with no whitespace."""
+    return isinstance(value, str) and len(value) <= ID_MAX_CHARS and not any(c.isspace() for c in value)
 
 
 def _gpodder_devices_valid(value: str) -> bool:
@@ -290,6 +296,7 @@ class SettingSpec:
                     validator) via resolve_env_backed_default(key), so these specs
                     carry no default/env of their own.
     seeded:         _seed_default_settings inserts this key.
+    run_state:      instance-local run state of a sync integration: not exported, not in the demo snapshot.
     resettable:     False = reset_setting() refuses. feed_auth_key and the
                     *_prompt_override keys are deliberately not resettable; check
                     the original exclusion rationale before flipping.
@@ -315,6 +322,7 @@ class SettingSpec:
     env_backed: bool = False
     seeded: bool = False
     resettable: bool = True
+    run_state: bool = False
     in_ad_reset: bool = False
     in_youtube_reset: bool = False
     payload_key: str | None = None
@@ -816,14 +824,14 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         resettable=False, constraint=SETTING_CONSTRAINTS['community_sync_slot']),
     'community_consent': SettingSpec(
         resettable=False, constraint=SETTING_CONSTRAINTS['community_consent']),
-    'community_sync_cursor': SettingSpec(default='0', resettable=False),
-    **{key: SettingSpec(resettable=False) for key in (
+    'community_sync_cursor': SettingSpec(default='0', resettable=False, run_state=True),
+    **{key: SettingSpec(resettable=False, run_state=True) for key in (
         'community_sync_full_pending', 'community_sync_last_success_at', 'community_sync_last_changed',
         'community_sync_retry_at', 'community_ad_scopes_version', 'community_sync_languages',
         'community_server_reachable', 'community_server_checked_at', 'community_server_contract', 'community_server_contract_checked_at',
         'community_server_hold_until', 'community_server_hold_since', 'community_server_changed')},
     # gPodder sync: user settings are seeded, run state is not; the route names the API fields.
-    **{key: SettingSpec(default=default, seeded=True, validator=validator)
+    **{key: SettingSpec(default=default, seeded=True, validator=validator, constraint=SETTING_CONSTRAINTS.get(key))
        for key, default, validator in (
            ('gpodder_enabled', 'false', _one_of('true', 'false')),
            ('gpodder_server_url', '', None),
@@ -835,12 +843,26 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('gpodder_sync_local', 'false', _one_of('true', 'false')),
            ('gpodder_sync_recents', 'false', _one_of('true', 'false')),
            ('gpodder_replace_originals', 'false', _one_of('true', 'false')),
-           ('gpodder_settle_seconds', '30', _int_in_range(GPODDER_INT_BOUNDS['gpodder_settle_seconds'])),
-           ('gpodder_full_check_hours', '24', _int_in_range(GPODDER_INT_BOUNDS['gpodder_full_check_hours'])))},
-    **{key: SettingSpec(resettable=False) for key in (
+           ('gpodder_settle_seconds', '30', None),
+           ('gpodder_full_check_hours', '24', None))},
+    **{key: SettingSpec(resettable=False, run_state=True) for key in (
         'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
         'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts',
         'gpodder_next_attempt_at', 'gpodder_device_registered', 'gpodder_last_check_at')},
+    # Audiobookshelf sync: user settings are seeded, run state is not; the route names the API fields.
+    **{key: SettingSpec(default=default, seeded=True, validator=validator, constraint=SETTING_CONSTRAINTS.get(key))
+       for key, default, validator in (
+           ('abs_enabled', 'false', _one_of('true', 'false')),
+           ('abs_server_url', '', None),
+           ('abs_library_id', '', _resource_id_valid),
+           ('abs_folder_id', '', _resource_id_valid),
+           ('abs_sync_subscribed', 'true', _one_of('true', 'false')),
+           ('abs_sync_youtube', 'true', _one_of('true', 'false')),
+           ('abs_sync_local', 'false', _one_of('true', 'false')),
+           ('abs_max_episodes_to_keep', '0', None),
+           ('abs_remove_on_delete', 'false', _one_of('true', 'false')))},
+    **{key: SettingSpec(resettable=False, run_state=True) for key in (
+        'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts')},
     'parakeet_cpu_workers': SettingSpec(
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int',
@@ -954,6 +976,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default=str(AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT), seeded=True,
         validator=_int_in_range(AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS),
         payload_key='autoProcessMaxAgeHours', payload_kind='int'),
+    'feed_add_backfill_count': SettingSpec(
+        default=str(FEED_ADD_BACKFILL_COUNT_DEFAULT), seeded=True,
+        validator=_int_in_range(FEED_ADD_BACKFILL_COUNT_BOUNDS),
+        payload_key='feedAddBackfillCount', payload_kind='int'),
     'feed_auth_enabled': SettingSpec(
         env_backed=True,
         payload_key='feedAuthEnabled',
@@ -1526,6 +1552,13 @@ class SettingsMixin:
             return int(float(v))
         except (TypeError, ValueError):
             return default
+
+    def settings_with_prefix(self, prefix: str) -> dict[str, str]:
+        """Every settings row whose key starts with `prefix`, as key to value, in one query."""
+        rows = self.get_connection().execute(
+            "SELECT key, value FROM settings WHERE key LIKE ? ESCAPE '\\'",
+            (prefix.replace('\\', '\\\\').replace('_', '\\_').replace('%', '\\%') + '%',)).fetchall()
+        return {row['key']: row['value'] for row in rows}
 
     def get_all_settings(self) -> dict[str, Any]:
         """Get all settings as a dictionary."""

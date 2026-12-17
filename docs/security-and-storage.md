@@ -60,7 +60,7 @@ The docker-compose includes an optional Cloudflare tunnel service for secure rem
 
 1. Create a tunnel at [Cloudflare Zero Trust](https://one.dash.cloudflare.com/)
 2. Add `TUNNEL_TOKEN` to your `.env` file
-3. Configure the tunnel to point to `http://minuspod:8000`
+3. Configure the tunnel to point to `http://minuspod:8000`, or to `http://minuspod:8010` if you use the [feed-only port](#feed-only-port), which keeps the web UI and API off the tunnel
 
 ### Before enabling the tunnel profile
 
@@ -69,12 +69,32 @@ The tunnel exposes the admin interface to the public internet. Unless all of the
 1. Set a password via Settings > Data and security > Security.
 2. `SESSION_COOKIE_SECURE=true` (the default).
 3. An encryption key so provider API keys are encrypted at rest: your own `MINUSPOD_MASTER_PASSPHRASE`, or the key a fresh install generates (see [Provider key encryption](#provider-key-encryption)).
-4. Cloudflare WAF rule blocking `/ui` and `/api` (see below). The docs and OpenAPI spec live under `/api/v1/docs` and `/api/v1/openapi.yaml`, so they're already covered by the `/api` block.
+4. Either the [feed-only port](#feed-only-port) with the tunnel pointed at it, or a Cloudflare WAF rule blocking `/ui` and `/api` (see below). The docs and OpenAPI spec live under `/api/v1/docs` and `/api/v1/openapi.yaml`, so they're already covered by the `/api` block.
 5. `MINUSPOD_TRUSTED_PROXY_COUNT=1` (see [Client IP for login lockout](#client-ip-for-login-lockout)).
+
+### Feed-only port
+
+Set `MINUSPOD_FEED_PORT` to make MinusPod listen on a second TCP port that serves only what podcast apps fetch. A tunnel or port-forward pointed at that port has no route to the web UI or the API.
+
+```
+MINUSPOD_FEED_PORT=8010
+MINUSPOD_TRUSTED_PROXY_COUNT=1
+```
+
+Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over the Compose network, so no host port needs publishing for that. To reach it from the host, uncomment the feed-port mapping in the compose file.
+
+- Served on it, GET and HEAD only: the feed (`/<slug>`), episode audio, `.vtt` transcripts, `/chapters.json` and chapter images. Also served, GET and HEAD only: episode artwork, the MinusPod cover image, the OPML export (`/opml/<mode>.opml`, which still needs a feed key as before) and `/api/v1/feeds/<slug>/artwork`.
+- Everything else on it returns an empty 404: `/ui`, the rest of `/api`, `/health`, `/api/v1/health`, the favicon, static files, unknown paths and every method other than GET and HEAD. No session or CSRF cookie is set there.
+- The port is read from the connection's socket, so a `Host` or `X-Forwarded-Host` header cannot make a request count as arriving on the main port.
+- Off when unset. With `GUNICORN_BIND` unset, the app binds `0.0.0.0:$MINUSPOD_PORT` and `0.0.0.0:$MINUSPOD_FEED_PORT`. With `GUNICORN_BIND` set, it is used as written, so list an address on the feed port there too; startup logs a warning if none is. An invalid value, one equal to `MINUSPOD_PORT`, or a `GUNICORN_BIND` with no address on another port stops startup. Unix sockets are not supported.
+- Health checks stay on the main port.
+- Cookies: with the feed port set and `SESSION_COOKIE_SECURE` unset or `auto`, the session and CSRF cookies are Secure only when the request itself is HTTPS. `BASE_URL` no longer affects it. A public `https://` feed address plus the UI on plain LAN http can therefore sign in. An explicit `true` or `false` still wins. When the web UI is behind a TLS-terminating reverse proxy, set `MINUSPOD_TRUSTED_PROXY_COUNT` or `SESSION_COOKIE_SECURE=true`. The cookie is Secure only when MinusPod sees the request as HTTPS.
+- Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point at the feed host.
+- What stays needed: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port need the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example stays optional. Keep a password set, because the main port is still reachable on your LAN.
 
 ### Client IP for login lockout
 
-The login lockout (5 fails / 15 min / 15 min block) keys on `request.remote_addr`, which is the real client only in some setups:
+The login lockout blocks an address for 15 minutes after 5 failed logins within 15 minutes. It keys on `request.remote_addr`, which is the real client only in some setups:
 
 - Direct exposure (no proxy, ports published): `remote_addr` is the client. No config needed.
 - Docker with published ports and no reverse proxy: `remote_addr` is the Docker bridge gateway; lockout will not fire. A startup WARN surfaces this. Deploy behind a proxy or switch to `network_mode: host`.
@@ -86,7 +106,7 @@ The login lockout (5 fails / 15 min / 15 min block) keys on `request.remote_addr
 
 **Leaving `MINUSPOD_TRUSTED_PROXY_COUNT=0` on a proxy-fronted deployment has these effects:**
 
-1. **Login lockout never fires.** Every failed login appears to come from the proxy's private or loopback IP (Cloudflare tunnel loopback, Docker bridge gateway, nginx on `127.0.0.1`), and the lockout excludes private IPs on purpose. Attackers can brute-force with no rate limit.
+1. **Login lockout never fires.** Every failed login appears to come from the proxy's private or loopback IP (Cloudflare tunnel loopback, Docker bridge gateway, nginx on `127.0.0.1`). The lockout excludes private IPs on purpose. Attackers can brute-force with no rate limit.
 2. **Per-IP rate limits degrade to per-proxy.** `POST /feeds` (3/min), `POST /system/cleanup` (1/h), `DELETE /system/queue` (6/h), and the rest key on the proxy as one client, so one user can exhaust them for everyone.
 3. **Audit logs carry the wrong IP.** Every `[ip]` bracket in the access log is the proxy hop.
 4. **Auth-failure webhooks carry the wrong IP** in the `clientIp` field.
@@ -119,7 +139,7 @@ Operator checklist:
   until a login password is also set.
 - Set a password in Settings > Data and security > Security. **Without one the instance is fully open**: anyone with network access can read everything, change settings, delete feeds, and download a full database backup over the API. With no encryption key, that backup also carries the session-signing key and provider keys in plaintext.
 - `MINUSPOD_ENABLE_HSTS=true` once the deployment is HTTPS-only.
-- WAF block on `/ui` and `/api`. Public feed paths must stay reachable: `/<slug>`, `/episodes/<slug>/<episode>.mp3`, `.vtt`, `/chapters.json`, and `/api/v1/feeds/<slug>/artwork`. With `MINUSPOD_URL_PREFIX` set, every path here and the `/ui` and `/api` expression below gain the prefix.
+- WAF block on `/ui` and `/api`, unless the public hostname reaches only the [feed-only port](#feed-only-port). Public feed paths must stay reachable: `/<slug>`, `/episodes/<slug>/<episode>.mp3`, `.vtt`, `/chapters.json`, and `/api/v1/feeds/<slug>/artwork`. With `MINUSPOD_URL_PREFIX` set, every path here and the `/ui` and `/api` expression below gain the prefix.
 
 MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork magic-number validation, XXE defense, baseline security headers, non-root container, rate limits on destructive endpoints. See [`CHANGELOG.md`](../CHANGELOG.md) for the full list.
 
@@ -136,7 +156,7 @@ Compose requires a password before normal API use.
 - Signing out clears the session in this browser only, and a copied cookie stays usable until its idle limit. Changing the password signs out every device and every copy of a cookie.
 - Raising a session length can make a session that passed the old limit valid again while it is inside the new one.
 
-**Cloudflare WAF example.** Allow only Pocket Casts on the feed host, block admin paths:
+**Cloudflare WAF example.** Allow only Pocket Casts on the feed host, block admin paths. The path-blocking part is not needed for a hostname that reaches only the [feed-only port](#feed-only-port); the User-Agent part stays optional:
 
 ```
 (http.request.full_uri wildcard r"http*://feed.example.com/*" and not http.user_agent wildcard "*Pocket*Casts*") or starts_with(http.request.uri.path, "/ui") or starts_with(http.request.uri.path, "/api")
@@ -156,7 +176,7 @@ An Edge TTL override, or a rule that ignores cache-control, replaces the header 
 
 ### Backup destination
 
-A database copy holds the signing key and password hash, so the scheduled backup destination is refused if it is inside any directory MinusPod serves over HTTP (episode audio, artwork and transcripts under the data directory, run logs, the web UI and bundled assets).
+A database copy holds the signing key and password hash. For that reason the scheduled backup destination is refused if it is inside any directory MinusPod serves over HTTP. That covers episode audio, artwork and transcripts under the data directory, run logs, the web UI and bundled assets.
 
 The check runs when the setting is saved and on every backup run. A bad stored value fails the run: Back up now answers 409 with the reason, and `GET /api/v1/settings/db-backup` reports it as `destError`.
 
@@ -206,11 +226,11 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, which Compose sets and a source run does not. On an internet-reachable server that can get expensive.
+By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
 
 Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
 
-A feed's settings page has a Security section that creates a credential scoped to that feed, labels it for a device or subscriber, and revokes it without changing any other subscription. The same section lists every subscriber feed across all podcasts with its label and feed. Who fetched what is shown in [Download History](download-history.md).
+A feed's settings page has a Security section that creates a credential scoped to that feed and labels it for a device or subscriber. From the Security section you can also revoke a credential without changing any other subscription. The same section lists every subscriber feed across all podcasts with its label and feed. Who fetched what is shown in [Download History](download-history.md).
 
 - RSS, MP3, transcript, chapter, and artwork URLs carry `?key=<credential>`. Global credentials are 64 hex characters. Scoped credentials use a 16-character key ID, a dot, and a 64-character secret. Legacy cover URLs with a credential in the filename remain accepted.
 - Requests without the key get a 401. The admin UI/API and `/health` are unaffected.
@@ -248,7 +268,7 @@ Compose deployments disable unauthenticated just-in-time processing by default. 
 The OPML Export controls (Settings > Data and security > Data management) give two ways to move your subscriptions:
 
 - **Download file** saves an `.opml` you import from your device.
-- **Copy URL** copies a link the app can pull directly, for the many apps that support "import from URL." The link points at a key-gated route on the feed domain (`/opml/modified.opml?key=...`), so it only appears when authenticated feeds is on, and a request without the key 404s.
+- **Copy URL** copies a link the app can pull directly, for apps that support "import from URL." The link points at a key-gated route on the feed domain (`/opml/modified.opml?key=...`). The button only appears when authenticated feeds is on. A request without the key 404s.
 
 Both are offered for modified feeds (MinusPod ad-free URLs) and original feeds (upstream source URLs).
 
@@ -355,7 +375,7 @@ Encrypted `MPBK02` backup files use AES-GCM with a key derived from the encrypti
 1. The encrypted file.
 2. The same passphrase that produced it: your `MINUSPOD_MASTER_PASSPHRASE`, or the generated key. `decrypt_backup.py` finds it the way `restore_backup.py` does. `decrypt_backup_standalone.py` has no app imports, so for a generated key set `MINUSPOD_MASTER_PASSPHRASE` to the key when you run it.
 
-The ship-in-repo CLI handles this:
+The script in the repo handles this:
 
 ```bash
 MINUSPOD_MASTER_PASSPHRASE=your-passphrase \
@@ -375,7 +395,7 @@ Before doing a `replace` import, export first so there's a round-trip backup:
 curl -b cookies.txt https://your-minuspod/api/v1/patterns/export?include_corrections=true > patterns-backup.json
 ```
 
-A pattern import refuses a row whose text or sponsor name carries hostile characters, and a row that would create a new sponsor with a name over 60 characters or 6 words or with unusual punctuation. Restricting sponsor names stops a shared file adding free-form text to the sponsor list.
+A pattern import refuses a row whose text or sponsor name carries hostile characters. It also refuses a row that would create a new sponsor with a name over 60 characters or 6 words or with unusual punctuation. Restricting sponsor names stops a shared file adding free-form text to the sponsor list.
 
 `POST /api/v1/patterns/import` validates the whole upload before any writes. A malformed entry or error mid-import rolls back to the pre-import state, so `replace` mode cannot leave an empty pattern table on a bad upload. Modes:
 

@@ -109,6 +109,7 @@ export interface Feed {
   networkIdOverride?: string | null;
   autoProcessOverride?: boolean | null;
   autoProcessMaxAgeHoursOverride?: number | null;
+  audiobookshelfSyncExcluded?: boolean;
   languageOverride?: string | null;
   downloadUserAgentOverride?: string | null;
   feedUserAgentOverride?: string | null;
@@ -961,6 +962,7 @@ export const SAME_AS_PASS = 'same_as_pass';
 export const SLOT_PRIMARY = 'primary';
 
 export const AUTO_PROCESS_WINDOW = { min: 1, max: 720, default: 48 } as const;
+export const FEED_ADD_BACKFILL = { min: 0, max: 25, default: 0 } as const;
 export const SLOT_SECONDARY = 'secondary';
 export const SAME_AS_DETECTION = 'same_as_detection';
 export type ProviderSlot = typeof SLOT_PRIMARY | typeof SLOT_SECONDARY;
@@ -1010,6 +1012,7 @@ export interface Settings {
   whisperModel: SettingValue;
   autoProcessEnabled: SettingValueBoolean;
   autoProcessMaxAgeHours: SettingValueNumber;
+  feedAddBackfillCount: SettingValueNumber;
   maxFeedEpisodes: SettingValueNumber;
   podpingEnabled: SettingValueBoolean;
   rssRefreshIntervalMinutes: SettingValueNumber;
@@ -1248,6 +1251,7 @@ export interface Settings {
     whisperModel: string;
     autoProcessEnabled: boolean;
     autoProcessMaxAgeHours: number;
+    feedAddBackfillCount: number;
     maxFeedEpisodes: number;
     podpingEnabled: boolean;
     rssRefreshIntervalMinutes: number;
@@ -1425,6 +1429,7 @@ export interface UpdateSettingsPayload {
   whisperModel?: string;
   autoProcessEnabled?: boolean;
   autoProcessMaxAgeHours?: number;
+  feedAddBackfillCount?: number;
   maxFeedEpisodes?: number;
   podpingEnabled?: boolean;
   rssRefreshIntervalMinutes?: number;

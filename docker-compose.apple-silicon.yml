@@ -50,6 +50,8 @@ services:
     # user: "1000:1000"
     ports:
       - "${MINUSPOD_BIND_ADDRESS:-0.0.0.0}:${MINUSPOD_PORT:-8000}:${MINUSPOD_PORT:-8000}"
+      # Feed-only port, when MINUSPOD_FEED_PORT is set:
+      # - "${MINUSPOD_BIND_ADDRESS:-0.0.0.0}:${MINUSPOD_FEED_PORT}:${MINUSPOD_FEED_PORT}"
     volumes:
       - ./data:/app/data
       # Optional: bake in your own replace.mp3, the sound played where ads were
@@ -96,6 +98,9 @@ services:
       # Internal listen port. Default 8000. Useful for host networking or
       # running multiple instances. Ignored when GUNICORN_BIND is set.
       - MINUSPOD_PORT=${MINUSPOD_PORT:-8000}
+      # Optional feed-only port: serves podcast feeds, episodes, chapters and
+      # artwork and nothing else. Point a tunnel here. Unset means off.
+      - MINUSPOD_FEED_PORT=${MINUSPOD_FEED_PORT:-}
       # Log output: text (default, human-readable) or json (one object per
       # line with a level field a shipper can read).
       - LOG_FORMAT=${LOG_FORMAT:-text}

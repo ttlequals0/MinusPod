@@ -47,7 +47,7 @@ The default moved from the `MAX_AD_DURATION_WINDOW` constant (420 s) to the glob
 2. the feed's `max_ad_duration_override` (the hold cap),
 3. the feed's `max_ad_duration_reject_override`.
 
-Only the two feed values feed in. The global `max_ad_duration_seconds` reject threshold does not, because it defaults to 300 s and would otherwise hide any window setting below 300 s and raise the cap for every feed whenever it was raised. A feed with neither override gets the global window value.
+Only the two feed values feed in. The global `max_ad_duration_seconds` reject threshold does not. That is because it defaults to 300 s and would otherwise hide any window setting below 300 s. It would also raise the cap for every feed whenever it was raised. A feed with neither override gets the global window value.
 
 `AdDetector._window_ad_cap(slug, override)` resolves it in the detector, so the pipeline detect stage, the re-detect route and the verification pass pass no cap of their own. An explicit `max_window_ad_seconds` argument still wins. The verification pass honors the same per-feed value, so a long block pass 1 missed is not dropped in pass 2.
 
@@ -57,7 +57,7 @@ Only the two feed values feed in. The global `max_ad_duration_seconds` reject th
 
 `cue_snap_edge_limit(record, edge)` in `src/ad_detector/cue_boundary_snap.py` is the single rule for the limit an edge stays on one side of:
 
-- A kept cue stays outside the ad: a start edge may not move earlier than the cue end plus the gap, an end edge may not move later than the cue start minus the gap.
+- A kept cue stays outside the ad. Concretely, a start edge may not move earlier than the cue end plus the gap, an end edge may not move later than the cue start minus the gap.
 - A removed cue (`remove_with_ad` true) stays inside the ad, so the limit sits on the far side of the cue.
 - A snap record with no `remove_with_ad` key comes from before 2.99.6 and means kept. A missing key must never read as removed.
 
@@ -68,7 +68,7 @@ Only the two feed values feed in. The global `max_ad_duration_seconds` reject th
 A held remainder (`pass2_hold_remainder`) is a piece carved out of a larger detection, and it inherits that detection's `reviewer_proposed_start` and `reviewer_proposed_end`. Three guards keep the inherited trim honest:
 
 - Validator: `_clip_reviewer_proposal` drops the proposal when it does not overlap the piece and clamps it into the piece when it does.
-- API: `_usable_reviewer_proposal` returns a proposal only when it overlaps the held span and stays within the reviewer's per-edge shift cap; `_proposal_overlaps` holds the overlap rule. When a stale proposal is the reason a trimmed confirm is out of bounds, the 400 names both spans ("Reviewer trim a-b does not overlap this held span c-d; confirm or reject the whole span").
+- API: `_usable_reviewer_proposal` returns a proposal only when it overlaps the held span and stays within the reviewer's per-edge shift cap; `_proposal_overlaps` holds the overlap rule. When a stale proposal is the reason a trimmed confirm is out of bounds, the 400 names both spans. Its message is "Reviewer trim a-b does not overlap this held span c-d; confirm or reject the whole span".
 - UI: the held-row editor passes `correctedBounds` only when `proposalOverlaps` is true, and the trimmed-confirm button is hidden otherwise. A stale proposal therefore never reaches the correction request.
 
 ### Held-marker editor recategorize
@@ -95,15 +95,15 @@ Stamping happens before the window-dedup merge records members, so merged member
 | `GET /stats/reviewer` | `byMode.timestamps` and `byMode.segment_ids` | `reviews`, one count per verdict (`confirmed`, `adjusted`, `rejected`, `resurrected`, `inconclusive`, `failed`) and `avgBoundaryShiftSeconds`, the mean per-edge shift of `adjust` verdicts. Rows logged without a mode are excluded. |
 | `GET /stats/addressing` | `byMode.<mode>` | `heldRate`, `approveRate`, `rejectRate` as fractions of the corrections that carry a mode, and `avgSnapDistance`. A mode with no data returns null for each. |
 
-`avgSnapDistance` is the mean of `|start - llm_start| + |end - llm_end|` in seconds between the model's raw bounds and the stored marker. It includes every correction stage between the two (boundary snapping, cue snapping, reviewer adjustment, user edits), so it measures how far the stored marker ended up from what the model said, not only the snap step.
+`avgSnapDistance` is the mean of `|start - llm_start| + |end - llm_end|` in seconds between the model's raw bounds and the stored marker. It includes every correction stage between the two (boundary snapping, cue snapping, reviewer adjustment, user edits). It therefore measures how far the stored marker ended up from what the model said, not only the snap step.
 
-It is bounded so the stats request stays cheap: the 2000 most recent episodes processed in the last 90 days (`_SNAP_MAX_EPISODES`, `_SNAP_WINDOW_DAYS`), optionally narrowed to one feed, read from `ad_markers_json` with a cheap `LIKE '%"llm_start"%'` prefilter. The sum and count are accumulated while scanning.
+It is bounded so the stats request stays cheap. The bound is the 2000 most recent episodes processed in the last 90 days (`_SNAP_MAX_EPISODES`, `_SNAP_WINDOW_DAYS`), optionally narrowed to one feed, read from `ad_markers_json` with a cheap `LIKE '%"llm_start"%'` prefilter. The sum and count are accumulated while scanning.
 
 ## Decision: search index
 
 ### Plain-text storage and one-shot rebuild
 
-The index stores plain text. Every indexing path (bulk rebuild and the single-row path) goes through shared row builders that apply `strip_html` to podcast and episode descriptions, so a description with markup is searchable and snippets show no tags. A one-shot migration rebuilds the index once on upgrade, because rows indexed before 2.100.13 hold raw HTML.
+The index stores plain text. Every indexing path (bulk rebuild and the single-row path) goes through shared row builders that apply `strip_html` to podcast and episode descriptions. A description with markup is therefore searchable and snippets show no tags. A one-shot migration rebuilds the index once on upgrade, because rows indexed before 2.100.13 hold raw HTML.
 
 ### Refresh cadence
 
@@ -116,9 +116,9 @@ Both run from the maintenance tick and are deferred, up to twice the interval, w
 
 ### Rowid deletes through MATCH
 
-Removing indexed rows by `(content_type, content_id, podcast_slug)` used a column comparison, which FTS5 does not push down, so every delete scanned the whole table. `_delete_indexed_rows` now resolves rowids with one `MATCH` per chunk of up to 500 keys, a phrase query per key, then verifies all three columns on the returned rows (a phrase can match a longer id, and two podcasts can share an id) and deletes by `rowid IN (...)`. Ids with no alphanumeric character have no term to match and fall back to a row-value delete.
+Removing indexed rows by `(content_type, content_id, podcast_slug)` used a column comparison, which FTS5 does not push down, so every delete scanned the whole table. `_delete_indexed_rows` now resolves rowids with one `MATCH` per chunk of up to 500 keys, a phrase query per key. It then verifies all three columns on the returned rows (a phrase can match a longer id, and two podcasts can share an id) and deletes by `rowid IN (...)`. Ids with no alphanumeric character have no term to match and fall back to a row-value delete.
 
-Measured on a seeded test index of 2000 episodes with 50,000-character bodies and 50 journaled keys, one delete chunk took 1.277 s with the column comparison and 0.005 s with the `MATCH` rowid lookup.
+Measured on a seeded test index of 2000 episodes with 50,000-character bodies and 50 journaled keys, one delete chunk took 1.277 s with the column comparison. The same measurement gave 0.005 s with the `MATCH` rowid lookup.
 
 ### Yield between writes
 

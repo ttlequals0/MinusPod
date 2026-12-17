@@ -254,7 +254,7 @@ the existing camelCase payloads.
 | Route | Purpose |
 |---|---|
 | `GET /patterns`, `GET /patterns/{id}` | Each pattern gains an `audio` summary: state (`active`, `off`, `none`), whether a source is available, match count and mean similarity |
-| `GET /patterns/{id}/audio` | Detail: state, whether it is matchable under the current settings, length, created time, the span it was built from, current source and whether it is available, for a pattern with no audio the span of its own marker that audio could be built from (`addSource`), counts (matches, rejected, out of scope), mean similarity, last matched |
+| `GET /patterns/{id}/audio` | Detail: state, whether it is matchable under the current settings, length, created time, the span it was built from. It also returns current source and whether it is available. For a pattern with no audio it returns the span of its own marker that audio could be built from (`addSource`). It also returns counts (matches, rejected, out of scope), mean similarity, last matched |
 | `PUT /patterns/{id}/audio` | Turn audio on or off |
 | `DELETE /patterns/{id}/audio` | Delete audio |
 | `POST /patterns/{id}/audio/rebuild` | Rebuild from an episode and span. Used by edge editing and "Add audio to pattern" |

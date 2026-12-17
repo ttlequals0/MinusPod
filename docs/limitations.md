@@ -33,7 +33,7 @@ A cut can miss part of an ad, or take a few seconds of the show beside one. Safe
 
 ## Sources
 
-- **YouTube**: a video with SponsorBlock marks is cut from the marks and pattern matches only, so an unmarked sponsor read stays in unless the feed's Pass 1 detection is on (it needs captions or transcription), or you run Full reprocess or Re-detect ads. See [What decides the cuts](youtube-feeds.md#what-decides-the-cuts). Some videos need a [cookies file](youtube-feeds.md#cookies).
+- **YouTube**: a video with SponsorBlock marks is cut from the marks and pattern matches only. An unmarked sponsor read therefore stays in unless the feed's Pass 1 detection is on (it needs captions or transcription), or you run Full reprocess or Re-detect ads. See [What decides the cuts](youtube-feeds.md#what-decides-the-cuts). Some videos need a [cookies file](youtube-feeds.md#cookies).
 - **Local feeds**: no refresh, Podping, cross-fetch differential or duration filters. The original is the only copy and is not in the database backup; see [Retention, backups, and originals](local-feeds.md#retention-backups-and-originals).
 - **Publisher transcripts** are never served as published on a processed episode, because their timestamps would not match the cut audio. A pass-through episode imports a timed one, and a Skip ad detection feed does when Use publisher transcript and chapters is on. See [Pocket Casts transcripts](feeds-and-usage.md#pocket-casts-transcripts).
 

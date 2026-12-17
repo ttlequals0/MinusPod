@@ -1359,3 +1359,7 @@ MAX_PATTERN_CHARS = 3500
 
 # Intro/outro variants kept per pattern.
 VARIANT_CAP = 5
+
+
+# Feed kind of a row whose feed_type is empty.
+DEFAULT_FEED_KIND = 'subscribed'

@@ -9,6 +9,7 @@ _test_data_dir = bootstrap('session_revocation_test_', secret_key='session-revoc
 
 import database
 from api import limiter
+from api.auth_state import ensure_generated_setup_token
 from main_app import app
 
 
@@ -145,6 +146,7 @@ def test_required_auth_reports_passwordless_instance_as_locked(monkeypatch):
     db = database.Database()
     db.set_setting('app_password', '')
     monkeypatch.setenv('MINUSPOD_REQUIRE_AUTH', 'true')
+    ensure_generated_setup_token(db)
     client = app.test_client()
 
     status = client.get('/api/v1/auth/status').get_json()

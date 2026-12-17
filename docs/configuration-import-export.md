@@ -12,8 +12,10 @@ Import offers three scopes: global settings and feeds, global settings only, or 
 
 - Import merges selected values, preserves omitted values and destination-only feeds, and never deletes feeds.
 - Feed identity conflicts and invalid settings stop the import.
-- A subscribed feed's source URL is trimmed, and any space, other whitespace or control character left inside it is percent-encoded (`f x.xml` becomes `f%20x.xml`). Everything else, including the host name and existing escapes, is kept as written, so a URL that an older version stored with a space still imports.
+- A subscribed feed's source URL is trimmed, and any space, other whitespace or control character left inside it is percent-encoded (`f x.xml` becomes `f%20x.xml`). Everything else, including the host name and existing escapes, is kept as written. A URL that an older version stored with a space still imports.
 - The preview becomes stale if a destination setting in the import or selected feed configuration changes, or another import completes. Create a new preview before applying.
+
+gPodder sync and Audiobookshelf sync always arrive turned off, and a warning says so when the file had one on. If the imported gPodder server or username differs from the destination and the file holds no password, the saved gPodder password is removed, with a warning. The same applies to the Audiobookshelf server and API key. Audiobookshelf's per-feed exclude switch is part of each feed's configuration.
 
 The file format is versioned independently of the MinusPod application version. Newer unsupported file formats are rejected. Unknown setting names are shown in preview and skipped, including the retired `community_sync_cron`.
 

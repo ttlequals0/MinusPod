@@ -339,17 +339,14 @@ def _refresh_youtube_feed(slug, podcast, force, record_failure) -> RefreshOutcom
         if inserted > 0:
             refresh_logger.info(f"[{slug}] Discovered {inserted} new video(s)")
         scheduled = 0
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=db.get_auto_process_max_age_hours(podcast))
         if db.is_auto_process_enabled_for_podcast(slug, podcast=podcast):
-            cutoff = datetime.now(timezone.utc) - timedelta(hours=db.get_auto_process_max_age_hours(podcast))
+            candidates = []
             for ep in episodes:
-                if ep_statuses.get(ep['id']) not in (None, 'discovered'):
-                    continue
                 published = parse_iso_utc(ep.get('published'))
-                if not published or published < cutoff:
-                    continue
-                if episode_matches_feed_filters(ep, podcast):
-                    refresh_logger.info(f"[{slug}] Skipping video matched by feed filters: {ep.get('title')}")
-                    continue
+                if ep_statuses.get(ep['id']) in (None, 'discovered') and published:
+                    candidates.append((ep, published, published))
+            for ep, published in _select_for_queue(slug, podcast, cutoff, candidates, 'video'):
                 if yt_watch.schedule_new_episode(db, slug, ep['id'], resolved, published, podcast):
                     scheduled += 1
         if scheduled:
@@ -392,6 +389,30 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
         refresh_logger.info(f"[{slug}] Source guid changed: {detail}")
 
 
+def _select_for_queue(slug, podcast, cutoff, items, label):
+    """Pick the (item, extra) pairs to queue from (item, published, extra) candidates and clear the backfill marker.
+
+    Call only when auto-process is on for the feed, so the marker outlasts refreshes that queue nothing.
+    A feed still marked backfill_pending also takes its newest feed_add_backfill_count items of any age."""
+    pending = bool(podcast.get('backfill_pending'))
+    count = db.get_feed_add_backfill_count() if pending else 0
+    eligible = []
+    for item, published, extra in items:
+        if published < cutoff and not count:
+            continue
+        if episode_matches_feed_filters(item, podcast):
+            if published >= cutoff:
+                refresh_logger.info(f"[{slug}] Skipping {label} matched by feed filters: {item.get('title')}")
+            continue
+        eligible.append((item, published, extra))
+    if count:
+        newest = {id(entry) for entry in sorted(eligible, key=lambda entry: entry[1], reverse=True)[:count]}
+        eligible = [entry for entry in eligible if entry[1] >= cutoff or id(entry) in newest]
+    if pending:
+        db.update_podcast(slug, backfill_pending=0)
+    return [(item, extra) for item, _, extra in eligible]
+
+
 def _discover_and_queue(slug, podcast, feed_content, parsed_feed, channel_elem):
     """Upsert the feed's episodes as 'discovered' and auto-queue the new recent ones.
 
@@ -413,13 +434,14 @@ def _discover_and_queue(slug, podcast, feed_content, parsed_feed, channel_elem):
     # Queue new episodes for auto-processing if enabled
     # Only queue episodes published inside the auto-process window to avoid processing the whole backlog
     queued_count = 0
-    if db.is_auto_process_enabled_for_podcast(slug, podcast=podcast):
+    auto_process = db.is_auto_process_enabled_for_podcast(slug, podcast=podcast)
+    if auto_process:
         cutoff_time = datetime.now(timezone.utc) - timedelta(
             hours=db.get_auto_process_max_age_hours(podcast))
         # Read once per refresh, not per episode.
         fresh_boost_enabled = db.get_setting_bool('process_new_episodes_first', True)
 
-        queue_candidates = []
+        candidates = []
         for ep in all_episodes:
             # Check if episode already exists in database with a non-discovered status
             existing_status = ep_statuses.get(ep['id'])
@@ -439,31 +461,24 @@ def _discover_and_queue(slug, podcast, feed_content, parsed_feed, channel_elem):
                         continue  # Skip - episode already exists with different ID
 
                 # Parse publish date to check if recent
-                is_recent = False
+                pub_date = None
                 if iso_published:
                     try:
                         pub_date = datetime.fromisoformat(iso_published.replace('Z', '+00:00'))
-                        is_recent = pub_date >= cutoff_time
                     except (ValueError, TypeError):
                         # If we can't parse the date, skip this episode for auto-process
                         refresh_logger.debug(f"[{slug}] Could not parse date for episode: {ep.get('title')}")
-                        is_recent = False
+                if pub_date is not None:
+                    candidates.append((ep, pub_date, iso_published))
 
-                if is_recent:
-                    if episode_matches_feed_filters(ep, podcast):
-                        refresh_logger.info(f"[{slug}] Skipping episode matched by feed filters: {ep.get('title')}")
-                        continue
-                    # New recent episode - queue for processing
-                    # iso_published already calculated above for deduplication check
-                    feed_priority = podcast.get('queue_priority') if podcast else None
-                    priority = compute_queue_priority(
-                        feed_priority, iso_published, manual=False,
-                        apply_fresh_boost=fresh_boost_enabled)
-                    queue_candidates.append({
-                        'episode_id': ep['id'], 'original_url': ep['url'],
-                        'title': ep.get('title'), 'published_at': iso_published,
-                        'description': ep.get('description'), 'priority': priority,
-                    })
+        feed_priority = podcast.get('queue_priority') if podcast else None
+        queue_candidates = [{
+            'episode_id': ep['id'], 'original_url': ep['url'],
+            'title': ep.get('title'), 'published_at': iso_published,
+            'description': ep.get('description'),
+            'priority': compute_queue_priority(
+                feed_priority, iso_published, manual=False, apply_fresh_boost=fresh_boost_enabled),
+        } for ep, iso_published in _select_for_queue(slug, podcast, cutoff_time, candidates, 'episode')]
 
         queued_ids = db.queue_episodes_for_processing(
             slug, queue_candidates, podcast=podcast)

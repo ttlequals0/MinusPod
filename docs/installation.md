@@ -144,7 +144,7 @@ An existing install that already runs without a passphrase is not changed. Its p
 
 Until a password is set, anyone who can reach the page on the local network can set it, so set the password right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
 
-MinusPod asks for a setup token when the setup page is reached through a reverse proxy or from any address outside this list: loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, and for IPv6 `::1`, `fc00::/7` and `fe80::/10`. The carrier-grade NAT range `100.64.0.0/10`, which Tailscale uses, is not on it, so first-time setup over a Tailscale address asks for the token. Opening MinusPod directly on its local network address avoids it. When a token is asked for, MinusPod generates a one-time token and logs it once at startup. Read it with one of these, depending on which compose file you started:
+MinusPod asks for a setup token when the setup page is reached through a reverse proxy or from any address outside the list that follows. The list covers loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, and for IPv6 `::1`, `fc00::/7` and `fe80::/10`. The carrier-grade NAT range `100.64.0.0/10`, which Tailscale uses, is not on that list, so first-time setup over a Tailscale address asks for the token. Opening MinusPod directly on its local network address avoids it. When a token is asked for, MinusPod generates a one-time token and logs it once at startup. Read it with one of these, depending on which compose file you started:
 
 ```bash
 docker compose logs minuspod
@@ -189,7 +189,7 @@ On an Apple Silicon Mac, `docker-compose.apple-silicon.yml` is the CPU file with
 
 To run with no model, choose None under Settings > AI and transcription > LLM provider (or set `LLM_PROVIDER=none` in `.env`) and leave the provider keys out. Transcription still runs, and the cuts described in [Choose a setup](#choose-a-setup) apply.
 
-A fresh install on None finds little or nothing on a regular podcast feed until you mark ads with Add ad, or confirm or adjust a marker. Those actions save patterns and audio fingerprints that cut the same ad in later episodes (confirm and adjust need word times for a span inside a transcript segment, see the link below). SponsorBlock marks cover YouTube feeds only. See [Running without an LLM](llm-providers.md#running-without-an-llm) for how fingerprints are made and what is switched off.
+A fresh install on None finds little or nothing on a regular podcast feed until you mark ads with Add ad, or confirm or adjust a marker. Those actions save patterns and audio fingerprints that cut the same ad in later episodes. Confirm and adjust need word times for a span inside a transcript segment (see the link below). SponsorBlock marks cover YouTube feeds only. See [Running without an LLM](llm-providers.md#running-without-an-llm) for how fingerprints are made and what is switched off.
 
 ### YouTube only, without transcription or AI
 
@@ -216,7 +216,7 @@ For the full list of settings, see [YouTube Feeds](youtube-feeds.md).
 
 ### Intel hybrid CPU tuning (optional)
 
-Intel CPUs from 12th gen on split their cores into fast P-cores and slow E-cores. The thread pool behind `faster-whisper` ignores that split, so work can land on the slow E-cores. Capping the thread count and keeping work on the P-cores can help a lot: one user reported a 30-minute episode dropping from roughly 20 minutes to under a minute on an i7-13620H. More threads is not faster, so match the count to your hardware.
+Intel CPUs from 12th gen on split their cores into fast P-cores and slow E-cores. The thread pool behind `faster-whisper` ignores that split, so work can land on the slow E-cores. Capping the thread count and keeping work on the P-cores can help a lot. For example, one user reported a 30-minute episode dropping from roughly 20 minutes to under a minute on an i7-13620H. More threads is not faster, so match the count to your hardware.
 
 Two knobs, smallest change first:
 

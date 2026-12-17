@@ -14,7 +14,7 @@ import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SkeletonRows } from '../components/Skeleton';
 import type { AffectedRunsAction, BadgePosition, EpisodeLogLevel, LowAdYieldAction, LlmProvider, ModelPricingOverride, ProviderSlot, SystemStatus, WhisperBackend, WhisperApiConfig, UpdateSettingsPayload, Settings as SettingsShape } from '../api/types';
-import { AUTO_PROCESS_WINDOW, LLM_PROVIDERS, LLM_PROVIDER_LABELS, SAME_AS_PASS, SLOT_PRIMARY, SLOT_SECONDARY } from '../api/types';
+import { AUTO_PROCESS_WINDOW, FEED_ADD_BACKFILL, LLM_PROVIDERS, LLM_PROVIDER_LABELS, SAME_AS_PASS, SLOT_PRIMARY, SLOT_SECONDARY } from '../api/types';
 
 import SystemStatusSection from './settings/SystemStatusSection';
 import StorageRetentionSection from './settings/StorageRetentionSection';
@@ -30,6 +30,7 @@ import DateTimeSection from './settings/DateTimeSection';
 import PodcastIndexSection from './settings/PodcastIndexSection';
 import YouTubeSection from './settings/YouTubeSection';
 import GpodderSyncSection from './settings/GpodderSyncSection';
+import AudiobookshelfSyncSection from './settings/AudiobookshelfSyncSection';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import LLMProviderSection from './settings/LLMProviderSection';
 import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS, accountChangeNote, affectedRunsKey, cancelRunIds } from './settings/accountSwitch';
@@ -309,6 +310,7 @@ function Settings() {
   const [whisperModel, setWhisperModel] = useState('');
   const [autoProcessEnabled, setAutoProcessEnabled] = useState(false);
   const [autoProcessMaxAgeHours, setAutoProcessMaxAgeHours] = useState<number>(AUTO_PROCESS_WINDOW.default);
+  const [feedAddBackfillCount, setFeedAddBackfillCount] = useState<number>(FEED_ADD_BACKFILL.default);
   const [maxFeedEpisodes, setMaxFeedEpisodes] = useState(0);
   const [podpingEnabled, setPodpingEnabled] = useState(false);
   const [rssRefreshIntervalMinutes, setRssRefreshIntervalMinutes] = useState(15);
@@ -1044,6 +1046,7 @@ function Settings() {
     // Global behavior / output toggles
     { key: 'autoProcessEnabled', kind: 'val', useDefault: true, value: autoProcessEnabled, set: setAutoProcessEnabled },
     { key: 'autoProcessMaxAgeHours', kind: 'val', useDefault: true, literal: AUTO_PROCESS_WINDOW.default, value: autoProcessMaxAgeHours, set: setAutoProcessMaxAgeHours },
+    { key: 'feedAddBackfillCount', kind: 'val', useDefault: true, literal: FEED_ADD_BACKFILL.default, value: feedAddBackfillCount, set: setFeedAddBackfillCount },
     { key: 'onlyExposeProcessedDefault', kind: 'val', useDefault: true, value: onlyExposeProcessedDefault, set: setOnlyExposeProcessedDefault },
     { key: 'feedItunesBlock', kind: 'val', useDefault: true, value: feedItunesBlock, set: setFeedItunesBlock },
     { key: 'requireManualApprovalDefault', kind: 'val', literal: false, value: requireManualApprovalDefault, set: setRequireManualApprovalDefault },
@@ -1583,6 +1586,8 @@ function Settings() {
         onAutoProcessEnabledChange={setAutoProcessEnabled}
         autoProcessMaxAgeHours={autoProcessMaxAgeHours}
         onAutoProcessMaxAgeHoursChange={setAutoProcessMaxAgeHours}
+        feedAddBackfillCount={feedAddBackfillCount}
+        onFeedAddBackfillCountChange={setFeedAddBackfillCount}
         dormantFeedDays={dormantFeedDays}
         onDormantFeedDaysChange={setDormantFeedDays}
         rssRefreshIntervalMinutes={rssRefreshIntervalMinutes}
@@ -1624,6 +1629,7 @@ function Settings() {
       <SettingsGroupHeader title="Integrations" />
 
       <GpodderSyncSection />
+      <AudiobookshelfSyncSection />
       </SettingsCategoryPanel>
 
       <SettingsCategoryPanel category="ai" activeCategory={activeCategory}>

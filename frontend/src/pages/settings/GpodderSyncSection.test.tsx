@@ -170,8 +170,8 @@ describe('GpodderSyncSection', () => {
   it('shows plain text for each last error', async () => {
     renderSection(withStatus({ state: 'error', lastError: 'credentials_refused' }));
     expect(await screen.findByText('The server refused the username or password.')).toBeDefined();
-    expect(detailText('server_unreachable')).toBe('The server could not be reached. MinusPod will try again.');
-    expect(detailText('server_redirected')).toBe('The server redirected the request. Use the final URL, for example https instead of http.');
+    expect(detailText('server_unreachable')).toBe('Could not reach the server. Retrying.');
+    expect(detailText('server_redirected')).toBe('The server redirected the request. Use its final URL.');
     expect(detailText('bad_request')).toBe('The server rejected the request.');
     expect(detailText('device_not_found:tablet')).toBe('Device tablet was not found on the server.');
   });
@@ -180,7 +180,7 @@ describe('GpodderSyncSection', () => {
     [{ ran: true, ok: true, detail: 'ok', devices: { a: { added: 3, removed: 1, error: null }, b: { added: 2, removed: 0, error: null } } }, 'Sync finished. 5 added, 1 removed.'],
     [{ ran: true, ok: true, detail: 'ok', devices: { a: { added: 0, removed: 0, error: null } } }, 'Already up to date.'],
     [{ ran: false, ok: false, detail: 'disabled', devices: {} }, 'gPodder sync is off.'],
-    [{ ran: true, ok: false, detail: 'server_redirected', devices: { a: { added: 0, removed: 0, error: 'server_redirected' } } }, 'The server redirected the request. Use the final URL, for example https instead of http.'],
+    [{ ran: true, ok: false, detail: 'server_redirected', devices: { a: { added: 0, removed: 0, error: 'server_redirected' } } }, 'The server redirected the request. Use its final URL.'],
     [{ ran: false, ok: false, detail: 'base_url_unset', devices: {} }, 'Set BASE_URL to the public address of this server. Feeds cannot be pushed with a local address.'],
     [{ ran: true, ok: false, detail: 'credentials_refused', devices: { a: { added: 0, removed: 0, error: 'credentials_refused' } } }, 'The server refused the username or password.'],
     [{ ran: true, ok: false, detail: 'device_not_found:tab', devices: { a: { added: 0, removed: 0, error: 'device_not_found:tab' } } }, 'Device tab was not found on the server.'],

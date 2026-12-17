@@ -17,7 +17,7 @@
 - [The feed URL returns 401](#the-feed-url-returns-401)
 - [Cannot get past the setup screen](#cannot-get-past-the-setup-screen)
 
-What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
+What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting), [Audiobookshelf sync](audiobookshelf-sync.md#status-and-troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
 
 ---
 
@@ -38,8 +38,8 @@ What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, mem
 
 - **Nothing could cut.** A Pass-through or Skip ad detection feed, no LLM and no patterns, or detections under the cut threshold. See [An ad was not removed](#an-ad-was-not-removed).
 - **Every detection is held.** Held ads stay in the audio. See [held for review](#an-episode-is-held-for-review-and-nothing-was-cut).
-- **A YouTube video had no SponsorBlock marks.** The status "No SponsorBlock marks, served unmodified" means the watch ceiling passed with both Fall back to the LLM pipeline when no marks appear and Run the LLM pipeline when the watch ceiling passes off (Settings > General > YouTube; a feed can override). Reprocess runs the LLM pipeline. See [Episode states](youtube-feeds.md#episode-states).
-- **The summary line.** With Add a processing summary to episode descriptions on, a Standard episode with no cuts ends "No ads removed"; Pass-through and Skip ad detection with no cuts show only the "Mode:" line. See [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions).
+- **A YouTube video had no SponsorBlock marks.** The status "No SponsorBlock marks, served unmodified" means the watch ceiling passed with two settings off. They are Fall back to the LLM pipeline when no marks appear and Run the LLM pipeline when the watch ceiling passes (Settings > General > YouTube). A feed can override them. Reprocess runs the LLM pipeline. See [Episode states](youtube-feeds.md#episode-states).
+- **The summary line.** With Add a processing summary to episode descriptions on, a Standard episode with no cuts ends "No ads removed". Pass-through and Skip ad detection with no cuts show only the "Mode:" line. See [Processing summary](podcasting-2.0.md#processing-summary-in-episode-descriptions).
 
 ---
 
@@ -120,7 +120,7 @@ Authenticated feeds is on and the request has no valid `?key=`. Settings > Data 
 
 ## Cannot get past the setup screen
 
-The setup page asks for a setup token when it is reached through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`), from an address outside loopback and the private ranges (including the `100.64.0.0/10` range that Tailscale uses), or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true` or `MINUSPOD_SETUP_TOKEN` is set. There are two ways out:
+The setup page asks for a setup token when it is reached through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`). It also asks for one from an address outside loopback and the private ranges (including the `100.64.0.0/10` range that Tailscale uses), or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true` or `MINUSPOD_SETUP_TOKEN` is set. There are two ways out:
 
 - Open MinusPod directly on its local network address, for example `http://<server-address>:8000/ui/`, with no proxy in between and not over a Tailscale address. A direct connection from a private address needs no token unless you set one of the two variables above.
 - Read the token from the container log and enter it on the setup page.

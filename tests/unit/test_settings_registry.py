@@ -151,6 +151,7 @@ SEED_SNAPSHOT = {
     'adaptive_refresh_enabled': 'true',
     'adaptive_refresh_max_minutes': '60',
     'auto_process_max_age_hours': '48',
+    'feed_add_backfill_count': '0',
     'dormant_feed_days': '0',
     'unfetched_retention_days': '0',
     'fetched_retention_grace_days': '3',
@@ -208,6 +209,15 @@ SEED_SNAPSHOT = {
     'gpodder_replace_originals': 'false',
     'gpodder_settle_seconds': '30',
     'gpodder_full_check_hours': '24',
+    'abs_enabled': 'false',
+    'abs_server_url': '',
+    'abs_library_id': '',
+    'abs_folder_id': '',
+    'abs_sync_subscribed': 'true',
+    'abs_sync_youtube': 'true',
+    'abs_sync_local': 'false',
+    'abs_max_episodes_to_keep': '0',
+    'abs_remove_on_delete': 'false',
     'youtube_enabled': 'false',
     'youtube_process_delay_minutes': '60',
     'youtube_sb_probe_attempts': '6',
@@ -586,7 +596,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 214
+        assert len(payload_keys) == 215
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

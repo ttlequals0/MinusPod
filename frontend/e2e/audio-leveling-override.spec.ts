@@ -1,7 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
-import { emailSettings, gpodderSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
+import { noOverflow } from './fixtures/settings-section';
+import { emailSettings, gpodderSettings, audiobookshelfSettings, processingTimeouts, sharedStub, youtubeSettings } from './fixtures/stubs';
 
 const feed = {
   slug: 'example-podcast',
@@ -35,6 +36,7 @@ async function mockApi(page: Page, patches: Record<string, unknown>[]) {
     else if (p === '/system/updates') body = { current: { version: '2.104.16' }, stable: null, edge: null, channel: 'stable', updateAvailable: false };
     else if (p === '/settings/youtube') body = youtubeSettings;
     else if (p === '/settings/gpodder') body = gpodderSettings;
+    else if (p === '/settings/audiobookshelf') body = audiobookshelfSettings;
     else if (p === '/settings/notifications/email') body = emailSettings;
     else if (p === '/settings/update-check') body = { enabled: true, channel: 'stable' };
     else if (p === '/settings/webhooks') body = { webhooks: [] };
@@ -45,9 +47,6 @@ async function mockApi(page: Page, patches: Record<string, unknown>[]) {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
-
-const noOverflow = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test('the feed audio leveling override shows the global value and saves each choice', async ({ page }, info) => {
   const patches: Record<string, unknown>[] = [];

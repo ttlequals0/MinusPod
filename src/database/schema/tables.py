@@ -62,6 +62,8 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     last_refresh_error TEXT,
     last_refresh_error_at TEXT,
     last_refresh_failure_at TEXT,
+    -- 1 until the first successful discovery after the feed was added (feed_add_backfill_count).
+    backfill_pending INTEGER NOT NULL DEFAULT 0,
     -- Adaptive refresh schedule; hints come from Cache-Control, Retry-After, podcast:updateFrequency, sy:*.
     next_refresh_at TEXT,
     refresh_interval_seconds INTEGER,
@@ -90,6 +92,8 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     network_id_override TEXT,
     audio_analysis_override TEXT,
     auto_process_override TEXT,
+    -- 1 keeps the feed out of Audiobookshelf sync.
+    abs_sync_excluded INTEGER NOT NULL DEFAULT 0,
     auto_process_max_age_hours_override INTEGER,
     language_override TEXT,
     download_user_agent_override TEXT,
@@ -1053,6 +1057,21 @@ TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
     UNIQUE (device_id, url, kind)
 )"""
 
+# Audiobookshelf sync: the podcast created per feed, and the episodes already handed over.
+TABLE_DDL['abs_podcasts'] = """CREATE TABLE IF NOT EXISTS abs_podcasts (
+    slug TEXT PRIMARY KEY,
+    library_item_id TEXT NOT NULL,
+    library_id TEXT NOT NULL,
+    feed_url TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)"""
+TABLE_DDL['abs_pushed'] = """CREATE TABLE IF NOT EXISTS abs_pushed (
+    slug TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    pushed_at TEXT NOT NULL,
+    PRIMARY KEY (slug, episode_id)
+)"""
+
 # Cut ads a pattern matched, written once with the source at cut time; slug and episode are NULL after a delete.
 TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1456,4 +1475,6 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + ";\n".join(COMMUNITY_ACTIVITY_INDEX_SQL) + """;
 """ + TABLE_DDL['community_sponsors'] + """;
 """ + TABLE_DDL['gpodder_pushed'] + """;
+""" + TABLE_DDL['abs_podcasts'] + """;
+""" + TABLE_DDL['abs_pushed'] + """;
 """

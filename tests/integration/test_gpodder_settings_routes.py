@@ -6,15 +6,10 @@ import gpodder_client
 import secrets_crypto
 from api import get_database
 from tests.integration.fingerprint_helpers import csrf
+from tests.sync_helpers import reset_sync_settings
 from tests.integration.openapi_conformance import assert_response_conforms
 
 URL = '/api/v1/settings/gpodder'
-KEYS = (
-    'gpodder_enabled', 'gpodder_server_url', 'gpodder_username', 'gpodder_device_id',
-    'gpodder_target_devices', 'gpodder_sync_subscribed', 'gpodder_sync_youtube', 'gpodder_sync_local',
-    'gpodder_sync_recents', 'gpodder_replace_originals', 'gpodder_settle_seconds',
-    'gpodder_full_check_hours', 'gpodder_next_attempt_at', 'gpodder_change_seq', 'gpodder_last_error',
-)
 FULL = {
     'enabled': True, 'serverUrl': 'https://sync.example.com', 'username': 'alice', 'deviceId': 'minuspod',
     'targetDevices': ['phone'], 'syncSubscribed': False, 'syncYoutube': False, 'syncLocal': True,
@@ -27,15 +22,11 @@ def db(app_client, monkeypatch):
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-gpodder')
     secrets_crypto.reset_cache()
     database = get_database()
-
-    def reset():
-        for key in KEYS:
-            database.clear_setting(key)
-        database.clear_secret('gpodder_password')
-
-    reset()
+    reset_sync_settings(database, 'gpodder_', ('gpodder_password',))
+    database.gpodder_clear_pushed()
     yield database
-    reset()
+    reset_sync_settings(database, 'gpodder_', ('gpodder_password',))
+    database.gpodder_clear_pushed()
     secrets_crypto.reset_cache()
 
 

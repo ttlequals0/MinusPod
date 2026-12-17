@@ -14,6 +14,7 @@ from config import coerce_bool_setting, get_env_backed_int
 from database import Database
 from database.api_tokens import TOKEN_PREFIX
 from database.settings import GENERATED_SETUP_TOKEN_KEY
+from utils.feed_port import configured_feed_port
 from utils.trusted_proxy import direct_peer, is_tokenless_setup_peer, parse_peer
 from utils.session_defaults import base_url_is_https
 from utils.validation import is_public_ip_for_lockout
@@ -147,8 +148,11 @@ def record_attempt(db, ip: str, ok: bool, key: str | None = None) -> None:
         db.record_auth_failure(key or ip)
 
 
-def effective_setup_token(db=None) -> tuple[str | None, str | None]:
-    """(token, source) for the first password: env wins; a generated token exists only while auth is forced and no password is set."""
+def effective_setup_token(db=None, create: bool = False) -> tuple[str | None, str | None]:
+    """(token, source) for the first password: env wins; a generated token exists only while auth is forced and no password is set.
+
+    Reads only unless ``create``; request paths must not write.
+    """
     env = os.environ.get('MINUSPOD_SETUP_TOKEN', '')
     if env:
         return env, SETUP_SOURCE_ENV
@@ -158,8 +162,9 @@ def effective_setup_token(db=None) -> tuple[str | None, str | None]:
     try:
         if password_is_set(db):
             return None, None
-        token = db.get_setting(GENERATED_SETUP_TOKEN_KEY) or db.get_or_create_generated_setup_token(
-            secrets.token_urlsafe(_SETUP_TOKEN_BYTES))
+        token = db.get_setting(GENERATED_SETUP_TOKEN_KEY)
+        if not token and create:
+            token = db.get_or_create_generated_setup_token(secrets.token_urlsafe(_SETUP_TOKEN_BYTES))
     except Exception:
         logger.exception("Could not read or create the generated setup token")
         return None, None
@@ -170,9 +175,14 @@ def _setup_token_required() -> bool:
     return coerce_bool_setting(os.environ.get('MINUSPOD_SETUP_TOKEN_REQUIRED', ''))
 
 
+def ensure_generated_setup_token(db=None) -> None:
+    """Store the generated token if one is needed and missing; every worker calls this at startup."""
+    effective_setup_token(db, create=True)
+
+
 def announce_generated_setup_token(db=None) -> None:
-    """Log the generated token once per process while no password exists; the only place it is logged."""
-    token, source = effective_setup_token(db)
+    """Log the generated token once per process while no password exists, creating it if missing; the only place it is logged."""
+    token, source = effective_setup_token(db, create=True)
     if source != SETUP_SOURCE_GENERATED or token in _announced_setup_tokens:
         return
     _announced_setup_tokens.add(token)
@@ -405,9 +415,14 @@ def recheck_auth(db) -> AuthState:
 def session_cookie_secure(configured: bool) -> bool:
     """Secure flag for this response: the startup value, or the base URL / request when auto and no env BASE_URL."""
     explicit = os.environ.get('SESSION_COOKIE_SECURE')
-    if (explicit is not None and explicit.strip().lower() != 'auto') or env_base_url() is not None:
+    if explicit is not None and explicit.strip().lower() != 'auto':
         return configured
     if not has_request_context():
+        return configured
+    # BASE_URL is the public feed address when a feed listener is on, so only the request decides.
+    if configured_feed_port():
+        return request.is_secure
+    if env_base_url() is not None:
         return configured
     url = effective_base_url()[0]
     # Follow the request so plain-http LAN logins work; an https address turns Secure on but a saved http one never off.

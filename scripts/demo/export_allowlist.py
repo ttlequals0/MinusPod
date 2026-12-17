@@ -18,6 +18,11 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from database.settings import SETTINGS_REGISTRY
+
+# Sync run state is derived from the registry flag, so a new run-state key is declared once.
+RUN_STATE_SETTINGS = frozenset(key for key, spec in SETTINGS_REGISTRY.items() if spec.run_state)
+
 # Tables whose rows are deleted but whose schema is kept. search_index and
 # search_index_changes are placeholders so the TABLE_DDL coverage test passes;
 # snapshot.py drops them through DROPPED_TABLE_PREFIXES.
@@ -29,7 +34,7 @@ _EMPTIED = (
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
-    'gpodder_pushed', 'pattern_cut_log', 'community_activity', 'community_sponsors',
+    'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'pattern_cut_log', 'community_activity', 'community_sponsors',
 )
 
 # Dropped before export; startup recreates them.
@@ -39,7 +44,7 @@ DROPPED_TABLE_PREFIXES = ('search_index',)
 _DROP = {
     'podcasts': (
         'download_user_agent_override', 'feed_user_agent_override',
-        'detection_notes', 'chapter_notes', 'last_refresh_error',
+        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending',
     ),
     'episodes': ('error_message', 'sb_last_error', 'quality_notes', 'chapters_regen_error'),
     'processing_history': ('error_message', 'log_file'),
@@ -228,7 +233,7 @@ _ALLOW_VAD = (
 )
 
 _ALLOW_LLM_PROVIDER = (
-    'auto_process_enabled', 'auto_process_max_age_hours',
+    'auto_process_enabled', 'auto_process_max_age_hours', 'feed_add_backfill_count',
     'download_history_enabled', 'download_geo_lookup_enabled',
     'download_history_retention_days', 'artwork_watermark_enabled',
     'artwork_badge_position', 'audio_bitrate', 'audio_encoder_compression_level',
@@ -292,21 +297,17 @@ DEMO_SETTINGS_ALLOW: frozenset[str] = frozenset(
 # Registry keys neither allowed nor matched by the credential/URL deny regex,
 # dropped on purpose (provider/model/failover wiring, spend and rate limits,
 # per-operator identifiers, runtime state). The demo uses registry defaults.
-DEMO_SETTINGS_EXCLUDE: frozenset[str] = frozenset({
+DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',
-    'community_sync_cursor', 'community_sync_full_pending', 'community_sync_last_success_at',
-    'community_sync_last_changed', 'community_sync_retry_at', 'community_ad_scopes_version',
-    'community_sync_languages', 'community_server_reachable', 'community_server_checked_at',
-    'community_server_contract', 'community_server_contract_checked_at', 'community_server_hold_until', 'community_server_hold_since', 'community_server_changed',
     # gPodder sync settings and run state; the demo never syncs
     'gpodder_enabled', 'gpodder_server_url', 'gpodder_username', 'gpodder_device_id',
     'gpodder_target_devices', 'gpodder_sync_subscribed', 'gpodder_sync_youtube', 'gpodder_sync_local',
     'gpodder_sync_recents', 'gpodder_replace_originals', 'gpodder_settle_seconds', 'gpodder_full_check_hours',
-    'gpodder_change_seq', 'gpodder_changed_at', 'gpodder_synced_seq', 'gpodder_identity',
-    'gpodder_last_success_at', 'gpodder_last_error', 'gpodder_attempts', 'gpodder_next_attempt_at', 'gpodder_last_check_at',
-    'gpodder_device_registered',
+    # Audiobookshelf sync settings and run state; the demo never syncs
+    'abs_enabled', 'abs_server_url', 'abs_library_id', 'abs_folder_id', 'abs_sync_subscribed', 'abs_sync_youtube',
+    'abs_sync_local', 'abs_max_episodes_to_keep', 'abs_remove_on_delete',
     # Models and failover wiring
     'claude_model', 'verification_model', 'chapters_model', 'detection_provider',
     'verification_provider', 'chapters_provider', 'secondary_provider_enabled',

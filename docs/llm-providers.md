@@ -161,7 +161,7 @@ The `OPENAI_API_KEY` variable is not required for Ollama. Token counts will stil
 
 #### Cloud LLMs (benchmark-tested)
 
-These come from the [offline LLM benchmark](../benchmarks/llm/) in this repo, which scores each model against human-verified episodes on accuracy (F0.5 and F1 at IoU >= 0.5), JSON compliance, latency, and per-episode cost. The full breakdown is in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). To expand the corpus or test more models, see [`benchmarks/llm/CONTRIBUTING.md`](../benchmarks/llm/CONTRIBUTING.md).
+These come from the [offline LLM benchmark](../benchmarks/llm/) in this repo. The benchmark scores each model against human-verified episodes on accuracy (F0.5 and F1 at IoU >= 0.5), JSON compliance, latency, and per-episode cost. The full breakdown is in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). To expand the corpus or test more models, see [`benchmarks/llm/CONTRIBUTING.md`](../benchmarks/llm/CONTRIBUTING.md).
 
 Ranking is by F0.5, which weights precision twice as heavily as recall, because cutting real content is worse than missing an ad. F1 is shown next to it.
 
@@ -255,7 +255,7 @@ Failure modes:
 
 When a window fails to parse, its ads are silently missed. There is no UI error, and the episode processes with gaps in coverage.
 
-Cloud models vary widely. Benchmark JSON compliance ranges from 0.07 (`openai/o4-mini`, which buries JSON in reasoning chains) and 0.10 (`qwen/qwen3-8b`, which answers in prose) up to 1.00 (the Claude line, the Gemini 3.5 and 3.6 Flash models, Grok, Mistral Medium). See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md), and [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) for what the failures actually look like.
+Cloud models vary widely. Benchmark JSON compliance ranges from 0.07 (`openai/o4-mini`, which buries JSON in reasoning chains) and 0.10 (`qwen/qwen3-8b`, which answers in prose). The range tops out at 1.00 (the Claude line, the Gemini 3.5 and 3.6 Flash models, Grok, Mistral Medium). See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md), and [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) for what the failures actually look like.
 
 Reducing the risk for local runs:
 
@@ -416,7 +416,7 @@ These parts do not run:
 | Failover status | LLM probes show as unknown with "LLM disabled" |
 | Requests to a model provider or the price catalog | None are sent |
 
-Three routes answer 409 with the code `llm_disabled`: `POST /api/v1/feeds/<slug>/episodes/<id>/regenerate-chapters`, `POST /api/v1/patterns/cleanup/run` and `POST /api/v1/system/model-pricing/refresh`. Model listing for another provider (`GET /api/v1/settings/models?provider=...`, and the models refresh for the secondary or failover slot) and the provider test routes stay available, so you can choose a model and check credentials before switching back. Nothing else contacts a provider.
+Three routes answer 409 with the code `llm_disabled`: `POST /api/v1/feeds/<slug>/episodes/<id>/regenerate-chapters`, `POST /api/v1/patterns/cleanup/run` and `POST /api/v1/system/model-pricing/refresh`. Model listing for another provider (`GET /api/v1/settings/models?provider=...`, and the models refresh for the secondary or failover slot) and the provider test routes stay available. You can therefore choose a model and check credentials before switching back. Nothing else contacts a provider.
 
 Retry ad detection and Reprocess still work, so a newly added pattern is applied to an episode already processed. Retry ad detection reruns audio fingerprints and text patterns. Reprocess reruns the whole standard pipeline without the model calls.
 
@@ -454,9 +454,9 @@ Each slot needs its own API key and, where relevant, base URL under Settings > A
 
 Provider A and Provider B are independent accounts a stage can be pointed at. Routing is a configuration choice, not a chain: nothing at runtime moves a call from one to the other. A failed call retries against the same slot and endpoint, then gives up. A rate-limit pause behaves the same way: the episode waits in the queue for that account's reset instead of rerouting. A key rotated between attempts changes credentials; see [provider key rotation and active runs](configuration.md#rotating-or-clearing-a-provider-key).
 
-The one automatic slot change outside failover: a stage set to Provider B while Provider B is disabled or has no type saved resolves to Provider A, with one logged warning.
+Outside failover, there is one automatic slot change. A stage set to Provider B while Provider B is disabled or has no type saved resolves to Provider A, with one logged warning.
 
-Failover does move work between providers at runtime: a dedicated standby provider (and transcriber) takes over a slot when the active one is unreachable, times out, or rejects the key, model, or billing, then switches back once it recovers. See [Failover](failover.md) for triggers, mid-run behavior, health probes, and manual control. System One routes do not participate in chat failover, so choose a supported chat provider for the standby account.
+Failover does move work between providers at runtime. A dedicated standby provider (and transcriber) takes over a slot when the active one is unreachable, times out, or rejects the key, model, or billing. The standby then switches back once the active one recovers. See [Failover](failover.md) for triggers, mid-run behavior, health probes, and manual control. System One routes do not participate in chat failover, so choose a supported chat provider for the standby account.
 
 A run's routes are frozen when it starts, and a rotated key is picked up without a restart; see [Endpoint and model changes during an active run](configuration.md#endpoint-and-model-changes-during-an-active-run).
 

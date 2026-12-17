@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getNetworks, getPlatforms, updateFeed, UpdateFeedPayload, CUE_SCORE_MIN, CUE_SCORE_MAX, rerenderSegments, RerenderSegmentsResult } from '../../api/feeds';
 import { listCueTemplates } from '../../api/cueTemplates';
 import { getSettings, getAudioSettings } from '../../api/settings';
+import { AUDIOBOOKSHELF_QUERY_KEY, getAudiobookshelfSettings } from '../../api/audiobookshelf';
 import { getErrorMessage } from '../../api/client';
 import { queueOrderChoices, queueOrderLabel } from '../../utils/queueOrder';
 import type { Feed, LowAdYieldAction, EpisodeLogsOverride, QueueOrder } from '../../api/types';
@@ -191,6 +192,13 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   const { data: settings } = useQuery({
     queryKey: ['settings'],
     queryFn: getSettings,
+  });
+  // The switch only matters while the integration is on; a failed or pending read hides it.
+  const { data: audiobookshelf } = useQuery({
+    queryKey: AUDIOBOOKSHELF_QUERY_KEY,
+    queryFn: getAudiobookshelfSettings,
+    retry: false,
+    staleTime: 5 * 60_000,
   });
   const unsupportedChapterRoute = isSystemOneChapterRoute(settings);
   const nativeChapterGenerationBlocked = unsupportedChapterRoute
@@ -1544,6 +1552,23 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   </p>
                 </div>
               </div>
+              )}
+
+              {audiobookshelf?.enabled === true && (
+                <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
+                  <span className={rowLabelTopSm}>Audiobookshelf</span>
+                  <div className="flex flex-col gap-1 flex-1 min-w-0">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <ToggleSwitch
+                        checked={feed.audiobookshelfSyncExcluded === true}
+                        onChange={(v) => updateMutation.mutate({ audiobookshelfSyncExcluded: v })}
+                        disabled={updateMutation.isPending}
+                        ariaLabel="Exclude from sync"
+                      />
+                      <span>Exclude from sync</span>
+                    </label>
+                  </div>
+                </div>
               )}
 
               {/* Per-feed run log storage override */}

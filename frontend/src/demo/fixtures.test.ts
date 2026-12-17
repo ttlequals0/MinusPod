@@ -23,6 +23,12 @@ test('emptyDefault answers the gPodder settings route with sync off', () => {
   expect((f.body as { enabled: boolean; status: { state: string } }).status.state).toBe('off');
 });
 
+test('emptyDefault answers the Audiobookshelf settings route with sync off', () => {
+  const f = emptyDefault('/settings/audiobookshelf');
+  expect(f.status).toBe(200);
+  expect((f.body as { enabled: boolean; status: { state: string } }).status.state).toBe('off');
+});
+
 test('emptyDefault answers the gPodder device list with no devices', () => {
   expect(emptyDefault('/settings/gpodder/devices')).toEqual({ status: 200, body: { devices: [] } });
 });

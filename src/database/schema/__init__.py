@@ -283,6 +283,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         'community_activity',
         'community_sponsors',
         'gpodder_pushed',
+        'abs_podcasts',
+        'abs_pushed',
     )
 
     def _create_new_tables_only(self, conn):
@@ -690,6 +692,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('audio_analysis_override', 'TEXT'),
             ('created_at', "TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"),
             ('auto_process_override', 'TEXT'),
+            ('abs_sync_excluded', 'INTEGER NOT NULL DEFAULT 0'),
             ('auto_process_max_age_hours_override', 'INTEGER'),
             ('language_override', 'TEXT'),
             ('download_user_agent_override', 'TEXT'),
@@ -738,6 +741,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('last_refresh_error', 'TEXT'),
             ('last_refresh_error_at', 'TEXT'),
             ('last_refresh_failure_at', 'TEXT'),
+            ('backfill_pending', 'INTEGER NOT NULL DEFAULT 0'),
             # Adaptive refresh schedule; NULL next_refresh_at is due now
             ('next_refresh_at', 'TEXT'),
             ('refresh_interval_seconds', 'INTEGER'),

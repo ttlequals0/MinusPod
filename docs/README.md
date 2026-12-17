@@ -21,6 +21,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Pattern Cleanup](pattern-cleanup.md) - scheduled or manual LLM review and statistics checks: trims, splits, renames, retirements, false-positive or contamination flags, approve/reject/undo, API
 - [AdSieve (Beta)](adsieve.md) - consent, syncing, voting and submitting patterns, the instance ID, sharing tiers, what is and is never sent, how the open-source server works
 - [gPodder Sync](gpodder-sync.md) - push your feed URLs to a gPodder server (oPodSync, gpodder.net, Podfetch) so podcast apps pick them up: setup, per-device servers, authenticated feeds, replacing the original feed, troubleshooting
+- [Audiobookshelf Sync](audiobookshelf-sync.md) - send new episodes to an Audiobookshelf podcast library as they finish processing: setup, requirements, per-feed exclusion, deleting feeds, troubleshooting
 - [Upstream Transcript Differential](transcript-differential.md) - diffing the Whisper transcript against the publisher's ad-free `podcast:transcript`, how gaps corroborate or hold, settings
 - [System One](system-one.md) - native TypeSafe and compatible providers, supported phases (not the reviewer), profiles, migration, and statistics
 - [Failover](failover.md) - standby LLM provider and transcriber, triggers, health probes, recovery, manual control, API

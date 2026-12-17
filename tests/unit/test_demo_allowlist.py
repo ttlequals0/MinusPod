@@ -26,12 +26,13 @@ EMPTIED = {
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'pattern_cut_log', 'community_activity', 'community_sponsors', 'gpodder_pushed',
+    'abs_podcasts', 'abs_pushed',
 }
 
 COLUMN_DROPS = {
     'podcasts': {
         'download_user_agent_override', 'feed_user_agent_override',
-        'detection_notes', 'chapter_notes', 'last_refresh_error',
+        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending',
     },
     'episodes': {'error_message', 'sb_last_error', 'quality_notes', 'chapters_regen_error'},
     'processing_history': {'error_message', 'log_file'},
@@ -80,6 +81,22 @@ def test_every_registry_setting_is_classified():
     }
     assert unclassified == set()
     assert not (DEMO_SETTINGS_ALLOW & DEMO_SETTINGS_EXCLUDE)
+
+
+def test_sync_run_state_comes_from_the_registry_flag_and_is_excluded():
+    flagged = {k for k, spec in SETTINGS_REGISTRY.items() if spec.run_state}
+    assert flagged and 'gpodder_change_seq' in flagged and 'abs_enabled_at' in flagged
+    assert flagged <= DEMO_SETTINGS_EXCLUDE
+    assert not {'abs_enabled', 'abs_server_url', 'gpodder_enabled'} & flagged  # user settings stay listed by hand
+
+
+def test_community_run_state_is_flagged_and_excluded_from_export_and_demo():
+    import config_transfer
+    keys = {'community_sync_cursor', 'community_sync_full_pending', 'community_server_hold_until',
+            'community_server_changed', 'community_sync_languages'}
+    assert all(SETTINGS_REGISTRY[k].run_state for k in keys)
+    assert keys <= config_transfer.EXCLUDED_SETTINGS and keys <= DEMO_SETTINGS_EXCLUDE
+    assert not SETTINGS_REGISTRY['community_consent'].run_state  # consent stays listed by hand
 
 
 def test_prompt_overrides_and_timezone_are_not_allowed():

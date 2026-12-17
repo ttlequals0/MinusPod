@@ -89,7 +89,7 @@ Changing the key, or turning authentication on or off, changes every URL. MinusP
 
 ## Replacing the original feed
 
-**Remove the original feed when adding the MinusPod one** is off by default. When on, MinusPod also removes the original podcast URL of a subscribed feed from the server as it adds the MinusPod URL, so the app does not list the show twice.
+**Remove the original feed when adding the MinusPod one** is off by default. When on, MinusPod also removes the original podcast URL of a subscribed feed from the server as it adds the MinusPod URL. That way the app does not list the show twice.
 
 - Subscribed feeds only. Local, YouTube and Recents feeds have no original URL.
 - Best effort. The original is removed only when the server holds exactly the same URL. An app that stored a different spelling keeps its subscription.
@@ -151,8 +151,8 @@ The status line under the settings shows the last result.
 | Set BASE_URL to the public address of this server. Feeds cannot be pushed with a local address. | The feed address is unset or local. | Set it in Settings (or `BASE_URL` in `.env`, then run `docker compose up -d`). |
 | The server URL is not valid. | The saved URL breaks the [URL rules](#server-url-rules). | Correct it and save. |
 | The server refused the username or password. | Wrong credentials, or a Podfetch admin user. | Check the credentials. Sync resumes after a change, a save or **Sync now**. |
-| The server could not be reached. MinusPod will try again. | Network error, timeout, or a 429 or 5xx answer. | Check the server and the URL. MinusPod retries. |
-| The server redirected the request. Use the final URL, for example https instead of http. | The server answered with a 3xx redirect. | Save the final URL. Sync resumes after a save or **Sync now**. |
+| Could not reach the server. Retrying. | Network error, timeout, or a 429 or 5xx answer. | Check the server and the URL. MinusPod retries. |
+| The server redirected the request. Use its final URL. | The server answered with a 3xx redirect. | Save the final URL. Sync resumes after a save or **Sync now**. |
 | The server rejected the request. | The server answered 400. | Check that the server supports the gPodder API and that the device name is valid. |
 | Device phone was not found on the server. | A ticked device no longer exists, on a server that reports it. | Untick it, or run **Refresh list**. |
 | The server does not offer the gPodder device list. Check the server URL. | **Test connection** got a 404. | Use the server's base URL, and enable its gPodder API (Podfetch). |

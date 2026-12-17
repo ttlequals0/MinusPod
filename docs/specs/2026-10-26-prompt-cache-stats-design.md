@@ -10,7 +10,7 @@ Only `/stats/llm` returns the sums, and the Stats page shows them as a hint stri
 
 ## Goal
 
-Show how much of each model's input is served from cache, per model, per run, and per attempt, and price cached input on OpenAI-compatible and OpenRouter rows at the provider's read rate.
+Show how much of each model's input is served from cache, per model, per run, and per attempt. Price cached input on OpenAI-compatible and OpenRouter rows at the provider's read rate.
 
 ## Non-goals
 
@@ -40,7 +40,7 @@ Hit rate is cache reads divided by input tokens. It is computed in the frontend 
 - `model_pricing` gains a nullable `cache_read_cost_per_mtok` column via `_add_column_if_missing`. `SCHEMA_SQL` carries it for fresh databases.
 - `fetch_litellm_pricing` reads `cache_read_input_token_cost` into it when present.
 - The operator override accepts an optional `cacheReadCostPerMtok`; `_resolve_model_rate` returns it as a fourth element, `None` when unknown.
-- In `finalize_llm_attempt`, for an estimated row whose provider is not `anthropic`, with `cache_read_tokens` above 0 and a known cache rate: billed input is `input - reads` at the input rate plus `reads` at the cache rate. `rate_snapshot` gains `cacheReadCostPerMtok`. With no known cache rate the row bills as today.
+- In `finalize_llm_attempt`, for an estimated row whose provider is not `anthropic`, with `cache_read_tokens` above 0 and a known cache rate: billed input has two parts. One is `input - reads` at the input rate. The other is `reads` at the cache rate. `rate_snapshot` gains `cacheReadCostPerMtok`. With no known cache rate the row bills as today.
 - The `anthropic` branch (read multiplier by model, 1.25x write) and provider-reported rows are unchanged.
 
 ## Decision: UI
@@ -53,7 +53,11 @@ Hit rate is cache reads divided by input tokens. It is computed in the frontend 
 
 ## Tests
 
-- Unit: ledger sums per endpoint query, finalize cost math with and without a cache rate and for the unchanged anthropic path, LiteLLM fetch of the cache rate, migration adds the column on an existing database.
+- Unit:
+  - ledger sums per endpoint query
+  - finalize cost math with and without a cache rate and for the unchanged anthropic path
+  - LiteLLM fetch of the cache rate
+  - migration adds the column on an existing database
 - Integration: the three endpoints return the fields; `/stats/model-usage` sorts by `cacheHitRate`; openapi conformance passes.
 - Vitest: model usage column and detail rows, spend attempts column, phase breakdown percent and title, LLM tile hint.
 

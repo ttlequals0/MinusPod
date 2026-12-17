@@ -933,6 +933,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
     return {
         'slug': podcast['slug'],
         'feedType': podcast.get('feed_type', 'subscribed'),
+        'audiobookshelfSyncExcluded': bool(podcast.get('abs_sync_excluded')),
         'title': podcast['title'] or podcast['slug'],
         'titleOverride': podcast.get('title_override'),
         'descriptionOverride': podcast.get('description_override'),
@@ -1481,7 +1482,8 @@ def _add_youtube_feed(data, db):
                 data['onlyExposeProcessedEpisodes'])
         updates.update(mode_updates)
         with db.transaction() as conn:
-            db.create_podcast(slug, canonical, title, feed_type='youtube', conn=conn)
+            db.create_podcast(slug, canonical, title, feed_type='youtube', conn=conn,
+                              backfill_pending=True)
             db.update_podcast(slug, conn=conn, **updates)
         if data.get('artworkUrl'):
             get_storage().download_artwork(slug, [data['artworkUrl']])
@@ -1635,7 +1637,7 @@ def add_feed():
 
     # Create podcast
     try:
-        db.create_podcast(slug, source_url)
+        db.create_podcast(slug, source_url, backfill_pending=True)
         logger.info(f"Created new feed: {slug} -> {safe_url_for_log(source_url)}")
         if 'downloadUserAgentOverride' in data:
             db.update_podcast(slug, download_user_agent_override=download_ua_override)
@@ -1800,7 +1802,7 @@ def import_opml():
 
         # Create podcast
         try:
-            db.create_podcast(slug, source_url, title or None)
+            db.create_podcast(slug, source_url, title or None, backfill_pending=True)
             imported.append({'url': source_url, 'slug': slug})
             logger.info(f"OPML import: Created feed {slug}")
         except Exception as e:
@@ -2164,6 +2166,11 @@ def update_feed(slug):
     # which guards with `if db_value is not None` since there's nothing to clear yet.
     if 'autoProcessOverride' in data:
         updates['auto_process_override'] = _serialize_auto_process(data['autoProcessOverride'])
+
+    if 'audiobookshelfSyncExcluded' in data:
+        if not isinstance(data['audiobookshelfSyncExcluded'], bool):
+            return error_response('audiobookshelfSyncExcluded must be a boolean', 400)
+        updates['abs_sync_excluded'] = int(data['audiobookshelfSyncExcluded'])
 
     if 'autoProcessMaxAgeHoursOverride' in data:
         hours = data['autoProcessMaxAgeHoursOverride']

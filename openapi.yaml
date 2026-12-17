@@ -1164,6 +1164,9 @@ paths:
                     - boolean
                     - 'null'
                   description: Override auto-process setting (null uses global)
+                audiobookshelfSyncExcluded:
+                  type: boolean
+                  description: True keeps this feed out of Audiobookshelf sync.
                 autoProcessMaxAgeHoursOverride:
                   type:
                     - integer
@@ -9491,6 +9494,11 @@ paths:
                   minimum: 1
                   maximum: 720
                   description: Only episodes published within this many hours are auto-queued (default 48). Feeds can override it.
+                feedAddBackfillCount:
+                  type: integer
+                  minimum: 0
+                  maximum: 25
+                  description: When a feed is added, also queue its newest N episodes for processing regardless of age (default 0, off). Applies to the first refresh only and not to configuration imports.
                 maxFeedEpisodes:
                   type: integer
                   minimum: 10
@@ -12551,6 +12559,197 @@ paths:
                 detail: ok
                 devices:
                   minuspod: { added: 2, removed: 0, error: null }
+        '409':
+          description: A sync is already running
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /settings/audiobookshelf:
+    get:
+      tags:
+        - Settings
+      summary: Get Audiobookshelf sync settings
+      description: >-
+        Connection, library and feed-kind settings for handing finished episodes to an Audiobookshelf
+        server, with the current sync status and the default values. The API key is write-only and
+        reported as apiKeyConfigured, which is true only while the stored key can be decrypted.
+      operationId: getAudiobookshelfSettings
+      responses:
+        '200':
+          description: Audiobookshelf sync settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudiobookshelfSettings'
+    put:
+      tags:
+        - Settings
+      summary: Update Audiobookshelf sync settings
+      description: >-
+        Accepts any subset of the fields. Every value is validated before any is written. An empty
+        serverUrl clears it and the stored API key; a non-empty one must be https, or http on
+        localhost, a private or loopback IP address, or a host name that resolves only to private
+        addresses. apiKey set to an empty string or null clears the stored key. Turning enabled from
+        false to true records the enable time, and only episodes that finish processing after it are
+        ever handed over. A save clears the last error and any retry delay so the next pass runs at
+        once. Returns 400 when serverUrl changes to a different non-empty value without a non-empty
+        apiKey in the same request. Returns 409 when an apiKey is supplied but secret encryption is
+        unavailable.
+      operationId: updateAudiobookshelfSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AudiobookshelfSettingsUpdate'
+            example:
+              enabled: true
+              serverUrl: https://abs.example.com
+              apiKey: example-api-token
+              libraryId: lib_example
+              folderId: fol_example
+              maxEpisodesToKeep: 0
+      responses:
+        '200':
+          description: Audiobookshelf sync settings after the update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudiobookshelfSettings'
+        '400':
+          description: A field is invalid; the error names it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The API key cannot be stored because secret encryption is unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /settings/audiobookshelf/test:
+    post:
+      tags:
+        - Settings
+      summary: Test an Audiobookshelf server and API key
+      description: >-
+        Lists the server's libraries with the serverUrl and apiKey in the body, so a form can be
+        tested before it is saved; a field left out falls back to the saved value. A serverUrl that
+        differs from the saved one needs an apiKey in the same request, so the saved key is never
+        sent to another server. Always HTTP 200; read ok. A 3xx answer is not followed. A 401 or 403
+        answer is reported as not ok with a detail saying the token must belong to an admin user.
+        Rate limited to 10 per minute.
+      operationId: testAudiobookshelfConnection
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serverUrl: { type: string, example: 'https://abs.example.com' }
+                apiKey: { type: string, description: Write-only. }
+      responses:
+        '200':
+          description: Probe result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionTestResult'
+              example:
+                ok: true
+                reachable: true
+                status: 200
+                detail: Connected. The server accepted the API token and has 1 podcast library.
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /settings/audiobookshelf/libraries:
+    get:
+      tags:
+        - Settings
+      summary: List the podcast libraries on the Audiobookshelf server
+      description: >-
+        Podcast libraries and their folders for the saved server and API key, for choosing where new
+        podcasts are created. A 3xx answer from the server is not followed and returns 502. Rate
+        limited to 10 per minute.
+      operationId: listAudiobookshelfLibraries
+      responses:
+        '200':
+          description: Podcast libraries on the server
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [libraries]
+                properties:
+                  libraries:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, folders]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        folders:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, path]
+                            properties:
+                              id: { type: string }
+                              path: { type: string }
+              example:
+                libraries:
+                  - { id: lib_example, name: Podcasts, folders: [{ id: fol_example, path: /podcasts }] }
+        '400':
+          description: The server URL or API key is not saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          description: The server refused the API key or could not be reached
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /settings/audiobookshelf/sync:
+    post:
+      tags:
+        - Settings
+      summary: Run an Audiobookshelf sync now
+      description: >-
+        Runs one pass: creates missing podcasts, hands over finished episodes, rewrites changed feed
+        URLs and handles deleted feeds. When sync is off or blocked the call returns 200 with ran
+        false and the reason in detail. Rate limited to 10 per minute.
+      operationId: syncAudiobookshelfNow
+      responses:
+        '200':
+          description: Result of the run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ran, ok, detail, created, pushed, updated, removed]
+                properties:
+                  ran: { type: boolean }
+                  ok: { type: boolean }
+                  detail:
+                    type: string
+                    description: "'ok' on success, else the reason code, such as disabled, not_configured, base_url_unset, token_unreadable, token_refused, server_redirected, server_unreachable or a feed error written code:slug."
+                  created: { type: integer, description: Podcasts created in Audiobookshelf. }
+                  pushed: { type: integer, description: Episodes handed over for download. }
+                  updated: { type: integer, description: Podcast feed URLs rewritten. }
+                  removed: { type: integer, description: Library items removed for deleted feeds. }
+              example:
+                ran: true
+                ok: true
+                detail: ok
+                created: 1
+                pushed: 2
+                updated: 0
+                removed: 0
         '409':
           description: A sync is already running
           content:
@@ -16425,6 +16624,73 @@ components:
             replaceOriginals: { type: boolean }
             settleSeconds: { type: integer }
             fullCheckHours: { type: integer }
+    AudiobookshelfSettingsUpdate:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        serverUrl:
+          type: string
+          description: Empty clears it. Else https, or http on localhost, a private or loopback IP address, or a host name that resolves only to private addresses; no credentials, query or fragment.
+          example: https://abs.example.com
+        apiKey:
+          type: [string, 'null']
+          description: Write-only. Empty or null clears it. The token must belong to an admin user.
+        libraryId: { type: string, maxLength: 200, description: 'A podcast library id from the libraries route.' }
+        folderId: { type: string, maxLength: 200, description: 'A folder id of that library.' }
+        syncSubscribed: { type: boolean }
+        syncYoutube: { type: boolean }
+        syncLocal: { type: boolean }
+        maxEpisodesToKeep: { type: integer, minimum: 0, maximum: 1000, description: '0 keeps every episode. Passed to Audiobookshelf when a podcast is created.' }
+        removeOnDelete: { type: boolean, description: Remove the library item (never its files) when its feed is deleted in MinusPod. }
+    AudiobookshelfSettings:
+      type: object
+      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, removeOnDelete, feedAuthEnabled, status, defaults]
+      properties:
+        enabled: { type: boolean }
+        serverUrl: { type: string }
+        libraryId: { type: string }
+        folderId: { type: string }
+        apiKeyConfigured: { type: boolean, readOnly: true, description: True only while the stored API key can be decrypted. }
+        syncSubscribed: { type: boolean }
+        syncYoutube: { type: boolean }
+        syncLocal: { type: boolean }
+        maxEpisodesToKeep: { type: integer }
+        removeOnDelete: { type: boolean }
+        feedAuthEnabled:
+          type: boolean
+          readOnly: true
+          description: Whether authenticated feeds are on. Each feed and episode URL handed to Audiobookshelf then contains the feed key.
+        status:
+          type: object
+          readOnly: true
+          properties:
+            state: { type: string, enum: ['off', blocked, error, pending, idle] }
+            blockedReason:
+              type: [string, 'null']
+              description: One of not_configured, invalid_server_url, base_url_unset or token_unreadable.
+            enabledAt: { type: [string, 'null'], description: When sync was last turned on; only episodes finished after it are handed over. }
+            lastSuccessAt: { type: [string, 'null'] }
+            lastError: { type: [string, 'null'] }
+            nextAttemptAt: { type: [string, 'null'] }
+            counts:
+              type: object
+              properties:
+                podcasts: { type: integer, description: Podcasts created or adopted in Audiobookshelf. }
+                episodes: { type: integer, description: Episodes handed over or found already present. }
+        defaults:
+          type: object
+          readOnly: true
+          description: Default values of the writable fields.
+          properties:
+            enabled: { type: boolean }
+            serverUrl: { type: string }
+            libraryId: { type: string }
+            folderId: { type: string }
+            syncSubscribed: { type: boolean }
+            syncYoutube: { type: boolean }
+            syncLocal: { type: boolean }
+            maxEpisodesToKeep: { type: integer }
+            removeOnDelete: { type: boolean }
     YoutubeSettings:
       type: object
       properties:
@@ -18369,6 +18635,9 @@ components:
             - boolean
             - 'null'
           description: Override auto-process setting for this feed (null uses global setting)
+        audiobookshelfSyncExcluded:
+          type: boolean
+          description: True keeps this feed out of Audiobookshelf sync.
         autoProcessMaxAgeHoursOverride:
           type:
             - integer
@@ -21986,6 +22255,16 @@ components:
               description: Only episodes published within this many hours are auto-queued. Default 48.
             isDefault:
               type: boolean
+        feedAddBackfillCount:
+          type: object
+          properties:
+            value:
+              type: integer
+              minimum: 0
+              maximum: 25
+              description: Newest episodes queued when a feed is added, regardless of age. Default 0 (off).
+            isDefault:
+              type: boolean
         maxFeedEpisodes:
           type: object
           properties:
@@ -23229,6 +23508,8 @@ components:
             autoProcessEnabled:
               type: boolean
             autoProcessMaxAgeHours:
+              type: integer
+            feedAddBackfillCount:
               type: integer
             maxFeedEpisodes:
               type: integer

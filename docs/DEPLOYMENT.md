@@ -143,9 +143,9 @@ A worker killed by the kernel's OOM handler is recovered at the next restart or 
 
 ### Claude API errors
 
-- **Rate limited** - Built-in exponential backoff, wait 60s
-- **Authentication** - Check ANTHROPIC_API_KEY is valid
-- **Timeout** - Episode may be too long, try smaller segments
+- Rate limited: built-in exponential backoff, wait 60s
+- Authentication: check ANTHROPIC_API_KEY is valid
+- Timeout: the episode may be too long, try smaller segments
 
 ### GPU not detected
 
@@ -157,7 +157,7 @@ docker info | grep -i nvidia
 docker compose exec minuspod nvidia-smi
 ```
 
-If GPU not available, set `WHISPER_DEVICE=cpu` (slower but works).
+If no GPU is available, set `WHISPER_DEVICE=cpu` (slower but works).
 
 ## Backup and recovery
 
@@ -237,7 +237,7 @@ Measure cold startup and a complete episode with [the resource-check procedure](
 
 ## Cloudflare tunnel (optional)
 
-For remote access without port forwarding, set `TUNNEL_TOKEN` and `MINUSPOD_TRUSTED_PROXY_COUNT=1` in `.env`, then run `docker-compose --profile tunnel up -d`. Setup steps and what breaks without the proxy count are in [Remote access and security](security-and-storage.md#remote-access-and-security).
+For remote access without port forwarding, set `TUNNEL_TOKEN` and `MINUSPOD_TRUSTED_PROXY_COUNT=1` in `.env`, then run `docker-compose --profile tunnel up -d`. Setup steps and what breaks without the proxy count are in [Remote access and security](security-and-storage.md#remote-access-and-security). To keep the web UI and API off the tunnel, set `MINUSPOD_FEED_PORT` and point the tunnel at it. See [Feed-only port](security-and-storage.md#feed-only-port).
 
 ### Upload size behind a proxy
 
@@ -263,7 +263,7 @@ location / {
 - `SESSION_COOKIE_SECURE=auto` follows the feed address: an environment `BASE_URL` decides, otherwise the cookie is Secure when the request is HTTPS or the saved feed address is https. Set it explicitly only for an unusual proxy setup.
 - RSS URLs are public by default. Authenticated Feeds adds an existing global credential or a revocable key scoped to one feed. Treat every credential-bearing URL like a password.
 - Cloudflare Tunnel or a VPN is recommended for remote access. Direct port-forwarding works but skips Cloudflare's WAF.
-- The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`, then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. `docker-compose.cpu.yml` has the same block.
+- The compose file runs the container with `no-new-privileges` and `cap_drop: ALL`. It then adds back only the capabilities the entrypoint needs to drop root and fix volume ownership (`SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER`). Keep the `cap_add` block: removing it leaves a bare `cap_drop: ALL`, which crash-loops the container before gunicorn starts. `docker-compose.cpu.yml` has the same block.
 
 ---
 

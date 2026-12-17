@@ -5,7 +5,7 @@ Status: implemented in 2.100.13.
 
 ## Context
 
-MinusPod serves processed audio to podcast apps but kept no record of who fetched it. An operator who shares feeds with other people, or who exposes the server to the internet, could not tell which client downloaded which episode, whether a subscriber key was in use, or which app was hitting the server. Podcast apps also send several range requests per listen, so a naive per-request log is mostly noise.
+MinusPod serves processed audio to podcast apps but kept no record of who fetched it. An operator who shares feeds with other people, or who exposes the server to the internet, could not tell which client downloaded which episode. Such an operator also could not tell whether a subscriber key was in use, or which app was hitting the server. Podcast apps also send several range requests per listen, so a naive per-request log is mostly noise.
 
 ## Goal
 
@@ -25,7 +25,7 @@ MinusPod serves processed audio to podcast apps but kept no record of who fetche
 
 ### Recording on the audio serve route
 
-`_record_download` in `src/main_app/routes.py` runs on the three paths that hand audio to a client: the published processed file, the processed file during a reprocess window, and the retained original of a local feed. It returns at once for any method other than `GET` and when `download_history_enabled` is off, and it swallows every exception, so history can never fail a download.
+`_record_download` in `src/main_app/routes.py` runs on the three paths that hand audio to a client. The paths are the published processed file, the processed file during a reprocess window, and the retained original of a local feed. The function returns at once for any method other than `GET` and when `download_history_enabled` is off, and it swallows every exception, so history can never fail a download.
 
 The subscriber key id comes from the feed-auth decorator through `g.subscriber_key_id`. A request made with the global feed key or no key records none.
 
@@ -65,7 +65,7 @@ Indexes cover the dedupe lookup, `client_ip` (for the geo pending query and the 
 - Provider: `https://ipwho.is/{ip}?fields=success,country,region,city`, keyless, one GET per IP, 5 second timeout.
 - Off by default (`download_geo_lookup_enabled`). Turning it on is the operator's consent to send public client IPs to a third party.
 - `is_private` unwraps IPv4-mapped IPv6 addresses and then treats only addresses where `ipaddress` reports `is_global` as public. Private, loopback, link-local, reserved and shared address space (100.64.0.0/10, which Tailscale and carrier NAT use) are stored as `private`, shown as "Local network", and never sent.
-- `run_geo_lookup` is started by the maintenance tick (`run_cleanup`) on a short daemon thread (`download-geo`), so a slow provider never stalls feed refresh; a tick skips the start while the previous thread is alive. It looks up at most 25 public IPs per tick (`LOOKUPS_PER_TICK`) and writes all results in one transaction (`store_geo_many`).
+- `run_geo_lookup` is started by the maintenance tick (`run_cleanup`) on a short daemon thread (`download-geo`), so a slow provider never stalls feed refresh. A tick skips the start while the previous thread is alive. It looks up at most 25 public IPs per tick (`LOOKUPS_PER_TICK`) and writes all results in one transaction (`store_geo_many`).
 - The first transport error or HTTP 429 stops the batch. The IPs not reached stay pending, and no row is written for the one that errored, so an outage costs one 5 second timeout per tick, not 25.
 - A 4xx other than 429, or `success: false`, is stored as `unresolvable` and never retried. A non-JSON 2xx body is stored as `failed` for that IP only and the batch continues; a `failed` row is retried after 24 hours (`GEO_RETRY_AFTER`).
 - `pending_geo_ips` reads at most 100 distinct IPs per tick (`GEO_BATCH_SIZE`).

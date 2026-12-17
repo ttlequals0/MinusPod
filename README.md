@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 ## Features
 
 **Ad detection**
-- An LLM finds ads in the transcript, a second pass verifies the cut, and a reviewer (on by default for new installs, it needs an LLM provider) confirms or adjusts each boundary. [How it works](https://minuspod.app/docs/how-it-works/)
+- An LLM finds ads in the transcript and a second pass verifies the cut. A reviewer (on by default for new installs, it needs an LLM provider) confirms or adjusts each boundary. [How it works](https://minuspod.app/docs/how-it-works/)
 - Audio evidence backs the transcript: loudness and DAI transitions, a cross-fetch diff against a second download, per-feed jingle cues, and the publisher's own transcript. [Audio cues](https://minuspod.app/docs/audio-cues/), [Transcript differential](https://minuspod.app/docs/transcript-differential/)
 - Each detection gets a category (sponsor, cross-promo, self-promo, intro/outro) and a per-feed action: remove, beep, keep, or mark as a skippable chapter
 - Low-confidence cuts wait in a review queue with a waveform editor; your corrections become cross-episode patterns so repeat sponsors are caught without another LLM call
@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 - Feeds refresh at a pace that follows how each one publishes, and the Podping listener refreshes a feed seconds after the host announces an episode
 - OPML import and export, podcast search from Add feed, an optional cover-art badge, a combined Recents feed, and [local feeds](https://minuspod.app/docs/local-feeds/) built from your own audio files
 - [gPodder sync](https://minuspod.app/docs/gpodder-sync/) pushes your feed URLs to a gPodder server (oPodSync, gpodder.net, Podfetch), so podcast apps that sync with it pick up feeds you add and drop feeds you delete. Off by default.
+- [Audiobookshelf sync](https://minuspod.app/docs/audiobookshelf-sync/) sends new episodes to an Audiobookshelf library as they finish processing. One way, off by default.
 
 **YouTube**
 - Turn a YouTube playlist or channel into a podcast feed: audio through yt-dlp, the video's captions as the transcript, chapters, artwork and descriptions. [YouTube feeds](https://minuspod.app/docs/youtube-feeds/)
@@ -99,7 +100,7 @@ docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 Open `http://localhost:8000/ui/`, set an application password, confirm the feed address, save the encryption key it shows, choose an AI provider under Settings > AI and transcription, and add a feed. To configure MinusPod with environment variables instead, see [Advanced setup](https://minuspod.app/docs/installation/#advanced-setup).
 
 - The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `data/` directory.
-- On Apple silicon Macs, use the CPU image and a remote Whisper server for faster transcription (see [Transcription](https://minuspod.app/docs/transcription/)), or try the untested [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) with Parakeet running natively on the Mac.
+- On Apple silicon Macs, use the CPU image and a remote Whisper server for faster transcription (see [Transcription](https://minuspod.app/docs/transcription/)). You can also try the untested [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) with Parakeet running natively on the Mac.
 - On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://minuspod.app/docs/docker-desktop/).
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
@@ -126,7 +127,7 @@ Provider keys are encrypted at rest with a key MinusPod generates on a fresh ins
 | [Podcasting 2.0](https://minuspod.app/docs/podcasting-2.0/) | What is emitted, regenerated, and stripped |
 | [Glossary](https://minuspod.app/docs/glossary/) | Terms the app uses |
 
-The [full docs index](https://minuspod.app/docs/) covers the rest: audio cues, AdSieve (Beta), gPodder sync, Pattern Cleanup, System One, failover, local feeds, YouTube feeds, download history, configuration import and export, deployment, releasing, and the [LLM benchmark report](https://minuspod.app/docs/benchmarks/llm/results/).
+The [full docs index](https://minuspod.app/docs/) covers the rest. Those pages are audio cues, AdSieve (Beta), gPodder sync, Audiobookshelf sync, Pattern Cleanup, System One and failover. The index also covers local feeds, YouTube feeds, download history, configuration import and export, deployment, releasing, and the [LLM benchmark report](https://minuspod.app/docs/benchmarks/llm/results/).
 
 ## Contributing
 

@@ -367,10 +367,37 @@ def _is_wordless_reject_hold(hold: dict) -> bool:
             and hold.get('reviewer_saw_no_text') is True)
 
 
+EDGE_TOLERANCE = 0.05
+
+
+def finite_number(value) -> float | None:
+    """Value as a finite float, or None when it is not one."""
+    if isinstance(value, bool):  # float(True) == 1.0, not a timestamp
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def cue_snapped_from(ad: dict, edge: str) -> float | None:
+    """The edge's value before a template cue snap that still holds, else None."""
+    rec = (ad.get('cue_snap') or {}).get(edge)
+    if not isinstance(rec, dict):
+        return None
+    value = finite_number(ad.get(edge))
+    original = finite_number(rec.get('original'))
+    shift = finite_number(rec.get('shift_seconds'))
+    if (value is None or original is None or shift is None or rec.get('template_id') is None
+            or rec.get('source') != AUDIO_CUE_SOURCE_TEMPLATE
+            or abs(value - original - shift) > EDGE_TOLERANCE):
+        return None
+    return original
+
+
 def _is_cue_backed_reject_hold(hold: dict) -> bool:
     """A reviewer reject hold with an edge still on a template ad-break cue; a remainder pass 2 left out never counts."""
-    # Lazy: utils.markers imports this module at top level.
-    from utils.markers import cue_snapped_from
     return (hold.get('hold_reason') == HOLD_REASON_REVIEWER_REJECT_CONFLICT
             and not hold.get('pass2_hold_remainder')
             and any(cue_snapped_from(hold, edge) is not None
@@ -1154,6 +1181,8 @@ EPISODE_LOG_LEVELS = (EPISODE_LOG_LEVEL_DEBUG, EPISODE_LOG_LEVEL_INFO)
 
 AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT = 48
 AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS = (1, 720)
+FEED_ADD_BACKFILL_COUNT_DEFAULT = 0
+FEED_ADD_BACKFILL_COUNT_BOUNDS = (0, 25)
 
 DOWNLOAD_HISTORY_RETENTION_DAYS_MIN = 1
 DOWNLOAD_HISTORY_RETENTION_DAYS_MAX = 3650
@@ -1560,6 +1589,16 @@ AUTO_PROCESS_MAX_AGE_ERROR = 'must be an integer between {} and {}'.format(
 def valid_auto_process_max_age(value) -> bool:
     """True for an int (not bool) inside the auto-process age bounds."""
     lo, hi = AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS
+    return isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
+
+
+FEED_ADD_BACKFILL_COUNT_ERROR = 'must be an integer between {} and {}'.format(
+    *FEED_ADD_BACKFILL_COUNT_BOUNDS)
+
+
+def valid_feed_add_backfill_count(value) -> bool:
+    """True for an int (not bool) inside the add-feed backfill bounds."""
+    lo, hi = FEED_ADD_BACKFILL_COUNT_BOUNDS
     return isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
 
 
@@ -3046,6 +3085,9 @@ SETTING_CONSTRAINTS = {
     'community_snapshots_keep': SettingConstraint(
         'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
     'gpu_transcribe_max_concurrent': SettingConstraint('int', 1, 8),
+    'gpodder_settle_seconds': SettingConstraint('int', 0, 600),
+    'gpodder_full_check_hours': SettingConstraint('int', 0, 168),
+    'abs_max_episodes_to_keep': SettingConstraint('int', 0, 1000),
     'whisper_cpu_threads': SettingConstraint('int', 0, 64),
     'community_consent': SettingConstraint('choice', options=CONSENTS),
     'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),

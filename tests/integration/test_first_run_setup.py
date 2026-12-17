@@ -5,6 +5,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from api import limiter
+from api.auth_state import ensure_generated_setup_token
 from database import Database
 from main_app import app
 
@@ -18,6 +19,7 @@ LAN = '192.168.1.20'
 def db(monkeypatch):
     d = Database()
     d.set_setting('app_password', '')
+    d.clear_setting('generated_setup_token')
     d.record_auth_success('setup:' + REMOTE)
     app.config['TESTING'] = True
     limiter.enabled = False
@@ -30,6 +32,7 @@ def db(monkeypatch):
 
 @pytest.fixture
 def client(db):
+    ensure_generated_setup_token(db)
     with app.test_client() as c:
         yield c
 

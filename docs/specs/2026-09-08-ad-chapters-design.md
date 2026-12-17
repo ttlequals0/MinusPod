@@ -4,7 +4,7 @@ Segments left in the audio can be published as their own Podcasting 2.0 chapters
 
 ## Settings
 
-All in `SETTINGS_REGISTRY`, no env vars, all `in_ad_reset=True`, surfaced by `GET /settings`, saved through the ad-detection PUT's phase helpers, documented in `openapi.yaml`, and rendered under Settings > Podcasting 2.0 > Transcripts & Chapters.
+All in `SETTINGS_REGISTRY`, no env vars, all `in_ad_reset=True`. They are surfaced by `GET /settings`, saved through the ad-detection PUT's phase helpers, documented in `openapi.yaml`, and rendered under Settings > Podcasting 2.0 > Transcripts & Chapters.
 
 | Key | Payload key | Type | Default |
 |---|---|---|---|
@@ -16,7 +16,7 @@ All in `SETTINGS_REGISTRY`, no env vars, all `in_ad_reset=True`, surfaced by `GE
 | `ad_chapter_resume_title` | `adChapterResumeTitle` | string | `Show` |
 | `ad_chapter_min_confidence` | `adChapterMinConfidence` | float 0..1 | 0.9 |
 
-Per-feed overrides, tri-state (inherit / on / off) like `chapters_mode`: `ad_chapters_enabled_override` and `ad_chapter_categories_override` as new nullable columns on `podcasts`, added with `_add_column_if_missing`, editable through the feed PATCH and shown in the feed settings panel next to the existing chapters controls.
+Per-feed overrides, tri-state (inherit / on / off) like `chapters_mode`: `ad_chapters_enabled_override` and `ad_chapter_categories_override` as new nullable columns on `podcasts`, added with `_add_column_if_missing`. They are editable through the feed PATCH and shown in the feed settings panel next to the existing chapters controls.
 
 Title format validation at save time: the string must `.format(category=...)` without raising; `{category}` may be absent. Reject with 400 on failure. At run time a failure still falls back to the default, never fails the run.
 
@@ -31,7 +31,7 @@ A marker gets an ad chapter when all of:
 - the marker's category is checked in the resolved category map,
 - for a kept marker, `adjusted_confidence` (else `confidence`, else 1.0) is at or above `ad_chapter_min_confidence`. Held markers skip the floor; their title already says unconfirmed.
 
-Each eligible marker yields an ad chapter at its start and a resume chapter at its end, unless a generated chapter already starts within 2.0 s of the end, in which case that chapter is the terminator. Generated chapters strictly inside the span are dropped. Timestamps use the same integer-second minimum-1 convention as generated chapters, mapped through the applied cuts.
+Each eligible marker yields an ad chapter at its start and a resume chapter at its end, unless a generated chapter already starts within 2.0 s of the end. In that case that chapter is the terminator. Generated chapters strictly inside the span are dropped. Timestamps use the same integer-second minimum-1 convention as generated chapters, mapped through the applied cuts.
 
 Ad chapters carry `"kind": "ad"` and `"category": "<category>"` and, when held, `"held": true` in the chapter JSON. Players ignore unknown keys.
 
@@ -45,10 +45,10 @@ Held marker title uses `ad_chapter_held_title_format`; kept uses `ad_chapter_tit
 ## Rebuild, not remap
 
 Ad chapters are derived from markers plus cuts, no LLM. On every path that produces a chapter list they are rebuilt from the current markers:
-- pass 1 generation: `_generate_assets` merges them after the topic chapters are produced (any mode: generated, upstream, or an empty list when the feed has no topic chapters but ad chapters are on).
+- pass 1 generation: `_generate_assets` merges them after the topic chapters are produced. This holds in any mode: generated, upstream, or an empty list when the feed has no topic chapters but ad chapters are on.
 - recut (`_recut_episode` -> `_generate_assets(regenerate_chapters=False)` -> `_remap_stored_chapters`): strip `kind: ad` entries, remap the topic chapters as today, rebuild ad chapters from the current markers, then embed and save together as today.
 - manual `POST .../regenerate-chapters`: after the LLM pass, merge ad chapters from the current markers.
-- correction that changes chapters but not audio (reject on a held marker; recategorize between kept categories): `submit_correction` runs a chapter-only rebuild immediately, in a new `_correction_changes_chapters(...)` sibling of `_correction_changes_audio`: strip ad entries, rebuild from markers, re-embed ID3 into the existing processed MP3, save the JSON, invalidate the served feed. No ffmpeg cut, no LLM.
+- correction that changes chapters but not audio (reject on a held marker; recategorize between kept categories): `submit_correction` runs a chapter-only rebuild immediately, in a new `_correction_changes_chapters(...)` sibling of `_correction_changes_audio`. The rebuild strips ad entries, rebuilds from markers, re-embeds ID3 into the existing processed MP3, saves the JSON and invalidates the served feed. No ffmpeg cut, no LLM.
 
 Confirm on a held marker already stamps `pending_recut`; the recut rebuild covers it.
 

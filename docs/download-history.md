@@ -16,7 +16,7 @@ The History page has a Downloads tab (`/ui/history?tab=downloads`) that lists ea
 
 Only `GET` requests that serve audio are recorded.
 
-- Requests for the same episode from the same IP and user agent within 15 minutes merge into one row, so the range requests a podcast app sends while streaming count as one download.
+- Requests for the same episode from the same IP and user agent within 15 minutes merge into one row. The range requests a podcast app sends while streaming therefore count as one download.
 - A request within 60 seconds of the row's last recorded request is absorbed: it is not counted and does not change the time.
 
 Filters: podcast, subscriber, a since/until date range, and a search over IP and user agent. Time, Podcast, Client IP, Location and Subscriber columns sort.
@@ -38,8 +38,8 @@ API: `downloadHistoryEnabled`, `downloadGeoLookupEnabled` and `downloadHistoryRe
 Each row has an Actions menu:
 
 - View user agent: shows the full raw user agent with a copy button.
-- View request: shows the most recent request merged into the row (method, path and query with any `key` value replaced by `[redacted]`) and its Range, Accept, Accept-Encoding, Referer, If-Range and If-None-Match headers when present. Rows recorded before this was captured show it disabled.
-- Block user agent: adds `^` plus the client's product token (the name before the first `/` or `(`) to Settings > Security > JIT blocked user agents, after a confirmation that shows the exact pattern. A blocked client that requests an unprocessed episode is redirected to the original audio instead of starting processing. Local feeds, processed episodes, feed access and subscriber access are unaffected. Rows whose client already matches show a Blocked badge and the item is disabled.
+- View request: shows the most recent request merged into the row (method, path and query with any `key` value replaced by `[redacted]`). It also shows that request's Range, Accept, Accept-Encoding, Referer, If-Range and If-None-Match headers when present. Rows recorded before this was captured show it disabled.
+- Block user agent: adds `^` plus the client's product token (the name before the first `/` or `(`) to Settings > Security > JIT blocked user agents. A confirmation that shows the exact pattern comes before the pattern is added. A blocked client that requests an unprocessed episode is redirected to the original audio instead of starting processing. Local feeds, processed episodes, feed access and subscriber access are unaffected. Rows whose client already matches show a Blocked badge and the item is disabled.
 - Revoke subscriber: revokes the subscriber feed that fetched the row after a confirmation. Rows fetched with the global feed key have no subscriber, so the item is absent. Revoked subscribers show a Revoked badge.
 
 ## Privacy
@@ -59,7 +59,7 @@ Geo lookup is off by default. When on:
 
 ## API
 
-`GET /api/v1/history/downloads` with `page`, `limit`, `sortBy` (`last_seen_at`, `podcast`, `client_ip`, `location`, `subscriber`), `sortDir`, `podcastSlug`, `subscriberKeyId`, `since`, `until` (both `YYYY-MM-DD`) and `search`. Each row carries the episode and podcast, client IP, user agent, location fields and `geoStatus`, `subscriberLabel`, `subscriberKeyId`, `subscriberRevoked`, first and last seen times, `requestCount`, `lastRequestLine`, `lastRequestHeaders` and `userAgentBlocked` (true when the user agent already matches the JIT blocked list). Revoke a subscriber with `DELETE /api/v1/feeds/{slug}/subscriber-keys/{id}` and list all keys with `GET /api/v1/feeds/subscriber-keys`. See the OpenAPI document for the response shape.
+`GET /api/v1/history/downloads` with `page`, `limit`, `sortBy` (`last_seen_at`, `podcast`, `client_ip`, `location`, `subscriber`), `sortDir`, `podcastSlug`, `subscriberKeyId`, `since`, `until` (both `YYYY-MM-DD`) and `search`. Each row carries the episode and podcast, client IP, user agent, location fields and `geoStatus`, `subscriberLabel`, `subscriberKeyId` and `subscriberRevoked`. Each row also carries first and last seen times, `requestCount`, `lastRequestLine`, `lastRequestHeaders` and `userAgentBlocked` (true when the user agent already matches the JIT blocked list). Revoke a subscriber with `DELETE /api/v1/feeds/{slug}/subscriber-keys/{id}` and list all keys with `GET /api/v1/feeds/subscriber-keys`. See the OpenAPI document for the response shape.
 
 `GET /api/v1/stats/downloads` summarizes the rows with `from`, `to` (whole days, both included), `tz` and `podcastSlug`: totals plus breakdowns by subscriber, podcast, client app (blocked clients listed separately in `byBlockedClient`) and day. Subscribers are capped at 50, and the day series starts on `from` when given.
 

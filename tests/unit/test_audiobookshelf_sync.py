@@ -1,0 +1,667 @@
+"""Audiobookshelf reconcile and tick: eligibility, create/adopt, push, drift, deletes, failures."""
+import fcntl
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import audiobookshelf_client as ac
+import audiobookshelf_sync as sync
+from tests.sync_helpers import RecordingFake, sync_db
+from utils.episode_paths import episode_relative_path
+from utils.sync_http import Result
+
+BASE = 'https://pods.example.com'
+SERVER = 'https://abs.example.com'
+TOKEN = 'example-token-value'
+ENABLED_AT = '2026-01-01T00:00:00Z'
+AFTER, BEFORE = '2026-06-01T00:00:00Z', '2025-12-01T00:00:00Z'
+SLUG, OTHER = 'example-podcast', 'other-podcast'
+EP1, EP2, EP3 = 'a1b2c3d4e5f6', 'b2c3d4e5f6a1', 'c3d4e5f6a1b2'
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    yield from sync_db(
+        tmp_path, monkeypatch, passphrase='test-pass-abs-sync', base_url=BASE,
+        settings={'abs_enabled': 'true', 'abs_server_url': SERVER, 'abs_library_id': 'lib_p',
+                  'abs_folder_id': 'fol_1', 'abs_enabled_at': ENABLED_AT},
+        secrets={'abs_api_key': TOKEN})
+
+
+class FakeAbs(RecordingFake):
+    """In-memory Audiobookshelf; `fail` maps a function name to a callable(args) -> Result or None."""
+
+    def __init__(self, monkeypatch):
+        super().__init__(monkeypatch, ac, (
+            'list_podcast_libraries', 'list_library_feed_urls', 'create_podcast', 'get_item_episode_urls',
+            'get_queued_download_urls', 'download_episodes', 'update_feed_url', 'delete_item'))
+        self.items = {}
+        self.counter = 0
+        self.libraries = [{'id': 'lib_p', 'name': 'Podcasts', 'folders': [{'id': 'fol_1', 'path': '/podcasts'}]}]
+
+    def _list_podcast_libraries(self):
+        return Result(True, 200, 'ok', '', self.libraries)
+
+    def _list_library_feed_urls(self, library_id):
+        return Result(True, 200, 'ok', '', [{'id': i, 'feedUrl': v['feed_url']} for i, v in self.items.items()])
+
+    def _create_podcast(self, library_id, folder_id, path, metadata, keep=0):
+        self.counter += 1
+        item_id = f'li_{self.counter}'
+        self.items[item_id] = {'feed_url': metadata['feedUrl'], 'episodes': [], 'queued': [], 'path': path, 'keep': keep,
+                               'metadata': metadata}
+        return Result(True, 200, 'ok', '', item_id)
+
+    def _item(self, item_id):
+        return self.items.get(item_id)
+
+    def _get_item_episode_urls(self, item_id):
+        item = self._item(item_id)
+        return Result(True, 200, 'ok', '', list(item['episodes'])) if item else Result(False, 404, 'not_found', 'x')
+
+    def _get_queued_download_urls(self, item_id):
+        item = self._item(item_id)
+        return Result(True, 200, 'ok', '', list(item['queued'])) if item else Result(False, 404, 'not_found', 'x')
+
+    def _download_episodes(self, item_id, episodes):
+        item = self._item(item_id)
+        if not item:
+            return Result(False, 404, 'not_found', 'x')
+        item['queued'].extend(e['enclosure']['url'] for e in episodes)
+        return Result(True, 200, 'ok')
+
+    def _update_feed_url(self, item_id, feed_url):
+        item = self._item(item_id)
+        if not item:
+            return Result(False, 404, 'not_found', 'x')
+        item['feed_url'] = feed_url
+        return Result(True, 200, 'ok')
+
+    def _delete_item(self, item_id):
+        return Result(True, 200, 'ok') if self.items.pop(item_id, None) else Result(False, 404, 'not_found', 'x')
+
+    def pushed_urls(self):
+        return [e['enclosure']['url'] for a in self.args('download_episodes') for e in a[1]]
+
+
+@pytest.fixture
+def abs_(monkeypatch):
+    return FakeAbs(monkeypatch)
+
+
+def feed(db, slug=SLUG, feed_type='subscribed', title=None):
+    db.create_podcast(slug, f'https://up.example.com/{slug}.xml', title or 'Example Podcast', feed_type=feed_type)
+
+
+def episode(db, eid, slug=SLUG, processed_at=AFTER, version=0, **extra):
+    db.upsert_episode(slug, eid, original_url=f'https://up.example.com/{eid}.mp3', title=f'Episode {eid}',
+                      status='processed', processed_file=episode_relative_path(eid, version),
+                      processed_at=processed_at, published_at='2026-05-01T00:00:00Z', **extra)
+    db.upsert_episode(slug, eid, processed_version=version, **extra)
+
+
+def url(eid, slug=SLUG, version=0, key=None):
+    suffix = f'-v{version}' if version else ''
+    return f'{BASE}/episodes/{slug}/{eid}{suffix}.mp3' + (f'?key={key}' if key else '')
+
+
+def test_off_reads_settings_only_and_makes_no_calls(db, abs_, monkeypatch):
+    db.set_setting('abs_enabled', 'false', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    seen = []
+    monkeypatch.setattr(db, 'abs_candidate_episodes', lambda *a: seen.append(a) or [])
+    monkeypatch.setattr(db, 'abs_podcast_rows', lambda: seen.append('rows') or [])
+    sync.audiobookshelf_tick(db)
+    assert seen == [] and abs_.calls == []
+    assert sync.status(db)['state'] == 'off'
+
+
+def test_enabled_with_nothing_eligible_makes_zero_http_calls(db, abs_):
+    feed(db)
+    outcome = sync.reconcile(db)
+    assert outcome['ran'] and outcome['ok'] and abs_.calls == []
+    assert db.get_setting('abs_last_success_at')
+
+
+def test_first_episode_creates_the_podcast_and_pushes_it(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    outcome = sync.reconcile(db)
+    assert outcome['created'] == 1 and outcome['pushed'] == 1
+    item_id, item = next(iter(abs_.items.items()))
+    assert item['path'] == '/podcasts/Example Podcast' and item['feed_url'] == f'{BASE}/{SLUG}'
+    assert abs_.pushed_urls() == [url(EP1)]
+    sent = abs_.args('download_episodes')[0][1][0]
+    assert sent['enclosure']['type'] == 'audio/mpeg' and sent['publishedAt'] > 0
+    assert [r['library_item_id'] for r in db.abs_podcast_rows()] == [item_id]
+    assert db.abs_counts() == {'podcasts': 1, 'episodes': 1}
+    sync.reconcile(db)
+    assert len(abs_.pushed_urls()) == 1
+
+
+def test_create_request_has_auto_download_and_the_keep_setting(db, abs_, monkeypatch):
+    db.set_setting('abs_max_episodes_to_keep', '12', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    captured = []
+    real = ac.create_podcast
+    monkeypatch.setattr(ac, 'create_podcast', lambda *a: captured.append(a) or real(*a))
+    sync.reconcile(db)
+    assert captured[0][6] == 12 and captured[0][3] == 'fol_1' and captured[0][4].startswith('/podcasts/')
+
+
+def test_existing_item_with_the_same_feed_url_is_adopted(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    abs_.items['li_old'] = {'feed_url': f'{BASE}/{SLUG}/?key=stale', 'episodes': [], 'queued': []}
+    outcome = sync.reconcile(db)
+    assert outcome['created'] == 0 and 'create_podcast' not in abs_.names()
+    assert db.abs_podcast_rows()[0]['library_item_id'] == 'li_old'
+    assert abs_.pushed_urls() == [url(EP1)]
+
+
+def test_directory_name_falls_back_to_slug_and_strips_unsafe_characters():
+    assert sync.directory_name('A/B: "C"?', SLUG) == 'A B C'
+    assert sync.directory_name('  ..  ', SLUG) == SLUG
+    assert sync.directory_name(None, SLUG) == SLUG
+    assert len(sync.directory_name('x' * 300, SLUG)) <= sync.DIR_NAME_MAX
+
+
+def test_directory_clash_retries_with_the_slug(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    first = {'done': False}
+
+    def clash(args):
+        if not first['done']:
+            first['done'] = True
+            return Result(False, 400, 'bad_request', 'x')
+    abs_.fail['create_podcast'] = clash
+    sync.reconcile(db)
+    assert abs_.items['li_1']['path'] == f'/podcasts/Example Podcast ({SLUG})'
+
+
+def test_episodes_finished_before_the_enable_time_are_never_pushed(db, abs_):
+    feed(db)
+    episode(db, EP1, processed_at=BEFORE)
+    sync.reconcile(db)
+    assert abs_.calls == [] and db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def test_held_and_audio_removed_episodes_wait_then_push_once_servable(db, abs_):
+    feed(db)
+    episode(db, EP1, approval_pending_at='2026-06-02T00:00:00Z')
+    episode(db, EP2)
+    db.get_connection().execute("UPDATE episodes SET processed_file = NULL WHERE episode_id = ?", (EP2,))
+    db.get_connection().commit()
+    sync.reconcile(db)
+    assert abs_.calls == []
+    db.get_connection().execute("UPDATE episodes SET approval_pending_at = NULL WHERE episode_id = ?", (EP1,))
+    db.get_connection().commit()
+    sync.reconcile(db)
+    assert abs_.pushed_urls() == [url(EP1)]
+
+
+def test_episode_whose_stored_path_does_not_prove_publication_is_skipped(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    db.get_connection().execute("UPDATE episodes SET processed_file = 'episodes/other.mp3'")
+    db.get_connection().commit()
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_episode_already_in_audiobookshelf_or_its_queue_is_recorded_not_posted(db, abs_):
+    feed(db)
+    for eid in (EP1, EP2, EP3):
+        episode(db, eid)
+    abs_.items['li_old'] = {'feed_url': f'{BASE}/{SLUG}', 'queued': [f'https://x.example.com/episodes/{SLUG}/{EP2}.mp3?key=k'],
+                            'episodes': [f'https://other.example.com/episodes/{SLUG}/{EP1}.mp3']}
+    sync.reconcile(db)
+    assert abs_.pushed_urls() == [url(EP3)]
+    assert db.abs_counts()['episodes'] == 3
+
+
+def test_versioned_enclosure_matches_the_episode(db, abs_):
+    feed(db)
+    episode(db, EP1, version=2)
+    abs_.items['li_old'] = {'feed_url': f'{BASE}/{SLUG}', 'queued': [], 'episodes': [url(EP1, version=2, key='k')]}
+    sync.reconcile(db)
+    assert abs_.pushed_urls() == [] and db.abs_counts()['episodes'] == 1
+
+
+def test_versioned_episode_is_pushed_with_its_published_version_and_the_feed_key(db, abs_):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', 'KEYSECRET', is_default=False)
+    feed(db)
+    episode(db, EP1, version=2)
+    sync.reconcile(db)
+    assert abs_.pushed_urls() == [url(EP1, version=2, key='KEYSECRET')]
+    assert next(iter(abs_.items.values()))['feed_url'] == f'{BASE}/{SLUG}?key=KEYSECRET'
+
+
+def test_episode_deleted_in_audiobookshelf_is_not_pushed_again(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    abs_.items['li_1']['episodes'] = []
+    abs_.items['li_1']['queued'] = []
+    episode(db, EP2)
+    sync.reconcile(db)
+    assert abs_.pushed_urls() == [url(EP1), url(EP2)]
+
+
+def test_opted_out_feed_and_disabled_kind_are_skipped(db, abs_):
+    feed(db)
+    feed(db, OTHER, feed_type='local')
+    episode(db, EP1)
+    episode(db, EP2, slug=OTHER)
+    db.update_podcast(SLUG, abs_sync_excluded=1)
+    sync.reconcile(db)
+    assert abs_.calls == []
+    db.update_podcast(SLUG, abs_sync_excluded=0)
+    sync.reconcile(db)
+    assert abs_.pushed_urls() == [url(EP1)]
+    db.set_setting('abs_sync_local', 'true', is_default=False)
+    sync.reconcile(db)
+    assert url(EP2, slug=OTHER) in abs_.pushed_urls()
+
+
+def test_feed_url_change_is_rewritten_once_and_then_costs_nothing(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', 'KEYSECRET', is_default=False)
+    abs_.calls.clear()
+    outcome = sync.reconcile(db)
+    assert abs_.names() == ['update_feed_url'] and outcome['updated'] == 1
+    assert abs_.items['li_1']['feed_url'] == f'{BASE}/{SLUG}?key=KEYSECRET'
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_base_url_change_rewrites_the_feed_url(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    monkeypatch.setenv('BASE_URL', 'https://moved.example.com')
+    sync.reconcile(db)
+    assert abs_.items['li_1']['feed_url'] == f'https://moved.example.com/{SLUG}'
+
+
+def test_deleted_feed_is_left_alone_by_default(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.delete_podcast(SLUG)
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == [] and 'li_1' in abs_.items
+    assert db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def test_deleted_feed_removes_the_item_when_asked(db, abs_):
+    db.set_setting('abs_remove_on_delete', 'true', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.delete_podcast(SLUG)
+    outcome = sync.reconcile(db)
+    assert outcome['removed'] == 1 and 'li_1' not in abs_.items
+    assert db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def _delete_after_sync(db, abs_, *, excluded, remove):
+    db.set_setting('abs_remove_on_delete', 'true' if remove else 'false', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    if excluded:
+        db.update_podcast(SLUG, abs_sync_excluded=1)
+    db.delete_podcast(SLUG)
+    abs_.calls.clear()
+    return sync.reconcile(db)
+
+
+def test_deleted_excluded_feed_keeps_its_item_even_when_removal_is_on(db, abs_):
+    outcome = _delete_after_sync(db, abs_, excluded=True, remove=True)
+    assert outcome['removed'] == 0 and abs_.calls == [] and 'li_1' in abs_.items
+    assert db.abs_podcast_rows() == [] and db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def test_deleted_excluded_feed_row_is_gone_before_any_pass_runs(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.update_podcast(SLUG, abs_sync_excluded=1)
+    db.delete_podcast(SLUG)
+    assert db.abs_counts() == {'podcasts': 0, 'episodes': 0}
+
+
+def test_deleted_feed_that_is_not_excluded_still_removes_the_item(db, abs_):
+    outcome = _delete_after_sync(db, abs_, excluded=False, remove=True)
+    assert outcome['removed'] == 1 and [c[0] for c in abs_.calls] == ['delete_item'] and 'li_1' not in abs_.items
+
+
+def test_deleted_excluded_feed_with_removal_off_does_nothing(db, abs_):
+    outcome = _delete_after_sync(db, abs_, excluded=True, remove=False)
+    assert outcome['removed'] == 0 and abs_.calls == [] and 'li_1' in abs_.items
+
+
+def test_deleted_feed_whose_item_is_already_gone_counts_as_done(db, abs_):
+    db.set_setting('abs_remove_on_delete', 'true', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    abs_.items.clear()
+    db.delete_podcast(SLUG)
+    assert sync.reconcile(db)['ok'] and db.abs_podcast_rows() == []
+
+
+def test_opted_out_feed_keeps_its_rows(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.update_podcast(SLUG, abs_sync_excluded=1)
+    sync.reconcile(db)
+    assert db.abs_counts()['podcasts'] == 1
+
+
+def test_library_item_deleted_in_audiobookshelf_is_recreated_in_the_same_pass(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    abs_.items.clear()
+    episode(db, EP2)
+    out = sync.reconcile(db)
+    assert (out['ok'], out['created'], out['pushed']) == (True, 1, 1)
+    assert db.abs_podcast_rows()[0]['library_item_id'] == 'li_2'
+    assert abs_.pushed_urls() == [url(EP1), url(EP2)]
+    assert db.abs_counts()['episodes'] == 2
+    assert sync.reconcile(db)['pushed'] == 0
+    assert abs_.pushed_urls() == [url(EP1), url(EP2)]
+
+
+def test_recreate_after_an_earlier_batch_counts_each_episode_once(db, abs_, monkeypatch):
+    monkeypatch.setattr(sync, 'PUSH_BATCH', 1)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    episode(db, EP2)
+    episode(db, EP3)
+    real = abs_._download_episodes
+
+    def vanish_on_second_batch(item_id, episodes):
+        if len(abs_.args('download_episodes')) == 2 and item_id == 'li_1':
+            abs_.items.pop('li_1')
+        return real(item_id, episodes)
+
+    abs_._download_episodes = vanish_on_second_batch
+    out = sync.reconcile(db)
+    assert (out['ok'], out['created'], out['pushed']) == (True, 1, 2)
+    assert db.abs_counts()['episodes'] == 3
+    assert sorted(abs_.items['li_2']['queued']) == sorted([url(EP2), url(EP3)])
+
+
+def test_recreated_item_that_is_also_gone_does_not_loop(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    abs_.items.clear()
+    episode(db, EP2)
+    monkeypatch.setattr(ac, 'get_item_episode_urls', lambda *a, **k: Result(False, 404, 'not_found', 'x'))
+    out = sync.reconcile(db)
+    assert out['ok'] is False
+    assert out['created'] == 1 and out['pushed'] == 0
+    assert len(abs_.args('create_podcast')) == 2
+    assert db.abs_podcast_rows() == []
+    assert db.abs_counts()['episodes'] == 1
+
+
+def test_one_feed_failing_does_not_block_another(db, abs_):
+    feed(db)
+    feed(db, OTHER, title='Other Podcast')
+    episode(db, EP1)
+    episode(db, EP2, slug=OTHER)
+    abs_.fail['get_item_episode_urls'] = lambda a: Result(False, 500, 'retry', 'HTTP 500') if a[0] == 'li_1' else None
+    outcome = sync.reconcile(db)
+    assert not outcome['ok'] and outcome['detail'].startswith('server_unreachable:')
+    assert abs_.pushed_urls() == [url(EP2, slug=OTHER)] or abs_.pushed_urls() == [url(EP1)]
+    assert db.get_setting('abs_last_error') and db.get_setting('abs_next_attempt_at')
+    assert db.get_setting_int('abs_attempts') == 1
+
+
+def test_auth_error_stops_retries_until_settings_change(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    abs_.fail['list_library_feed_urls'] = lambda a: Result(False, 403, 'auth', 'admin')
+    sync.audiobookshelf_tick(db)
+    assert db.get_setting('abs_last_error') == 'token_refused'
+    assert db.get_setting('abs_next_attempt_at') is None
+    abs_.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert abs_.calls == []
+    for key in ('abs_last_error', 'abs_attempts'):
+        db.clear_setting(key)
+    abs_.fail.clear()
+    sync.audiobookshelf_tick(db)
+    assert abs_.pushed_urls() == [url(EP1)]
+
+
+def test_network_failure_backs_off_and_the_tick_waits(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    abs_.fail['list_library_feed_urls'] = lambda a: Result(False, None, 'retry', 'request failed')
+    sync.audiobookshelf_tick(db)
+    first = db.get_setting('abs_next_attempt_at')
+    assert db.get_setting_int('abs_attempts') == 1 and first
+    abs_.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert abs_.calls == []
+    db.set_setting('abs_next_attempt_at', (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), is_default=False)
+    sync.audiobookshelf_tick(db)
+    assert db.get_setting_int('abs_attempts') == 2 and abs_.calls
+    abs_.fail.clear()
+    outcome = sync.reconcile(db)
+    assert outcome['ok'] and db.get_setting_int('abs_attempts') == 0
+    assert db.get_setting('abs_next_attempt_at') is None and db.get_setting('abs_last_error') is None
+
+
+def test_lock_contention_returns_already_running(db, abs_, tmp_path):
+    fd = os.open(tmp_path / sync.LOCK_NAME, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        assert sync.reconcile(db)['detail'] == 'already running'
+    finally:
+        os.close(fd)
+
+
+def test_unreadable_token_makes_no_calls_and_blocks(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    monkeypatch.setattr(db, 'get_secret', lambda key: None)
+    outcome = sync.reconcile(db)
+    assert outcome['detail'] == 'token_unreadable' and abs_.calls == []
+    assert sync.status(db)['state'] == 'blocked' and sync.status(db)['blockedReason'] == 'token_unreadable'
+
+
+def test_missing_base_url_or_configuration_blocks(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    monkeypatch.delenv('BASE_URL')
+    db.set_setting('base_url', '', is_default=False)
+    assert sync.status(db)['blockedReason'] == 'base_url_unset'
+    assert sync.reconcile(db)['detail'] == 'base_url_unset'
+    monkeypatch.setenv('BASE_URL', BASE)
+    db.set_setting('abs_library_id', '', is_default=False)
+    assert sync.status(db)['blockedReason'] == 'not_configured'
+
+
+def test_enable_time_missing_is_stamped_and_pushes_nothing(db, abs_):
+    db.clear_setting('abs_enabled_at')
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    assert db.get_setting('abs_enabled_at') and abs_.calls == []
+
+
+def test_changing_server_or_library_forgets_what_was_handed_over(db, abs_):
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.set_setting('abs_library_id', 'lib_q', is_default=False)
+    abs_.libraries = [{'id': 'lib_q', 'name': 'Q', 'folders': [{'id': 'fol_1', 'path': '/q'}]}]
+    sync.reconcile(db)
+    assert [r['library_id'] for r in db.abs_podcast_rows()] == ['lib_q']
+    assert abs_.names().count('list_library_feed_urls') == 2  # listed again for the new library
+    assert db.abs_counts() == {'podcasts': 1, 'episodes': 1}
+
+
+def test_missing_folder_stops_the_pass(db, abs_):
+    abs_.libraries = []
+    feed(db)
+    episode(db, EP1)
+    assert sync.reconcile(db)['detail'] == 'library_missing'
+    assert db.get_setting('abs_last_error') == 'library_missing'
+
+
+def test_no_token_or_feed_key_reaches_the_error_or_the_logs(db, abs_, caplog):
+    caplog.set_level(logging.DEBUG)
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', 'KEYSECRET', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    abs_.fail['download_episodes'] = lambda a: Result(False, 500, 'retry', f'HTTP 500 {TOKEN} KEYSECRET')
+    sync.reconcile(db)
+    stored = db.get_setting('abs_last_error') or ''
+    assert stored and TOKEN not in stored and 'KEYSECRET' not in stored
+    assert TOKEN not in caplog.text and 'KEYSECRET' not in caplog.text
+
+
+@pytest.mark.parametrize('raw,expected', [
+    ('https://x.example.com/episodes/example-podcast/a1b2c3d4e5f6.mp3?key=k', ('example-podcast', 'a1b2c3d4e5f6')),
+    ('https://x.example.com/episodes/example-podcast/a1b2c3d4e5f6-v12.mp3', ('example-podcast', 'a1b2c3d4e5f6')),
+    ('https://x.example.com/other/a1b2c3d4e5f6.mp3', None),
+])
+def test_episode_key(raw, expected):
+    assert sync.episode_key(raw) == expected
+
+
+class _Storage:
+    def __init__(self, has):
+        self.has = has
+
+    def has_artwork(self, slug):
+        return self.has
+
+    def artwork_version(self, slug, row=None):
+        return 'v7'
+
+
+def test_create_sends_the_cover_url_only_when_the_feed_has_artwork(db, abs_, monkeypatch):
+    monkeypatch.setattr(sync, 'storage', _Storage(True))
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    assert abs_.items['li_1']['metadata']['imageUrl'] == f'{BASE}/{SLUG}/cover-minuspod-v7.jpg'
+
+
+def test_create_sends_the_cover_url_with_the_feed_key(db, abs_, monkeypatch):
+    monkeypatch.setattr(sync, 'storage', _Storage(True))
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', 'KEYSECRET', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    assert abs_.items['li_1']['metadata']['imageUrl'] == f'{BASE}/{SLUG}/cover-minuspod-v7-KEYSECRET.jpg'
+
+
+def test_create_omits_the_cover_url_without_artwork(db, abs_, monkeypatch):
+    monkeypatch.setattr(sync, 'storage', _Storage(False))
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    assert 'imageUrl' not in abs_.items['li_1']['metadata']
+
+
+def test_recents_has_no_switch_and_is_never_synced(db, abs_):
+    assert set(sync.KIND_SWITCHES) == {'subscribed', 'youtube', 'local'}
+    feed(db, 'recents-feed', feed_type='recents')
+    episode(db, EP1, slug='recents-feed')
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_library_list_is_fetched_once_per_pass_for_every_new_feed(db, abs_):
+    feed(db)
+    feed(db, OTHER, title='Other Podcast')
+    episode(db, EP1)
+    episode(db, EP2, slug=OTHER)
+    sync.reconcile(db)
+    assert abs_.names().count('list_library_feed_urls') == 1
+    assert abs_.names().count('create_podcast') == 2
+
+
+class _Counting:
+    """Counts what the idle tick touches: queries, secret reads, lock opens and the pass object."""
+
+    def __init__(self, db, monkeypatch):
+        self.queries = 0
+        self.secrets = 0
+        self.locks = 0
+        self.passes = 0
+        real_get_secret = db.get_secret
+        monkeypatch.setattr(db, 'get_secret', lambda key: (setattr(self, 'secrets', self.secrets + 1), real_get_secret(key))[1])
+        monkeypatch.setattr(sync, 'run_exclusive', lambda *a, **k: setattr(self, 'locks', self.locks + 1))
+        real_pass = sync._Pass
+        monkeypatch.setattr(sync, '_Pass', lambda *a: setattr(self, 'passes', self.passes + 1) or real_pass(*a))
+        for name in ('abs_settings', 'abs_podcast_rows', 'abs_candidate_episodes'):
+            real = getattr(db, name)
+            monkeypatch.setattr(db, name, self._count(real))
+
+    def _count(self, real):
+        def call(*args):
+            self.queries += 1
+            return real(*args)
+        return call
+
+
+def test_off_tick_costs_one_settings_read_and_nothing_else(db, abs_, monkeypatch):
+    db.set_setting('abs_enabled', 'false', is_default=False)
+    seen = _Counting(db, monkeypatch)
+    sync.audiobookshelf_tick(db)
+    assert (seen.queries, seen.secrets, seen.locks, seen.passes) == (1, 0, 0, 0)
+
+
+def test_idle_tick_reads_settings_once_and_skips_the_key_lock_and_pass(db, abs_, monkeypatch):
+    feed(db)
+    sync.reconcile(db)
+    seen = _Counting(db, monkeypatch)
+    sync.audiobookshelf_tick(db)
+    # One settings read, one podcast-row query and one candidate query.
+    assert seen.queries == 3 and (seen.secrets, seen.locks, seen.passes) == (0, 0, 0)
+    assert abs_.calls == []
+
+
+def test_idle_tick_writes_nothing_once_the_first_pass_is_recorded(db, abs_, monkeypatch):
+    feed(db)
+    sync.reconcile(db)
+    stamp = db.get_setting('abs_last_success_at')
+    writes = []
+    real_set = db.set_setting
+    monkeypatch.setattr(db, 'set_setting', lambda *a, **k: writes.append(a) or real_set(*a, **k))
+    sync.audiobookshelf_tick(db)
+    assert writes == [] and db.get_setting('abs_last_success_at') == stamp
+
+
+def test_tick_with_work_takes_the_lock(db, abs_, monkeypatch):
+    feed(db)
+    episode(db, EP1)
+    seen = _Counting(db, monkeypatch)
+    sync.audiobookshelf_tick(db)
+    assert seen.locks == 1

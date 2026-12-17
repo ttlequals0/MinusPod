@@ -54,18 +54,20 @@ Other 4xx responses from an API backend are left alone. Unlike the LLM side, a t
 
 ## What happens mid-run
 
-**LLM calls.** A call that exhausts its normal retry ladder on a trigger error is retried once on the failover provider, with that provider's full retry ladder, its own model for the pipeline phase, its own timeout and its own retry count. Later calls in the same run follow immediately, because failover state is checked live.
+**LLM calls.** A call that exhausts its normal retry ladder on a trigger error is retried once on the failover provider. The retry runs with that provider's full retry ladder, its own model for the pipeline phase, its own timeout and its own retry count. Later calls in the same run follow immediately, because failover state is checked live.
 
 - If the failover attempt also fails, the original provider error determines deferral or retry.
-- The failover error is reported instead only when the failover provider rejected the request itself (HTTP 400 or 422 that is not a credit or quota rejection) or returned a rate-limit hold, cancellation, or account change.
+- The failover error is reported instead only when the failover provider did one of these:
+  - It rejected the request itself (HTTP 400 or 422 that is not a credit or quota rejection).
+  - It returned a rate-limit hold, cancellation, or account change.
 
 The run keeps its original per-phase Provider A/B routes. Cancelling failover or recovering the original provider restores them for subsequent calls. Processing history marks a completed or failed run that dispatched to the failover provider, even if recovery happens before the run ends. Deferred, held, cancelled, and requeued runs write no history row; their failover requests stay in the per-run usage ledger.
 
 **Transcription.** Behavior depends on whether the failover transcriber is the same kind of backend as the active one:
 
 - **API to API**: only the chunks that have not finished yet rerun on the failover settings; chunks the first pass already finished are kept.
-- **Any switch with a local backend on either side** (local to local, local to API, or API to local): the partial results from the first pass are discarded and the whole episode reruns on the failover backend.
-- **Short episodes** that never reach the chunk plan (single-shot transcription) rerun the failed attempt on the failover config, as a single call (same backend type) or through the other backend's chunking path (whole episode).
+- **Any switch with a local backend on either side** (local to local, local to API, or API to local): the partial results from the first pass are discarded. The whole episode reruns on the failover backend.
+- **Short episodes** that never reach the chunk plan (single-shot transcription) rerun the failed attempt on the failover config. The rerun is a single call (same backend type) or goes through the other backend's chunking path (whole episode).
 
 If the failover attempt also fails, its error determines offline-queue deferral or the normal failure/retry path. Deferred episodes resume when the endpoints their processing mode and phase routes require are healthy, including an active failover endpoint. An unused provider does not block them.
 
@@ -85,7 +87,7 @@ A background check probes enabled targets at the configured **Probe interval** (
 
 Two consecutive failed probes of an original provider trigger automatic failover. Recovery requires **N consecutive healthy probes** of that provider (**Recovery probes**, `failoverRecoveryProbes`, 1-10, default 3). Results from before the failover or from an obsolete provider configuration cannot recover it. A manual failover stays active until cancelled.
 
-An eligible failed processing call triggers failover immediately after its normal retries, without waiting for two failed probes. Before processing, MinusPod rechecks the endpoints the run needs when their cached probes are older than the interval or no longer match the provider configuration, failover state, or local transcription outcome. Scheduled checks keep probing the original providers so automatic recovery can occur while work uses failover endpoints.
+An eligible failed processing call triggers failover immediately after its normal retries, without waiting for two failed probes. Before processing, MinusPod rechecks the endpoints the run needs. MinusPod does so when their cached probes are older than the interval or no longer match the provider configuration, failover state, or local transcription outcome. Scheduled checks keep probing the original providers so automatic recovery can occur while work uses failover endpoints.
 
 ## Manual control
 
@@ -185,7 +187,7 @@ Both carry `target` (`llm-a`, `llm-b`, or `transcriber`), `source` (`auto`, `pro
 
 ## Per-provider timeouts and retries
 
-Provider A, Provider B, and the LLM failover provider each have their own timeout and max-retries setting; keys, defaults, and the effect of 0 are in [Configuration > Per-provider timeout and retries](configuration.md#per-provider-timeout-and-retries). A stage that fails over mid-run uses the failover provider's own timeout and retry count on the extra attempt, not Provider A's or Provider B's.
+Provider A, Provider B, and the LLM failover provider each have their own timeout and max-retries setting. Keys, defaults, and the effect of 0 are in [Configuration > Per-provider timeout and retries](configuration.md#per-provider-timeout-and-retries). A stage that fails over mid-run uses the failover provider's own timeout and retry count on the extra attempt, not Provider A's or Provider B's.
 
 The failover transcriber inherits `whisperMaxAttempts` unless `failoverWhisperMaxAttempts` is set (Settings > AI and transcription > Failover, even when the active transcriber runs locally). Both are described in the same section.
 

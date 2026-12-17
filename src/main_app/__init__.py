@@ -12,6 +12,8 @@ import threading
 import time
 import uuid
 from base_url import close_scope, get_base_url, open_scope
+from utils.feed_listener import FeedListenerMiddleware, is_feed_listener_request
+from utils.feed_port import configured_feed_port
 from utils.session_defaults import _default_session_cookie_secure
 from utils.paths import resolve_data_dir
 from utils.trusted_proxy import PeerGatedProxyFix, parse_trusted_networks
@@ -31,7 +33,7 @@ import defusedxml
 # xml.sax, so this also hardens RSS ingestion.
 defusedxml.defuse_stdlib()
 
-from flask import Flask, g, request
+from flask import Flask, Response, abort, g, request
 from flask_compress import Compress
 
 import config
@@ -534,6 +536,11 @@ class _UrlPrefixMiddleware:
 
 app.wsgi_app = _UrlPrefixMiddleware(app.wsgi_app)
 
+# Outermost, so forwarded headers cannot change which port a request is judged on.
+_feed_port = configured_feed_port()
+if _feed_port:
+    app.wsgi_app = FeedListenerMiddleware(app.wsgi_app, _feed_port)
+
 # Session configuration for authentication
 app.secret_key = os.environ.get('SECRET_KEY') or get_or_create_secret_key()
 app.config['SESSION_COOKIE_SECURE'] = _default_session_cookie_secure()
@@ -568,7 +575,9 @@ compress.init_app(app)
 
 # Import and register API blueprint
 from api import api as api_blueprint, init_limiter, limiter, register_api_routing_errors
-from api.auth_state import announce_generated_setup_token, cookie_auth, load_request_auth, session_cookie_secure
+from api.auth_state import (
+    announce_generated_setup_token, cookie_auth, ensure_generated_setup_token, load_request_auth, session_cookie_secure,
+)
 from main_app.session_interface import IdleExpiryCookieSessionInterface
 app.session_interface = IdleExpiryCookieSessionInterface()
 app.register_blueprint(api_blueprint)
@@ -585,11 +594,21 @@ def _attach_request_id():
     g.request_id = inbound[:128] if inbound else uuid.uuid4().hex[:16]
 
 
+# A url_value_preprocessor because blueprint URL preprocessors can answer before any before_request hook.
+@app.url_value_preprocessor
+def _gate_feed_listener(endpoint, values):
+    """On the feed-only port, 404 everything but GET/HEAD of the allowlisted feed endpoints."""
+    if is_feed_listener_request() and not (
+            request.method in ('GET', 'HEAD') and endpoint in FEED_LISTENER_ENDPOINTS):
+        abort(Response(status=404))
+
+
 @app.before_request
 def _check_session():
     """Reset this request's auth state and mark it for one check on first use; anonymous pages read no settings."""
     # Public feed endpoints never read the session, so their responses stay cacheable.
-    load_request_auth(check=request.endpoint not in PUBLIC_FEED_ENDPOINTS)
+    load_request_auth(
+        check=request.endpoint not in PUBLIC_FEED_ENDPOINTS and not is_feed_listener_request())
 
 
 init_limiter(app)
@@ -635,7 +654,7 @@ def _apply_csrf_cookie(response):
     from flask import request
     from api.csrf import apply_csrf_cookie
     from main_app.routes import PUBLIC_FEED_ENDPOINTS
-    if request.endpoint in PUBLIC_FEED_ENDPOINTS:
+    if request.endpoint in PUBLIC_FEED_ENDPOINTS or is_feed_listener_request():
         return response
     cookie_secure = app.config.get('SESSION_COOKIE_SECURE', True)
     state = cookie_auth()
@@ -684,7 +703,7 @@ def _apply_security_headers(response):
     return response
 
 # Register routes from routes module
-from main_app.routes import PUBLIC_FEED_ENDPOINTS, register_routes
+from main_app.routes import FEED_LISTENER_ENDPOINTS, PUBLIC_FEED_ENDPOINTS, register_routes
 register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])
 
@@ -768,6 +787,8 @@ def _startup():
         reconcile_startup_state(db)
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
+    else:
+        ensure_generated_setup_token(db)
 
     # Register signal handlers for graceful shutdown (every worker needs them).
     for shutdown_signal in (signal.SIGTERM, signal.SIGINT):
