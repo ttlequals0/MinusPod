@@ -1,0 +1,191 @@
+# Audiobookshelf sync
+
+[< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)
+
+Send your MinusPod feeds to an Audiobookshelf podcast library.
+
+---
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Requirements](#requirements)
+- [Set it up](#set-it-up)
+- [Server URL rules](#server-url-rules)
+- [Excluding a feed](#excluding-a-feed)
+- [What gets sent and what is skipped](#what-gets-sent-and-what-is-skipped)
+- [When it runs](#when-it-runs)
+- [Changing the feed address or key](#changing-the-feed-address-or-key)
+- [Deleting a feed](#deleting-a-feed)
+- [Podcasts that already exist](#podcasts-that-already-exist)
+- [Changing the server or library](#changing-the-server-or-library)
+- [Status and troubleshooting](#status-and-troubleshooting)
+- [Security](#security)
+- [API](#api)
+- [Limits](#limits)
+
+## What it does
+
+Sync goes one way, from MinusPod to Audiobookshelf, and is off by default.
+
+- The first time an episode of a feed finishes processing after you turn sync on, MinusPod creates that feed as a podcast in the library you chose. The podcast is created with Audiobookshelf's own auto-download turned on, and its feed URL is the MinusPod feed URL.
+- MinusPod then asks Audiobookshelf to download each finished episode from MinusPod.
+- Audiobookshelf also checks the feed on its own schedule, like any podcast app. The podcast is created with an hourly check, and Audiobookshelf downloads at most 3 new episodes per check on its own.
+- Episodes processed before you turned sync on are not sent.
+
+The settings and actions are also in the REST API; see [API](#api).
+
+## Requirements
+
+- An Audiobookshelf API key that belongs to an admin user. **Test connection** reports a key whose user is not an admin.
+- A feed address that Audiobookshelf can reach. Sync is blocked while the feed address is unset, or points at `localhost`, a loopback address or `0.0.0.0`. Set it to the public or LAN address of this instance in the setup screen, in Settings, or with `BASE_URL`. See [Environment Variables](environment-variables.md). A saved address applies without a restart; after changing `BASE_URL` in `.env`, run `docker compose up -d`. The panel always shows the blocked reason for an unset feed address. A background pass records it only when there is something to send.
+- If MinusPod is on a private address, Audiobookshelf's SSRF filter must allow the MinusPod host, or Audiobookshelf cannot fetch the feed or the audio. See [Audiobookshelf in Finding Feeds & Usage](feeds-and-usage.md#audiobookshelf).
+- A server URL that follows the [URL rules](#server-url-rules).
+
+## Set it up
+
+1. Make sure the feed address is set (see [Requirements](#requirements)).
+2. In Audiobookshelf, create an API key for an admin user.
+3. Open Settings, General, Integrations, Audiobookshelf sync.
+4. Enter **Server URL**, for example `https://abs.example.com`, and **API key**.
+5. Select **Save**. **Test connection** and the library list use the saved values, so save before you test.
+6. Select **Test connection**. A good result reads "Connected. The server accepted the API token and has N podcast libraries."
+7. Under **Library**, choose the **Podcast library**. When the library has more than one folder, choose the **Folder** too. A library with a single folder is filled in for you.
+8. Under **Feeds to sync**, tick the kinds to send: **Subscribed** (on by default), **YouTube** (on by default) and **Local** (off by default). A recents feed is never sent.
+9. Set **Max episodes to keep in Audiobookshelf**, 0 to 1000. 0 keeps all episodes. Audiobookshelf applies the limit, not MinusPod.
+10. Decide on **Remove from Audiobookshelf when a feed is deleted** (off by default). See [Deleting a feed](#deleting-a-feed).
+11. Turn on **Enable Audiobookshelf sync** and select **Save**. Turning sync on records the start time; only episodes that finish after it are sent.
+
+Turning sync off and on again records a new start time. Episodes that finished while it was off are not sent.
+
+**Clear API key** removes the saved key. Select **Sync now** to run a pass at once; it is available once sync is on and set up, with no unsaved changes.
+
+## Server URL rules
+
+- HTTPS is accepted for any host.
+- Plain HTTP is accepted only for `localhost`, a literal private or loopback IP address such as `http://192.168.1.20:13378`, or a host name that resolves only to private addresses. The form warns while the URL starts with `http://`, because the API key then travels unencrypted.
+- The URL must not contain a username or password, a query string or a fragment.
+- Redirects are not followed. A server that redirects, for example from http to https, is reported. Enter the final URL.
+- Changing the server URL requires entering the API key again in the same save, so a saved key is never sent to a different server.
+
+## Excluding a feed
+
+While sync is on, each feed's settings show an **Audiobookshelf** row with the switch **Exclude from sync**. An excluded feed is not created in Audiobookshelf and none of its episodes are sent. The same switch is the `audiobookshelfSyncExcluded` field of the feed API.
+
+## What gets sent and what is skipped
+
+An episode is sent when all of these hold:
+
+- Its feed is a kind you ticked under **Feeds to sync**, the feed is not excluded, and the feed is not waiting for deletion.
+- The episode is processed, its processed audio file exists and it finished after sync was turned on.
+- It is not awaiting approval.
+- It is not hidden by the feed's title filters.
+- Audiobookshelf neither has it nor has it queued for download. MinusPod compares the enclosure URL of each episode in the podcast, and of each queued download, with the MinusPod episode address.
+- MinusPod has not handed it over before.
+
+A skipped episode is picked up on a later pass when it stops being skipped, for example after you approve it.
+
+An episode that Audiobookshelf later deletes, for instance under **Max episodes to keep in Audiobookshelf**, is not sent again, because MinusPod remembers what it handed over.
+
+The podcast is created with the feed title (or your title override), author, description, language, artwork and feed URL. Its folder under the chosen library folder is named after the feed title. Characters a file system rejects are replaced, and the name is cut to 100 characters. If Audiobookshelf rejects that name, MinusPod retries with the feed slug added in parentheses.
+
+## When it runs
+
+An enabled instance runs a pass about once a minute on the leader worker. A pass with nothing to do makes no requests to Audiobookshelf and does not take the lock. **Sync now** runs a pass at once and ignores the retry delay.
+
+A pass:
+
+1. Removes or updates podcasts for deleted feeds and changed feed URLs.
+2. Creates missing podcasts and sends the episodes Audiobookshelf does not have. The library's podcast list is fetched at most once per pass.
+
+The result of a manual run reads, for example, "Synced: 2 podcasts added, 5 episodes sent, 1 podcast updated." or "Nothing to sync."
+
+## Changing the feed address or key
+
+When the feed address (`BASE_URL` or the saved address) or the feed key changes, or authenticated feeds are switched on or off, the feed URL of every podcast MinusPod created changes. The next pass rewrites the feed URL in Audiobookshelf to the new one. You do not need to change anything in Audiobookshelf. With authenticated feeds on, each feed URL in Audiobookshelf contains your feed key, and the section shows a warning.
+
+## Deleting a feed
+
+- By default, deleting a feed in MinusPod leaves its podcast in Audiobookshelf untouched. MinusPod forgets it created it.
+- With **Remove from Audiobookshelf when a feed is deleted** on, the next pass removes the podcast's library entry. Downloaded files are never deleted.
+- A feed that was never created in Audiobookshelf, for example one that was excluded or of a kind that was not ticked, has no entry to remove. A feed that was excluded, or whose kind was unticked, after its podcast was created still has the entry removed.
+
+## Podcasts that already exist
+
+Before creating a podcast, MinusPod looks through the chosen library for one with the same feed URL. It compares the URL ignoring the case of the scheme and host, a trailing slash and the `key` value. A match is adopted and not duplicated. Episodes that podcast already has are not sent again.
+
+A podcast that you delete in Audiobookshelf is created again, and its eligible episodes are sent, the next time one of the feed's episodes finishes. Episodes MinusPod already handed over are not sent again.
+
+## Changing the server or library
+
+MinusPod remembers which podcasts it created and which episodes it handed over. Changing the server URL or the library clears that memory. The old server and library are left untouched. On the next pass MinusPod treats everything as new. It adopts a podcast with the same feed URL in the new library, creates the rest, then sends the episodes that finished after sync was turned on. Changing only the folder does not clear it.
+
+## Status and troubleshooting
+
+The status line under the settings shows the last result: "Never synced", "Last sync 3m ago: 4 podcasts, 40 episodes" (the counts are what MinusPod handed over), or the last error. In the API the state is one of:
+
+| State | Meaning |
+|---|---|
+| off | Sync is not enabled. |
+| blocked | A setting is missing or invalid. A reason is shown. |
+| error | The last pass failed. |
+| pending | Enabled and set up, with no completed pass yet. The page refreshes every 5 seconds. |
+| idle | The last pass finished without error. |
+
+Reasons shown when blocked:
+
+| Message | Fix |
+|---|---|
+| Enter the server URL and API key and choose a library. | Complete and save the form. |
+| The server URL is not valid. | Correct the URL. See the [URL rules](#server-url-rules). |
+| Set BASE_URL to the public address of this server. | Set the feed address. See [Requirements](#requirements). |
+| The saved API key cannot be read. Enter it again. | The stored key cannot be decrypted, for example after the secret key changed. Enter the key again and save. |
+
+Errors shown after a failed pass:
+
+| Message | Cause | Fix |
+|---|---|---|
+| Audiobookshelf refused the API key. | The key is wrong, revoked, or its user is not an admin. | Create a key for an admin user, enter it and save. |
+| Could not reach the server. Retrying. | Network error, timeout, or a 429 or 5xx answer. | Check the server and URL. MinusPod retries. |
+| The server redirected the request. Use its final URL. | The server answered with a redirect. | Save the final URL. |
+| The server rejected the request. | Audiobookshelf answered 400 to a request, for example when creating the podcast folder. | Check the library folder and the Audiobookshelf log. |
+| Audiobookshelf could not find the item. Retrying. | An item vanished mid-pass. | None. The next pass recovers. |
+| The library no longer exists. Choose another. | The library or folder was removed in Audiobookshelf. | Choose a library again and save. |
+| A sync is already running. | **Sync now** while another pass holds the lock. | Wait and try again. |
+
+An error for one feed does not stop the others. It is recorded as the error code followed by the feed slug, and the status shows the message above.
+
+Retries:
+
+- After an unreachable server or a server error, MinusPod retries with a growing delay: 1 minute, 5 minutes, 30 minutes, 2 hours, then every 6 hours, whether or not anything else changed. A pass with no error resets the delay.
+- A refused key, a redirect, an unreadable saved key and a missing library stop the schedule. Saving the settings clears the error and lets it run again. **Sync now** runs a pass at once.
+
+**Test connection** has its own messages: "The server URL is not valid.", "The server does not offer the Audiobookshelf API. Check the server URL.", "Could not reach the server. Check the URL and that the server is running." and "The server returned HTTP N." It also needs the saved server URL and API key, or the values in the request. A saved key is not sent to a changed server.
+
+## Security
+
+- The API key is stored encrypted and is not written to logs. No API response contains it; responses report only `apiKeyConfigured`. The key cannot be stored while secret encryption is unavailable.
+- A configuration export includes the key like the other saved credentials, so keep the file private. A configuration import always arrives with sync turned off, and the saved key is removed when the imported server differs and the file holds no key. See [Configuration Import / Export](configuration-import-export.md).
+- The key is sent only to the configured server, as a bearer token on each request.
+- An [API token](api-and-webhooks.md#api-tokens) can read and change these settings and run a sync.
+- With authenticated feeds on, the feed key is part of each feed URL stored in Audiobookshelf and of each episode URL sent.
+
+## API
+
+| Route | Use |
+|---|---|
+| `GET /api/v1/settings/audiobookshelf` | Read the settings, `status` and `defaults`. |
+| `PUT /api/v1/settings/audiobookshelf` | Update settings. `apiKey` is write-only. |
+| `POST /api/v1/settings/audiobookshelf/test` | Test the server and key. Always 200; read `ok`. |
+| `GET /api/v1/settings/audiobookshelf/libraries` | List podcast libraries and their folders. |
+| `POST /api/v1/settings/audiobookshelf/sync` | Run a pass now. |
+
+Details are in [API & Webhooks](api-and-webhooks.md). A feed's `audiobookshelfSyncExcluded` is part of the feed GET and PATCH.
+
+## Limits
+
+- The project has not tested this against every Audiobookshelf version. It uses Audiobookshelf's library, podcast and item API, and a change there can break it.
+- Sync is one way. MinusPod does not read listening progress or anything else back from Audiobookshelf.
+- The recents feed is not synced, because its episodes belong to their own feeds.
+- Finding episodes Audiobookshelf already has depends on the enclosure URL. An episode Audiobookshelf stored under a different URL is sent as a new one.
+- Timing: MinusPod checks for work about once a minute, and Audiobookshelf downloads on its own queue, so an episode can take longer than that to appear.

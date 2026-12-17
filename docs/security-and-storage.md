@@ -60,7 +60,7 @@ The docker-compose includes an optional Cloudflare tunnel service for secure rem
 
 1. Create a tunnel at [Cloudflare Zero Trust](https://one.dash.cloudflare.com/)
 2. Add `TUNNEL_TOKEN` to your `.env` file
-3. Configure the tunnel to point to `http://minuspod:8000`
+3. Configure the tunnel to point to `http://minuspod:8000`, or to `http://minuspod:8010` if you use the [feed-only port](#feed-only-port), which keeps the web UI and API off the tunnel
 
 ### Before enabling the tunnel profile
 
@@ -69,8 +69,28 @@ The tunnel exposes the admin interface to the public internet. Unless all of the
 1. Set a password via Settings > Data and security > Security.
 2. `SESSION_COOKIE_SECURE=true` (the default).
 3. An encryption key so provider API keys are encrypted at rest: your own `MINUSPOD_MASTER_PASSPHRASE`, or the key a fresh install generates (see [Provider key encryption](#provider-key-encryption)).
-4. Cloudflare WAF rule blocking `/ui` and `/api` (see below). The docs and OpenAPI spec live under `/api/v1/docs` and `/api/v1/openapi.yaml`, so they're already covered by the `/api` block.
+4. Either the [feed-only port](#feed-only-port) with the tunnel pointed at it, or a Cloudflare WAF rule blocking `/ui` and `/api` (see below). The docs and OpenAPI spec live under `/api/v1/docs` and `/api/v1/openapi.yaml`, so they're already covered by the `/api` block.
 5. `MINUSPOD_TRUSTED_PROXY_COUNT=1` (see [Client IP for login lockout](#client-ip-for-login-lockout)).
+
+### Feed-only port
+
+Set `MINUSPOD_FEED_PORT` to make MinusPod listen on a second TCP port that serves only what podcast apps fetch. A tunnel or port-forward pointed at that port has no route to the web UI or the API.
+
+```
+MINUSPOD_FEED_PORT=8010
+MINUSPOD_TRUSTED_PROXY_COUNT=1
+```
+
+Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over the Compose network, so no host port needs publishing for that. To reach it from the host, uncomment the feed-port mapping in the compose file.
+
+- Served on it, GET and HEAD only: the feed (`/<slug>`), episode audio, `.vtt` transcripts, `/chapters.json`, chapter images, episode artwork, the MinusPod cover image, the OPML export (`/opml/<mode>.opml`, which still needs a feed key as before) and `/api/v1/feeds/<slug>/artwork`.
+- Everything else on it returns an empty 404: `/ui`, the rest of `/api`, `/health`, `/api/v1/health`, the favicon, static files, unknown paths and every method other than GET and HEAD. No session or CSRF cookie is set there.
+- The port is read from the connection's socket, so a `Host` or `X-Forwarded-Host` header cannot make a request count as arriving on the main port.
+- Off when unset. With `GUNICORN_BIND` unset, the app binds `0.0.0.0:$MINUSPOD_PORT` and `0.0.0.0:$MINUSPOD_FEED_PORT`. With `GUNICORN_BIND` set, it is used as written, so list an address on the feed port there too; startup logs a warning if none is. An invalid value, one equal to `MINUSPOD_PORT`, or a `GUNICORN_BIND` with no address on another port stops startup. Unix sockets are not supported.
+- Health checks stay on the main port.
+- Cookies: with the feed port set and `SESSION_COOKIE_SECURE` unset or `auto`, the session and CSRF cookies are Secure only when the request itself is HTTPS, and `BASE_URL` no longer affects it. A public `https://` feed address plus the UI on plain LAN http can therefore sign in. An explicit `true` or `false` still wins. When the web UI is behind a TLS-terminating reverse proxy, set `MINUSPOD_TRUSTED_PROXY_COUNT` or `SESSION_COOKIE_SECURE=true`. The cookie is Secure only when MinusPod sees the request as HTTPS.
+- Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point at the feed host.
+- What stays needed: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port need the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example stays optional. Keep a password set, because the main port is still reachable on your LAN.
 
 ### Client IP for login lockout
 
@@ -119,7 +139,7 @@ Operator checklist:
   until a login password is also set.
 - Set a password in Settings > Data and security > Security. **Without one the instance is fully open**: anyone with network access can read everything, change settings, delete feeds, and download a full database backup over the API. With no encryption key, that backup also carries the session-signing key and provider keys in plaintext.
 - `MINUSPOD_ENABLE_HSTS=true` once the deployment is HTTPS-only.
-- WAF block on `/ui` and `/api`. Public feed paths must stay reachable: `/<slug>`, `/episodes/<slug>/<episode>.mp3`, `.vtt`, `/chapters.json`, and `/api/v1/feeds/<slug>/artwork`. With `MINUSPOD_URL_PREFIX` set, every path here and the `/ui` and `/api` expression below gain the prefix.
+- WAF block on `/ui` and `/api`, unless the public hostname reaches only the [feed-only port](#feed-only-port). Public feed paths must stay reachable: `/<slug>`, `/episodes/<slug>/<episode>.mp3`, `.vtt`, `/chapters.json`, and `/api/v1/feeds/<slug>/artwork`. With `MINUSPOD_URL_PREFIX` set, every path here and the `/ui` and `/api` expression below gain the prefix.
 
 MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork magic-number validation, XXE defense, baseline security headers, non-root container, rate limits on destructive endpoints. See [`CHANGELOG.md`](../CHANGELOG.md) for the full list.
 
@@ -136,7 +156,7 @@ Compose requires a password before normal API use.
 - Signing out clears the session in this browser only, and a copied cookie stays usable until its idle limit. Changing the password signs out every device and every copy of a cookie.
 - Raising a session length can make a session that passed the old limit valid again while it is inside the new one.
 
-**Cloudflare WAF example.** Allow only Pocket Casts on the feed host, block admin paths:
+**Cloudflare WAF example.** Allow only Pocket Casts on the feed host, block admin paths. The path-blocking part is not needed for a hostname that reaches only the [feed-only port](#feed-only-port); the User-Agent part stays optional:
 
 ```
 (http.request.full_uri wildcard r"http*://feed.example.com/*" and not http.user_agent wildcard "*Pocket*Casts*") or starts_with(http.request.uri.path, "/ui") or starts_with(http.request.uri.path, "/api")

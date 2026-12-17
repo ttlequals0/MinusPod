@@ -63,6 +63,14 @@ New feeds use each global choice. A feed set to Inherit follows it; an explicit 
 
 A new episode is auto-queued only if it was published within the auto-process window; older ones stay discovered until you process them. Default 48 hours, range 1 to 720 hours. A feed can set its own window in Feed Settings; empty inherits the global value. API: `autoProcessMaxAgeHours` on `PUT /api/v1/settings/ad-detection` and `autoProcessMaxAgeHoursOverride` (null inherits) on `PATCH /api/v1/feeds/{slug}`.
 
+**Episodes to process when a feed is added.** 0 to 25, default 0 (off), set in Settings > Global defaults. API: `feedAddBackfillCount` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 25 is a 400. It queues the newest N episodes of a new feed regardless of age, in addition to the auto-process window.
+
+- It applies once per feed, on the first successful refresh of a feed added through Add feed, a YouTube add or an OPML import.
+- It does not apply to feeds created by a configuration import, the recents feed or local feeds.
+- It follows the feed's filters: an episode hidden by the title or description filters or the duration limits is not queued.
+- It does nothing while auto-process is off for the feed, and that refresh still uses up the one chance.
+- An episode the age window already queued counts toward N. With N at 3, a feed that has 2 episodes inside the window gets those 2 plus 1 older one.
+
 ### Audio leveling
 
 Audio Leveling evens out quiet and loud passages. After ad removal it runs an extra ffmpeg pass with the `dynaudnorm` filter, with Gentle, Normal, Aggressive, Extreme, and Maximum intensity presets. The pass adds processing time but does not change detection or cut boundaries.

@@ -40,10 +40,12 @@
 | Recents feed | Serves one combined feed of processed episodes from all your feeds | [Recents feed](configuration.md#recents-feed) |
 | Auto-process | Queues new episodes published within the auto-process window, 48 hours by default | [Auto-process window](configuration.md#auto-process-window) |
 | Feed refresh and Podping | Refreshes feeds at each show's pace and on Podping announcements | [Feed refresh and Podping](configuration.md#feed-refresh-and-podping) |
+| Episodes processed on add | Queues the newest N episodes of a new feed regardless of age, once | [Auto-process window](configuration.md#auto-process-window) |
 | Dormant feeds | Pauses auto-process for feeds nobody requests | [Dormant feeds](configuration.md#dormant-feeds) |
 | Source feed URL edit | Edits a feed's upstream URL after fetching the new one to validate it | [Source feed URL](web-interface.md#source-feed-url) |
 | OPML export | Exports original or ad-free feed URLs | [OPML export](web-interface.md#opml-export) |
 | gPodder sync | Pushes your feed URLs to a gPodder server | [gPodder sync](gpodder-sync.md#what-it-does) |
+| Audiobookshelf sync | Sends new episodes to an Audiobookshelf library as they finish processing | [Audiobookshelf sync](audiobookshelf-sync.md#what-it-does) |
 
 ## Episode filters and retention
 
@@ -256,6 +258,7 @@
 | Encrypted backup download | Downloads a backup protected by the passphrase or generated key and restores from one | [Restore](security-and-storage.md#restore-and-passphrase-rotation) |
 | Local access | Lists the podcast apps that fetch feeds from the device, so MinusPod works on a LAN or VPN address with no public URL | [Local access](security-and-storage.md#local-access) |
 | Cloudflare tunnel | Gives remote access without port forwarding through a Compose tunnel profile | [Cloudflare tunnel](DEPLOYMENT.md#cloudflare-tunnel-optional) |
+| Feed-only port | Serves only feeds, audio, chapters and artwork on a second port, so a tunnel or port-forward cannot reach the UI or API | [Feed-only port](security-and-storage.md#feed-only-port) |
 
 ## Deployment and images
 

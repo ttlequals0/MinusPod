@@ -72,6 +72,8 @@ SSRF_REQUEST_FILTER_WHITELIST=minuspod.local,192.168.1.100
 
 This is a comma-separated list of domains excluded from Audiobookshelf's SSRF filter. See [Audiobookshelf Security docs](https://www.audiobookshelf.org/docs/#security) for details.
 
+MinusPod can also send new episodes to an Audiobookshelf library as they finish processing. See [Audiobookshelf sync](audiobookshelf-sync.md).
+
 ### Feeds on a private or LAN host
 
 MinusPod blocks private, loopback and LAN feed source addresses by default (SSRF protection). If a feed source is on a private address (a LAN Audiobookshelf server or a self-hosted feed), there are two options:

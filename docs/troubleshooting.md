@@ -17,7 +17,7 @@
 - [The feed URL returns 401](#the-feed-url-returns-401)
 - [Cannot get past the setup screen](#cannot-get-past-the-setup-screen)
 
-What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
+What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting), [Audiobookshelf sync](audiobookshelf-sync.md#status-and-troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
 
 ---
 

@@ -237,7 +237,7 @@ Measure cold startup and a complete episode with [the resource-check procedure](
 
 ## Cloudflare tunnel (optional)
 
-For remote access without port forwarding, set `TUNNEL_TOKEN` and `MINUSPOD_TRUSTED_PROXY_COUNT=1` in `.env`, then run `docker-compose --profile tunnel up -d`. Setup steps and what breaks without the proxy count are in [Remote access and security](security-and-storage.md#remote-access-and-security).
+For remote access without port forwarding, set `TUNNEL_TOKEN` and `MINUSPOD_TRUSTED_PROXY_COUNT=1` in `.env`, then run `docker-compose --profile tunnel up -d`. Setup steps and what breaks without the proxy count are in [Remote access and security](security-and-storage.md#remote-access-and-security). To keep the web UI and API off the tunnel, set `MINUSPOD_FEED_PORT` and point the tunnel at it. See [Feed-only port](security-and-storage.md#feed-only-port).
 
 ### Upload size behind a proxy
 

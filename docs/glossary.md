@@ -57,6 +57,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Audio fingerprint** - A Chromaprint signature of a known ad, stored on a pattern next to its text. MinusPod matches it against new episodes by sound alone, with no transcript or LLM call, and measures where the ad starts and ends. It can be turned off, edited, played or deleted per pattern. [How It Works > Audio fingerprints](how-it-works.md#audio-fingerprints)
 
+**Audiobookshelf sync** - An option that sends new episodes to an Audiobookshelf podcast library as they finish processing. One way, off by default. [Audiobookshelf Sync](audiobookshelf-sync.md)
+
 **Authenticated feeds** - An optional key appended to feed URLs so only clients holding it can pull your processed feeds. [Security > Authenticated feeds](security-and-storage.md#authenticated-feeds-optional)
 
 ## C
