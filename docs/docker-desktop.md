@@ -194,7 +194,7 @@ EOF
 |---|---|
 | Port 8000 is in use or "port is already allocated" | Another program uses port 8000. Stop it, or set `MINUSPOD_PORT=8001` in `.env` and open `http://localhost:8001/ui/`. Change the feed address (Settings, or `BASE_URL` in `.env`) to the same port. |
 | Settings in `.env` are ignored on Windows | The file may be named `.env.txt`. Run `dir -Force`, then `Rename-Item .env.txt .env`. After editing `.env`, run `docker compose -f docker-compose.cpu.yml up -d`; `restart` keeps the old values. |
-| "The command 'docker' could not be found in this WSL 2 distro" | You ran the commands in a WSL shell. Run them in PowerShell, or turn on WSL integration for that distro under Docker Desktop > Settings > Resources > WSL integration, press Apply & restart, and open a new terminal. |
+| "The command 'docker' could not be found in this WSL 2 distro" | You ran the commands in a WSL shell. Run them in PowerShell. Alternatively, turn on WSL integration for that distro under Docker Desktop > Settings > Resources > WSL integration, press Apply & restart, and open a new terminal. |
 | Cannot get past the setup screen | See [Cannot get past the setup screen](troubleshooting.md#cannot-get-past-the-setup-screen). |
 | "no such file or directory" or "no configuration file provided" | Run the command from the `minuspod` folder that holds `docker-compose.cpu.yml`. Use `dir` (Windows) or `ls` (Mac) to check. Download the file again if it is missing. |
 | The page does not load | Docker Desktop must be running. Give MinusPod a minute after the start, then read the logs. |

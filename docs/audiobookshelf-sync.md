@@ -108,7 +108,7 @@ When the feed address (`BASE_URL` or the saved address) or the feed key changes,
 
 - By default, deleting a feed in MinusPod leaves its podcast in Audiobookshelf untouched. MinusPod forgets it created it.
 - With **Remove from Audiobookshelf when a feed is deleted** on, the next pass removes the podcast's library entry. Downloaded files are never deleted.
-- A feed that was never created in Audiobookshelf, for example one that was excluded or of a kind that was not ticked, has no entry to remove. A feed that was excluded, or whose kind was unticked, after its podcast was created still has the entry removed.
+- A feed that was never created in Audiobookshelf, for example one that was excluded or of a kind that was not ticked, has no entry to remove. A feed that is excluded when it is deleted keeps its entry, even if its podcast was created earlier. A feed whose kind was unticked after its podcast was created still has the entry removed.
 
 ## Podcasts that already exist
 

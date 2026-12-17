@@ -447,7 +447,7 @@ Results appear on each pattern as they arrive:
 | Result | Meaning |
 |---|---|
 | Published | The pattern is now in AdSieve. |
-| Variant published | It was close to an existing pattern and was added as a variant of it. If AdSieve did not keep some of your variants, the result lists them as "N variants not kept by AdSieve", each with its side, position and a reason: an exact copy of another variant, too short to match on, no words, too few words, or no words in common with the pattern text. |
+| Variant published | It was close to an existing pattern and was added as a variant of it. If AdSieve did not keep some of your variants, the result lists them as "N variants not kept by AdSieve". Each is listed with its side, position and a reason. Reasons include an exact copy of another variant, too short to match on, no words, too few words, or no words in common with the pattern text. |
 | Counted as an upvote | AdSieve already had it, so your copy counted as an upvote. |
 | Rejected | AdSieve rejected it. The reasons are shown. |
 | Queued | It waits in the send queue. |

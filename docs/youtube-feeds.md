@@ -100,7 +100,7 @@ Accepted forms:
 - A private or missing playlist returns "Playlist not found or private".
 - The first listing runs in the background after the add request returns, so the new feed page can be empty for a moment. Later listings follow the normal feed refresh schedule.
 - The feed author is set from the channel name. Change the author, the explicit flag and the categories with `PATCH /api/v1/feeds/<slug>`.
-- A playlist feed reads the whole playlist, sorts it by publish date, and keeps the newest videos up to the feed's episode limit, so an oldest-first playlist still shows its latest videos. With a Data API key this costs one quota unit per 50 playlist items on each refresh.
+- A playlist feed reads the whole playlist and sorts it by publish date. It keeps the newest videos up to the feed's episode limit, so an oldest-first playlist still shows its latest videos. With a Data API key this costs one quota unit per 50 playlist items on each refresh.
 - A channel feed reads the uploads list, which is already newest first, and stops at the limit.
 
 ## How processing works
@@ -116,9 +116,9 @@ A YouTube episode waits before processing so the SponsorBlock community has time
    - A lookup that fails during the run at the ceiling still serves the episode as published, and the state line says the lookup failed.
 5. **Pass 1 detection.** A per-feed switch. When on, the LLM detector runs in addition to SponsorBlock even when marks exist, and both sets of segments are cut.
 
-A failed SponsorBlock lookup is retried at the state's normal interval, capped at 24 hours. If a queued episode reaches the pipeline and no usable marks are left, or the lookup fails, the run steps aside instead of failing: the episode goes back to waiting and the watcher checks again.
+A failed SponsorBlock lookup is retried at the state's normal interval, capped at 24 hours. If a queued episode reaches the pipeline and no usable marks are left, or the lookup fails, the run steps aside instead of failing. The episode goes back to waiting and the watcher checks again.
 
-**Re-check after the cut.** SponsorBlock can get a second segment after the first cut. While **Re-check SponsorBlock after the first cut** is on (default), MinusPod looks up a cut episode again every **Watch interval (hours)** until the **Watch ceiling (days)**, counted from the publish date.
+**Re-check after the cut.** SponsorBlock can get a second segment after the first cut. While **Re-check SponsorBlock after the first cut** is on (default), MinusPod looks up a cut episode again every **Watch interval (hours)**. It does so until the **Watch ceiling (days)**, counted from the publish date.
 
 - Each segment ID is acted on once per episode. A new one that passes the usual mark filters is added to the markers, and the episode is recut from the retained original.
 - The recut runs no download, transcription or LLM pass, keeps the existing cuts and your corrections, and publishes a new audio version with transcript timing and chapters remapped.
@@ -148,20 +148,23 @@ The episode list and episode page show one of these lines:
 | llm | `No SponsorBlock marks, processed with LLM` | The probe loop found nothing and the LLM fallback ran |
 | exhausted, no captions | `No marks and no captions, served unmodified` | No marks and no captions with transcription off, after the watch ceiling or a manual reprocess; the audio is served as published |
 
-Three suffixes can follow: `, marked whole video as sponsored` when SponsorBlock flags the entire video (see [SponsorBlock categories](#sponsorblock-categories)), `, no captions (transcription off)` when the video had no captions and **Transcribe when captions are missing** is off, and `, last check failed` when the most recent lookup errored.
+Three suffixes can follow:
+- `, marked whole video as sponsored` when SponsorBlock flags the entire video (see [SponsorBlock categories](#sponsorblock-categories)).
+- `, no captions (transcription off)` when the video had no captions and **Transcribe when captions are missing** is off.
+- `, last check failed` when the most recent lookup errored.
 
 ## Transcripts and chapters
 
-- **Captions first.** When **Use YouTube captions as the transcript** is on (global default, per-feed override), yt-dlp downloads the captions in a separate step after the audio, so a caption failure cannot cost the audio. The captions become the transcript and Whisper is skipped. Speaker-change markers (`>>`) and bracketed sound cues such as `[Music]` are removed.
+- **Captions first.** When **Use YouTube captions as the transcript** is on (global default, per-feed override), yt-dlp downloads the captions in a separate step after the audio. That way a caption failure cannot cost the audio. The captions become the transcript and Whisper is skipped. Speaker-change markers (`>>`) and bracketed sound cues such as `[Music]` are removed.
   - Language: the feed's language override, else the video's own original language, else the global transcription language. Only that language is requested, the original auto track first and the plain track as a fallback.
-  - If no track matches, or the language is unknown and the video has several caption tracks (as an auto-dubbed video does), the episode is transcribed instead of using a track in another language.
+  - The episode is transcribed instead of using a track in another language if no track matches. It is also transcribed if the language is unknown and the video has several caption tracks (as an auto-dubbed video does).
 - **Caption fetch failures.** When the caption download is rate limited (HTTP 429) or otherwise fails, the run continues as if the video had no captions and a warning is logged. It transcribes only if **Transcribe when captions are missing** is on. [Cookies](#cookies) can help with rate limits.
 - **Whisper when none.** With the captions toggle off, the normal transcription backend runs. With it on and a video that has no captions, the backend (Whisper or Parakeet) runs only if **Transcribe when captions are missing** is on. That setting is global, default off, with a per-feed override. When it is off:
   - With SponsorBlock marks, the cuts come from the marks alone and the LLM is skipped, even with **pass 1 detection**, because there is no transcript.
   - With no marks, the episode keeps waiting and does not fall back to the LLM. Once the watch ceiling passes, or when you reprocess it, it is served unmodified.
 - **Verification pass.** On an LLM run the verification pass transcribes the cut audio again, even when captions were the transcript for pass 1. Turn it off with **Verification pass by default** in Settings > AI and transcription > Transcription or the feed's **Verification** select. See [Skipping the verification pass](how-it-works.md#skipping-the-verification-pass).
 - **Creator chapters.** yt-dlp embeds the video's chapters in the audio (`--embed-chapters`). MinusPod reuses them and skips the LLM chapter generation call for those episodes.
-- **Language of titles and chapters.** MinusPod passes the feed's language (the transcription language override, else the global transcription language) to yt-dlp as `--extractor-args youtube:lang=<code>`, so the episode title, description and creator chapters arrive in that language.
+- **Language of titles and chapters.** MinusPod passes the feed's language (the transcription language override, else the global transcription language) to yt-dlp as `--extractor-args youtube:lang=<code>`. That way the episode title, description and creator chapters arrive in that language.
   - English, auto and a language YouTube does not offer (such as `yue`) pass nothing, and yt-dlp keeps each video's own language, falling back to English.
   - Playlist and channel listings are still read in English. The listed title is replaced by the feed-language one when the metadata backfill or the download reads the video. Episodes already processed keep their English title until reprocessed.
   - When your **Extra yt-dlp arguments** already hold `--extractor-args youtube:...`, `lang` is added to them, and a `lang` you set there wins.
@@ -231,7 +234,7 @@ MinusPod can vote on the SponsorBlock segments it used to cut an episode. Voting
 - **No automatic downvotes.** When you reject a SponsorBlock segment, MinusPod offers a downvote and sends nothing unless you press **Downvote**.
 - **Never voted on.** MinusPod does not vote on a segment this instance submitted, or on a marker that has no SponsorBlock segment ID.
 
-Each episode records one vote per segment: the direction, whether it was sent or failed, the HTTP status, the time, and whether it came from a button or an automatic upvote. Sending the same vote again changes nothing. The opposite vote replaces the record. A failed vote is sent again the next time you press the button.
+Each episode records one vote per segment. The record holds the direction, whether it was sent or failed, the HTTP status, the time, and whether it came from a button or an automatic upvote. Sending the same vote again changes nothing. The opposite vote replaces the record. A failed vote is sent again the next time you press the button.
 
 ## SponsorBlock statistics
 
@@ -255,7 +258,7 @@ MinusPod keeps yt-dlp current in these layers:
 - **Data-volume copy.** On first use MinusPod copies the baked binary into the data volume and runs that copy. A newer baked version replaces an older copy after an image upgrade. If the copy cannot execute, MinusPod uses the image copy and shows an error under Settings > YouTube.
 - **Daily update.** With **Update yt-dlp daily** on (default), MinusPod updates the data-volume copy once at start and then every 24 hours.
 - **Update now.** Runs an update immediately; limited to 6 per hour.
-- **Outdated extractor.** When a download fails with a message such as "Unable to extract" or "nsig extraction failed", MinusPod runs one update and retries on the next attempt, at most once an hour and not when automatic yt-dlp updates are turned off. The episode shows the error until then.
+- **Outdated extractor.** When a download fails with a message such as "Unable to extract" or "nsig extraction failed", MinusPod runs one update and retries on the next attempt. The update runs at most once an hour and not when automatic yt-dlp updates are turned off. The episode shows the error until then.
 
 Settings > YouTube shows the running version, the version the image ships, and the last check time and error.
 
@@ -263,7 +266,7 @@ Settings > YouTube shows the running version, the version the image ships, and t
 
 **Proxy URL** (API: `proxyUrl`) routes every yt-dlp call and every YouTube Data API request through a proxy. It accepts `http`, `https`, `socks4`, `socks5` and `socks5h` URLs, for example `socks5h://proxy:1080`, up to 500 characters. The API returns any password in the URL as `***`, and saving that masked value leaves the stored password unchanged. Self-updates ignore it. Set the proxy here, not in the extra arguments, which reject URL values.
 
-**Extra yt-dlp arguments** (API: `ytdlpExtraArgs`) is split like a shell command and added before MinusPod's own options on every yt-dlp call (listings, metadata lookups, caption fetches, downloads), up to 1000 characters. Self-updates ignore it. MinusPod's options come last, so output format and paths stay fixed. Example: `--limit-rate 2M`. Use full long option names. These are rejected:
+**Extra yt-dlp arguments** (API: `ytdlpExtraArgs`) is split like a shell command and added before MinusPod's own options on every yt-dlp call (listings, metadata lookups, caption fetches, downloads). The arguments can be up to 1000 characters long. Self-updates ignore it. MinusPod's options come last, so output format and paths stay fixed. Example: `--limit-rate 2M`. Use full long option names. These are rejected:
 
 - Abbreviated or bundled short options.
 - Options that run or load other programs, change where files are written, read local files, alter the JSON output or update the binary.
@@ -296,7 +299,7 @@ YouTube feeds are skipped in `mode=original` because the source is not an RSS UR
 
 ## Licensing
 
-MinusPod is an independent project and is not affiliated with or endorsed by SponsorBlock. SponsorBlock data is licensed CC BY-NC-SA 4.0. Markers that come from it are tagged `sponsorblock`. Patterns learned from them get the source `sponsorblock`, shown as a SponsorBlock badge and a Source filter option on the Patterns page. A cut sponsor or self-promotion mark is learned even when no sponsor name is found: the pattern has no sponsor, takes its category as its name, and Pattern Cleanup can propose the sponsor from its text. Intro, outro, recap and interaction marks are not learned. A `sponsorblock` pattern is never shared to AdSieve: the readiness check refuses it, it cannot be queued or sent, and the Patterns page offers no Share or vote control for it. It keeps that source through merge, split, promotion, cleanup and import, and a pattern file export carries it. MinusPod identifies itself to the SponsorBlock API with a `MinusPod/<version>` client name and looks marks up by a 4-character hash prefix of the video id, so the service does not see which video you asked about.
+MinusPod is an independent project and is not affiliated with or endorsed by SponsorBlock. SponsorBlock data is licensed CC BY-NC-SA 4.0. Markers that come from it are tagged `sponsorblock`. Patterns learned from them get the source `sponsorblock`, shown as a SponsorBlock badge and a Source filter option on the Patterns page. A cut sponsor or self-promotion mark is learned even when no sponsor name is found. In that case the pattern has no sponsor, takes its category as its name, and Pattern Cleanup can propose the sponsor from its text. Intro, outro, recap and interaction marks are not learned. A `sponsorblock` pattern is never shared to AdSieve. The readiness check refuses it, it cannot be queued or sent, and the Patterns page offers no Share or vote control for it. It keeps that source through merge, split, promotion, cleanup and import, and a pattern file export carries it. MinusPod identifies itself to the SponsorBlock API with a `MinusPod/<version>` client name. MinusPod looks marks up by a 4-character hash prefix of the video id, so the service does not see which video you asked about.
 
 ## Troubleshooting
 

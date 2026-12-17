@@ -18,7 +18,7 @@
 - [OPML export](#opml-export)
 - [Reference](#reference)
 
-A local feed is a podcast feed MinusPod builds and serves from your own audio files instead of an upstream RSS feed. Use it to turn an archive of MP3s into a subscribable Podcasting 2.0 feed: upload or import episodes, and MinusPod runs them through the same ad-removal pipeline as a subscribed feed and generates transcripts and chapters.
+A local feed is a podcast feed MinusPod builds and serves from your own audio files instead of an upstream RSS feed. Use it to turn an archive of MP3s into a subscribable Podcasting 2.0 feed. Upload or import episodes, and MinusPod runs them through the same ad-removal pipeline as a subscribed feed and generates transcripts and chapters.
 
 With no upstream, MinusPod is the publisher, not a proxy. That changes how episodes get added, what happens to your original files, and which feed settings apply.
 
@@ -83,7 +83,7 @@ A concurrent upload, import, processing run, or deletion cannot overwrite an upl
 
 For archives, drop files into the import directory or upload a batch, then run a dry-run scan before committing.
 
-For a worked example of an import-ready archive, see [snarchiver](https://github.com/ttlequals0/snarchiver), which downloads the Security Now back catalog into this layout: one mp3, description, JSON sidecar, and artwork file per episode, all sharing a stem, with the real air date in each sidecar.
+For a worked example of an import-ready archive, see [snarchiver](https://github.com/ttlequals0/snarchiver), which downloads the Security Now back catalog into this layout. The layout is one mp3, description, JSON sidecar, and artwork file per episode, all sharing a stem, with the real air date in each sidecar.
 
 Files come from two places, used either alone or together in one import.
 
@@ -93,7 +93,7 @@ Files come from two places, used either alone or together in one import.
   - A skipped or errored entry's audio and sidecars stay (typically a bad sidecar beside a good mp3), so you can fix the problem without re-uploading. The directory is removed once nothing preserved is left.
   - `DELETE /api/v1/feeds/{slug}/import/staging` empties it on demand (409 while an import is running).
   - The UI's "Choose files" button calls this before every new selection, so each pick stands on its own. The Cancel button only drops the reviewed plan on your screen.
-  - When the last scan or run left a skipped or errored entry, the UI also offers "Add files to staged set" (upload more files, e.g. a corrected sidecar, without clearing staging) and "Rescan staged files". Both skip the pre-clear.
+  - When the last scan or run left a skipped or errored entry, the UI also offers "Add files to staged set" and "Rescan staged files". "Add files to staged set" uploads more files, e.g. a corrected sidecar, without clearing staging. Both "Add files to staged set" and "Rescan staged files" skip the pre-clear.
 - **Import directory** (`<data>/import/<slug>/`): files you place there yourself, for archives already on the same host or a mounted volume. On a successful commit MinusPod moves the audio file out and deletes its sidecars (`.txt`, `.json`, artwork). A rejected or errored file's sidecars stay so you can fix and re-scan.
 
 Deleting the feed itself (`DELETE /api/v1/feeds/{slug}`) removes both directories and everything in them, sidecars included.
@@ -116,7 +116,7 @@ services:
       - /mnt/archives/my-show:/app/data/import/my-archive
 ```
 
-A bind mount from a different filesystem makes the commit a copy rather than a same-volume rename, so a very large archive imports faster if you copy it into `./data/import/<slug>/` first.
+A bind mount from a different filesystem makes the commit a copy rather than a same-volume rename. A very large archive therefore imports faster if you copy it into `./data/import/<slug>/` first.
 
 You can also mount one parent folder holding a subfolder per feed:
 
@@ -185,7 +185,7 @@ Explicit dates that land out of order relative to the (season, episode) sort are
 
 #### Duplicates and existing episodes
 
-Two files landing on the same episode id within one batch is a per-file error on both. An id that already exists in the feed is also an error unless you pass `overwrite: true`. With the flag, a re-import fully replaces the episode: new audio and metadata come in, and the prior transcript, chapters, and ad-detection results are discarded as the episode goes back to `discovered`. Its processing-history and token-usage rows are kept.
+Two files landing on the same episode id within one batch is a per-file error on both. An id that already exists in the feed is also an error unless you pass `overwrite: true`. With the flag, a re-import fully replaces the episode. New audio and metadata come in, and the prior transcript, chapters, and ad-detection results are discarded as the episode goes back to `discovered`. Its processing-history and token-usage rows are kept.
 
 Episode ids always mint at minimal zero-padded width: `s01e0006 - Title.mp3` mints `s01e06`. The same applies when comparing against the feed, so an existing episode stored under a wide id like `s01e0006` still collides with the id a scan mints for it. If a feed holds both spellings for the same episode, an overwrite commit resets the canonical-id row and leaves the wide-id one untouched; deleting that duplicate is a manual step.
 
@@ -195,7 +195,7 @@ Episode ids always mint at minimal zero-padded width: `s01e0006 - Title.mp3` min
 POST /api/v1/feeds/{slug}/import/scan       {"source": "staging" | "directory" | "both", "overwrite": false}
 ```
 
-Returns a dry-run plan: every file to import (with resolved season/episode/title and dates marked `explicit` or `synthesized`), every rejected file with a reason, and a `planHash` covering the exact files and their sizes/mtimes. Nothing is written yet.
+Returns a dry-run plan. The plan lists every file to import (with resolved season/episode/title and dates marked `explicit` or `synthesized`) and every rejected file with a reason. The response also includes a `planHash` covering the exact files and their sizes/mtimes. Nothing is written yet.
 
 ```
 POST /api/v1/feeds/{slug}/import/commit     {"planHash": "...", "source": "both", "overwrite": false}
@@ -216,7 +216,7 @@ GET /api/v1/feeds/{slug}/import/status
 Whether an imported or uploaded episode is queued for ad detection depends on whether the feed was empty before the batch.
 
 - **Into an empty feed** (the first import): nothing is queued, whatever auto-process is set to.
-- **Into a feed that already has episodes** (a later upload or import): each new episode enters the normal auto-process gate, as on a subscribed feed, with no publish-date recency check (`autoProcessMaxAgeHours` does not apply).
+- **Into a feed that already has episodes** (a later upload or import): each new episode enters the normal auto-process gate, as on a subscribed feed. There is no publish-date recency check (`autoProcessMaxAgeHours` does not apply).
 
 Either way, an episode that was not queued still processes on first play, via manual reprocess, or through the bulk episode actions.
 
@@ -236,13 +236,23 @@ An episode with its own uploaded or extracted cover gets an `<itunes:image>` in 
 GET /episodes/{slug}/{episodeId}/artwork
 ```
 
-This is a public route, gated by the same feed key as the RSS feed and audio enclosures when authenticated feeds is on, and is not part of the `/api/v1` management API. It serves the stored cover bytes (404 if the episode has none) and is separate from the feed-level cover art at `/{slug}/cover-minuspod.jpg`. See [API & Webhooks](api-and-webhooks.md) for the rest of the public, non-API serving routes.
+This is a public route, gated by the same feed key as the RSS feed and audio enclosures when authenticated feeds is on. It is not part of the `/api/v1` management API. It serves the stored cover bytes (404 if the episode has none) and is separate from the feed-level cover art at `/{slug}/cover-minuspod.jpg`. See [API & Webhooks](api-and-webhooks.md) for the rest of the public, non-API serving routes.
 
 ## Podcasting 2.0 fields
 
 Local feeds carry a pragmatic subset of the Podcast Namespace, set through the `p20` object on the feed (`PATCH /api/v1/feeds/{slug}`) and on individual episodes (`PATCH /api/v1/feeds/{slug}/episodes/{episodeId}`).
 
-Feed level (`p20`): `funding` (list of `{text, url}`), `person` (list of `{text, role, group, img, href}`), `license` (list of `{text, url}`), `location` (list of `{text, geo, osm}`), `txt` (list of `{text, purpose}`), `podroll` (list of `{feedGuid, feedUrl, itemGuid, medium}`, recommending other shows; `feedGuid` is required and must be a UUID, the rest are optional), plus the scalars `medium` (one of `podcast`, `music`, `video`, `film`, `audiobook`, `newsletter`, `blog`), `locked` (`yes` or `no`), and `locked_owner` (an email address; blank clears it). `guid` is minted once at creation from the feed URL and can't be set or changed through this field. Sending `p20: null` clears the six list tags and any locked owner, but leaves `guid`, `medium`, and `locked` alone.
+Feed level (`p20`):
+
+- `funding` (list of `{text, url}`).
+- `person` (list of `{text, role, group, img, href}`).
+- `license` (list of `{text, url}`).
+- `location` (list of `{text, geo, osm}`).
+- `txt` (list of `{text, purpose}`).
+- `podroll` (list of `{feedGuid, feedUrl, itemGuid, medium}`, recommending other shows). `feedGuid` is required and must be a UUID, the rest are optional.
+- The scalars `medium` (one of `podcast`, `music`, `video`, `film`, `audiobook`, `newsletter`, `blog`), `locked` (`yes` or `no`), and `locked_owner` (an email address; blank clears it).
+
+`guid` is minted once at creation from the feed URL and can't be set or changed through this field. Sending `p20: null` clears the six list tags and any locked owner, but leaves `guid`, `medium`, and `locked` alone.
 
 Episode level (`p20`): `person` and `location`, both lists in the same shape as above.
 
@@ -258,7 +268,7 @@ Patterns learned from a local feed's episodes are not offered for sharing with A
 
 ## Retention, backups, and originals
 
-The pre-cut original audio is the *only* copy of a local episode; there's no upstream to re-download it from. Local feeds are exempt from retention and cleanup: neither the scheduled sweep (global or per-feed window, and the keep-original-audio setting) nor Reset all episodes (`POST /api/v1/system/cleanup`) ever deletes a local feed's original or processed audio.
+The pre-cut original audio is the *only* copy of a local episode; there's no upstream to re-download it from. Local feeds are exempt from retention and cleanup. Neither the scheduled sweep (global or per-feed window, and the keep-original-audio setting) nor Reset all episodes (`POST /api/v1/system/cleanup`) ever deletes a local feed's original or processed audio.
 
 Make sure your backup covers `<data>/podcasts/<slug>/` for local feeds. The database backup does not include audio.
 

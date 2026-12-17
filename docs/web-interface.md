@@ -39,14 +39,30 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 
 - Dashboard with feed artwork and episode counts
 - Add feeds by RSS URL with optional episode cap
-- Add a YouTube playlist or channel: the Add feed page has a **Look up** card that resolves a pasted address, shows the title, artwork, video count and any RSS directory matches, and offers **Add YouTube feed**. Appears only when YouTube feeds are enabled. See [YouTube Feeds](youtube-feeds.md#adding-a-playlist-or-channel)
-- Settings > YouTube section: the **Enable YouTube feeds** switch, the optional Data API key (**Save key**, **Clear key**, **Test key**), the processing delay, probe and watch fields, the LLM fallback and captions toggles, the SponsorBlock private user ID (**Show**, **Copy**, **Generate**; Generate works only while no ID is stored), a **Cookies** box, and the yt-dlp status with **Update yt-dlp daily** and **Update now**. See [YouTube Feeds](youtube-feeds.md#enabling-the-feature)
-- YouTube feeds carry a YouTube badge. Their feed page has a YouTube section with an **Open on YouTube** link, artwork upload and refresh, and the per-feed overrides (LLM fallback, Pass 1 detection, Captions, Shorts, Delay, Probe attempts, Probe interval). Episodes show a SponsorBlock state line such as `Waiting for SponsorBlock, attempt 2 of 6, next check in 30 min` or `SponsorBlock: 3 segments`; see [YouTube Feeds](youtube-feeds.md#episode-states)
-- Feed management: refresh, delete, copy URLs, editable display title and description, set network override, per-feed episode cap, per-feed transcription language override, per-feed detection notes (free text the model sees with every episode of that show; see [Configuration > Per-feed detection notes](configuration.md#per-feed-detection-notes)), per-feed chapter mode (keep the show's own chapters or always generate; see [Podcasting 2.0](podcasting-2.0.md)), per-feed cue match threshold and cue tuning overrides, silence-snap and transition-snap toggles (see [Audio Cue Detection](audio-cues.md))
+- Add a YouTube playlist or channel: the Add feed page has a **Look up** card. The card resolves a pasted address, shows the title, artwork, video count and any RSS directory matches, and offers **Add YouTube feed**. Appears only when YouTube feeds are enabled. See [YouTube Feeds](youtube-feeds.md#adding-a-playlist-or-channel)
+- Settings > YouTube section (see [YouTube Feeds](youtube-feeds.md#enabling-the-feature)):
+  - the **Enable YouTube feeds** switch
+  - the optional Data API key (**Save key**, **Clear key**, **Test key**)
+  - the processing delay, probe and watch fields
+  - the LLM fallback and captions toggles
+  - the SponsorBlock private user ID (**Show**, **Copy**, **Generate**; Generate works only while no ID is stored)
+  - a **Cookies** box
+  - the yt-dlp status with **Update yt-dlp daily** and **Update now**
+- YouTube feeds carry a YouTube badge. Their feed page has a YouTube section with an **Open on YouTube** link, artwork upload and refresh. The section also has the per-feed overrides (LLM fallback, Pass 1 detection, Captions, Shorts, Delay, Probe attempts, Probe interval). Episodes show a SponsorBlock state line such as `Waiting for SponsorBlock, attempt 2 of 6, next check in 30 min` or `SponsorBlock: 3 segments`; see [YouTube Feeds](youtube-feeds.md#episode-states)
+- Feed management:
+  - refresh, delete, copy URLs
+  - editable display title and description
+  - set network override
+  - per-feed episode cap
+  - per-feed transcription language override
+  - per-feed detection notes (free text the model sees with every episode of that show; see [Configuration > Per-feed detection notes](configuration.md#per-feed-detection-notes))
+  - per-feed chapter mode (keep the show's own chapters or always generate; see [Podcasting 2.0](podcasting-2.0.md))
+  - per-feed cue match threshold and cue tuning overrides
+  - silence-snap and transition-snap toggles (see [Audio Cue Detection](audio-cues.md))
 - Deleting a podcast stops any episode still processing; the delete confirmation says so when one is active
 - <a id="source-feed-url"></a>Source feed URL shown in Feed Settings with a copy button, and editable for when a publisher moves feeds or a CDN-wrapped URL keeps failing. The server fetches and parses the new URL before saving, so a typo cannot break the feed. Existing episodes are kept (matched by GUID). The refresh log prints which URL each feed pulls from
 - Per-feed max ad duration cap: ads longer than the cap are held for review instead of cut (empty = no cap; applies on the next reprocess). The cap also raises the longest single ad the model may report for the feed, see [Longest single LLM detection](configuration.md#longest-single-llm-detection)
-- Per-feed opening window exclusion: ad markers that begin inside the first N seconds of an episode are ignored, so an intro cue is not cut as an ad (empty = inherit the global setting, 0 = off, 1 to 600 s = this feed's window; applies on the next reprocess)
+- Per-feed opening window exclusion: ad markers that begin inside the first N seconds of an episode are ignored, so an intro cue is not cut as an ad. Values: empty = inherit the global setting, 0 = off, 1 to 600 s = this feed's window. The setting applies on the next reprocess
 - Per-feed cue-gated approval: only ads with audio-cue evidence auto-cut; others are held for review (requires cue templates)
 - Require manual approval: a Settings > Global defaults toggle beside Only expose processed episodes, with a per-feed Inherit / On / Off select next to Hide unprocessed that overrides it. Neither per-feed select is shown for local feeds, which list every episode and are never filtered by Hide unprocessed. A finished episode stays out of the served feed until you approve it; an episode still processing is not held. See [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed).
 - Per-feed Transcript diff select (Inherit / On / Off) under Feed Settings > Advanced, next to Cross-fetch diff: overrides the global "Compare with the publisher transcript" default for that feed. Hidden on local feeds. See [Upstream Transcript Differential](transcript-differential.md)
@@ -60,7 +76,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - Episode filters: title patterns and optional RSS duration limits skip automatic and just-in-time processing. [Configuration](configuration.md#episode-duration-filters) explains visibility and manual overrides.
 - Per-feed queue priority (High / Normal / Low) with automatic boosts. See [Configuration > Queue priority](configuration.md#queue-priority)
 - Segment actions card on the feed settings page, with a matching global card in Settings: a four-option toggle per category (Remove, Beep, Keep, or Mark). Mark keeps the audio and publishes the segment as a chapter; see [How It Works > Segment Categories](how-it-works.md#segment-categories)
-- Ad chapters block (Settings > Transcripts and chapters): chapter and resume titles, minimum confidence, and include-held, with a helper line linking back to Segment actions, where setting a category to Mark is what chapters it. See [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters)
+- Ad chapters block (Settings > Transcripts and chapters): chapter and resume titles, minimum confidence, and include-held. The block also has a helper line linking back to Segment actions, where setting a category to Mark is what chapters it. See [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters)
 - Per-feed retention override: inherit the global window, keep for N days, or archive. See [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 - Per-feed original audio override on the same page: inherit, keep, or discard the uncut copy; see [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 - Per-feed stat cards above Feed Settings: episode counts by status (colored to match the status badges) plus episodes processed, ads removed, time saved, and LLM cost
@@ -68,7 +84,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - Ad Distribution panel on the feed detail page: a histogram of where ads have historically been cut across the feed, with learned prior zones marked
 - Feed page artwork links to the show's website in a new tab, when the feed declares one
 - Episode discovery: all episodes surface on refresh, process any episode from the feed detail page
-- <a id="bulk-actions"></a>Bulk actions: select multiple episodes to process, reprocess, run a full analysis, re-detect ads on the existing transcript, delete, or set/clear pass-through (the per-episode Recut Audio mode is not a bulk action)
+- <a id="bulk-actions"></a>Bulk actions: select multiple episodes to process, reprocess, run a full analysis, re-detect ads on the existing transcript, delete, or set/clear pass-through. The per-episode Recut Audio mode is not a bulk action
 - The episode list marks an episode that a feed filter rule matches with a Filtered chip, and its tooltip names the matching rule
 - Pass-through can also be set or cleared for a single episode from its detail page (in the Reprocess menu). A pass-through episode skips transcription and ad removal, and its audio may be transcoded for serving. A Pass-through chip on the episode header and in the episode list marks an episode processed in pass-through. That covers an episode set to pass-through, one from a pass-through feed, and a YouTube episode relayed as published. Chapters and a transcript published upstream are imported and shown, with a Publisher transcript badge; episodes already in pass-through pick them up on their next reprocess. The per-episode control is disabled when the whole feed already runs in pass-through mode
 - Live title search filters the full feed as you type, including episodes outside the current page. Search is case-insensitive and treats wildcard characters literally.
@@ -77,40 +93,45 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - The status filter's **Filtered** option lists the episodes a feed filter rule matches, the same ones that carry the Filtered chip. **All statuses** still lists every episode. The option replaces the other status choices rather than combining with them.
 - Sort by publish date, episode number, or creation date; paginated (25/50/100/500 episodes per page). Changing search, status, or sort clears the selection.
 - AdSieve (Beta): a first-run prompt asks what the instance should do (Receive patterns, Receive and contribute or Neither) and sends nothing before the answer.
-  - Settings > AdSieve (Beta) holds the choice, server URL, sync schedule and Sync now, categories, instance ID, sync history with Restore, the Use AdSieve patterns to find ads switch and Remove all.
+  - Settings > AdSieve (Beta) holds the choice, server URL, sync schedule and Sync now, categories and instance ID. The section also holds sync history with Restore, the Use AdSieve patterns to find ads switch and Remove all.
   - The Patterns page shows a source chip, state badges, vote buttons and Protect from sync on each AdSieve pattern, with a Source filter. A Share to AdSieve button in its header checks your patterns and submits them in bulk. The pattern editor's Share tab checks and submits one pattern. Both use the same readiness rules, review and send queue.
   - The Stats page has an AdSieve section. System health has an expandable AdSieve row.
   - While AdSieve rate limits the instance, a Retry now button beside the message in the status bar, Settings, System health and the export review step ends the hold early.
 
   See [AdSieve (Beta)](adsieve.md)
-- Pattern management: view and manage cross-episode ad patterns with sponsor names; the detail modal edits a pattern's sponsor, text template, active state, and segment category; includes an Ad Review tab for triaging detections across all podcasts. A pattern that is waiting for its automatic Pattern Cleanup review shows a "Waiting for review" badge on its card, table row and detail dialog. Pattern cards keep the same lines at the same height whether or not they carry a state badge
+- Pattern management: view and manage cross-episode ad patterns with sponsor names. The detail modal edits a pattern's sponsor, text template, active state, and segment category. Pattern management also includes an Ad Review tab for triaging detections across all podcasts. A pattern that is waiting for its automatic Pattern Cleanup review shows a "Waiting for review" badge on its card, table row and detail dialog. Pattern cards keep the same lines at the same height whether or not they carry a state badge
 - <a id="apply-recuts"></a>Review decisions are recorded as you make them, then applied together. The Ad Review and Detected Ads pages show an Apply recuts button that recuts each waiting episode once, however many decisions it collected. A feed's own page has the same button for just that feed's episodes
 - Segment category is editable in place: on an Ad Review or Detected Ads row, in the Detected ad window, and per pattern in the Ad Patterns table. It is what decides whether a span is cut, beeped, or left in
 - Episode page marker badges: a segment left in by Keep shows "Kept"; one left in by Mark shows "Marked" instead, in the header and in the kept-segments list
 - Sponsor management: view, add, edit, and remove sponsors, each with its linked-pattern count, created and last-matched dates
 - <a id="processing-history"></a>Processing history with stats, filtering by podcast, and CSV/JSON export; failed runs show their error reason under the episode title, with the full text on hover
-- <a id="stats-dashboard"></a>Stats dashboard with charts: avg/min/max metrics, top podcasts by ads, episodes by day, token usage, sortable podcast table, and an addressing-modes card comparing contract compliance and ad yield per mode (see [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode))
-- JSON schema response format (Settings > AI and transcription > LLM provider): opt-in for OpenAI-compatible endpoints, probed per model and falling back to plain JSON mode where it is not supported, and for Ollama (see [Configuration](configuration.md#json-schema-response-format))
+- <a id="stats-dashboard"></a>Stats dashboard with charts: avg/min/max metrics, top podcasts by ads, episodes by day, token usage and a sortable podcast table. The dashboard also has an addressing-modes card comparing contract compliance and ad yield per mode (see [Configuration > Ad Addressing Mode](configuration.md#ad-addressing-mode))
+- JSON schema response format (Settings > AI and transcription > LLM provider): opt-in for OpenAI-compatible endpoints, probed per model. The format falls back to plain JSON mode where it is not supported. The format is also opt-in for Ollama (see [Configuration](configuration.md#json-schema-response-format))
 - <a id="settings-categories"></a>Settings are grouped into five categories: **General**, **AI and transcription**, **Detection**, **Output** and **Data and security**. System status and Search settings stay above them. Wide screens show a category sidebar and narrower ones a category bar.
 - Settings for LLM provider, AI models, ad detection prompts, retention, system stats, token usage and cost. Each customizable prompt has its own Reset button; see [Configuration > Ad Detection Settings](configuration.md#ad-detection-settings)
 - <a id="date-and-time"></a>Date and time (Settings > General > Date and time): **Date format** (Automatic (browser), MM/DD/YYYY, DD/MM/YYYY or YYYY-MM-DD) and **Time format** (Automatic, 12-hour or 24-hour). **First day of week** (Automatic, Sunday, Monday, Saturday or Friday) sets the week start in the stats charts. Each select saves on change for every browser. Times always use the browser's time zone. API: `dateFormat`, `timeFormat` and `weekStart` on `PUT /api/v1/settings/ad-detection`
-- <a id="whats-new-dialog"></a>What's new dialog (Settings > System status): after the app version changes, or on a browser's first load, each browser opens a dialog until it is closed, then not again for that version. It lists the changelog sections newer than the version that browser last saw, with links to the GitHub repository and release notes. A browser with no recorded version shows the running version's section only. The **Show what's new after an upgrade** toggle turns the automatic dialog off, first load included. A browser that blocks site storage cannot record the version and sees the dialog on every load. The Version entry on Settings reopens it with the latest ten sections. The text comes from the `CHANGELOG.md` bundled in the image, served by `GET /api/v1/changelog`
+- <a id="whats-new-dialog"></a>What's new dialog (Settings > System status): after the app version changes, or on a browser's first load, each browser opens a dialog. Once it is closed, that browser does not see it again for that version. It lists the changelog sections newer than the version that browser last saw, with links to the GitHub repository and release notes. A browser with no recorded version shows the running version's section only. The **Show what's new after an upgrade** toggle turns the automatic dialog off, first load included. A browser that blocks site storage cannot record the version and sees the dialog on every load. The Version entry on Settings reopens it with the latest ten sections. The text comes from the `CHANGELOG.md` bundled in the image, served by `GET /api/v1/changelog`
 - <a id="update-checks"></a>Update checks (Settings > System status, below System health): shows the running version and channel and whether a newer release exists. **Update settings** holds the **Channel** select, the **Check for updates daily** switch (on by default) and a **Check for updates** button. Stable is the newest full release; Edge is the newest release of any kind, pre-releases included. With the daily switch on, a newer release on the selected channel fires the `Update Available` webhook event once per version; the button only refreshes the display. See [API and Webhooks > Events](api-and-webhooks.md#events). API: `GET/PUT /api/v1/settings/update-check`
 - Database backups (Settings > Data and security): encrypted downloads and scheduled plain SQLite snapshots with a Back up now button. See [Configuration > Scheduled Database Backups](configuration.md#scheduled-database-backups)
-- <a id="database-stats"></a>Database stats (Settings > Data and security): SQLite journal mode, busy timeout, database and WAL sizes, free pages, slow statements, long transactions and longest commit, plus a **Run passive checkpoint** button. Counters cover the responding worker process and reset when it restarts. See [Deployment > SQLite diagnostics](DEPLOYMENT.md#sqlite-diagnostics)
+- <a id="database-stats"></a>Database stats (Settings > Data and security): SQLite journal mode, busy timeout, database and WAL sizes, free pages, slow statements, long transactions and longest commit. The section also has a **Run passive checkpoint** button. Counters cover the responding worker process and reset when it restarts. See [Deployment > SQLite diagnostics](DEPLOYMENT.md#sqlite-diagnostics)
 - <a id="reset-all-episodes"></a>Reset all episodes (Settings > Data and security > Data management): the deleted files cannot be recovered. It applies to every processed, failed or permanently failed episode that has a processed file. It deletes the processed audio, the retained pre-cut original, waveform data, chapter images and the saved transcript, ad markers and chapters. The episode goes back to discovered with its ad counts zeroed. Episode rows, feeds, processing history, patterns, sponsors and settings are kept, and a podcast app request (where just-in-time processing is allowed) or Reprocess processes the episode again. Retention windows are ignored. Local feeds and feeds set to Archive are skipped. Limited to once per hour. The per-feed retention help calls it Clear all processed audio. API: `POST /api/v1/system/cleanup`
-- <a id="diagnostic-export"></a>Troubleshooting (Settings > Data and security > Troubleshooting): a Configuration export card (redacted settings and feed configuration as JSON) and a Diagnostic export card covering the last 1, 6 or 24 hours. The diagnostic export holds event times and source locations plus, for warnings and errors, the message template and exception type; logged values are left out of those events. It also lists episodes rated in the window (up to 500) with slug, episode id, title, rating, rating time, marker counts and any free-text notes you wrote. See [API and Webhooks](api-and-webhooks.md)
+- <a id="diagnostic-export"></a>Troubleshooting (Settings > Data and security > Troubleshooting): a Configuration export card (redacted settings and feed configuration as JSON). The section also has a Diagnostic export card covering the last 1, 6 or 24 hours. The diagnostic export holds event times and source locations plus, for warnings and errors, the message template and exception type; logged values are left out of those events. It also lists episodes rated in the window (up to 500) with slug, episode id, title, rating, rating time, marker counts and any free-text notes you wrote. See [API and Webhooks](api-and-webhooks.md)
 - Offline queue (Queue > Queue Control): hold episodes while a self-hosted LLM or Whisper endpoint is down. See [Configuration > Offline Queue](configuration.md#offline-queue)
 - Whisper pool (Settings > Transcription): process several episodes at once on a remote Whisper backend. See [Configuration > Whisper Pool](configuration.md#whisper-pool)
 - Parallel decode workers (Settings > Transcription): how many Parakeet windows decode at once on CPU (1 to 16, default 1). It shows a hint when the backend or device means it has no effect. See [Transcription](transcription.md)
-- Device, Concurrent GPU decodes, Tail re-run minimum and maximum, and Verification pass by default (Settings > Transcription): device for the local backends (auto, CPU or GPU), how many local transcriptions decode on the GPU at once, the tail length range that is transcribed again without voice-activity filtering, and whether verification re-transcribes the processed audio. A link in the section goes to the standby transcriber in Failover. See [Transcription](transcription.md)
+- Device, Concurrent GPU decodes, Tail re-run minimum and maximum, and Verification pass by default (Settings > Transcription):
+  - device for the local backends (auto, CPU or GPU)
+  - how many local transcriptions decode on the GPU at once
+  - the tail length range that is transcribed again without voice-activity filtering
+  - whether verification re-transcribes the processed audio
+  - A link in the section goes to the standby transcriber in Failover. See [Transcription](transcription.md)
 - Rate-limit hold (Queue > Queue Control): pause the queue while the LLM provider reports a 429 with a reset time. See [Configuration > Rate-Limit Hold](configuration.md#rate-limit-hold)
 - Processing schedule (Queue > Queue Control): start new runs only inside a weekly window, for example overnight on a shared GPU. See [Configuration > Processing Schedule](configuration.md#processing-schedule)
 - <a id="queue-page"></a>Queue page: active jobs show progress and cancellation controls. The full waiting list is paginated, shown as a table from 1280 px and as cards below that. Each row has links and -/+ buttons that raise or lower its priority. Pass-through runs and standalone recuts run in a light lane beside the main job, so a row further down the list can start before the rows ahead of it. A standalone recut is not held by a provider rate-limit hold. A row the scheduler will not admit yet says why: the blocked phase, the account slot, the reason, and when the block lifts. A cancel takes effect once the model request in flight returns or times out; the rest of that step does not run.
-- Queue page tabs: **Queue** holds the content above. **Episode review** (`?tab=review`) lists the episodes that need you, as a table from 1280 px and cards below. Its Awaiting approval section has a checkbox per episode, Select all and Approve selected (n), and each row shows the feed, how long the episode has waited, and its ad and held counts. Its Held detections section lists episodes with held ads and links to them on the episode page's Ads tab
-- Provider account switch (Settings > AI and transcription > LLM provider): changing a slot's endpoint or provider type lists the runs still bound to the current account before you save, and asks whether to requeue them on the new account (the default) or cancel them. In-flight work is never moved silently
+- Queue page tabs: **Queue** holds the content above. **Episode review** (`?tab=review`) lists the episodes that need you, as a table from 1280 px and cards below. Its Awaiting approval section has a checkbox per episode, Select all and Approve selected (n). Each row in that section shows the feed, how long the episode has waited, and its ad and held counts. Its Held detections section lists episodes with held ads and links to them on the episode page's Ads tab
+- Provider account switch (Settings > AI and transcription > LLM provider): changing a slot's endpoint or provider type lists the runs still bound to the current account before you save. The change also asks whether to requeue those runs on the new account (the default) or cancel them. In-flight work is never moved silently
 - Failover (Settings > AI and transcription): standby LLM provider and transcriber with a status row per target and manual Trigger/Cancel/Probe now controls. See [Failover](failover.md)
-- Reasoning fallback level (Settings > AI and transcription > LLM tunables, under the per-stage reasoning effort controls): when a model uses its whole output budget on reasoning, the retry runs with less reasoning. Automatic turns reasoning off for the Ollama provider and tries low effort first elsewhere; pick Low effort first or Reasoning off to force one. It saves with Save LLM tunables, and Reset returns it to Automatic.
+- Reasoning fallback level: it sits in Settings > AI and transcription > LLM tunables, under the per-stage reasoning effort controls. When a model uses its whole output budget on reasoning, the retry runs with less reasoning. Automatic turns reasoning off for the Ollama provider and tries low effort first elsewhere; pick Low effort first or Reasoning off to force one. It saves with Save LLM tunables, and Reset returns it to Automatic.
 - Pattern Cleanup (Settings > Detection > Pattern cleanup): scheduled LLM review of learned patterns, reviewed on the Patterns page's Cleanup tab. Off by default. An optional Fix new patterns automatically switch applies a split or a text-only trim to a newly learned pattern without approval. See [Pattern Cleanup](pattern-cleanup.md)
 - Status bar showing processing progress across all pages. It also appears when the queue holds work with nothing running. It names the provider reset time for a rate-limit pause, the unavailable service for an offline wait, the time the processing schedule window opens, or the targets on failover. See [How It Works > Real-Time Processing Status](how-it-works.md#real-time-processing-status)
 - <a id="system-health"></a>System health panel (Settings > System status): an overall Healthy, Warning or Critical badge, then rows for Transcriber, Podping (with Check now), Feed refresh, Failover and AdSieve. A Feed problems list has a Refresh now button per feed. The badge is Critical when the transcriber is unavailable or the Podping listener is on and every node is down. It is Warning for a degraded feed refresh, a partly down Podping listener, a failed last transcription or any target on failover. Failover also turns its own row to warning. The AdSieve row is not part of the badge.
@@ -123,7 +144,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - Use publisher transcript and chapters (Settings > Output > Transcripts and chapters): takes the publisher's timed transcript and chapters instead of Whisper and the chapter model. The per-feed Publisher assets row shows only in Skip ad detection mode
 - Cut share limit (% of episode) in Settings > Detection > Ad detection: holds a large share of unsupported cuts for review, 50 % by default, 0 disables. See [Configuration > Cut share limit](configuration.md#cut-share-limit)
 - Queue priority boosts in Queue > Queue Control, see [Configuration > Queue priority](configuration.md#queue-priority)
-- Notifications for processed episodes, permanent failures, auth failures, exhausted spend limits, structural rate-limit hits, and episodes awaiting approval or holding detections for review, delivered by webhooks or native email (Settings > Data and security > Notifications). See [API and Webhooks > Events](api-and-webhooks.md#events)
+- Notifications for processed episodes, permanent failures, auth failures, exhausted spend limits, structural rate-limit hits, and episodes awaiting approval or holding detections for review. Notifications are delivered by webhooks or native email (Settings > Data and security > Notifications). See [API and Webhooks > Events](api-and-webhooks.md#events)
 - Podcast search from Add feed, using Apple's iTunes directory by default or Podcast Index when configured
 - Search: press Ctrl+K on Windows/Linux or Cmd+K on macOS to open the keyboard palette, or use the search field on the Dashboard. Both return shows, episodes, and transcript matches together, spanning every episode status. The header magnifier, or the palette's "Advanced search" link, opens a dedicated search page with type filters plus pattern and sponsor matches
 - 32 themes (Catppuccin, Dracula, Nord, Gruvbox, Solarized, Tokyo Night, Rose Pine, Kanagawa, Ayu, One Dark, Everforest, Night Owl, Monokai, and more) with a light/dark toggle. Ayu is the default until you pick another; see the theme sheet under Screenshots
@@ -200,14 +221,14 @@ A completed episode plays in a built-in player instead of the browser's native c
 Rate how well MinusPod handled an episode with **Thumbs up** or **Thumbs down** on the episode page, then press Save.
 
 - **Thumbs down** is feedback only, with an optional comment of up to 2000 characters. It changes no markers, the audio is unchanged and no recut is queued.
-- **Thumbs up** clears any comment and records a confirm correction for every cut ad marker except community marks, the same as pressing Confirm on each, including pattern learning and the upvote on a matched AdSieve pattern. The rating saves at once; audio fingerprints for the confirmed ads are built shortly after in the background. The next reprocess force-accepts those spans.
+- **Thumbs up** clears any comment and records a confirm correction for every cut ad marker except community marks. That is the same as pressing Confirm on each marker, including pattern learning and the upvote on a matched AdSieve pattern. The rating saves at once; audio fingerprints for the confirmed ads are built shortly after in the background. The next reprocess force-accepts those spans.
 - A thumbs up also dismisses any ads still held for review, like pressing Dismiss on each. Nothing is recorded for pattern learning, so a later reprocess may hold the same span again.
 - With SponsorBlock voting on, a thumbs up also upvotes the SponsorBlock segments cut from a YouTube episode, in the background (see [YouTube Feeds](youtube-feeds.md#voting-on-sponsorblock-segments)).
 - Untick **Confirm all cuts and dismiss held ones** to store a thumbs up without any of this.
 
 Clearing a rating removes the thumb and the comment; confirmations already recorded stay. Episodes rated with the earlier 1 to 5 star scale show 5 stars as a thumbs up and 1 to 4 stars as a thumbs down, with notes kept.
 
-Opening the episode page with `?rate=up` or `?rate=down` (what the optional **Thumbs up** and **Thumbs down** links in feed descriptions do) applies that rating on load, shows an Undo button and removes the parameter from the address. `?rate=down` also moves focus to the comment box. The older `?rate=5` still works as up, and `?rate=1` to `?rate=4` as down.
+Opening the episode page with `?rate=up` or `?rate=down` applies that rating on load. The optional **Thumbs up** and **Thumbs down** links in feed descriptions open the page this way. Opening it this way also shows an Undo button and removes the parameter from the address. `?rate=down` also moves focus to the comment box. The older `?rate=5` still works as up, and `?rate=1` to `?rate=4` as down.
 
 Ratings and their notes are part of the diagnostics download, which includes up to 500 rated episodes in the chosen range, with how many segments were cut, kept and held.
 
@@ -227,7 +248,7 @@ Error states are scoped to the action that produced them:
 
 ### Manual approval
 
-When Require manual approval applies to a feed, a processed episode shows an amber "Awaiting approval" badge in the episode header with an **Approve and publish** button, and an "awaiting approval" chip in episode lists. The feed card shows "N awaiting approval". Approving adds the episode to the served feed at once. A recut also approves the episode. The same episodes can be approved in bulk from Queue > Episode review. The Episode Awaiting Approval notification event fires when an episode starts waiting.
+When Require manual approval applies to a feed, a processed episode shows an amber "Awaiting approval" badge in the episode header with an **Approve and publish** button. The episode also shows an "awaiting approval" chip in episode lists. The feed card shows "N awaiting approval". Approving adds the episode to the served feed at once. A recut also approves the episode. The same episodes can be approved in bulk from Queue > Episode review. The Episode Awaiting Approval notification event fires when an episode starts waiting.
 
 ### Feed Display Title
 
@@ -251,13 +272,13 @@ The Source filter above the list switches between All, Local and AdSieve, and is
 
 Search and sorting cover both kinds, and the count above the list follows the filter. When AdSieve sync is off or no list has been fetched yet, a short note says which in place of the AdSieve rows. The list arrives with the next sync.
 
-A sponsor can also carry a segment category. Every read that names the sponsor is then filed under that category, whatever the detector called it. The marker takes it before the per-category action is applied, existing patterns for the sponsor show and match with it, the pass-1 prompt hint states it, and a pattern learned from a cut stores it. Use it for a host's own product that the model keeps labeling as a paid sponsor: set the sponsor to Self-promo once instead of re-categorizing each learned pattern.
+A sponsor can also carry a segment category. Every read that names the sponsor is then filed under that category, whatever the detector called it. The marker takes it before the per-category action is applied, and existing patterns for the sponsor show and match with it. The pass-1 prompt hint states that category, and a pattern learned from a cut stores it. Use it for a host's own product that the model keeps labeling as a paid sponsor: set the sponsor to Self-promo once instead of re-categorizing each learned pattern.
 
-In the Patterns export dialog, a readiness warning that names the sponsor spelling AdSieve lists (for example `Acme Co`) carries a **Use Acme Co** button in the review step and in a pattern's Share tab. It applies that spelling as the sponsor for this submission only, the same edit as **Edit sponsor**, and the check runs again. The summary before review shows the suggested spelling in the warning text.
+In the Patterns export dialog, a readiness warning that names the sponsor spelling AdSieve lists (for example `Acme Co`) carries a **Use Acme Co** button. The button appears in the review step and in a pattern's Share tab. It applies that spelling as the sponsor for this submission only, the same edit as **Edit sponsor**, and the check runs again. The summary before review shows the suggested spelling in the warning text.
 
 Deleting a sponsor is permanent. Ad patterns linked to it are not deleted: their sponsor link is cleared, so no pattern data is lost. The confirmation dialog shows how many patterns will be unlinked first.
 
-Name normalizations live in Settings > AI and transcription > Transcript normalization: regex rules that rewrite messy or inconsistent sponsor names into one canonical form before matching (for example collapsing `ag 1`, `ag-1`, and `ag one` to `ag1`). The rules correct any misheard Whisper output, sponsor names included.
+Name normalizations live in Settings > AI and transcription > Transcript normalization: regex rules that rewrite messy or inconsistent sponsor names into one canonical form before matching. An example is collapsing `ag 1`, `ag-1`, and `ag one` to `ag1`. The rules correct any misheard Whisper output, sponsor names included.
 
 #### Normalization regex format
 
@@ -289,24 +310,24 @@ Under the same section, "Retain original audio for: N days" defaults to the proc
 The episode page has three tabs, kept in the URL as `?section=`.
 
 - **Ads** (default): stacks the detected ads, held detections, kept segments, detections not cut and cue matches. Jump links sit at its top when two or more exist, the rating card at its bottom, and a warning pill shows the held count. A `?rate=` review link opens this tab at the rating card.
-- **Transcript**: shows the reader in place (a global search hit opens it at the matching line, from `?t=<seconds>`). A source select picks Original (full pre-cut text) or Processed (what is served), and every segment carries its timestamps. A search box marks each match, a start and end time window narrows the range, and on the original a Highlight ads checkbox tints the rows that were cut and names the sponsor. With a search term set, the Context control shows one or three neighbouring segments around each match, muted so the match stands out. Each match has a Show in transcript button that opens the full transcript at that segment and flashes it; a Back to matches link returns to the results. Previous and Next in the footer, or Enter in the search box, step through the matches.
+- **Transcript**: shows the reader in place (a global search hit opens it at the matching line, from `?t=<seconds>`). A source select picks Original (full pre-cut text) or Processed (what is served), and every segment carries its timestamps. A search box marks each match, and a start and end time window narrows the range. On the original, a Highlight ads checkbox tints the rows that were cut and names the sponsor. With a search term set, the Context control shows one or three neighbouring segments around each match, muted so the match stands out. Each match has a Show in transcript button that opens the full transcript at that segment and flashes it; a Back to matches link returns to the results. Previous and Next in the footer, or Enter in the search box, step through the matches.
 
 ### Waveform Ad Editor
 
 The editor is a wavesurfer.js waveform for reviewing and adjusting ad detections. Drag the green start and red end pins to set boundaries. On an ad that is already cut, Confirm enables once a boundary moves and saves the adjustment; the audio changes at the next Reprocess > Recut audio.
 
-- **Playback**: an orange playhead, 1x to 20x zoom (slider or mouse wheel), a transport bar (skip back, rewind 10s, play, forward 10s, skip forward, stop), and a speed dropdown (0.5x to 2x) next to play.
+- **Playback**: an orange playhead, 1x to 20x zoom (slider or mouse wheel), and a transport bar (skip back, rewind 10s, play, forward 10s, skip forward, stop). A speed dropdown (0.5x to 2x) is next to play.
 - **Scrubber**: a full-episode scrubber under the zoom slider jumps anywhere regardless of zoom. It shows a muted gray band for the visible slice, a primary-color fill tracking playback, and a thumb at the current position. Click or drag to seek; Arrow keys nudge by 5s (Shift = 10s), Home/End jump to ends.
 - **Opening**: Edit Ads opens centered on the detected ad with about 30s of context; Add new ad opens with the entire episode visible. Playback auto-seeks to about 2 seconds before the ad start when you open or switch ads.
 - **Time inputs**: typing a time outside the current waveform window expands the window to include the pin. The Selection inputs clamp only to episode bounds; Start before End and at least 1s are validated on Save, with a red border and an inline error.
 
 Each ad shows why it was flagged, the confidence percentage, and the detection stage. The selection readout shows the current bounds plus the originals if you moved a pin. An INSIDE AD badge lights up when the playhead sits between the pins.
 
-A header row above the waveform toggles Processed / Original (separate from the page-level toggle: this one applies to what plays in the editor) and jumps into create mode with `+ Add new ad`. Waveform colors follow the active theme.
+A header row above the waveform toggles Processed / Original and jumps into create mode with `+ Add new ad`. The Processed / Original toggle is separate from the page-level toggle: this one applies to what plays in the editor. Waveform colors follow the active theme.
 
 Sponsor is an autocomplete combobox seeded from the known-sponsor catalog plus sponsors used recently on this podcast. Typing filters the list; clicking a row fills the field. A new name can be typed and submitted.
 
-On mobile the layout stacks vertically and the keyboard hint footer goes away. On desktop: `Space` plays or pauses, arrow keys nudge the focused pin, the mouse wheel zooms anchored on the cursor, and `C` / `R` / `S` confirm / reject / skip. Clicking the dimmed backdrop closes the editor in review mode; backdrop-close is disabled in create mode so an in-progress entry is not lost.
+On mobile the layout stacks vertically and the keyboard hint footer goes away. On desktop: `Space` plays or pauses, arrow keys nudge the focused pin, and the mouse wheel zooms anchored on the cursor. Also on desktop, `C` / `R` / `S` confirm / reject / skip. Clicking the dimmed backdrop closes the editor in review mode; backdrop-close is disabled in create mode so an in-progress entry is not lost.
 
 ### Adding a New Ad
 
@@ -352,7 +373,7 @@ A row carries up to three badges, and each answers a different question.
 
 A detection you have not decided on yet gets no second badge.
 
-"Not cut" is what happened to the audio: a span can be left in because the validator rejected it, because you dismissed it, or because its category is set to keep. "Not ad" is your recorded judgment.
+"Not cut" is what happened to the audio: a span can be left in because the validator rejected it, you dismissed it, or its category is set to keep. "Not ad" is your recorded judgment.
 
 A Detection Statistics card above the filters shows totals by status and resolution across all podcasts. On phones the list renders as stacked cards instead of a table, with a sort control in the filter bar. Row controls vary by width:
 
@@ -374,7 +395,7 @@ Each row has up to five actions:
 - **Category** - sets the segment category, which decides whether the span is cut, beeped, or left in. It is the only action on a row left in by its category.
 - **Edit** - opens the waveform editor to adjust the ad boundaries before deciding.
 
-Confirm and Not ad appear only for a detection still awaiting a decision, never on one left in by its category. Recording a decision does not re-cut the episode on the spot: it marks the episode, and an Apply recuts button above the list rebuilds every waiting episode once, however many decisions it collected. The same button appears on a feed page, covering only that feed's episodes.
+Confirm and Not ad appear only for a detection still awaiting a decision, never on one left in by its category. Recording a decision does not re-cut the episode on the spot: it marks the episode. An Apply recuts button above the list rebuilds every waiting episode once, however many decisions it collected. The same button appears on a feed page, covering only that feed's episodes.
 
 Corrections use the same per-episode endpoint as the episode page, so decisions feed pattern learning the same way.
 
@@ -388,7 +409,7 @@ Approve or Reject a pending suggestion, or Undo an approved one. Load older sugg
 
 ### Audio Cue Templates
 
-If a show plays a recurring ding or stinger around its ad breaks, MinusPod can learn that sound and snap cuts to it. Marking a cue, the find-audio-cues scan, the cross-episode scan, the window optimizer, cue types, and cue management are covered in [Audio Cue Detection](audio-cues.md). Each template row shows its last match date and, once it has matched before but produced no above-threshold matches in the feed's last 5 episodes, an amber "quiet" badge, so a publisher swapping their stinger shows up before a cue-only feed silently stops cutting ads.
+If a show plays a recurring ding or stinger around its ad breaks, MinusPod can learn that sound and snap cuts to it. Marking a cue, the find-audio-cues scan, the cross-episode scan, the window optimizer, cue types, and cue management are covered in [Audio Cue Detection](audio-cues.md). Each template row shows its last match date. A template that has matched before but produced no above-threshold matches in the feed's last 5 episodes gets an amber "quiet" badge on its row. This surfaces a publisher swapping their stinger before a cue-only feed silently stops cutting ads.
 
 ### Held for Review
 
@@ -405,7 +426,7 @@ A thumbs up rating dismisses every held ad on the episode without recording a re
 
 When the original audio is retained, a pencil button next to play opens the ad in the waveform editor to drag the boundaries before confirming. Confirming with moved boundaries cuts only the span inside the pins. If the hold came from the ad reviewer proposing a boundary past the detected span, confirming at that position is accepted too.
 
-When the ad reviewer proposed a narrower span, the row offers a trimmed confirm that approves only that span. If the hold is a remainder carved out of a larger detection, the proposal is dropped or clamped to the remainder, and the trimmed button is hidden when the proposal does not overlap the held span. Changing the category in the editor records the new category and keeps the ad held; it does not confirm it.
+When the ad reviewer proposed a narrower span, the row offers a trimmed confirm that approves only that span. If the hold is a remainder carved out of a larger detection, the proposal is dropped or clamped to the remainder. The trimmed button is hidden when the proposal does not overlap the held span. Changing the category in the editor records the new category and keeps the ad held; it does not confirm it.
 
 The episode list shows an amber "N held" chip for any episode with pending held ads.
 
@@ -413,7 +434,7 @@ A gap the upstream transcript differential found but no other stage backed carri
 
 ### Partial Detection
 
-When the AI detection pass fails but pattern and cross-fetch evidence already produced cuts, the episode still publishes. An amber "Partial detection" badge appears in the episode header (hover for the failure reason), and a warning banner explains that some ads may remain, with a **Re-run detection** button that reprocesses using the LLM. See [How It Works > Partial Detection](how-it-works.md#partial-detection) for when this happens and the automatic follow-up re-detect.
+When the AI detection pass fails but pattern and cross-fetch evidence already produced cuts, the episode still publishes. An amber "Partial detection" badge appears in the episode header (hover for the failure reason). A warning banner explains that some ads may remain, with a **Re-run detection** button that reprocesses using the LLM. See [How It Works > Partial Detection](how-it-works.md#partial-detection) for when this happens and the automatic follow-up re-detect.
 
 ### Processing stats
 
@@ -429,7 +450,7 @@ Timing columns:
 - The remaining rows do not overlap. Time between stages counts toward run time but appears in no row.
 - A stage configured not to run says Skipped. A missing time in another measured run says Unavailable; a run saved before timing was recorded says Timing unavailable.
 
-Feeds with dynamic ad insertion serve a different copy per download. The Audio length column shows it, and a note calls out when the copy differs from the duration the feed declares. When a run removes far less ad time than the feed's recent average and than the low end of its recent episodes, the episode header shows an amber "Low ad yield" badge with the numbers, so a lightly filled download does not read as a detection failure.
+Feeds with dynamic ad insertion serve a different copy per download. The Audio length column shows it, and a note calls out when the copy differs from the duration the feed declares. The episode header shows an amber "Low ad yield" badge with the numbers. It appears when a run removes far less ad time than the feed's recent average and than the low end of its recent episodes. The badge keeps a lightly filled download from reading as a detection failure.
 
 <a id="low-ad-yield-action"></a>**Low ad yield action.** The same comparison (ad seconds removed against the feed's recent average) can start a rerun. Set it in Settings > General > Global defaults under **When an episode detects fewer ads than usual**, or per feed under **Low ad yield** in Feed Settings. The choices are **Do nothing** (the default), **Redetect ads**, **Reprocess** and **Full analysis**. It fires at most once per episode, only after a run the pipeline started (not a manual reprocess), and never with LLM provider None or in Cue-only mode. See [Environment Variables](environment-variables.md).
 
@@ -443,7 +464,7 @@ The episode header carries up to three spend readouts:
 - **Latest run**: the most recent attempt, a failed one included.
 - **Total spend**: the episode's recorded ledger spend, reading "Recorded so far" while processing. Calls made before the ledger existed are not included.
 
-When some calls in a figure have no resolved price, the readout says "known spend" and an amber **Incomplete** chip marks it, because the amount is a floor. Setting a price for the model (Settings > AI and transcription > AI models) lets subsequent calls resolve their cost; it does not reprice finalized calls or clear their Incomplete status. On the Stats page the Incomplete chip on an episode's cumulative spend is a button listing the calls behind the figure, one row per recorded attempt with its phase, provider and account slot, model, outcome, tokens, cost or "Unknown", and timestamp.
+When some calls in a figure have no resolved price, the readout says "known spend" and an amber **Incomplete** chip marks it, because the amount is a floor. Setting a price for the model (Settings > AI and transcription > AI models) lets subsequent calls resolve their cost. Setting a price does not reprice finalized calls or clear their Incomplete status. On the Stats page the Incomplete chip on an episode's cumulative spend is a button listing the calls behind the figure. The list has one row per recorded attempt with its phase, provider and account slot, model, outcome, tokens, cost or "Unknown", and timestamp.
 ### Search index
 
 Search reads a full-text index. Changes to shows, episodes, transcripts, patterns and sponsors are journaled and applied every 6 hours, so new content can take up to 6 hours to appear in search results. The index is rebuilt in full once a week. A refresh is postponed (up to 12 hours) while an episode is processing. Descriptions are indexed as plain text, so snippets show no HTML tags.
@@ -456,7 +477,7 @@ Filter labels sit above controls in aligned columns on Stats, History, Sponsors,
 
 ### LLM cost ledger
 
-The Stats page has an **LLM cost ledger** card with two paginated tables over the same record of every LLM call, including calls made by runs that later failed or were cancelled.
+The Stats page has an **LLM cost ledger** card with two paginated tables. Both tables cover the same record of every LLM call, including calls made by runs that later failed or were cancelled.
 
 One filter bar drives both tables and the summary line above them:
 
@@ -468,11 +489,11 @@ Above the tables, a line states what the figures cover: "Lifetime spend (all rec
 
 The filters, both tables' sort columns and directions, and both page numbers live in the page's URL, so reloading restores the view and the address is shareable. Only filter values, sort keys and page numbers are written, and defaults are omitted.
 
-The SponsorBlock section shows what SponsorBlock marks did for YouTube episodes: segments cut, time removed, segments by category, lookups still waiting, watching or given up, segments you submitted, and the votes you sent. It reads stored data and ignores the filters, like the AdSieve section. See [YouTube Feeds](youtube-feeds.md#sponsorblock-statistics).
+The SponsorBlock section shows what SponsorBlock marks did for YouTube episodes: segments cut, time removed, segments by category, and lookups still waiting, watching or given up. The section also shows the segments you submitted and the votes you sent. It reads stored data and ignores the filters, like the AdSieve section. See [YouTube Feeds](youtube-feeds.md#sponsorblock-statistics).
 
-A row of section links under the Stats heading jumps to Overview, Charts, Reviewer, Addressing, Audio cues, Spend, System One, Cleanup, Downloads, AdSieve, SponsorBlock or Podcasts, so the ledger is one tap away on a phone. Links are listed only for sections on the page.
+A row of section links under the Stats heading puts the ledger one tap away on a phone. The links jump to Overview, Charts, Reviewer, Addressing, Audio cues, Spend, System One, Cleanup, Downloads, AdSieve, SponsorBlock or Podcasts. Links are listed only for sections on the page.
 
-The AdSieve section ends with a Network group for the whole AdSieve network, not this instance. It lists patterns, sponsors, shows, active users (hint "Pattern or vote accepted"), patterns added in up to the last 7 UTC days (oldest first), the time of the latest change, and the patterns by tier and by category. A caption shows when the totals were last fetched. When AdSieve sync is off or no totals have been fetched yet, the group shows one line saying so and the rest of the section is unchanged.
+The AdSieve section ends with a Network group for the whole AdSieve network, not this instance. It lists patterns, sponsors, shows, active users (hint "Pattern or vote accepted"), and patterns added in up to the last 7 UTC days (oldest first). It also lists the time of the latest change and the patterns by tier and by category. A caption shows when the totals were last fetched. When AdSieve sync is off or no totals have been fetched yet, the group shows one line saying so and the rest of the section is unchanged.
 
 **Provider and model usage** lists one row per provider and model combination, so a model id served by two providers stays two rows. Each row carries call count, distinct episodes, input and output tokens, cost, and these columns:
 
@@ -481,7 +502,7 @@ The AdSieve section ends with a Network group for the whole AdSieve network, not
 
 Expanding a row shows its detail, including cache read, cache write and the hit rate. Every column is sortable server-side, so sorting spans the whole result rather than the current page.
 
-**Episode costs** lists one row per episode with its podcast, the models used, how many runs it took, the latest run's cost, its cumulative cost, and when it last spent anything. The two cost figures diverge once an episode has been reprocessed. The latest-run figure always describes the actual latest run and is not narrowed by the provider or model filter. The cumulative figure sums only the runs matching every filter. Each row links to its episode.
+**Episode costs** lists one row per episode with its podcast, the models used, how many runs it took, the latest run's cost and its cumulative cost. Each row also shows when the episode last spent anything. The two cost figures diverge once an episode has been reprocessed. The latest-run figure always describes the actual latest run and is not narrowed by the provider or model filter. The cumulative figure sums only the runs matching every filter. Each row links to its episode.
 
 #### Downloads section
 
@@ -506,7 +527,7 @@ Every theme and mode on the dashboard. Pick one under Settings, Appearance.
 
 <img src="screenshots/dashboard-themes.png" alt="The dashboard in every theme, light and dark" width="700">
 
-On a device with a side display cutout, Settings > Appearance also offers **Use full width beside a side cutout**. By default the page keeps clear of the cutout. Turning it on lets page content and the bottom tab bar extend into the area beside it, while the header, status bar, menus, dialogs, toasts and the Back to top button stay inside the safe area. The choice is stored in this browser only.
+On a device with a side display cutout, Settings > Appearance also offers **Use full width beside a side cutout**. By default the page keeps clear of the cutout. Turning it on lets page content and the bottom tab bar extend into the area beside it. With it on, the header, status bar, menus, dialogs, toasts and the Back to top button stay inside the safe area. The choice is stored in this browser only.
 
 #### Feed Detail
 | Desktop | Mobile |

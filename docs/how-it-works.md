@@ -119,7 +119,14 @@ A fourth outcome is **held for review**. An ad is held when one of these rules b
 - **Max ad duration** - per-feed rule, off by default (feed settings page). The detection exceeds the feed's cap, even if the model was highly confident.
 - **Cue gating** - per-feed rule, off by default. The feed has cue-gated approval on and the detection has no audio-cue evidence. Manual markers are exempt from cue gating (the duration cap still applies to them). On cue-gated feeds, verification-pass (pass 2) proposals are always held because they cannot carry cue evidence.
 - **Standalone verification-pass miss** - global tunable (Settings > Detection > Ad detection, default 0.60 confidence). A pass-2 detection overlapping no pass-1 marker clears the verification-miss hold floor but not the (off-by-default) autocut floor. Shown with a "Verification catch" chip. See [Verification Pass](#verification-pass).
-- **No splice evidence** - global rule with a per-feed override. A cut of 60 seconds or more from the detector or a learned pattern is held unless the audio shows an edit point near one of its edges: a DAI transition pair, an ad-break cue template, a volume step of 12 dB or more, a splice event, or an overlapping differential region. Intro and outro cues never count. The rule applies only once the feed's splice calibration says `calibrated`, which takes five episodes of stored history. An ad recorded separately and edited in leaves an edit point; one spoken straight through in a single take does not, so a feed whose ads are never joined in has every long cut held. Turn the check off for that feed on its settings page. See [Splice check](configuration.md#splice-check).
+- **No splice evidence** - global rule with a per-feed override. A cut of 60 seconds or more from the detector or a learned pattern is held unless the audio shows an edit point near one of its edges. Any of these counts as an edit point there:
+  - a DAI transition pair
+  - an ad-break cue template
+  - a volume step of 12 dB or more
+  - a splice event
+  - an overlapping differential region
+
+  Intro and outro cues never count. The rule applies only once the feed's splice calibration says `calibrated`, which takes five episodes of stored history. An ad recorded separately and edited in leaves an edit point. One spoken straight through in a single take does not, so a feed whose ads are never joined in has every long cut held. Turn the check off for that feed on its settings page. See [Splice check](configuration.md#splice-check).
 - **Uncorroborated cross-fetch differential region** - global tunable. The two fetches measurably differ, but no other stage, overlap, or matched audio cue backs the region as an ad. See [Cross-Fetch Differential](#cross-fetch-differential).
 - **Uncorroborated transcript differential gap** - global tunable, per-feed override. A block of speech is missing from the publisher's transcript, but no other stage backs the region as an ad. See [Transcript Differential](#transcript-differential).
 - **Unverified pattern bounds** - A text pattern matched only an ad's opening or closing line and has no stored ad length, so the span is only that line. Under 7 seconds and at or above the cut threshold, it is held and the Ad Reviewer looks for the other end. A reviewed span of 7 seconds or more is cut, and a match below the cut threshold is rejected.
@@ -165,7 +172,7 @@ New episodes are checked against known patterns before the LLM is called. Patter
 - **LLM Analysis** - Falls back to AI analysis for uncovered segments
 
 **Fingerprint matching limits:**
-A fingerprint match is measured at one alignment. Where the audio stops agreeing for longer than the gap tolerance setting, the match is split, and each piece must pass the coverage and evidence checks on its own. A short dropout inside an ad is bridged. An ad with a longer damaged stretch is found as shorter pieces, or not at all. When two stored ads overlap in an episode, the stronger match takes the overlap (a full match beats a partial one when it covers at least half of it) and the other keeps the rest if that is at least the minimum ad length. Measured limits:
+A fingerprint match is measured at one alignment. Where the audio stops agreeing for longer than the gap tolerance setting, the match is split, and each piece must pass the coverage and evidence checks on its own. A short dropout inside an ad is bridged. An ad with a longer damaged stretch is found as shorter pieces, or not at all. When two stored ads overlap in an episode, the stronger match takes the overlap (a full match beats a partial one when it covers at least half of it). The other match keeps the rest if that is at least the minimum ad length. Measured limits:
 - On heavily compressed audio, a match edge can stop a few seconds before the ad's real edge. It is not stretched to a nearby LLM edge, because that would bring back cuts that run into show audio. Leaving a little ad in is the safer mistake.
 - When only part of a stored ad is in the episode, a match edge rarely runs into show audio, and then only by a few seconds. This was rare in synthetic tests.
 - When an ad and the show share a music bed or other steady audio, the ad's pattern can also match show audio elsewhere. A match must agree clearly better than the same stretch shifted a few seconds either way. Even so, a false cut of this kind was seen in a small share of synthetic test ad breaks.
@@ -178,7 +185,7 @@ Patterns come in two trust tiers. A pattern is **defined** when a person created
 
 - A defined pattern always cuts its matched segment, overriding whatever action the matched category resolves to under [Segment Categories](#segment-categories) below, including a feed's late keep safety net.
 - An auto-learned pattern respects segment actions for its own category and can be kept or beeped like any other detection.
-- A remove-category marker with real evidence (a fingerprint match, a sponsor text pattern, a sponsor with an active pattern, a confirmation or a reviewer verdict) owns any audio it shares with a keep-category marker. The keep is trimmed around it, and a verification catch for a known sponsor is not dropped for sitting inside a kept span.
+- Real evidence is one of these: a fingerprint match, a sponsor text pattern, a sponsor with an active pattern, a confirmation or a reviewer verdict. A remove-category marker with real evidence owns any audio it shares with a keep-category marker. The keep is trimmed around it. A verification catch for a known sponsor is not dropped for sitting inside a kept span.
 - When a defined pattern's match overlaps an auto-learned one, the defined pattern owns the merged span and the absorbed pattern keeps credit for its own matches. The pass-1 sponsor hint sent to the detection LLM includes a category and opening snippet for defined patterns, only a name for auto-learned ones.
 
 Learning a near-identical match updates the existing pattern instead of inserting a duplicate.
@@ -194,7 +201,7 @@ In the ad editor, you can confirm, reject, or adjust detected ads:
 - **Adjust Boundaries** - Corrects start/end times for an ad; also creates patterns from adjusted boundaries (like confirm), so the learned pattern text and duration match the corrected range
 - **Mark as Not Ad** - Flags as false positive and stores the transcript text. Similar text is automatically excluded in future episodes of the same podcast using TF-IDF similarity matching (cross-episode false positive learning)
 
-Confirm and Adjust learn a new pattern from the episode's word-timed transcript, clipped to the span word by word and split at the marker's merged reads, DAI cuts and brand handoffs, with every piece gated.
+Confirm and Adjust learn a new pattern from the episode's word-timed transcript. The transcript is clipped to the span word by word and split at the marker's merged reads, DAI cuts and brand handoffs, and every piece is gated.
 
 - An edge segment without word times (YouTube captions, a whisper API that returns none) is learned whole, but the pattern's times, duration and fingerprint stay inside the span you confirmed. Automatic learning drops such a segment.
 - An episode without stored segments learns from its timestamped transcript text as one pattern. Text holding several ads is declined because it cannot be split without timing.
@@ -215,7 +222,7 @@ Access the Patterns page from the navigation bar to:
 
 An audio fingerprint is a Chromaprint signature of a known ad. It lives on a pattern, next to the pattern's text, and finds the same ad in a new episode by sound alone, with no transcript and no LLM call. This is the main detector when the LLM provider is [None](llm-providers.md#running-without-an-llm).
 
-**Where a fingerprint comes from.** One is stored when a person or a trusted detector sets an ad's edges on an episode whose original audio is still retained (the global or per-feed "Keep original audio" setting):
+**Where a fingerprint comes from.** A fingerprint is stored when a person or a trusted detector sets an ad's edges. The fingerprint is stored only on an episode whose original audio is still retained (the global or per-feed "Keep original audio" setting), as follows:
 
 | Source | Result |
 |--------|--------|
@@ -228,7 +235,7 @@ An audio fingerprint is a Chromaprint signature of a known ad. It lives on a pat
 | Add audio to pattern, on a text-pattern detection | A fingerprint of the detection's span as shown |
 | AdSieve or imported pattern | None until one of the rows above adds it |
 
-Storing is best effort. The pattern or correction is saved either way. The response says whether audio was stored and, if not, why (no retained original, span shorter than the minimum ad length, too little distinctive audio to ever match, an existing fingerprint, or a failure). After you delete a pattern's audio, the automatic rows above do not recreate it. Adjust and Add audio to pattern do.
+Storing is best effort. The pattern or correction is saved either way. The response says whether audio was stored. If not, it says why (no retained original, span shorter than the minimum ad length, too little distinctive audio to ever match, an existing fingerprint, or a failure). After you delete a pattern's audio, the automatic rows above do not recreate it. Adjust and Add audio to pattern do.
 
 **How a match is measured.** For each active fingerprint in scope, the matcher finds where it lines up with the episode and measures the whole run of agreeing audio. The match reports its measured start and end, similarity (how closely the audio agrees, 0 to 100%) and coverage (the share of the stored ad that was found). It counts only when similarity and coverage reach their settings and enough close agreement backs it.
 
@@ -239,7 +246,7 @@ Storing is best effort. The pattern or correction is saved either way. The respo
 - A very short or low-detail fingerprint that could not pass these checks is refused when stored, since unrelated audio can agree for a few seconds.
 - The marker spans the measured edges, not the stored length.
 
-**Scope.** Audio follows the pattern's scope exactly as text does: a podcast pattern matches only that podcast, a network pattern only podcasts on that network (using the feed's network override when set), and a global pattern everywhere. Matches an older version made outside a pattern's scope are flagged in its history, so you can widen the scope on purpose.
+**Scope.** Audio follows the pattern's scope exactly as text does: a podcast pattern matches only that podcast. A network pattern matches only podcasts on that network (using the feed's network override when set). A global pattern matches everywhere. Matches an older version made outside a pattern's scope are flagged in its history, so you can widen the scope on purpose.
 
 **Controls on a pattern.** Open a pattern on the Patterns page and use its Audio tab:
 
@@ -274,7 +281,7 @@ When enabled (Settings > Transcripts and chapters > Generate chapters, on by def
 - **Always generate**: produces AI chapters regardless.
 - **Off**: writes no chapters for episodes processed after the switch.
 
-On the generate path, an LLM finds topic transitions in the transcript, anchors them to any timestamps the show lists in its description, and titles each chapter, keeping them at least three minutes apart.
+On the generate path, an LLM finds topic transitions in the transcript and anchors them to any timestamps the show lists in its description. It also titles each chapter and keeps the chapters at least three minutes apart.
 
 When the description has timestamps, the chapters LLM reads it once and lists the parts the show gives start times for, with a short title for each.
 
@@ -286,7 +293,7 @@ When the description has timestamps, the chapters LLM reads it once and lists th
 - An Intro chapter covers any stretch before the first listed topic.
 - These chapters never trigger a chapter trim. A feed can turn them off (Feed Settings > Chapters > Chapters from show notes).
 
-Chapters are served as a `podcast:chapters` JSON file and embedded in the MP3 as ID3 frames for players like Castro that only read embedded chapters. Re-running chapters from the episode page updates both. Timestamps in the episode description, such as "12:34 Topic" lines, are shifted by the same cuts in the served feed so they still point at the right moment; clock times like "10:00 AM" are left alone. The Chapters Model in Settings picks the model; a small model like Haiku works well.
+Chapters are served as a `podcast:chapters` JSON file and embedded in the MP3 as ID3 frames for players like Castro that only read embedded chapters. Re-running chapters from the episode page updates both. Timestamps in the episode description, such as "12:34 Topic" lines, are shifted by the same cuts in the served feed so they still point at the right moment. Clock times like "10:00 AM" are left alone. The Chapters Model in Settings picks the model; a small model like Haiku works well.
 
 Regenerate chapters starts on demand, outside the processing queue. Each attempt records its own result, usage, and episode log when log storage is enabled. It respects provider rate-limit holds and will not start while the episode is processing or regenerating chapters.
 
@@ -301,7 +308,7 @@ Audio analysis runs automatically on every episode (lightweight, uses only ffmpe
 - **Volume Analysis** - Detects loudness anomalies using EBU R128 measurement. Identifies sections mastered at different levels than the content baseline.
 - **Transition Detection** - Finds abrupt frame-to-frame loudness jumps that indicate dynamically inserted ad (DAI) boundaries. Pairs up/down transitions into candidate ad regions.
 - **Audio Enforcement** - After LLM detection, uncovered audio signals with ad language in the transcript are promoted to ads. DAI transitions with high confidence (>=0.8) or sponsor matches are also promoted. Existing ad boundaries are extended when signals partially overlap.
-- **Audio Cue Templates** - When a feed has a learned cue template (a marked ding or stinger), an MFCC matcher finds that exact sound across the episode and snaps a detected ad's edges to the nearest high-confidence cue, capped by the reviewer's max boundary shift. The cue never cuts on its own. See [Audio Cue Detection](audio-cues.md) for setup, cue types, and the opt-in cue-pair option.
+- **Audio Cue Templates** - When a feed has a learned cue template (a marked ding or stinger), an MFCC matcher finds that exact sound across the episode. It snaps a detected ad's edges to the nearest high-confidence cue, capped by the reviewer's max boundary shift. The cue never cuts on its own. See [Audio Cue Detection](audio-cues.md) for setup, cue types, and the opt-in cue-pair option.
 
 ### Nearby-Ad Merge
 
@@ -350,7 +357,7 @@ Kept markers also act as barriers for the cuts around them:
 
 - Edge refinement, the snap to 0:00 and the boundary extensions do not grow a cut into a kept marker.
 - The filler-gap, same-sponsor and validator merges do not join two cuts across one.
-- A heuristic pre- or post-roll, or a VAD head, tail or signoff gap marker, whose span overlaps a kept marker is not created, and a VAD gap extension stops at it.
+- A heuristic pre- or post-roll, or a VAD head, tail or signoff gap marker, whose span overlaps a kept marker is not created. A VAD gap extension stops at a kept marker.
 
 So an ad between two kept segments stays its own marker and is cut only if it qualifies on its own.
 
@@ -362,9 +369,9 @@ Dynamically inserted ads (DAI) are spliced into the audio by the publisher's ad 
 
 Every silence-delimited block in the run file is probed against the refetch and carries its own measured correlation. A region becomes a candidate only when its correlation is at or below the **Correlation ceiling** setting (default 0.60). Qualifying blocks that touch merge into one candidate span. A candidate too stale to score cleanly (for example after a different-length ad swap shifted the rest of the file) gets one retry with a widened search window.
 
-A candidate cuts outright when it overlaps a marker another stage already found. Otherwise it holds for review, unless it is shorter than the **Hold minimum length** setting (default 10 seconds, 0 disables the floor), in which case it is dropped as likely re-roll noise. See [Configuration > Detection Tuning](configuration.md#detection-tuning) for both controls.
+A candidate cuts outright when it overlaps a marker another stage already found. Otherwise it holds for review. The exception is a candidate shorter than the **Hold minimum length** setting (default 10 seconds, 0 disables the floor), which is dropped as likely re-roll noise. See [Configuration > Detection Tuning](configuration.md#detection-tuning) for both controls.
 
-Corroboration by audio cues: on a feed with cue templates configured, a candidate cuts instead of holding when its start or end lands within the normal cue-snap window of a template cue, or when it is bracketed by a break-start/break-end cue pair. The refetch is scanned for the same template cues as the primary download, and when the same cue is found in both, the offset between positions re-anchors the comparison timeline, absorbing fetch-to-fetch timing drift. **Cross-fetch differential detection is more accurate on feeds with cue templates configured**, since cues also help bound DAI slots. On any feed with heavy dynamic ad insertion, set cues up first (see [Audio Cue Detection](audio-cues.md)) before tuning the differential thresholds.
+Corroboration by audio cues: on a feed with cue templates configured, a candidate cuts instead of holding in either of these cases. Its start or end lands within the normal cue-snap window of a template cue, or it is bracketed by a break-start/break-end cue pair. The refetch is scanned for the same template cues as the primary download. When the same cue is found in both, the offset between positions re-anchors the comparison timeline, absorbing fetch-to-fetch timing drift. **Cross-fetch differential detection is more accurate on feeds with cue templates configured**, since cues also help bound DAI slots. On any feed with heavy dynamic ad insertion, set cues up first (see [Audio Cue Detection](audio-cues.md)) before tuning the differential thresholds.
 
 Corroboration by language: on a feed with a pinned transcription language, a stretch that came back empty or nearly empty is transcribed a second time with language detection on. When the recovered speech is in another language, runs for 5 seconds or more and overlaps a candidate, the candidate cuts. Without a candidate, that speech stays in the audio. Parakeet reports no language, so this applies to the Whisper backends.
 
@@ -376,7 +383,7 @@ The global setting (Settings > Global defaults > Cross-fetch diff) has three pos
 
 New feeds and feeds set to Inherit use that choice; an explicit feed setting overrides it. The panel shows whether the stage currently runs on the feed. The trade-off is bandwidth: every new episode is downloaded twice, which also doubles the feed's download count in the publisher's stats.
 
-Each detection found this way is tagged with the cross-fetch stage in the ad list, and the episode header shows a "Cross-fetch: N inserted" badge when the comparison found differing regions.
+Each detection found this way is tagged with the cross-fetch stage in the ad list. The episode header shows a "Cross-fetch: N inserted" badge when the comparison found differing regions.
 
 Rejecting a differential detection as not an ad, held or not, still blocks that episode-region from re-surfacing. It does not seed cross-episode false-positive text, because it was only a candidate and should not suppress matching on other episodes of the feed.
 
@@ -408,7 +415,7 @@ The mode is experimental: spot-check the first few episodes after enabling it.
 
 ### Skip Ad Detection
 
-Setting the per-feed **Processing mode** to Skip ad detection (Feed page > Feed Settings) keeps transcription, transcripts, and chapters but skips every detection stage: first-pass detection, verification pass, audio-cue analysis, and the cross-fetch second download. No ads are detected or cut. The only cuts are the feed's own Chapter trim and description trim rules, so without them the served audio matches the original. Chapters still make their own LLM call.
+Setting the per-feed **Processing mode** to Skip ad detection (Feed page > Feed Settings) keeps transcription, transcripts, and chapters. That mode skips every detection stage: first-pass detection, verification pass, audio-cue analysis, and the cross-fetch second download. No ads are detected or cut. The only cuts are the feed's own Chapter trim and description trim rules, so without them the served audio matches the original. Chapters still make their own LLM call.
 
 **Use publisher transcript and chapters** (Settings > Output > Transcripts and chapters, per-feed override in Feed Settings, off by default) changes where a Skip ad detection feed gets them. It applies only in this mode; every other mode ignores it.
 
@@ -439,11 +446,11 @@ The verification pass is a second detection sweep over the already-cut audio, so
 Skipping also changes two things:
 
 - Ads the first pass missed stay in the audio, since nothing re-scans the output.
-- A held differential detection that pass 2 would have corroborated and auto-approved waits on the review queue instead, so a feed on this setting can accumulate holds pass 2 would have cleared.
+- A held differential detection that pass 2 would have corroborated and auto-approved waits on the review queue instead. A feed on this setting can therefore accumulate holds pass 2 would have cleared.
 
 Runs that skipped the pass are labelled "(no verification)" in the episode's run list. They record no verification result rather than a zero, which would read as a clean second scan.
 
-The five processing modes (standard, keep content only, skip ad detection, pass-through and cue-only) are one **Processing mode** select; see [Episode Processing Workflows](workflows.md#processing-modes). When the REST API's underlying flags (`passthroughEnabled`, `skipAdDetection`, `detectionMode`) are set independently, pass-through beats skip ad detection, skip ad detection beats keep-content, and keep-content beats cue-only (a feed set to keep-content with skip on detects nothing).
+The five processing modes (standard, keep content only, skip ad detection, pass-through and cue-only) are one **Processing mode** select; see [Episode Processing Workflows](workflows.md#processing-modes). When the REST API's underlying flags (`passthroughEnabled`, `skipAdDetection`, `detectionMode`) are set independently, they combine as follows. Pass-through beats skip ad detection, skip ad detection beats keep-content, and keep-content beats cue-only (a feed set to keep-content with skip on detects nothing).
 
 ---
 

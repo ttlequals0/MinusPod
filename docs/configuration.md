@@ -68,7 +68,7 @@ A new episode is auto-queued only if it was published within the auto-process wi
 - Applies once per feed, on the first successful refresh of a feed added through Add feed, a YouTube add or an OPML import.
 - Feeds created by a configuration import, the recents feed and local feeds are excluded.
 - It follows the feed's filters: an episode hidden by the title or description filters or the duration limits is not queued.
-- Nothing is queued while auto-process is off for the feed, and that refresh still uses up the one chance.
+- Nothing is queued while auto-process is off for the feed. The backfill stays pending and runs on the first refresh after auto-process is turned on.
 - An episode the age window already queued counts toward N. With N at 3, a feed that has 2 episodes inside the window gets those 2 plus 1 older one.
 
 ### Audio leveling
