@@ -214,7 +214,7 @@ Key endpoints:
 - `POST /api/v1/feeds/{slug}/episodes/{id}/cue-candidates/dismiss` - Dismiss a candidate sound feed-wide (`start_s`, `end_s`, optional `label`; spans over 120 seconds are rejected). Stores the span's fingerprint from the retained original; future candidate scans suppress matching sounds
 - `GET /api/v1/feeds/{slug}/cue-candidate-dismissals` - List the feed's dismissed sounds, newest first
 - `DELETE /api/v1/cue-candidate-dismissals/{id}` - Undo a dismissal; the sound becomes suggestible again
-- `POST /api/v1/feeds/{slug}/episodes/{id}/cue-scan` - Diagnostic: run every enabled template against an episode and return per-template peak scores and match times (optional `scoreThreshold` override)
+- `POST /api/v1/feeds/{slug}/episodes/{id}/cue-scan` - Runs every enabled template against an episode as a diagnostic and returns per-template peak scores and match times (optional `scoreThreshold` override)
 - `POST /api/v1/feeds/{slug}/episodes/{id}/cue-template-preview` - Run a single template (`templateId`) against an episode
 - `POST /api/v1/feeds/{slug}/cue-cross-episode-scan` - Full-body cross-episode scan for recurring segments (`episodeIds`, 2-5). See [Finding cues across episodes](audio-cues.md#finding-cues-across-episodes)
 - `POST /api/v1/feeds/{slug}/cue-templates/{id}/optimize-window` - Find the capture window with the best mean match score. See [Optimizing the cue window](audio-cues.md#optimizing-the-cue-window)
@@ -1126,7 +1126,7 @@ By default the failure and alert events, including `Queue Held`, `Queue Resumed`
 Pushover ingests webhooks natively with data extraction selectors, so MinusPod's default JSON payload works without a custom template.
 
 1. Create a webhook at [pushover.net/dashboard](https://pushover.net/dashboard) and copy its URL.
-2. In MinusPod, open Settings > Data and security > Notifications > **Webhooks**: paste the URL, select events, **leave payload template blank**.
+2. In MinusPod, open Settings > Data and security > Notifications > **Webhooks**: paste the URL, select events, leave payload template blank.
 3. Click Test in MinusPod to fire a sample payload to Pushover.
 4. In Pushover, load the last payload and configure data extraction selectors:
 

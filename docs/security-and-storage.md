@@ -94,7 +94,7 @@ Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over t
 
 ### Client IP for login lockout
 
-The login lockout (5 fails / 15 min / 15 min block) keys on `request.remote_addr`, which is the real client only in some setups:
+The login lockout blocks an address for 15 minutes after 5 failed logins within 15 minutes. It keys on `request.remote_addr`, which is the real client only in some setups:
 
 - Direct exposure (no proxy, ports published): `remote_addr` is the client. No config needed.
 - Docker with published ports and no reverse proxy: `remote_addr` is the Docker bridge gateway; lockout will not fire. A startup WARN surfaces this. Deploy behind a proxy or switch to `network_mode: host`.
@@ -226,7 +226,7 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, which Compose sets and a source run does not. On an internet-reachable server that can get expensive.
+By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, which Compose sets and a source run does not. On an internet-reachable server, strangers can run up provider costs.
 
 Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
 
@@ -375,7 +375,7 @@ Encrypted `MPBK02` backup files use AES-GCM with a key derived from the encrypti
 1. The encrypted file.
 2. The same passphrase that produced it: your `MINUSPOD_MASTER_PASSPHRASE`, or the generated key. `decrypt_backup.py` finds it the way `restore_backup.py` does. `decrypt_backup_standalone.py` has no app imports, so for a generated key set `MINUSPOD_MASTER_PASSPHRASE` to the key when you run it.
 
-The ship-in-repo CLI handles this:
+The script in the repo handles this:
 
 ```bash
 MINUSPOD_MASTER_PASSPHRASE=your-passphrase \

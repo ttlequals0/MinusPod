@@ -143,9 +143,9 @@ A worker killed by the kernel's OOM handler is recovered at the next restart or 
 
 ### Claude API errors
 
-- **Rate limited** - Built-in exponential backoff, wait 60s
-- **Authentication** - Check ANTHROPIC_API_KEY is valid
-- **Timeout** - Episode may be too long, try smaller segments
+- Rate limited: built-in exponential backoff, wait 60s
+- Authentication: check ANTHROPIC_API_KEY is valid
+- Timeout: the episode may be too long, try smaller segments
 
 ### GPU not detected
 

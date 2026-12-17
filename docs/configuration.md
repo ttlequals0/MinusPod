@@ -65,10 +65,10 @@ A new episode is auto-queued only if it was published within the auto-process wi
 
 **Episodes to process when a feed is added.** 0 to 25, default 0 (off), set in Settings > Global defaults. API: `feedAddBackfillCount` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 25 is a 400. It queues the newest N episodes of a new feed regardless of age, in addition to the auto-process window.
 
-- It applies once per feed, on the first successful refresh of a feed added through Add feed, a YouTube add or an OPML import.
-- It does not apply to feeds created by a configuration import, the recents feed or local feeds.
+- Applies once per feed, on the first successful refresh of a feed added through Add feed, a YouTube add or an OPML import.
+- Feeds created by a configuration import, the recents feed and local feeds are excluded.
 - It follows the feed's filters: an episode hidden by the title or description filters or the duration limits is not queued.
-- It does nothing while auto-process is off for the feed, and that refresh still uses up the one chance.
+- Nothing is queued while auto-process is off for the feed, and that refresh still uses up the one chance.
 - An episode the age window already queued counts toward N. With N at 3, a feed that has 2 episodes inside the window gets those 2 plus 1 older one.
 
 ### Audio leveling
@@ -253,7 +253,7 @@ The setting is global and also applies to reviewer, chapter and verification cal
 
 #### Precise cut edges
 
-Under Global defaults in Settings. API: `preciseCutEdges` on `PUT /api/v1/settings/ad-detection` (default off). Moves each cut edge up to 1.5 s into the nearest pause beside a word or sentence boundary so no cut splits a word. It also re-decodes near-empty transcript lines during hole repair and shortens the fade beside a moved edge. When no 20 dB pause qualifies, it checks shallower pauses and the quietest frame of the edge's word gap, prefers near-digital DAI splices over late word times, and joins plain cuts with an equal-power crossfade. Two global defaults under Precise cut edges tune it: **Pause drop below speech (dB)** (`cutEdgePauseDropDb`, 6 to 40, default 15) and **Cut edge crossfade (ms)** (`cutEdgeCrossfadeMs`, 0 to 200, default 40; 0 keeps plain cuts). It applies to all feeds. The audio around each cut edge is read to find the pause.
+Under Global defaults in Settings. API: `preciseCutEdges` on `PUT /api/v1/settings/ad-detection` (default off). Moves each cut edge up to 1.5 s into the nearest pause beside a word or sentence boundary so no cut splits a word. It also re-decodes near-empty transcript lines during hole repair and shortens the fade beside a moved edge. When no 20 dB pause qualifies, it checks shallower pauses and the quietest frame of the edge's word gap. Near-digital DAI splices are preferred over late word times. Plain cuts are joined with an equal-power crossfade. Two global defaults under Precise cut edges tune it: **Pause drop below speech (dB)** (`cutEdgePauseDropDb`, 6 to 40, default 15) and **Cut edge crossfade (ms)** (`cutEdgeCrossfadeMs`, 0 to 200, default 40; 0 keeps plain cuts). It applies to all feeds. The audio around each cut edge is read to find the pause.
 
 #### Env-var defaults
 
@@ -1055,6 +1055,7 @@ API: `GET/PUT /api/v1/settings/processing-schedule`. See [API & Webhooks](api-an
 ## Whisper Pool
 
 Off by default. With a remote Whisper backend (`WHISPER_BACKEND=openai-api`) that accepts several requests at once, the pool lets MinusPod process more than one episode at a time and share one cap on in-flight transcription requests between them. Configure it in **Settings > Transcription** under the remote backend fields.
+
 | Setting | Env | Default | Notes |
 |---|---|---|---|
 | Whisper pool | `WHISPER_POOL_ENABLED` | off | Nothing below applies while this is off or the backend is local. |
