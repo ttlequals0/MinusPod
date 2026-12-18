@@ -1130,7 +1130,7 @@ MinusPod can snapshot its SQLite database to a directory on a cron schedule. Off
 |---|---|---|
 | Enabled | off | Turn on the cron schedule. Back up now works regardless. |
 | Schedule | `30 3 * * *` | Cron expression, interpreted as UTC. |
-| Destination | `/app/data/backups` | Directory path inside the container. Empty uses the default. A directory MinusPod serves over HTTP, or one inside it, is refused. |
+| Destination | `/app/data/backups` | Directory path inside the container. Empty uses the default (`backups` in the data folder, which is `~/Library/Application Support/MinusPod` in the macOS app). A directory MinusPod serves over HTTP, or one inside it, is refused. |
 | Keep last | 1 | 1 overwrites a single file; higher keeps timestamped copies and prunes the oldest. |
 
 Cron examples (all UTC):

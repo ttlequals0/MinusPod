@@ -7,6 +7,7 @@
 ## Contents
 
 - [Choose a setup](#choose-a-setup)
+- [macOS app](#macos-app)
 - [Requirements](#requirements)
 - [Parakeet sizing](#parakeet-sizing)
 - [Checking resource use](#checking-resource-use)
@@ -27,6 +28,34 @@
   - The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise.
 
 A fresh install without an LLM usually finishes a regular podcast episode with zero ads found, because no known pattern matched. Use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](llm-providers.md#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](llm-providers.md#running-without-an-llm).
+
+## macOS app
+
+A native app for Apple silicon Macs on macOS 14 or later. It bundles Python, ffmpeg and the transcription runtime (MLX Whisper and Parakeet), so it needs no Docker, environment variables or terminal.
+
+1. Open the DMG and drag MinusPod to Applications.
+2. Double-click MinusPod. It shows a Dock icon and a menu bar item, and the browser opens on first-time setup.
+3. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
+4. Choose an AI provider under Settings > AI and transcription, or finish later.
+
+The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the web UI.
+
+| Menu item | What it does |
+|---|---|
+| Open MinusPod | Opens the web UI in the browser |
+| Copy Address for Other Devices | Copies the address podcast apps on other devices use |
+| Allow Other Devices on My Network | On by default. Turn it off to make the server reachable from this Mac only |
+| Open at Login | Starts the app when you log in |
+| Show Log, Open Data Folder | Opens the log file or the data folder |
+| Restart Server | Restarts the bundled server |
+| Quit | Stops the server and frees the port |
+
+| Item | Location |
+|---|---|
+| Data (database, encryption key, audio) | `~/Library/Application Support/MinusPod` |
+| Logs | `~/Library/Logs/MinusPod` |
+
+To uninstall, quit the app and delete it from Applications. The data folder stays until you delete it. If the app is force-quit, the next launch stops the server it left behind.
 
 ## Requirements
 

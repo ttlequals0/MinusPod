@@ -1,6 +1,6 @@
 # macOS app packaging
 
-Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` and a DMG. The app is a menu bar launcher (`launcher/`) that starts the bundled Python server on `127.0.0.1:8000`.
+Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` and a DMG. The app (`launcher/`) shows in the Dock and the menu bar and starts the bundled Python server on port 8000. The server binds all interfaces by default, and only `127.0.0.1` when "Allow Other Devices on My Network" is off. Clicking the Dock icon opens the web UI.
 
 ## Scripts
 
@@ -9,7 +9,7 @@ Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` 
 | `versions.env` | Pinned versions and SHA-256 checksums for every downloaded source and runtime |
 | `build_ffmpeg.sh` | Builds static `ffmpeg` and `ffprobe` (LGPL) and a static libmp3lame into `dist/macos-cache/prefix` |
 | `build_chromaprint.sh` | Builds `libchromaprint.dylib` (vDSP FFT) and `fpcalc` linked against the static ffmpeg libraries |
-| `build_app.sh` | Assembles `dist/MinusPod.app`: Python runtime, dependencies, app files, frontend, tools, launcher, icon, `Info.plist` |
+| `build_app.sh` | Assembles `dist/MinusPod.app`: Python runtime, dependencies, app files, frontend, tools, launcher, icon (built from `AppIcon.png`), `Info.plist` |
 | `sign_and_package.sh` | Signs every Mach-O inside-out with the hardened runtime, builds `dist/MinusPod-<version>-arm64.dmg`, notarizes when credentials are set |
 | `smoke_test.sh` | Starts the bundled server, waits for `/api/v1/health`, runs each bundled tool, and rejects load commands that point at Homebrew or `/usr/local` |
 | `requirements-macos.txt` | Hash-pinned MLX Whisper and its runtime dependencies, installed after `requirements.txt` |
