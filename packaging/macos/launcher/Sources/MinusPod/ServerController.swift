@@ -27,6 +27,7 @@ final class ServerController {
     func start() {
         guard pid == 0 else { return }
         let port = Settings.port
+        Self.stopOrphanedServer()
         if !Self.portIsFree(port) {
             setState(.stopped)
             onPortBusy?(port)
@@ -71,6 +72,7 @@ final class ServerController {
     private func waitForGroupExit(deadline: Date, completion: @escaping () -> Void) {
         if groupID == 0 || !Self.groupExists(groupID) {
             if pid == 0 { groupID = 0 }
+            try? FileManager.default.removeItem(at: Settings.pidFile)
             setState(.stopped)
             completion()
             return
@@ -79,6 +81,7 @@ final class ServerController {
             kill(-groupID, SIGKILL)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.groupID = 0
+                try? FileManager.default.removeItem(at: Settings.pidFile)
                 self?.setState(.stopped)
                 completion()
             }
@@ -86,6 +89,22 @@ final class ServerController {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             self?.waitForGroupExit(deadline: deadline, completion: completion)
+        }
+    }
+
+    // A force-killed launcher leaves its server holding the port; stop it before starting a new one.
+    private static func stopOrphanedServer() {
+        guard let text = try? String(contentsOf: Settings.pidFile, encoding: .utf8),
+              let old = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), old > 1 else { return }
+        defer { try? FileManager.default.removeItem(at: Settings.pidFile) }
+        var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(old, &buf, UInt32(buf.count)) > 0,
+              String(cString: buf).hasSuffix("/Contents/Resources/python/bin/python3.12") else { return }
+        kill(-old, SIGTERM)
+        for _ in 0..<50 where groupExists(old) { usleep(100_000) }
+        if groupExists(old) {
+            kill(-old, SIGKILL)
+            usleep(300_000)
         }
     }
 
@@ -144,6 +163,8 @@ final class ServerController {
         }
         pid = child
         groupID = child
+        try? FileManager.default.createDirectory(at: Settings.dataDir, withIntermediateDirectories: true)
+        try? "\(child)".write(to: Settings.pidFile, atomically: true, encoding: .utf8)
         watchExit(of: child)
         return true
     }

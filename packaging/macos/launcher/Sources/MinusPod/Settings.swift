@@ -39,6 +39,8 @@ enum Settings {
             .appendingPathComponent("Library/Application Support/MinusPod", isDirectory: true)
     }
 
+    static var pidFile: URL { dataDir.appendingPathComponent("server.pid") }
+
     static var uiURL: URL { URL(string: "http://localhost:\(port)/ui/")! }
     static var healthURL: URL { URL(string: "http://127.0.0.1:\(port)/api/v1/health")! }
 }
