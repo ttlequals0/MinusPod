@@ -1,0 +1,21 @@
+# Installed with --no-deps --require-hashes after requirements.txt. mlx-whisper itself needs torch only for
+# an unused conversion module, so torch is left out. mlx wheels are pinned to the macosx_14_0 build.
+mlx-whisper==0.4.3 \
+    --hash=sha256:6b82b6597a994643a3e5496c7bc229a672e5ca308458455bfe276e76ae024489
+mlx==0.32.5 \
+    --hash=sha256:d3564cd8286642ce93d74f7a303899c15a45705278766a09c34fa155da4489c4
+mlx-metal==0.32.5 \
+    --hash=sha256:c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787
+numba==0.68.1 \
+    --hash=sha256:7de5e5d00e6c8967fc861be2a015eb8ad701ab3cf65d7f4a2c4d950990cf65d3
+llvmlite==0.50.0 \
+    --hash=sha256:55f50a6b7c0b8de88b05d6bc407d70a60486ce024013997dc97e202bd187c75b
+tiktoken==0.14.0 \
+    --hash=sha256:d6cebe67765569df3dafac8474e4eccf5c19d24140492567a5e58a11445732a4
+more-itertools==11.2.1 \
+    --hash=sha256:35a7377edd1dd6608dcb2cdf534ded55ea32d49448875ad042cd3f879fb1ded0
+regex==2026.12.10 \
+    --hash=sha256:3c9f1356cb41aa133e8975280eef9405223967ffd55d0f7601436f8768fa7b69 \
+    --hash=sha256:a1a22e5105fe789e4046465a19eabbc1e78b6ee1a8ee9bf9fd92bbd59ab85ef9
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
