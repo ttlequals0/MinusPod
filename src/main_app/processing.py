@@ -74,6 +74,7 @@ from main_app import hard_timeout
 from main_app.pipeline import cancel_outcome, common, transcribe, signals, detect, review, cuts, keep_rules, verify, publish, finalize, admission, failure, recut
 from main_app.pipeline import sponsorblock as sb_stage
 # Stage modules resolve every singleton through this module (pipeline.shared).
+import streaming_jit
 from main_app import (db, storage, transcriber, ad_detector, audio_processor,
                       status_service, shutdown_event)
 # Patch surface: tests rebind processing.<name>; pipeline.shared proxies read it here.
@@ -188,16 +189,20 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         return False, "shutdown_draining"
     if is_processing_paused(db):
         return False, "processing_paused"
-    if is_schedule_closed(db):
-        return False, "outside_schedule"
 
     # Only the leader's dispatcher refreshes on a loop, so a non-leader worker
     # would otherwise hold whatever settings it saw at boot. TTL-throttled.
     get_pool().refresh()
 
     # Check if already processing this episode
+    episode_row = db.get_episode_state(slug, episode_id) or {}
     if queue.is_processing(slug, episode_id) or hard_timeout.has_live_orphan(slug, episode_id):
         return False, "already_processing"
+
+    # The processing schedule holds queued/automatic work, not interactive
+    # plays: a streaming JIT request outside the window still streams.
+    if episode_row.get('reprocess_mode') != 'streaming' and is_schedule_closed(db):
+        return False, "outside_schedule"
 
     # Only the background leader runs episodes, so every per-run state and
     # every GPU model lives in one process. Callers enqueue on any refusal.
@@ -224,7 +229,14 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
 
     # The lane is fixed here, once, and bounds only that lane's runs.
     lane = lane or admission.resolve_admission_lane(slug, episode_id)
-    run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=get_pool().max_episodes)
+    # Streaming JIT runs admit past the drainer slot (one extra lease): a play
+    # request must not wait minutes behind a classic run for its first audio.
+    # Every lease invariant is kept, and classic callers still pass the
+    # un-raised limit, so the pool's own concurrency is unchanged.
+    slot_limit = get_pool().max_episodes
+    if episode_row.get('reprocess_mode') == 'streaming':
+        slot_limit += 1
+    run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=slot_limit)
     if not run_id:
         current = queue.get_current(lane)
         if current:
@@ -360,6 +372,22 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         elif sb_markers:
             sb_stage.release_recheck_markers(slug, episode_id)
         return recut_ok
+
+    if reprocess_mode == 'streaming' and streaming_jit.streaming_enabled(db):
+        # Streaming JIT (#1235): chunked pipeline serving cut
+        # audio to the held connection. Persists the transcript and markers;
+        # the streamed file is published as the episode's processed audio.
+        streaming_jit.run_streaming_episode(
+            db, storage, transcriber, ad_detector,
+            slug, episode_id, episode_url, episode_title, podcast_name,
+            episode_description, episode_artwork_url,
+            cancel_event=cancel_event)
+        return
+
+    # A streaming stamp survives a later Stream JIT disable: drain such
+    # episodes through the classic pipeline instead of streaming.
+    if reprocess_mode == 'streaming':
+        reprocess_mode = None
 
     podcast_settings = db.get_podcast_by_slug(slug)
     podcast_description = (podcast_settings or {}).get('description') or None

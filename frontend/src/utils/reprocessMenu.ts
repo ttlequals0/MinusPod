@@ -75,6 +75,7 @@ export const REPROCESS_MODE_LABELS: Record<string, string> = {
   reprocess: 'Reprocess',
   full: 'Full reprocess',
   recut: 'Recut audio',
+  streaming: 'Streaming (fast)',
   llm: 'Re-detect ads',
   chapters: 'Chapter regeneration',
   passthrough: 'Passthrough',
@@ -85,7 +86,7 @@ export function reprocessModeLabel(mode: string): string {
   return REPROCESS_MODE_LABELS[mode] ?? sentenceCase(mode.replace(/_/g, ' '));
 }
 
-export type ReprocessMenuMode = 'reprocess' | 'full' | 'recut' | 'llm';
+export type ReprocessMenuMode = 'reprocess' | 'full' | 'recut' | 'llm' | 'streaming';
 
 // Modes with LLM ad detection disabled server-side; retrying detection 409s.
 const REDETECT_OFF_LABELS: Partial<Record<ProcessingMode, string>> = {
@@ -156,8 +157,14 @@ export function reprocessMenuItems(
       tooltip: offTooltip ?? copy.redetect.tooltip,
       mode: 'llm',
     },
+    streaming: {
+      title: REPROCESS_MODE_LABELS.streaming,
+      subtitle: 'Live cut preview, published after',
+      tooltip: 'Stream the ad-cut audio live while it processes (chunked pipeline); the published episode follows when done',
+      mode: 'streaming',
+    },
   };
-  return (['reprocess', 'full', 'recut', 'llm'] as const)
+  return (['reprocess', 'full', 'recut', 'llm', 'streaming'] as const)
     .filter((m) => modes.includes(m))
     .map((m) => items[m])
     .filter((i): i is ReprocessMenuItem => i !== null);

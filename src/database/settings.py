@@ -529,6 +529,30 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='1440', env='RETENTION_PERIOD', seeded=True),
     'keep_original_audio': SettingSpec(
         default='true', seeded=True, resettable=False),
+    'stream_jit_enabled': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key='streamJitEnabled',
+        payload_factory=lambda: coerce_bool_setting(
+            resolve_env_backed_default('stream_jit_enabled'))),
+    'stream_bitrate': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key='streamBitrate',
+        payload_factory=lambda: resolve_env_backed_default('stream_bitrate')),
+    'stream_chunk_seconds': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key='streamChunkSeconds',
+        payload_factory=lambda: int(resolve_env_backed_default('stream_chunk_seconds'))),
+    'stream_download_mode': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key=None,
+        payload_factory=lambda: resolve_env_backed_default('stream_download_mode')),
+    'stream_first_chunk_seconds': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key='streamFirstChunkSeconds',
+        payload_factory=lambda: int(resolve_env_backed_default('stream_first_chunk_seconds'))),
+    'episode_stream_player_enabled': SettingSpec(
+        default='false', seeded=True, resettable=False,
+        payload_key='episodeStreamPlayerEnabled', payload_kind='bool'),
     'offline_queue_enabled': SettingSpec(
         default='false', seeded=True, resettable=False),
     'offline_queue_ttl_hours': SettingSpec(

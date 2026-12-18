@@ -665,6 +665,16 @@ A YouTube feed can override the delay, probe attempts, probe interval, LLM fallb
 - API: `GET` and `PUT /api/v1/settings/youtube`. `POST /api/v1/settings/youtube/reset` restores the settings in this table; see [YouTube Feeds](youtube-feeds.md#yt-dlp) for what it keeps.
 - Per-feed fields on `PATCH /api/v1/feeds/{slug}` are listed in [YouTube Feeds](youtube-feeds.md#per-feed-overrides).
 
+### Streaming JIT
+
+`STREAM_JIT_ENABLED` (default `false`): when `true`, requests for unprocessed
+episodes hold the requesting HTTP session open and send cut (processed,
+ad-free) audio as it becomes ready, instead of returning 503. See
+[How it works > Streaming JIT](/how-it-works/#streaming-jit). Chunk size,
+lookahead and the stream bitrate are operator settings under Settings >
+Streaming; the streamed file becomes the episode's processed audio when the
+run finishes.
+
 ### Per-feed retention
 
 Global retention is in Settings > Data and security > Storage and retention and applies to every feed. A feed can override it with the **Retention** control on its settings page:

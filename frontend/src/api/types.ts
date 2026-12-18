@@ -1092,6 +1092,11 @@ export interface Settings {
   sessionLifetimeHours: SettingValueRange;
   sessionRememberDays: SettingValueRange;
   audioBitrate: SettingValue;
+  streamJitEnabled: SettingValueBoolean;
+  episodeStreamPlayerEnabled: SettingValueBoolean;
+  streamFirstChunkSeconds: SettingValueNumber;
+  streamBitrate: SettingValue;
+  streamChunkSeconds: SettingValue;
   audioEncoderCompressionLevel: SettingValue;
   audioReplacementSoundEnabled: SettingValueBoolean;
   audioMp3StreamCopyEnabled: SettingValueBoolean;
@@ -1352,6 +1357,11 @@ export interface Settings {
     whisperComputeType: string;
     whisperDevice: string;
     audioBitrate: string;
+    streamFirstChunkSeconds: number;
+    streamJitEnabled: boolean;
+    episodeStreamPlayerEnabled: boolean;
+    streamBitrate: string;
+    streamChunkSeconds: number;
     audioEncoderCompressionLevel: string;
     audioReplacementSoundEnabled: boolean;
     audioMp3StreamCopyEnabled: boolean;
@@ -1523,6 +1533,11 @@ export interface UpdateSettingsPayload {
   sessionLifetimeHours?: number;
   sessionRememberDays?: number;
   audioBitrate?: string;
+  streamFirstChunkSeconds?: number | null;
+  streamJitEnabled?: boolean | null;
+  episodeStreamPlayerEnabled?: boolean | null;
+  streamBitrate?: string;
+  streamChunkSeconds?: number;
   audioEncoderCompressionLevel?: string;
   audioReplacementSoundEnabled?: boolean | null;
   audioMp3StreamCopyEnabled?: boolean | null;

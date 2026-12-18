@@ -300,6 +300,13 @@ class TestRssGateAutoProcessWindow:
 
 class TestOnDemandServeGate:
     EP = 'a1b2c3d4e5f6'
+
+    @pytest.fixture(autouse=True)
+    def _streaming_off(self):
+        # These tests exercise the title-blacklist serve gate; the streaming
+        # JIT path (#1235) has its own hold semantics and tests.
+        with patch('streaming_jit.streaming_enabled', return_value=False):
+            yield
     SLUG = 'example-podcast'
     LOOKUP = ({'id': EP, 'url': 'https://example.com/ep.mp3', 'title': 'Blacklisted Episode',
                'description': 'desc', 'artwork_url': None,
@@ -641,6 +648,7 @@ def test_jit_duration_filter_uses_rss_metadata_before_processing(duration):
         'rss_duration': duration,
     }, 'Example Podcast')
     with app.test_client() as client, \
+            patch('streaming_jit.streaming_enabled', return_value=False), \
             patch('main_app.routes.get_feed_map', return_value={slug: {'in': 'https://example.com/rss', 'out': slug}}), \
             patch('main_app.routes.db') as db, \
             patch('main_app.routes._lookup_episode', return_value=lookup), \

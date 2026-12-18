@@ -14,6 +14,8 @@ from api import (
 from config import (
     CUT_EDGE_CROSSFADE_MS_MAX, CUT_EDGE_CROSSFADE_MS_MIN,
     CUT_EDGE_PAUSE_DROP_DB_MAX, CUT_EDGE_PAUSE_DROP_DB_MIN,
+    STREAM_BITRATES,
+    STREAM_CHUNK_SECONDS_RANGE,
     HELD_WIDEN_MAX_SECONDS, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN, global_hold_for_review, resolve_adaptive_refresh, resolve_refresh_floor_seconds,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     ALLOWED_AUDIO_BITRATES, ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS, AD_DETECTION_PARALLEL_WINDOWS_MIN,
@@ -1298,7 +1300,9 @@ def _audio_field_writes(data):
     writes = []
     for payload_key, db_key in (
             ('audioReplacementSoundEnabled', 'audio_replacement_sound_enabled'),
-            ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled')):
+            ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled'),
+            ('episodeStreamPlayerEnabled', 'episode_stream_player_enabled'),
+            ('streamJitEnabled', 'stream_jit_enabled')):
         if payload_key in data:
             value = data[payload_key]
             if value is not None and not isinstance(value, bool):
@@ -1310,6 +1314,29 @@ def _audio_field_writes(data):
             return None, (
                 f'audioBitrate must be one of: {", ".join(ALLOWED_AUDIO_BITRATES)}', 400)
         writes.append(('audio_bitrate', val))
+    if 'streamBitrate' in data:
+        val = str(data['streamBitrate']).strip()
+        if val not in STREAM_BITRATES:
+            return None, (
+                f'streamBitrate must be one of: {", ".join(STREAM_BITRATES)}', 400)
+        writes.append(('stream_bitrate', val))
+    if 'streamFirstChunkSeconds' in data:
+        try:
+            val = int(data['streamFirstChunkSeconds'])
+        except (TypeError, ValueError):
+            return None, ('streamFirstChunkSeconds must be an integer', 400)
+        if not 0 <= val <= 600:
+            return None, ('streamFirstChunkSeconds must be between 0 and 600', 400)
+        writes.append(('stream_first_chunk_seconds', val))
+    if 'streamChunkSeconds' in data:
+        try:
+            val = int(data['streamChunkSeconds'])
+        except (TypeError, ValueError):
+            return None, ('streamChunkSeconds must be an integer', 400)
+        low, high = STREAM_CHUNK_SECONDS_RANGE
+        if not low <= val <= high:
+            return None, (f'streamChunkSeconds must be between {low} and {high}', 400)
+        writes.append(('stream_chunk_seconds', val))
 
     if 'audioEncoderCompressionLevel' in data:
         val = str(data['audioEncoderCompressionLevel']).strip()

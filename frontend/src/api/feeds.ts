@@ -463,7 +463,7 @@ interface ReprocessEpisodeResult {
 export async function reprocessEpisode(
   slug: string,
   episodeId: string,
-  mode: 'reprocess' | 'full' | 'llm' | 'recut' = 'reprocess'
+  mode: 'reprocess' | 'full' | 'llm' | 'recut' | 'streaming' = 'reprocess'
 ): Promise<ReprocessEpisodeResult> {
   return apiRequest<ReprocessEpisodeResult>(
     `/episodes/${slug}/${episodeId}/reprocess`,

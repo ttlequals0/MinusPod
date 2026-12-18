@@ -59,7 +59,7 @@ export function parseChapters(json: unknown): PlayerChapter[] {
     .sort((a, b) => a.startTime - b.startTime);
 }
 
-export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, chaptersUrl?: string) {
+export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, chaptersUrl?: string, live?: boolean) {
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [time, setTime] = useState(0);
@@ -172,7 +172,14 @@ export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, c
       onCanPlay: () => setLoading(false),
       onPause: () => { setPlaying(false); setLoading(false); },
       onEnded: () => { setPlaying(false); setLoading(false); },
-      onError: () => { setError(true); setPlaying(false); setLoading(false); setScrubTime(null); },
+      onError: () => {
+        // A growing live stream aborts fetches on every catch-up reload; the
+        // player's live handler reconnects, so these are not fatal there.
+        if (!live) setError(true);
+        setPlaying(false);
+        setLoading(false);
+        setScrubTime(null);
+      },
       onEmptied: () => {
         setPlaying(false); setTime(0); setDuration(0); setScrubTime(null); setError(false); setLoading(false);
       },

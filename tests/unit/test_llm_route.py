@@ -12,6 +12,7 @@ bootstrap('llm_route_test_')
 import llm_route
 from config import ModelNotConfiguredError, coerce_bool_setting
 from database import Database
+from database.settings import SETTINGS_REGISTRY
 from llm_route import Route, resolve_route
 
 
@@ -441,11 +442,15 @@ class TestPopulatedDatabaseUpgrade:
                 "SELECT title FROM podcasts WHERE slug = ?", ('example-podcast',)).fetchone()
             assert row['title'] == 'Example Show'
 
-            # No stage-provider slot settings and no secondary config exist.
+            # Stage-provider slots and the secondary config carry only their
+            # seeded defaults (the boot seed pass inserts every registry key
+            # with a default); nothing here was explicitly configured.
             for key in ('detection_provider', 'verification_provider',
                         'chapters_provider', 'review_provider',
                         'secondary_provider', 'secondary_provider_base_url'):
-                assert db2.get_setting(key) is None
+                assert db2.get_customized_setting(key) is None
+                if SETTINGS_REGISTRY[key].default is None:
+                    assert db2.get_setting(key) is None
             assert not coerce_bool_setting(db2.get_setting('secondary_provider_enabled'))
 
             # Every stage resolves to primary, matching the pre-existing

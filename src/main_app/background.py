@@ -37,6 +37,7 @@ from whisper_pool import get_pool
 # is loaded by the explicit `from main_app.background import ...` at
 # the bottom of that file, so the apparent circular import is safe.
 from main_app import db, hard_timeout, storage, shutdown_event
+import streaming_jit
 from main_app.pipeline.admission import _active_phases_for_admission, _admission_gates, _required_providers_for_admission, _resolve_route_snapshot
 import recents_feed
 
@@ -264,6 +265,17 @@ def run_cleanup():
                     f"Cleanup: removed {pruned} expired run log(s) and {orphans} orphan file(s)")
     except Exception as e:
         refresh_logger.error(f"Run log cleanup failed: {e}")
+
+    # Streamed JIT cut files that duplicate published audio: removed once the
+    # published version has been the served audio for the grace period.
+    try:
+        removed, freed = streaming_jit.sweep_published_stream_files(storage, db)
+        if removed:
+            refresh_logger.info(
+                f"Cleanup: removed {removed} published stream artifact(s), "
+                f"freed {freed / 1e6:.1f} MB")
+    except Exception as e:
+        refresh_logger.error(f"Stream artifact sweep failed: {e}")
 
     # Stale peaks temp files from interrupted writes: one directory scan per feed, hourly.
     try:

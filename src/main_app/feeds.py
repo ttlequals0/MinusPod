@@ -1069,6 +1069,37 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
         if review_links:
             review_link_ids = statuses.keys() - awaiting_ids
 
+    declared_sizes = None
+    if not processed_only:
+        import streaming_jit
+        if (streaming_jit.streaming_enabled(db)
+                and not is_youtube_feed(podcast)
+                and not podcast.get('passthrough_enabled')
+                and (streaming_jit._tunable(db, 'stream_download_mode')
+                     or 'declared') == 'declared'):
+            bitrate = streaming_jit._tunable(db, 'stream_bitrate')
+            declared_cap = streaming_jit.declared_size_cap_bytes()
+            declared_sizes = {}
+            for entry in (parsed_feed.entries if parsed_feed else []):
+                for enclosure in entry.get('enclosures', []):
+                    if 'audio' not in enclosure.get('type', ''):
+                        continue
+                    episode_id = rss_parser.generate_episode_id(
+                        enclosure.get('href', ''), entry.get('id'))
+                    duration = rss_parser._parse_itunes_duration(
+                        entry.get('itunes_duration'))
+                    _, manifest_path = streaming_jit.stream_paths(
+                        storage, slug, episode_id)
+                    manifest = streaming_jit._read_manifest(manifest_path)
+                    declared = manifest.get('declared_size')
+                    if not (isinstance(declared, int) and declared > 0):
+                        declared = streaming_jit.declared_size_from_hints(
+                            duration, enclosure.get('length'), bitrate,
+                            max_bytes=declared_cap)
+                    if declared:
+                        declared_sizes[episode_id] = min(int(declared), declared_cap)
+                    break
+
     watermark_artwork = db.get_setting_bool('artwork_watermark_enabled', False)
     # None while feed auth is disabled, so serving reverts to keyless URLs
     # even though the stored key is retained for re-enable.
@@ -1098,7 +1129,8 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           processing_summaries=processing_summaries,
                                           itunes_block=itunes_block,
                                           podcasting2_flags=details.flags,
-                                          podcast_row=podcast)
+                                          podcast_row=podcast,
+                                          declared_sizes=declared_sizes)
     storage.save_rss(slug, modified_rss)
 
 

@@ -666,6 +666,18 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
                            on_persisted=_mark_published,
                            hold_for_approval=hold_for_approval, podcast_row=podcast_row)
         common._publish_status('complete_job', slug, episode_id)
+        # The retained original was this run's source: without keep-original
+        # it is no longer needed once the cut is published.
+        if not db.resolve_keep_original_audio(slug, podcast_row):
+            retained = storage.get_original_path(slug, episode_id)
+            try:
+                if retained.exists():
+                    os.unlink(retained)
+                    audio_logger.info(f"[{slug}:{episode_id}] Recut: retained original "
+                                      f"removed (keep-original off)")
+            except OSError as e:
+                audio_logger.warning(f"[{slug}:{episode_id}] Could not remove retained "
+                                     f"original: {e}")
         return True
 
     except (ProcessingCancelled, ProcessingHardTimeout):

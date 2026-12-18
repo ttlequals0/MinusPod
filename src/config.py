@@ -2845,6 +2845,42 @@ def _validate_audio_bitrate(value: str) -> bool:
     return value in ALLOWED_AUDIO_BITRATES
 
 
+# Streaming JIT encodes (#1235): mono streams at a reduced
+# bitrate, chunked at stream_chunk_seconds with lookahead.
+STREAM_BITRATES = ('64k', '96k', '128k')
+STREAM_BITRATE_DEFAULT = '64k'
+STREAM_CHUNK_SECONDS_DEFAULT = 60
+STREAM_CHUNK_SECONDS_RANGE = (60, 600)
+
+
+def _validate_stream_bitrate(value: str) -> bool:
+    return value in STREAM_BITRATES
+
+
+STREAM_DOWNLOAD_MODES = ('chunked', 'declared')
+
+
+def _validate_stream_download_mode(value: str) -> bool:
+    return value in STREAM_DOWNLOAD_MODES
+
+
+def _validate_stream_first_chunk_seconds(value: str) -> bool:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= parsed <= 600
+
+
+def _validate_stream_chunk_seconds(value: str) -> bool:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return False
+    low, high = STREAM_CHUNK_SECONDS_RANGE
+    return low <= parsed <= high
+
+
 def _validate_audio_encoder_compression_level(value: str) -> bool:
     return value in ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS
 
@@ -3332,6 +3368,13 @@ ENV_BACKED_SETTINGS = (
     ('auto_process_enabled', 'AUTO_PROCESS_ENABLED', 'true', _validate_bool_string),
     # On for a new install; the schema step pins an existing install's value before this default applies.
     ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'true', _validate_bool_string),
+    ('stream_jit_enabled', 'STREAM_JIT_ENABLED', 'false', _validate_bool_string),
+    ('stream_bitrate', 'STREAM_BITRATE', STREAM_BITRATE_DEFAULT, _validate_stream_bitrate),
+    ('stream_chunk_seconds', 'STREAM_CHUNK_SECONDS', str(STREAM_CHUNK_SECONDS_DEFAULT),
+     _validate_stream_chunk_seconds),
+    ('stream_download_mode', 'STREAM_DOWNLOAD_MODE', 'declared', _validate_stream_download_mode),
+    ('stream_first_chunk_seconds', 'STREAM_FIRST_CHUNK_SECONDS', '30',
+     _validate_stream_first_chunk_seconds),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
     # Off unless the Mac app's server.env turns it on; sends listener IPs to an outside lookup service.
     ('download_geo_lookup_enabled', 'DOWNLOAD_GEO_LOOKUP_ENABLED', 'false', _validate_bool_string),

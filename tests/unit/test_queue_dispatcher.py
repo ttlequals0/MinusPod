@@ -83,10 +83,13 @@ def test_dispatcher_runs_up_to_max_episodes(feed, monkeypatch):
     assert peak == 2
 
 
-def test_dispatcher_runs_one_at_a_time_when_inactive(feed, monkeypatch):
+def test_dispatcher_honors_configured_slots_when_inactive(feed, monkeypatch):
+    """An inactive (local) pool still honors the configured max_episodes (three
+    queued episodes, four configured slots): the dispatcher admits local and
+    streaming JIT runs against the same bound as remote-pool runs."""
     _queue(3)
     peak = _run_dispatcher(monkeypatch, lambda: _pool(False, 4), sleep=0.1)
-    assert peak == 1
+    assert peak == 3
 
 
 def test_dispatcher_picks_up_a_larger_pool_between_passes(feed, monkeypatch):

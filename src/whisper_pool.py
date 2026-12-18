@@ -135,7 +135,10 @@ class WhisperPool:
 
     @property
     def max_episodes(self) -> int:
-        return self._settings.get('max_episodes', 1) if self.active else 1
+        # Deliberately not gated on the pool being active: the dispatcher uses
+        # this bound for its queue admission either way, so a streaming JIT or
+        # local run claims a slot exactly like a remote-pool run does.
+        return max(1, int(self._settings.get('max_episodes', 1)))
 
     @contextlib.contextmanager
     def slot(self):

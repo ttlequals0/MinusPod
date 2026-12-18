@@ -44,8 +44,7 @@ _SEED_ENV_VARS = (
 # Snapshot of _seed_default_settings output captured from the pre-registry
 # code (fresh DB, settings table emptied, env vars above unset).
 # value entries: plain string, or ('sha256', hexdigest) for prompt bodies.
-SEED_SNAPSHOT = {
-    '_review_prompt_migrated': 'true',
+SEED_SNAPSHOT = {    '_review_prompt_migrated': 'true',
     'audio_bitrate': '128k',
     'audio_encoder_compression_level': 'default',
     'chapter_prompt': ('sha256', '775fa7d9ed7bbd75b45d7b0471519c9e5f6142e8aa5ae1ff979f4f7492407fe5'),
@@ -95,8 +94,15 @@ SEED_SNAPSHOT = {
     'differential_fetch_mode': 'auto',
     'skip_second_pass': 'false',
     'transcript_differential_enabled': 'true',
-    'enable_ad_review': 'true',
+    # enable_ad_review is seeded by its own one-shot migration gate, not the
+    # generic seed pass, so it is absent from this snapshot.
     'keep_original_audio': 'true',
+    'stream_jit_enabled': 'false',
+    'stream_bitrate': '64k',
+    'stream_chunk_seconds': '60',
+    'stream_download_mode': 'declared',
+    'stream_first_chunk_seconds': '30',
+    'episode_stream_player_enabled': 'false',
     'learning_min_confidence': '0.85',
     'learning_min_confidence_long': '0.92',
     'learning_min_pattern_duration': '15',
@@ -601,12 +607,13 @@ class TestGetDefaults:
         # The pre-registry defaults block had 68 entries (67 per-setting defaults plus the constant
         # openrouterBaseUrl); audioCuePairOrientWindowSeconds was absent, so preserve that. The count below
         # grows with each setting given a payload key (rate-limit hold settings have none) and fell by 2
-        # when the ad-chapter settings retired (2.98.0).
+        # when the ad-chapter settings retired (2.98.0) and by 1 when the streaming download-behaviour
+        # switch left the payload (the tunable stays as an internal escape hatch).
         payload_keys = {
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 220
+        assert len(payload_keys) == 225
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

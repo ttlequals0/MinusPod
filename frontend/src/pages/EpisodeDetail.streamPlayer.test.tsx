@@ -1,0 +1,123 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Routes, Route } from 'react-router';
+import EpisodeDetail from './EpisodeDetail';
+import { getEpisode, getFeed, getOriginalSegments } from '../api/feeds';
+import { getStreamingStreams } from '../api/streaming';
+import type { EpisodeDetail as EpisodeDetailType } from '../api/types';
+
+vi.mock('../components/AdEditor', () => ({
+  default: () => <input data-testid="ad-draft" aria-label="Ad draft" />,
+}));
+vi.mock('../components/PatternLink', () => ({ default: () => null }));
+vi.mock('../components/CueDetectionsSection', () => ({ default: () => null }));
+vi.mock('../components/CueCandidatesSection', () => ({ default: () => null }));
+vi.mock('../components/PrevNextLink', () => ({ default: () => null }));
+vi.mock('../components/Artwork', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }));
+vi.mock('../components/ProcessingRunsTable', () => ({ default: () => null }));
+vi.mock('../components/EpisodeLogsCard', () => ({ default: () => null }));
+vi.mock('../components/EpisodePlayer', () => ({
+  default: ({ src, live }: { src: string | null; live?: boolean }) => (
+    <div data-testid="stream-player" data-src={src ?? ''} data-live={String(!!live)} />
+  ),
+}));
+vi.mock('../hooks/useLocalStorageState', () => ({
+  useLocalStorageState: (_key: string, initial: unknown) => [initial, vi.fn()],
+  readStoredValue: (_key: string, fallback: unknown) => fallback,
+}));
+vi.mock('../api/feeds', () => ({
+  getEpisode: vi.fn(),
+  getFeed: vi.fn(),
+  getOriginalSegments: vi.fn(),
+  getFinalSegments: vi.fn(),
+  getOriginalTranscript: vi.fn(),
+  rateEpisode: vi.fn().mockResolvedValue({ rating: 'up' }),
+  clearEpisodeRating: vi.fn(),
+  reprocessEpisode: vi.fn(),
+  episodeOriginalUrl: (slug: string, id: string) => `/api/v1/feeds/${slug}/episodes/${id}/original.mp3`,
+}));
+vi.mock('../api/streaming', () => ({
+  getStreamingStreams: vi.fn(),
+}));
+vi.mock('../api/patterns', () => ({
+  submitCorrection: vi.fn(),
+  getPatterns: vi.fn(),
+  rebuildPatternAudio: vi.fn(),
+  describeFingerprintSkip: (reason: string) => reason,
+  invalidatePatternAudio: () => {},
+}));
+vi.mock('../api/settings', async (importActual) => ({
+  APPROVAL_INVALIDATE_KEYS: (await importActual<typeof import('../api/settings')>()).APPROVAL_INVALIDATE_KEYS,
+  getSettings: vi.fn().mockResolvedValue({
+    llmProvider: { value: 'anthropic' },
+    episodeStreamPlayerEnabled: { value: true },
+    streamJitEnabled: { value: true },
+    defaults: { episodeStreamPlayerEnabled: true, streamJitEnabled: true },
+  }),
+}));
+
+const episode = {
+  id: 'ep-1', title: 'Test Episode', published: '2026-01-01T00:00:00Z',
+  status: 'processing', processedAt: null, hasOriginalAudio: true,
+  corrections: [], adMarkers: [], pendingReviewMarkers: [], transcript: undefined,
+  originalTranscriptAvailable: false, processingRuns: [],
+} as EpisodeDetailType;
+
+function streamRun(state: 'streaming' | 'done') {
+  return {
+    slug: 'test-feed', episodeId: 'ep-1', title: 'Test Episode',
+    feed: 'Feed', state, duration: 120, outputSeconds: state === 'done' ? 120 : 30,
+    inputPos: null,
+    adsRemoved: 0, adsSeconds: 0, error: null,
+  };
+}
+
+function renderPage(run: ReturnType<typeof streamRun>) {
+  vi.mocked(getEpisode).mockResolvedValue(episode);
+  vi.mocked(getFeed).mockResolvedValue({
+    slug: 'test-feed', title: 'Feed', artworkUrl: null, feedType: 'subscribed',
+  } as never);
+  vi.mocked(getOriginalSegments).mockResolvedValue({ episodeId: 'ep-1', segments: [] } as never);
+  vi.mocked(getStreamingStreams).mockResolvedValue({ streams: [run] });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/feeds/test-feed/episodes/ep-1']}>
+        <Routes>
+          <Route path="/feeds/:slug/episodes/:episodeId" element={<EpisodeDetail />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('EpisodeDetail stream player src', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('keeps the same stream src when the run transitions from streaming to done', async () => {
+    const live = renderPage(streamRun('streaming'));
+    const livePlayer = await screen.findByTestId('stream-player');
+    await vi.waitFor(() => {
+      expect(livePlayer.getAttribute('data-src')).toContain(
+        '/api/v1/streaming/test-feed/ep-1/audio');
+    });
+    const liveSrc = livePlayer.getAttribute('data-src');
+    expect(liveSrc).not.toContain('final=1');
+    expect(livePlayer.getAttribute('data-live')).toBe('true');
+    live.unmount();
+
+    renderPage(streamRun('done'));
+    const donePlayer = await screen.findByTestId('stream-player');
+    await vi.waitFor(() => {
+      expect(donePlayer.getAttribute('data-src')).toBe(liveSrc);
+    });
+    const doneSrc = donePlayer.getAttribute('data-src');
+    expect(doneSrc).not.toContain('final=1');
+    expect(donePlayer.getAttribute('data-live')).toBe('false');
+  });
+});

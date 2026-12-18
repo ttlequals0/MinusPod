@@ -13,6 +13,8 @@ import {
 } from '../api/feeds';
 import type { LocalEpisodePatch } from '../api/feeds';
 import { submitCorrection } from '../api/patterns';
+import { getStreamingStreams } from '../api/streaming';
+import { apiUrl } from '../urlPrefix';
 import { invalidatePatternLists } from '../api/patternQueries';
 import { useAdSieveVoteOffer } from '../hooks/useAdSieveVoteOffer';
 import AdSieveDownvoteOffer from '../components/AdSieveDownvoteOffer';
@@ -520,6 +522,44 @@ function EpisodeDetail() {
     queryFn: getSettings,
     enabled: !!episode?.transcriptVttAvailable,
   });
+  // Live stream preview: while the episode is still processing, the episode page
+  // can play the growing cut with progressive stats (setting-gated).
+  const { data: streamPlayerSettings } = useQuery({
+    queryKey: ['settings-stream-player'],
+    queryFn: getSettings,
+    enabled: !!episode && episode.status !== 'completed',
+  });
+  const streamPlayerEnabled = streamPlayerSettings
+    ? ((streamPlayerSettings.episodeStreamPlayerEnabled?.value
+        ?? streamPlayerSettings.defaults?.episodeStreamPlayerEnabled ?? false)
+      && (streamPlayerSettings.streamJitEnabled?.value
+        ?? streamPlayerSettings.defaults?.streamJitEnabled ?? false))
+    : false;
+  const { data: streamRuns } = useQuery({
+    queryKey: ['streaming-streams', slug, episodeId],
+    queryFn: getStreamingStreams,
+    enabled: streamPlayerEnabled && !!slug && !!episodeId && episode?.status !== 'completed',
+    refetchInterval: 4000,
+  });
+  const streamRun = streamRuns?.streams.find(
+    (r) => r.slug === slug && r.episodeId === episodeId && !r.error);
+  const liveStream = streamRun && streamRun.state !== 'done' ? streamRun : null;
+  const streamAudioUrl = streamRun
+    ? mediaUrl({ kind: 'audio', url: apiUrl(`/streaming/${encodeURIComponent(slug!)}/${encodeURIComponent(episodeId!)}/audio`) })
+    : null;
+  // The audio element can open before the first chunk exists: the streaming
+  // route holds the request and starts delivering as soon as the cut file is
+  // written. A finished run keeps the player on the complete file until the
+  // published episode takes over.
+  const streamReady = !!streamRun && (streamRun.outputSeconds ?? 0) > 0;
+  const streamStarting = !!liveStream && !streamReady;
+  const [streamPlaySignal, setStreamPlaySignal] = useState(0);
+  const [streamPlayPending, setStreamPlayPending] = useState(false);
+  // Resolve the pending flag during render: an effect here would cascade.
+  if (streamPlayPending && streamAudioUrl) {
+    setStreamPlayPending(false);
+    setStreamPlaySignal((n) => n + 1);
+  }
   const unsupportedChapterRoute = isSystemOneChapterRoute(settings);
   const llmDisabled = !isLlmEnabled(settings);
   const instanceHasLlm = useLlmEnabled();
@@ -537,7 +577,7 @@ function EpisodeDetail() {
   });
 
   const reprocessMutation = useMutation({
-    mutationFn: (mode: 'reprocess' | 'full' | 'llm' | 'recut') => reprocessEpisode(slug!, episodeId!, mode),
+    mutationFn: (mode: 'reprocess' | 'full' | 'llm' | 'recut' | 'streaming') => reprocessEpisode(slug!, episodeId!, mode),
     // Awaited so the mutation stays pending until the refetch lands. The POST
     // only queues the run, so returning early would re-enable the button while
     // the cached status still said the episode was idle.
@@ -577,7 +617,7 @@ function EpisodeDetail() {
   // Guards a same-tick double activation (double-click, keyboard repeat) that
   // would fire two POSTs before the disabled prop re-renders. Above the early
   // returns because correctionMutation's onSuccess calls it after a re-render.
-  const handleReprocess = (mode: 'reprocess' | 'full' | 'llm' | 'recut') => {
+  const handleReprocess = (mode: 'reprocess' | 'full' | 'llm' | 'recut' | 'streaming') => {
     if (reprocessSubmittingRef.current) return;
     // The chained recut after a correction reaches this with no disabled
     // button in front of it, so a refusal has to say so rather than vanish.
@@ -1514,7 +1554,7 @@ function EpisodeDetail() {
                         hasOriginalAudio: episode.hasOriginalAudio,
                         transcriptAvailable: !!episode.transcriptAvailable,
                       },
-                      ['reprocess', 'full', 'recut', 'llm'],
+                      ['reprocess', 'full', 'recut', 'llm', 'streaming'],
                     ).map(({ mode, ...item }) => ({ ...item, onClick: () => handleReprocess(mode) })),
                     ...(episode.transcriptVttAvailable ? [{
                       title: 'Regenerate chapters', subtitle: llmDisabled ? LLM_DISABLED_REASON : 'Use existing transcript',
@@ -1652,6 +1692,39 @@ function EpisodeDetail() {
             run. !processedAt also excludes a once-processed episode that is mid-reprocess or failed: status cycles
             back through pending/processing, processedAt never clears (see neverProcessed below), and without it
             that episode would misleadingly show "ad removal hasn't run yet". */}
+        {streamPlayerEnabled && episode.status !== 'completed' && (
+          <div className="mt-4 pt-4">
+            <EpisodePlayer
+              src={streamAudioUrl}
+              live={!!liveStream}
+              projectedDuration={liveStream?.duration != null
+                ? Math.max(0, liveStream.duration - (liveStream.adsSeconds ?? 0))
+                : undefined}
+              timeSaved={liveStream?.adsSeconds ?? 0}
+              originalDuration={liveStream?.duration ?? undefined}
+              onPlayEmpty={() => {
+                if (streamPlayPending || streamStarting) return;
+                setStreamPlayPending(true);
+                handleReprocess('streaming');
+              }}
+              playSignal={streamPlaySignal}
+            />
+            <p className="mt-2 text-xs text-muted-foreground">
+              {streamStarting
+                ? 'Starting live cut: downloading the episode and cutting the first chunk. Playback begins automatically.'
+                : streamRun && streamRun.state === 'done'
+                ? 'Live cut finished. Publishing the final cut now; this player switches to the published episode when it lands.'
+                : liveStream
+                ? <>Live cut while processing: {liveStream.outputSeconds != null
+                    ? `${Math.round(liveStream.outputSeconds)}s`
+                    : '0s'} of {liveStream.duration != null
+                    ? `${Math.round(liveStream.duration)}s`
+                    : '?'} cut so far. Ads removed and length fill in as the run progresses.</>
+                : 'Press play to start the live cut: audio streams here as it processes, and the published episode follows.'}
+            </p>
+          </div>
+        )}
+
         {episode.status !== 'completed' && !episode.processedAt
           && feed?.feedType === 'local' && episode.hasOriginalAudio && (
           <div className="mt-4 pt-4">

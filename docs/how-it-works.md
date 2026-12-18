@@ -34,6 +34,39 @@ Processing happens on demand when you play an episode, or automatically when new
 | **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, no ads cut | Feed page > Feed Settings > Processing mode |
 | **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > AI and transcription > Transcription > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
 | **Transcript Diff** | Diffs the Whisper transcript against the publisher's ad-free transcript; gaps corroborate or hold, never auto-cut | Automatic, per-feed opt-out |
+| **Streaming JIT** | A request for an unprocessed episode holds the requesting HTTP session open and sends cut (processed, ad-free) audio as it becomes ready; off by default | `STREAM_JIT_ENABLED=true` |
+
+See detailed sections below for configuration and usage.
+
+### Streaming JIT
+
+When `stream_jit_enabled` is on (`STREAM_JIT_ENABLED=true`, off by default), a
+request for an unprocessed own-audio episode does not wait for the full
+pipeline and never returns 503. Instead the requesting HTTP session is held
+open and cut (processed, ad-free) audio is sent to the client as it becomes
+ready:
+
+1. **Download** - the original audio is fetched and retained (the operator's
+   keep-original retention choice is honored at completion)
+2. **Chunked processing** - the episode is processed in 60 second chunks (the
+   first chunk defaults to 30 seconds) with 60 seconds of lookahead. Each chunk
+   is transcribed with the active backend and detected with the active model;
+   cleaned audio is re-encoded (64 kbps mono) and streamed as each chunk
+   completes
+3. **Hold-back** - the last few seconds of each chunk are held back until the
+   next chunk's detection has decided whether a cut crosses the boundary
+4. **Finish** - the streamed file becomes the episode's processed audio; the
+   client keeps playing through the transition. The stream bitrate (64 kbps
+   mono by default), the skip of loudness leveling and the skip of the
+   verification pass keep chunks flowing; chapters and Podcasting 2.0 assets
+   are not produced for streamed episodes
+
+First audio arrives in roughly the time one chunk takes to process
+(transcription-dominated; measured at about 15-20 seconds per 60 second
+chunk on a CPU-only host with the `tiny` backend). A request that arrives
+while another episode is processing holds until cut audio is published rather
+than returning 503, and a request for an episode whose run already streamed
+replays the finished file.
 
 ### Verification Pass
 

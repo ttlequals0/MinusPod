@@ -10454,6 +10454,21 @@ paths:
               minimum: 0
               maximum: 100
               description: Priority added to bulk work (Reprocess All, segment re-renders). Default 0 keeps backlog runs behind everything else. Default 0.
+        streamJitEnabled:
+          type: boolean
+        streamBitrate:
+          type: string
+          enum: [64k, 96k, 128k]
+        streamChunkSeconds:
+          type: integer
+          minimum: 60
+          maximum: 600
+        streamFirstChunkSeconds:
+          type: integer
+          minimum: 0
+          maximum: 600
+        episodeStreamPlayerEnabled:
+          type: boolean
       responses:
         '200':
           description: Settings updated

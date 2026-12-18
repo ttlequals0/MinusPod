@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -11,9 +11,16 @@ def _reset_currency_cache(monkeypatch):
     monkeypatch.setattr(fx_rates, '_currencies_cache', None)
 
 
+def _utc_today():
+    # Freshness is judged against datetime.now(utc).date(). A payload dated by
+    # the local date breaks inside the local-after-midnight window: a same-day
+    # rate looks a day old, and a deliberately stale one passes as fresh.
+    return datetime.now(timezone.utc).date()
+
+
 def test_usd_rate_normalizes_currency_code():
     with patch('fx_rates._get_json', return_value={
-        'base': 'USD', 'quote': 'EUR', 'rate': 0.8, 'date': date.today().isoformat(),
+        'base': 'USD', 'quote': 'EUR', 'rate': 0.8, 'date': _utc_today().isoformat(),
     }):
         rate = fx_rates.get_usd_rate('eur')
 
@@ -44,11 +51,11 @@ def test_usd_rate_rejects_a_future_utc_date():
 
 
 @pytest.mark.parametrize('payload', [
-    {'rate': 0.8, 'date': (date.today() - timedelta(days=8)).isoformat()},
-    {'rate': 'NaN', 'date': date.today().isoformat()},
-    {'rate': 0, 'date': date.today().isoformat()},
-    {'rate': '1e-999999', 'date': date.today().isoformat()},
-    {'date': date.today().isoformat()},
+    {'rate': 0.8, 'date': (_utc_today() - timedelta(days=8)).isoformat()},
+    {'rate': 'NaN', 'date': _utc_today().isoformat()},
+    {'rate': 0, 'date': _utc_today().isoformat()},
+    {'rate': '1e-999999', 'date': _utc_today().isoformat()},
+    {'date': _utc_today().isoformat()},
 ])
 def test_usd_rate_rejects_stale_or_invalid_responses(payload):
     with patch('fx_rates._get_json', return_value={'base': 'USD', 'quote': 'EUR', **payload}):

@@ -248,6 +248,8 @@ TOKEN_ALLOWED = frozenset({
     'api.set_episodes_passthrough',
     'api.set_pattern_audio_enabled',
     'api.split_pattern',
+    'api.streaming_audio_route',
+    'api.streaming_streams_route',
     'api.sponsorblock_candidates',
     'api.sponsorblock_submit',
     'api.sponsorblock_vote',

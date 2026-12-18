@@ -172,6 +172,12 @@ REPROCESS_MODE_SPECS = {
         'contexts': ('single',),
         'preconditions': _check_recut_preconditions,
     },
+    # Streaming JIT: chunked pipeline serving cut audio live; the streamed
+    # file is published as the episode's processed audio at completion.
+    'streaming': {
+        'contexts': ('single',),
+        'preconditions': None,
+    },
 }
 
 # Waiting-list pagination for GET /episodes/processing (#696).
@@ -1190,7 +1196,9 @@ def reprocess_episode_with_mode(slug, episode_id):
     Modes: reprocess (default; pattern DB + Claude), full (skip the pattern DB), llm (re-run
     detection and re-cut from the saved transcript, #349; needs a transcript), recut (re-cut
     the retained original from the current ad detections and re-time the saved transcript;
-    no transcription or LLM, #422; needs the original audio, saved segments and ad markers).
+    no transcription or LLM, #422; needs the original audio, saved segments and ad markers),
+    streaming (chunked JIT: serves cut audio live while processing runs; the
+    streamed file is published as the episode's processed audio at completion).
     """
     return _reprocess_episode_with_mode(slug, episode_id)
 
@@ -1207,7 +1215,7 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
     mode = data.get('mode', 'reprocess')
 
     if not _mode_allowed(mode, 'single'):
-        return error_response('Invalid mode. Use "reprocess", "full", "llm", or "recut"', 400)
+        return error_response('Invalid mode. Use "reprocess", "full", "llm", "recut", or "streaming"', 400)
     mode_spec = REPROCESS_MODE_SPECS[mode]
 
     episode = db.get_episode(slug, episode_id)

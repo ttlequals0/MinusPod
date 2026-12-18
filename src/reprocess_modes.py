@@ -13,6 +13,7 @@ REPROCESS_MODE_CLEAR = {
     'full': 'details',
     'llm': 'ad_data',
     REPROCESS_MODE_RECUT: 'none',
+    'streaming': 'details',
 }
 
 
@@ -23,6 +24,7 @@ REPROCESS_MODE_NEEDS_TRANSCRIPT = {
     'full': False,
     'llm': True,
     REPROCESS_MODE_RECUT: False,
+    'streaming': False,
 }
 
 # 'details' modes re-transcribe, but their clear waits for the transcribe
