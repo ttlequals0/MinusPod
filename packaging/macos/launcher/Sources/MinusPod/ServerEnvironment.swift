@@ -23,6 +23,8 @@ enum ServerEnvironment {
             "GUNICORN_BIND": "\(bind):\(Settings.port)",
             "GUNICORN_WORKERS": "1",
             "SESSION_COOKIE_SECURE": "false",
+            // Before a password exists, only this Mac may set one without the setup token.
+            "MINUSPOD_SETUP_TOKEN_REQUIRED": "true",
             "MINUSPOD_YTDLP_PATH": "\(res)/bin/yt-dlp",
             "MINUSPOD_LOG_FILE": Settings.logFile.path,
             "PYTHONDONTWRITEBYTECODE": "1",
