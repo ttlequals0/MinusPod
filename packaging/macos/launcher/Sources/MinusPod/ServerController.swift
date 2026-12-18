@@ -64,6 +64,10 @@ final class ServerController {
         waitForGroupExit(deadline: Date().addingTimeInterval(Self.stopTimeout), completion: completion)
     }
 
+    func killNow() {
+        if groupID != 0 { kill(-groupID, SIGKILL) }
+    }
+
     private func waitForGroupExit(deadline: Date, completion: @escaping () -> Void) {
         if groupID == 0 || !Self.groupExists(groupID) {
             if pid == 0 { groupID = 0 }

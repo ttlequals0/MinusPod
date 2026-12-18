@@ -33,11 +33,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if terminating { return .terminateLater }
+        // A second quit request does not wait for a clean stop.
+        if terminating {
+            server.killNow()
+            return .terminateNow
+        }
         terminating = true
         prefetch.cancel()
         guard server.isActive else { return .terminateNow }
         server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        // Quit must finish even if the stop callback never runs.
+        let watchdog = Timer(timeInterval: 15, repeats: false) { [server] _ in
+            MainActor.assumeIsolated { server.killNow() }
+            exit(0)
+        }
+        RunLoop.main.add(watchdog, forMode: .common)
         return .terminateLater
     }
 
