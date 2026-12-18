@@ -1,6 +1,7 @@
 """Entry point of the transcription helper process."""
 import faulthandler
 import gc
+import importlib
 import json
 import logging
 import os
@@ -44,7 +45,7 @@ def _check() -> int:
     versions = {}
     for module in modules:
         try:
-            mod = __import__(module)
+            mod = importlib.import_module(module)
         except Exception as exc:
             print(f'transcribe_helper --check failed: {module}: {exc}', file=sys.stderr)
             return 1
