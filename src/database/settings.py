@@ -32,7 +32,7 @@ from config import (
     PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER, PROVIDER_OPENAI_COMPATIBLE,
     PROVIDER_OLLAMA,
     SYSTEMONE_PROVIDERS,
-    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET,
+    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX,
     WHISPER_COMPUTE_TYPE_DEFAULT,
     AD_DETECTION_PARALLEL_WINDOWS_DEFAULT,
     AD_REVIEWER_PARALLEL_ADS_DEFAULT,
@@ -470,7 +470,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'failover_whisper_backend': SettingSpec(
         default='openai-api', seeded=True, payload_key='failoverWhisperBackend',
         validator=_one_of(WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API,
-                          WHISPER_BACKEND_PARAKEET)),
+                          WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)),
     'failover_whisper_model': SettingSpec(
         default='', seeded=True, payload_key='failoverWhisperModel'),
     'failover_whisper_api_base_url': SettingSpec(
@@ -915,7 +915,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='local', env='WHISPER_BACKEND', env_unset_default=_first_run_whisper_backend, in_ad_reset=True,
         payload_key='whisperBackend',
         validator=_one_of(WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API,
-                          WHISPER_BACKEND_PARAKEET)),
+                          WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)),
     'whisper_api_base_url': SettingSpec(
         default='', env='WHISPER_API_BASE_URL', in_ad_reset=True,
         payload_key='whisperApiBaseUrl'),

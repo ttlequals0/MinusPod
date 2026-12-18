@@ -86,6 +86,7 @@ interface TranscriptionSectionProps {
   whisperDeviceCudaAvailable: boolean;
   whisperLocalAvailable?: boolean;
   whisperParakeetAvailable?: boolean;
+  whisperMlxAvailable?: boolean;
   whisperComputeType: string;
   onWhisperComputeTypeChange: (computeType: string) => void;
   localModelIdleUnloadSeconds: number;
@@ -161,6 +162,7 @@ function TranscriptionSection({
   whisperDeviceCudaAvailable,
   whisperLocalAvailable = true,
   whisperParakeetAvailable = true,
+  whisperMlxAvailable = true,
   whisperComputeType,
   onWhisperComputeTypeChange,
   localModelIdleUnloadSeconds,
@@ -238,13 +240,20 @@ function TranscriptionSection({
             <option value={WHISPER_BACKENDS.PARAKEET} disabled={!whisperParakeetAvailable}>
               {whisperParakeetAvailable ? 'Local (Parakeet TDT 0.6B v3)' : 'Local (Parakeet TDT 0.6B v3) - not installed'}
             </option>
+            <option value={WHISPER_BACKENDS.MLX} disabled={!whisperMlxAvailable}>
+              {whisperMlxAvailable ? 'Local (MLX Whisper, Apple GPU)' : 'Local (MLX Whisper, Apple GPU) - not installed'}
+            </option>
             <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
           </select>
-          {(!whisperLocalAvailable || !whisperParakeetAvailable) && (
+          {(!whisperLocalAvailable || !whisperParakeetAvailable || !whisperMlxAvailable) && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {!whisperLocalAvailable && !whisperParakeetAvailable
+              {!whisperLocalAvailable && !whisperParakeetAvailable && !whisperMlxAvailable
                 ? 'This install has no local transcription packages, so only the remote API can be selected.'
-                : `This install does not include ${whisperLocalAvailable ? 'Parakeet' : 'faster-whisper'}, so it cannot be selected.`}
+                : `This install does not include ${[
+                  !whisperLocalAvailable && 'faster-whisper',
+                  !whisperParakeetAvailable && 'Parakeet',
+                  !whisperMlxAvailable && 'MLX Whisper (Apple silicon Macs only)',
+                ].filter(Boolean).join(' or ')}, so it cannot be selected.`}
             </p>
           )}
           {whisperBackend === WHISPER_BACKENDS.PARAKEET && (
@@ -252,9 +261,20 @@ function TranscriptionSection({
               Runs locally on the configured device; the model downloads on first use. English transcripts drop words in other scripts.
             </p>
           )}
+          {whisperBackend === WHISPER_BACKENDS.MLX && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Runs on the Apple GPU of this Mac; the model downloads on first use. Needs an Apple silicon Mac.
+            </p>
+          )}
         </div>
 
-        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+        {whisperBackend === WHISPER_BACKENDS.MLX && (
+          <p className="pt-2 border-t border-border text-sm text-muted-foreground">
+            MLX Whisper always runs on the Apple GPU, so the device setting does not apply.
+          </p>
+        )}
+
+        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && whisperBackend !== WHISPER_BACKENDS.MLX && (
           <div className="pt-2 border-t border-border">
             <label htmlFor="whisperDevice" className={labelBase}>
               Device
@@ -279,7 +299,7 @@ function TranscriptionSection({
           </div>
         )}
 
-        {whisperBackend === WHISPER_BACKENDS.LOCAL && (
+        {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.MLX) && (
           <div>
             <label htmlFor="whisperModel" className={labelBase}>
               Whisper model
@@ -597,7 +617,7 @@ function TranscriptionSection({
         </div>
 
         <div className="space-y-4 pt-2 border-t border-border">
-          {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+          {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && whisperBackend !== WHISPER_BACKENDS.MLX && (
             <div>
               <NumberRow
                 id="gpuTranscribeMaxConcurrent"
@@ -633,7 +653,8 @@ function TranscriptionSection({
             </p>
           </div>
 
-          {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.PARAKEET) && (
+          {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.PARAKEET
+            || whisperBackend === WHISPER_BACKENDS.MLX) && (
             <div className="pt-2 border-t border-border">
               <label htmlFor="localModelIdleUnloadSeconds" className={labelBase}>
                 Unload idle model after (seconds)

@@ -39,11 +39,14 @@ from utils.safe_http import (
 import utils.subprocess_registry
 from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
 from whisper_pool import get_pool
+import mlx_whisper_transcriber
 import parakeet_transcriber
+from mlx_whisper_transcriber import MlxWhisperModelSingleton
 from parakeet_transcriber import ParakeetModelSingleton
 from transcriber import common, settings, local, remote, chunking, segments
 from config import (
     WHISPER_BACKEND_API,
+    WHISPER_BACKEND_MLX,
     WHISPER_BACKEND_PARAKEET,
     PARAKEET_MODEL_NAME,
     pinned_whisper_device,
@@ -466,6 +469,12 @@ class Transcriber:
                     return parakeet_transcriber.decode(
                         preprocessed_path or audio_path, language_setting or 'en',
                         settings.parakeet_cpu_workers()), None
+                if whisper_settings['backend'] == WHISPER_BACKEND_MLX:
+                    settings._note_whisper_settings(whisper_settings)
+                    result, detected = mlx_whisper_transcriber.decode(
+                        preprocessed_path or audio_path, language,
+                        local.WhisperModelSingleton.get_configured_model())
+                    return result, (detected, None)
                 model, _batched = local.WhisperModelSingleton.get_instance()
                 settings._note_whisper_settings(whisper_settings)
                 segments, info = model.transcribe(
@@ -946,6 +955,20 @@ class Transcriber:
                                          backend=WHISPER_BACKEND_PARAKEET)
                 return result
 
+            if whisper_settings['backend'] == WHISPER_BACKEND_MLX:
+                device = resolve_whisper_device()
+                current_model = local.WhisperModelSingleton.get_configured_model()
+                if not preprocessed:
+                    preprocessed_path = self.preprocess_audio(audio_path)
+                settings._note_whisper_settings(whisper_settings)
+                result, detected_lang = mlx_whisper_transcriber.decode(
+                    preprocessed_path or audio_path, transcribe_language, current_model)
+                result = self._flag_foreign_segments(result, transcribe_language, detected_lang)
+                result = segments.filter_hallucinations(result)
+                self._record_local_stats('success', None, 0, device, current_model,
+                                         backend=WHISPER_BACKEND_MLX)
+                return result
+
             # Get the batched pipeline for efficient transcription
             model = local.WhisperModelSingleton.get_batched_pipeline()
             current_model = local.WhisperModelSingleton.get_current_model_name()
@@ -1181,6 +1204,18 @@ class Transcriber:
                     logger.debug(f"Cleaned up preprocessed file: {preprocessed_path}")
                 except OSError:
                     pass
+
+    @staticmethod
+    def _flag_foreign_segments(result: list[dict], transcribe_language: str | None,
+                               detected_lang: str | None) -> list[dict]:
+        """Flag non-English segments as potential DAI ads, as the faster-whisper path does."""
+        if not segments.should_detect_foreign_language(transcribe_language, detected_lang):
+            return result
+        for seg in result:
+            if segments.detect_non_english_segment(seg['text'], detected_lang):
+                seg['is_foreign_language'] = True
+                seg['detected_language'] = 'non-english'
+        return result
 
     def _run_chunk_plan(
         self,
@@ -1524,8 +1559,8 @@ class Transcriber:
         # Get current model and device for memory calculation
         device = resolve_whisper_device()
 
-        if whisper_settings['backend'] == WHISPER_BACKEND_PARAKEET:
-            chunk_duration, memory_reason = CHUNK_DEFAULT_DURATION_SECONDS, 'parakeet fixed windows'
+        if whisper_settings['backend'] in (WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX):
+            chunk_duration, memory_reason = CHUNK_DEFAULT_DURATION_SECONDS, 'fixed windows'
         else:
             model_name = local.WhisperModelSingleton.get_configured_model()
             chunk_duration, memory_reason = chunking.calculate_optimal_chunk_duration(
@@ -1588,6 +1623,8 @@ class Transcriber:
             try:
                 if whisper_settings['backend'] == WHISPER_BACKEND_PARAKEET:
                     ParakeetModelSingleton.get_instance()
+                elif whisper_settings['backend'] == WHISPER_BACKEND_MLX:
+                    MlxWhisperModelSingleton.get_instance(local.WhisperModelSingleton.get_configured_model())
                 else:
                     local.WhisperModelSingleton.get_batched_pipeline()
             except Exception as e:

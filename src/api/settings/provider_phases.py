@@ -59,8 +59,10 @@ def _mark_whisper_for_reload():
     try:
         from transcriber.local import WhisperModelSingleton
         from parakeet_transcriber import ParakeetModelSingleton
+        from mlx_whisper_transcriber import MlxWhisperModelSingleton
         WhisperModelSingleton.mark_for_reload()
         ParakeetModelSingleton.mark_for_reload()
+        MlxWhisperModelSingleton.mark_for_reload()
     except Exception as e:
         logger.warning(f"Could not mark Whisper model for reload: {e}")
 

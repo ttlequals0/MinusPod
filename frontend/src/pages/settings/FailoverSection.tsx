@@ -77,6 +77,7 @@ interface FailoverSectionProps {
   cryptoReady: boolean;
   whisperLocalAvailable?: boolean;
   whisperParakeetAvailable?: boolean;
+  whisperMlxAvailable?: boolean;
 }
 
 const EVENT_LIMIT = 20;
@@ -212,7 +213,7 @@ function FailoverSection({
   probeIntervalMinutes, onProbeIntervalChange, recoveryProbes, onRecoveryProbesChange,
   llm, onLlmChange, onLlmApiKeySave, onLlmApiKeyClear, failoverCatalog,
   whisper, activeWhisperMaxAttempts, onWhisperChange, onWhisperApiKeySave, onWhisperApiKeyClear, skipFlacCompression, cryptoReady,
-  whisperLocalAvailable = true, whisperParakeetAvailable = true,
+  whisperLocalAvailable = true, whisperParakeetAvailable = true, whisperMlxAvailable = true,
 }: FailoverSectionProps) {
   const llmEnabled = useLlmEnabled();
   const keyMeta = keyMetaForType(llm.provider);
@@ -437,18 +438,25 @@ function FailoverSection({
                   <option value={WHISPER_BACKENDS.PARAKEET} disabled={!whisperParakeetAvailable}>
                     {whisperParakeetAvailable ? 'Local (Parakeet TDT 0.6B v3)' : 'Local (Parakeet TDT 0.6B v3) - not installed'}
                   </option>
+                  <option value={WHISPER_BACKENDS.MLX} disabled={!whisperMlxAvailable}>
+                    {whisperMlxAvailable ? 'Local (MLX Whisper, Apple GPU)' : 'Local (MLX Whisper, Apple GPU) - not installed'}
+                  </option>
                   <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
                 </select>
-                {(!whisperLocalAvailable || !whisperParakeetAvailable) && (
+                {(!whisperLocalAvailable || !whisperParakeetAvailable || !whisperMlxAvailable) && (
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {!whisperLocalAvailable && !whisperParakeetAvailable
+                    {!whisperLocalAvailable && !whisperParakeetAvailable && !whisperMlxAvailable
                       ? 'This install has no local transcription packages, so only the remote API can be selected.'
-                      : `This install does not include ${whisperLocalAvailable ? 'Parakeet' : 'faster-whisper'}, so it cannot be selected.`}
+                      : `This install does not include ${[
+                        !whisperLocalAvailable && 'faster-whisper',
+                        !whisperParakeetAvailable && 'Parakeet',
+                        !whisperMlxAvailable && 'MLX Whisper (Apple silicon Macs only)',
+                      ].filter(Boolean).join(' or ')}, so it cannot be selected.`}
                   </p>
                 )}
               </div>
 
-              {whisper.backend === WHISPER_BACKENDS.LOCAL ? (
+              {whisper.backend === WHISPER_BACKENDS.LOCAL || whisper.backend === WHISPER_BACKENDS.MLX ? (
                 <div>
                   <label htmlFor="failoverWhisperModel" className={labelBase}>
                     Local model
@@ -463,7 +471,11 @@ function FailoverSection({
                     className={`w-full ${inputBase} placeholder:text-muted-foreground font-mono`}
                     aria-describedby="failoverWhisperModel-help"
                   />
-                  <p id="failoverWhisperModel-help" className="mt-1 text-sm text-muted-foreground">faster-whisper model name, such as small or large-v3.</p>
+                  <p id="failoverWhisperModel-help" className="mt-1 text-sm text-muted-foreground">
+                    {whisper.backend === WHISPER_BACKENDS.MLX
+                      ? 'MLX Whisper model name: tiny, base, small, medium, large-v3 or large-v3-turbo.'
+                      : 'faster-whisper model name, such as small or large-v3.'}
+                  </p>
                 </div>
               ) : whisper.backend === WHISPER_BACKENDS.PARAKEET ? (
                 <p className="text-sm text-muted-foreground">Runs in this container; no model or endpoint settings.</p>

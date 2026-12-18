@@ -252,10 +252,27 @@ describe('FailoverSection transcription failover', () => {
     renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'parakeet' } });
     await openSection();
     const select = screen.getByLabelText('Failover backend') as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['local', 'parakeet', 'openai-api']);
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['local', 'parakeet', 'mlx-whisper', 'openai-api']);
     expect(screen.queryByLabelText('Local model')).toBeNull();
     expect(screen.queryByLabelText('API base URL')).toBeNull();
     expect(screen.getByText('Runs in this container; no model or endpoint settings.')).toBeDefined();
+  });
+
+  it('offers a model field for the mlx-whisper failover backend', async () => {
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'mlx-whisper' } });
+    await openSection();
+    expect(screen.getByLabelText('Local model')).toBeDefined();
+    expect(screen.getByText('MLX Whisper model name: tiny, base, small, medium, large-v3 or large-v3-turbo.')).toBeDefined();
+    expect(screen.queryByLabelText('API base URL')).toBeNull();
+  });
+
+  it('disables the mlx-whisper failover backend when it is not installed', async () => {
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'local' }, whisperMlxAvailable: false });
+    await openSection();
+    const option = screen.getByRole('option', { name: /MLX Whisper/ }) as HTMLOptionElement;
+    expect(option.disabled).toBe(true);
+    expect(option.textContent).toContain('not installed');
+    expect(screen.getByText(/does not include MLX Whisper \(Apple silicon Macs only\), so it cannot be selected/)).toBeDefined();
   });
 
   it('disables a failover backend that is not installed and says why', async () => {
@@ -271,6 +288,7 @@ describe('FailoverSection transcription failover', () => {
   it('leaves only the remote failover API selectable when no local backend is installed', async () => {
     renderSection({
       whisper: { ...baseWhisper, enabled: true }, whisperLocalAvailable: false, whisperParakeetAvailable: false,
+      whisperMlxAvailable: false,
     });
     await openSection();
     expect(screen.getByText(/no local transcription packages/)).toBeDefined();

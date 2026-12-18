@@ -97,8 +97,10 @@ def test_helper_decodes_with_the_database_blocked():
         h.kill()
 
 
-def test_default_backend_mapping_is_the_two_real_backends():
+def test_default_backend_mapping_is_the_real_backends():
     from transcribe_helper.__main__ import default_backends
+    from transcribe_helper.mlx_whisper_backend import MlxWhisperBackend
     from transcribe_helper.parakeet_backend import ParakeetBackend
     from transcribe_helper.whisper_backend import WhisperBackend
-    assert default_backends() == {'local': WhisperBackend, 'parakeet': ParakeetBackend}
+    assert default_backends() == {'local': WhisperBackend, 'parakeet': ParakeetBackend,
+                                  'mlx-whisper': MlxWhisperBackend}

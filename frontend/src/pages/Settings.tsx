@@ -1770,6 +1770,7 @@ function Settings() {
         cryptoReady={providersState?.cryptoReady ?? false}
         whisperLocalAvailable={settings?.whisperLocalAvailable ?? true}
         whisperParakeetAvailable={settings?.whisperParakeetAvailable ?? true}
+        whisperMlxAvailable={settings?.whisperMlxAvailable ?? true}
       />
 
       {settings?.stageTunables && settings?.stageTunableDefaults && (
@@ -1836,6 +1837,7 @@ function Settings() {
         whisperDeviceCudaAvailable={settings?.whisperDeviceCudaAvailable ?? false}
         whisperLocalAvailable={settings?.whisperLocalAvailable ?? true}
         whisperParakeetAvailable={settings?.whisperParakeetAvailable ?? true}
+        whisperMlxAvailable={settings?.whisperMlxAvailable ?? true}
         whisperComputeType={whisperComputeType}
         onWhisperComputeTypeChange={setWhisperComputeType}
         localModelIdleUnloadSeconds={localModelIdleUnloadSeconds}

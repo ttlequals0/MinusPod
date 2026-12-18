@@ -901,7 +901,7 @@ export type LowAdYieldAction = 'nothing' | 'redetect' | 'reprocess' | 'full';
 // Per-feed run log storage (#660); null means "follow the global setting".
 export type EpisodeLogsOverride = 'on' | 'off';
 export type EpisodeLogLevel = 'debug' | 'info';
-export type WhisperBackend = 'local' | 'openai-api' | 'parakeet';
+export type WhisperBackend = 'local' | 'openai-api' | 'parakeet' | 'mlx-whisper';
 
 export interface WhisperApiConfig {
   baseUrl: string;
@@ -987,6 +987,7 @@ export const WHISPER_BACKENDS = {
   LOCAL: 'local' as const,
   OPENAI_API: 'openai-api' as const,
   PARAKEET: 'parakeet' as const,
+  MLX: 'mlx-whisper' as const,
 };
 
 export interface Settings {
@@ -1176,9 +1177,10 @@ export interface Settings {
   whisperComputeType: SettingValue;
   whisperDevice: SettingValue;
   whisperDeviceCudaAvailable: boolean;
-  // False on installs without the faster-whisper or Parakeet packages; PUT refuses that backend.
+  // False on installs without the faster-whisper, Parakeet or MLX Whisper packages; PUT refuses that backend.
   whisperLocalAvailable: boolean;
   whisperParakeetAvailable: boolean;
+  whisperMlxAvailable: boolean;
   llmProvider: SettingValue;
   // False when the primary provider is None; the UI reads this, never the provider string.
   llmEnabled: boolean;
@@ -1787,7 +1789,7 @@ export interface SystemStatus {
   patternServer?: PatternServerStatus | null;
   transcriber?: {
     available: boolean;
-    backend: 'local' | 'openai-api' | 'parakeet';
+    backend: WhisperBackend;
     // Local backend only; the remote one reports probe state instead.
     device?: string | null;
     // Local backend only: set when the local Whisper packages are missing.

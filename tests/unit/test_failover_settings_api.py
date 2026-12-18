@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='failover-settings-test-'))
 
 from api import get_database
+import transcriber
 
 FAILOVER_PAYLOAD = {
     'failoverLlmEnabled': True,
@@ -246,6 +247,18 @@ def test_disabling_provider_b_cancels_active_secondary_failover(app_client, hdr)
     fire.assert_called_once_with('cancel', 'llm:secondary', 'manual', None)
     event = db.get_failover_events(1)[0]
     assert (event['target'], event['action'], event['source']) == ('llm:secondary', 'cancel', 'manual')
+
+
+def test_put_accepts_mlx_whisper_backends(app_client, hdr):
+    with patch.object(transcriber.local, 'local_transcription_available', return_value=True):
+        r = app_client.put('/api/v1/settings/ad-detection',
+                           json={'failoverWhisperBackend': 'mlx-whisper', 'whisperBackend': 'mlx-whisper'},
+                           headers=hdr)
+    assert r.status_code == 200, r.get_json()
+    db = get_database()
+    assert db.get_setting('failover_whisper_backend') == 'mlx-whisper'
+    assert db.get_setting('whisper_backend') == 'mlx-whisper'
+    db.clear_setting('whisper_backend')
 
 
 def test_put_accepts_parakeet_backends(app_client, hdr):

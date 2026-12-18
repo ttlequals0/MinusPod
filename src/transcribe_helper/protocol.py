@@ -6,7 +6,7 @@ FRAME_CAP_BYTES = 64 * 1024 * 1024
 OPS = ('load', 'decode', 'cancel', 'ping', 'exit')
 EVENTS = ('loaded', 'info', 'segment', 'progress', 'result', 'done', 'error', 'pong')
 ERROR_KINDS = ('oom', 'load', 'unavailable', 'cancelled', 'other')
-MODES = ('whisper_batched', 'whisper_sequential', 'parakeet')
+MODES = ('whisper_batched', 'whisper_sequential', 'parakeet', 'mlx_whisper')
 
 LOAD_OOM_MESSAGE = 'Whisper model could not be loaded on the GPU at any precision'
 

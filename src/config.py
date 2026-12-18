@@ -1991,11 +1991,24 @@ LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX = 3600
 WHISPER_BACKEND_LOCAL = 'local'
 WHISPER_BACKEND_API = 'openai-api'
 WHISPER_BACKEND_PARAKEET = 'parakeet'
-WHISPER_LOCAL_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET)
-WHISPER_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET)
+WHISPER_BACKEND_MLX = 'mlx-whisper'
+WHISPER_LOCAL_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)
+WHISPER_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)
 # Importable packages each local backend needs; remote-only installs ship neither.
 WHISPER_LOCAL_PACKAGES = ('ctranslate2', 'faster_whisper')
 PARAKEET_PACKAGES = ('onnx_asr',)
+MLX_WHISPER_PACKAGES = ('mlx_whisper',)  # Apple silicon only
+
+# WHISPER_MODEL values the MLX backend runs, and the mlx-community repo each downloads.
+MLX_WHISPER_MODEL_REPOS = {
+    'tiny': 'mlx-community/whisper-tiny-mlx',
+    'base': 'mlx-community/whisper-base-mlx',
+    'small': 'mlx-community/whisper-small-mlx',
+    'medium': 'mlx-community/whisper-medium-mlx',
+    'large-v3': 'mlx-community/whisper-large-v3-mlx',
+    'large-v3-turbo': 'mlx-community/whisper-large-v3-turbo',
+    'turbo': 'mlx-community/whisper-large-v3-turbo',
+}
 
 PARAKEET_MODEL_NAME = 'nemo-parakeet-tdt-0.6b-v3'
 PARAKEET_MODEL_REPO = 'istupakov/parakeet-tdt-0.6b-v3-onnx'  # Hub repo onnx-asr maps the model name to

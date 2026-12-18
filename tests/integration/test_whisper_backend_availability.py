@@ -27,16 +27,19 @@ def _available(monkeypatch, **flags):
     monkeypatch.setattr(transcriber.local, 'local_transcription_available', lambda backend: flags[backend])
 
 
-@pytest.mark.parametrize('local, parakeet', [(True, True), (False, True), (True, False), (False, False)])
-def test_settings_report_which_local_backends_are_installed(app_client, monkeypatch, local, parakeet):
-    _available(monkeypatch, local=local, parakeet=parakeet)
+@pytest.mark.parametrize('local, parakeet, mlx', [
+    (True, True, True), (False, True, False), (True, False, True), (False, False, False), (True, True, False)])
+def test_settings_report_which_local_backends_are_installed(app_client, monkeypatch, local, parakeet, mlx):
+    _available(monkeypatch, local=local, parakeet=parakeet, **{'mlx-whisper': mlx})
     body = app_client.get('/api/v1/settings').get_json()
-    assert (body['whisperLocalAvailable'], body['whisperParakeetAvailable']) == (local, parakeet)
+    assert (body['whisperLocalAvailable'], body['whisperParakeetAvailable'],
+            body['whisperMlxAvailable']) == (local, parakeet, mlx)
 
 
 @pytest.mark.parametrize('backend, flags', [
-    ('local', {'local': False, 'parakeet': True}),
-    ('parakeet', {'local': True, 'parakeet': False}),
+    ('local', {'local': False, 'parakeet': True, 'mlx-whisper': True}),
+    ('parakeet', {'local': True, 'parakeet': False, 'mlx-whisper': True}),
+    ('mlx-whisper', {'local': True, 'parakeet': True, 'mlx-whisper': False}),
 ])
 def test_selecting_a_missing_local_backend_is_a_400_that_says_what_to_install(app_client, monkeypatch, backend, flags):
     _available(monkeypatch, **flags)
@@ -49,17 +52,18 @@ def test_selecting_a_missing_local_backend_is_a_400_that_says_what_to_install(ap
 
 
 def test_remote_backend_is_always_selectable(app_client, monkeypatch):
-    _available(monkeypatch, local=False, parakeet=False)
+    _available(monkeypatch, **{'local': False, 'parakeet': False, 'mlx-whisper': False})
     assert _put(app_client, _csrf(app_client), 'openai-api').status_code == 200
 
 
 def test_resending_the_stored_backend_does_not_block_saving_other_settings(app_client, monkeypatch):
     hdr = _csrf(app_client)
-    _available(monkeypatch, local=True, parakeet=True)
+    _available(monkeypatch, **{'local': True, 'parakeet': True, 'mlx-whisper': True})
     assert _put(app_client, hdr, 'local').status_code == 200
-    _available(monkeypatch, local=False, parakeet=True)
+    _available(monkeypatch, **{'local': False, 'parakeet': True, 'mlx-whisper': True})
     assert _put(app_client, hdr, 'local').status_code == 200
     assert _put(app_client, hdr, 'parakeet').status_code == 200
+    assert _put(app_client, hdr, 'mlx-whisper').status_code == 200
 
 
 def _put_failover(app_client, hdr, backend):
@@ -67,8 +71,9 @@ def _put_failover(app_client, hdr, backend):
 
 
 @pytest.mark.parametrize('backend, flags', [
-    ('local', {'local': False, 'parakeet': True}),
-    ('parakeet', {'local': True, 'parakeet': False}),
+    ('local', {'local': False, 'parakeet': True, 'mlx-whisper': True}),
+    ('parakeet', {'local': True, 'parakeet': False, 'mlx-whisper': True}),
+    ('mlx-whisper', {'local': True, 'parakeet': True, 'mlx-whisper': False}),
 ])
 def test_selecting_a_missing_failover_backend_is_a_400(app_client, monkeypatch, backend, flags):
     _available(monkeypatch, **flags)
@@ -81,14 +86,15 @@ def test_selecting_a_missing_failover_backend_is_a_400(app_client, monkeypatch, 
 
 
 def test_failover_remote_backend_is_always_selectable(app_client, monkeypatch):
-    _available(monkeypatch, local=False, parakeet=False)
+    _available(monkeypatch, **{'local': False, 'parakeet': False, 'mlx-whisper': False})
     assert _put_failover(app_client, _csrf(app_client), 'openai-api').status_code == 200
 
 
 def test_resending_the_stored_failover_backend_is_allowed(app_client, monkeypatch):
     hdr = _csrf(app_client)
-    _available(monkeypatch, local=True, parakeet=True)
+    _available(monkeypatch, **{'local': True, 'parakeet': True, 'mlx-whisper': True})
     assert _put_failover(app_client, hdr, 'local').status_code == 200
-    _available(monkeypatch, local=False, parakeet=True)
+    _available(monkeypatch, **{'local': False, 'parakeet': True, 'mlx-whisper': True})
     assert _put_failover(app_client, hdr, 'local').status_code == 200
     assert _put_failover(app_client, hdr, 'parakeet').status_code == 200
+    assert _put_failover(app_client, hdr, 'mlx-whisper').status_code == 200

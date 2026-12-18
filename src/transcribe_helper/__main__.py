@@ -11,7 +11,7 @@ import threading
 import time
 import traceback
 
-from config import WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET
+from config import WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET
 from transcribe_helper import protocol
 
 DECODE_JOIN_S = 5.0
@@ -22,22 +22,25 @@ _TERMINAL = ('done', 'result', 'error')
 
 
 def default_backends() -> dict:
+    from transcribe_helper.mlx_whisper_backend import MlxWhisperBackend
     from transcribe_helper.parakeet_backend import ParakeetBackend
     from transcribe_helper.whisper_backend import WhisperBackend
-    return {'local': WhisperBackend, 'parakeet': ParakeetBackend}
+    return {'local': WhisperBackend, 'parakeet': ParakeetBackend, WHISPER_BACKEND_MLX: MlxWhisperBackend}
 
 
 _CHECK_MODULES = {
     WHISPER_BACKEND_LOCAL: ('ctranslate2', 'faster_whisper'),
     WHISPER_BACKEND_PARAKEET: ('onnxruntime', 'onnx_asr'),
+    WHISPER_BACKEND_MLX: ('mlx.core', 'mlx_whisper'),
 }
 
 
 def _check() -> int:
-    """Import the modules the backend named in WHISPER_BACKEND needs; every module when it is unset."""
+    """Import the modules the backend named in WHISPER_BACKEND needs; the faster-whisper and Parakeet ones when it is unset."""
     modules = _CHECK_MODULES.get(os.environ.get('WHISPER_BACKEND', '').strip().lower())
     if modules is None:
-        modules = tuple(m for group in _CHECK_MODULES.values() for m in group)
+        # MLX stays out of the unset check: Docker and Linux installs never carry it.
+        modules = tuple(m for name in (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET) for m in _CHECK_MODULES[name])
     versions = {}
     for module in modules:
         try:

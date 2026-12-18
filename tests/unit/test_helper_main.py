@@ -342,6 +342,34 @@ def test_check_mode_parakeet_backend_fails_without_its_module():
     assert b'onnx_asr' in out.stderr
 
 
+def _check_with_fake_mlx(backend):
+    code = ("import sys, types; "
+            "[sys.modules.__setitem__(m, types.ModuleType(m)) for m in ('mlx', 'mlx.core', 'mlx_whisper')]; "
+            "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")
+    env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src'), 'WHISPER_BACKEND': backend}
+    return subprocess.run([sys.executable, '-c', code], cwd=str(ROOT), env=env, capture_output=True, timeout=60)
+
+
+def test_check_mode_mlx_backend_imports_only_the_mlx_modules():
+    out = _check_with_fake_mlx('mlx-whisper')
+    assert out.returncode == 0, out.stderr
+    assert set(json.loads(out.stdout)) == {'mlx.core', 'mlx_whisper'}
+
+
+def test_check_mode_mlx_backend_fails_without_its_module():
+    out = _check_in_subprocess('mlx-whisper', ['mlx', 'mlx.core', 'mlx_whisper'])
+    assert out.returncode == 1
+    assert b'mlx' in out.stderr
+
+
+def test_check_mode_unset_backend_does_not_need_mlx():
+    for lib in ('ctranslate2', 'faster_whisper', 'onnxruntime', 'onnx_asr'):
+        pytest.importorskip(lib)
+    out = _check_in_subprocess(None, ['mlx', 'mlx.core', 'mlx_whisper'])
+    assert out.returncode == 0, out.stderr
+    assert not any(name.startswith('mlx') for name in json.loads(out.stdout))
+
+
 def test_prefetch_prints_start_progress_and_done(monkeypatch, capsys):
     import parakeet_transcriber
 

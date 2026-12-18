@@ -16,12 +16,15 @@ from utils.errors import LocalTranscriptionUnavailableError
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 from utils.limiter import ResizableLimiter
 from utils.gpu import clear_gpu_memory, get_gpu_device_name, get_gpu_memory_info
+import mlx_whisper_transcriber
 import parakeet_transcriber
+from mlx_whisper_transcriber import MlxWhisperModelSingleton
 from parakeet_transcriber import ParakeetModelSingleton
 from utils.reload_flag import ReloadFlagMixin
 from config import (
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
+    WHISPER_BACKEND_MLX,
     WHISPER_BACKEND_PARAKEET,
     WHISPER_LOCAL_PACKAGES,
     get_env_backed_int,
@@ -50,6 +53,8 @@ def _package_missing(name: str) -> bool:
 def _local_unavailable_message(backend: str) -> str:
     if backend == WHISPER_BACKEND_PARAKEET:
         return parakeet_transcriber.parakeet_unavailable_message()
+    if backend == WHISPER_BACKEND_MLX:
+        return mlx_whisper_transcriber.mlx_unavailable_message()
     missing = ', '.join(name for name in _WHISPER_PACKAGES if _package_missing(name))
     return (
         f"Local Whisper backend needs faster-whisper and ctranslate2 "
@@ -61,6 +66,8 @@ def _local_unavailable_message(backend: str) -> str:
 def local_transcription_available(backend: str) -> bool:
     if backend == WHISPER_BACKEND_PARAKEET:
         return parakeet_transcriber.parakeet_available()
+    if backend == WHISPER_BACKEND_MLX:
+        return mlx_whisper_transcriber.mlx_available()
     return not any(_package_missing(name) for name in _WHISPER_PACKAGES)
 
 
@@ -153,9 +160,9 @@ def _all_admission_permits():
 
 
 def _unload_local_models() -> bool:
-    """Unload the Whisper and Parakeet singletons; True if either was loaded."""
+    """Unload the Whisper, Parakeet and MLX singletons; True if any was loaded."""
     unloaded = False
-    for singleton in (WhisperModelSingleton, ParakeetModelSingleton):
+    for singleton in (WhisperModelSingleton, ParakeetModelSingleton, MlxWhisperModelSingleton):
         if singleton.is_loaded():
             # Both unloads return bool; test doubles return None, so only an explicit False means it stayed loaded.
             if singleton.unload_model() is not False:
@@ -165,7 +172,8 @@ def _unload_local_models() -> bool:
 
 def unload_whisper_if_idle() -> bool:
     """Unload the local model once no decode is active and none ran for the configured idle seconds."""
-    if not (WhisperModelSingleton.is_loaded() or ParakeetModelSingleton.is_loaded()):
+    if not (WhisperModelSingleton.is_loaded() or ParakeetModelSingleton.is_loaded()
+            or MlxWhisperModelSingleton.is_loaded()):
         return False
     client = helper.get_client()
     # Unlocked pre-checks keep most passes off the DB and the admission permits; the locked path re-validates.
@@ -305,6 +313,11 @@ def probe_local_transcription(request_config: dict) -> dict:
                     probe_wav.write(common.probe_wav_bytes())
                     probe_wav.flush()
                     parakeet_transcriber.decode(probe_wav.name, 'en')
+            elif backend == WHISPER_BACKEND_MLX:
+                with tempfile.NamedTemporaryFile(suffix='.wav') as probe_wav:
+                    probe_wav.write(common.probe_wav_bytes())
+                    probe_wav.flush()
+                    mlx_whisper_transcriber.decode(probe_wav.name, 'en', load_config['model'])
             else:
                 model, _pipeline = WhisperModelSingleton.get_instance(load_config=load_config)
                 with tempfile.NamedTemporaryFile(suffix='.wav') as probe_wav:

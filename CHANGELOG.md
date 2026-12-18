@@ -8,6 +8,32 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.30] - 2026-12-18
+
+### Added
+
+- MinusPod runs from source on macOS without Docker. With no data directory set, data goes to `~/Library/Application Support/MinusPod`, the model cache to `~/Library/Caches/MinusPod` and logs to `~/Library/Logs/MinusPod`. Docker and Linux defaults are unchanged.
+- New transcription backend MLX Whisper, which runs Whisper on the Apple GPU of an Apple silicon Mac. Choose it in Settings > Transcription or set `WHISPER_BACKEND=mlx-whisper`. It uses the existing Whisper model setting.
+- `MINUSPOD_LOG_FILE` writes the server log to a rotating file (10 MB, 5 backups) as well as the console.
+- `MINUSPOD_YTDLP_PATH` sets where the server looks for its bundled yt-dlp.
+- `python -m transcribe_helper --prefetch-parakeet` downloads the Parakeet model before first use and prints progress.
+- API: `GET /api/v1/settings` includes `whisperLocalAvailable`, `whisperParakeetAvailable` and `whisperMlxAvailable`. `GET /api/v1/auth/status` includes `setupLogLocation` (`container`, `file` or `console`).
+
+### Changed
+
+- Settings disables a local transcription backend whose packages are not installed, for both the main and the failover backend. The API answers 400 when one is selected.
+- With no backend chosen, an install that has Parakeet but not faster-whisper uses Parakeet. macOS uses Parakeet whenever it is installed.
+- The setup screens say where to find the setup token for the way the server runs. Docker installs see the same text as before.
+- An unknown `WHISPER_BACKEND` value falls back to `local` with a warning.
+- The server raises its open-file limit at startup when the limit is low.
+
+### Fixed
+
+- Database backups, scheduled and manual, work on hosts without `/proc`. Before, they failed with an error.
+- A run left behind by a dead process is detected on hosts without `/proc` when `psutil` is installed.
+- Audio fingerprinting turns itself off with a warning when the chromaprint library cannot be loaded. Before, storing a fingerprint raised an error.
+- `python -m transcribe_helper --check` checks only the packages of the backend named by `WHISPER_BACKEND`. With it unset, it checks faster-whisper and Parakeet as before.
+
 ## [2.104.29] - 2026-12-17
 
 ### Added
