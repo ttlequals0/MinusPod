@@ -87,11 +87,9 @@ install -m 0755 "$LAUNCHER" "$APP/Contents/MacOS/MinusPod"
 
 ICONSET=$(mktemp -d)/AppIcon.iconset
 mkdir -p "$ICONSET"
-SRC_ICON=$ROOT/frontend/public/icon-512.png
+SRC_ICON=$MAC_DIR/AppIcon.png
 for size in 16 32 128 256 512; do
   sips -z $size $size "$SRC_ICON" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-done
-for size in 16 32 128 256; do
   sips -z $((size * 2)) $((size * 2)) "$SRC_ICON" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
@@ -109,7 +107,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
   <key>CFBundleVersion</key><string>$APP_VERSION</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>LSUIElement</key><true/>
   <key>LSMinimumSystemVersion</key><string>$MACOS_MIN_VERSION</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>MinusPod serves your podcast feeds to other devices on your network.</string>

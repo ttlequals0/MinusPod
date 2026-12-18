@@ -19,10 +19,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         launchedAtLogin = Self.wasLaunchedAsLoginItem()
         installSignalHandlers()
+        buildMainMenu()
         buildStatusItem()
         wireCallbacks()
 
         server.start()
+    }
+
+    // A click on the Dock icon opens the web UI.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openUI()
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -46,6 +53,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.refreshStatus()
         }
         prefetch.onFinish = { Settings.didPrefetchModel = $0 }
+    }
+
+    private func buildMainMenu() {
+        let appMenu = NSMenu()
+        appMenu.addItem(makeItem("About MinusPod", #selector(showAbout)))
+        appMenu.addItem(.separator())
+        appMenu.addItem(makeItem("Open MinusPod", #selector(openUI), key: "o"))
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "Hide MinusPod", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(makeItem("Quit MinusPod", #selector(quit), key: "q"))
+        let root = NSMenuItem()
+        root.submenu = appMenu
+        let main = NSMenu()
+        main.addItem(root)
+        NSApp.mainMenu = main
     }
 
     private func buildStatusItem() {
