@@ -65,7 +65,7 @@ def test_runtime_settings_use_the_fallback_until_a_backend_is_stored(monkeypatch
 
 @pytest.fixture
 def darwin(monkeypatch):
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(settings_mod, '_is_macos', lambda: True)
 
 
 @pytest.mark.parametrize('whisper, parakeet, expected', [

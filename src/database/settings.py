@@ -169,10 +169,14 @@ def _packages_installed(names: tuple[str, ...]) -> bool:
         return False
 
 
+def _is_macos() -> bool:
+    return sys.platform == 'darwin'
+
+
 def _first_run_whisper_backend() -> str:
     """Local Whisper; Parakeet when its packages are installed and Whisper's are not, or on macOS."""
     if _packages_installed(PARAKEET_PACKAGES) and (
-            sys.platform == 'darwin' or not _packages_installed(WHISPER_LOCAL_PACKAGES)):
+            _is_macos() or not _packages_installed(WHISPER_LOCAL_PACKAGES)):
         return WHISPER_BACKEND_PARAKEET
     return WHISPER_BACKEND_LOCAL
 
