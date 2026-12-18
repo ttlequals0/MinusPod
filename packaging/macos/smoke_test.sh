@@ -67,6 +67,7 @@ echo "== server start on 127.0.0.1:$PORT"
     GUNICORN_BIND="127.0.0.1:$PORT" GUNICORN_WORKERS=1 \
     SESSION_COOKIE_SECURE=auto MINUSPOD_REQUIRE_AUTH=true \
     MINUSPOD_ALLOW_PUBLIC_PROCESSING=false MINUSPOD_SETUP_TOKEN_REQUIRED=true \
+    MINUSPOD_APP_BASE_URL="http://localhost:$PORT" \
     MINUSPOD_YTDLP_PATH="$R/bin/yt-dlp" \
     MINUSPOD_LOG_FILE="$TMP/minuspod.log" \
     "$R/python/bin/python3.12" -m gunicorn -c ../gunicorn.conf.py main_app:app

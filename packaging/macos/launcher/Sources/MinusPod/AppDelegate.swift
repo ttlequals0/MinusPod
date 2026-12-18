@@ -147,17 +147,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleNetwork() {
         Settings.allowNetwork.toggle()
         server.restart()
-        if Settings.allowNetwork { showNetworkAddress() }
-    }
-
-    private func showNetworkAddress() {
-        let alert = NSAlert()
-        alert.messageText = "Address for other devices"
-        alert.informativeText = "Other devices reach MinusPod at \(ServerEnvironment.networkAddress()). Enter it as the feed address during setup, or later in Settings, so the feeds you add work on those devices."
-        alert.addButton(withTitle: "Copy Address")
-        alert.addButton(withTitle: "Close")
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { copyAddress() }
     }
 
     @objc private func toggleLogin() {
@@ -210,13 +199,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func askFirstRunQuestion() {
         let alert = NSAlert()
         alert.messageText = "Will you listen on another device?"
-        alert.informativeText = "Choose Yes if a phone or another computer on your network will play your podcasts from this Mac. macOS will ask you to allow incoming connections. Choose No to keep MinusPod reachable from this Mac only; feed addresses will then only work on this Mac. You can change this later from the menu bar."
+        alert.informativeText = "Choose Yes if a phone or another computer on your network will play your podcasts from this Mac. macOS will ask you to allow incoming connections. Choose No to keep MinusPod reachable from this Mac only. You can change this later from the menu bar."
         alert.addButton(withTitle: "Yes")
         alert.addButton(withTitle: "No, this Mac only")
         NSApp.activate()
         Settings.allowNetwork = alert.runModal() == .alertFirstButtonReturn
         Settings.didFirstRun = true
-        if Settings.allowNetwork { showNetworkAddress() }
     }
 
     private func showPortBusy(_ port: Int) {

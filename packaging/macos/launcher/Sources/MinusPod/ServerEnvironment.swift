@@ -2,9 +2,13 @@ import Foundation
 import Darwin
 
 enum ServerEnvironment {
-    // Address other devices use; the feed address itself is saved in the web setup.
     static func networkAddress() -> String {
         "http://\(networkHost()):\(Settings.port)"
+    }
+
+    // Feed address the server uses until one is saved in Settings, so setup never asks for it.
+    static func feedAddress() -> String {
+        Settings.allowNetwork ? networkAddress() : "http://localhost:\(Settings.port)"
     }
 
     static func make() -> [String: String] {
@@ -27,6 +31,7 @@ enum ServerEnvironment {
             "MINUSPOD_ALLOW_PUBLIC_PROCESSING": "false",
             // Before a password exists, only this Mac may set one without the setup token.
             "MINUSPOD_SETUP_TOKEN_REQUIRED": "true",
+            "MINUSPOD_APP_BASE_URL": feedAddress(),
             "MINUSPOD_YTDLP_PATH": "\(res)/bin/yt-dlp",
             "MINUSPOD_LOG_FILE": Settings.logFile.path,
             "PYTHONDONTWRITEBYTECODE": "1",
