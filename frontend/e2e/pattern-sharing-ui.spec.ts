@@ -79,7 +79,8 @@ async function mockApi(page: Page, mock: Mock = {}) {
         no_sponsor: 0, never_matched: 0, stale_count: 0, high_false_positive_count: 0,
         stale_patterns: [], no_sponsor_patterns: [], high_false_positive_patterns: [],
       };
-    } else if (p === '/platforms') body = { platforms: [{ id: 'art19', name: 'ART19' }] };
+    } else if (p === '/patterns/corrections/unresolved') body = { count: 0, corrections: [] };
+    else if (p === '/platforms') body = { platforms: [{ id: 'art19', name: 'ART19' }] };
     else if (p === '/networks') body = { networks: [{ id: 'npr', name: 'NPR' }] };
     else if (p === '/patterns/merge-suggestions') body = { suggestions: [] };
     else if (p === '/sponsors') body = { sponsors: [] };
