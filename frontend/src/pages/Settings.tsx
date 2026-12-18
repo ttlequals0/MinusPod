@@ -1768,6 +1768,8 @@ function Settings() {
         onWhisperApiKeyClear={() => saveFailoverKey({ failoverWhisperApiKey: '' })}
         skipFlacCompression={skipFlacCompression}
         cryptoReady={providersState?.cryptoReady ?? false}
+        whisperLocalAvailable={settings?.whisperLocalAvailable ?? true}
+        whisperParakeetAvailable={settings?.whisperParakeetAvailable ?? true}
       />
 
       {settings?.stageTunables && settings?.stageTunableDefaults && (

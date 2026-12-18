@@ -75,6 +75,8 @@ interface FailoverSectionProps {
   onWhisperApiKeyClear: () => Promise<void>;
   skipFlacCompression: boolean;
   cryptoReady: boolean;
+  whisperLocalAvailable?: boolean;
+  whisperParakeetAvailable?: boolean;
 }
 
 const EVENT_LIMIT = 20;
@@ -210,6 +212,7 @@ function FailoverSection({
   probeIntervalMinutes, onProbeIntervalChange, recoveryProbes, onRecoveryProbesChange,
   llm, onLlmChange, onLlmApiKeySave, onLlmApiKeyClear, failoverCatalog,
   whisper, activeWhisperMaxAttempts, onWhisperChange, onWhisperApiKeySave, onWhisperApiKeyClear, skipFlacCompression, cryptoReady,
+  whisperLocalAvailable = true, whisperParakeetAvailable = true,
 }: FailoverSectionProps) {
   const llmEnabled = useLlmEnabled();
   const keyMeta = keyMetaForType(llm.provider);
@@ -428,10 +431,21 @@ function FailoverSection({
                   onChange={(e) => onWhisperChange({ backend: e.target.value as WhisperBackend })}
                   className={`w-full ${selectBase}`}
                 >
-                  <option value={WHISPER_BACKENDS.LOCAL}>Local (faster-whisper)</option>
-                  <option value={WHISPER_BACKENDS.PARAKEET}>Local (Parakeet TDT 0.6B v3)</option>
+                  <option value={WHISPER_BACKENDS.LOCAL} disabled={!whisperLocalAvailable}>
+                    {whisperLocalAvailable ? 'Local (faster-whisper)' : 'Local (faster-whisper) - not installed'}
+                  </option>
+                  <option value={WHISPER_BACKENDS.PARAKEET} disabled={!whisperParakeetAvailable}>
+                    {whisperParakeetAvailable ? 'Local (Parakeet TDT 0.6B v3)' : 'Local (Parakeet TDT 0.6B v3) - not installed'}
+                  </option>
                   <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
                 </select>
+                {(!whisperLocalAvailable || !whisperParakeetAvailable) && (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {!whisperLocalAvailable && !whisperParakeetAvailable
+                      ? 'This install has no local transcription packages, so only the remote API can be selected.'
+                      : `This install does not include ${whisperLocalAvailable ? 'Parakeet' : 'faster-whisper'}, so it cannot be selected.`}
+                  </p>
+                )}
               </div>
 
               {whisper.backend === WHISPER_BACKENDS.LOCAL ? (

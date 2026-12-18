@@ -333,11 +333,11 @@ def _native_timeout_field(db, data, key):
     return provider in SYSTEMONE_PROVIDERS
 
 
-def _local_backend_selectable(db, backend):
-    """False when `backend` needs packages this install lacks; re-sending the current value is allowed."""
+def _local_backend_selectable(db, backend, setting_key='whisper_backend'):
+    """False when `backend` needs packages this install lacks; re-sending the value stored under `setting_key` is allowed."""
     if backend not in WHISPER_LOCAL_BACKENDS or transcriber.local.local_transcription_available(backend):
         return True
-    return db is not None and backend == (db.get_setting('whisper_backend') or registry_default('whisper_backend'))
+    return db is not None and backend == (db.get_setting(setting_key) or registry_default(setting_key))
 
 
 def _validate_failover_settings_payload(data, db=None):
@@ -393,6 +393,9 @@ def _validate_failover_settings_payload(data, db=None):
         return (
             'failoverWhisperBackend must be one of: '
             f'{", ".join(WHISPER_BACKENDS)}', 400)
+    if ('failoverWhisperBackend' in data
+            and not _local_backend_selectable(db, data['failoverWhisperBackend'], 'failover_whisper_backend')):
+        return transcriber.local._local_unavailable_message(data['failoverWhisperBackend']), 400
     if ('failoverWhisperModel' in data and len(data['failoverWhisperModel']) > 200):
         return 'failoverWhisperModel must be at most 200 characters', 400
     if 'failoverWhisperApiModel' in data:

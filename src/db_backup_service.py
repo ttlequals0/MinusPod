@@ -20,6 +20,8 @@ import json
 import logging
 import os
 import re
+import secrets
+import shutil
 import stat
 import tempfile
 import time
@@ -229,7 +231,7 @@ def _sweep_stale_staging_dirs(dest_fd: int) -> None:
         logger.warning('db_backup: could not inspect leftover staging directories')
         return
     for name in names:
-        if not name.startswith('.minuspod-backup-'):
+        if not name.startswith(STAGING_PREFIX):
             continue
         try:
             info = os.stat(name, dir_fd=dest_fd, follow_symlinks=False)
@@ -257,15 +259,41 @@ def _sweep_stale_staging_dirs(dest_fd: int) -> None:
 
 
 _FD_ROOT = Path('/proc/self/fd')
+STAGING_PREFIX = '.minuspod-backup-'
+_COPY_CHUNK = 1024 * 1024
 
 
-def _pinned_path(fd: int, real: Path) -> Path:
-    """Path that reaches the directory held open as `fd`: /proc/self/fd/N where it exists, else `real`.
+def _make_staging_dir(dest_fd: int) -> tuple[str, int]:
+    """Create a private staging directory under the pinned destination using only fd-relative calls."""
+    while True:
+        name = f'{STAGING_PREFIX}{secrets.token_hex(6)}'
+        try:
+            os.mkdir(name, 0o700, dir_fd=dest_fd)
+            break
+        except FileExistsError:
+            continue
+    try:
+        return name, os.open(name, _DIR_FLAGS, dir_fd=dest_fd)
+    except BaseException:
+        os.rmdir(name, dir_fd=dest_fd)
+        raise
 
-    macOS has no per-fd directory path (/dev/fd/N does not traverse), so the by-path callers there
-    (sqlite, mkdtemp, listing) use the real path and the writes that matter stay on dir_fd forms.
-    """
-    return _FD_ROOT / str(fd) if _FD_ROOT.is_dir() else real
+
+def _copy_into_dir(src: Path, dir_fd: int, name: str) -> None:
+    """Copy `src` (no symlink follow) to a new 0600 file `name` in the directory `dir_fd`, then fsync."""
+    src_fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        dst_fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+        try:
+            while chunk := os.read(src_fd, _COPY_CHUNK):
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(dst_fd, view):]
+            os.fsync(dst_fd)
+        finally:
+            os.close(dst_fd)
+    finally:
+        os.close(src_fd)
 
 
 def _ensure_dest_dir(dest: Path) -> int:
@@ -409,33 +437,33 @@ def backup_now(db) -> dict[str, Any]:
         dest_fd = None
         stage_fd = None
         stage_name = None
+        private_dir = None
         try:
             keep = _clamp_keep_count(db.get_setting('db_backup_keep_count'))
             dest_fd = _ensure_dest_dir(dest)
             by_path = not _FD_ROOT.is_dir()
-            dest_path = _pinned_path(dest_fd, dest)
             _sweep_stale_staging_dirs(dest_fd)
-            stage_name = Path(tempfile.mkdtemp(prefix='.minuspod-backup-', dir=dest_path)).name
-            stage_fd = os.open(stage_name, _DIR_FLAGS, dir_fd=dest_fd)
+            stage_name, stage_fd = _make_staging_dir(dest_fd)
             stage_stat = os.fstat(stage_fd)
             if stage_stat.st_uid != os.geteuid() or stat.S_IMODE(stage_stat.st_mode) & 0o077:
                 os.close(stage_fd)
                 stage_fd = None
+                os.rmdir(stage_name, dir_fd=dest_fd)
                 stage_name = None
                 raise ValueError('backup staging directory is not private')
-            stage_path = _pinned_path(stage_fd, dest / stage_name)
-            tmp = stage_path / TEMP_BACKUP_NAME
-            tmp_fd = os.open(TEMP_BACKUP_NAME,
-                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                             0o600, dir_fd=stage_fd)
-            tmp_stat = os.fstat(tmp_fd)
-            os.close(tmp_fd)
-            snapshot_database(db, tmp, tighten_dir_perms=False)
             if by_path:
-                # By-path write: the snapshot must have landed in the pinned file, not behind a swapped ancestor.
-                written = os.stat(TEMP_BACKUP_NAME, dir_fd=stage_fd, follow_symlinks=False)
-                if (written.st_dev, written.st_ino) != (tmp_stat.st_dev, tmp_stat.st_ino) or written.st_size == 0:
-                    raise ValueError('backup staging directory changed during snapshot')
+                # No /proc: SQLite never opens a path under the destination. It writes into a private dir
+                # in the data dir (doubling transient space there), then the file is copied via stage_fd.
+                private_dir = Path(tempfile.mkdtemp(prefix='.minuspod-snapshot-', dir=str(db.data_dir)))
+                private_tmp = private_dir / TEMP_BACKUP_NAME
+                snapshot_database(db, private_tmp, tighten_dir_perms=False)
+                _copy_into_dir(private_tmp, stage_fd, TEMP_BACKUP_NAME)
+            else:
+                tmp = _FD_ROOT / str(stage_fd) / TEMP_BACKUP_NAME
+                os.close(os.open(TEMP_BACKUP_NAME,
+                                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 0o600, dir_fd=stage_fd))
+                snapshot_database(db, tmp, tighten_dir_perms=False)
 
             if keep == 1:
                 mode = 'overwrite'
@@ -456,6 +484,8 @@ def backup_now(db) -> dict[str, Any]:
             logger.warning('db_backup: backup failed: %s', e)
             raise
         finally:
+            if private_dir is not None:
+                shutil.rmtree(private_dir, ignore_errors=True)
             if stage_fd is not None:
                 try:
                     for name in os.listdir(stage_fd):

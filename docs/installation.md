@@ -151,6 +151,8 @@ docker compose logs minuspod
 docker compose -f docker-compose.cpu.yml logs minuspod
 ```
 
+Without Docker, the token is in the console output of the server process. If `MINUSPOD_LOG_FILE` is set, it is in that file instead.
+
 The token is deleted once the password is set. To always require it, even on the local network, set `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. To choose your own token, set `MINUSPOD_SETUP_TOKEN`.
 
 #### Setting the password from a script

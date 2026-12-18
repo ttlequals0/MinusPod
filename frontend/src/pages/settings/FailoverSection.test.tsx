@@ -258,6 +258,25 @@ describe('FailoverSection transcription failover', () => {
     expect(screen.getByText('Runs in this container; no model or endpoint settings.')).toBeDefined();
   });
 
+  it('disables a failover backend that is not installed and says why', async () => {
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'parakeet' }, whisperLocalAvailable: false });
+    await openSection();
+    const local = screen.getByRole('option', { name: /faster-whisper/ }) as HTMLOptionElement;
+    expect(local.disabled).toBe(true);
+    expect(local.textContent).toContain('not installed');
+    expect((screen.getByRole('option', { name: /Parakeet/ }) as HTMLOptionElement).disabled).toBe(false);
+    expect(screen.getByText(/does not include faster-whisper, so it cannot be selected/)).toBeDefined();
+  });
+
+  it('leaves only the remote failover API selectable when no local backend is installed', async () => {
+    renderSection({
+      whisper: { ...baseWhisper, enabled: true }, whisperLocalAvailable: false, whisperParakeetAvailable: false,
+    });
+    await openSection();
+    expect(screen.getByText(/no local transcription packages/)).toBeDefined();
+    expect((screen.getByRole('option', { name: /Remote API/ }) as HTMLOptionElement).disabled).toBe(false);
+  });
+
   it('shows the API fields for the API backend', async () => {
     renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'openai-api' } });
     await openSection();

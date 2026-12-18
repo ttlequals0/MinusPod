@@ -302,19 +302,18 @@ def test_untrusted_staging_preserves_prior_backup_and_closes_descriptors(
     db.set_setting('db_backup_dest', str(dest))
     backup_now(db)
     before = (dest / FIXED_BACKUP_NAME).read_bytes()
-    mkdtemp = db_backup_service.tempfile.mkdtemp
+    mkdir = os.mkdir
     fstat = os.fstat
     open_fd = os.open
     stage_inode = None
     opened = []
 
-    def create_untrusted_stage(**kwargs):
+    def create_untrusted_stage(name, mode=0o777, *, dir_fd=None):
         nonlocal stage_inode
-        path = mkdtemp(**kwargs)
-        stage_inode = os.stat(path).st_ino
+        mkdir(name, mode, dir_fd=dir_fd)
+        stage_inode = os.stat(name, dir_fd=dir_fd).st_ino
         if unsafe_stage == 'permissions':
-            os.chmod(path, 0o755)
-        return path
+            os.chmod(name, 0o755, dir_fd=dir_fd)
 
     def inspect_stage(fd):
         result = fstat(fd)
@@ -329,7 +328,7 @@ def test_untrusted_staging_preserves_prior_backup_and_closes_descriptors(
         opened.append(fd)
         return fd
 
-    monkeypatch.setattr(db_backup_service.tempfile, 'mkdtemp', create_untrusted_stage)
+    monkeypatch.setattr(os, 'mkdir', create_untrusted_stage)
     monkeypatch.setattr(os, 'fstat', inspect_stage)
     monkeypatch.setattr(os, 'open', record_open)
     with pytest.raises(ValueError, match='staging directory is not private'):
@@ -368,23 +367,67 @@ def test_backup_without_proc_fd_rotates_and_prunes(db, tmp_path, no_proc_fd):
     assert len(names) == 2 and all(ROTATED_NAME_RE.match(n) for n in names)
 
 
-def test_backup_without_proc_fd_rejects_snapshot_that_missed_the_staged_file(
+def _data_dir_leftovers(db):
+    return [p for p in Path(db.data_dir).iterdir() if p.name.startswith('.minuspod-snapshot-')]
+
+
+@pytest.mark.parametrize('keep', ['1', '3'])
+def test_backup_without_proc_fd_leaves_no_private_staging(db, tmp_path, no_proc_fd, keep):
+    dest = tmp_path / 'backups'
+    db.set_setting('db_backup_dest', str(dest))
+    db.set_setting('db_backup_keep_count', keep)
+    summary = backup_now(db)
+    assert _data_dir_leftovers(db) == []
+    assert list(dest.iterdir()) == [Path(summary['path'])]
+    with sqlite3.connect(summary['path']) as conn:
+        assert conn.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+
+
+def test_backup_without_proc_fd_never_opens_a_path_under_the_destination(
+        db, tmp_path, monkeypatch, no_proc_fd):
+    dest = tmp_path / 'parent' / 'backups'
+    db.set_setting('db_backup_dest', str(dest))
+    backup_now(db)
+    decoy = tmp_path / 'decoy'
+    decoy.mkdir()
+    snapshot = db_backup_service.snapshot_database
+    seen = []
+
+    def swap_then_snapshot(database, path, **kwargs):
+        seen.append(Path(path))
+        parent = tmp_path / 'parent'
+        parent.rename(tmp_path / 'parent-moved')
+        parent.symlink_to(decoy, target_is_directory=True)
+        return snapshot(database, path, **kwargs)
+
+    monkeypatch.setattr(db_backup_service, 'snapshot_database', swap_then_snapshot)
+    try:
+        backup_now(db)
+    except Exception:
+        pass
+    assert list(decoy.iterdir()) == []
+    assert seen and not any(str(tmp_path / 'parent') in str(p) for p in seen)
+    moved = tmp_path / 'parent-moved' / 'backups'
+    assert list(moved.iterdir()) == [moved / FIXED_BACKUP_NAME]
+    assert _data_dir_leftovers(db) == []
+
+
+def test_backup_without_proc_fd_copy_failure_cleans_up_and_keeps_prior_backup(
         db, tmp_path, monkeypatch, no_proc_fd):
     dest = tmp_path / 'backups'
     db.set_setting('db_backup_dest', str(dest))
     backup_now(db)
     before = (dest / FIXED_BACKUP_NAME).read_bytes()
-    monkeypatch.setattr(db_backup_service, 'snapshot_database', lambda *a, **k: None)
-    with pytest.raises(ValueError, match='changed during snapshot'):
+
+    def fail_copy(*_args, **_kwargs):
+        raise OSError('copy failed')
+
+    monkeypatch.setattr(db_backup_service, '_copy_into_dir', fail_copy)
+    with pytest.raises(OSError, match='copy failed'):
         backup_now(db)
     assert (dest / FIXED_BACKUP_NAME).read_bytes() == before
     assert list(dest.iterdir()) == [dest / FIXED_BACKUP_NAME]
-
-
-def test_pinned_path_uses_proc_fd_when_present_and_real_path_otherwise(monkeypatch, tmp_path):
-    assert db_backup_service._pinned_path(7, tmp_path) == db_backup_service._FD_ROOT / '7'
-    monkeypatch.setattr(db_backup_service, '_FD_ROOT', tmp_path / 'missing')
-    assert db_backup_service._pinned_path(7, tmp_path) == tmp_path
+    assert _data_dir_leftovers(db) == []
 
 
 def _pin(path):

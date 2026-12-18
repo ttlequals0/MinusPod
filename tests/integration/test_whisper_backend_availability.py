@@ -60,3 +60,35 @@ def test_resending_the_stored_backend_does_not_block_saving_other_settings(app_c
     _available(monkeypatch, local=False, parakeet=True)
     assert _put(app_client, hdr, 'local').status_code == 200
     assert _put(app_client, hdr, 'parakeet').status_code == 200
+
+
+def _put_failover(app_client, hdr, backend):
+    return app_client.put('/api/v1/settings/ad-detection', json={'failoverWhisperBackend': backend}, headers=hdr)
+
+
+@pytest.mark.parametrize('backend, flags', [
+    ('local', {'local': False, 'parakeet': True}),
+    ('parakeet', {'local': True, 'parakeet': False}),
+])
+def test_selecting_a_missing_failover_backend_is_a_400(app_client, monkeypatch, backend, flags):
+    _available(monkeypatch, **flags)
+    hdr = _csrf(app_client)
+    assert _put_failover(app_client, hdr, 'openai-api').status_code == 200
+    resp = _put_failover(app_client, hdr, backend)
+    assert resp.status_code == 400
+    assert 'needs' in resp.get_json()['error']
+    assert app_client.get('/api/v1/settings').get_json()['failoverWhisperBackend']['value'] == 'openai-api'
+
+
+def test_failover_remote_backend_is_always_selectable(app_client, monkeypatch):
+    _available(monkeypatch, local=False, parakeet=False)
+    assert _put_failover(app_client, _csrf(app_client), 'openai-api').status_code == 200
+
+
+def test_resending_the_stored_failover_backend_is_allowed(app_client, monkeypatch):
+    hdr = _csrf(app_client)
+    _available(monkeypatch, local=True, parakeet=True)
+    assert _put_failover(app_client, hdr, 'local').status_code == 200
+    _available(monkeypatch, local=False, parakeet=True)
+    assert _put_failover(app_client, hdr, 'local').status_code == 200
+    assert _put_failover(app_client, hdr, 'parakeet').status_code == 200
