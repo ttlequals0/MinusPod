@@ -2,6 +2,7 @@
 import gc
 import importlib
 import logging
+import os
 import threading
 
 import numpy
@@ -12,6 +13,8 @@ logger = logging.getLogger('transcribe_helper.mlx_whisper')
 
 # 16 kHz of silence: loads the weights and proves Metal works at load time.
 _WARMUP_SAMPLES = 16000
+# Values huggingface_hub reads as offline mode.
+_TRUTHY = ('1', 'ON', 'YES', 'TRUE')
 
 
 def convert_segments(result: dict) -> list[dict]:
@@ -24,6 +27,16 @@ def convert_segments(result: dict) -> list[dict]:
         segments.append({'start': float(seg['start']), 'end': float(seg['end']),
                          'text': (seg.get('text') or '').strip(), 'words': words})
     return segments
+
+
+def _snapshot_path(hub, repo: str) -> str:
+    """The cached snapshot, downloading only when it is absent; the local path skips mlx-whisper's own download."""
+    try:
+        return hub.snapshot_download(repo_id=repo, local_files_only=True)
+    except importlib.import_module('huggingface_hub.errors').LocalEntryNotFoundError:
+        if os.environ.get('HF_HUB_OFFLINE', '').upper() in _TRUTHY:
+            raise
+        return hub.snapshot_download(repo_id=repo)
 
 
 class MlxWhisperBackend:
@@ -43,10 +56,9 @@ class MlxWhisperBackend:
         except (ImportError, OSError) as e:
             raise protocol.BackendError('unavailable', str(e), type(e).__name__) from e
         try:
-            # Honours HF_HOME and HF_HUB_OFFLINE; the local path then skips mlx-whisper's own download.
-            path = hub.snapshot_download(repo_id=req['repo'])
+            path = _snapshot_path(hub, req['repo'])
             mlx_whisper.transcribe(numpy.zeros(_WARMUP_SAMPLES, dtype=numpy.float32),
-                                   path_or_hf_repo=path, verbose=False)
+                                   path_or_hf_repo=path, verbose=False, word_timestamps=True)
         except Exception as e:
             raise protocol.BackendError('load', str(e), exc_type=type(e).__name__) from e
         self._mlx_whisper = mlx_whisper

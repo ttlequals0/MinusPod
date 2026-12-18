@@ -19,6 +19,7 @@ from typing import TypeVar
 
 import run_context
 import processing_timeouts
+from config import WHISPER_BACKEND_MLX
 from transcribe_helper import protocol
 from utils import subprocess_registry
 from utils.http import redact_log_text
@@ -421,7 +422,7 @@ class HelperClient:
         return frame['segments']
 
     def decode_mlx(self, path: str, language: str | None) -> tuple[list[dict], str | None]:
-        frame = self._decode_result('mlx-whisper', 'mlx_whisper', path, language, {})
+        frame = self._decode_result(WHISPER_BACKEND_MLX, protocol.MODE_MLX_WHISPER, path, language, {})
         return frame['segments'], frame.get('language')
 
     def terminate(self, reason: str = 'unload') -> bool:

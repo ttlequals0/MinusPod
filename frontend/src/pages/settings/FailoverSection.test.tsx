@@ -8,6 +8,7 @@ import type { ClaudeModel } from '../../api/types';
 import { makeFailoverProbe, makeFailoverTarget } from '../../test/failover';
 import { expectGatedByLlm, expectNotGatedByLlm } from '../../test/llmGate';
 import { llmState } from '../../test/llmEnabled';
+import { ALL_BACKENDS_AVAILABLE } from './WhisperBackendOptions';
 
 vi.mock('../../hooks/useLlmEnabled', async () => (await import('../../test/llmEnabled')).llmEnabledMock);
 afterEach(() => { llmState.enabled = true; });
@@ -267,7 +268,7 @@ describe('FailoverSection transcription failover', () => {
   });
 
   it('disables the mlx-whisper failover backend when it is not installed', async () => {
-    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'local' }, whisperMlxAvailable: false });
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'local' }, availability: { ...ALL_BACKENDS_AVAILABLE, mlx: false } });
     await openSection();
     const option = screen.getByRole('option', { name: /MLX Whisper/ }) as HTMLOptionElement;
     expect(option.disabled).toBe(true);
@@ -276,7 +277,7 @@ describe('FailoverSection transcription failover', () => {
   });
 
   it('disables a failover backend that is not installed and says why', async () => {
-    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'parakeet' }, whisperLocalAvailable: false });
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'parakeet' }, availability: { ...ALL_BACKENDS_AVAILABLE, local: false } });
     await openSection();
     const local = screen.getByRole('option', { name: /faster-whisper/ }) as HTMLOptionElement;
     expect(local.disabled).toBe(true);
@@ -287,8 +288,7 @@ describe('FailoverSection transcription failover', () => {
 
   it('leaves only the remote failover API selectable when no local backend is installed', async () => {
     renderSection({
-      whisper: { ...baseWhisper, enabled: true }, whisperLocalAvailable: false, whisperParakeetAvailable: false,
-      whisperMlxAvailable: false,
+      whisper: { ...baseWhisper, enabled: true }, availability: { local: false, parakeet: false, mlx: false },
     });
     await openSection();
     expect(screen.getByText(/no local transcription packages/)).toBeDefined();

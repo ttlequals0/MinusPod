@@ -11,7 +11,7 @@ import threading
 import time
 import traceback
 
-from config import WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET
+from config import LOCAL_BACKEND_INFO, WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET
 from transcribe_helper import protocol
 
 DECODE_JOIN_S = 5.0
@@ -28,10 +28,10 @@ def default_backends() -> dict:
     return {'local': WhisperBackend, 'parakeet': ParakeetBackend, WHISPER_BACKEND_MLX: MlxWhisperBackend}
 
 
+# Packages per backend, plus the runtime modules a --check also proves importable.
+_CHECK_EXTRA = {WHISPER_BACKEND_PARAKEET: ('onnxruntime',), WHISPER_BACKEND_MLX: ('mlx.core',)}
 _CHECK_MODULES = {
-    WHISPER_BACKEND_LOCAL: ('ctranslate2', 'faster_whisper'),
-    WHISPER_BACKEND_PARAKEET: ('onnxruntime', 'onnx_asr'),
-    WHISPER_BACKEND_MLX: ('mlx.core', 'mlx_whisper'),
+    backend: _CHECK_EXTRA.get(backend, ()) + packages for backend, (packages, _name) in LOCAL_BACKEND_INFO.items()
 }
 
 

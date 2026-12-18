@@ -1,7 +1,5 @@
 """Local transcription backend: availability, GPU admission, model unload and health."""
 
-import functools
-import importlib.util
 import json
 import logging
 import tempfile
@@ -10,6 +8,7 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import timedelta
+import config
 import database
 import run_context
 from utils.errors import LocalTranscriptionUnavailableError
@@ -26,7 +25,6 @@ from config import (
     WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_MLX,
     WHISPER_BACKEND_PARAKEET,
-    WHISPER_LOCAL_PACKAGES,
     get_env_backed_int,
     note_auto_cuda_failure,
     reset_auto_cuda_failure,
@@ -36,18 +34,12 @@ from config import (
 from transcriber import common, helper, settings
 from transcriber.helper import HelperModel, HelperPipeline
 
-# Remote-only installs do not ship the local stack, so only its presence is checked (#795).
-_WHISPER_PACKAGES = WHISPER_LOCAL_PACKAGES
-
 logger = logging.getLogger('transcriber')
 
 
-@functools.cache
-def _package_missing(name: str) -> bool:
-    try:
-        return importlib.util.find_spec(name) is None
-    except (ImportError, ValueError):
-        return True
+# Remote-only installs do not ship the local stack, so only its presence is checked (#795).
+def _backend_info(backend: str) -> tuple[tuple[str, ...], str]:
+    return config.LOCAL_BACKEND_INFO.get(backend, config.LOCAL_BACKEND_INFO[WHISPER_BACKEND_LOCAL])
 
 
 def _local_unavailable_message(backend: str) -> str:
@@ -55,9 +47,10 @@ def _local_unavailable_message(backend: str) -> str:
         return parakeet_transcriber.parakeet_unavailable_message()
     if backend == WHISPER_BACKEND_MLX:
         return mlx_whisper_transcriber.mlx_unavailable_message()
-    missing = ', '.join(name for name in _WHISPER_PACKAGES if _package_missing(name))
+    packages, label = _backend_info(backend)
+    missing = ', '.join(name for name in packages if not config.packages_installed((name,)))
     return (
-        f"Local Whisper backend needs faster-whisper and ctranslate2 "
+        f"{label} backend needs faster-whisper and ctranslate2 "
         f"(missing: {missing or 'none'}); install them or set WHISPER_BACKEND=openai-api "
         f"with WHISPER_API_BASE_URL and WHISPER_API_KEY"
     )
@@ -68,7 +61,7 @@ def local_transcription_available(backend: str) -> bool:
         return parakeet_transcriber.parakeet_available()
     if backend == WHISPER_BACKEND_MLX:
         return mlx_whisper_transcriber.mlx_available()
-    return not any(_package_missing(name) for name in _WHISPER_PACKAGES)
+    return config.packages_installed(_backend_info(backend)[0])
 
 
 def _require_local_transcription(backend: str) -> None:

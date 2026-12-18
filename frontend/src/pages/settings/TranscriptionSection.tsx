@@ -10,6 +10,7 @@ import LanguageCombobox from '../../components/LanguageCombobox';
 import NumberInput from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import ProviderKeyField from './ProviderKeyField';
+import { ALL_BACKENDS_AVAILABLE, WhisperBackendOptions, backendAvailabilityHelp, type BackendAvailability } from './WhisperBackendOptions';
 import SavedBadge from './SavedBadge';
 import type { ProviderName, ProviderStatus, ProviderTestResult, ProvidersResponse, ConnectionTestResult } from '../../api/providers';
 import { btnLg, btnPrimary } from '../../components/buttonStyles';
@@ -84,9 +85,7 @@ interface TranscriptionSectionProps {
   whisperDevice: string;
   onWhisperDeviceChange: (device: string) => void;
   whisperDeviceCudaAvailable: boolean;
-  whisperLocalAvailable?: boolean;
-  whisperParakeetAvailable?: boolean;
-  whisperMlxAvailable?: boolean;
+  availability?: BackendAvailability;
   whisperComputeType: string;
   onWhisperComputeTypeChange: (computeType: string) => void;
   localModelIdleUnloadSeconds: number;
@@ -160,9 +159,7 @@ function TranscriptionSection({
   whisperDevice,
   onWhisperDeviceChange,
   whisperDeviceCudaAvailable,
-  whisperLocalAvailable = true,
-  whisperParakeetAvailable = true,
-  whisperMlxAvailable = true,
+  availability = ALL_BACKENDS_AVAILABLE,
   whisperComputeType,
   onWhisperComputeTypeChange,
   localModelIdleUnloadSeconds,
@@ -214,6 +211,7 @@ function TranscriptionSection({
   timeoutsError,
 }: TranscriptionSectionProps) {
   const whisperStatus = providersState?.whisper ?? NONE_STATUS;
+  const availabilityHelp = backendAvailabilityHelp(availability);
   const cryptoReady = providersState?.cryptoReady ?? false;
   // Capacity poll should only run while the section is on screen, but its
   // fields must stay in the DOM while collapsed so settings search can
@@ -234,27 +232,10 @@ function TranscriptionSection({
             onChange={(e) => onWhisperBackendChange(e.target.value as WhisperBackend)}
             className={`w-full ${selectBase}`}
           >
-            <option value={WHISPER_BACKENDS.LOCAL} disabled={!whisperLocalAvailable}>
-              {whisperLocalAvailable ? 'Local (faster-whisper)' : 'Local (faster-whisper) - not installed'}
-            </option>
-            <option value={WHISPER_BACKENDS.PARAKEET} disabled={!whisperParakeetAvailable}>
-              {whisperParakeetAvailable ? 'Local (Parakeet TDT 0.6B v3)' : 'Local (Parakeet TDT 0.6B v3) - not installed'}
-            </option>
-            <option value={WHISPER_BACKENDS.MLX} disabled={!whisperMlxAvailable}>
-              {whisperMlxAvailable ? 'Local (MLX Whisper, Apple GPU)' : 'Local (MLX Whisper, Apple GPU) - not installed'}
-            </option>
-            <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
+            <WhisperBackendOptions availability={availability} />
           </select>
-          {(!whisperLocalAvailable || !whisperParakeetAvailable || !whisperMlxAvailable) && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {!whisperLocalAvailable && !whisperParakeetAvailable && !whisperMlxAvailable
-                ? 'This install has no local transcription packages, so only the remote API can be selected.'
-                : `This install does not include ${[
-                  !whisperLocalAvailable && 'faster-whisper',
-                  !whisperParakeetAvailable && 'Parakeet',
-                  !whisperMlxAvailable && 'MLX Whisper (Apple silicon Macs only)',
-                ].filter(Boolean).join(' or ')}, so it cannot be selected.`}
-            </p>
+          {availabilityHelp && (
+            <p className="mt-1 text-sm text-muted-foreground">{availabilityHelp}</p>
           )}
           {whisperBackend === WHISPER_BACKENDS.PARAKEET && (
             <p className="mt-1 text-sm text-muted-foreground">

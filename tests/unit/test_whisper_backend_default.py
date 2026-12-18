@@ -7,15 +7,16 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-import database.settings as settings_mod  # noqa: E402
+import config  # noqa: E402
 from database.settings import registry_default  # noqa: E402
 from transcriber import settings as transcriber_settings  # noqa: E402
+from utils import host  # noqa: E402
 
 
 def _installed(monkeypatch, *, whisper, parakeet):
     def fake(names):
         return whisper if 'faster_whisper' in names else parakeet
-    monkeypatch.setattr(settings_mod, '_packages_installed', fake)
+    monkeypatch.setattr(config, 'packages_installed', fake)
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +66,7 @@ def test_runtime_settings_use_the_fallback_until_a_backend_is_stored(monkeypatch
 
 @pytest.fixture
 def darwin(monkeypatch):
-    monkeypatch.setattr(settings_mod, '_is_macos', lambda: True)
+    monkeypatch.setattr(host, 'is_macos', lambda: True)
 
 
 @pytest.mark.parametrize('whisper, parakeet, expected', [

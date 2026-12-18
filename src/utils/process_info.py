@@ -1,6 +1,8 @@
 """Process facts: start time and state (from /proc where it exists, psutil elsewhere) and container detection."""
 import os
 
+from utils import host
+
 try:
     import psutil
 except ImportError:
@@ -14,17 +16,13 @@ def running_in_container() -> bool:
     return bool(os.environ.get('DOCKER_CONTAINER')) or os.path.exists('/.dockerenv')
 
 
-def _proc_available() -> bool:
-    return os.path.exists(f'{_PROC_ROOT}/self/stat')
-
-
 def pid_stat(pid: int) -> tuple[float, str] | None:
     """(start time, state letter) for pid, or None when unreadable.
 
     The source is fixed per host (/proc if mounted, else psutil), so stored values only ever
     meet values from the same source.
     """
-    if _proc_available():
+    if host.proc_available():
         try:
             with open(f'{_PROC_ROOT}/{pid}/stat') as fd:
                 fields = fd.read().rpartition(')')[2].split()

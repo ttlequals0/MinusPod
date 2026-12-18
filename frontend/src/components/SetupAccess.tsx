@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ApiError, formatLockoutWait, getErrorMessage, lockoutSeconds } from '../api/client';
 import { inputBase, labelBase } from './fieldStyles';
 import { tableLink } from './tableStyles';
@@ -22,6 +23,13 @@ function isHostInstall(logLocation?: SetupLogLocation | null) {
 export function SetupEnvName({ children }: { children: string }) {
   return <code className={envName}>{children}</code>;
 }
+
+// Where to find a generated token; no location means a container.
+const GENERATED_TOKEN_HINT: Record<SetupLogLocation, ReactNode> = {
+  file: <>Find it in the MinusPod log file, the path in <SetupEnvName>MINUSPOD_LOG_FILE</SetupEnvName></>,
+  console: <>Find it in the log of the terminal or service that started MinusPod</>,
+  container: <>Find it with <SetupEnvName>docker compose logs minuspod</SetupEnvName></>,
+};
 
 export function SetupTokenField({ value, onChange, disabled, autoFocus, source, logLocation }: {
   value: string;
@@ -50,13 +58,7 @@ export function SetupTokenField({ value, onChange, disabled, autoFocus, source, 
         {source === 'generated' ? (
           <>
             MinusPod asks for this token when you open it through a reverse proxy or from outside your local network.{' '}
-            {logLocation === 'file' ? (
-              <>Find it in the MinusPod log file, the path in <SetupEnvName>MINUSPOD_LOG_FILE</SetupEnvName></>
-            ) : logLocation === 'console' ? (
-              <>Find it in the log of the terminal or service that started MinusPod</>
-            ) : (
-              <>Find it with <SetupEnvName>docker compose logs minuspod</SetupEnvName></>
-            )}
+            {GENERATED_TOKEN_HINT[logLocation ?? 'container']}
             , or open MinusPod directly on your local network to skip it.
           </>
         ) : isHostInstall(logLocation) ? (

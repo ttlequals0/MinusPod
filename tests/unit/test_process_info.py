@@ -4,7 +4,7 @@ import types
 
 import pytest
 
-from utils import process_info
+from utils import host, process_info
 
 
 class _FakeProcess:
@@ -34,7 +34,7 @@ def _fake_psutil():
 
 @pytest.fixture
 def no_proc(monkeypatch, tmp_path):
-    monkeypatch.setattr(process_info, '_PROC_ROOT', str(tmp_path / 'noproc'))
+    monkeypatch.setattr(host, 'proc_available', lambda: False)
 
 
 @pytest.mark.skipif(not os.path.exists('/proc/self/stat'), reason='needs /proc')
@@ -45,10 +45,9 @@ def test_proc_source_matches_the_stat_file():
 
 
 def test_proc_source_is_used_even_when_psutil_is_importable(monkeypatch, tmp_path):
-    (tmp_path / 'self').mkdir()
-    (tmp_path / 'self' / 'stat').write_text('1 (x) S ' + ' '.join(['0'] * 30))
     (tmp_path / '7').mkdir()
     (tmp_path / '7' / 'stat').write_text('7 (a b) Z ' + ' '.join(str(i) for i in range(30)))
+    monkeypatch.setattr(host, 'proc_available', lambda: True)
     monkeypatch.setattr(process_info, '_PROC_ROOT', str(tmp_path))
     monkeypatch.setattr(process_info, 'psutil', _fake_psutil())
     assert process_info.pid_stat(7) == (18.0, 'Z')

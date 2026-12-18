@@ -1,5 +1,4 @@
 """The flask-key lockfile path is resolved at call time, not frozen at import."""
-import sys
 
 from tests.app_bootstrap import bootstrap
 
@@ -10,7 +9,6 @@ import main_app  # noqa: E402
 
 
 def test_matches_production_with_no_env_set(monkeypatch):
-    monkeypatch.setattr(sys, 'platform', 'linux')
     for var in ('DATA_DIR', 'DATA_PATH', 'MINUSPOD_DATA_DIR'):
         monkeypatch.delenv(var, raising=False)
     assert main_app._secret_key_lockfile_path().as_posix() == \

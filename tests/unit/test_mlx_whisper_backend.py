@@ -4,6 +4,7 @@ import types
 
 import numpy as np
 import pytest
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 from transcribe_helper import protocol
 from transcribe_helper.mlx_whisper_backend import MlxWhisperBackend, convert_segments
@@ -25,14 +26,19 @@ class FakeMlxWhisper:
 
 
 class FakeHub:
-    def __init__(self, error=None):
+    def __init__(self, error=None, cached=True):
         self.repos = []
+        self.local_flags = []
         self.error = error
+        self.cached = cached
 
-    def snapshot_download(self, repo_id):
+    def snapshot_download(self, repo_id, local_files_only=False):
         self.repos.append(repo_id)
+        self.local_flags.append(local_files_only)
         if self.error is not None:
             raise self.error
+        if local_files_only and not self.cached:
+            raise LocalEntryNotFoundError('not cached')
         return f'/cache/{repo_id}'
 
 
@@ -62,6 +68,34 @@ def test_load_downloads_the_repo_then_warms_up_on_the_local_path():
     assert isinstance(audio, np.ndarray) and audio.dtype == np.float32
     assert kwargs['path_or_hf_repo'] == '/cache/mlx-community/whisper-small-mlx'
     assert info == {'device': 'gpu', 'compute_type': None, 'fallback': None, 'providers': None}
+
+
+def test_load_uses_the_cached_snapshot_without_a_download():
+    hub = FakeHub()
+    backend(hub=hub).load(REQ)
+    assert hub.local_flags == [True]
+
+
+def test_load_downloads_only_when_the_snapshot_is_not_cached(monkeypatch):
+    monkeypatch.delenv('HF_HUB_OFFLINE', raising=False)
+    hub = FakeHub(cached=False)
+    backend(hub=hub).load(REQ)
+    assert hub.local_flags == [True, False]
+
+
+@pytest.mark.parametrize('value', ['1', 'true', 'ON'])
+def test_offline_mode_does_not_fall_back_to_a_download(monkeypatch, value):
+    monkeypatch.setenv('HF_HUB_OFFLINE', value)
+    hub = FakeHub(cached=False)
+    with pytest.raises(protocol.BackendError) as exc:
+        backend(hub=hub).load(REQ)
+    assert exc.value.kind == 'load' and hub.local_flags == [True]
+
+
+def test_warmup_decodes_with_word_timestamps():
+    mlx = FakeMlxWhisper()
+    backend(mlx).load(REQ)
+    assert mlx.calls[0][1]['word_timestamps'] is True
 
 
 def test_load_failure_is_a_load_error_with_the_original_text():

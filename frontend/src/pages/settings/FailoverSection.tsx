@@ -4,6 +4,7 @@ import type {
 import { FAILOVER_TARGET_LABELS, FAILOVER_TARGETS, failoverSourceLabel, failoverTargetLabel } from '../../api/failover';
 import type { LlmProvider, WhisperBackend } from '../../api/types';
 import { SLOT_LABELS, WHISPER_BACKENDS } from '../../api/types';
+import { ALL_BACKENDS_AVAILABLE, WhisperBackendOptions, backendAvailabilityHelp, type BackendAvailability } from './WhisperBackendOptions';
 import type { ProviderStatus } from '../../api/providers';
 import { testFailoverProviderConnection, testFailoverWhisperConnection } from '../../api/providers';
 import type { ModelCatalog } from '../../hooks/useModelCatalog';
@@ -75,9 +76,7 @@ interface FailoverSectionProps {
   onWhisperApiKeyClear: () => Promise<void>;
   skipFlacCompression: boolean;
   cryptoReady: boolean;
-  whisperLocalAvailable?: boolean;
-  whisperParakeetAvailable?: boolean;
-  whisperMlxAvailable?: boolean;
+  availability?: BackendAvailability;
 }
 
 const EVENT_LIMIT = 20;
@@ -213,9 +212,10 @@ function FailoverSection({
   probeIntervalMinutes, onProbeIntervalChange, recoveryProbes, onRecoveryProbesChange,
   llm, onLlmChange, onLlmApiKeySave, onLlmApiKeyClear, failoverCatalog,
   whisper, activeWhisperMaxAttempts, onWhisperChange, onWhisperApiKeySave, onWhisperApiKeyClear, skipFlacCompression, cryptoReady,
-  whisperLocalAvailable = true, whisperParakeetAvailable = true, whisperMlxAvailable = true,
+  availability = ALL_BACKENDS_AVAILABLE,
 }: FailoverSectionProps) {
   const llmEnabled = useLlmEnabled();
+  const availabilityHelp = backendAvailabilityHelp(availability);
   const keyMeta = keyMetaForType(llm.provider);
   const whisperKey = keyStatus(whisper.apiKeyConfigured);
   const events = overview?.events.slice(0, EVENT_LIMIT) ?? [];
@@ -432,27 +432,10 @@ function FailoverSection({
                   onChange={(e) => onWhisperChange({ backend: e.target.value as WhisperBackend })}
                   className={`w-full ${selectBase}`}
                 >
-                  <option value={WHISPER_BACKENDS.LOCAL} disabled={!whisperLocalAvailable}>
-                    {whisperLocalAvailable ? 'Local (faster-whisper)' : 'Local (faster-whisper) - not installed'}
-                  </option>
-                  <option value={WHISPER_BACKENDS.PARAKEET} disabled={!whisperParakeetAvailable}>
-                    {whisperParakeetAvailable ? 'Local (Parakeet TDT 0.6B v3)' : 'Local (Parakeet TDT 0.6B v3) - not installed'}
-                  </option>
-                  <option value={WHISPER_BACKENDS.MLX} disabled={!whisperMlxAvailable}>
-                    {whisperMlxAvailable ? 'Local (MLX Whisper, Apple GPU)' : 'Local (MLX Whisper, Apple GPU) - not installed'}
-                  </option>
-                  <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
+                  <WhisperBackendOptions availability={availability} />
                 </select>
-                {(!whisperLocalAvailable || !whisperParakeetAvailable || !whisperMlxAvailable) && (
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {!whisperLocalAvailable && !whisperParakeetAvailable && !whisperMlxAvailable
-                      ? 'This install has no local transcription packages, so only the remote API can be selected.'
-                      : `This install does not include ${[
-                        !whisperLocalAvailable && 'faster-whisper',
-                        !whisperParakeetAvailable && 'Parakeet',
-                        !whisperMlxAvailable && 'MLX Whisper (Apple silicon Macs only)',
-                      ].filter(Boolean).join(' or ')}, so it cannot be selected.`}
-                  </p>
+                {availabilityHelp && (
+                  <p className="mt-1 text-sm text-muted-foreground">{availabilityHelp}</p>
                 )}
               </div>
 

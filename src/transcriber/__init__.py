@@ -963,7 +963,9 @@ class Transcriber:
                 settings._note_whisper_settings(whisper_settings)
                 result, detected_lang = mlx_whisper_transcriber.decode(
                     preprocessed_path or audio_path, transcribe_language, current_model)
-                result = self._flag_foreign_segments(result, transcribe_language, detected_lang)
+                flag_foreign = segments.should_detect_foreign_language(transcribe_language, detected_lang)
+                for seg in result:
+                    segments.flag_foreign_segment(seg, detected_lang, flag_foreign)
                 result = segments.filter_hallucinations(result)
                 self._record_local_stats('success', None, 0, device, current_model,
                                          backend=WHISPER_BACKEND_MLX)
@@ -1083,13 +1085,7 @@ class Transcriber:
                                     "end": w.end
                                 })
 
-                        # Segments carry no language, so detect non-English via non-ASCII
-                        # characters or the overall detected language (potential DAI ads).
                         segment_text = segment.text.strip()
-                        is_foreign = should_detect_foreign and segments.detect_non_english_segment(
-                            segment_text, detected_lang
-                        )
-
                         segment_dict = {
                             "start": segment.start,
                             "end": segment.end,
@@ -1097,10 +1093,9 @@ class Transcriber:
                             "words": words  # Word timestamps for boundary refinement
                         }
 
-                        # Flag non-English segments for ad detection
-                        if is_foreign:
-                            segment_dict["is_foreign_language"] = True
-                            segment_dict["detected_language"] = "non-english"
+                        # Segments carry no language, so detect non-English via non-ASCII
+                        # characters or the overall detected language (potential DAI ads).
+                        if segments.flag_foreign_segment(segment_dict, detected_lang, should_detect_foreign):
                             non_english_count += 1
 
                         result.append(segment_dict)
@@ -1204,18 +1199,6 @@ class Transcriber:
                     logger.debug(f"Cleaned up preprocessed file: {preprocessed_path}")
                 except OSError:
                     pass
-
-    @staticmethod
-    def _flag_foreign_segments(result: list[dict], transcribe_language: str | None,
-                               detected_lang: str | None) -> list[dict]:
-        """Flag non-English segments as potential DAI ads, as the faster-whisper path does."""
-        if not segments.should_detect_foreign_language(transcribe_language, detected_lang):
-            return result
-        for seg in result:
-            if segments.detect_non_english_segment(seg['text'], detected_lang):
-                seg['is_foreign_language'] = True
-                seg['detected_language'] = 'non-english'
-        return result
 
     def _run_chunk_plan(
         self,

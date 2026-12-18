@@ -12,6 +12,7 @@ import mlx_whisper_transcriber as mlxt
 import transcriber as transcriber_mod
 from transcriber import helper, local
 from transcriber.helper import HelperClient
+from utils import helper_model
 from utils.errors import HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError
 
 Singleton = mlxt.MlxWhisperModelSingleton
@@ -55,11 +56,18 @@ class FakeClient:
 @pytest.fixture
 def fake(monkeypatch):
     client = FakeClient()
-    monkeypatch.setattr(mlxt, '_helper_client', lambda: client)
+    monkeypatch.setattr(helper_model, 'helper_client', lambda: client)
     monkeypatch.setattr(helper, 'get_client', lambda: client)
     with Singleton._flag_lock:
         Singleton._needs_reload = False
     return client
+
+
+@pytest.fixture(autouse=True)
+def fresh_package_probe():
+    config.packages_installed.cache_clear()
+    yield
+    config.packages_installed.cache_clear()
 
 
 @pytest.mark.parametrize('installed', [True, False])
@@ -246,3 +254,17 @@ def test_probe_decode_uses_the_mlx_backend(monkeypatch):
         'backend': 'mlx-whisper', 'local_model': 'medium', 'device': 'cpu', 'recover_runtime': True})
     assert result['reachable'] is True and seen == [('en', 'medium')]
     assert result['local_outcome']['backend'] == 'mlx-whisper'
+
+
+def test_marking_mlx_for_reload_does_not_mark_parakeet(monkeypatch):
+    import parakeet_transcriber as pt
+    monkeypatch.setattr(pt, 'reset_auto_cuda_failure', lambda: None)
+    mlx_cls, pk_cls = mlxt.MlxWhisperModelSingleton, pt.ParakeetModelSingleton
+    assert mlx_cls._flag_lock is not pk_cls._flag_lock and mlx_cls._lock is not pk_cls._lock
+    monkeypatch.setattr(mlx_cls, '_needs_reload', False)
+    monkeypatch.setattr(pk_cls, '_needs_reload', False)
+    monkeypatch.setattr(mlx_cls, '_reload_marks', 0)
+    monkeypatch.setattr(pk_cls, '_reload_marks', 0)
+    mlx_cls.mark_for_reload()
+    assert (mlx_cls._needs_reload, mlx_cls._reload_marks) == (True, 1)
+    assert (pk_cls._needs_reload, pk_cls._reload_marks) == (False, 0)

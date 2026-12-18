@@ -21,7 +21,6 @@ from utils.log_format import (
 
 # Resolves to /app/src in the image, where this file sits at /app/gunicorn.conf.py.
 _SRC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
-_NOFILE_TARGET = 10240
 
 _app_port = os.environ.get("MINUSPOD_PORT", "8000")
 _env_bind = os.environ.get("GUNICORN_BIND", "")
@@ -82,7 +81,7 @@ def _raise_nofile_limit():
     """Lift a low soft open-files limit (macOS defaults to 256) toward min(hard, 10240)."""
     try:
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-        target = _NOFILE_TARGET if hard == resource.RLIM_INFINITY else min(hard, _NOFILE_TARGET)
+        target = 10240 if hard == resource.RLIM_INFINITY else min(hard, 10240)
         if soft != resource.RLIM_INFINITY and soft < target:
             resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
     except (ValueError, OSError):

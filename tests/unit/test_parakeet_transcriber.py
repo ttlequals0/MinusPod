@@ -1,6 +1,7 @@
 """Parakeet transcriber: pure helpers and decode with a stubbed model (#834)."""
 import errno
 import fcntl
+import importlib.util
 import json
 import logging
 import os
@@ -18,9 +19,11 @@ import numpy as np
 import pytest
 from huggingface_hub.errors import HfHubHTTPError, OfflineModeIsEnabled
 
+import config
 import parakeet_transcriber as pt
 from transcribe_helper import protocol
 from transcribe_helper.parakeet_backend import ParakeetBackend, decode_windows
+from utils import helper_model
 from utils.errors import ModelLoadError
 
 M = ' '  # onnx-asr replaces the SentencePiece marker with a space
@@ -158,14 +161,14 @@ class _InProcessHelper:
 @pytest.fixture(autouse=True)
 def in_process_helper(monkeypatch):
     stand_in = _InProcessHelper()
-    monkeypatch.setattr(pt, '_helper_client', lambda: stand_in)
+    monkeypatch.setattr(helper_model, 'helper_client', lambda: stand_in)
     return stand_in
 
 
 def _get():
     """Run get_instance and return the model the in-process helper loaded."""
     pt.ParakeetModelSingleton.get_instance()
-    return pt._helper_client().model
+    return helper_model.helper_client().model
 
 
 def _decode(model, path, language='en', workers=1, device='cpu'):
@@ -333,11 +336,14 @@ def test_get_instance_wraps_load_failure(monkeypatch, clean_singleton):
 
 
 def test_parakeet_available_follows_find_spec(monkeypatch):
-    monkeypatch.setattr(pt.importlib.util, 'find_spec', lambda name: None)
+    config.packages_installed.cache_clear()
+    monkeypatch.setattr(importlib.util, 'find_spec', lambda name: None)
     assert pt.parakeet_available() is False
     assert 'onnx-asr' in pt.parakeet_unavailable_message()
-    monkeypatch.setattr(pt.importlib.util, 'find_spec', lambda name: object())
+    config.packages_installed.cache_clear()
+    monkeypatch.setattr(importlib.util, 'find_spec', lambda name: object())
     assert pt.parakeet_available() is True
+    config.packages_installed.cache_clear()
 
 
 def test_words_from_tokens_length_mismatch_uses_shorter(caplog):
@@ -1326,7 +1332,28 @@ def test_prefetch_downloads_into_the_cache_dir_and_reports_progress(tmp_path, mo
     calls = []
     assert pt.prefetch_model('int8', lambda done, total: calls.append((done, total)), poll_seconds=0.01) is True
     assert fetched == [(str(tmp_path / 'cache' / 'parakeet' / pt.PARAKEET_MODEL_NAME), 'int8')]
-    assert calls[0] == (0, 100)
+    assert calls[0] == (0, None)
+
+
+def test_prefetch_reports_the_total_once_the_poller_knows_it(tmp_path, monkeypatch):
+    monkeypatch.setenv('HF_HOME', str(tmp_path / 'cache'))
+    seen = threading.Event()
+    calls = []
+
+    def on_progress(done, total):
+        calls.append((done, total))
+        if total:
+            seen.set()
+
+    def fake_fetch(model_dir, quantization):
+        assert seen.wait(5), 'the poller never reported a total'
+        return True, False
+
+    monkeypatch.setattr(pt, '_fetch_model_files', fake_fetch)
+    monkeypatch.setattr(pt, '_expected_bytes', lambda q: 100)
+    monkeypatch.setattr(pt, '_restore_backup', lambda d: None)
+    assert pt.prefetch_model('int8', on_progress, poll_seconds=0.01) is True
+    assert calls[0] == (0, None) and calls[-1][1] == 100
 
 
 def test_prefetch_reports_incomplete_copy_without_a_callback(tmp_path, monkeypatch):

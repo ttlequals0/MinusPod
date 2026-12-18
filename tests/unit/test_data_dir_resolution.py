@@ -1,6 +1,5 @@
 """The data directory is resolved at call time, so test import order cannot pin it."""
 import os
-import sys
 
 from tests.app_bootstrap import bootstrap
 
@@ -13,7 +12,6 @@ import status_service  # noqa: E402
 
 
 def test_resolve_reads_the_environment_on_every_call(monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, 'platform', 'linux')
     for var in ('DATA_DIR', 'DATA_PATH', 'MINUSPOD_DATA_DIR'):
         monkeypatch.delenv(var, raising=False)
     assert str(resolve_data_dir()) == DEFAULT_DATA_DIR
@@ -46,7 +44,6 @@ def test_a_database_built_with_no_data_dir_uses_the_configured_one(monkeypatch,
 
 
 def test_status_file_path_matches_production_with_no_env_set(monkeypatch):
-    monkeypatch.setattr(sys, 'platform', 'linux')
     for var in ('DATA_DIR', 'DATA_PATH', 'MINUSPOD_DATA_DIR'):
         monkeypatch.delenv(var, raising=False)
     assert status_service._status_file_path() == \
@@ -71,7 +68,6 @@ def test_background_leader_lock_path_falls_back_to_data_path(monkeypatch, tmp_pa
 
 
 def test_background_leader_lock_path_matches_production_with_no_env_set(monkeypatch):
-    monkeypatch.setattr(sys, 'platform', 'linux')
     for var in ('DATA_DIR', 'DATA_PATH', 'MINUSPOD_DATA_DIR'):
         monkeypatch.delenv(var, raising=False)
     assert main_app._background_leader_lock_path().as_posix() == \

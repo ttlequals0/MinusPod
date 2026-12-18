@@ -9,6 +9,7 @@ bootstrap('device_reload_')
 
 import config
 import parakeet_transcriber as pt
+from utils import helper_model
 from utils.errors import ModelLoadError
 
 
@@ -48,7 +49,7 @@ def parakeet(monkeypatch, stored):
             return loaded
 
     fake = types.SimpleNamespace(loads=loads, broken=False)
-    monkeypatch.setattr(pt, '_helper_client', lambda: Client())
+    monkeypatch.setattr(helper_model, 'helper_client', lambda: Client())
     monkeypatch.setattr(pt, '_restore_backup', lambda model_dir: None)
     monkeypatch.setattr(pt, '_fetch_model_files', lambda model_dir, quantization: (True, False))
     pt.ParakeetModelSingleton.unload_model()

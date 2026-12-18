@@ -50,6 +50,7 @@ import {
 } from '../api/providers';
 import AIModelsSection from './settings/AIModelsSection';
 import FailoverSection from './settings/FailoverSection';
+import { backendAvailability } from './settings/WhisperBackendOptions';
 import { cancelFailover, failoverQueryKey, getFailover, probeFailover, triggerFailover, type FailoverTargetName } from '../api/failover';
 import { sectionVisible, useCollapsibleOpen } from '../components/CollapsibleSection';
 import { DemoDisabled } from '../components/DemoDisabled';
@@ -544,6 +545,7 @@ function Settings() {
     queryKey: ['settings'],
     queryFn: getSettings,
   });
+  const whisperBackendAvailability = useMemo(() => backendAvailability(settings), [settings]);
 
   // The Ad Reviewer pattern-update toggle and trim threshold use a separate endpoint but sit in the same
   // section; seeded into `reviewer` so the global Save writes them with the rest.
@@ -1768,9 +1770,7 @@ function Settings() {
         onWhisperApiKeyClear={() => saveFailoverKey({ failoverWhisperApiKey: '' })}
         skipFlacCompression={skipFlacCompression}
         cryptoReady={providersState?.cryptoReady ?? false}
-        whisperLocalAvailable={settings?.whisperLocalAvailable ?? true}
-        whisperParakeetAvailable={settings?.whisperParakeetAvailable ?? true}
-        whisperMlxAvailable={settings?.whisperMlxAvailable ?? true}
+        availability={whisperBackendAvailability}
       />
 
       {settings?.stageTunables && settings?.stageTunableDefaults && (
@@ -1835,9 +1835,7 @@ function Settings() {
         whisperDevice={whisperDevice}
         onWhisperDeviceChange={setWhisperDevice}
         whisperDeviceCudaAvailable={settings?.whisperDeviceCudaAvailable ?? false}
-        whisperLocalAvailable={settings?.whisperLocalAvailable ?? true}
-        whisperParakeetAvailable={settings?.whisperParakeetAvailable ?? true}
-        whisperMlxAvailable={settings?.whisperMlxAvailable ?? true}
+        availability={whisperBackendAvailability}
         whisperComputeType={whisperComputeType}
         onWhisperComputeTypeChange={setWhisperComputeType}
         localModelIdleUnloadSeconds={localModelIdleUnloadSeconds}

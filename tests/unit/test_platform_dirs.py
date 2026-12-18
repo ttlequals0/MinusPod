@@ -1,12 +1,11 @@
-"""Platform-aware data, cache and log directories, source path and open-files limit."""
+"""Platform-aware data and cache directories, source path and open-files limit."""
 import importlib.util
 import resource
-import sys
 from pathlib import Path
 
 import pytest
 
-from utils import paths
+from utils import host, paths
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_VARS = ('DATA_DIR', 'DATA_PATH', 'MINUSPOD_DATA_DIR')
@@ -21,37 +20,31 @@ def clean_env(monkeypatch, tmp_path):
 
 
 def test_linux_defaults_are_the_docker_paths(monkeypatch, clean_env):
-    monkeypatch.setattr(sys, 'platform', 'linux')
     assert paths.resolve_data_dir() == Path('/app/data')
     assert paths.resolve_cache_dir() == Path('/app/data/.cache')
-    assert paths.resolve_log_dir() == Path('/app/data/logs')
 
 
 def test_linux_cache_stays_put_when_only_the_data_dir_moves(monkeypatch, clean_env, tmp_path):
-    monkeypatch.setattr(sys, 'platform', 'linux')
     monkeypatch.setenv('DATA_DIR', str(tmp_path / 'data'))
     assert paths.resolve_cache_dir() == Path('/app/data/.cache')
-    assert paths.resolve_log_dir() == tmp_path / 'data' / 'logs'
 
 
 def test_darwin_defaults_use_library_dirs(monkeypatch, clean_env):
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(host, 'is_macos', lambda: True)
     assert paths.resolve_data_dir() == clean_env / 'Library/Application Support/MinusPod'
     assert paths.resolve_cache_dir() == clean_env / 'Library/Caches/MinusPod/huggingface'
-    assert paths.resolve_log_dir() == clean_env / 'Library/Logs/MinusPod'
 
 
 @pytest.mark.parametrize('var', DATA_VARS)
 def test_darwin_data_dir_env_still_wins(monkeypatch, clean_env, tmp_path, var):
-    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(host, 'is_macos', lambda: True)
     monkeypatch.setenv(var, str(tmp_path / 'chosen'))
     assert paths.resolve_data_dir() == tmp_path / 'chosen'
-    assert paths.resolve_log_dir() == clean_env / 'Library/Logs/MinusPod'
 
 
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])
 def test_hf_home_wins_on_every_platform(monkeypatch, clean_env, tmp_path, platform):
-    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(host, 'is_macos', lambda: platform == 'darwin')
     monkeypatch.setenv('HF_HOME', str(tmp_path / 'hf'))
     assert paths.resolve_cache_dir() == tmp_path / 'hf'
 

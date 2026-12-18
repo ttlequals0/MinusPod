@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TranscriptionSection from './TranscriptionSection';
 import { getWhisperCapacity } from '../../api/settings';
 import { llmState } from '../../test/llmEnabled';
+import { ALL_BACKENDS_AVAILABLE } from './WhisperBackendOptions';
 import { expectGatedByLlm } from '../../test/llmGate';
 
 vi.mock('../../hooks/useLlmEnabled', async () => (await import('../../test/llmEnabled')).llmEnabledMock);
@@ -277,7 +278,7 @@ describe('TranscriptionSection mlx-whisper backend', () => {
   });
 
   it('disables the option and says it needs an Apple silicon Mac when not installed', () => {
-    renderSection({ whisperBackend: 'local', whisperMlxAvailable: false });
+    renderSection({ whisperBackend: 'local', availability: { ...ALL_BACKENDS_AVAILABLE, mlx: false } });
     const option = screen.getByRole('option', { name: /MLX Whisper/ }) as HTMLOptionElement;
     expect(option.disabled).toBe(true);
     expect(option.textContent).toBe('Local (MLX Whisper, Apple GPU) - not installed');
@@ -285,7 +286,7 @@ describe('TranscriptionSection mlx-whisper backend', () => {
   });
 
   it('keeps the option enabled when installed', () => {
-    renderSection({ whisperBackend: 'local', whisperMlxAvailable: true });
+    renderSection({ whisperBackend: 'local', availability: ALL_BACKENDS_AVAILABLE });
     expect((screen.getByRole('option', { name: /MLX Whisper/ }) as HTMLOptionElement).disabled).toBe(false);
   });
 });
@@ -470,7 +471,7 @@ describe('TranscriptionSection device and failover link', () => {
   });
 
   it('disables the local backend that is not installed and says why', () => {
-    renderSection({ whisperBackend: 'parakeet', whisperLocalAvailable: false });
+    renderSection({ whisperBackend: 'parakeet', availability: { ...ALL_BACKENDS_AVAILABLE, local: false } });
     expect((screen.getByRole('option', { name: /faster-whisper/ }) as HTMLOptionElement).disabled).toBe(true);
     expect(screen.getByRole('option', { name: /faster-whisper/ }).textContent).toContain('not installed');
     expect((screen.getByRole('option', { name: /Parakeet/ }) as HTMLOptionElement).disabled).toBe(false);
@@ -478,14 +479,14 @@ describe('TranscriptionSection device and failover link', () => {
   });
 
   it('disables Parakeet when its packages are missing', () => {
-    renderSection({ whisperParakeetAvailable: false });
+    renderSection({ availability: { ...ALL_BACKENDS_AVAILABLE, parakeet: false } });
     expect((screen.getByRole('option', { name: /Parakeet/ }) as HTMLOptionElement).disabled).toBe(true);
     expect(screen.getByText(/does not include Parakeet/)).toBeTruthy();
   });
 
   it('leaves only the remote API selectable when neither local backend is installed', () => {
     renderSection({
-      whisperBackend: 'openai-api', whisperLocalAvailable: false, whisperParakeetAvailable: false, whisperMlxAvailable: false,
+      whisperBackend: 'openai-api', availability: { local: false, parakeet: false, mlx: false },
     });
     expect(screen.getByText(/no local transcription packages/)).toBeTruthy();
     expect((screen.getByRole('option', { name: /Remote API/ }) as HTMLOptionElement).disabled).toBe(false);

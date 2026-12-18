@@ -9,6 +9,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 bootstrap('local_recovery_test_')
 
+import config
 import run_context
 import transcriber
 from transcriber import helper
@@ -23,7 +24,7 @@ CONFIG = {'local_model': 'original-model', 'device': 'cpu', 'compute_type': 'int
 
 @pytest.fixture(autouse=True)
 def local_state(monkeypatch):
-    monkeypatch.setattr(transcriber.local, '_package_missing', lambda name: False)
+    monkeypatch.setattr(config, 'packages_installed', lambda names: True)
     monkeypatch.setattr(transcriber.local, '_last_local_transcription_outcome', None)
     monkeypatch.setattr(transcriber.local, '_latest_local_outcome', lambda device, backend: None)
     monkeypatch.setattr(transcriber.local, '_local_decode_count', 0)
@@ -174,7 +175,7 @@ def test_probe_exclusivity_delays_new_decode_until_released():
 
 
 def test_missing_optional_stack_cannot_report_recovery(monkeypatch):
-    monkeypatch.setattr(transcriber.local, '_package_missing', lambda name: True)
+    monkeypatch.setattr(config, 'packages_installed', lambda names: False)
     result = transcriber.local.probe_local_transcription(CONFIG)
     assert result['reachable'] is False and 'local_outcome' not in result
 

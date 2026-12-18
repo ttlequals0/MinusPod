@@ -1,6 +1,7 @@
 """Centralized configuration constants: magic numbers and thresholds live here for tuning and consistency."""
 import contextvars
 import fnmatch
+import importlib.util
 import json
 import logging
 import math
@@ -11,7 +12,7 @@ import string
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache, lru_cache
 from typing import Any
 from urllib.parse import urlparse, urlsplit
 
@@ -1998,6 +1999,21 @@ WHISPER_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_
 WHISPER_LOCAL_PACKAGES = ('ctranslate2', 'faster_whisper')
 PARAKEET_PACKAGES = ('onnx_asr',)
 MLX_WHISPER_PACKAGES = ('mlx_whisper',)  # Apple silicon only
+# Local backend -> (importable packages, human name).
+LOCAL_BACKEND_INFO = {
+    WHISPER_BACKEND_LOCAL: (WHISPER_LOCAL_PACKAGES, 'Local Whisper'),
+    WHISPER_BACKEND_PARAKEET: (PARAKEET_PACKAGES, 'Parakeet'),
+    WHISPER_BACKEND_MLX: (MLX_WHISPER_PACKAGES, 'MLX Whisper'),
+}
+
+
+@cache
+def packages_installed(names: tuple[str, ...]) -> bool:
+    """True when every named package is importable; a missing parent package counts as absent."""
+    try:
+        return all(importlib.util.find_spec(name) is not None for name in names)
+    except (ImportError, ValueError):
+        return False
 
 # WHISPER_MODEL values the MLX backend runs, and the mlx-community repo each downloads.
 MLX_WHISPER_MODEL_REPOS = {
