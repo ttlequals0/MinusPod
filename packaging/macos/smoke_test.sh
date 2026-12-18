@@ -52,7 +52,8 @@ echo "== libchromaprint through pyacoustid"
 echo "== load commands"
 bad=0
 while IFS= read -r -d '' f; do
-  if otool -L "$f" 2>/dev/null | tail -n +2 | grep -E '/opt/homebrew|/usr/local|/Users/'; then
+  # Lines ending in ":" are per-architecture file headers, not load commands.
+  if otool -L "$f" 2>/dev/null | grep -v ':$' | grep -E '/opt/homebrew|/usr/local|/Users/'; then
     echo "  in ${f#"$APP_PATH"/}" >&2
     bad=1
   fi
