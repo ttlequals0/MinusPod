@@ -81,12 +81,15 @@ def search_youtube_sources():
 @limiter.limit('10 per minute')
 @log_request
 def test_youtube_key():
+    db = get_database()
     data = request.get_json(silent=True) or {}
-    key = str(data.get('apiKey') or '').strip() or yt_settings.api_key(get_database())
+    key = str(data.get('apiKey') or '').strip() or yt_settings.api_key(db)
     if not key:
         return error_response('No API key to test', 400)
     try:
-        body = discovery._api_get('channels', {'part': 'snippet', 'id': _KEY_PROBE_CHANNEL}, key)
+        # Same proxy as discovery, so the test fails where discovery would.
+        body = discovery._api_get('channels', {'part': 'snippet', 'id': _KEY_PROBE_CHANNEL}, key,
+                                  proxy=ytdlp.configured_proxy(db))
     except discovery.QuotaExceeded as exc:
         return error_response(str(exc), 400)
     except discovery.SourceNotFound:

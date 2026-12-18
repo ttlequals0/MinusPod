@@ -8,6 +8,13 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- YouTube Data API requests work through a SOCKS proxy URL (`socks4`, `socks5` or `socks5h`) in Settings > YouTube. Before, every request failed with `InvalidSchema` because the SOCKS support for `requests` (PySocks) was not installed, and MinusPod fell back to yt-dlp. `requests[socks]` is now a dependency. (#1233)
+- Test key in Settings > YouTube sends its request through the proxy URL, as discovery does. Before, it bypassed the proxy, so it could report "Key works" while discovery through the proxy failed. (#1233)
+
 ## [2.104.29] - 2026-12-17
 
 ### Added

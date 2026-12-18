@@ -70,7 +70,7 @@ Open Settings > YouTube. To run YouTube feeds with no LLM provider or GPU, see [
 
 1. Turn on **Enable YouTube feeds**. Until this is on, the Add feed page offers no YouTube lookup, and the watcher, feed refreshes, artwork lookups and playback processing do nothing for YouTube feeds.
 2. Optionally set a **YouTube Data API key**. Without one, MinusPod resolves sources and lists videos with yt-dlp. With one it uses the Data API, which is faster and returns exact publish dates. If the key's daily quota runs out, MinusPod falls back to yt-dlp until the quota resets.
-3. Choose **Test key** to check a key. It calls the Data API once against a public channel.
+3. Choose **Test key** to check a key. It calls the Data API once against a public channel, through the **Proxy URL** when one is set.
 
 To create a key, enable the YouTube Data API v3 in a Google Cloud project and create an API key restricted to that one API. MinusPod sends it in the `X-Goog-Api-Key` header, never in a URL, and stores it encrypted, so saving a key requires secret encryption. The key is write-only: the API reports `apiKeyConfigured` and never returns the value.
 
