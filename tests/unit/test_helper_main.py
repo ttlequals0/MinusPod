@@ -408,6 +408,45 @@ def test_prefetch_incomplete_copy_and_bad_args(monkeypatch, capsys):
     assert helper_main.main(argv=['--prefetch-parakeet', '--bogus']) == 2
 
 
+def test_prefetch_mlx_whisper_prints_start_progress_and_done(monkeypatch, capsys):
+    import mlx_whisper_transcriber
+
+    def fake_prefetch(model, on_progress):
+        on_progress(5, None)
+        return True
+
+    monkeypatch.setattr(mlx_whisper_transcriber, 'prefetch_model', fake_prefetch)
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--model', 'medium']) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events == [{'event': 'start', 'model': 'medium', 'repo': 'mlx-community/whisper-medium-mlx'},
+                      {'event': 'progress', 'done': 5, 'total': None},
+                      {'event': 'done'}]
+
+
+def test_prefetch_mlx_whisper_defaults_to_the_configured_model(monkeypatch, capsys):
+    import mlx_whisper_transcriber
+    monkeypatch.setenv('WHISPER_MODEL', 'turbo')
+    monkeypatch.setattr(mlx_whisper_transcriber, 'prefetch_model', lambda model, cb: True)
+    assert helper_main.main(argv=['--prefetch-mlx-whisper']) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[0])['repo'] == 'mlx-community/whisper-large-v3-turbo'
+
+
+def test_prefetch_mlx_whisper_errors(monkeypatch, capsys):
+    import mlx_whisper_transcriber
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--model', 'nope']) == 2
+    event = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert event['event'] == 'error' and 'supported: tiny' in event['message']
+
+    def failing(model, cb):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(mlx_whisper_transcriber, 'prefetch_model', failing)
+    assert helper_main.main(argv=['--prefetch-mlx-whisper']) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {'event': 'error', 'message': 'disk full'}
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--bogus']) == 2
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--model']) == 2
+
+
 def test_check_mode_fails_naming_the_missing_module():
     code = ("import sys; sys.modules['ctranslate2'] = None; "
             "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")

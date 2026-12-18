@@ -128,6 +128,8 @@ The standby transcriber stays in the Failover section.
 
 The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. CPU uses int8 weights; CUDA uses the unquantized export. Download sizes, RAM guidance, and the resource-measurement procedure are in [Installation > Parakeet sizing](installation.md#parakeet-sizing).
 
+`python -m transcribe_helper --prefetch-parakeet [--quantization int8|fp32]` downloads the model ahead of time and prints one JSON progress event per line.
+
 After the first download, normal loads read the local copy and skip the network. At most once every 7 days, a load starts a background check that asks Hugging Face for the current model revision, with a 10 second timeout. The job that triggered the check keeps using the local copy and never waits for it.
 
 - **Unchanged revision.** Nothing is downloaded.
@@ -167,7 +169,7 @@ WHISPER_BACKEND=mlx-whisper
 ```
 
 - **Models.** It reads the same `WHISPER_MODEL` setting as faster-whisper. Supported values: `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` (and `turbo`, the same model). Any other value fails the load with an error that lists these.
-- **Cache.** Weights come from the `mlx-community` repositories on Hugging Face and download on first use into `$HF_HOME/hub`, like faster-whisper. With `HF_HUB_OFFLINE=1` it only uses what is already cached.
+- **Cache.** Weights come from the `mlx-community` repositories on Hugging Face and download on first use into `$HF_HOME/hub`, like faster-whisper. With `HF_HUB_OFFLINE=1` it only uses what is already cached. `python -m transcribe_helper --prefetch-mlx-whisper [--model NAME]` downloads the model ahead of time (default: `WHISPER_MODEL`) and prints one JSON progress event per line.
 - **Device.** `WHISPER_DEVICE` does not apply. MLX always uses the Apple GPU, and Settings hides the device, compute type and concurrent GPU decode controls for this backend.
 - **One decode at a time.** The helper runs one MLX decode at once, so two episodes share the GPU in turn.
 - **Cancel.** The `mlx-whisper` library cannot be interrupted partway through a chunk. A cancel takes effect when the chunk ends, or after the helper is killed if it does not stop within 5 seconds.

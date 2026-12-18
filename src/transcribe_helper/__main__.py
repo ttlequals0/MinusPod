@@ -14,6 +14,7 @@ import traceback
 
 from config import LOCAL_BACKEND_INFO, WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET
 from transcribe_helper import protocol
+from utils.errors import ModelLoadError
 
 DECODE_JOIN_S = 5.0
 # Close time on top of the join; DECODE_JOIN_S + this stays under the parent's 10 s SIGTERM+SIGKILL ladder.
@@ -292,11 +293,38 @@ def _prefetch_parakeet(args: list[str]) -> int:
     return 0 if ok else 1
 
 
+def _prefetch_mlx_whisper(args: list[str]) -> int:
+    """Download the MLX Whisper model, printing one JSON event per line on stdout."""
+    if args and not (len(args) == 2 and args[0] == '--model' and args[1]):
+        print('usage: --prefetch-mlx-whisper [--model NAME]', file=sys.stderr)
+        return 2
+    from mlx_whisper_transcriber import model_repo, prefetch_model
+    model = args[1] if args else os.environ.get('WHISPER_MODEL', 'small')
+
+    def emit(**event):
+        print(json.dumps(event), flush=True)
+
+    try:
+        repo = model_repo(model)
+        emit(event='start', model=model, repo=repo)
+        prefetch_model(model, lambda done, total: emit(event='progress', done=done, total=total))
+    except ModelLoadError as exc:
+        emit(event='error', message=str(exc))
+        return 2
+    except Exception as exc:
+        emit(event='error', message=str(exc))
+        return 1
+    emit(event='done')
+    return 0
+
+
 def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
     if argv == ['--check']:
         return _check()
     if argv and argv[0] == '--prefetch-parakeet':
         return _prefetch_parakeet(argv[1:])
+    if argv and argv[0] == '--prefetch-mlx-whisper':
+        return _prefetch_mlx_whisper(argv[1:])
     # fd 1 becomes stderr before anything else so library output cannot reach the protocol
     proto = os.fdopen(os.dup(1), 'wb', buffering=0)
     os.dup2(2, 1)

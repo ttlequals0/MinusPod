@@ -256,7 +256,7 @@ describe('FailoverSection transcription failover', () => {
     expect(Array.from(select.options).map((o) => o.value)).toEqual(['local', 'parakeet', 'mlx-whisper', 'openai-api']);
     expect(screen.queryByLabelText('Local model')).toBeNull();
     expect(screen.queryByLabelText('API base URL')).toBeNull();
-    expect(screen.getByText('Runs in this container; no model or endpoint settings.')).toBeDefined();
+    expect(screen.getByText('Runs on this server; no model or endpoint settings.')).toBeDefined();
   });
 
   it('offers a model field for the mlx-whisper failover backend', async () => {

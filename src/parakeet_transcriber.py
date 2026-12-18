@@ -28,7 +28,7 @@ from config import (
 )
 from utils.errors import ModelLoadError
 from utils.paths import resolve_cache_dir
-from utils import helper_model
+from utils import download_progress, helper_model
 from utils.helper_model import HelperModelSingleton
 
 logger = logging.getLogger('podcast.parakeet')
@@ -361,16 +361,6 @@ def _default_model_dir():
     return os.path.join(str(resolve_cache_dir()), 'parakeet', PARAKEET_MODEL_NAME)
 
 
-def _tree_bytes(path):
-    """Bytes under path, partial downloads included; unreadable entries count as zero."""
-    total = 0
-    for root, _dirs, files in os.walk(path):
-        for name in files:
-            with contextlib.suppress(OSError):
-                total += os.path.getsize(os.path.join(root, name))
-    return total
-
-
 def _expected_bytes(quantization):
     """Download size of the selected files from the hub listing, or None when it cannot be read."""
     try:
@@ -390,29 +380,10 @@ def prefetch_model(quantization='int8', on_progress=None, poll_seconds=1.0):
     on_progress(done_bytes, total_bytes_or_None) is called about every poll_seconds while downloading.
     """
     model_dir = _default_model_dir()
-    stop = threading.Event()
-
-    def poll():
-        # The hub size lookup runs on the first tick, off the download path; total is None until known.
-        total, looked_up = None, False
-        while not stop.wait(poll_seconds):
-            if not looked_up:
-                total, looked_up = _expected_bytes(quantization), True
-            done = _tree_bytes(model_dir)
-            on_progress(min(done, total) if total else done, total)
-
-    poller = threading.Thread(target=poll, daemon=True) if on_progress else None
-    if poller:
-        on_progress(0, None)
-        poller.start()
-    try:
+    with download_progress.report_progress(model_dir, lambda: _expected_bytes(quantization), on_progress, poll_seconds):
         _restore_backup(model_dir)
         with _flock(model_dir, '.lock', fcntl.LOCK_SH):
             recorded, _recheck_due = _fetch_model_files(model_dir, quantization)
-    finally:
-        stop.set()
-        if poller:
-            poller.join()
     return bool(recorded)
 
 

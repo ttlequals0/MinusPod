@@ -29,7 +29,7 @@ def convert_segments(result: dict) -> list[dict]:
     return segments
 
 
-def _snapshot_path(hub, repo: str) -> str:
+def snapshot_path(hub, repo: str) -> str:
     """The cached snapshot, downloading only when it is absent; the local path skips mlx-whisper's own download."""
     try:
         return hub.snapshot_download(repo_id=repo, local_files_only=True)
@@ -56,7 +56,7 @@ class MlxWhisperBackend:
         except (ImportError, OSError) as e:
             raise protocol.BackendError('unavailable', str(e), type(e).__name__) from e
         try:
-            path = _snapshot_path(hub, req['repo'])
+            path = snapshot_path(hub, req['repo'])
             mlx_whisper.transcribe(numpy.zeros(_WARMUP_SAMPLES, dtype=numpy.float32),
                                    path_or_hf_repo=path, verbose=False, word_timestamps=True)
         except Exception as e:

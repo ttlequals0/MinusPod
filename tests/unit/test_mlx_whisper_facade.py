@@ -268,3 +268,46 @@ def test_marking_mlx_for_reload_does_not_mark_parakeet(monkeypatch):
     mlx_cls.mark_for_reload()
     assert (mlx_cls._needs_reload, mlx_cls._reload_marks) == (True, 1)
     assert (pk_cls._needs_reload, pk_cls._reload_marks) == (False, 0)
+
+
+def test_prefetch_downloads_the_mapped_repo_into_the_hub_cache(tmp_path, monkeypatch):
+    import huggingface_hub
+    from huggingface_hub import constants
+    monkeypatch.setattr(constants, 'HF_HUB_CACHE', str(tmp_path))
+    monkeypatch.setattr(mlxt, '_expected_bytes', lambda repo: 100)
+    calls = []
+
+    def fake_snapshot(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get('local_files_only'):
+            raise huggingface_hub.errors.LocalEntryNotFoundError('absent')
+        repo_dir = tmp_path / 'models--mlx-community--whisper-small-mlx'
+        repo_dir.mkdir()
+        (repo_dir / 'weights.bin').write_bytes(b'x' * 40)
+        return str(repo_dir)
+
+    monkeypatch.setattr(huggingface_hub, 'snapshot_download', fake_snapshot)
+    monkeypatch.delenv('HF_HUB_OFFLINE', raising=False)
+    progress = []
+    assert mlxt.prefetch_model('small', lambda done, total: progress.append((done, total)), poll_seconds=0.01)
+    assert calls == [{'repo_id': 'mlx-community/whisper-small-mlx', 'local_files_only': True},
+                     {'repo_id': 'mlx-community/whisper-small-mlx'}]
+    assert progress[0] == (0, None)
+
+
+def test_prefetch_rejects_an_unknown_model():
+    with pytest.raises(ModelLoadError, match='supported'):
+        mlxt.prefetch_model('nope')
+
+
+def test_expected_bytes_sums_listing_and_tolerates_hub_errors(monkeypatch):
+    import huggingface_hub
+
+    class Api:
+        def model_info(self, repo, files_metadata):
+            return types.SimpleNamespace(siblings=[types.SimpleNamespace(size=30), types.SimpleNamespace(size=12)])
+
+    monkeypatch.setattr(huggingface_hub, 'HfApi', Api)
+    assert mlxt._expected_bytes('r') == 42
+    monkeypatch.setattr(huggingface_hub, 'HfApi', lambda: (_ for _ in ()).throw(OSError('offline')))
+    assert mlxt._expected_bytes('r') is None

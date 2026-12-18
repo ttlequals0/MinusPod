@@ -461,7 +461,7 @@ function FailoverSection({
                   </p>
                 </div>
               ) : whisper.backend === WHISPER_BACKENDS.PARAKEET ? (
-                <p className="text-sm text-muted-foreground">Runs in this container; no model or endpoint settings.</p>
+                <p className="text-sm text-muted-foreground">Runs on this server; no model or endpoint settings.</p>
               ) : (
                 <>
                   <div>
