@@ -34,6 +34,8 @@ release notes.
 - A run left behind by a dead process is detected on hosts without `/proc` when `psutil` is installed.
 - Audio fingerprinting turns itself off with a warning when the chromaprint library cannot be loaded. Before, storing a fingerprint raised an error.
 - `python -m transcribe_helper --check` checks only the packages of the backend named by `WHISPER_BACKEND`. With it unset, it checks faster-whisper and Parakeet as before.
+- YouTube Data API requests work through a SOCKS proxy URL (`socks4`, `socks5` or `socks5h`) in Settings > YouTube. Before, every request failed with `InvalidSchema` because the SOCKS support for `requests` (PySocks) was not installed, and MinusPod fell back to yt-dlp. `requests[socks]` is now a dependency. (#1233)
+- Test key in Settings > YouTube sends its request through the proxy URL, as discovery does. Before, it bypassed the proxy, so it could report "Key works" while discovery through the proxy failed. (#1233)
 
 ## [2.104.29] - 2026-12-17
 

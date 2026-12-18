@@ -1,4 +1,5 @@
 import json
+import socket
 import subprocess
 import threading
 
@@ -505,6 +506,39 @@ def test_api_get_forwards_the_proxy():
         discovery._api_get('videos', {}, 'KEY')
     assert get.call_args_list[0].kwargs['proxies'] == {'http': 'socks5h://p:1080', 'https': 'socks5h://p:1080'}
     assert get.call_args_list[1].kwargs['proxies'] is None
+
+
+def test_api_get_goes_through_a_socks_proxy():
+    # requests needs PySocks for a socks proxy; without it the call fails with InvalidSchema before connecting.
+    srv = socket.socket()
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(1)
+    srv.settimeout(5)
+    connect_requests = []
+
+    def serve():
+        # Minimal SOCKS5 proxy: accept without auth, record the CONNECT request, refuse it.
+        try:
+            conn, _ = srv.accept()
+        except OSError:
+            return
+        with conn:
+            conn.settimeout(5)
+            conn.recv(16)
+            conn.sendall(b'\x05\x00')
+            connect_requests.append(conn.recv(512))
+            conn.sendall(b'\x05\x05\x00\x01' + bytes(6))
+
+    server = threading.Thread(target=serve)
+    server.start()
+    try:
+        with pytest.raises(discovery.DiscoveryError, match=r'request failed \(ConnectionError\)'):
+            discovery._api_get('videos', {}, 'KEY', proxy=f'socks5h://127.0.0.1:{srv.getsockname()[1]}')
+    finally:
+        server.join(timeout=10)
+        srv.close()
+    # socks5h: the proxy resolves the API host, not this machine.
+    assert connect_requests and b'www.googleapis.com' in connect_requests[0]
 
 
 def test_list_videos_threads_the_stored_proxy_to_the_api():

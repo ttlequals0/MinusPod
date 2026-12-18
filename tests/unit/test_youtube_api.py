@@ -221,6 +221,20 @@ def test_test_key_sends_header_not_query(app_client):
     assert get.call_args.kwargs['headers']['X-Goog-Api-Key'] == 'AIzaSyTESTKEY'
 
 
+def test_test_key_uses_the_configured_proxy(app_client):
+    from api import get_database
+    _authed(app_client)
+    proxy = 'socks5h://proxy.example:1080'
+    get_database().set_setting('youtube_proxy_url', proxy, is_default=False)
+    resp_obj = MagicMock(status_code=200, text='')
+    with patch('youtube.discovery.safe_get', return_value=resp_obj) as get, \
+            patch('youtube.discovery.read_response_capped', return_value=b'{"items": []}'):
+        resp = app_client.post('/api/v1/youtube/test-key', json={'apiKey': 'AIzaSyTESTKEY'},
+                               headers=_csrf_headers(app_client))
+    assert resp.status_code == 200
+    assert get.call_args.kwargs['proxies'] == {'http': proxy, 'https': proxy}
+
+
 def test_test_key_rejected_key_is_400_without_key_in_message(app_client):
     _authed(app_client)
     resp_obj = MagicMock(status_code=400, text='API key not valid')
