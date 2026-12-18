@@ -58,7 +58,7 @@ class MlxWhisperBackend:
         try:
             path = snapshot_path(hub, req['repo'])
             mlx_whisper.transcribe(numpy.zeros(_WARMUP_SAMPLES, dtype=numpy.float32),
-                                   path_or_hf_repo=path, verbose=False, word_timestamps=True)
+                                   path_or_hf_repo=path, verbose=None, word_timestamps=True)
         except Exception as e:
             raise protocol.BackendError('load', str(e), exc_type=type(e).__name__) from e
         self._mlx_whisper = mlx_whisper
@@ -72,7 +72,7 @@ class MlxWhisperBackend:
                 raise protocol.Cancelled()
             result = self._mlx_whisper.transcribe(
                 req['audio_path'], path_or_hf_repo=self._path, word_timestamps=True,
-                language=req.get('language'), verbose=False)
+                language=req.get('language'), verbose=None)
             if cancelled():
                 raise protocol.Cancelled()
         emit({'ev': 'result', 'segments': convert_segments(result), 'language': result.get('language')})
