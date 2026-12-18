@@ -18,7 +18,7 @@ flask>=3.1.3
 flask-compress>=1.26
 flask-limiter>=3.5.0
 gunicorn==27.0.1
-requests>=2.34.2
+requests[socks]>=2.34.2         # PySocks, for a SOCKS URL in the YouTube proxy setting
 httpx==0.29.0
 
 # HTML parsing (pricepertoken.com pricing scraper)
