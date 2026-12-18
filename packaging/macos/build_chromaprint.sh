@@ -22,7 +22,7 @@ fetch_verified "https://github.com/acoustid/chromaprint/releases/download/v$CHRO
 tar -xzf "$SRC/chromaprint-$CHROMAPRINT_VERSION.tar.gz" -C "$BUILD"
 
 # The static ffmpeg libs pull in lame and the system TLS/compression libraries.
-FF_LINK="-L$DEPS_PREFIX/lib -lmp3lame -lz -lbz2 -liconv -framework Security -framework CoreFoundation"
+FF_LINK="-L$DEPS_PREFIX/lib -lmp3lame -lz -lbz2 -framework Security -framework CoreFoundation"
 
 cmake -S "$BUILD/chromaprint-$CHROMAPRINT_VERSION" -B "$BUILD/out" \
   -DCMAKE_BUILD_TYPE=Release \

@@ -39,7 +39,7 @@ cd "$BUILD/ffmpeg-$FFMPEG_VERSION"
   --disable-autodetect --disable-gpl --disable-nonfree \
   --disable-shared --enable-static --enable-pic \
   --disable-doc --disable-debug --disable-ffplay --disable-avdevice \
-  --enable-libmp3lame --enable-securetransport --enable-zlib --enable-bzlib --enable-iconv \
+  --enable-libmp3lame --enable-securetransport --enable-zlib --enable-bzlib --disable-iconv \
   --extra-cflags="-I$DEPS_PREFIX/include $ARCH_FLAGS" \
   --extra-ldflags="-L$DEPS_PREFIX/lib $ARCH_FLAGS"
 make -j"$(ncpu)"
