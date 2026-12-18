@@ -27,7 +27,9 @@ PY=$RES/python/bin/python3.12
 "$PY" -m pip install --upgrade "pip==$PIP_VERSION" "setuptools==$SETUPTOOLS_VERSION"
 "$PY" -m pip install --require-hashes -r "$ROOT/requirements.txt"
 "$PY" -m pip install --require-hashes --no-deps -r "$MAC_DIR/requirements-macos.txt"
-"$PY" -m pip check
+# mlx-whisper declares torch, which only its unused torch_whisper module imports.
+problems=$("$PY" -m pip check 2>&1 | grep -v 'requires torch, which is not installed' | grep -v '^No broken requirements' || true)
+[ -z "$problems" ] || die "pip check: $problems"
 "$PY" -m pip uninstall -y pip
 
 # Application files, mirroring the COPY lines in Dockerfile.cpu
