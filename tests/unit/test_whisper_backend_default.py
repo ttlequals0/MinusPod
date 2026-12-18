@@ -61,3 +61,33 @@ def test_runtime_settings_use_the_fallback_until_a_backend_is_stored(monkeypatch
         assert transcriber_settings._get_whisper_settings()['backend'] == 'parakeet'
     with patch('database.Database', return_value=_db_with({'whisper_backend': 'local'})):
         assert transcriber_settings._get_whisper_settings()['backend'] == 'local'
+
+
+@pytest.fixture
+def darwin(monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+
+
+@pytest.mark.parametrize('whisper, parakeet, expected', [
+    (True, True, 'parakeet'),
+    (False, True, 'parakeet'),
+    (True, False, 'local'),
+    (False, False, 'local'),
+])
+def test_darwin_prefers_parakeet_when_installed(monkeypatch, darwin, whisper, parakeet, expected):
+    _installed(monkeypatch, whisper=whisper, parakeet=parakeet)
+    assert registry_default('whisper_backend') == expected
+
+
+def test_darwin_env_value_wins(monkeypatch, darwin):
+    _installed(monkeypatch, whisper=True, parakeet=True)
+    monkeypatch.setenv('WHISPER_BACKEND', 'local')
+    assert registry_default('whisper_backend') == 'local'
+
+
+def test_darwin_stored_value_wins(monkeypatch, darwin):
+    _installed(monkeypatch, whisper=True, parakeet=True)
+    with patch('database.Database', return_value=_db_with({'whisper_backend': 'local'})):
+        assert transcriber_settings._get_whisper_settings()['backend'] == 'local'
+    with patch('database.Database', return_value=_db_with({})):
+        assert transcriber_settings._get_whisper_settings()['backend'] == 'parakeet'

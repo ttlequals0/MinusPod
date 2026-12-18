@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import sys
 import logging
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
@@ -169,8 +170,9 @@ def _packages_installed(names: tuple[str, ...]) -> bool:
 
 
 def _first_run_whisper_backend() -> str:
-    """Local Whisper, or Parakeet when only Parakeet's packages are installed."""
-    if not _packages_installed(WHISPER_LOCAL_PACKAGES) and _packages_installed(PARAKEET_PACKAGES):
+    """Local Whisper; Parakeet when its packages are installed and Whisper's are not, or on macOS."""
+    if _packages_installed(PARAKEET_PACKAGES) and (
+            sys.platform == 'darwin' or not _packages_installed(WHISPER_LOCAL_PACKAGES)):
         return WHISPER_BACKEND_PARAKEET
     return WHISPER_BACKEND_LOCAL
 
