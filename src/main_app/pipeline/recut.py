@@ -340,6 +340,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
             audio_path = transcribe._download_episode_audio(
                 episode_url, podcast=podcast, outcome=download_outcome)
         _check_cancel(cancel_event, slug, episode_id)
+        common.record_file_size(run_stats, 'original_size_bytes', audio_path)
 
         duration = audio_processor.get_audio_duration(audio_path)
         if not duration:
@@ -380,6 +381,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
         final_path = storage.get_episode_path(slug, episode_id, version=new_version)
         shutil.move(audio_path, final_path)
         audio_path = None
+        common.record_file_size(run_stats, 'processed_size_bytes', final_path)
 
         # Network work runs after the publication-owner fence.
         run_stats.update(passthrough_assets.import_upstream_assets(
@@ -628,9 +630,12 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         # A recut never runs detection, so it must not clear a degraded flag it
         # had no part in setting: forward the pre-recut row's flag when this
         # call has no run_stats of its own to carry it.
-        finalize_run_stats = run_stats
-        if finalize_run_stats is None and (episode_data or {}).get('detection_degraded'):
-            finalize_run_stats = {'detection_degraded': episode_data['detection_degraded']}
+        finalize_run_stats = dict(run_stats or {})
+        if not run_stats and (episode_data or {}).get('detection_degraded'):
+            finalize_run_stats['detection_degraded'] = episode_data['detection_degraded']
+        if 'original_size_bytes' not in finalize_run_stats:
+            common.record_file_size(finalize_run_stats, 'original_size_bytes', original_path)
+        common.record_file_size(finalize_run_stats, 'processed_size_bytes', final_path)
         finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                            first_pass_count, verification_count=verification_count,
                            first_pass_count=first_pass_count,

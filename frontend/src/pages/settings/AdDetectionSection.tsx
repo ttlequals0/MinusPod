@@ -50,6 +50,8 @@ interface AdDetectionSectionProps {
   onSpliceEvidenceEnabledChange: (value: boolean) => void;
   transcriptDifferentialEnabled: boolean;
   onTranscriptDifferentialEnabledChange: (value: boolean) => void;
+  vadGapCutSpeechlessAdjacent: boolean;
+  onVadGapCutSpeechlessAdjacentChange: (value: boolean) => void;
 }
 
 // Same shape as AudioCueDetectionSection's numRow, adapted to this section's
@@ -122,6 +124,8 @@ function AdDetectionSection({
   onSpliceEvidenceEnabledChange,
   transcriptDifferentialEnabled,
   onTranscriptDifferentialEnabledChange,
+  vadGapCutSpeechlessAdjacent,
+  onVadGapCutSpeechlessAdjacentChange,
 }: AdDetectionSectionProps) {
   const llmEnabled = useLlmEnabled();
   return (
@@ -320,6 +324,19 @@ function AdDetectionSection({
           </label>
           <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
             Flags speech missing from the publisher's linked transcript as a likely ad. Gaps no other stage confirms are held for review.
+          </p>
+        </div>
+        <div>
+          <label className="flex items-center gap-3 cursor-pointer">
+            <ToggleSwitch
+              checked={vadGapCutSpeechlessAdjacent}
+              onChange={onVadGapCutSpeechlessAdjacentChange}
+              ariaLabel="Cut speech-free gaps next to ads"
+            />
+            <span className="text-sm font-medium text-foreground">Cut speech-free gaps next to ads</span>
+          </label>
+          <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
+            When a stretch with no speech, usually music, touches an ad, cut it with the ad. Off keeps it.
           </p>
         </div>
 

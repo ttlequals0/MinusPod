@@ -2061,6 +2061,30 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 </div>
               </div>
 
+              {/* Speech-free gaps next to ads: tri-state over the global vadGapCutSpeechlessAdjacent */}
+              <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
+                <span className={rowLabelTop}>Speech-free gaps</span>
+                <div className="flex flex-col gap-1 flex-1 min-w-0">
+                  <select
+                    value={feed.vadGapCutSpeechlessOverride == null
+                      ? '' : feed.vadGapCutSpeechlessOverride ? 'cut' : 'keep'}
+                    onChange={(e) => updateMutation.mutate({
+                      vadGapCutSpeechlessOverride: e.target.value === '' ? null : e.target.value === 'cut',
+                    })}
+                    disabled={updateMutation.isPending}
+                    className={`self-start w-full sm:w-auto min-w-0 max-w-full disabled:opacity-50 ${selectBase}`}
+                    aria-label="Cut speech-free gaps next to ads"
+                  >
+                    <option value="">{inheritLabel('Use global setting', settingsReady ? (settings.vadGapCutSpeechlessAdjacent?.value ? 'cut' : 'keep') : undefined)}</option>
+                    <option value="cut">Cut</option>
+                    <option value="keep">Keep</option>
+                  </select>
+                  <p className="text-xs text-muted-foreground">
+                    When a stretch with no speech, usually music, touches an ad, Cut removes it with the ad and Keep leaves it in.
+                  </p>
+                </div>
+              </div>
+
               {/* Cue-gated approval (Phase C held-for-review) */}
               <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                 <span className={rowLabelTopSm}>Cue gating</span>

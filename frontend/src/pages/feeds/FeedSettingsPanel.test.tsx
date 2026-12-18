@@ -2332,3 +2332,43 @@ describe('FeedSettingsPanel Audiobookshelf exclusion switch', () => {
     expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { audiobookshelfSyncExcluded: false });
   });
 });
+
+describe('FeedSettingsPanel speech-free gaps override', () => {
+  const SELECT = 'Cut speech-free gaps next to ads';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSettings.mockResolvedValue({ vadGapCutSpeechlessAdjacent: { value: false, isDefault: true } });
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it('defaults to inheriting and names the global choice', async () => {
+    renderPanel(makeFeed());
+    const select = screen.getByRole('combobox', { name: SELECT }) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(await within(select).findByRole('option', { name: 'Use global setting (keep)' })).toBeDefined();
+  });
+
+  it('names a global cut when the setting is on', async () => {
+    mockGetSettings.mockResolvedValue({ vadGapCutSpeechlessAdjacent: { value: true, isDefault: false } });
+    renderPanel(makeFeed());
+    const select = screen.getByRole('combobox', { name: SELECT });
+    expect(await within(select).findByRole('option', { name: 'Use global setting (cut)' })).toBeDefined();
+  });
+
+  it('sends true for Cut, false for Keep and null to inherit', async () => {
+    renderPanel(makeFeed());
+    const select = screen.getByRole('combobox', { name: SELECT });
+    await userEvent.selectOptions(select, 'cut');
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { vadGapCutSpeechlessOverride: true });
+    await userEvent.selectOptions(select, 'keep');
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { vadGapCutSpeechlessOverride: false });
+    await userEvent.selectOptions(select, '');
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { vadGapCutSpeechlessOverride: null });
+  });
+
+  it('renders an explicit feed override', () => {
+    renderPanel(makeFeed({ vadGapCutSpeechlessOverride: false }));
+    expect((screen.getByRole('combobox', { name: SELECT }) as HTMLSelectElement).value).toBe('keep');
+  });
+});

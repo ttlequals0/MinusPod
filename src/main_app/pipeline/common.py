@@ -307,6 +307,14 @@ def _refresh_rss_for_slug(slug, episode_id):
         audio_logger.warning(f"[{slug}:{episode_id}] Failed to regenerate RSS cache: {cache_err}")
 
 
+def record_file_size(run_stats, key, path):
+    """Stamp a file's byte size into run_stats[key]; a missing file leaves it unset."""
+    try:
+        run_stats[key] = os.path.getsize(path)
+    except (OSError, TypeError):
+        pass
+
+
 def _copy_retained_original_to_temp(original_path):
     """Copy a retained original to a fresh temp file so the later retain-move and
     cleanup-unlink operate on the copy, never on the retained original. Returns

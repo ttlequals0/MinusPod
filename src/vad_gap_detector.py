@@ -38,6 +38,11 @@ logger = logging.getLogger(__name__)
 
 _GAP_ADJACENCY_BUFFER = 1.0  # seconds; how close a gap must be to an ad to count as adjacent
 
+# Only a hole the no-VAD re-decode ran on and found empty is evidence of non-speech;
+# 'quiet', 'unreadable' and 'not_denser' (or a hole skipped by a cap) are not.
+_NO_SPEECH_HOLE_REASONS = frozenset({'no_speech'})
+_NO_SPEECH_COVERAGE_MIN = 0.8  # share of the gap that must lie in such holes
+
 # DAI seam check: dynamic insertion can duplicate a few seconds of show audio around the
 # splice, so extending across the gap swallows real content. Skip the extension when
 # transcript just beyond the boundary verbatim-duplicates transcript inside the span.
@@ -130,6 +135,29 @@ def _dai_seam_detected(
         beyond = get_transcript_text_for_range(
             segments, gap_start - _SEAM_BEYOND_WINDOW_SECONDS, gap_start)
     return _has_verbatim_duplicate(inside, beyond)
+
+
+def _decoded_no_speech(gap_start: float, gap_end: float, repair_holes) -> bool:
+    """True when re-transcription found no speech across most of the gap."""
+    gap = gap_end - gap_start
+    if gap <= 0:
+        return False
+    spans = []
+    for hole in repair_holes or []:
+        if not isinstance(hole, dict) or hole.get('reason') not in _NO_SPEECH_HOLE_REASONS:
+            continue
+        lo, hi = hole.get('start'), hole.get('end')
+        if not all(isinstance(v, (int, float)) for v in (lo, hi)):
+            continue
+        lo, hi = max(lo, gap_start), min(hi, gap_end)
+        if hi > lo:
+            spans.append((lo, hi))
+    covered = 0.0
+    reach = gap_start
+    for lo, hi in sorted(spans):
+        covered += max(0.0, hi - max(lo, reach))
+        reach = max(reach, hi)
+    return covered >= _NO_SPEECH_COVERAGE_MIN * gap
 
 
 def _new_marker(start: float, end: float, reason: str) -> dict:
@@ -228,6 +256,8 @@ def detect_vad_gaps(
     label: str = '',
     confident_cues: list[tuple[float, float]] | None = None,
     kept_spans: list[dict] | None = None,
+    repair_holes: list[dict] | None = None,
+    cut_speechless_adjacent: bool = False,
 ) -> list[dict]:
     """Return new ad markers (possibly empty) for suspicious untranscribed audio spans.
 
@@ -246,6 +276,8 @@ def detect_vad_gaps(
     extension stops at the first kept span (the ad is still charged the whole piece against the
     adjacency cap, so a clip or decline frees none of it). The held marker for an oversized adjacent gap stays whole:
     it never cuts on its own, and the render clips an approved cut at kept audio.
+    repair_holes: stored {start, end, reason} holes; an adjacent gap they show held no speech is not
+    merged on adjacency alone (break context still extends). cut_speechless_adjacent: True skips that check.
     """
     if not segments:
         return []
@@ -291,6 +323,13 @@ def detect_vad_gaps(
                 _ends_with_signoff(before_text)
                 and _starts_with_resume(after_text)
             )
+            if (not cut_speechless_adjacent and not has_break_context
+                    and _decoded_no_speech(gap_start, gap_end, repair_holes)):
+                logger.info(
+                    f"{tag}VAD mid gap {gap_start:.1f}-{gap_end:.1f}s left alone: "
+                    f"re-transcription found no speech; not extending ad "
+                    f"{adjacent.get('start', 0.0):.1f}-{adjacent.get('end', 0.0):.1f}s")
+                continue
             # Extend only over the uncovered piece touching the ad, never past a show cue.
             pieces = _uncovered_pieces(gap_start, gap_end, confident_cues or [])
             touching = [(lo, hi) for lo, hi in pieces
@@ -358,6 +397,13 @@ def detect_vad_gaps(
                     proposed_end = reach
                 else:
                     proposed_start = reach
+            # Break-context extensions store no original: the text justified them, so
+            # splice corroboration uses the extended edge.
+            if not has_break_context:
+                if proposed_start < old_start:
+                    adjacent.setdefault('vad_gap_original_start', old_start)
+                if proposed_end > old_end:
+                    adjacent.setdefault('vad_gap_original_end', old_end)
             adjacent['start'] = proposed_start
             adjacent['end'] = proposed_end
             adjacent['vad_gap_extended'] = True

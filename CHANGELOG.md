@@ -8,6 +8,24 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.29] - 2026-12-17
+
+### Added
+
+- Processing stats shows the file size before and after for each run, in the run's Ads and audio panel. Runs from earlier versions show a dash. API: each `processingRuns` entry has `originalSizeBytes` and `processedSizeBytes`.
+- New setting Cut speech-free gaps next to ads, in Settings > Detection > Ad detection, with a per-feed override in Feed settings. It is off by default, which keeps music that touches an ad. Turn it on to cut such gaps with the ad. API: `vadGapCutSpeechlessAdjacent` in settings and `vadGapCutSpeechlessOverride` on a feed.
+
+### Changed
+
+- On YouTube feeds the Full reprocess menu item is now named Reprocess with AI. It runs AI detection on that one episode even when SponsorBlock has marks, and the marks are still cut. What it does is unchanged, and the API mode is still `full`.
+
+### Fixed
+
+- Music next to an ad is no longer cut with it by default. A gap that was transcribed a second time without voice detection and still held no speech is now left in, where before it was folded into the ad beside it. A silence beside such a gap also no longer counts as evidence for the ad.
+- The episode row menu no longer offers Re-detect ads for a processed episode that has no saved transcript, such as a YouTube episode cut from SponsorBlock markers. The server refused that request with a 400.
+- API: `GET /api/v1/feeds/{slug}/episodes` and the latest episodes in `GET /api/v1/feeds` include `transcriptAvailable`.
+- API: `GET /api/v1/episodes/processing` returned `startedAt` as a number for a running job. It is now an ISO 8601 string, as documented.
+
 ## [2.104.28] - 2026-12-17
 
 ### Added

@@ -33,6 +33,7 @@ interface TunablesState {
   spliceVetoEnabled: boolean;
   audioAnalysisEnabled: boolean;
   spliceEvidenceEnabled: boolean;
+  vadGapCutSpeechlessAdjacent: boolean;
   transcriptDifferentialEnabled: boolean;
 }
 
@@ -57,6 +58,7 @@ function defaultState(): TunablesState {
     spliceVetoEnabled: true,
     audioAnalysisEnabled: true,
     spliceEvidenceEnabled: true,
+    vadGapCutSpeechlessAdjacent: false,
     transcriptDifferentialEnabled: true,
   };
 }
@@ -114,6 +116,8 @@ function Harness({ onCommit, llmEnabled = true }: { onCommit: (payload: Tunables
         onAudioAnalysisEnabledChange={patch('audioAnalysisEnabled')}
         spliceEvidenceEnabled={state.spliceEvidenceEnabled}
         onSpliceEvidenceEnabledChange={patch('spliceEvidenceEnabled')}
+        vadGapCutSpeechlessAdjacent={state.vadGapCutSpeechlessAdjacent}
+        onVadGapCutSpeechlessAdjacentChange={patch('vadGapCutSpeechlessAdjacent')}
         transcriptDifferentialEnabled={state.transcriptDifferentialEnabled}
         onTranscriptDifferentialEnabledChange={patch('transcriptDifferentialEnabled')}
       />
@@ -216,6 +220,25 @@ describe.each([
   });
 });
 
+describe('AdDetectionSection: speech-free gap toggle', () => {
+  const NAME = 'Cut speech-free gaps next to ads';
+
+  it('is off by default', () => {
+    render(<Harness onCommit={() => {}} />);
+    expect(screen.getByRole('switch', { name: NAME }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('When a stretch with no speech, usually music, touches an ad, cut it with the ad. Off keeps it.')).toBeDefined();
+  });
+
+  it('switches on and reports the change to the parent', async () => {
+    let committed: TunablesState | null = null;
+    render(<Harness onCommit={(payload) => { committed = payload; }} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('switch', { name: NAME }));
+    await user.click(screen.getByText('Commit'));
+    expect(committed!.vadGapCutSpeechlessAdjacent).toBe(true);
+  });
+});
+
 describe('AdDetectionSection: upstream transcript toggle', () => {
   const NAME = 'Compare with the publisher transcript';
 
@@ -314,6 +337,7 @@ describe('AdDetectionSection: commit fires the batched save payload with camelCa
       spliceVetoEnabled: true,
       audioAnalysisEnabled: true,
       spliceEvidenceEnabled: true,
+      vadGapCutSpeechlessAdjacent: false,
       transcriptDifferentialEnabled: true,
     });
   });

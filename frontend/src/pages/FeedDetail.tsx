@@ -21,6 +21,8 @@ import CopyButton from '../components/CopyButton';
 import DropdownMenu from '../components/DropdownMenu';
 import EpisodeList from '../components/EpisodeList';
 import EpisodeRowActions from '../components/EpisodeRowActions';
+import { useLlmEnabled } from '../hooks/useLlmEnabled';
+import { fullReprocessTitle } from '../utils/reprocessMenu';
 import { SkeletonPageHeader, SkeletonRows } from '../components/Skeleton';
 import { Pagination } from '../components/Pagination';
 import FeedTypeBadge from '../components/FeedTypeBadge';
@@ -132,6 +134,7 @@ function FeedDetail() {
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   // A bulk reprocess on a pass-through feed asks first: it runs the full pipeline on every selected episode.
   const [reprocessConfirm, setReprocessConfirm] = useState<BulkAction | null>(null);
+  const llmEnabled = useLlmEnabled();
   // Feed deletion requires an explicit confirmation.
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -912,7 +915,7 @@ function FeedDetail() {
                   disabled={selectionBusy}
                   items={[
                     { title: 'Reprocess', onClick: () => requestBulkReprocess('reprocess') },
-                    { title: 'Full reprocess', onClick: () => requestBulkReprocess('reprocess_full') },
+                    { title: fullReprocessTitle(feedType, llmEnabled), onClick: () => requestBulkReprocess('reprocess_full') },
                     {
                       title: 'Re-detect ads',
                       subtitle: 'Uses existing transcripts',
@@ -974,6 +977,7 @@ function FeedDetail() {
                 status={ep.status}
                 jobState={ep.jobState}
                 hasBeenProcessed={ep.hasBeenProcessed}
+                transcriptAvailable={ep.transcriptAvailable}
                 feedType={feed.feedType}
                 processingMode={feed.processingMode}
               />

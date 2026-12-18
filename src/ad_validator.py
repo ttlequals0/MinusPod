@@ -294,6 +294,7 @@ def _adopt_later_marker_end(target: dict, source: dict) -> None:
         return
     invalidate_tail_provenance(target, source['end'])
     inherit_edge(target, source, 'end')
+    target.pop('vad_gap_original_end', None)
     invalidate_quote_alignment(target)
     invalidate_word_timed_edges(target)
     if source.get('end_extended_by_content'):
@@ -1474,6 +1475,21 @@ class AdValidator:
             return 0.0
         return identical_coverage(payload, ad['start'], ad['end'])
 
+    @staticmethod
+    def _splice_edges(ad: dict) -> list:
+        """Edges to judge for splice evidence; a stored pre-extension edge counts only while inside the live span."""
+        live_start, live_end = ad.get('start'), ad.get('end')
+        if not isinstance(live_start, (int, float)) or not isinstance(live_end, (int, float)):
+            return [live_start, live_end]
+        orig_start = ad.get('vad_gap_original_start')
+        orig_end = ad.get('vad_gap_original_end')
+        start, end = live_start, live_end
+        if isinstance(orig_start, (int, float)) and live_start <= orig_start <= live_end:
+            start = orig_start
+        if isinstance(orig_end, (int, float)) and live_start <= orig_end <= live_end:
+            end = orig_end
+        return [start, end]
+
     def _audio_corroboration_source(self, ad: dict) -> str | None:
         """Return the strongest stored-audio evidence source near the ad's boundaries, or None.
 
@@ -1524,7 +1540,8 @@ class AdValidator:
                 continue
             end_time = event.get('end_time')
             end_time = end_time if end_time is not None else time
-            for edge in (ad.get('start'), ad.get('end')):
+            # An edge the VAD adjacency rule moved is judged at its pre-extension position.
+            for edge in self._splice_edges(ad):
                 if edge is None:
                     continue
                 if (time - SPLICE_CORROBORATION_WINDOW_SECONDS <= edge

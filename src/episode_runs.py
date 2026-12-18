@@ -37,6 +37,8 @@ def run_stats_to_api(stats):
         'normalizationSkipped': stats.get('normalization_skipped'),
         'audioAnalysisSkipped': stats.get('audio_analysis_skipped'),
         'downloadedDuration': stats.get('downloaded_duration'),
+        'originalSizeBytes': stats.get('original_size_bytes'),
+        'processedSizeBytes': stats.get('processed_size_bytes'),
         'transcriptSegments': stats.get('transcript_segments'),
         'windows': stats.get('windows'),
         'verificationWindows': stats.get('verification_windows'),

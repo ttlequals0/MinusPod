@@ -42,7 +42,7 @@ Cuts on a YouTube feed come from SponsorBlock, a community database of timestamp
 
 - Community marks drive the cuts. By default MinusPod cuts where SponsorBlock says to cut, without asking the LLM.
 - Learned patterns (audio fingerprints and text patterns) always run, including when marks exist. Cuts are the marks plus any validated pattern hits, and MinusPod learns new patterns from the marks it cuts.
-- The LLM runs only when an episode has no marks or Pass 1 detection is on. **Full reprocess** and **Re-detect ads** force pass 1 for that run.
+- The LLM runs only when an episode has no marks or Pass 1 detection is on. To run it once on an episode that has marks, choose **Reprocess with AI** or **Re-detect ads** from the episode's Actions menu. Both force pass 1 for that run and still cut the marks. Reprocess with AI also skips learned patterns for that run, is the `full` mode in the API, and appears only while an LLM provider is set; otherwise the item reads Full reprocess. Re-detect ads keeps the saved transcript.
 - Marks are read until the episode is processed. After the first cut MinusPod looks them up again until the watch ceiling and recuts for a new segment (see Re-check after the cut). **Reprocess** fetches fresh marks.
 - The watch ceiling limits how long MinusPod waits for marks to appear.
 

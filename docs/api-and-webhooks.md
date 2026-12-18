@@ -72,6 +72,7 @@ Key endpoints:
     - `onlyExposeProcessedEpisodes` (hide unprocessed episodes from the served feed).
     - `retentionDaysOverride` (per-feed retention window or archive).
     - `keepOriginalAudioOverride` (keep the pre-cut original audio).
+    - `vadGapCutSpeechlessOverride` (`true`, `false` or `null`: cut speech-free gaps next to ads; `null` inherits `vadGapCutSpeechlessAdjacent`).
     - `processingMode` (standard, keep_content, skip_detection or passthrough, applied before the first refresh; cue_only must be set after creation).
   - Leading and trailing whitespace is stripped from `sourceUrl`. One still holding whitespace or a control character is a 400, here and on `PATCH /api/v1/feeds/{slug}`.
 - `PATCH /api/v1/feeds/{slug}` - Update feed settings, including title and description rules and duration limits. The OpenAPI spec lists all supported fields. Notable fields:
@@ -132,7 +133,7 @@ Key endpoints:
 - Episode responses on YouTube feeds include `sponsorBlock` (`state`, `attempts`, `nextCheckAt`, `segmentCount`, `note`, `lastError`). It is `null` elsewhere.
   - Episode detail adds `submitAllowed` and `submitBlockReason` (why submission is blocked, `null` when allowed).
 - `GET /api/v1/podcast-search?q=query` - Search podcasts through the configured directory (Apple iTunes by default, or Podcast Index)
-- `GET /api/v1/feeds/{slug}/episodes` - List episodes with sorting, status, pagination and literal case-insensitive title `search`. Each row carries `audioRemoved`, true for a Discovered episode that was processed before and has no processed or original audio file left.
+- `GET /api/v1/feeds/{slug}/episodes` - List episodes with sorting, status, pagination and literal case-insensitive title `search`. Each row carries `audioRemoved`, true for a Discovered episode that was processed before and has no processed or original audio file left. It also carries `transcriptAvailable`, true when a saved Whisper transcript exists that Re-detect ads can reuse (false for a publisher transcript or none). The latest-episode summaries in `GET /api/v1/feeds` carry it too; where a row source does not compute it, the field is omitted.
   - Search applies across the full feed before pagination. `jobState` reports live queue state.
   - `status=filtered` lists the episodes the feed's title, description and duration filters match. `total` counts them, and it combines with `search`, sorting, pagination and `selection=true`.
 - `GET /api/v1/feeds/{slug}/episodes?selection=true` - Return matching episode IDs and action eligibility without full episode rows, capped at 501 rows (`truncated` is `true` past that cap).
@@ -141,7 +142,7 @@ Key endpoints:
 - `POST /api/v1/feeds/{slug}/episodes/bulk` - Bulk episode actions (process, reprocess, reprocess_full, reprocess_llm, delete)
 - `GET /api/v1/feeds/{slug}/episodes/{id}` - Episode detail with ad markers, transcript, live `jobState` and processing-run statistics.
   - A marker whose pattern still exists carries `patternAudioState`: `active`, `off` or `none`, the state of that pattern's audio fingerprint.
-  - Each run in `processingRuns` carries `appVersion`, the MinusPod version that made it (null before 2.78.4). New runs include elapsed totals, stage timings and aggregate FFmpeg time; older runs can have no timing data.
+  - Each run in `processingRuns` carries `appVersion`, the MinusPod version that made it (null before 2.78.4). New runs include elapsed totals, stage timings and aggregate FFmpeg time; older runs can have no timing data. `stats` also carries `originalSizeBytes` and `processedSizeBytes` (downloaded and processed file size; absent on older runs).
   - `transcriptSource` is `whisper`, `upstream` (imported from the publisher feed on a pass-through episode, or used on a Skip ad detection feed with `usePublisherAssets`), or null with no transcript.
   - When the feed used publisher assets, each run in `processingRuns` also carries `transcriptSource`, `upstreamTranscript` (`timed`, or why the publisher transcript was not used) and `chaptersSource` (`id3`, `upstream` or `generated`). The top-level `upstreamTranscript` below is a different field.
   - The top-level `upstreamTranscript` reports the publisher-transcript diff (status, coverage, spans) when the stage ran. An ad marker it corroborates carries `corroborated_by: "transcript_differential"`. See [Upstream Transcript Differential](transcript-differential.md) and `openapi.yaml`.
@@ -444,7 +445,7 @@ Key endpoints:
   - Optional `groups` (comma-separated subset of those five, default all) limits which are computed. An unrequested group is returned empty, not omitted. Names are case-sensitive, empty tokens from a stray comma are ignored, and duplicates are tolerated.
   - A query shorter than two characters returns every group empty.
   - A request that sends the removed `type` parameter gets a 400.
-- `GET /api/v1/episodes/processing` - List episodes currently processing, then the waiting queue. `queuePosition` counts the whole waiting list in dequeue order; a pass-through or standalone recut job can start before rows ahead of it.
+- `GET /api/v1/episodes/processing` - List episodes currently processing, then the waiting queue. `queuePosition` counts the whole waiting list in dequeue order; a pass-through or standalone recut job can start before rows ahead of it. `startedAt` on a running job is an ISO 8601 date-time string, or null when unknown.
 - `POST /api/v1/episodes/processing/cancel-all` - Cancel every active run and clear the waiting queue (failed rows stay for the automatic retry). The response reports `activeRequested`, `queueRowsClosed` (durable queue rows) and `displayEntriesRemoved` (the waiting display list) separately
 - `GET /api/v1/history` - Processing history with pagination and export
 - `GET /api/v1/history/downloads` - Episode download history with filters, sorting and pagination; see [Download History](download-history.md)
@@ -539,6 +540,7 @@ Key endpoints:
     - `fingerprintGapToleranceS` (0 to 15 seconds, default 3.5).
     - `fingerprintMinAdLengthS` (3 to 30 seconds, default 5).
   - Local processing: `audioAnalysisEnabled`, `spliceEvidenceEnabled` and `transcribeRawApiChunks` (booleans; a non-boolean is a 400) switch the local audio analysis stage, the splice detector and stream-copied MP3 chunks for the API transcription backend. See [Local processing switches](configuration.md#local-processing-switches).
+  - VAD gap detector: `vadGapCutSpeechlessAdjacent` (boolean, default false; a non-boolean is a 400) cuts speech-free gaps next to ads with the ad. See [VAD gap detector](configuration.md#vad-gap-detector-advanced).
   - Queue and review:
     - `queueOrder` (`queued`, `oldest_first`, `newest_first`): default processing order of queued episodes within one priority.
     - `snipShortAsks` (`true`, `false` or `null`; `null` resets to the default, off): detects short host asks and sponsor thanks. Each flagged marker follows its category's action and carries `short_ask: true` in episode detail. The response echoes it when sent.

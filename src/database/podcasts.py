@@ -561,7 +561,7 @@ class PodcastMixin:
                 'low_ad_yield_action', 'episode_logs',
                 'retention_days_override', 'keep_original_audio_override',
                 'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
-                'audio_normalize_override',
+                'audio_normalize_override', 'vad_gap_cut_speechless_override',
                 'p20_channel_json', 'author', 'explicit', 'categories',
                 'artwork_failure_state',
                 'youtube_source_kind', 'youtube_source_id', 'youtube_include_shorts',
@@ -831,6 +831,12 @@ class PodcastMixin:
         """Audio leveling for one feed: per-feed override if non-NULL, else the global setting."""
         return self.resolve_feed_bool(
             slug, 'audio_normalize_override', 'audio_normalize_enabled', podcast)
+
+    def resolve_vad_gap_cut_speechless_adjacent(self, slug: str,
+                                                podcast: dict | None = None) -> bool:
+        """Cut speech-free gaps next to ads: per-feed override if non-NULL, else the global setting."""
+        return self.resolve_feed_bool(
+            slug, 'vad_gap_cut_speechless_override', 'vad_gap_cut_speechless_adjacent', podcast)
 
     def resolve_audio_output(self, slug: str, podcast: dict | None = None) -> dict:
         """Resolve sound and stream-copy choices for one feed."""

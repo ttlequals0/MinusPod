@@ -1,7 +1,7 @@
 import { Fragment, ReactNode, useState } from 'react';
 import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { EpisodeProcessingRun, LLM_PROVIDER_LABELS, LlmProvider, ProcessingRunTimings, RunPhaseUsage } from '../api/types';
-import { reprocessModeLabel } from '../utils/reprocessMenu';
+import { fullReprocessTitle, reprocessModeLabel } from '../utils/reprocessMenu';
 import { cacheHit, formatCost, formatDateTime, formatElapsed, formatPercent, formatTokenCount, sentenceCase } from '../utils/format';
 import DisclosureButton from './DisclosureButton';
 import CopyButton from './CopyButton';
@@ -10,11 +10,14 @@ import StatusBadge from './StatusBadge';
 import { focusRing } from './fieldStyles';
 import { badgeBase, tint } from './badgeStyles';
 import { tableCard, tableHead, thBase } from './tableStyles';
+import { formatStorage } from '../pages/settings/settingsUtils';
 
 interface ProcessingRunsTableProps {
   runs: EpisodeProcessingRun[];
   // Feed-declared episode duration (itunes:duration), for the DAI note.
   rssDuration?: number | null;
+  // Names a full-reprocess run like the feed's menu does.
+  feedType?: string;
 }
 
 // Downloaded copies routinely differ from the feed's declared duration by a
@@ -155,6 +158,16 @@ function audioLength(run: EpisodeProcessingRun): string {
   return run.stats?.downloadedDuration ? formatElapsed(run.stats.downloadedDuration) : '-';
 }
 
+function fileSizes(run: EpisodeProcessingRun): string {
+  const before = run.stats?.originalSizeBytes;
+  const after = run.stats?.processedSizeBytes;
+  const text = (bytes: number) => formatStorage(bytes / (1024 * 1024));
+  if (before != null && after != null) return `${text(before)} to ${text(after)}`;
+  if (before != null) return `${text(before)} downloaded`;
+  if (after != null) return `${text(after)} processed`;
+  return '-';
+}
+
 function totalTokens(run: EpisodeProcessingRun): string {
   return formatTokenCount(run.inputTokens + run.outputTokens);
 }
@@ -264,11 +277,13 @@ function failoverNote(run: EpisodeProcessingRun): string | null {
 }
 
 // What set a run apart from a plain auto run; shown in the expanded details, not the row.
-function runNotes(run: EpisodeProcessingRun): string[] {
+function runNotes(run: EpisodeProcessingRun, feedType?: string): string[] {
   const s = run.stats;
   const mode = s?.mode;
   return [
-    mode && mode !== 'auto' ? reprocessModeLabel(mode) : null,
+    mode && mode !== 'auto'
+      ? (mode === 'full' ? fullReprocessTitle(feedType, true) : reprocessModeLabel(mode))
+      : null,
     s?.detectionSkipped ? 'No ad detection' : null,
     s?.verificationSkipped ? 'No verification' : null,
     s?.cueOnly ? 'Cue-only' : null,
@@ -299,8 +314,8 @@ function RunNumber({ run, row }: { run: EpisodeProcessingRun; row?: RowToggle })
   );
 }
 
-function RunNotes({ run }: { run: EpisodeProcessingRun }) {
-  const notes = runNotes(run);
+function RunNotes({ run, feedType }: { run: EpisodeProcessingRun; feedType?: string }) {
+  const notes = runNotes(run, feedType);
   if (!notes.length) return null;
   return (
     <Panel heading="Notes">
@@ -468,6 +483,7 @@ function RunDetails({ run, card }: { run: EpisodeProcessingRun; card?: boolean }
           {card && <PanelRow label="Run time" value={runTime(run)} />}
           {card && <PanelRow label="Audio length" value={audioLength(run)} />}
           <PanelRow label="Removed" value={removedSeconds(run)} title="How much shorter the episode got: original minus output length" />
+          <PanelRow label="File size" value={fileSizes(run)} title="Downloaded file size and the processed file size for this run" />
           <PanelRow
             label="Ad audio cut"
             value={s?.sourceSecondsRemoved != null ? formatElapsed(s.sourceSecondsRemoved) : '-'}
@@ -604,7 +620,7 @@ function PhaseDisclosureButton({
   );
 }
 
-function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
+function ProcessingRunsTable({ runs, rssDuration, feedType }: ProcessingRunsTableProps) {
   const note = rssDeltaNote(runs, rssDuration);
   const [expandedRuns, setExpandedRuns] = useState<Set<string>>(new Set());
   const toggleExpanded = (key: string) => setExpandedRuns((prev) => {
@@ -661,7 +677,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
                     <tr className="border-b border-border/50 last:border-b-0 bg-muted/20">
                       <td colSpan={COLUMNS.length + 1} className="space-y-3 p-3">
                         <RunResultDetails run={run} />
-                        <RunNotes run={run} />
+                        <RunNotes run={run} feedType={feedType} />
                         <RunDetails run={run} />
                         <Panel heading="Usage by phase">
                           <div role="region" aria-label="Run phase details" tabIndex={0} className="overflow-x-auto px-3 py-1">
@@ -700,7 +716,7 @@ function ProcessingRunsTable({ runs, rssDuration }: ProcessingRunsTableProps) {
               {expanded && (
                 <div className="mt-3 space-y-3">
                   <RunResultDetails run={run} />
-                  <RunNotes run={run} />
+                  <RunNotes run={run} feedType={feedType} />
                   <RunDetails run={run} card />
                   <Panel heading="Usage by phase">
                     <div className="p-2"><PhaseBreakdown run={run} layout="cards" /></div>

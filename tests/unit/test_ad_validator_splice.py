@@ -41,6 +41,38 @@ class TestSpliceCorroboration:
         assert validator._audio_corroboration_source(
             {'start': 100.0, 'end': 130.0}) is None
 
+    def test_vad_extended_edge_uses_pre_extension_position(self):
+        validator = AdValidator(episode_duration=3600.0)
+        ad = {'start': 287.8, 'end': 389.3, 'vad_gap_extended': True,
+              'vad_gap_original_start': 340.6, 'vad_gap_original_end': 389.3}
+        validator.validate([{'start': 100.0, 'end': 130.0, 'confidence': 0.9, 'reason': 'x'}],
+                           audio_analysis=_analysis([_event(286.6, 287.5)]))
+        assert validator._audio_corroboration_source(ad) is None
+        validator.validate([{'start': 100.0, 'end': 130.0, 'confidence': 0.9, 'reason': 'x'}],
+                           audio_analysis=_analysis([_event(339.0, 339.5)]))
+        assert validator._audio_corroboration_source(ad) == 'splice_evidence'
+
+    @pytest.mark.parametrize('stale', [
+        {'vad_gap_original_start': 90.0},
+        {'vad_gap_original_end': 500.0},
+    ])
+    def test_stale_original_outside_live_span_is_ignored(self, stale):
+        validator = AdValidator(episode_duration=3600.0)
+        ad = {'start': 287.8, 'end': 389.3, **stale}
+        validator.validate([{'start': 100.0, 'end': 130.0, 'confidence': 0.9, 'reason': 'x'}],
+                           audio_analysis=_analysis([_event(90.0), _event(500.0)]))
+        assert validator._audio_corroboration_source(ad) is None
+
+    def test_merged_end_is_corroborated_by_splice_at_merged_end(self):
+        from ad_validator import _adopt_later_marker_end
+        first = {'start': 100.0, 'end': 130.0, 'vad_gap_original_end': 130.0}
+        _adopt_later_marker_end(first, {'start': 131.0, 'end': 200.0})
+        assert 'vad_gap_original_end' not in first
+        validator = AdValidator(episode_duration=3600.0)
+        validator.validate([{'start': 10.0, 'end': 20.0, 'confidence': 0.9, 'reason': 'x'}],
+                           audio_analysis=_analysis([_event(199.0)]))
+        assert validator._audio_corroboration_source(first) == 'splice_evidence'
+
     def test_vad_gap_clamp_bypassed_by_splice_event(self):
         # Untranscribed tail marker: without corroboration the vad_gap clamp
         # forces it below min_cut_confidence; a splice event at its start

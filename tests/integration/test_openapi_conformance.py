@@ -365,6 +365,20 @@ def test_pattern_stats_with_sponsorless_patterns_matches_spec(seeded):
         db.delete_ad_pattern(outro)
 
 
+def test_processing_with_an_active_job_matches_spec(seeded):
+    from api import get_status_service
+    client, headers = seeded
+    service = get_status_service()
+    service.start_job(SLUG, EPISODE_ID, 'Episode 1', 'Conformance Test Show')
+    try:
+        response = client.get('/api/v1/episodes/processing', headers=headers)
+        assert_response_conforms('get', '/episodes/processing', response)
+        active = [e for e in response.get_json() if e['episodeId'] == EPISODE_ID]
+        assert active and isinstance(active[0]['startedAt'], str)
+    finally:
+        service.clear_if_matches(SLUG, EPISODE_ID)
+
+
 def test_delete_pattern_audio_matches_spec(seeded):
     from api import get_database
     client, headers = seeded

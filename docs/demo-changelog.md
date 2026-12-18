@@ -10,6 +10,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 - The demo export allowlist empties the new `gpodder_pushed` table and excludes the `gpodder_*` settings, so the demo shows gPodder sync off.
 - The demo export allowlist empties the new `community_sponsors` table (the cached AdSieve sponsor list), so the demo shows its sync off state.
 - The crawl visits `/patterns?tab=sponsors&source=adsieve`. The Sponsors tab requests the AdSieve sponsor list (`/community-patterns/network-sponsors`) only under that filter, and the coverage check would otherwise flag the route. The demo answers that route and `/community-patterns/network-stats` with the sync off state when a snapshot has no recording. The AdSieve option and the Network group therefore show an explanation and no error.
+- The demo export allowlist carries the `vad_gap_cut_speechless_adjacent` setting, next to the other VAD gap settings.
 - The demo export allowlist carries the `youtube_ceiling_llm_fallback` setting, next to `youtube_llm_fallback`.
 - The demo export allowlist carries the `reasoning_fallback_level` setting, next to the other ad-detection tunables.
 - The demo export allowlist carries the `audio_cue_block_reach_seconds` setting, next to the other audio cue tunables.

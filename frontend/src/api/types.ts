@@ -190,6 +190,8 @@ export interface Feed {
   audioReplacementSoundOverride?: boolean | null;
   audioMp3StreamCopyOverride?: boolean | null;
   audioNormalizeOverride?: boolean | null;
+  // Per-feed cut of speech-free gaps next to ads: null inherits the global setting.
+  vadGapCutSpeechlessOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];
@@ -258,6 +260,8 @@ export interface EpisodeSummary {
   durationSkipped?: boolean;
   passthroughEnabled?: boolean | null;
   processedMode?: ProcessedMode | null;
+  // Saved Whisper transcript exists; absent on rows from endpoints that do not send it.
+  transcriptAvailable?: boolean;
   hasBeenProcessed?: boolean;
   audioRemoved?: boolean;
 }
@@ -321,6 +325,8 @@ export interface Episode {
   passthroughEnabled?: boolean | null;
   // Mode the last full run used; null before it was recorded.
   processedMode?: ProcessedMode | null;
+  // Saved Whisper transcript exists; absent on rows from endpoints that do not send it.
+  transcriptAvailable?: boolean;
   sponsorBlock?: {
     state: 'waiting' | 'probing' | 'watching' | 'done' | 'exhausted' | 'llm' | null;
     attempts: number;
@@ -569,6 +575,8 @@ interface ProcessingRunStats {
   // SponsorBlock-only run: marks are cut as given, so audio analysis did not run.
   audioAnalysisSkipped?: boolean;
   downloadedDuration?: number | null;
+  originalSizeBytes?: number | null;
+  processedSizeBytes?: number | null;
   transcriptSegments?: number;
   // failureClasses is absent when no window was lost; see CoverageGap for the
   // class names.
@@ -1138,6 +1146,7 @@ export interface Settings {
   spliceVetoEnabled: SettingValueBoolean;
   audioAnalysisEnabled: SettingValueBoolean;
   spliceEvidenceEnabled: SettingValueBoolean;
+  vadGapCutSpeechlessAdjacent: SettingValueBoolean;
   vttTranscriptsEnabled: SettingValueBoolean;
   chaptersEnabled: SettingValueBoolean;
   chaptersMode: SettingValue;
@@ -1395,6 +1404,7 @@ export interface Settings {
     spliceVetoEnabled: boolean;
     audioAnalysisEnabled: boolean;
     spliceEvidenceEnabled: boolean;
+    vadGapCutSpeechlessAdjacent: boolean;
   };
 }
 
@@ -1552,6 +1562,7 @@ export interface UpdateSettingsPayload {
   spliceVetoEnabled?: boolean;
   audioAnalysisEnabled?: boolean;
   spliceEvidenceEnabled?: boolean;
+  vadGapCutSpeechlessAdjacent?: boolean;
   vttTranscriptsEnabled?: boolean;
   chaptersEnabled?: boolean;
   chaptersMode?: 'auto' | 'generate' | 'off';

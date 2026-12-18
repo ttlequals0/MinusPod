@@ -727,6 +727,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 episode_duration = segments[-1]['end'] if segments else 0
 
             run_stats['downloaded_duration'] = round(episode_duration, 2)
+            common.record_file_size(run_stats, 'original_size_bytes', audio_path)
             run_stats['transcript_segments'] = len(segments)
             # Found once: detection stage 2 and the validator both skip loop cues.
             loop_runs = find_loop_runs(segments)
@@ -1170,6 +1171,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 applied_cuts, episode_duration, segments, audio_path)
             final_path = storage.get_episode_path(slug, episode_id, version=new_version)
             shutil.move(processed_path, final_path)
+            common.record_file_size(run_stats, 'processed_size_bytes', final_path)
 
             # Stage 7: Generate assets. Uses the RENDERED cut lists (one
             # replacement beep per span), not the UI ad list: gap-merged

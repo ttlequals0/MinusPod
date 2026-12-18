@@ -838,6 +838,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('audio_replacement_sound_override', 'INTEGER'),
             ('audio_mp3_stream_copy_override', 'INTEGER'),
             ('audio_normalize_override', 'INTEGER'),
+            ('vad_gap_cut_speechless_override', 'INTEGER'),
             # Local feeds: 'subscribed' (upstream RSS) or 'local' (imported
             # archive with no upstream). Immutable after creation.
             ('feed_type', "TEXT NOT NULL DEFAULT 'subscribed'"),

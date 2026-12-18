@@ -19,6 +19,8 @@ from config import normalize_model_key  # noqa: E402
 STATS_DB = {
     'mode': 'auto',
     'downloaded_duration': 3305.7,
+    'original_size_bytes': 537185280,
+    'processed_size_bytes': 522321920,
     'transcript_segments': 132,
     'normalization_skipped': False,
     'audio_analysis_skipped': True,
@@ -68,6 +70,8 @@ STATS_API = {
     'normalizationSkipped': False,
     'audioAnalysisSkipped': True,
     'downloadedDuration': 3305.7,
+    'originalSizeBytes': 537185280,
+    'processedSizeBytes': 522321920,
     'transcriptSegments': 132,
     'windows': {'total': 7, 'failed': 0},
     'verificationWindows': None,

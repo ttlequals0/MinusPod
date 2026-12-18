@@ -488,7 +488,7 @@ type FeedPatchKey =
   | 'processingMode' | 'cueOnlySafety' | 'skipTranscription' | 'maxEpisodes'
   | 'onlyExposeProcessedEpisodes' | 'requireManualApproval' | 'retentionDaysOverride'
   | 'keepOriginalAudioOverride' | 'audioReplacementSoundOverride' | 'audioMp3StreamCopyOverride'
-  | 'audioNormalizeOverride'
+  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
   | 'segmentCategoryActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'

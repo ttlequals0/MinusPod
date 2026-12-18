@@ -1620,6 +1620,31 @@ class TestEpisodeSorting:
 class TestBatchMethods:
     """Tests for batch DB methods."""
 
+    def test_get_episodes_transcript_available_matches_has_transcript(self, temp_db):
+        slug = 'transcript-flag'
+        temp_db.create_podcast(slug, 'https://example.com/feed.xml', 'Test')
+        for ep in ('saved', 'no-details', 'empty', 'upstream'):
+            temp_db.upsert_episode(slug, ep, original_url=f'https://example.com/{ep}.mp3')
+        temp_db.save_episode_details(slug, 'saved', transcript_text='words')
+        temp_db.save_episode_details(slug, 'empty', transcript_text='')
+        temp_db.save_episode_details(slug, 'upstream', transcript_text='words')
+        temp_db.save_processing_assets(slug, 'upstream', {'transcript_source': 'upstream'})
+
+        plain, _ = temp_db.get_episodes(slug)
+        assert all('transcript_available' not in r for r in plain)
+        rows, _ = temp_db.get_episodes(slug, with_transcript_flag=True)
+        flags = {r['episode_id']: r['transcript_available'] for r in rows}
+        assert flags == {'saved': 1, 'no-details': 0, 'empty': 0, 'upstream': 0}
+        for ep, flag in flags.items():
+            assert bool(flag) == temp_db.has_transcript(slug, ep)
+        assert all('transcript_text' not in r for r in rows)
+
+        latest = temp_db.get_latest_episodes_for_podcasts(
+            [temp_db.get_podcast_row(slug)['id']], 10)
+        by_id = {r['episode_id']: r['transcript_available']
+                 for r in next(iter(latest.values()))}
+        assert by_id == flags
+
     def test_batch_clear_episode_details(self, temp_db):
         slug = 'batch-clear'
         temp_db.create_podcast(slug, 'https://example.com/feed.xml', 'Test')

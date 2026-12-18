@@ -57,6 +57,21 @@ def _run_passthrough(download_result='/tmp/pt.mp3', duration=3305.7,
     return result, transcriber, finalize, move, db, copy_retained
 
 
+class TestRecordFileSize:
+    def test_record_file_size_reads_bytes(self, tmp_path):
+        audio = tmp_path / 'a.mp3'
+        audio.write_bytes(b'x' * 1234)
+        stats = {}
+        common.record_file_size(stats, 'original_size_bytes', audio)
+        assert stats == {'original_size_bytes': 1234}
+
+    def test_record_file_size_skips_missing_file(self, tmp_path):
+        stats = {}
+        common.record_file_size(stats, 'processed_size_bytes', tmp_path / 'gone.mp3')
+        common.record_file_size(stats, 'processed_size_bytes', None)
+        assert stats == {}
+
+
 class TestPassthroughEpisode:
     def test_downloads_and_finalizes_untouched(self):
         result, transcriber, finalize, move, db, _ = _run_passthrough(
@@ -83,6 +98,15 @@ class TestPassthroughEpisode:
                                        'upstream_transcript': 'timed'}
         _run_passthrough.importer.assert_called_once()
         assert _run_passthrough.importer.call_args.args[:2] == ('pt-feed', 'ep1')
+
+    def test_records_downloaded_and_final_file_sizes(self):
+        sizes = {'/tmp/pt.mp3': 5000, '/data/pt/episodes/ep1.mp3': 4000}
+        with patch.object(common.os.path, 'getsize', side_effect=lambda p: sizes[str(p)]):
+            _, _, finalize, *_ = _run_passthrough()
+
+        stats = finalize.call_args.kwargs['run_stats']
+        assert stats['original_size_bytes'] == 5000
+        assert stats['processed_size_bytes'] == 4000
 
     def test_settled_user_agent_reaches_upstream_fetches(self):
         episode = {'processed_version': 0,

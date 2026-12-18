@@ -48,6 +48,21 @@ HAS_TRANSCRIPT_SQL = (
     "({a}.transcript_text IS NOT NULL OR {a}.original_transcript_text IS NOT NULL "
     "OR {a}.transcript_vtt IS NOT NULL)")
 
+# octet_length (SQLite 3.43+) reads only the value header, so the transcript is not loaded.
+_NONEMPTY_SQL = (
+    "octet_length({d}.transcript_text) > 0" if sqlite3.sqlite_version_info >= (3, 43, 0)
+    else "{d}.transcript_text != ''")
+
+# Saved Whisper transcript rule; {d} is the episode_details alias. A publisher transcript never counts.
+WHISPER_TRANSCRIPT_SQL = (
+    "({d}.transcript_text IS NOT NULL AND " + _NONEMPTY_SQL
+    + " AND COALESCE({d}.transcript_source, '') != 'upstream')")
+
+# Whisper-only rule of has_transcript(), unlike HAS_TRANSCRIPT_SQL (any form); {e} is the episodes alias.
+TRANSCRIPT_AVAILABLE_SQL = (
+    "EXISTS (SELECT 1 FROM episode_details td WHERE td.episode_id = {e}.id AND "  # noqa: S608
+    + WHISPER_TRANSCRIPT_SQL.format(d="td") + ")")
+
 # Servable means not held for manual approval; episodes is the only table with the column.
 NOT_AWAITING_APPROVAL = "approval_pending_at IS NULL"
 
@@ -198,8 +213,11 @@ class EpisodeMixin:
                      limit: int = 50, offset: int = 0,
                      sort_by: str = 'created_at', sort_dir: str = 'desc',
                      search: str = '', selection: bool = False,
-                     episode_ids: list[str] | None = None) -> tuple[list[dict], int]:
+                     episode_ids: list[str] | None = None,
+                     with_transcript_flag: bool = False) -> tuple[list[dict], int]:
         """Get episodes for a podcast with pagination and sorting.
+
+        ``with_transcript_flag`` adds the per-row ``transcript_available`` column.
 
         ``episode_ids`` restricts the result to those episodes (still sorted
         and counted as usual); an empty list matches nothing. ``limit=None``
@@ -255,8 +273,12 @@ class EpisodeMixin:
         if limit is not None:
             pagination = 'LIMIT ? OFFSET ?'
             params.extend([limit, offset])
-        columns = ('e.episode_id, e.title, e.description, e.status, e.rss_duration' if selection
-                   else f'e.*, {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed')
+        if selection:
+            columns = 'e.episode_id, e.title, e.description, e.status, e.rss_duration'
+        else:
+            columns = f'e.*, {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed'
+            if with_transcript_flag:
+                columns += f', {TRANSCRIPT_AVAILABLE_SQL.format(e="e")} AS transcript_available'
         cursor = conn.execute(
             f"""SELECT {columns}
                 FROM episodes e
@@ -292,7 +314,8 @@ class EpisodeMixin:
         conn = self.get_connection()
         placeholders = ','.join('?' * len(podcast_ids))
         cursor = conn.execute(
-            f"""SELECT e.*, {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed
+            f"""SELECT e.*, {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed,
+                       {TRANSCRIPT_AVAILABLE_SQL.format(e='e')} AS transcript_available
                 FROM (
                     SELECT ep.*,
                            ROW_NUMBER() OVER (
@@ -1209,10 +1232,8 @@ class EpisodeMixin:
             return False
         conn = self.get_connection()
         row = conn.execute(
-            "SELECT 1 FROM episode_details "
-            "WHERE episode_id = ? AND transcript_text IS NOT NULL "
-            "AND transcript_text != '' "
-            "AND COALESCE(transcript_source, '') != 'upstream' LIMIT 1",
+            "SELECT 1 FROM episode_details d WHERE d.episode_id = ? AND "  # noqa: S608
+            + WHISPER_TRANSCRIPT_SQL.format(d="d") + " LIMIT 1",
             (db_episode_id,)
         ).fetchone()
         return row is not None
@@ -1221,11 +1242,10 @@ class EpisodeMixin:
         """episode_ids of a feed with a saved non-empty transcript; the batch form
         of has_transcript (same rules) for per-episode loops."""
         rows = self.get_connection().execute(
-            "SELECT e.episode_id FROM episode_details d "
+            "SELECT e.episode_id FROM episode_details d "  # noqa: S608
             "JOIN episodes e ON e.id = d.episode_id "
             "JOIN podcasts p ON p.id = e.podcast_id "
-            "WHERE p.slug = ? AND d.transcript_text IS NOT NULL "
-            "AND d.transcript_text != '' AND COALESCE(d.transcript_source, '') != 'upstream'",
+            "WHERE p.slug = ? AND " + WHISPER_TRANSCRIPT_SQL.format(d="d"),
             (slug,)
         ).fetchall()
         return {row['episode_id'] for row in rows}

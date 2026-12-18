@@ -308,3 +308,38 @@ def test_audio_normalize_override_api(client, temp_db):
     assert client.get(route).get_json()['audioNormalizeOverride'] is False
     assert client.patch(route, json={'audioNormalizeOverride': None}).status_code == 200
     assert client.get(route).get_json()['audioNormalizeOverride'] is None
+
+
+def test_vad_gap_cut_speechless_setting_round_trips_and_rejects_non_booleans(client):
+    field = 'vadGapCutSpeechlessAdjacent'
+    first = client.get(BASE).get_json()[field]
+    assert first == {'value': False, 'isDefault': True}
+    for bad in (None, 'nope', 0, 'true'):
+        r = client.put(f'{BASE}/ad-detection', data=json.dumps({field: bad}),
+                       content_type='application/json')
+        assert r.status_code == 400, r.get_data(as_text=True)
+    for value in (True, False):
+        r = client.put(f'{BASE}/ad-detection', data=json.dumps({field: value}),
+                       content_type='application/json')
+        assert r.status_code in (200, 204), r.get_data(as_text=True)
+        after = client.get(BASE).get_json()[field]
+        assert after['value'] is value
+        assert after['isDefault'] is False
+    client.put(f'{BASE}/ad-detection', data=json.dumps({field: True}),
+               content_type='application/json')
+    assert client.post(f'{BASE}/ad-detection/reset').status_code == 200
+    assert client.get(BASE).get_json()[field] == {'value': False, 'isDefault': True}
+
+
+def test_vad_gap_cut_speechless_override_api(client, temp_db):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
+    route = '/api/v1/feeds/example-feed'
+    assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is None
+    assert client.patch(route, json={'vadGapCutSpeechlessOverride': True}).status_code == 200
+    assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is True
+    assert client.patch(route, json={'vadGapCutSpeechlessOverride': False}).status_code == 200
+    assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is False
+    assert client.patch(route, json={'vadGapCutSpeechlessOverride': 'true'}).status_code == 400
+    assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is False
+    assert client.patch(route, json={'vadGapCutSpeechlessOverride': None}).status_code == 200
+    assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is None
