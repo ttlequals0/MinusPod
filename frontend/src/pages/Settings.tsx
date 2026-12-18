@@ -374,6 +374,7 @@ function Settings() {
   const [spliceVetoEnabled, setSpliceVetoEnabled] = useState(true);
   const [audioAnalysisEnabled, setAudioAnalysisEnabled] = useState(true);
   const [spliceEvidenceEnabled, setSpliceEvidenceEnabled] = useState(true);
+  const [vadGapCutSpeechlessAdjacent, setVadGapCutSpeechlessAdjacent] = useState(false);
   const [transcriptDifferentialEnabled, setTranscriptDifferentialEnabled] = useState(true);
   // Neutral placeholder (cast); replaced by hydration before the form renders.
   const [llmProvider, setLlmProvider] = useState<LlmProvider>('' as LlmProvider);
@@ -1098,6 +1099,7 @@ function Settings() {
     { key: 'spliceVetoEnabled', kind: 'val', useDefault: true, literal: true, value: spliceVetoEnabled, set: setSpliceVetoEnabled },
     { key: 'audioAnalysisEnabled', kind: 'val', useDefault: true, literal: true, value: audioAnalysisEnabled, set: setAudioAnalysisEnabled },
     { key: 'spliceEvidenceEnabled', kind: 'val', useDefault: true, literal: true, value: spliceEvidenceEnabled, set: setSpliceEvidenceEnabled },
+    { key: 'vadGapCutSpeechlessAdjacent', kind: 'val', useDefault: true, literal: false, value: vadGapCutSpeechlessAdjacent, set: setVadGapCutSpeechlessAdjacent },
     { key: 'transcriptDifferentialEnabled', kind: 'val', useDefault: true, literal: true, value: transcriptDifferentialEnabled, set: setTranscriptDifferentialEnabled },
     // Audio fingerprinting (nested `fingerprint` state)
     { key: 'fingerprintEnabled', kind: 'val', useDefault: true, literal: true, value: fingerprint.enabled, obj: 'fingerprint', prop: 'enabled' },
@@ -1942,6 +1944,8 @@ function Settings() {
         onAudioAnalysisEnabledChange={setAudioAnalysisEnabled}
         spliceEvidenceEnabled={spliceEvidenceEnabled}
         onSpliceEvidenceEnabledChange={setSpliceEvidenceEnabled}
+        vadGapCutSpeechlessAdjacent={vadGapCutSpeechlessAdjacent}
+        onVadGapCutSpeechlessAdjacentChange={setVadGapCutSpeechlessAdjacent}
         transcriptDifferentialEnabled={transcriptDifferentialEnabled}
         onTranscriptDifferentialEnabledChange={setTranscriptDifferentialEnabled}
         onDifferentialHoldMinSecondsChange={setDifferentialHoldMinSeconds}

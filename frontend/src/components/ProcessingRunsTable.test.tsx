@@ -186,6 +186,28 @@ describe('ProcessingRunsTable', () => {
     expect(detail(tableEl, 'Tokens and cost', 'Cost')).toBe('$0.4231');
   });
 
+  it('shows the downloaded and processed file size in the details', () => {
+    const run = { ...statsRun, stats: { ...statsRun.stats, originalSizeBytes: 537185280, processedSizeBytes: 522321920 } };
+    const { container } = render(<ProcessingRunsTable runs={[run]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(tableEl, 'Ads and audio', 'File size')).toBe('512.3 MB to 498.1 MB');
+  });
+
+  it('labels a lone file size and dashes a run without sizes', () => {
+    const only = { ...statsRun, stats: { ...statsRun.stats, originalSizeBytes: 1073741824 * 1.5 } };
+    const first = render(<ProcessingRunsTable runs={[only]} />);
+    const firstTable = first.container.querySelector('table') as HTMLElement;
+    fireEvent.click(within(firstTable).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(firstTable, 'Ads and audio', 'File size')).toBe('1.50 GB downloaded');
+    first.unmount();
+
+    const { container } = render(<ProcessingRunsTable runs={[statsRun]} />);
+    const tableEl = container.querySelector('table') as HTMLElement;
+    fireEvent.click(within(tableEl).getByRole('button', { name: /show details for run #2/i }));
+    expect(detail(tableEl, 'Ads and audio', 'File size')).toBe('-');
+  });
+
   it('totals input and output tokens in one value', () => {
     const { container } = render(<ProcessingRunsTable runs={[phaseRun]} />);
     expect(cell(container.querySelector('table') as HTMLElement, 'Tokens')).toBe('5.8K');

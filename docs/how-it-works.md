@@ -136,7 +136,7 @@ A fourth outcome is **held for review**. An ad is held when one of these rules b
 - **Uncorroborated tail** - a gap-based marker within the last seconds of the episode has no audio evidence or transcript corroboration behind it.
 - **No ad language in transcript** - an LLM span with no category, or one flagged only for its audio, contains no sponsor, link, promo code or ad phrase.
 - **Whisper repetition loop** - the span lies mostly inside a run of repeated transcript text, so the transcript cannot show whether it is an ad.
-- **VAD extension limit** - an extension into untranscribed audio is larger than the automatic adjacency limit.
+- **VAD extension limit** - an extension into untranscribed audio is larger than the automatic adjacency limit. A gap that re-transcription found empty of speech, usually music, is not merged into an adjacent ad unless **Cut speech-free gaps next to ads** is on; see [VAD Gap Detector](configuration.md#vad-gap-detector-advanced).
 - **Unproven cue and Low-confidence cue** - the per-feed Cue-only safety policy on cue-only feeds. A cut from a cue template that has not yet matched a paired cue on 3 episodes is held. Under Auto-cut at high confidence, a cut scoring below 0.90 is held. See [Audio Cue Detection](audio-cues.md#cue-only-preset).
 - **Audio changed since confirm** - you confirmed an ad against an earlier download and the episode audio has since changed length, so the saved timestamps no longer apply.
 

@@ -376,14 +376,14 @@ class TestRecutPreservesDegradedFlag:
                         'detection_degraded': 'Overloaded (server busy)'}
         finalize = self._run_recut(episode_data, run_stats=None)
         _, kwargs = finalize.call_args
-        assert kwargs['run_stats'] == {'detection_degraded': 'Overloaded (server busy)'}
+        assert kwargs['run_stats']['detection_degraded'] == 'Overloaded (server busy)'
 
     def test_standalone_recut_stays_clean_when_not_previously_degraded(self):
         episode_data = {'podcast_id': 1, 'processed_version': 0,
                         'detection_degraded': None}
         finalize = self._run_recut(episode_data, run_stats=None)
         _, kwargs = finalize.call_args
-        assert kwargs['run_stats'] is None
+        assert 'detection_degraded' not in kwargs['run_stats']
 
     def test_corroborated_hold_recut_forwards_its_own_run_stats_unchanged(self):
         # A recut folded into an active pipeline run passes that run's real
@@ -394,4 +394,4 @@ class TestRecutPreservesDegradedFlag:
         run_stats = {'detection_degraded': 'fresh reason from this run'}
         finalize = self._run_recut(episode_data, run_stats=run_stats)
         _, kwargs = finalize.call_args
-        assert kwargs['run_stats'] is run_stats
+        assert kwargs['run_stats']['detection_degraded'] == 'fresh reason from this run'

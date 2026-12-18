@@ -607,6 +607,7 @@ _NULLABLE_BOOL_FIELDS = [
     ('audioReplacementSoundOverride', 'audio_replacement_sound_override'),
     ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override'),
     ('audioNormalizeOverride',     'audio_normalize_override'),
+    ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override'),
     ('silenceSnapEnabled',       'silence_snap_enabled'),
     ('transitionSnapEnabled',    'transition_snap_enabled'),
     ('spliceVetoEnabled',        'splice_veto_enabled'),
@@ -1167,6 +1168,8 @@ def _episode_summary_json(ep, *, slug, is_local, storage, job_states,
         'durationSkipped': base['durationSkipped'],
         'passthroughEnabled': base['passthroughEnabled'],
         'processedMode': base['processedMode'],
+        **({'transcriptAvailable': base['transcriptAvailable']}
+           if 'transcriptAvailable' in base else {}),
         'hasBeenProcessed': base['hasBeenProcessed'],
         'audioRemoved': base['audioRemoved'],
         'description': truncate(description, 200) if description else None,
@@ -1622,7 +1625,8 @@ def add_feed():
     for json_key, db_key in (
             ('audioReplacementSoundOverride', 'audio_replacement_sound_override'),
             ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override'),
-            ('audioNormalizeOverride', 'audio_normalize_override')):
+            ('audioNormalizeOverride', 'audio_normalize_override'),
+            ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override')):
         if json_key in data:
             value, error = _normalize_cue_bool_override(data[json_key], json_key)
             if error:

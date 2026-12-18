@@ -2463,7 +2463,7 @@ function EpisodeDetail() {
                 <section id="processing-stats-section" className="scroll-mt-4" aria-labelledby="processing-stats-heading">
                   <h3 id="processing-stats-heading" className={subHeading}>Processing stats</h3>
                   <p className="text-sm text-muted-foreground mb-3">What each run downloaded, detected, and cut</p>
-                  <ProcessingRunsTable runs={episode.processingRuns!} rssDuration={episode.rssDuration} />
+                  <ProcessingRunsTable runs={episode.processingRuns!} rssDuration={episode.rssDuration} feedType={feed?.feedType} />
                 </section>
                 <section id="logs-section" className="scroll-mt-4" aria-labelledby="logs-heading">
                   <h3 id="logs-heading" className={subHeading}>Logs</h3>

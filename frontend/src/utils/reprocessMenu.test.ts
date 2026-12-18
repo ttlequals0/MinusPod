@@ -1,12 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from './reprocessMenu';
+import { fullReprocessTitle, redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from './reprocessMenu';
 
 describe('reprocessMenuCopy', () => {
   it('describes the YouTube pipeline for youtube feeds', () => {
     const copy = reprocessMenuCopy('youtube');
     expect(copy.reprocess.subtitle).toBe('SponsorBlock marks + patterns');
-    expect(copy.full.subtitle).toBe('Marks, patterns + pass 1 LLM');
-    expect(copy.redetect.subtitle).toBe('Keep transcript, add pass 1 LLM');
+    expect(copy.full.subtitle).toBe('Marks + AI, skip patterns');
+    expect(copy.redetect.subtitle).toBe('Keep transcript, add AI detection');
+  });
+
+  it('titles the full item Reprocess with AI only for youtube with the LLM on', () => {
+    const full = (feedType?: string, llmEnabled = true) =>
+      reprocessMenuItems({ feedType, llmEnabled, neverProcessed: false }, ['full'])[0];
+    expect(full('youtube').title).toBe('Reprocess with AI');
+    expect(full('youtube').subtitle).toBe('Marks + AI, skip patterns');
+    expect(full('subscribed').title).toBe('Full reprocess');
+    expect(full(undefined).title).toBe('Full reprocess');
+    expect(full('youtube', false).title).toBe('Full reprocess');
   });
 
   it.each([undefined, 'subscribed', 'local'])('keeps the pattern + AI wording for %s', (feedType) => {
@@ -57,5 +67,12 @@ describe('reprocessMenuItems on a pass-through feed', () => {
       ['reprocess'],
     );
     expect(item.title).toBe('Process');
+  });
+});
+
+describe('fullReprocessTitle', () => {
+  it('matches the menu item title per feed type and LLM state', () => {
+    expect(fullReprocessTitle('youtube', true)).toBe('Reprocess with AI');
+    expect(fullReprocessTitle(undefined, true)).toBe('Full reprocess');
   });
 });

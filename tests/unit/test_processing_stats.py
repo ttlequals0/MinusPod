@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from episode_runs import run_stats_to_api
 from rss_parser import RSSParser
 
 
@@ -108,3 +109,11 @@ class TestItunesDurationParse:
         by_title = {e['title']: e for e in episodes}
         assert by_title['Ep One']['rss_duration'] == 3305.0
         assert by_title['Ep Two']['rss_duration'] is None
+
+
+class TestRunFileSizes:
+    def test_api_maps_sizes_and_nulls_when_absent(self):
+        out = run_stats_to_api({'mode': 'auto', 'original_size_bytes': 100, 'processed_size_bytes': 80})
+        assert (out['originalSizeBytes'], out['processedSizeBytes']) == (100, 80)
+        legacy = run_stats_to_api({'mode': 'auto'})
+        assert legacy['originalSizeBytes'] is None and legacy['processedSizeBytes'] is None

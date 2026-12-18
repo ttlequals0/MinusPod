@@ -65,3 +65,26 @@ def test_add_feed_rejects_mode_for_local_and_recents(app_client, feed_type):
     }, headers=_csrf_headers(app_client))
     assert resp.status_code == 400
     assert 'processingMode' in resp.get_json()['error']
+
+
+def test_add_feed_stores_speech_free_gap_override(app_client):
+    _authed(app_client)
+    from api import get_database
+    db = get_database()
+    with patch('api.feeds.validate_feed_source_url'), patch('main_app.feeds.refresh_rss_feed'):
+        resp = _post(app_client, 'gap-cut', vadGapCutSpeechlessOverride=True)
+    assert resp.status_code == 201, resp.get_json()
+    try:
+        assert db.get_podcast_by_slug('gap-cut')['vad_gap_cut_speechless_override'] == 1
+    finally:
+        db.delete_podcast('gap-cut')
+
+
+def test_add_feed_rejects_non_boolean_speech_free_gap_override(app_client):
+    _authed(app_client)
+    from api import get_database
+    db = get_database()
+    with patch('api.feeds.validate_feed_source_url'), patch('main_app.feeds.refresh_rss_feed'):
+        resp = _post(app_client, 'gap-cut-bad', vadGapCutSpeechlessOverride='true')
+    assert resp.status_code == 400
+    assert db.get_podcast_by_slug('gap-cut-bad') is None

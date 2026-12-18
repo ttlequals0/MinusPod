@@ -208,6 +208,7 @@ function FeedEpisodeGroup({
                     status={summary.status}
                     jobState={summary.jobState}
                     hasBeenProcessed={summary.hasBeenProcessed}
+                    transcriptAvailable={summary.transcriptAvailable}
                     feedType={feed.feedType}
                     processingMode={feed.processingMode}
                   />

@@ -263,7 +263,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Partial detection** - An episode published from pattern and cross-fetch cuts alone after the AI detection pass failed. Shows an amber badge and a Re-run detection banner on the episode page; one automatic low-priority re-detect is also queued. [How It Works > Partial Detection](how-it-works.md#partial-detection)
 
-**Pass 1 detection (YouTube feeds)** - A per-feed switch that runs the LLM detector on a YouTube episode in addition to SponsorBlock, even when marks exist. Both sets of segments are cut. Without it, the LLM runs only on episodes with no marks, while learned patterns always run; Full reprocess and Re-detect ads force it for that run. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
+**Pass 1 detection (YouTube feeds)** - A per-feed switch that runs the LLM detector on a YouTube episode in addition to SponsorBlock, even when marks exist. Both sets of segments are cut. Without it, the LLM runs only on episodes with no marks, while learned patterns always run; Reprocess with AI and Re-detect ads force it for that run. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
 
 **Pass-through** - One of the five presets on the per-feed Processing mode select. It turns processing off entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL stays the same when you switch modes. You can still process single episodes of a pass-through feed with Reprocess, Full reprocess or Re-detect ads. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
 
@@ -329,7 +329,9 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Recut** - Re-cutting the retained original audio using the current ad markers, with no download, transcription, or LLM involved. It runs from **Recut now**, **Confirm and recut**, **Apply recuts** and Recut audio in the Reprocess menu. [How It Works > Reprocessing Modes](how-it-works.md#reprocessing-modes)
 
-**Reprocess modes** - *Reprocess* (the default, learned patterns plus LLM), *Full reprocess* (LLM only, called Full Analysis in Configuration), *Re-detect ads* (reuse the saved transcript), and *Recut audio*. [Configuration > Reprocessing](configuration.md#reprocessing)
+**Reprocess modes** - *Reprocess* (the default, learned patterns plus LLM), *Full reprocess* (LLM only, called Full Analysis in Configuration, and Reprocess with AI on a YouTube feed with an LLM), *Re-detect ads* (reuse the saved transcript), and *Recut audio*. [Configuration > Reprocessing](configuration.md#reprocessing)
+
+**Reprocess with AI** - The name of Full reprocess (API mode `full`) on a YouTube feed with an LLM configured. It runs AI detection once even when SponsorBlock marks exist, skips learned patterns for that run, and still cuts the marks. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
 
 **Remove cue with ad** - A cue-template option, on by default, that includes a matched ad-break cue in the cut. Programme cues remain protected. [Audio Cues > Remove cue with ad](audio-cues.md#remove-cue-with-ad)
 
@@ -378,6 +380,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Sliding windows** - Long transcripts are fed to the LLM in overlapping chunks so nothing is missed at chunk edges; the Windows column in Processing stats counts these. [How It Works > Sliding Window Processing](how-it-works.md#sliding-window-processing)
 
 **Source chip (AdSieve)** - The chip on every pattern that names its origin. The four are Local (you made it), Imported (you imported it), SponsorBlock (learned from SponsorBlock data, never shared to AdSieve) and AdSieve (from the server). The Source filter uses the same four. [AdSieve (Beta) > On the Patterns page](adsieve.md#on-the-patterns-page)
+
+**Speech-free gap** - A stretch of an episode with no speech, usually music, that the transcriber found empty when it re-decoded the audio without voice detection. One beside an ad is kept by default; the setting *Cut speech-free gaps next to ads* cuts it with the ad, and each feed can override it. A gap with sign-off or resume wording still extends the ad. [Configuration > VAD Gap Detector](configuration.md#vad-gap-detector-advanced)
 
 **Splice check** - The rule that holds a long cut for review unless the audio shows an edit point near its edges. Feeds whose ads are never joined into the audio can turn it off on their own settings page. [Configuration > Splice check](configuration.md#splice-check)
 

@@ -1548,6 +1548,10 @@ def _apply_vad_gap_fields(db, data):
         enabled = coerce_bool_setting(data['vadGapDetectionEnabled'])
         db.set_setting('vad_gap_detection_enabled', 'true' if enabled else 'false', is_default=False)
         logger.info(f"Updated vad_gap_detection_enabled to: {enabled}")
+    if 'vadGapCutSpeechlessAdjacent' in data:
+        cut = data['vadGapCutSpeechlessAdjacent']
+        db.set_setting('vad_gap_cut_speechless_adjacent', 'true' if cut else 'false', is_default=False)
+        logger.info(f"Updated vad_gap_cut_speechless_adjacent to: {cut}")
     for db_key, value in writes:
         db.set_setting(db_key, str(value), is_default=False)
         logger.info(f"Updated {db_key} to: {value}")
@@ -1592,6 +1596,8 @@ def _validate_whisper_device_payload(data):
 
 
 def _validate_vad_gap_payload(data):
+    if 'vadGapCutSpeechlessAdjacent' in data and not isinstance(data['vadGapCutSpeechlessAdjacent'], bool):
+        return 'vadGapCutSpeechlessAdjacent must be a boolean', 400
     _writes, issue = _vad_gap_writes(data)
     return issue
 

@@ -301,7 +301,13 @@ The VAD gap detector runs after the other stages and treats untranscribed spans 
 - **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (default 8s) and have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
 - **Tail gap** at the bottom: cut when the span is at least `VAD_GAP_TAIL_MIN_SECONDS` (default 3s) and the postroll detector has not already marked it.
 
-Disable with `VAD_GAP_DETECTION_ENABLED=false` or via `PUT /api/v1/settings` `{"vadGapDetectionEnabled": false}`. It is not in the UI.
+Disable with `VAD_GAP_DETECTION_ENABLED=false` or via `PUT /api/v1/settings` `{"vadGapDetectionEnabled": false}`. The on/off switch and thresholds are not in the UI.
+
+| Setting (API key) | Default | Meaning |
+|---|---|---|
+| Cut speech-free gaps next to ads (`vadGapCutSpeechlessAdjacent`) | off | When a stretch with no speech, usually music, touches an ad, cut it with the ad. Off keeps it. Applies only while the detector is on, to gaps with no sign-off or resume wording. With the setting on, a gap past the 60 s adjacency cap is held for review. |
+
+The setting is in Settings > Detection > Ad detection. A feed can override it in Feed settings > Advanced > Speech-free gaps: Use global setting (the default), Cut or Keep. API: `vadGapCutSpeechlessOverride` (`true`, `false` or `null` to inherit) on `POST /api/v1/feeds` and `PATCH /api/v1/feeds/{slug}`; the setting and the override are both in the config export and import.
 
 If the detector cuts too aggressively on a podcast, raise the mid threshold before disabling. `VAD_GAP_MID_MIN_SECONDS=15` or higher limits the standalone mid path to very long spans; the adjacent-ad-extend path still fires.
 
@@ -650,7 +656,7 @@ Settings > YouTube configures [YouTube feeds](youtube-feeds.md). The feature is 
 A YouTube feed can override the delay, probe attempts, probe interval, LLM fallback, watch ceiling LLM run, captions, private-video hiding, transcription fallback, and Shorts settings. It also adds a pass 1 detection switch. The switch runs the LLM detector in addition to SponsorBlock and cuts both sets of segments.
 
 - Null inherits the global value; 0 is a real value. The watch interval and ceiling are global only.
-- Learned patterns run on every YouTube episode and learn from the SponsorBlock marks. Full reprocess and Re-detect ads force the LLM for that run.
+- Learned patterns run on every YouTube episode and learn from the SponsorBlock marks. Reprocess with AI and Re-detect ads force the LLM for that run.
 - API: `GET` and `PUT /api/v1/settings/youtube`. `POST /api/v1/settings/youtube/reset` restores the settings in this table; see [YouTube Feeds](youtube-feeds.md#yt-dlp) for what it keeps.
 - Per-feed fields on `PATCH /api/v1/feeds/{slug}` are listed in [YouTube Feeds](youtube-feeds.md#per-feed-overrides).
 
@@ -872,7 +878,7 @@ Full documentation, including force recheck, approve/reject/undo, and the API: [
 Reprocessing re-runs detection without re-fetching the episode from the source feed. The episode menu offers four modes; the bulk feed actions offer the same set except Recut Audio:
 
 - **Reprocess** (default) - uses the learned pattern database plus the LLM. Fastest for routine re-detection.
-- **Full Analysis** - skips the pattern database for a fresh LLM-only pass.
+- **Full Analysis** - skips the pattern database for a fresh LLM-only pass. On a YouTube feed with an LLM configured it is titled **Reprocess with AI** and runs AI detection once even when SponsorBlock marks exist; the marks are still cut.
 - **Recut Audio** - re-cuts the retained original from the episode's current ad list and re-times the saved transcript, with no re-transcription or LLM call. Use it after editing ads by hand. Chapter topics are not regenerated. The MP3 and chapter JSON stay in sync when their timestamps are remapped.
 - **Re-detect Ads** - reruns detection and re-cuts using the saved transcript, skipping transcription, which dominates processing time on local hardware. Use it to iterate on detection settings or models without paying for transcription each time. Requires an existing transcript; episodes without one are skipped. It is also offered for failed episodes that still have a transcript. Not available (409) on a feed set to Pass-through, skip ad detection, or `cue_only` mode, which have no detection LLM call to rerun. **Recut Audio** is the equivalent after editing ad markers by hand.
 

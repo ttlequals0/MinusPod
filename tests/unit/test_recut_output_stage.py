@@ -13,7 +13,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('recut_output_stage_test_')
 
 import audio_processor
-from api import get_database
+from api import get_database, get_status_service
 from audio_processor import AudioProcessor
 from main_app import processing
 from main_app.pipeline import common, finalize, publish, recut
@@ -35,6 +35,7 @@ def feed(app_client):
                       title='Ep', original_duration=DURATION, status='processed')
     db.save_episode_details(SLUG, EPISODE, ad_markers=[dict(AD)])
     yield db
+    get_status_service().clear_if_matches(SLUG, EPISODE)
     db.delete_podcast(SLUG)
 
 

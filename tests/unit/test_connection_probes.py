@@ -18,7 +18,7 @@ from config import DEFAULT_OPENAI_BASE_URL  # noqa: E402
 from api.providers import _probe_models_endpoint, _same_server  # noqa: E402
 from api.podcast_search import _podcast_index_headers  # noqa: E402
 from llm_client import invalidate_provider_cache  # noqa: E402
-from provider_probe import MODELS_PROBE_CAP_BYTES  # noqa: E402
+from provider_probe import MODELS_PROBE_CAP_BYTES, probe_systemone_connection  # noqa: E402
 from utils.connection_probe import PROBE_RESPONSE_CAP_BYTES  # noqa: E402
 from utils.safe_http import IncompleteResponseError  # noqa: E402
 
@@ -451,6 +451,18 @@ class TestLegacyKeyTestOllamaNormalization:
             r = client.post('/api/v1/settings/providers/ollama/test')
         assert r.status_code == 200
         assert sg.call_args[0][0] == 'http://localhost:11434/v1/models'
+
+
+class TestSystemOneProbeUrl:
+    @pytest.mark.parametrize('base_url, expected', [
+        ('https://openrouter.ai/api/v1', 'https://openrouter.ai/api/v1/models?output_modalities=decisions'),
+        ('https://example.com/v1', 'https://example.com/v1/models'),
+    ])
+    def test_probe_uses_the_discovery_url(self, base_url, expected):
+        with patch('provider_probe.safe_get', return_value=_response(200, json_body={'data': []})) as get:
+            result = probe_systemone_connection('systemone-compatible', base_url, 'k')
+        assert result['ok'] is True
+        assert get.call_args[0][0] == expected
 
 
 class TestNativeProviderConnection:

@@ -22,13 +22,15 @@ interface EpisodeRowActionsProps {
   jobState?: JobState;
   // Stable across a reprocess, unlike status; absent on older cached rows.
   hasBeenProcessed?: boolean;
+  // Saved transcript flag from the list row; undefined keeps Re-detect offered.
+  transcriptAvailable?: boolean;
   feedType?: string;
   processingMode?: ProcessingMode;
 }
 
-// Compact row menu; the list payload has no transcript flag, so the server validates Re-detect.
+// Compact row menu; Re-detect stays offered when the transcript flag is absent.
 function EpisodeRowActions({
-  feedSlug, episodeId, status, jobState, hasBeenProcessed, feedType, processingMode,
+  feedSlug, episodeId, status, jobState, hasBeenProcessed, transcriptAvailable, feedType, processingMode,
 }: EpisodeRowActionsProps) {
   const llmEnabled = useLlmEnabled();
   const queryClient = useQueryClient();
@@ -107,7 +109,7 @@ function EpisodeRowActions({
           items={[
             ...reprocessMenuItems(
               { feedType, llmEnabled, processingMode, neverProcessed: !processed,
-                transcriptAvailable: processed ? undefined : false },
+                transcriptAvailable: processed ? transcriptAvailable : false },
               ['reprocess', 'full', 'llm'],
             ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) })),
             ...(deletable ? [{

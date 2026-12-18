@@ -399,6 +399,13 @@ def _vad_gap_enabled(db) -> bool:
     return str(value).strip().lower() != 'false'
 
 
+def _vad_gap_cut_speechless_adjacent(db, slug) -> bool:
+    """Effective cut-speech-free-gaps setting for a feed (per-feed override, else global)."""
+    if db is None:
+        return False
+    return db.resolve_vad_gap_cut_speechless_adjacent(slug)
+
+
 def _clamp_short_asks(ads, segments, masters=None):
     """Snap flagged short asks to sentence edges within the edge cap, in place; others untouched.
     Sweeps rebuild cut dicts, so ``masters`` get the result too, or the render would not find them cut."""
@@ -497,6 +504,8 @@ def _apply_heuristic_rolls(slug, episode_id, all_ads, segments, podcast_name,
             label=f"{slug}:{episode_id}",
             confident_cues=confident_show_cue_spans(audio_analysis),
             kept_spans=keep_ads,
+            repair_holes=db.get_repair_holes(slug, episode_id) if db is not None else None,
+            cut_speechless_adjacent=_vad_gap_cut_speechless_adjacent(db, slug),
         )
         if vad_gap_ads:
             all_ads.extend(vad_gap_ads)

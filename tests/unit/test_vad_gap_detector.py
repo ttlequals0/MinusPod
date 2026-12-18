@@ -565,3 +565,104 @@ class TestConfidentShowCueDefinition:
     def test_head_and_tail_gaps_keep_their_unfiltered_spans(self):
         # Head/tail categorisation predates the confidence floor and still ignores it.
         assert show_cue_spans(self._analysis(0.1))['show_intro'] == [(37.3, 55.9)]
+
+
+class TestRepairHoleAdjacency:
+    """An adjacent gap that re-transcription found empty is not merged on adjacency alone."""
+    SEGMENTS = [_seg(0.0, 287.8, 'show'), _seg(340.6, 400.0, 'sponsor read')]
+
+    def _run(self, holes, segments=None):
+        existing = [{'start': 340.6, 'end': 389.3, 'reason': 'Acme'}]
+        new = detect_vad_gaps(segments or self.SEGMENTS, existing_ads=existing,
+                              episode_duration=400.0, repair_holes=holes)
+        return existing[0], new
+
+    def test_no_speech_hole_blocks_extension(self):
+        ad, new = self._run([{'start': 287.8, 'end': 340.6, 'reason': 'no_speech'}])
+        assert ad['start'] == pytest.approx(340.6)
+        assert 'vad_gap_extended' not in ad
+        assert 'vad_gap_original_start' not in ad
+        assert new == []
+
+    def test_cut_speechless_adjacent_bypasses_no_speech_hole(self):
+        existing = [{'start': 340.6, 'end': 389.3, 'reason': 'Acme'}]
+        new = detect_vad_gaps(
+            self.SEGMENTS, existing_ads=existing, episode_duration=400.0,
+            repair_holes=[{'start': 287.8, 'end': 340.6, 'reason': 'no_speech'}],
+            cut_speechless_adjacent=True)
+        assert existing[0]['start'] == pytest.approx(287.8)
+        assert existing[0]['vad_gap_extended'] is True
+        assert new == []
+
+    def test_cut_speechless_adjacent_false_matches_the_default(self):
+        existing = [{'start': 340.6, 'end': 389.3, 'reason': 'Acme'}]
+        detect_vad_gaps(
+            self.SEGMENTS, existing_ads=existing, episode_duration=400.0,
+            repair_holes=[{'start': 287.8, 'end': 340.6, 'reason': 'no_speech'}],
+            cut_speechless_adjacent=False)
+        assert existing[0]['start'] == pytest.approx(340.6)
+
+    @pytest.mark.parametrize('holes', [None, []])
+    def test_no_holes_extends_as_before(self, holes):
+        ad, new = self._run(holes)
+        assert ad['start'] == pytest.approx(287.8)
+        assert ad['vad_gap_extended'] is True
+        assert ad['vad_gap_original_start'] == pytest.approx(340.6)
+        assert new == []
+
+    @pytest.mark.parametrize('reason', ['quiet', 'unreadable', 'not_denser'])
+    def test_non_qualifying_reason_extends(self, reason):
+        ad, _ = self._run([{'start': 287.8, 'end': 340.6, 'reason': reason}])
+        assert ad['start'] == pytest.approx(287.8)
+        assert ad['vad_gap_extended'] is True
+
+    def test_break_context_still_extends(self):
+        segments = [_seg(0.0, 287.8, 'Thanks for listening, we will be right back.'),
+                    _seg(340.6, 400.0, 'Welcome back everyone.')]
+        ad, _ = self._run([{'start': 287.8, 'end': 340.6, 'reason': 'no_speech'}], segments)
+        assert ad['start'] == pytest.approx(287.8)
+        assert ad['vad_gap_extended'] is True
+        assert 'vad_gap_original_start' not in ad
+
+    def test_partial_coverage_extends(self):
+        ad, _ = self._run([{'start': 287.8, 'end': 320.0, 'reason': 'no_speech'}])
+        assert ad['start'] == pytest.approx(287.8)
+
+    def test_small_edge_drift_still_blocks(self):
+        ad, _ = self._run([{'start': 288.5, 'end': 340.0, 'reason': 'no_speech'}])
+        assert ad['start'] == pytest.approx(340.6)
+
+    def test_overlapping_holes_covering_half_do_not_block(self):
+        holes = [{'start': 287.8, 'end': 314.2, 'reason': 'no_speech'}] * 3
+        holes.append({'start': 300.0, 'end': 314.2, 'reason': 'no_speech'})
+        ad, _ = self._run(holes)
+        assert ad['start'] == pytest.approx(287.8)
+
+    def test_overlapping_holes_covering_whole_gap_block(self):
+        holes = [{'start': 287.8, 'end': 320.0, 'reason': 'no_speech'},
+                 {'start': 310.0, 'end': 340.6, 'reason': 'no_speech'}]
+        ad, _ = self._run(holes)
+        assert ad['start'] == pytest.approx(340.6)
+
+    def test_malformed_holes_are_ignored(self):
+        holes = [None, 'no_speech', 7,
+                 {'start': None, 'end': 340.6, 'reason': 'no_speech'},
+                 {'start': '287.8', 'end': 340.6, 'reason': 'no_speech'},
+                 {'start': 287.8, 'reason': 'no_speech'}]
+        ad, _ = self._run(holes)
+        assert ad['start'] == pytest.approx(287.8)
+
+    def test_start_only_extension_stores_only_start_original(self):
+        ad, _ = self._run(None)
+        assert ad['vad_gap_original_start'] == pytest.approx(340.6)
+        assert 'vad_gap_original_end' not in ad
+
+    def test_no_speech_gap_beyond_adjacency_cap_is_not_held(self):
+        segments = [_seg(0.0, 100.0, 'show'), _seg(340.6, 400.0, 'sponsor read')]
+        existing = [{'start': 340.6, 'end': 389.3, 'reason': 'Acme'}]
+        holes = [{'start': 100.0, 'end': 340.6, 'reason': 'no_speech'}]
+        new = detect_vad_gaps(segments, existing_ads=existing, episode_duration=400.0,
+                              mid_min_seconds=10.0, repair_holes=holes)
+        assert existing[0]['start'] == pytest.approx(340.6)
+        assert 'vad_gap_extended' not in existing[0]
+        assert new == []

@@ -2,7 +2,7 @@ import type { DropdownMenuItem } from '../components/DropdownMenu';
 import type { ProcessingMode } from '../api/types';
 import { sentenceCase } from './format';
 
-interface MenuCopy { subtitle: string; tooltip: string }
+interface MenuCopy { subtitle: string; tooltip: string; title?: string }
 
 interface ReprocessMenuCopy {
   reprocess: MenuCopy;
@@ -31,12 +31,13 @@ const YOUTUBE_COPY: ReprocessMenuCopy = {
     tooltip: 'Refresh SponsorBlock marks and captions. Learned patterns run, the LLM only when there are no marks.',
   },
   full: {
-    subtitle: 'Marks, patterns + pass 1 LLM',
-    tooltip: 'Also run pass 1 LLM detection despite SponsorBlock marks',
+    title: 'Reprocess with AI',
+    subtitle: 'Marks + AI, skip patterns',
+    tooltip: 'Run AI detection on this episode even when SponsorBlock has marks. Learned patterns are skipped and the marks are still cut.',
   },
   redetect: {
-    subtitle: 'Keep transcript, add pass 1 LLM',
-    tooltip: 'Keep the transcript and run pass 1 LLM detection on it',
+    subtitle: 'Keep transcript, add AI detection',
+    tooltip: 'Keep the transcript and run AI detection on it. SponsorBlock marks are still cut.',
   },
 };
 
@@ -113,8 +114,13 @@ export interface ReprocessMenuContext {
   processingMode?: ProcessingMode;
   neverProcessed: boolean;
   hasOriginalAudio?: boolean;
-  // undefined means unknown (list rows): offer Re-detect and let the server reject a missing transcript.
+  // undefined means unknown: offer Re-detect and let the server validate.
   transcriptAvailable?: boolean;
+}
+
+// Title of the full-reprocess item for this feed type and LLM state.
+export function fullReprocessTitle(feedType?: string, llmEnabled = true): string {
+  return reprocessMenuCopy(feedType, llmEnabled).full.title ?? REPROCESS_MODE_LABELS.full;
 }
 
 // One definition for the episode page and the row menu so labels, order and rules cannot drift.
@@ -132,7 +138,7 @@ export function reprocessMenuItems(
       mode: 'reprocess',
     },
     full: {
-      title: REPROCESS_MODE_LABELS.full,
+      title: fullReprocessTitle(ctx.feedType, ctx.llmEnabled),
       subtitle: copy.full.subtitle,
       tooltip: copy.full.tooltip,
       mode: 'full',

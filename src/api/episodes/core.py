@@ -114,7 +114,8 @@ def list_episodes(slug):
             sort_by=sort_by, sort_dir=sort_dir, search=search, selection=selection)
     else:
         episodes, total = db.get_episodes(slug, status=status, limit=query_limit, offset=offset,
-                                          sort_by=sort_by, sort_dir=sort_dir, search=search, selection=selection)
+                                          sort_by=sort_by, sort_dir=sort_dir, search=search, selection=selection,
+                                          with_transcript_flag=True)
 
     # One batched lookup for the whole page rather than one query per row.
     job_states = db.get_episode_job_states([ep['episode_id'] for ep in episodes])
@@ -170,7 +171,8 @@ def _filtered_episodes(db, slug, podcast, *, limit, offset, sort_by, sort_dir,
     page = matched[offset:offset + limit]
     if selection:
         return page, total
-    full, _ = db.get_episodes(slug, limit=None, episode_ids=[ep['episode_id'] for ep in page])
+    full, _ = db.get_episodes(slug, limit=None, episode_ids=[ep['episode_id'] for ep in page],
+                            with_transcript_flag=True)
     by_id = {ep['episode_id']: ep for ep in full}
     return [by_id[ep['episode_id']] for ep in page if ep['episode_id'] in by_id], total
 
@@ -314,6 +316,9 @@ def _episode_base_json(ep, *, slug=None, is_local=False, is_youtube=False, stora
         **_filter_flags(ep, filters),
         'passthroughEnabled': ep.get('passthrough_enabled') == 1,
         'processedMode': ep.get('processed_mode'),
+        # Only list queries compute it; absent keeps the key out so clients treat it as unknown.
+        **({'transcriptAvailable': bool(ep['transcript_available'])}
+           if 'transcript_available' in ep else {}),
         # Stable Process/Reprocess eligibility: a completed episode that is
         # queued again reverts to 'pending', so status alone flips the label.
         'hasBeenProcessed': bool(ep.get('has_been_processed')),

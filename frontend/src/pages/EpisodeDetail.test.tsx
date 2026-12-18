@@ -3124,8 +3124,8 @@ describe('Reprocess menu wording follows the feed type', () => {
     await screen.findByTestId('dismiss-0');
     await user.click(screen.getByRole('button', { name: 'Reprocess' }));
     expect(await screen.findByText('SponsorBlock marks + patterns')).toBeTruthy();
-    expect(screen.getByText('Marks, patterns + pass 1 LLM')).toBeTruthy();
-    expect(screen.getByText('Keep transcript, add pass 1 LLM')).toBeTruthy();
+    expect(screen.getByText('Marks + AI, skip patterns')).toBeTruthy();
+    expect(screen.getByText('Keep transcript, add AI detection')).toBeTruthy();
     expect(screen.queryByText('Use patterns + AI')).toBeNull();
   });
 

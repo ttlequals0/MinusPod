@@ -270,8 +270,8 @@ EXPECTED_AD_RESET_KEYS = {
     'whisper_backend', 'whisper_api_base_url', 'whisper_api_key',
     'whisper_api_model', 'whisper_compute_type', 'whisper_language',
     'skip_flac_compression', 'transcribe_raw_api_chunks', 'vad_gap_detection_enabled',
-    'vad_gap_start_min_seconds', 'vad_gap_mid_min_seconds',
-    'vad_gap_tail_min_seconds',
+    'vad_gap_cut_speechless_adjacent', 'vad_gap_start_min_seconds',
+    'vad_gap_mid_min_seconds', 'vad_gap_tail_min_seconds',
     'audio_cue_detection_enabled', 'audio_cue_freq_min_hz',
     'audio_cue_freq_max_hz', 'audio_cue_prominence_db',
     'audio_cue_min_confidence', 'audio_cue_template_score',
@@ -536,6 +536,7 @@ class TestGetDefaults:
             'whisperLanguage': 'en',
             'whisperComputeType': 'auto',
             'vadGapDetectionEnabled': True,
+            'vadGapCutSpeechlessAdjacent': False,
             'vadGapMidMinSeconds': 8.0,
             'minContentBetweenAdsSeconds': 12.0,
             'adDetectionExcludeStartSeconds': 0.0,
@@ -596,7 +597,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 215
+        assert len(payload_keys) == 216
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

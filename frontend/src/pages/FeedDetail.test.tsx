@@ -660,6 +660,17 @@ describe('FeedDetail: live episode search', () => {
   });
 });
 
+it('titles the bulk full-reprocess item like the row menu on a YouTube feed', async () => {
+  const user = userEvent.setup();
+  renderFeedDetail(makeFeed({ feedType: 'youtube' }), [{
+    id: 'yt-done', title: 'Clip', published: '2026-10-10T00:00:00Z',
+    status: 'completed', jobState: 'idle',
+  }]);
+  await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+  await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
+  expect(await screen.findByRole('menuitem', { name: /^Reprocess with AI/ })).toBeTruthy();
+});
+
 it('allows explicit bulk reprocessing of duration-filtered matching episodes', async () => {
   const user = userEvent.setup();
   mockBulkEpisodeAction.mockResolvedValue({ queued: 1, skipped: 0, freedMb: 0, errors: [] });

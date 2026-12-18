@@ -910,6 +910,9 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'vad_gap_detection_enabled': SettingSpec(
         default='true', env='VAD_GAP_DETECTION_ENABLED', in_ad_reset=True,
         payload_key='vadGapDetectionEnabled', payload_kind='bool'),
+    'vad_gap_cut_speechless_adjacent': SettingSpec(
+        default='false', in_ad_reset=True,
+        payload_key='vadGapCutSpeechlessAdjacent', payload_kind='bool'),
     'vad_gap_start_min_seconds': SettingSpec(
         default='3.0', env='VAD_GAP_START_MIN_SECONDS', in_ad_reset=True,
         payload_key='vadGapStartMinSeconds', payload_kind='float'),

@@ -25,6 +25,19 @@ Test and Test connection check only the model catalog, need no stage model, and 
 
 The `openai-compatible` route stays supported for the recognized Jev model IDs `jev-latest`, `jev-preview`, and `typesafe/jev`. MinusPod does not infer System One behavior from an unknown model name. This route does not make chapters or Pattern Cleanup supported.
 
+## Using OpenRouter
+
+OpenRouter serves System One models at `https://openrouter.ai/api/v1/systemone`, the path the System One compatible provider calls. To use it:
+
+1. Open Settings > AI and transcription > LLM provider and choose System One compatible.
+2. Set the base URL to `https://openrouter.ai/api/v1`.
+3. Paste an OpenRouter API key into the System One compatible key field. The key saved for the OpenRouter chat provider is a separate setting and is not reused.
+4. Pick a model for detection and verification.
+
+With an OpenRouter base URL, the model list shows only OpenRouter's decision models. OpenRouter reports the cost of each request, and MinusPod records that figure.
+
+Detection and the ad category pass were checked with `typesafe/jev-1.14`. Other decision models on OpenRouter are untested. OpenRouter returns a 400 when a model cannot answer a question type, so check results on a few episodes before relying on another model.
+
 ## Supported phases
 
 | Phase or feature | Support | Behavior |

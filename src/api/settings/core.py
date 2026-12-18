@@ -378,6 +378,9 @@ def _build_settings_payload():
     whisper_compute_type = common._setting_value(settings, 'whisper_compute_type', default_whisper_compute_type)
     vad_gap_enabled_raw = common._setting_value(settings, 'vad_gap_detection_enabled', str(default_vad_gap_enabled).lower())
     vad_gap_enabled = str(vad_gap_enabled_raw).lower() in ('true', '1', 'yes')
+    vad_gap_cut_speechless = coerce_bool_setting(common._setting_value(
+        settings, 'vad_gap_cut_speechless_adjacent',
+        registry_default('vad_gap_cut_speechless_adjacent')))
 
     def _db_float(key, default):
         try:
@@ -828,6 +831,8 @@ def _build_settings_payload():
         'whisperLanguage': _sv('whisper_language', whisper_language),
         'whisperComputeType': _sv('whisper_compute_type', whisper_compute_type),
         'vadGapDetectionEnabled': _sv('vad_gap_detection_enabled', vad_gap_enabled),
+        'vadGapCutSpeechlessAdjacent': _sv(
+            'vad_gap_cut_speechless_adjacent', vad_gap_cut_speechless),
         'vadGapStartMinSeconds': _sv('vad_gap_start_min_seconds', vad_gap_start),
         'vadGapMidMinSeconds': _sv('vad_gap_mid_min_seconds', vad_gap_mid),
         'vadGapTailMinSeconds': _sv('vad_gap_tail_min_seconds', vad_gap_tail),

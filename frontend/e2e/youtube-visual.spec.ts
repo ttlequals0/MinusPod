@@ -43,7 +43,7 @@ function settingsFixture(): Record<string, unknown> {
   });
   return out;
 }
-const settings = settingsFixture();
+const settings = { ...settingsFixture(), llmEnabled: true };
 
 const youtubeSettings = {
   enabled: true,
@@ -365,7 +365,7 @@ for (const width of WIDTHS) {
       await page.goto(`feeds/${SLUG}/episodes/${EPISODE_ID}`);
       await expect(page.getByText(/SponsorBlock: 4 segments/).first()).toBeVisible({ timeout: 15_000 });
       await page.getByRole('button', { name: 'Reprocess' }).click();
-      for (const subtitle of ['SponsorBlock marks + patterns', 'Marks, patterns + pass 1 LLM', 'Keep transcript, add pass 1 LLM']) {
+      for (const subtitle of ['SponsorBlock marks + patterns', 'Marks + AI, skip patterns', 'Keep transcript, add AI detection']) {
         await expect(page.getByRole('menuitem').getByText(subtitle)).toBeVisible();
       }
       await page.waitForTimeout(400);

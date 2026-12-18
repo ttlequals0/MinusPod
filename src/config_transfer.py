@@ -196,7 +196,7 @@ FEED_COLUMNS = (
     'low_ad_yield_action', 'episode_logs', 'retention_days_override',
     'keep_original_audio_override', 'author', 'explicit',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
-    'audio_normalize_override',
+    'audio_normalize_override', 'vad_gap_cut_speechless_override',
     'categories', 'p20_channel_json',
     *_YOUTUBE_COLUMN_ORDER,
 )
@@ -220,7 +220,7 @@ FEED_BOOL_COLUMNS = frozenset({
     'differential_fetch_enabled',
     'keep_original_audio_override',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
-    'audio_normalize_override',
+    'audio_normalize_override', 'vad_gap_cut_speechless_override',
     *YOUTUBE_BOOL_COLUMNS,
 })
 
@@ -1210,7 +1210,8 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
         elif key in ('cue_create_from_pairs_override', 'cue_cut_matches_override',
                      'differential_fetch_enabled',
                      'keep_original_audio_override', 'audio_replacement_sound_override',
-                     'audio_mp3_stream_copy_override', 'audio_normalize_override'):
+                     'audio_mp3_stream_copy_override', 'audio_normalize_override',
+                     'vad_gap_cut_speechless_override'):
             value, error = feed_api._normalize_cue_bool_override(value, key)
             if error:
                 raise ConfigTransferError(error)

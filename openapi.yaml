@@ -756,6 +756,9 @@ paths:
                 audioNormalizeOverride:
                   type: [boolean, 'null']
                   description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
+                vadGapCutSpeechlessOverride:
+                  type: [boolean, 'null']
+                  description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1581,6 +1584,9 @@ paths:
                 audioNormalizeOverride:
                   type: [boolean, 'null']
                   description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
+                vadGapCutSpeechlessOverride:
+                  type: [boolean, 'null']
+                  description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -9344,6 +9350,15 @@ paths:
                     tails). Advanced tuning; intentionally not surfaced in the
                     UI. See the Configuration guide (docs/configuration.md, VAD Gap Detector) for full behavior.
                   example: true
+                vadGapCutSpeechlessAdjacent:
+                  type: boolean
+                  description: |
+                    Cut speech-free gaps next to ads. When a gap with no
+                    speech, usually music, touches an ad, cut it with the ad.
+                    Off (default) keeps it. A feed's own
+                    vadGapCutSpeechlessOverride takes precedence. Applies only
+                    while vadGapDetectionEnabled is true. Must be a boolean.
+                  example: false
                 vadGapStartMinSeconds:
                   type: number
                   format: float
@@ -19035,6 +19050,9 @@ components:
         audioNormalizeOverride:
           type: [boolean, 'null']
           description: Override audio leveling for this feed; null inherits the global audioNormalizeEnabled setting, true forces it on, false forces it off. The intensity stays global. Applies from the next episode processed; processed episodes are not changed.
+        vadGapCutSpeechlessOverride:
+          type: [boolean, 'null']
+          description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -19170,6 +19188,9 @@ components:
           type: string
           enum: [idle, queued, processing]
           description: Authoritative queue/run state, derived from live queue rows rather than the stored status.
+        transcriptAvailable:
+          type: boolean
+          description: A saved Whisper transcript that Re-detect can reuse, same meaning as on the episode detail. False for a publisher transcript or none.
         hasBeenProcessed:
           type: boolean
           description: Same meaning as EpisodeSummary.hasBeenProcessed, so a grouped dashboard row can label its action button without a second request.
@@ -19382,6 +19403,9 @@ components:
             - sponsorblock
             - null
           description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
+        transcriptAvailable:
+          type: boolean
+          description: A saved Whisper transcript that Re-detect can reuse, same meaning as on the episode detail. False for a publisher transcript or none. Omitted on rows that do not compute it.
         hasBeenProcessed:
           type: boolean
           description: True when this episode has a processed output on record, independent of its current status. A completed episode queued again reverts to status pending, so clients use this rather than status to choose between a Process and a Reprocess label.
@@ -20280,6 +20304,16 @@ components:
             downloadedDuration:
               type: number
               description: ffprobe duration of the downloaded copy, in seconds
+            originalSizeBytes:
+              type:
+                - integer
+                - 'null'
+              description: Size of the downloaded source audio for this run, in bytes
+            processedSizeBytes:
+              type:
+                - integer
+                - 'null'
+              description: Size of the processed audio this run produced, in bytes
             transcriptSegments:
               type: integer
             windows:
@@ -22027,6 +22061,14 @@ components:
               description: Toggles the VAD gap detector.
             isDefault:
               type: boolean
+        vadGapCutSpeechlessAdjacent:
+          type: object
+          properties:
+            value:
+              type: boolean
+              description: Cut speech-free gaps next to ads (default false, which keeps them). Applies only while vadGapDetectionEnabled is true.
+            isDefault:
+              type: boolean
         vadGapStartMinSeconds:
           type: object
           properties:
@@ -23366,6 +23408,8 @@ components:
               type: boolean
             vadGapDetectionEnabled:
               type: boolean
+            vadGapCutSpeechlessAdjacent:
+              type: boolean
             vadGapStartMinSeconds:
               type: number
               format: float
@@ -24024,7 +24068,7 @@ components:
             - string
             - 'null'
           format: date-time
-          description: When processing started (if available)
+          description: When processing started, as an ISO 8601 date-time (if available)
         stage:
           type:
             - string

@@ -227,6 +227,7 @@ _ALLOW_WHISPER = ('whisper_model', 'whisper_language')
 _ALLOW_VAD = (
     'vad_gap_detection_enabled', 'vad_gap_start_min_seconds',
     'vad_gap_mid_min_seconds', 'vad_gap_tail_min_seconds',
+    'vad_gap_cut_speechless_adjacent',
     'min_content_between_ads_seconds', 'ad_detection_exclude_start_seconds',
     'max_ad_duration_seconds', 'max_ad_duration_confirmed_seconds',
     'max_llm_window_ad_seconds', 'max_uncorroborated_cut_share',

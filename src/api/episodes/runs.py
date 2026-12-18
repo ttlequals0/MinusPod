@@ -752,7 +752,7 @@ def get_processing_episodes():
         if match:
             match['title'] = job.title or match['title']
             match['podcast'] = job.podcast_name or match['podcast']
-            match['startedAt'] = job.started_at
+            match['startedAt'] = epoch_to_iso(job.started_at)
             match['stage'] = job.stage
         else:
             episodes.append({
@@ -760,7 +760,7 @@ def get_processing_episodes():
                 'slug': job.slug,
                 'title': job.title or 'Unknown',
                 'podcast': job.podcast_name or job.slug,
-                'startedAt': job.started_at,
+                'startedAt': epoch_to_iso(job.started_at),
                 'stage': job.stage,
             })
 
