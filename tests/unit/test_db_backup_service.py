@@ -163,7 +163,9 @@ def test_shared_destination_temp_symlink_cannot_redirect_snapshot(db, tmp_path, 
     def substitute_public_temp(database, path, **kwargs):
         (dest / TEMP_BACKUP_NAME).symlink_to(victim)
         assert path.parent.stat().st_mode & 0o777 == 0o700
-        assert path.stat().st_mode & 0o777 == 0o600
+        # Without /proc the snapshot goes to a private dir with no pre-created file.
+        if path.exists():
+            assert path.stat().st_mode & 0o777 == 0o600
         return snapshot(database, path, **kwargs)
 
     monkeypatch.setattr(db_backup_service, 'snapshot_database', substitute_public_temp)
