@@ -1,7 +1,14 @@
 """The audio detail reports whether the stored fingerprint can match under the current settings."""
 import random
 
+import pytest
+
+import audio_fingerprinter as af
 from tests.integration.fingerprint_helpers import csrf
+
+
+needs_libchromaprint = pytest.mark.skipif(
+    not af.chromaprint_library_available(), reason='libchromaprint is not loadable on this host')
 
 
 def _stored(db, pid, ints):
@@ -14,6 +21,7 @@ def _detail(client, pid):
     return client.get(f'/api/v1/patterns/{pid}/audio', headers=csrf(client)).get_json()
 
 
+@needs_libchromaprint
 def test_matchable_follows_the_minimum_coverage_setting(app_client, fp_feed, fp_pattern):
     rng = random.Random(3)
     # Under 20 s of evidence, so the coverage setting still decides
@@ -26,6 +34,7 @@ def test_matchable_follows_the_minimum_coverage_setting(app_client, fp_feed, fp_
         fp_feed.set_setting('fingerprint_min_coverage', '0.5')
 
 
+@needs_libchromaprint
 def test_a_fingerprint_with_20_s_of_evidence_stays_matchable_at_full_coverage(app_client, fp_feed, fp_pattern):
     rng = random.Random(4)
     _stored(fp_feed, fp_pattern, [rng.getrandbits(32) for _ in range(300)] + [7] * 100)

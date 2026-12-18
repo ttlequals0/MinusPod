@@ -98,7 +98,9 @@ jobs:
       - name: Run pytest
         env:
           PYTHONPATH: src
-        run: pytest tests/ -n auto -q --tb=short -p no:cacheprovider
+          # pyacoustid loads libchromaprint by bare name; Homebrew's lib dir is not on dyld's default path
+          DYLD_FALLBACK_LIBRARY_PATH: /opt/homebrew/lib
+        run: pytest tests/ -n auto -q --tb=short -p no:cacheprovider -rs
 
   frontend-build:
     name: Frontend build (tsc + vite)

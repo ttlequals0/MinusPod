@@ -4,6 +4,7 @@ import random
 
 import acoustid
 import pytest
+from types import SimpleNamespace
 
 import audio_fingerprinter as af
 from audio_fingerprinter import AudioFingerprint, AudioFingerprinter, FingerprintStoreResult
@@ -198,6 +199,10 @@ def test_minimum_length_setting_is_clamped_to_3_to_30_seconds(fp, temp_db, patte
     assert fp.store_fingerprint(pattern, audio, 0.0, long).stored is True
 
 
+needs_libchromaprint = pytest.mark.skipif(
+    not af.chromaprint_library_available(), reason='libchromaprint is not loadable on this host')
+
+
 def _chromaprint(ints):
     return acoustid.chromaprint.encode_fingerprint(ints, 1, True).decode('ascii')
 
@@ -207,23 +212,27 @@ def _generating(fp, monkeypatch, ints):
                         lambda path, start=0, duration=None: AudioFingerprint(_chromaprint(ints), duration))
 
 
+@needs_libchromaprint
 def test_non_distinctive_audio_is_refused(fp, temp_db, pattern, audio, monkeypatch):
     _generating(fp, monkeypatch, [7] * 400)
     assert fp.store_fingerprint(pattern, audio, 0.0, 30.0) == FingerprintStoreResult(False, 'not_distinctive')
     assert temp_db.get_audio_fingerprint(pattern) is None
 
 
+@needs_libchromaprint
 def test_force_does_not_bypass_not_distinctive(fp, temp_db, pattern, audio, monkeypatch):
     _generating(fp, monkeypatch, [7] * 400)
     assert fp.store_fingerprint(pattern, audio, 0.0, 30.0, force=True).skipped_reason == 'not_distinctive'
 
 
+@needs_libchromaprint
 def test_distinctive_audio_is_stored(fp, temp_db, pattern, audio, monkeypatch):
     rng = random.Random(3)
     _generating(fp, monkeypatch, [rng.getrandbits(32) for _ in range(400)])
     assert fp.store_fingerprint(pattern, audio, 0.0, 30.0).stored is True
 
 
+@needs_libchromaprint
 def test_minimum_coverage_setting_decides_distinctiveness(fp, temp_db, pattern, audio, monkeypatch):
     rng = random.Random(3)
     # Under 20 s of evidence, so the coverage ceiling still decides
@@ -257,3 +266,11 @@ def test_a_failed_duration_probe_is_not_remembered(fp, pattern, audio, monkeypat
     fp.store_fingerprint(pattern, audio, 10.0, 40.0, force=True)
     fp.store_fingerprint(pattern, audio, 10.0, 40.0, force=True)
     assert len(probes) == 2
+
+
+def test_without_libchromaprint_decoding_fails_soft(fp, pattern, audio, monkeypatch, caplog):
+    monkeypatch.setattr(af, 'acoustid', SimpleNamespace())
+    assert af.decode_fingerprint_ints('AQAAfake') is None
+    with caplog.at_level(logging.WARNING, logger=af.logger.name):
+        assert AudioFingerprinter(db=None)._fpcalc_path is None
+    assert 'libchromaprint not found' in caplog.text and 'disabled' in caplog.text
