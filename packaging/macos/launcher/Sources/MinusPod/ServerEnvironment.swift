@@ -2,10 +2,9 @@ import Foundation
 import Darwin
 
 enum ServerEnvironment {
-    static func baseURL() -> String {
-        let port = Settings.port
-        guard Settings.allowNetwork else { return "http://localhost:\(port)" }
-        return "http://\(networkHost()):\(port)"
+    // Address other devices use; the feed address itself is saved in the web setup.
+    static func networkAddress() -> String {
+        "http://\(networkHost()):\(Settings.port)"
     }
 
     static func make() -> [String: String] {
@@ -22,14 +21,16 @@ enum ServerEnvironment {
             "DYLD_FALLBACK_LIBRARY_PATH": "\(res)/lib",
             "GUNICORN_BIND": "\(bind):\(Settings.port)",
             "GUNICORN_WORKERS": "1",
-            "SESSION_COOKIE_SECURE": "false",
+            // Same defaults as the Compose file; the web setup saves everything else.
+            "SESSION_COOKIE_SECURE": "auto",
+            "MINUSPOD_REQUIRE_AUTH": "true",
+            "MINUSPOD_ALLOW_PUBLIC_PROCESSING": "false",
             // Before a password exists, only this Mac may set one without the setup token.
             "MINUSPOD_SETUP_TOKEN_REQUIRED": "true",
             "MINUSPOD_YTDLP_PATH": "\(res)/bin/yt-dlp",
             "MINUSPOD_LOG_FILE": Settings.logFile.path,
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1",
-            "BASE_URL": baseURL(),
         ]
         // Developer overrides, applied last so they win.
         for (key, value) in parent where key == "DATA_DIR" || key.hasPrefix("MINUSPOD_") {

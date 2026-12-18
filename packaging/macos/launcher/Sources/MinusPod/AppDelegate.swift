@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = ServerController()
     private let prefetch = ModelPrefetch()
     private var statusItem: NSStatusItem?
+    private var addressItem = NSMenuItem()
     private let statusLine = NSMenuItem(title: "Starting...", action: nil, keyEquivalent: "")
     private let networkItem = NSMenuItem(title: "Allow Other Devices on My Network", action: #selector(toggleNetwork), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
@@ -64,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLine.isEnabled = false
         menu.addItem(statusLine)
         menu.addItem(makeItem("Open MinusPod", #selector(openUI)))
-        menu.addItem(makeItem("Copy Feed Address Base", #selector(copyBase)))
+        addressItem = makeItem("Copy Address for Other Devices", #selector(copyAddress))
+        menu.addItem(addressItem)
         menu.addItem(.separator())
         networkItem.target = self
         loginItem.target = self
@@ -129,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         networkItem.state = Settings.allowNetwork ? .on : .off
+        addressItem.isHidden = !Settings.allowNetwork
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -136,14 +139,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openUI() { NSWorkspace.shared.open(Settings.uiURL) }
 
-    @objc private func copyBase() {
+    @objc private func copyAddress() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(ServerEnvironment.baseURL(), forType: .string)
+        NSPasteboard.general.setString(ServerEnvironment.networkAddress(), forType: .string)
     }
 
     @objc private func toggleNetwork() {
         Settings.allowNetwork.toggle()
         server.restart()
+        if Settings.allowNetwork { showNetworkAddress() }
+    }
+
+    private func showNetworkAddress() {
+        let alert = NSAlert()
+        alert.messageText = "Address for other devices"
+        alert.informativeText = "Other devices reach MinusPod at \(ServerEnvironment.networkAddress()). Enter it as the feed address during setup, or later in Settings, so the feeds you add work on those devices."
+        alert.addButton(withTitle: "Copy Address")
+        alert.addButton(withTitle: "Close")
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn { copyAddress() }
     }
 
     @objc private func toggleLogin() {
@@ -202,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         Settings.allowNetwork = alert.runModal() == .alertFirstButtonReturn
         Settings.didFirstRun = true
+        if Settings.allowNetwork { showNetworkAddress() }
     }
 
     private func showPortBusy(_ port: Int) {
