@@ -84,6 +84,8 @@ interface TranscriptionSectionProps {
   whisperDevice: string;
   onWhisperDeviceChange: (device: string) => void;
   whisperDeviceCudaAvailable: boolean;
+  whisperLocalAvailable?: boolean;
+  whisperParakeetAvailable?: boolean;
   whisperComputeType: string;
   onWhisperComputeTypeChange: (computeType: string) => void;
   localModelIdleUnloadSeconds: number;
@@ -157,6 +159,8 @@ function TranscriptionSection({
   whisperDevice,
   onWhisperDeviceChange,
   whisperDeviceCudaAvailable,
+  whisperLocalAvailable = true,
+  whisperParakeetAvailable = true,
   whisperComputeType,
   onWhisperComputeTypeChange,
   localModelIdleUnloadSeconds,
@@ -228,10 +232,21 @@ function TranscriptionSection({
             onChange={(e) => onWhisperBackendChange(e.target.value as WhisperBackend)}
             className={`w-full ${selectBase}`}
           >
-            <option value={WHISPER_BACKENDS.LOCAL}>Local (faster-whisper)</option>
-            <option value={WHISPER_BACKENDS.PARAKEET}>Local (Parakeet TDT 0.6B v3)</option>
+            <option value={WHISPER_BACKENDS.LOCAL} disabled={!whisperLocalAvailable}>
+              {whisperLocalAvailable ? 'Local (faster-whisper)' : 'Local (faster-whisper) - not installed'}
+            </option>
+            <option value={WHISPER_BACKENDS.PARAKEET} disabled={!whisperParakeetAvailable}>
+              {whisperParakeetAvailable ? 'Local (Parakeet TDT 0.6B v3)' : 'Local (Parakeet TDT 0.6B v3) - not installed'}
+            </option>
             <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
           </select>
+          {(!whisperLocalAvailable || !whisperParakeetAvailable) && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {!whisperLocalAvailable && !whisperParakeetAvailable
+                ? 'This install has no local transcription packages, so only the remote API can be selected.'
+                : `This install does not include ${whisperLocalAvailable ? 'Parakeet' : 'faster-whisper'}, so it cannot be selected.`}
+            </p>
+          )}
           {whisperBackend === WHISPER_BACKENDS.PARAKEET && (
             <p className="mt-1 text-sm text-muted-foreground">
               Runs locally on the configured device; the model downloads on first use. English transcripts drop words in other scripts.

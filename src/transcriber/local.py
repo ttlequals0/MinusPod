@@ -23,6 +23,7 @@ from config import (
     LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MIN,
     WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_PARAKEET,
+    WHISPER_LOCAL_PACKAGES,
     get_env_backed_int,
     note_auto_cuda_failure,
     reset_auto_cuda_failure,
@@ -33,7 +34,7 @@ from transcriber import common, helper, settings
 from transcriber.helper import HelperModel, HelperPipeline
 
 # Remote-only installs do not ship the local stack, so only its presence is checked (#795).
-_WHISPER_PACKAGES = ('ctranslate2', 'faster_whisper')
+_WHISPER_PACKAGES = WHISPER_LOCAL_PACKAGES
 
 logger = logging.getLogger('transcriber')
 

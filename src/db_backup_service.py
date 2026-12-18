@@ -20,7 +20,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import stat
 import tempfile
 import time
@@ -126,50 +125,66 @@ def _rotated_name(stamp: str) -> str:
     return f'minuspod-backup-auto-{stamp}.db'
 
 
-def _next_rotated_path(dest: Path, now: datetime) -> Path:
-    """Return a non-colliding rotated backup path for `now`.
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _list_dir(fd: int) -> list[str]:
+    """Names in the directory pinned as `fd`; reopened for reading because `fd` may be O_PATH."""
+    read_fd = os.open('.', os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+    try:
+        return os.listdir(read_fd)
+    finally:
+        os.close(read_fd)
+
+
+def _exists_at(fd: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _next_rotated_name(dest_fd: int, now: datetime) -> str:
+    """Return a non-colliding rotated backup name for `now` in the pinned directory.
 
     Two backups in the same UTC second would share a filename and the second os.replace would destroy
     the first snapshot, so step forward a second until the name is free (keepCount > 1 keeps distinct files).
     """
     for offset in range(60):
         stamp = (now + timedelta(seconds=offset)).strftime('%Y%m%d-%H%M%S')
-        candidate = dest / _rotated_name(stamp)
-        if not candidate.exists():
-            return candidate
+        name = _rotated_name(stamp)
+        if not _exists_at(dest_fd, name):
+            return name
     # 60 taken names in a row is implausible; fall back to the base name.
     logger.warning('db_backup: rotation name space exhausted; base name will be overwritten')
-    return dest / _rotated_name(now.strftime('%Y%m%d-%H%M%S'))
+    return _rotated_name(now.strftime('%Y%m%d-%H%M%S'))
 
 
-def _prune_rotated(dest: Path, keep: int, keep_path: Path | None = None) -> int:
+def _prune_rotated(dest_fd: int, keep: int, keep_name: str | None = None) -> int:
     """Prune rotated backups down to `keep`; drop the fixed file in rotate mode / all rotated files in
-    overwrite mode. `keep_path` (the file just written) is never pruned. Errors are logged, never raised."""
+    overwrite mode. `keep_name` (the file just written) is never pruned. Errors are logged, never raised."""
     pruned = 0
+    names = _list_dir(dest_fd)
     if keep == 1:
         # Overwrite mode: no timestamped files should survive.
-        stale = [p for p in dest.iterdir() if ROTATED_NAME_RE.match(p.name)]
+        stale = [n for n in names if ROTATED_NAME_RE.match(n)]
     else:
         # Rotate mode: keep the newest `keep` timestamped files; also remove a
         # leftover fixed file from a prior overwrite-mode run.
-        rotated = sorted(
-            (p for p in dest.iterdir() if ROTATED_NAME_RE.match(p.name)),
-            key=lambda p: p.name,
-            reverse=True,
-        )
+        rotated = sorted((n for n in names if ROTATED_NAME_RE.match(n)), reverse=True)
         stale = rotated[keep:]
-        fixed = dest / FIXED_BACKUP_NAME
-        if fixed.exists():
-            stale.append(fixed)
+        if FIXED_BACKUP_NAME in names:
+            stale.append(FIXED_BACKUP_NAME)
 
-    for path in stale:
-        if keep_path is not None and path == keep_path:
+    for name in stale:
+        if name == keep_name:
             continue
         try:
-            path.unlink()
+            os.unlink(name, dir_fd=dest_fd)
             pruned += 1
         except OSError as e:
-            logger.warning('db_backup: could not prune %s: %s', path, e)
+            logger.warning('db_backup: could not prune %s: %s', name, e)
     return pruned
 
 
@@ -190,22 +205,37 @@ def dest_writable(path: Path) -> bool:
 STALE_STAGING_SECONDS = 3600
 
 
-def _sweep_stale_staging_dirs(dest_path: Path) -> None:
+def _remove_tree_at(fd: int) -> None:
+    """Delete everything inside the directory held as `fd` without following symlinks."""
+    for name in os.listdir(fd):
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISDIR(info.st_mode):
+            child_fd = os.open(name, _DIR_FLAGS, dir_fd=fd)
+            try:
+                _remove_tree_at(child_fd)
+            finally:
+                os.close(child_fd)
+            os.rmdir(name, dir_fd=fd)
+        else:
+            os.unlink(name, dir_fd=fd)
+
+
+def _sweep_stale_staging_dirs(dest_fd: int) -> None:
     """Remove old owned staging directories without blocking a new backup."""
     cutoff = time.time() - STALE_STAGING_SECONDS
     try:
-        entries = list(dest_path.iterdir())
+        names = _list_dir(dest_fd)
     except OSError:
         logger.warning('db_backup: could not inspect leftover staging directories')
         return
-    for entry in entries:
-        if not entry.name.startswith('.minuspod-backup-'):
+    for name in names:
+        if not name.startswith('.minuspod-backup-'):
             continue
         try:
-            info = entry.lstat()
+            info = os.stat(name, dir_fd=dest_fd, follow_symlinks=False)
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
                 continue
-            stage_fd = os.open(entry, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            stage_fd = os.open(name, _DIR_FLAGS, dir_fd=dest_fd)
             try:
                 stage_info = os.fstat(stage_fd)
                 if (stage_info.st_dev, stage_info.st_ino) != (info.st_dev, info.st_ino):
@@ -214,20 +244,33 @@ def _sweep_stale_staging_dirs(dest_path: Path) -> None:
                 with os.scandir(stage_fd) as children:
                     newest = max([stage_info.st_mtime, *(
                         child.stat(follow_symlinks=False).st_mtime for child in children)])
+                if newest > cutoff:
+                    continue
+                _remove_tree_at(stage_fd)
             finally:
                 os.close(stage_fd)
-            if newest > cutoff:
-                continue
-            shutil.rmtree(entry)
+            os.rmdir(name, dir_fd=dest_fd)
         except OSError:
-            logger.warning('db_backup: could not clean staging directory %s', entry.name)
+            logger.warning('db_backup: could not clean staging directory %s', name)
             continue
-        logger.info('db_backup: removed stale staging directory %s', entry.name)
+        logger.info('db_backup: removed stale staging directory %s', name)
+
+
+_FD_ROOT = Path('/proc/self/fd')
+
+
+def _pinned_path(fd: int, real: Path) -> Path:
+    """Path that reaches the directory held open as `fd`: /proc/self/fd/N where it exists, else `real`.
+
+    macOS has no per-fd directory path (/dev/fd/N does not traverse), so the by-path callers there
+    (sqlite, mkdtemp, listing) use the real path and the writes that matter stay on dir_fd forms.
+    """
+    return _FD_ROOT / str(fd) if _FD_ROOT.is_dir() else real
 
 
 def _ensure_dest_dir(dest: Path) -> int:
     """Pin the destination, creating missing directories privately without following symlinks."""
-    flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
+    flags = getattr(os, 'O_PATH', os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open(dest.anchor, flags)
     try:
         for part in dest.parts[1:]:
@@ -368,34 +411,38 @@ def backup_now(db) -> dict[str, Any]:
         stage_name = None
         try:
             keep = _clamp_keep_count(db.get_setting('db_backup_keep_count'))
-            if not Path('/proc/self/fd').is_dir():
-                raise RuntimeError('Scheduled backups require Linux /proc/self/fd; '
-                                   'run MinusPod in its Docker image')
             dest_fd = _ensure_dest_dir(dest)
-            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            dest_path = Path(f'/proc/self/fd/{dest_fd}')
-            _sweep_stale_staging_dirs(dest_path)
+            by_path = not _FD_ROOT.is_dir()
+            dest_path = _pinned_path(dest_fd, dest)
+            _sweep_stale_staging_dirs(dest_fd)
             stage_name = Path(tempfile.mkdtemp(prefix='.minuspod-backup-', dir=dest_path)).name
-            stage_fd = os.open(stage_name, flags, dir_fd=dest_fd)
+            stage_fd = os.open(stage_name, _DIR_FLAGS, dir_fd=dest_fd)
             stage_stat = os.fstat(stage_fd)
             if stage_stat.st_uid != os.geteuid() or stat.S_IMODE(stage_stat.st_mode) & 0o077:
                 os.close(stage_fd)
                 stage_fd = None
                 stage_name = None
                 raise ValueError('backup staging directory is not private')
-            tmp = Path(f'/proc/self/fd/{stage_fd}') / TEMP_BACKUP_NAME
+            stage_path = _pinned_path(stage_fd, dest / stage_name)
+            tmp = stage_path / TEMP_BACKUP_NAME
             tmp_fd = os.open(TEMP_BACKUP_NAME,
                              os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                              0o600, dir_fd=stage_fd)
+            tmp_stat = os.fstat(tmp_fd)
             os.close(tmp_fd)
             snapshot_database(db, tmp, tighten_dir_perms=False)
+            if by_path:
+                # By-path write: the snapshot must have landed in the pinned file, not behind a swapped ancestor.
+                written = os.stat(TEMP_BACKUP_NAME, dir_fd=stage_fd, follow_symlinks=False)
+                if (written.st_dev, written.st_ino) != (tmp_stat.st_dev, tmp_stat.st_ino) or written.st_size == 0:
+                    raise ValueError('backup staging directory changed during snapshot')
 
             if keep == 1:
                 mode = 'overwrite'
                 final_name = FIXED_BACKUP_NAME
             else:
                 mode = 'rotate'
-                final_name = _next_rotated_path(dest_path, _utc_now()).name
+                final_name = _next_rotated_name(dest_fd, _utc_now())
             current_dest = os.stat(dest, follow_symlinks=False)
             opened_dest = os.fstat(dest_fd)
             if (current_dest.st_dev, current_dest.st_ino) != (opened_dest.st_dev, opened_dest.st_ino):
@@ -403,7 +450,7 @@ def backup_now(db) -> dict[str, Any]:
             os.replace(TEMP_BACKUP_NAME, final_name, src_dir_fd=stage_fd, dst_dir_fd=dest_fd)
             final = dest / final_name
             size_bytes = os.stat(final_name, dir_fd=dest_fd, follow_symlinks=False).st_size
-            pruned = _prune_rotated(dest_path, keep, keep_path=dest_path / final_name)
+            pruned = _prune_rotated(dest_fd, keep, keep_name=final_name)
         except Exception as e:
             db.set_setting('db_backup_last_error', str(e))
             logger.warning('db_backup: backup failed: %s', e)

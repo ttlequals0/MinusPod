@@ -301,7 +301,7 @@ def test_first_password_response_signs_in_with_the_normal_limit(client, db):
     assert _set_cookie(resp, CSRF_COOKIE_NAME) is not None
     assert client.get('/api/v1/auth/status').get_json() == {
         'passwordSet': True, 'authenticated': True, 'setupRequired': False, 'setupAccess': None,
-        'setupTokenSource': None, 'setupComplete': False}
+        'setupTokenSource': None, 'setupLogLocation': None, 'setupComplete': False}
 
 
 def test_removing_the_password_response_sets_no_csrf_cookie(client, db):

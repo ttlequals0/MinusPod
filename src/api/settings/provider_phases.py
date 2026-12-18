@@ -6,8 +6,9 @@ import os
 import threading
 from urllib.parse import urlsplit
 from api import json_response, error_response
+import transcriber
 from config import (
-    WHISPER_BACKENDS,
+    WHISPER_BACKENDS, WHISPER_LOCAL_BACKENDS,
     WHISPER_COMPUTE_TYPES,
     PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA,
     SYSTEMONE_PROVIDERS,
@@ -15,6 +16,7 @@ from config import (
     HTTP_TIMEOUT_API,
     coerce_bool_setting,
 )
+from database.settings import registry_default
 from rate_limit_hold import clear_holds_for_provider_change
 from pricing_fetcher import force_refresh_pricing
 from whisper_pool import get_pool
@@ -331,6 +333,13 @@ def _native_timeout_field(db, data, key):
     return provider in SYSTEMONE_PROVIDERS
 
 
+def _local_backend_selectable(db, backend):
+    """False when `backend` needs packages this install lacks; re-sending the current value is allowed."""
+    if backend not in WHISPER_LOCAL_BACKENDS or transcriber.local.local_transcription_available(backend):
+        return True
+    return db is not None and backend == (db.get_setting('whisper_backend') or registry_default('whisper_backend'))
+
+
 def _validate_failover_settings_payload(data, db=None):
     for key in ('failoverLlmEnabled', 'failoverWhisperEnabled'):
         if key in data and not isinstance(data[key], bool):
@@ -420,6 +429,8 @@ def _validate_failover_settings_payload(data, db=None):
     if 'whisperBackend' in data and data['whisperBackend'] not in WHISPER_BACKENDS:
         return (
             f'whisperBackend must be one of: {", ".join(WHISPER_BACKENDS)}', 400)
+    if 'whisperBackend' in data and not _local_backend_selectable(db, data['whisperBackend']):
+        return transcriber.local._local_unavailable_message(data['whisperBackend']), 400
     if 'whisperApiModel' in data:
         model = str(data['whisperApiModel']).strip()
         if not model or len(model) > 200:

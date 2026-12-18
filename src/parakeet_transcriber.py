@@ -20,13 +20,14 @@ from collections.abc import Callable
 import numpy as np
 
 from config import (
-    PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
+    PARAKEET_PACKAGES, PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
     PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
     whisper_device_is_auto,
 )
 from utils.errors import ModelLoadError
+from utils.paths import resolve_cache_dir
 from utils.reload_flag import ReloadFlagMixin
 
 logger = logging.getLogger('podcast.parakeet')
@@ -60,7 +61,7 @@ _ENGLISH = ('en', 'english', '', None)
 
 def parakeet_available() -> bool:
     """True when the onnx_asr package is importable."""
-    return importlib.util.find_spec('onnx_asr') is not None
+    return all(importlib.util.find_spec(name) is not None for name in PARAKEET_PACKAGES)
 
 
 def parakeet_unavailable_message() -> str:
@@ -355,6 +356,62 @@ def _fetch_model_files(model_dir, quantization):
     return _record_model_files(model_dir, quantization, sha, now), False
 
 
+def _default_model_dir():
+    return os.path.join(str(resolve_cache_dir()), 'parakeet', PARAKEET_MODEL_NAME)
+
+
+def _tree_bytes(path):
+    """Bytes under path, partial downloads included; unreadable entries count as zero."""
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += os.path.getsize(os.path.join(root, name))
+    return total
+
+
+def _expected_bytes(quantization):
+    """Download size of the selected files from the hub listing, or None when it cannot be read."""
+    try:
+        from huggingface_hub import HfApi
+        info = HfApi().model_info(PARAKEET_MODEL_REPO, files_metadata=True,
+                                  timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
+        required, optional = _model_patterns(quantization)
+        sizes = [s.size for s in (info.siblings or []) if any(fnmatch.fnmatchcase(s.rfilename, p) for p in required + optional)]
+        return sum(sizes) if sizes and all(isinstance(n, int) for n in sizes) else None
+    except Exception:
+        return None
+
+
+def prefetch_model(quantization='int8', on_progress=None, poll_seconds=1.0):
+    """Download the Parakeet model into the cache now; True when the copy is recorded complete.
+
+    on_progress(done_bytes, total_bytes_or_None) is called about every poll_seconds while downloading.
+    """
+    model_dir = _default_model_dir()
+    total = _expected_bytes(quantization) if on_progress else None
+    stop = threading.Event()
+
+    def poll():
+        while not stop.wait(poll_seconds):
+            done = _tree_bytes(model_dir)
+            on_progress(min(done, total) if total else done, total)
+
+    poller = threading.Thread(target=poll, daemon=True) if on_progress else None
+    if poller:
+        on_progress(0, total)
+        poller.start()
+    try:
+        _restore_backup(model_dir)
+        with _flock(model_dir, '.lock', fcntl.LOCK_SH):
+            recorded, _recheck_due = _fetch_model_files(model_dir, quantization)
+    finally:
+        stop.set()
+        if poller:
+            poller.join()
+    return bool(recorded)
+
+
 def _recheck(model_dir, quantization):
     """Clean leftovers, then probe and swap in a new commit when due; True on success, False when skipped."""
     now = _clock()
@@ -481,7 +538,7 @@ class ParakeetModelSingleton(ReloadFlagMixin):
     def _load(cls, client, device, force):
         """Fetch the files here, then have the helper load them; returns its LoadedInfo."""
         quantization = None if device == 'cuda' else 'int8'
-        model_dir = os.path.join(os.environ.get('HF_HOME', '/app/data/.cache'), 'parakeet', PARAKEET_MODEL_NAME)
+        model_dir = _default_model_dir()
         fetched = {}
 
         def prepare():

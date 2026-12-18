@@ -137,6 +137,14 @@ paths:
                       `MINUSPOD_SETUP_TOKEN`; `generated` is a one-time token the server logs once per start (for
                       example `docker compose logs minuspod`) and deletes when the first password is set. Null once a
                       password is set, or when no token applies. The token itself is never returned.
+                  setupLogLocation:
+                    type: [string, 'null']
+                    enum: [container, file, console, null]
+                    description: |
+                      Where the server logs a generated setup token, as a category and never a path, so the setup page
+                      can word where to look. `container` means the server runs in Docker (read the container logs),
+                      `file` means `MINUSPOD_LOG_FILE` is set, `console` means the terminal or service that started
+                      MinusPod. Null once a password is set.
 
   /auth/login:
     post:
@@ -22106,6 +22114,14 @@ components:
           type: boolean
           readOnly: true
           description: True when a CUDA GPU is usable by the container, which is what whisperDevice cuda requires.
+        whisperLocalAvailable:
+          type: boolean
+          readOnly: true
+          description: True when the faster-whisper packages are installed, which the `local` whisperBackend requires. PUT answers 400 for `local` when false (re-sending the stored value is accepted).
+        whisperParakeetAvailable:
+          type: boolean
+          readOnly: true
+          description: True when the Parakeet packages are installed, which the `parakeet` whisperBackend requires. PUT answers 400 for `parakeet` when false (re-sending the stored value is accepted).
         whisperCpuThreads:
           type: object
           description: Threads the local faster-whisper backend uses on the CPU (0 to 64, default 0 for the engine default of 4).

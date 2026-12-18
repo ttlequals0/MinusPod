@@ -28,6 +28,7 @@ from utils.text import sparse_segment_holes, transcript_gaps
 from utils.language import LANGUAGE_CODE_RE, primary_language_subtag
 from utils.time import format_vtt_timestamp
 from utils.gpu import clear_gpu_memory, get_gpu_device_name
+from utils.paths import resolve_cache_dir
 from utils.url import SSRFError, ssrf_reject_text
 from utils.http import log_ssrf_failure, redact_exc, redact_log_text, redirect_chain_for_log, safe_url_for_log
 from utils.log_format import KEEP_URL_QUERY
@@ -65,7 +66,7 @@ os.environ.setdefault('ORT_LOG_LEVEL', 'ERROR')
 
 # Set cache directories to writable location (for running as non-root user)
 # These must be set BEFORE importing faster_whisper/huggingface
-cache_dir = os.environ.get('HF_HOME', '/app/data/.cache')
+cache_dir = str(resolve_cache_dir())
 os.environ.setdefault('HF_HOME', cache_dir)
 os.environ.setdefault('HUGGINGFACE_HUB_CACHE', os.path.join(cache_dir, 'hub'))
 os.environ.setdefault('XDG_CACHE_HOME', cache_dir)

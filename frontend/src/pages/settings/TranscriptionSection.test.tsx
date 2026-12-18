@@ -430,6 +430,32 @@ describe('TranscriptionSection device and failover link', () => {
     expect(onWhisperDeviceChange).toHaveBeenCalledWith('cuda');
   });
 
+  it('disables the local backend that is not installed and says why', () => {
+    renderSection({ whisperBackend: 'parakeet', whisperLocalAvailable: false });
+    expect((screen.getByRole('option', { name: /faster-whisper/ }) as HTMLOptionElement).disabled).toBe(true);
+    expect(screen.getByRole('option', { name: /faster-whisper/ }).textContent).toContain('not installed');
+    expect((screen.getByRole('option', { name: /Parakeet/ }) as HTMLOptionElement).disabled).toBe(false);
+    expect(screen.getByText(/does not include faster-whisper, so it cannot be selected/)).toBeTruthy();
+  });
+
+  it('disables Parakeet when its packages are missing', () => {
+    renderSection({ whisperParakeetAvailable: false });
+    expect((screen.getByRole('option', { name: /Parakeet/ }) as HTMLOptionElement).disabled).toBe(true);
+    expect(screen.getByText(/does not include Parakeet/)).toBeTruthy();
+  });
+
+  it('leaves only the remote API selectable when neither local backend is installed', () => {
+    renderSection({ whisperBackend: 'openai-api', whisperLocalAvailable: false, whisperParakeetAvailable: false });
+    expect(screen.getByText(/no local transcription packages/)).toBeTruthy();
+    expect((screen.getByRole('option', { name: /Remote API/ }) as HTMLOptionElement).disabled).toBe(false);
+  });
+
+  it('shows no availability note when both local backends are installed', () => {
+    renderSection();
+    expect(screen.queryByText(/so it cannot be selected|no local transcription packages/)).toBeNull();
+    expect((screen.getByRole('option', { name: 'Local (faster-whisper)' }) as HTMLOptionElement).disabled).toBe(false);
+  });
+
   it('is hidden for the remote API backend', () => {
     renderSection({ whisperBackend: 'openai-api' });
     expect(screen.queryByLabelText('Device')).toBeNull();

@@ -1306,3 +1306,46 @@ def test_concurrent_decodes_log_the_worker_change_once(caplog, _workers_log):
         for t in threads:
             t.join()
     assert sum('windows at once' in r.getMessage() for r in caplog.records) == 1
+
+
+# Public prefetch entry used by launchers.
+
+def test_prefetch_downloads_into_the_cache_dir_and_reports_progress(tmp_path, monkeypatch):
+    monkeypatch.setenv('HF_HOME', str(tmp_path / 'cache'))
+    fetched = []
+
+    def fake_fetch(model_dir, quantization):
+        fetched.append((model_dir, quantization))
+        Path(model_dir).mkdir(parents=True)
+        (Path(model_dir) / 'vocab.txt').write_bytes(b'x' * 40)
+        return True, False
+
+    monkeypatch.setattr(pt, '_fetch_model_files', fake_fetch)
+    monkeypatch.setattr(pt, '_expected_bytes', lambda q: 100)
+    monkeypatch.setattr(pt, '_restore_backup', lambda d: None)
+    calls = []
+    assert pt.prefetch_model('int8', lambda done, total: calls.append((done, total)), poll_seconds=0.01) is True
+    assert fetched == [(str(tmp_path / 'cache' / 'parakeet' / pt.PARAKEET_MODEL_NAME), 'int8')]
+    assert calls[0] == (0, 100)
+
+
+def test_prefetch_reports_incomplete_copy_without_a_callback(tmp_path, monkeypatch):
+    monkeypatch.setenv('HF_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setattr(pt, '_fetch_model_files', lambda d, q: (False, False))
+    assert pt.prefetch_model(None) is False
+
+
+def test_expected_bytes_sums_selected_files_and_tolerates_hub_errors(monkeypatch):
+    sibling = types.SimpleNamespace
+    info = sibling(siblings=[sibling(rfilename='vocab.txt', size=3),
+                             sibling(rfilename='encoder-model.int8.onnx', size=100),
+                             sibling(rfilename='decoder_joint-model.int8.onnx', size=7),
+                             sibling(rfilename='README.md', size=999)])
+    monkeypatch.setattr(huggingface_hub, 'HfApi', lambda: sibling(model_info=lambda *a, **k: info))
+    assert pt._expected_bytes('int8') == 110
+
+    def broken():
+        raise OSError('offline')
+
+    monkeypatch.setattr(huggingface_hub, 'HfApi', broken)
+    assert pt._expected_bytes('int8') is None

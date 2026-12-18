@@ -4,12 +4,12 @@ import contextvars
 import logging
 import os
 import database
+from database.settings import registry_default
 import failover
 import run_context
 import utils.audio
 from config import (
     API_CHUNK_DURATION_SECONDS,
-    WHISPER_BACKEND_LOCAL,
     WHISPER_BACKEND_API,
     WHISPER_COMPUTE_TYPES,
     WHISPER_COMPUTE_TYPE_DEFAULT,
@@ -70,7 +70,7 @@ def _get_whisper_settings() -> dict[str, str]:
     api_key (CodeQL py/clear-text-logging-sensitive-data).
     """
     defaults = {
-        'backend': os.environ.get('WHISPER_BACKEND', WHISPER_BACKEND_LOCAL),
+        'backend': registry_default('whisper_backend'),
         'api_base_url': os.environ.get('WHISPER_API_BASE_URL', ''),
         'api_key': os.environ.get('WHISPER_API_KEY', ''),
         'api_model': os.environ.get('WHISPER_API_MODEL', 'whisper-1'),

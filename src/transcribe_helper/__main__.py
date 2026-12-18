@@ -11,6 +11,7 @@ import threading
 import time
 import traceback
 
+from config import WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET
 from transcribe_helper import protocol
 
 DECODE_JOIN_S = 5.0
@@ -26,16 +27,25 @@ def default_backends() -> dict:
     return {'local': WhisperBackend, 'parakeet': ParakeetBackend}
 
 
+_CHECK_MODULES = {
+    WHISPER_BACKEND_LOCAL: ('ctranslate2', 'faster_whisper'),
+    WHISPER_BACKEND_PARAKEET: ('onnxruntime', 'onnx_asr'),
+}
+
+
 def _check() -> int:
+    """Import the modules the backend named in WHISPER_BACKEND needs; every module when it is unset."""
+    modules = _CHECK_MODULES.get(os.environ.get('WHISPER_BACKEND', '').strip().lower())
+    if modules is None:
+        modules = tuple(m for group in _CHECK_MODULES.values() for m in group)
     versions = {}
-    for key, module in (('ctranslate2', 'ctranslate2'), ('faster_whisper', 'faster_whisper'),
-                        ('onnxruntime', 'onnxruntime'), ('onnx_asr', 'onnx_asr')):
+    for module in modules:
         try:
             mod = __import__(module)
         except Exception as exc:
             print(f'transcribe_helper --check failed: {module}: {exc}', file=sys.stderr)
             return 1
-        versions[key] = getattr(mod, '__version__', 'imported')
+        versions[module] = getattr(mod, '__version__', 'imported')
     print(json.dumps(versions))
     return 0
 
@@ -257,9 +267,32 @@ class _Server:
         return self.exit_code
 
 
+def _prefetch_parakeet(args: list[str]) -> int:
+    """Download the Parakeet model, printing one JSON event per line on stdout."""
+    if args not in ([], ['--quantization', 'int8'], ['--quantization', 'fp32']):
+        print('usage: --prefetch-parakeet [--quantization int8|fp32]', file=sys.stderr)
+        return 2
+    quantization = None if args[1:] == ['fp32'] else 'int8'
+
+    def emit(**event):
+        print(json.dumps(event), flush=True)
+
+    emit(event='start', quantization=quantization or 'fp32')
+    try:
+        from parakeet_transcriber import prefetch_model
+        ok = prefetch_model(quantization, lambda done, total: emit(event='progress', done=done, total=total))
+    except Exception as exc:
+        emit(event='error', message=str(exc))
+        return 1
+    emit(event='done' if ok else 'error', **({} if ok else {'message': 'model files are not complete'}))
+    return 0 if ok else 1
+
+
 def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
     if argv == ['--check']:
         return _check()
+    if argv and argv[0] == '--prefetch-parakeet':
+        return _prefetch_parakeet(argv[1:])
     # fd 1 becomes stderr before anything else so library output cannot reach the protocol
     proto = os.fdopen(os.dup(1), 'wb', buffering=0)
     os.dup2(2, 1)

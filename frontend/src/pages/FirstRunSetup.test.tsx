@@ -8,10 +8,11 @@ const mockRefreshStatus = vi.fn();
 const mockSetPassword = vi.fn();
 let access: 'none' | 'token' | 'unavailable' = 'token';
 let source: 'env' | 'generated' | null = 'env';
+let logLocation: 'container' | 'file' | 'console' | null = null;
 
 vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light' }) }));
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ setupAccess: access, setupTokenSource: source, refreshStatus: mockRefreshStatus }),
+  useAuth: () => ({ setupAccess: access, setupTokenSource: source, setupLogLocation: logLocation, refreshStatus: mockRefreshStatus }),
 }));
 vi.mock('../api/auth', () => ({ setPassword: (...args: unknown[]) => mockSetPassword(...args) }));
 
@@ -28,6 +29,7 @@ beforeEach(() => {
   mockSetPassword.mockReset().mockResolvedValue({});
   access = 'token';
   source = 'env';
+  logLocation = null;
 });
 
 describe('FirstRunSetup', () => {
@@ -45,6 +47,45 @@ describe('FirstRunSetup', () => {
     expect(screen.getByText(/reverse proxy or from outside your local network/)).toBeTruthy();
     expect(screen.queryByText('-f docker-compose.cpu.yml')).toBeNull();
     expect(screen.queryByText('.env')).toBeNull();
+  });
+
+  it('keeps the Docker wording for a container and for a server that does not report a location', () => {
+    source = 'generated';
+    logLocation = 'container';
+    const { container, unmount } = render(<FirstRunSetup />);
+    const text = container.querySelector('#setup-token-help')?.textContent;
+    expect(text).toBe('MinusPod asks for this token when you open it through a reverse proxy or from outside your local network. Find it with docker compose logs minuspod, or open MinusPod directly on your local network to skip it.');
+    unmount();
+    logLocation = null;
+    expect(render(<FirstRunSetup />).container.querySelector('#setup-token-help')?.textContent).toBe(text);
+  });
+
+  it('points to the log file when the server writes one', () => {
+    source = 'generated';
+    logLocation = 'file';
+    render(<FirstRunSetup />);
+    expect(screen.getByText('MINUSPOD_LOG_FILE').tagName).toBe('CODE');
+    expect(screen.queryByText('docker compose logs minuspod')).toBeNull();
+  });
+
+  it('points to the terminal or service for a console install', () => {
+    source = 'generated';
+    logLocation = 'console';
+    render(<FirstRunSetup />);
+    expect(screen.getByText(/terminal or service that started MinusPod/)).toBeTruthy();
+    expect(screen.queryByText('docker compose logs minuspod')).toBeNull();
+  });
+
+  it('drops the compose and .env steps for an env token on a host install', async () => {
+    logLocation = 'console';
+    const user = userEvent.setup();
+    render(<FirstRunSetup />);
+    expect(screen.queryByText('.env')).toBeNull();
+    await fill(user, PW, PW, 'tok');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    expect(await screen.findByText('Password set.')).toBeTruthy();
+    expect(screen.queryByText('docker compose up -d')).toBeNull();
+    expect(screen.getByText(/restart MinusPod/)).toBeTruthy();
   });
 
   it('skips the done screen for a generated token', async () => {
@@ -84,6 +125,14 @@ describe('FirstRunSetup', () => {
     expect(screen.queryByLabelText('New password')).toBeNull();
     expect(screen.getByRole('link', { name: 'Installation guide' }).getAttribute('href')).toContain('docs/installation.md');
     expect(screen.getByText(/Open MinusPod in a browser on the server itself/)).toBeTruthy();
+  });
+
+  it('says to restart instead of docker compose on a host install with no token', () => {
+    access = 'unavailable';
+    logLocation = 'file';
+    render(<FirstRunSetup />);
+    expect(screen.queryByText('docker compose up -d')).toBeNull();
+    expect(screen.getByText(/restart MinusPod, then reload this page/)).toBeTruthy();
   });
 
   it('uses the Security form validation messages', async () => {

@@ -1176,6 +1176,9 @@ export interface Settings {
   whisperComputeType: SettingValue;
   whisperDevice: SettingValue;
   whisperDeviceCudaAvailable: boolean;
+  // False on installs without the faster-whisper or Parakeet packages; PUT refuses that backend.
+  whisperLocalAvailable: boolean;
+  whisperParakeetAvailable: boolean;
   llmProvider: SettingValue;
   // False when the primary provider is None; the UI reads this, never the provider string.
   llmEnabled: boolean;

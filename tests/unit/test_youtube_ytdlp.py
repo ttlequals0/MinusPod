@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -294,3 +295,22 @@ def test_real_update_logs_updated_not_current(tmp_path, caplog):
         ytdlp.update_binary(storage, MagicMock(), ytdlp.runtime_path(storage))
     messages = [r.getMessage() for r in caplog.records]
     assert messages == ['yt-dlp updated 2026.10.26 -> 2026.10.27']
+
+
+def _baked_path_in_subprocess(env_value):
+    env = {k: v for k, v in os.environ.items() if k != 'MINUSPOD_YTDLP_PATH'}
+    if env_value is not None:
+        env['MINUSPOD_YTDLP_PATH'] = env_value
+    env['PYTHONPATH'] = str(Path(__file__).resolve().parents[2] / 'src')
+    out = subprocess.run([sys.executable, '-c', 'from youtube import ytdlp; print(ytdlp.BAKED_PATH)'],
+                         env=env, capture_output=True, text=True, timeout=60)
+    return out.stdout.strip()
+
+
+def test_baked_path_defaults_to_the_image_location():
+    assert _baked_path_in_subprocess(None) == '/usr/local/bin/yt-dlp'
+    assert _baked_path_in_subprocess('') == '/usr/local/bin/yt-dlp'
+
+
+def test_baked_path_follows_minuspod_ytdlp_path():
+    assert _baked_path_in_subprocess('/opt/example/yt-dlp') == '/opt/example/yt-dlp'

@@ -226,7 +226,7 @@ function Settings() {
     : { href: apiUrl('/docs'), target: '_blank', rel: 'noopener noreferrer' };
   const queryClient = useQueryClient();
   const location = useLocation();
-  const { isPasswordSet, setupAccess, setupTokenSource, logout, refreshStatus } = useAuth();
+  const { isPasswordSet, setupAccess, setupTokenSource, setupLogLocation, logout, refreshStatus } = useAuth();
 
   const [systemPrompt, setSystemPrompt] = useState('');
   const [verificationPrompt, setVerificationPrompt] = useState('');
@@ -1832,6 +1832,8 @@ function Settings() {
         whisperDevice={whisperDevice}
         onWhisperDeviceChange={setWhisperDevice}
         whisperDeviceCudaAvailable={settings?.whisperDeviceCudaAvailable ?? false}
+        whisperLocalAvailable={settings?.whisperLocalAvailable ?? true}
+        whisperParakeetAvailable={settings?.whisperParakeetAvailable ?? true}
         whisperComputeType={whisperComputeType}
         onWhisperComputeTypeChange={setWhisperComputeType}
         localModelIdleUnloadSeconds={localModelIdleUnloadSeconds}
@@ -2168,6 +2170,7 @@ function Settings() {
         isPasswordSet={isPasswordSet}
         setupAccess={setupAccess}
         setupTokenSource={setupTokenSource}
+        setupLogLocation={setupLogLocation}
         logout={logout}
         refreshStatus={refreshStatus}
         cryptoReady={providersState?.cryptoReady ?? false}

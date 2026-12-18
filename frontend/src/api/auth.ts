@@ -2,6 +2,7 @@ import { apiRequest } from './client';
 
 export type SetupAccess = 'none' | 'token' | 'unavailable';
 export type SetupTokenSource = 'env' | 'generated';
+export type SetupLogLocation = 'container' | 'file' | 'console';
 
 export interface AuthStatus {
   passwordSet: boolean;
@@ -10,6 +11,8 @@ export interface AuthStatus {
   setupRequired?: boolean;
   setupAccess?: SetupAccess | null;
   setupTokenSource?: SetupTokenSource | null;
+  // Where a generated token is logged; missing on older servers, which log to the container.
+  setupLogLocation?: SetupLogLocation | null;
   // Whether first-run setup is finished; null when not signed in, missing on older servers.
   setupComplete?: boolean | null;
 }

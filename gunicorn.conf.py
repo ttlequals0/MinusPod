@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import resource
 import sys
 
 from gunicorn.glogging import Logger
@@ -17,6 +18,10 @@ from utils.feed_port import parse_feed_port
 from utils.http import redact_feed_credentials
 from utils.log_format import (
     QueryStringRedactingFilter, guard_handler_errors, install_exception_hooks, make_formatter)
+
+# Resolves to /app/src in the image, where this file sits at /app/gunicorn.conf.py.
+_SRC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+_NOFILE_TARGET = 10240
 
 _app_port = os.environ.get("MINUSPOD_PORT", "8000")
 _env_bind = os.environ.get("GUNICORN_BIND", "")
@@ -73,6 +78,17 @@ _log = logging.getLogger("gunicorn.lifecycle")
 _runtime_lock_fd = None
 
 
+def _raise_nofile_limit():
+    """Lift a low soft open-files limit (macOS defaults to 256) toward min(hard, 10240)."""
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        target = _NOFILE_TARGET if hard == resource.RLIM_INFINITY else min(hard, _NOFILE_TARGET)
+        if soft != resource.RLIM_INFINITY and soft < target:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+    except (ValueError, OSError):
+        pass
+
+
 def on_starting(server):
     """Master-only, pre-fork.
 
@@ -90,9 +106,9 @@ def on_starting(server):
     SQLite connection via post_fork + lazy Database().
     """
     global _runtime_lock_fd
-    src_dir = "/app/src"
-    if src_dir not in sys.path:
-        sys.path.insert(0, src_dir)
+    _raise_nofile_limit()
+    if _SRC_DIR not in sys.path:
+        sys.path.insert(0, _SRC_DIR)
     try:
         from maintenance_lock import acquire_runtime_lock
         _runtime_lock_fd = acquire_runtime_lock()
@@ -137,9 +153,8 @@ def post_fork(server, worker):
     SQLite connections corrupt state the moment two workers hit them;
     a reset failure is serious enough to refuse serving from this worker.
     """
-    src_dir = "/app/src"
-    if src_dir not in sys.path:
-        sys.path.insert(0, src_dir)
+    if _SRC_DIR not in sys.path:
+        sys.path.insert(0, _SRC_DIR)
     install_exception_hooks()
     from database import Database
     Database._instance = None

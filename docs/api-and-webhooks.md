@@ -26,7 +26,7 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-CSRF-
 - `PUT /auth/password` is exempt: initial setup uses `X-MinusPod-Setup-Token` when a token is required, and a later change requires `currentPassword`.
 - Logout can clear stale unauthenticated state, but an authenticated logout still needs CSRF.
 
-`GET /api/v1/auth/status` needs no sign-in and returns `passwordSet`, `authenticated`, `setupRequired`, `setupAccess`, `setupTokenSource` and `setupComplete`.
+`GET /api/v1/auth/status` needs no sign-in and returns `passwordSet`, `authenticated`, `setupRequired`, `setupAccess`, `setupTokenSource`, `setupLogLocation` and `setupComplete`.
 
 - `setupRequired` is true when the server requires a password (`MINUSPOD_REQUIRE_AUTH`) and none is set.
 - `setupComplete` is true once first-run setup is finished, the same value as `complete` in `GET /api/v1/setup/state`. It is null unless the caller is signed in.
@@ -38,7 +38,8 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-CSRF-
   - `token`: send the setup token in `X-MinusPod-Setup-Token`. It is `MINUSPOD_SETUP_TOKEN`, or a one-time token the server generated and logged at startup. A generated token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`). A generated token is also asked for from any other address (including the `100.64.0.0/10` range Tailscale uses), or when `MINUSPOD_SETUP_TOKEN_REQUIRED` is true.
   - `unavailable`: a remote caller and no token could be generated or read. Set `MINUSPOD_SETUP_TOKEN` and run `docker compose up -d`, or use the server itself.
 - `setupTokenSource` says where the token comes from: `env` (`MINUSPOD_SETUP_TOKEN`), `generated` (read it with `docker compose logs minuspod`) or `null`. The token itself is never returned.
-- Once a password is set, `setupAccess` and `setupTokenSource` are `null`.
+- `setupLogLocation` says where the server logs a generated token: `container` (Docker), `file` (`MINUSPOD_LOG_FILE` is set) or `console` (the terminal or service that started MinusPod). It is a category, never a path.
+- Once a password is set, `setupAccess`, `setupTokenSource` and `setupLogLocation` are `null`.
 - A wrong setup token gets a 403 and does not count toward the route's limit of 3 requests per hour. Five wrong tokens from a public IP address lock that address out for 15 minutes with a 429 that carries `Retry-After`.
 - Setting `MINUSPOD_SETUP_TOKEN` applies the same check when required auth is off.
 
@@ -560,6 +561,7 @@ Key endpoints:
     - `tailRetranscribeMinSeconds` and `tailRetranscribeMaxSeconds` (0 to 7200 seconds, defaults 10 and 600): length range of an untranscribed episode tail that is re-transcribed without voice-activity filtering. A minimum above the maximum is a 400.
     - `whisperCpuThreads` (integer 0 to 64, default 0, seeded from `WHISPER_CPU_THREADS`): threads local faster-whisper uses on the CPU. 0 keeps the engine default of 4. It is ignored on CUDA, and a change reloads the model on the next transcription. `GET /api/v1/settings` also returns the read-only `whisperCpuThreadsApplies`, true only when the backend is local faster-whisper and the selected device is CPU. A load-time fall back from CUDA to CPU still uses the count, and the flag does not show it.
     - `gpuTranscribeMaxConcurrent` (integer 1 to 8, default 1, seeded from `GPU_TRANSCRIBE_MAX_CONCURRENT`): caps local CUDA decodes at once. Applies from the next transcription. `GET /api/v1/settings` also returns the read-only `gpuTranscribeMaxConcurrentApplies`, true only when the transcription device is CUDA.
+    - `whisperBackend` (`local`, `parakeet` or `openai-api`, from `WHISPER_BACKEND`): with no stored value and no `WHISPER_BACKEND`, an install that has the Parakeet packages but not faster-whisper uses `parakeet`. Selecting a local backend whose packages are missing returns 400 (`whisperLocalAvailable` and `whisperParakeetAvailable` in `GET /api/v1/settings` report them); re-sending the stored value is accepted.
     - `whisperDevice` (`auto`, `cpu` or `cuda`, seeded from `WHISPER_DEVICE`): device for both local backends. `auto` uses CUDA when a GPU is usable. `cuda` returns 400 when none is (`whisperDeviceCudaAvailable` in `GET /api/v1/settings` reports it). A change reloads the local models on the next transcription and never interrupts a run in progress. It is the configured value; the status endpoint's `whisperDevice` stays the effective device.
   - Display preferences for the web UI: `dateFormat` (`auto`, `mdy`, `dmy`, `iso`), `timeFormat` (`auto`, `12h`, `24h`) and `weekStart` (`auto`, `sunday`, `monday`, `saturday`, `friday`). All default to `auto`, which follows the browser locale. Any other value is a 400.
   - Running jobs when a provider account changes:

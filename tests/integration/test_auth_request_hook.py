@@ -184,11 +184,12 @@ def test_signed_in_page_gets_a_csrf_cookie_with_one_read_per_setting(client, db,
                                     'session_lifetime_hours', 'base_url'])
 
 
-def test_no_password_anonymous_status_is_authenticated(client, db):
+def test_no_password_anonymous_status_is_authenticated(client, db, monkeypatch):
+    monkeypatch.setattr('api.auth_state.running_in_container', lambda: False)
     db.set_setting('app_password', '')
     assert client.get('/api/v1/auth/status').get_json() == {
         'passwordSet': False, 'authenticated': True, 'setupRequired': False, 'setupAccess': 'none',
-        'setupTokenSource': None, 'setupComplete': False}
+        'setupTokenSource': None, 'setupLogLocation': 'console', 'setupComplete': False}
 
 
 @pytest.fixture

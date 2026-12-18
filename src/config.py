@@ -1993,6 +1993,9 @@ WHISPER_BACKEND_API = 'openai-api'
 WHISPER_BACKEND_PARAKEET = 'parakeet'
 WHISPER_LOCAL_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET)
 WHISPER_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET)
+# Importable packages each local backend needs; remote-only installs ship neither.
+WHISPER_LOCAL_PACKAGES = ('ctranslate2', 'faster_whisper')
+PARAKEET_PACKAGES = ('onnx_asr',)
 
 PARAKEET_MODEL_NAME = 'nemo-parakeet-tdt-0.6b-v3'
 PARAKEET_MODEL_REPO = 'istupakov/parakeet-tdt-0.6b-v3-onnx'  # Hub repo onnx-asr maps the model name to

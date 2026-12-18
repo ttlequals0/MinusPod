@@ -305,6 +305,81 @@ def test_check_mode_prints_versions_for_installed_libs():
     assert set(json.loads(out.stdout)) == {'ctranslate2', 'faster_whisper', 'onnxruntime', 'onnx_asr'}
 
 
+def _check_in_subprocess(backend, blocked):
+    code = (f"import sys; [sys.modules.__setitem__(m, None) for m in {blocked!r}]; "
+            "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")
+    env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src')}
+    env.pop('WHISPER_BACKEND', None)
+    if backend:
+        env['WHISPER_BACKEND'] = backend
+    return subprocess.run([sys.executable, '-c', code], cwd=str(ROOT), env=env,
+                          capture_output=True, timeout=60)
+
+
+def test_check_mode_parakeet_backend_ignores_whisper_modules():
+    pytest.importorskip('onnx_asr')
+    out = _check_in_subprocess('parakeet', ['ctranslate2', 'faster_whisper'])
+    assert out.returncode == 0, out.stderr
+    assert set(json.loads(out.stdout)) == {'onnxruntime', 'onnx_asr'}
+
+
+def test_check_mode_local_backend_ignores_parakeet_modules():
+    pytest.importorskip('faster_whisper')
+    out = _check_in_subprocess('local', ['onnx_asr', 'onnxruntime'])
+    assert out.returncode == 0, out.stderr
+    assert set(json.loads(out.stdout)) == {'ctranslate2', 'faster_whisper'}
+
+
+def test_check_mode_unset_backend_still_requires_every_module():
+    out = _check_in_subprocess(None, ['onnx_asr'])
+    assert out.returncode == 1
+    assert b'onnx_asr' in out.stderr
+
+
+def test_check_mode_parakeet_backend_fails_without_its_module():
+    out = _check_in_subprocess('parakeet', ['onnx_asr'])
+    assert out.returncode == 1
+    assert b'onnx_asr' in out.stderr
+
+
+def test_prefetch_prints_start_progress_and_done(monkeypatch, capsys):
+    import parakeet_transcriber
+
+    def fake_prefetch(quantization, on_progress):
+        on_progress(5, 10)
+        return True
+
+    monkeypatch.setattr(parakeet_transcriber, 'prefetch_model', fake_prefetch)
+    assert helper_main.main(argv=['--prefetch-parakeet']) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events == [{'event': 'start', 'quantization': 'int8'},
+                      {'event': 'progress', 'done': 5, 'total': 10},
+                      {'event': 'done'}]
+
+
+def test_prefetch_fp32_and_failure_reporting(monkeypatch, capsys):
+    import parakeet_transcriber
+    seen = []
+
+    def failing(quantization, on_progress):
+        seen.append(quantization)
+        raise OSError('disk full')
+
+    monkeypatch.setattr(parakeet_transcriber, 'prefetch_model', failing)
+    assert helper_main.main(argv=['--prefetch-parakeet', '--quantization', 'fp32']) == 1
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert seen == [None]
+    assert events[-1] == {'event': 'error', 'message': 'disk full'}
+
+
+def test_prefetch_incomplete_copy_and_bad_args(monkeypatch, capsys):
+    import parakeet_transcriber
+    monkeypatch.setattr(parakeet_transcriber, 'prefetch_model', lambda q, cb: False)
+    assert helper_main.main(argv=['--prefetch-parakeet']) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])['event'] == 'error'
+    assert helper_main.main(argv=['--prefetch-parakeet', '--bogus']) == 2
+
+
 def test_check_mode_fails_naming_the_missing_module():
     code = ("import sys; sys.modules['ctranslate2'] = None; "
             "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")

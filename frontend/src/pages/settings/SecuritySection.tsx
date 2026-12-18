@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import Checkbox from '../../components/Checkbox';
-import { setPassword, removePassword, AuthStatus, SetupAccess, SetupTokenSource } from '../../api/auth';
+import { setPassword, removePassword, AuthStatus, SetupAccess, SetupLogLocation, SetupTokenSource } from '../../api/auth';
 import { API_TOKENS_QUERY_KEY, listApiTokens } from '../../api/apiTokens';
 import { getSettings, updateSettings } from '../../api/settings';
 import { getErrorMessage } from '../../api/client';
@@ -76,6 +76,7 @@ interface SecuritySectionProps {
   isPasswordSet: boolean;
   setupAccess?: SetupAccess | null;
   setupTokenSource?: SetupTokenSource | null;
+  setupLogLocation?: SetupLogLocation | null;
   logout: () => Promise<void>;
   refreshStatus: () => Promise<AuthStatus>;
   plaintextSecretsCount?: number;
@@ -85,6 +86,7 @@ function SecuritySection({
   isPasswordSet,
   setupAccess = null,
   setupTokenSource = null,
+  setupLogLocation = null,
   logout,
   refreshStatus,
   cryptoReady = false,
@@ -227,7 +229,7 @@ function SecuritySection({
       if (newPassword) {
         await setPassword(newPassword, currentPassword, isPasswordSet ? revokeTokens : undefined, needsToken ? setupToken.trim() : undefined);
         setPasswordSuccess(isPasswordSet ? 'Password changed.'
-          : needsToken && setupTokenSource !== 'generated' ? <>Password set. <SetupTokenCleanup /></>
+          : needsToken && setupTokenSource !== 'generated' ? <>Password set. <SetupTokenCleanup logLocation={setupLogLocation} /></>
           : 'Password set.');
       } else {
         await removePassword(currentPassword);
@@ -275,7 +277,7 @@ function SecuritySection({
         </div>
       )}
 
-      {!isPasswordSet && setupAccess === 'unavailable' ? <SetupUnavailable /> : (
+      {!isPasswordSet && setupAccess === 'unavailable' ? <SetupUnavailable logLocation={setupLogLocation} /> : (
         <form onSubmit={handlePasswordSubmit} className="space-y-4">
           {/* Password managers need a username. */}
           <input type="text" name="username" autoComplete="username"
@@ -299,7 +301,7 @@ function SecuritySection({
             </div>
           )}
 
-          {needsToken && <SetupTokenField value={setupToken} onChange={setSetupToken} disabled={isChangingPassword} source={setupTokenSource} />}
+          {needsToken && <SetupTokenField value={setupToken} onChange={setSetupToken} disabled={isChangingPassword} source={setupTokenSource} logLocation={setupLogLocation} />}
 
           <NewPasswordFields
             newPassword={newPassword}

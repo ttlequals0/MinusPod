@@ -49,10 +49,11 @@ def _put(client, peer, token=None, password=PW):
                       headers=headers, environ_base={'REMOTE_ADDR': peer})
 
 
-def test_loopback_needs_nothing(client):
+def test_loopback_needs_nothing(client, monkeypatch):
+    monkeypatch.setattr('api.auth_state.running_in_container', lambda: False)
     assert _status(client, '127.0.0.1') == {
         'passwordSet': False, 'authenticated': False, 'setupRequired': True, 'setupAccess': 'none',
-        'setupTokenSource': 'generated', 'setupComplete': None}
+        'setupTokenSource': 'generated', 'setupLogLocation': 'console', 'setupComplete': None}
 
 
 def test_remote_with_token_configured_needs_a_token(client, monkeypatch):

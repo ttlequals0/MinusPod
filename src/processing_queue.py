@@ -10,6 +10,7 @@ from config import LANE_LIGHT, LANE_MAIN, LIGHT_LANE_LIMIT
 from processing_timeouts import get_soft_timeout
 from status_service import StatusService
 from utils.paths import resolve_data_dir
+from utils.process_info import pid_stat as _pid_stat
 from database import Database
 
 logger = logging.getLogger('podcast.processing_queue')
@@ -33,16 +34,6 @@ def set_processing_paused(paused: bool, database=None) -> None:
 def lane_limit(lane: str, main_limit: int) -> int:
     """Concurrent runs allowed in `lane`; the main lane's bound is the pool's max_episodes."""
     return LIGHT_LANE_LIMIT if lane == LANE_LIGHT else main_limit
-
-
-def _pid_stat(pid: int) -> tuple[float, str] | None:
-    """Return Linux process start ticks and state when both are readable."""
-    try:
-        with open(f"/proc/{pid}/stat") as fd:
-            fields = fd.read().rpartition(')')[2].split()
-        return float(fields[19]), fields[0]
-    except (OSError, IndexError, ValueError):
-        return None
 
 
 def _pid_start_time(pid: int) -> float | None:

@@ -8,7 +8,7 @@ from database.api_tokens import MAX_NAME_LENGTH, ApiTokenError
 from base_url import get_base_url
 from utils.session_defaults import base_url_is_https
 from api.auth_state import (
-    active_lockout, announce_generated_setup_token, session_cookie_secure, authenticate_session, current_auth, password_is_set, record_attempt,
+    active_lockout, announce_generated_setup_token, setup_log_location, session_cookie_secure, authenticate_session, current_auth, password_is_set, record_attempt,
     setup_decision, setup_is_complete, sign_out,
 )
 from api.csrf import validate as csrf_validate
@@ -67,6 +67,7 @@ def auth_status():
         'setupRequired': setup_required,
         'setupAccess': setup and setup.access,
         'setupTokenSource': setup and setup.source,
+        'setupLogLocation': setup and setup_log_location(),
         # Learned only by an authenticated caller, so the UI needs no second request in the common case.
         'setupComplete': setup_is_complete(db) if auth.authenticated else None,
     })

@@ -6,19 +6,11 @@ import uuid
 from pathlib import Path
 
 from utils.episode_paths import peaks_file_path, remove_peaks_artifacts
+from utils.process_info import pid_stat as _pid_stat
 from utils.time import utc_now_iso
 
 logger = logging.getLogger(__name__)
 _UPLOAD_RECOVERY_LOCK = threading.Lock()
-
-
-def _pid_stat(pid: int) -> tuple[float, str] | None:
-    try:
-        with open(f'/proc/{pid}/stat') as fd:
-            fields = fd.read().rpartition(')')[2].split()
-        return float(fields[19]), fields[0]
-    except (OSError, IndexError, ValueError):
-        return None
 
 
 def _owner_dead(pid: int, recorded_start: float | None) -> bool:

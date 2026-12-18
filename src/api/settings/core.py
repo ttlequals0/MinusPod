@@ -2,6 +2,7 @@
 
 import os
 from flask import request
+import transcriber
 from api import (
     api, log_request, json_response, error_response,
     get_database, coded_error_response, limiter,
@@ -922,6 +923,8 @@ def _build_settings_payload():
         'tailRetranscribeMaxSeconds': _sv('tail_retranscribe_max_seconds', tail_window['max_seconds']),
         'whisperDevice': _sv('whisper_device', get_env_backed_str('whisper_device', settings=settings)),
         'whisperDeviceCudaAvailable': cuda_available(),
+        'whisperLocalAvailable': transcriber.local.local_transcription_available(WHISPER_BACKEND_LOCAL),
+        'whisperParakeetAvailable': transcriber.local.local_transcription_available(WHISPER_BACKEND_PARAKEET),
         'gpuTranscribeMaxConcurrent': _sv('gpu_transcribe_max_concurrent', gpu_transcribe_max_concurrent),
         'gpuTranscribeMaxConcurrentApplies': device == 'cuda',
         'whisperCpuThreads': _sv('whisper_cpu_threads', whisper_cpu_threads),
