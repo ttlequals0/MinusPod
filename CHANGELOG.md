@@ -18,6 +18,7 @@ release notes.
 - `MINUSPOD_YTDLP_PATH` sets where the server looks for its bundled yt-dlp.
 - `python -m transcribe_helper --prefetch-parakeet` and `--prefetch-mlx-whisper` download a speech model before first use and print progress.
 - API: `GET /api/v1/settings` includes `whisperLocalAvailable`, `whisperParakeetAvailable` and `whisperMlxAvailable`. `GET /api/v1/auth/status` includes `setupLogLocation` (`container`, `file` or `console`).
+- `MINUSPOD_APP_BASE_URL` lets an app launcher supply the feed address when none is saved. First-time setup then skips the Feed address step, and the address stays editable in Settings. API: `baseUrl.source` can be `app`.
 
 ### Changed
 

@@ -21152,8 +21152,8 @@ components:
         value: { type: string, example: 'http://localhost:8000' }
         source:
           type: string
-          enum: [env, saved, default]
-          description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `default` neither'
+          enum: [env, saved, app, default]
+          description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `app` the MINUSPOD_APP_BASE_URL an app launcher supplies when none is saved, `default` none of these'
 
     ProviderStatus:
       type: object
@@ -23766,8 +23766,8 @@ components:
               description: Effective public feed address (see `baseUrlSource`)
             baseUrlSource:
               type: string
-              enum: [env, saved, default]
-              description: '`env` is the BASE_URL environment variable, `saved` the address saved in the app, `default` neither'
+              enum: [env, saved, app, default]
+              description: '`env` is the BASE_URL environment variable, `saved` the address saved in the app, `app` the MINUSPOD_APP_BASE_URL an app launcher supplies when none is saved, `default` none of these'
         stats:
           type: object
           properties:

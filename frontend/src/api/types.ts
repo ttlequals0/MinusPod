@@ -1778,7 +1778,7 @@ export interface SystemStatus {
     whisperModel: string;
     whisperDevice: string;
     baseUrl: string;
-    baseUrlSource?: 'env' | 'saved' | 'default';
+    baseUrlSource?: 'env' | 'saved' | 'app' | 'default';
   };
   stats: {
     totalTimeSaved: number;

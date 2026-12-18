@@ -4,12 +4,13 @@ import type { SetupState } from '../api/setup';
 
 type BaseUrlState = SetupState['baseUrl'];
 
-// A saved or environment address wins; otherwise offer the address this page was opened at, including a reverse-proxy prefix.
+// A saved, app or environment address wins; otherwise offer the address this page was opened at, including a reverse-proxy prefix.
 export function defaultFeedAddress(baseUrl: BaseUrlState): string {
   return baseUrl.source !== 'default' ? baseUrl.value : `${window.location.origin}${URL_PREFIX}`;
 }
 
 const FEED_ADDRESS_HINT = 'An address with localhost in it only works for podcast apps on this computer.';
+const FEED_ADDRESS_APP_HINT = 'Set by the MinusPod app. Change it only if podcast apps reach MinusPod at a different address.';
 
 interface FeedAddressInputProps {
   id: string;
@@ -46,7 +47,7 @@ export function FeedAddressInput({ id, value, onChange, error, disabled, source,
       <p id={helpId} className="mt-1 text-sm text-muted-foreground">
         {fromEnv
           ? <>Set by <code className="font-mono text-xs bg-muted px-1 py-0.5 rounded">BASE_URL</code> in the environment, so it cannot be changed here.</>
-          : FEED_ADDRESS_HINT}
+          : source === 'app' ? FEED_ADDRESS_APP_HINT : FEED_ADDRESS_HINT}
       </p>
       {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
     </div>

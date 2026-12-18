@@ -47,7 +47,7 @@ First-run setup routes (all need authentication, and writes need CSRF):
 
 - `GET /api/v1/setup/state` - Setup progress. Installs that had a password or a feed before this existed read as complete. Fields:
   - `complete`.
-  - `baseUrl` (`value` and `source`: `env`, `saved` or `default`).
+  - `baseUrl` (`value` and `source`: `env`, `saved`, `app` or `default`).
   - `encryptionKey` (`source`: `env`, `generated` or `none`, and `backupAcknowledged`).
   - `llmConfigured` (true when the LLM provider is `none`, or a model and any needed key are set).
 - `POST /api/v1/setup/complete` - Mark setup finished.
@@ -517,7 +517,7 @@ Key endpoints:
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
-- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. It answers 400 for an invalid address and 409 while the `BASE_URL` environment variable is set, and is limited to 30/hour. Session only (an API token gets 403). Each change is logged with the old and new address. The effective value and its source (`baseUrlSource`: `env`, `saved` or `default`) are also in `settings` of `GET /api/v1/system/status`.
+- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. It answers 400 for an invalid address and 409 while the `BASE_URL` environment variable is set, and is limited to 30/hour. Session only (an API token gets 403). Each change is logged with the old and new address. The effective value and its source (`baseUrlSource`: `env`, `saved`, `app` or `default`) are also in `settings` of `GET /api/v1/system/status`.
 - `GET/PUT /api/v1/settings/retention` - Get or update retention configuration. Omitted fields keep their value. See [Unfetched-episode retention](configuration.md#unfetched-episode-retention).
   - `retentionDays`: how long the processed audio survives.
   - `originalRetentionDays`: how long the pre-cut original survives. The server clamps it to `retentionDays` on save.

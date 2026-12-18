@@ -11,6 +11,8 @@ from api.auth_state import session_cookie_secure
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     monkeypatch.delenv('BASE_URL', raising=False)
+    monkeypatch.delenv('MINUSPOD_APP_BASE_URL', raising=False)
+    base_url._warned_app_values.clear()
     monkeypatch.delenv('UI_BASE_URL', raising=False)
     monkeypatch.delenv('SESSION_COOKIE_SECURE', raising=False)
 
@@ -35,6 +37,39 @@ def test_blank_env_counts_as_unset(temp_db, monkeypatch, blank):
     temp_db.set_setting('base_url', 'http://box.local:8000')
     monkeypatch.setenv('BASE_URL', blank)
     assert base_url.effective_base_url(temp_db) == ('http://box.local:8000', 'saved')
+
+
+def test_app_beats_default(temp_db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_APP_BASE_URL', 'http://mac.local:8000/')
+    assert base_url.effective_base_url(temp_db) == ('http://mac.local:8000', 'app')
+
+
+def test_saved_beats_app_and_env_beats_both(temp_db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_APP_BASE_URL', 'http://mac.local:8000')
+    temp_db.set_setting('base_url', 'http://box.local:8000')
+    assert base_url.effective_base_url(temp_db) == ('http://box.local:8000', 'saved')
+    monkeypatch.setenv('BASE_URL', 'https://pods.example.com')
+    assert base_url.effective_base_url(temp_db) == ('https://pods.example.com', 'env')
+
+
+@pytest.mark.parametrize('blank', ['', '   '])
+def test_blank_app_value_counts_as_unset(temp_db, monkeypatch, blank):
+    monkeypatch.setenv('MINUSPOD_APP_BASE_URL', blank)
+    assert base_url.effective_base_url(temp_db) == ('http://localhost:8000', 'default')
+
+
+def test_invalid_app_value_falls_back_with_one_warning(temp_db, monkeypatch, caplog):
+    monkeypatch.setenv('MINUSPOD_APP_BASE_URL', 'ftp://mac.local')
+    with caplog.at_level('WARNING', logger='base_url'):
+        assert base_url.effective_base_url(temp_db) == ('http://localhost:8000', 'default')
+        assert base_url.effective_base_url(temp_db) == ('http://localhost:8000', 'default')
+    assert len([r for r in caplog.records if "MINUSPOD_APP_BASE_URL" in r.getMessage()]) == 1
+
+
+def test_configured_base_url_returns_the_app_address(temp_db, monkeypatch):
+    assert base_url.configured_base_url(temp_db) == ''
+    monkeypatch.setenv('MINUSPOD_APP_BASE_URL', 'http://mac.local:8000')
+    assert base_url.configured_base_url(temp_db) == 'http://mac.local:8000'
 
 
 def test_saved_change_is_visible_without_a_restart(temp_db):

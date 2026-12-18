@@ -49,6 +49,22 @@ beforeEach(() => {
 });
 
 describe('SetupSteps', () => {
+  it('skips the address step when the MinusPod app supplies the address', () => {
+    renderSteps(state({ baseUrl: { value: 'http://mac.local:8000', source: 'app' } }));
+    expect(screen.queryByLabelText('Feed address')).toBeNull();
+    expect(screen.getByText('Step 1 of 1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeTruthy();
+  });
+
+  it('counts the key step after skipping the address step', () => {
+    renderSteps(state({
+      baseUrl: { value: 'http://mac.local:8000', source: 'app' },
+      encryptionKey: { source: 'generated', backupAcknowledged: false },
+    }));
+    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
+    expect(screen.getByText('Save your encryption key')).toBeTruthy();
+  });
+
   it('prefills the address with the page origin and saves it', async () => {
     const user = userEvent.setup();
     renderSteps(state());

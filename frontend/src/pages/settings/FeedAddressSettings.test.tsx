@@ -50,6 +50,15 @@ describe('FeedAddressSettings', () => {
       expect(container.querySelector('form')).toBeNull();
     });
 
+  it('stays editable with a help line when the MinusPod app supplies the address', async () => {
+    mocks.getSystemStatus.mockResolvedValue(status('http://mac.local:8000', 'app'));
+    renderIt();
+    const input = (await screen.findByLabelText('Feed address')) as HTMLInputElement;
+    expect(input.readOnly).toBe(false);
+    expect(screen.getByText('Set by the MinusPod app. Change it only if podcast apps reach MinusPod at a different address.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save feed address' })).toBeTruthy();
+  });
+
   it('is read-only with a note when the environment sets it', async () => {
     mocks.getSystemStatus.mockResolvedValue(status('https://env.example.com', 'env'));
     renderIt();

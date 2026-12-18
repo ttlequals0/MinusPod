@@ -4,7 +4,7 @@ import { settingsFixture } from './settings-page';
 
 export interface SetupState {
   complete: boolean;
-  baseUrl: { value: string; source: 'env' | 'saved' | 'default' };
+  baseUrl: { value: string; source: 'env' | 'saved' | 'app' | 'default' };
   encryptionKey: { source: 'env' | 'generated' | 'none'; backupAcknowledged: boolean };
   llmConfigured: boolean;
 }

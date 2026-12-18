@@ -144,7 +144,7 @@ const TITLES: Record<StepName, string> = {
 function SetupSteps({ state }: { state: SetupState }) {
   // Fixed on first render so acknowledging the key does not change the step count.
   const [steps] = useState<StepName[]>(() => [
-    'address',
+    ...(state.baseUrl.source === 'app' ? [] : ['address' as const]),
     ...(state.encryptionKey.source === 'generated' && !state.encryptionKey.backupAcknowledged ? ['key' as const] : []),
     'finish',
   ]);
