@@ -22,7 +22,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         buildStatusItem()
         wireCallbacks()
 
-        if !Settings.didFirstRun { askFirstRunQuestion() }
         server.start()
     }
 
@@ -194,17 +193,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func present(_ alert: NSAlert) {
         NSApp.activate()
         alert.runModal()
-    }
-
-    private func askFirstRunQuestion() {
-        let alert = NSAlert()
-        alert.messageText = "Will you listen on another device?"
-        alert.informativeText = "Choose Yes if a phone or another computer on your network will play your podcasts from this Mac. macOS will ask you to allow incoming connections. Choose No to keep MinusPod reachable from this Mac only. You can change this later from the menu bar."
-        alert.addButton(withTitle: "Yes")
-        alert.addButton(withTitle: "No, this Mac only")
-        NSApp.activate()
-        Settings.allowNetwork = alert.runModal() == .alertFirstButtonReturn
-        Settings.didFirstRun = true
     }
 
     private func showPortBusy(_ port: Int) {

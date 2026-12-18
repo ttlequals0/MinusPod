@@ -8,14 +8,10 @@ enum Settings {
         return (1...65535).contains(p) ? p : 8000
     }
 
+    // On unless the user turned it off: podcast apps on other devices must reach the server.
     static var allowNetwork: Bool {
-        get { defaults.bool(forKey: "allowNetwork") }
+        get { defaults.object(forKey: "allowNetwork") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "allowNetwork") }
-    }
-
-    static var didFirstRun: Bool {
-        get { defaults.bool(forKey: "didFirstRun") }
-        set { defaults.set(newValue, forKey: "didFirstRun") }
     }
 
     static var didPrefetchModel: Bool {
