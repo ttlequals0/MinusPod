@@ -199,7 +199,7 @@ describe('SetupSteps', () => {
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await user.click(await screen.findByRole('button', { name: 'Finish and choose a provider' }));
     await waitFor(() => expect(mocks.completeSetup).toHaveBeenCalled());
-    expect(mocks.navigate).toHaveBeenCalledWith('/settings#ai-models');
+    expect(mocks.navigate).toHaveBeenCalledWith('/settings#llm-provider');
   });
 
   it('offers a plain Finish when a provider is configured', async () => {

@@ -110,7 +110,7 @@ function FinishStep({ llmConfigured }: { llmConfigured: boolean }) {
     try {
       await completeSetup();
       // Route first: the steps replace the app until the refreshed status reports setup complete.
-      if (openAi) void navigate('/settings#ai-models');
+      if (openAi) void navigate('/settings#llm-provider');
       await refreshStatus();
     } catch (err) {
       setError(getErrorMessage(err, 'Could not finish setup. Try again.'));

@@ -33,6 +33,7 @@ release notes.
 
 ### Fixed
 
+- **Finish and choose a provider** at the end of first-time setup opened Settings on AI models, where no model can be picked until a provider is set. It now opens the LLM provider section.
 - Database backups, scheduled and manual, work on hosts without `/proc`. Before, they failed with an error.
 - A run left behind by a dead process is detected on hosts without `/proc` when `psutil` is installed.
 - Audio fingerprinting turns itself off with a warning when the chromaprint library cannot be loaded. Before, storing a fingerprint raised an error.
