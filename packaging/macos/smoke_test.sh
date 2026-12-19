@@ -21,7 +21,8 @@ trap cleanup EXIT
 
 export PATH=$R/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export DYLD_FALLBACK_LIBRARY_PATH=$R/lib
-export PYTHONDONTWRITEBYTECODE=1
+# ServerEnvironment.make() is the launcher's side of this list.
+set -a; . "$R/server.env"; set +a
 export HOME=$TMP/home
 mkdir -p "$HOME"
 
@@ -57,7 +58,7 @@ while IFS= read -r -d '' f; do
     echo "  in ${f#"$APP_PATH"/}" >&2
     bad=1
   fi
-done < <(macho_files "$APP_PATH")
+done < <(macho_list "$APP_PATH")
 [ "$bad" = 0 ] || die "bundled binaries reference paths outside the bundle and the system"
 
 echo "== server start on 127.0.0.1:$PORT"
@@ -65,9 +66,7 @@ echo "== server start on 127.0.0.1:$PORT"
   cd "$R/app/src"
   exec env \
     DATA_DIR="$TMP/data" \
-    GUNICORN_BIND="127.0.0.1:$PORT" GUNICORN_WORKERS=1 \
-    SESSION_COOKIE_SECURE=auto MINUSPOD_REQUIRE_AUTH=true \
-    MINUSPOD_ALLOW_PUBLIC_PROCESSING=true ARTWORK_WATERMARK_ENABLED=true GUNICORN_ACCESS_LOG= MINUSPOD_SETUP_TOKEN_REQUIRED=true \
+    GUNICORN_BIND="127.0.0.1:$PORT" \
     MINUSPOD_APP_BASE_URL="http://localhost:$PORT" \
     MINUSPOD_YTDLP_PATH="$R/bin/yt-dlp" \
     MINUSPOD_LOG_FILE="$TMP/minuspod.log" \

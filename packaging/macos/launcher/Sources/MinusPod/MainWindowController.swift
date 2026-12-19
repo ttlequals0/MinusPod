@@ -6,6 +6,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private let window: NSWindow
     private let webView: WKWebView
     private var needsLoad = true
+    private var allowedHosts: Set<String> = ["localhost", "127.0.0.1"]
     private(set) var hasLoadedOnce = false
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
@@ -56,6 +57,10 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
 
     private func load() {
         needsLoad = false
+        allowedHosts = ["localhost", "127.0.0.1"]
+        if let network = URL(string: ServerEnvironment.networkAddress())?.host?.lowercased() {
+            allowedHosts.insert(network)
+        }
         webView.load(URLRequest(url: Settings.uiURL))
     }
 
@@ -69,11 +74,7 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         if scheme == "mailto" { return .external }
         guard scheme == "http" || scheme == "https" else { return .blocked }
         let port = url.port ?? (scheme == "https" ? 443 : 80)
-        var hosts: Set<String> = ["localhost", "127.0.0.1"]
-        if let network = URL(string: ServerEnvironment.networkAddress())?.host?.lowercased() {
-            hosts.insert(network)
-        }
-        if let host = url.host?.lowercased(), hosts.contains(host), port == Settings.port {
+        if let host = url.host?.lowercased(), allowedHosts.contains(host), port == Settings.port {
             return .inApp
         }
         return .external

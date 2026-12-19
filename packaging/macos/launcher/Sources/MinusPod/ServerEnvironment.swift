@@ -8,7 +8,7 @@ enum ServerEnvironment {
 
     // Feed address the server uses until one is saved in Settings, so setup never asks for it.
     static func feedAddress() -> String {
-        Settings.allowNetwork ? networkAddress() : "http://localhost:\(Settings.port)"
+        Settings.allowNetwork ? networkAddress() : Settings.localBase
     }
 
     static func make() -> [String: String] {
@@ -16,7 +16,9 @@ enum ServerEnvironment {
         let res = Settings.resources.path
         let bind = Settings.allowNetwork ? "0.0.0.0" : "127.0.0.1"
 
-        var env: [String: String] = [
+        // Static defaults live in server.env; the values below are per-launch.
+        var env = staticDefaults()
+        env.merge([
             "HOME": parent["HOME"] ?? NSHomeDirectory(),
             "USER": parent["USER"] ?? NSUserName(),
             "TMPDIR": parent["TMPDIR"] ?? NSTemporaryDirectory(),
@@ -24,29 +26,31 @@ enum ServerEnvironment {
             "PATH": "\(res)/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "DYLD_FALLBACK_LIBRARY_PATH": "\(res)/lib",
             "GUNICORN_BIND": "\(bind):\(Settings.port)",
-            "GUNICORN_WORKERS": "1",
-            // Same defaults as the Compose file; the web setup saves everything else.
-            "SESSION_COOKIE_SECURE": "auto",
-            "MINUSPOD_REQUIRE_AUTH": "true",
-            // Playing an unprocessed episode in a podcast app starts processing.
-            "MINUSPOD_ALLOW_PUBLIC_PROCESSING": "true",
-            // Default only; Settings can turn the cover badge off.
-            "ARTWORK_WATERMARK_ENABLED": "true",
-            // The console log does not rotate; minuspod.log already records requests.
-            "GUNICORN_ACCESS_LOG": "",
-            // Before a password exists, only this Mac may set one without the setup token.
-            "MINUSPOD_SETUP_TOKEN_REQUIRED": "true",
             "MINUSPOD_APP_BASE_URL": feedAddress(),
             "MINUSPOD_YTDLP_PATH": "\(res)/bin/yt-dlp",
             "MINUSPOD_LOG_FILE": Settings.logFile.path,
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONUNBUFFERED": "1",
-        ]
+        ]) { _, new in new }
         // Developer overrides, applied last so they win.
         for (key, value) in parent where key == "DATA_DIR" || key.hasPrefix("MINUSPOD_") {
             env[key] = value
         }
         return env
+    }
+
+    private static func staticDefaults() -> [String: String] {
+        let file = Settings.resources.appendingPathComponent("server.env")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else {
+            NSLog("MinusPod: server.env is missing from the app bundle")
+            return [:]
+        }
+        var result: [String: String] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#"),
+                  let eq = trimmed.firstIndex(of: "=") else { continue }
+            result[String(trimmed[..<eq])] = String(trimmed[trimmed.index(after: eq)...])
+        }
+        return result
     }
 
     // mDNS names (.local) work for phones; other names may not resolve, so use the IPv4.

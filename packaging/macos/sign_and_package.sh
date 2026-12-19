@@ -16,12 +16,12 @@ else
   SIGN=(codesign --force --timestamp=none --options runtime --sign -)
 fi
 
-macho_files "$APP" | tr '\0' '\n' > "$TMP/all.txt"
+macho_list | tr '\0' '\n' > "$TMP/all.txt"
 # V8 needs JIT memory; nothing else in the bundle does.
 grep -vx "$RES/bin/deno" "$TMP/all.txt" | grep -vx "$APP/Contents/MacOS/MinusPod" > "$TMP/regular.txt" || true
 
 # Mach-O files first, then the app bundle last.
-tr '\n' '\0' < "$TMP/regular.txt" | xargs -0 -n 50 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist"
+tr '\n' '\0' < "$TMP/regular.txt" | xargs -0 -P 4 -n 25 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements-deno.plist" "$RES/bin/deno"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist" "$APP/Contents/MacOS/MinusPod"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist" "$APP"

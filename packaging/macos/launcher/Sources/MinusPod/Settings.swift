@@ -39,6 +39,7 @@ enum Settings {
             .appendingPathComponent("Library/Application Support/MinusPod", isDirectory: true)
     }
 
-    static var uiURL: URL { URL(string: "http://localhost:\(port)/ui/")! }
+    static var localBase: String { "http://localhost:\(port)" }
+    static var uiURL: URL { URL(string: "\(localBase)/ui/")! }
     static var healthURL: URL { URL(string: "http://127.0.0.1:\(port)/api/v1/health")! }
 }

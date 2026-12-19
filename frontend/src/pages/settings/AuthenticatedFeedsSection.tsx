@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import CollapsibleSection from '../../components/CollapsibleSection';
@@ -21,6 +21,39 @@ import { subHeading } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 
 const GPODDER_KEY_WARNING = 'gPodder sync is on. Changing the feed key changes every feed URL, and synced apps will subscribe again and lose their listening state.';
+
+interface SettingToggleRowProps {
+  label: string;
+  help: ReactNode;
+  checked: boolean;
+  onToggle: (checked: boolean) => void;
+  pending: boolean;
+  error: string | null;
+  className?: string;
+}
+
+function SettingToggleRow({ label, help, checked, onToggle, pending, error, className }: SettingToggleRowProps) {
+  return (
+    <div className={className}>
+      <label className="flex items-center gap-3 cursor-pointer">
+        <DemoDisabled>
+          <ToggleSwitch checked={checked} onChange={onToggle} disabled={pending} ariaLabel={label} />
+        </DemoDisabled>
+        <span className="text-sm font-medium text-foreground">
+          {label}
+        </span>
+      </label>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {help}
+      </p>
+      {error !== null && (
+        <p className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function AuthenticatedFeedsSection() {
   const queryClient = useQueryClient();
@@ -83,29 +116,14 @@ function AuthenticatedFeedsSection() {
       <div className="space-y-4">
         <FeedAddressSettings />
         <div className="border-t border-border" />
-        <div>
-          <label className="flex items-center gap-3 cursor-pointer">
-            <DemoDisabled>
-              <ToggleSwitch
-                checked={enabled}
-                onChange={(checked) => (gpodderOn ? setConfirmToggle(checked) : toggleMutation.mutate(checked))}
-                disabled={toggleMutation.isPending}
-                ariaLabel="Require key in feed URLs"
-              />
-            </DemoDisabled>
-            <span className="text-sm font-medium text-foreground">
-              Require key in feed URLs
-            </span>
-          </label>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Every feed and episode URL carries a private key. Requests without it get 401.
-          </p>
-          {toggleMutation.isError && (
-            <p className="mt-2 text-sm text-destructive">
-              {getErrorMessage(toggleMutation.error, 'Could not update setting.')}
-            </p>
-          )}
-        </div>
+        <SettingToggleRow
+          label="Require key in feed URLs"
+          help="Every feed and episode URL carries a private key. Requests without it get 401."
+          checked={enabled}
+          onToggle={(checked) => (gpodderOn ? setConfirmToggle(checked) : toggleMutation.mutate(checked))}
+          pending={toggleMutation.isPending}
+          error={toggleMutation.isError ? getErrorMessage(toggleMutation.error, 'Could not update setting.') : null}
+        />
 
         {enabled && feedAuthKey && (
           <div className="flex items-center gap-2">
@@ -169,30 +187,18 @@ function AuthenticatedFeedsSection() {
           </div>
         )}
 
-        <div className="pt-4 border-t border-border">
-          <label className="flex items-center gap-3 cursor-pointer">
-            <DemoDisabled>
-              <ToggleSwitch
-                checked={allowPublicProcessing}
-                onChange={(checked) => publicProcessingMutation.mutate(checked)}
-                disabled={publicProcessingMutation.isPending}
-                ariaLabel="Start processing when an episode is played"
-              />
-            </DemoDisabled>
-            <span className="text-sm font-medium text-foreground">
-              Start processing when an episode is played
-            </span>
-          </label>
-          <p className="mt-2 text-sm text-muted-foreground">
+        <SettingToggleRow
+          className="pt-4 border-t border-border"
+          label="Start processing when an episode is played"
+          help={<>
             Lets a podcast app start processing by requesting an episode that is not processed yet.
             {enabled && ' No effect while a key is required in feed URLs. A request that carries the key can always start processing.'}
-          </p>
-          {publicProcessingMutation.isError && (
-            <p className="mt-2 text-sm text-destructive">
-              {getErrorMessage(publicProcessingMutation.error, 'Could not update setting.')}
-            </p>
-          )}
-        </div>
+          </>}
+          checked={allowPublicProcessing}
+          onToggle={(checked) => publicProcessingMutation.mutate(checked)}
+          pending={publicProcessingMutation.isPending}
+          error={publicProcessingMutation.isError ? getErrorMessage(publicProcessingMutation.error, 'Could not update setting.') : null}
+        />
 
         <div className="pt-4 border-t border-border">
           <h3 className={`${subHeading} mb-1`}>Subscriber feed URLs</h3>

@@ -30,6 +30,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # Compiles first so a Swift error fails before the long builds.
       - name: Build launcher
         working-directory: packaging/macos/launcher
         run: swift build -c release --arch arm64

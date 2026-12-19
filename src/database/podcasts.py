@@ -290,7 +290,7 @@ class PodcastMixin:
                  AND source_url IS NOT NULL AND source_url != ''
                  AND (next_refresh_at IS NULL OR next_refresh_at <= ?)
                  AND (last_refresh_attempt_at IS NULL OR last_refresh_attempt_at < ?)
-               ORDER BY COALESCE(next_refresh_at, '') ASC
+               ORDER BY COALESCE(next_refresh_at, '') ASC, slug ASC
                LIMIT ?""",
             (now.strftime(ISO_FORMAT), settled, limit),
         ).fetchall()

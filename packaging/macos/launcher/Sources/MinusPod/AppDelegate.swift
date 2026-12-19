@@ -12,14 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let networkItem = NSMenuItem(title: "Allow Other Devices on My Network", action: #selector(toggleNetwork), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
     private var prefetchPercent: Int?
-    private var openedUI = false
     private var openWhenReady = false
-    private var launchedAtLogin = false
     private var terminating = false
     private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        launchedAtLogin = Self.wasLaunchedAsLoginItem()
+        openWhenReady = !Self.wasLaunchedAsLoginItem()
         installSignalHandlers()
         buildMainMenu()
         buildStatusItem()
@@ -184,12 +182,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func serverBecameReady() {
-        if openWhenReady || (!openedUI && !launchedAtLogin) {
+        if openWhenReady {
             mainWindow.show()
+            openWhenReady = false
         }
         if mainWindow.hasLoadedOnce { mainWindow.reload() }
-        openedUI = true
-        openWhenReady = false
         if !Settings.didPrefetchModel && !prefetch.isRunning { prefetch.start() }
     }
 
@@ -282,9 +279,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: alerts
 
-    private func present(_ alert: NSAlert) {
+    @discardableResult
+    private func present(_ alert: NSAlert) -> NSApplication.ModalResponse {
         NSApp.activate()
-        alert.runModal()
+        return alert.runModal()
     }
 
     private func showPortBusy(_ port: Int) {
@@ -293,8 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = "Another program is using port \(port), so MinusPod cannot start its server. Quit that program, then choose Try Again."
         alert.addButton(withTitle: "Try Again")
         alert.addButton(withTitle: "Quit")
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn {
+        if present(alert) == .alertFirstButtonReturn {
             server.start()
         } else {
             NSApp.terminate(nil)
@@ -307,7 +304,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = message
         alert.addButton(withTitle: "Show Log")
         alert.addButton(withTitle: "Close")
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { showLog() }
+        if present(alert) == .alertFirstButtonReturn { showLog() }
     }
 }

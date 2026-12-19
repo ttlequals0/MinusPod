@@ -17,6 +17,8 @@ final class ServerController {
     private var generation = 0
     private var intentionalStop = false
     private var restartTimes: [Date] = []
+    private var cleaningUp = false
+    private var logTimer: Timer?
 
     private static let backoff: [TimeInterval] = [2, 5, 15]
     private static let readyTimeout: TimeInterval = 180
@@ -25,14 +27,34 @@ final class ServerController {
     var isActive: Bool { pid != 0 || groupID != 0 }
 
     func start() {
-        guard pid == 0 else { return }
+        guard pid == 0, !cleaningUp else { return }
         let port = Settings.port
-        if !Self.portIsFree(port) { Self.stopOrphanedServer(port: port) }
-        if !Self.portIsFree(port) {
+        if Self.portIsFree(port) {
+            launch()
+            return
+        }
+        // Stopping a leftover server takes seconds, so keep it off the main thread.
+        cleaningUp = true
+        setState(.starting)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            Self.stopOrphanedServer(port: port)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.finishCleanup(port: port) }
+            }
+        }
+    }
+
+    private func finishCleanup(port: Int) {
+        cleaningUp = false
+        guard Self.portIsFree(port) else {
             setState(.stopped)
             onPortBusy?(port)
             return
         }
+        launch()
+    }
+
+    private func launch() {
         try? FileManager.default.createDirectory(at: Settings.logDir, withIntermediateDirectories: true)
         intentionalStop = false
         generation += 1
@@ -42,6 +64,7 @@ final class ServerController {
             return
         }
         setState(.starting)
+        startLogTimer()
         poll(gen: generation, deadline: Date().addingTimeInterval(Self.readyTimeout))
     }
 
@@ -91,7 +114,7 @@ final class ServerController {
     }
 
     // A force-killed launcher leaves its server holding the port; stop it before starting a new one.
-    private static func stopOrphanedServer(port: Int) {
+    private nonisolated static func stopOrphanedServer(port: Int) {
         let pids = listenerPIDs(port).filter(isBundledServer)
         guard !pids.isEmpty else { return }
         pids.forEach { kill($0, SIGTERM) }
@@ -103,7 +126,7 @@ final class ServerController {
         usleep(300_000)
     }
 
-    private static func listenerPIDs(_ port: Int) -> [pid_t] {
+    private nonisolated static func listenerPIDs(_ port: Int) -> [pid_t] {
         let lsof = Process()
         lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
         lsof.arguments = ["-nP", "-t", "-iTCP:\(port)", "-sTCP:LISTEN"]
@@ -117,10 +140,11 @@ final class ServerController {
             .split(whereSeparator: \.isNewline).compactMap { pid_t($0) }
     }
 
-    private static func isBundledServer(_ pid: pid_t) -> Bool {
+    private nonisolated static func isBundledServer(_ pid: pid_t) -> Bool {
+        let suffix = "/Contents/Resources/python/bin/" + Settings.pythonURL.lastPathComponent
         var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         return proc_pidpath(pid, &buf, UInt32(buf.count)) > 0
-            && String(cString: buf).hasSuffix("/Contents/Resources/python/bin/python3.12")
+            && String(cString: buf).hasSuffix(suffix)
     }
 
     private static func groupExists(_ gid: pid_t) -> Bool {
@@ -136,7 +160,7 @@ final class ServerController {
 
     private func spawn() -> Bool {
         let python = Settings.pythonURL.path
-        let args = [python, "-m", "gunicorn", "-c", "../gunicorn.conf.py", "main_app:app"]
+        let args = [python, "-m", "gunicorn", "-c", Settings.gunicornConf.path, "main_app:app"]
         let env = ServerEnvironment.make().map { "\($0.key)=\($0.value)" }
 
         var attr: posix_spawnattr_t? = nil
@@ -156,9 +180,7 @@ final class ServerController {
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         let console = Settings.consoleLogFile.path
-        // Keep one previous console log once it passes 10 MB.
-        if let size = (try? FileManager.default.attributesOfItem(atPath: console))?[.size] as? Int,
-           size > 10_000_000 {
+        if Self.consoleLogIsLarge() {
             try? FileManager.default.removeItem(atPath: console + ".1")
             try? FileManager.default.moveItem(atPath: console, toPath: console + ".1")
         }
@@ -234,9 +256,32 @@ final class ServerController {
         restartTimes.append(now)
         let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self.generation == gen, !self.intentionalStop, self.pid == 0 else { return }
+            guard let self, self.generation == gen, self.pid == 0 else { return }
             self.start()
         }
+    }
+
+    // MARK: console log
+
+    private static func consoleLogIsLarge() -> Bool {
+        let size = (try? FileManager.default.attributesOfItem(atPath: Settings.consoleLogFile.path))?[.size] as? Int
+        return (size ?? 0) > 10_000_000
+    }
+
+    // The server holds the file open with O_APPEND, so truncating in place is safe.
+    private func startLogTimer() {
+        guard logTimer == nil else { return }
+        let timer = Timer(timeInterval: 600, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard ServerController.consoleLogIsLarge() else { return }
+                let console = Settings.consoleLogFile.path
+                try? FileManager.default.removeItem(atPath: console + ".1")
+                try? FileManager.default.copyItem(atPath: console, toPath: console + ".1")
+                truncate(console, 0)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        logTimer = timer
     }
 
     // MARK: readiness

@@ -12,6 +12,7 @@ Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` 
 | `build_app.sh` | Assembles `dist/MinusPod.app`: Python runtime, dependencies, app files, frontend, tools, launcher, icon (built from `AppIcon.png`), `Info.plist` |
 | `sign_and_package.sh` | Signs every Mach-O inside-out with the hardened runtime, builds `dist/MinusPod-<version>-arm64.dmg`, notarizes when credentials are set |
 | `smoke_test.sh` | Starts the bundled server, waits for `/api/v1/health`, runs each bundled tool, and rejects load commands that point at Homebrew or `/usr/local` |
+| `server.env` | Static server settings (`KEY=VALUE` lines) copied into the app bundle, read by the launcher and by `smoke_test.sh` |
 | `requirements-macos.txt` | Hash-pinned MLX Whisper and its runtime dependencies, installed after `requirements.txt` |
 
 ## Build locally

@@ -13,6 +13,7 @@ mkdir -p "$DL"
 export PIP_CACHE_DIR=$CACHE/pip
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 
+rm -f "$MACHO_CACHE"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$RES/bin" "$RES/lib" "$RES/app"
 
@@ -28,13 +29,14 @@ PY=$RES/python/bin/python3.12
 "$PY" -m pip install --require-hashes -r "$ROOT/requirements.txt"
 "$PY" -m pip install --require-hashes --no-deps -r "$MAC_DIR/requirements-macos.txt"
 # mlx-whisper declares torch, which only its unused torch_whisper module imports.
-problems=$("$PY" -m pip check 2>&1 | grep -v 'requires torch, which is not installed' | grep -v '^No broken requirements' || true)
+problems=$("$PY" -m pip check 2>&1 | grep -v '^mlx-whisper .* requires torch' | grep -v '^No broken requirements' || true)
 [ -z "$problems" ] || die "pip check: $problems"
 "$PY" -m pip uninstall -y pip
 
 # Application files, mirroring the COPY lines in Dockerfile.cpu
 rsync -a --exclude __pycache__ --exclude '*.pyc' "$ROOT/src/" "$RES/app/src/"
 cp "$ROOT/version.py" "$ROOT/CHANGELOG.md" "$ROOT/openapi.yaml" "$ROOT/gunicorn.conf.py" "$RES/app/"
+cp "$MAC_DIR/server.env" "$RES/server.env"
 rsync -a "$ROOT/assets/" "$RES/app/assets/"
 rsync -a "$ROOT/assets/" "$RES/app/assets_builtin/"
 (cd "$ROOT/frontend" && npm ci && npm run build)
@@ -125,7 +127,7 @@ while IFS= read -r -d '' f; do
     echo "requires macOS $minos: ${f#"$APP"/}" >&2
     too_new=1
   fi
-done < <(macho_files "$APP")
+done < <(macho_list)
 if [ "$too_new" = 1 ] && [ "${MINUSPOD_ALLOW_NEWER_MINOS:-0}" != 1 ]; then
   die "bundle contains binaries newer than macOS $MACOS_MIN_VERSION (set MINUSPOD_ALLOW_NEWER_MINOS=1 to continue)"
 fi

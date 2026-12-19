@@ -8,7 +8,7 @@ set -euo pipefail
 OUT=$CACHE/chromaprint
 STAMP_FILE=$OUT/.stamp
 STAMP=$(stamp_of "$MAC_DIR/build_chromaprint.sh" "$MAC_DIR/versions.env" "$DEPS_PREFIX/.ffmpeg-stamp")
-if [ -x "$OUT/bin/fpcalc" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$STAMP" ]; then
+if [ -x "$OUT/bin/fpcalc" ] && stamp_is_current "$STAMP_FILE" "$STAMP"; then
   echo "chromaprint up to date"; exit 0
 fi
 
@@ -44,10 +44,8 @@ cmake --install "$BUILD/out"
 DYLIB=$OUT/lib/libchromaprint.dylib
 [ -f "$DYLIB" ] || die "libchromaprint.dylib was not installed"
 for bin in "$OUT/bin/fpcalc" "$DYLIB"; do
-  if otool -L "$bin" | tail -n +2 | grep -Ev '^\s+(/usr/lib/|/System/Library/|@rpath/libchromaprint)'; then
-    die "$bin links a non-system library"
-  fi
+  assert_system_libs_only "$bin" '@rpath/libchromaprint'
 done
 DYLD_FALLBACK_LIBRARY_PATH=$OUT/lib "$OUT/bin/fpcalc" -version
 
-echo "$STAMP" > "$STAMP_FILE"
+write_stamp "$STAMP_FILE" "$STAMP"

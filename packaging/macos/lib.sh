@@ -36,11 +36,37 @@ fetch_plain() {
 # stamp_of FILE...: hash of the build inputs, used to skip an up-to-date build.
 stamp_of() { cat "$@" | shasum -a 256 | cut -d' ' -f1; }
 
+# stamp_is_current STAMP_FILE STAMP: true when the file holds exactly STAMP.
+stamp_is_current() { [ "$(cat "$1" 2>/dev/null)" = "$2" ]; }
+
+write_stamp() { echo "$2" > "$1"; }
+
+# assert_system_libs_only FILE [EXTRA_ALLOWED_REGEX]: dies if FILE links anything outside the OS.
+assert_system_libs_only() {
+  local allowed='/usr/lib/|/System/Library/'
+  [ -z "${2:-}" ] || allowed="$allowed|$2"
+  if otool -L "$1" | tail -n +2 | grep -Ev "^\s+($allowed)"; then
+    die "$1 links a non-system library"
+  fi
+}
+
 # macho_files DIR: NUL-separated list of Mach-O regular files under DIR.
 macho_files() {
   find "$1" -type f -print0 | while IFS= read -r -d '' f; do
     case "$(file -b "$f")" in *Mach-O*) printf '%s\0' "$f" ;; esac
   done
+}
+
+# macho_list [DIR]: macho_files, cached for the app bundle until its Info.plist is newer.
+MACHO_CACHE=$ROOT/dist/.macho-files
+macho_list() {
+  local dir=${1:-$APP}
+  if [ "$dir" != "$APP" ]; then macho_files "$dir"; return; fi
+  if [ ! -f "$MACHO_CACHE" ] || [ "$APP/Contents/Info.plist" -nt "$MACHO_CACHE" ]; then
+    mkdir -p "$ROOT/dist"
+    macho_files "$APP" > "$MACHO_CACHE"
+  fi
+  cat "$MACHO_CACHE"
 }
 
 ncpu() { sysctl -n hw.ncpu; }

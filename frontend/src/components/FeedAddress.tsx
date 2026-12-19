@@ -26,6 +26,7 @@ interface FeedAddressInputProps {
 export function FeedAddressInput({ id, value, onChange, error, disabled, source, autoFocus }: FeedAddressInputProps) {
   const fromEnv = source === 'env';
   const helpId = `${id}-help`;
+  const hint = source === 'app' ? FEED_ADDRESS_APP_HINT : FEED_ADDRESS_HINT;
   return (
     <div>
       <label htmlFor={id} className={labelBase}>Feed address</label>
@@ -47,7 +48,7 @@ export function FeedAddressInput({ id, value, onChange, error, disabled, source,
       <p id={helpId} className="mt-1 text-sm text-muted-foreground">
         {fromEnv
           ? <>Set by <code className="font-mono text-xs bg-muted px-1 py-0.5 rounded">BASE_URL</code> in the environment, so it cannot be changed here.</>
-          : source === 'app' ? FEED_ADDRESS_APP_HINT : FEED_ADDRESS_HINT}
+          : hint}
       </p>
       {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
     </div>

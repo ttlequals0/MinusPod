@@ -5,7 +5,7 @@ set -euo pipefail
 
 STAMP_FILE=$DEPS_PREFIX/.ffmpeg-stamp
 STAMP=$(stamp_of "$MAC_DIR/build_ffmpeg.sh" "$MAC_DIR/versions.env")
-if [ -x "$DEPS_PREFIX/bin/ffmpeg" ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$STAMP" ]; then
+if [ -x "$DEPS_PREFIX/bin/ffmpeg" ] && stamp_is_current "$STAMP_FILE" "$STAMP"; then
   echo "ffmpeg up to date"; exit 0
 fi
 
@@ -65,9 +65,7 @@ for mux in mp3 wav flac s16le s32le null image2 ffmetadata; do
   grep -Eq " $mux " <<<"$MUXERS" || die "ffmpeg lacks muxer $mux"
 done
 for bin in ffmpeg ffprobe; do
-  if otool -L "$DEPS_PREFIX/bin/$bin" | tail -n +2 | grep -Ev '^\s+(/usr/lib/|/System/Library/)'; then
-    die "$bin links a non-system library"
-  fi
+  assert_system_libs_only "$DEPS_PREFIX/bin/$bin"
 done
 
-echo "$STAMP" > "$STAMP_FILE"
+write_stamp "$STAMP_FILE" "$STAMP"
