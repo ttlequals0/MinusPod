@@ -30,7 +30,10 @@ vi.mock('./settings/NotificationsSection', () => ({ default: () => null }));
 vi.mock('./settings/AuthenticatedFeedsSection', () => ({ default: () => null }));
 vi.mock('./settings/ProcessingQueueSection', () => ({ default: () => null }));
 vi.mock('./settings/PodcastIndexSection', () => ({ default: () => null }));
-vi.mock('./settings/LLMProviderSection', () => ({ default: () => null }));
+vi.mock('./settings/LLMProviderSection', async () => {
+  const { default: CollapsibleSection } = await import('../components/CollapsibleSection');
+  return { default: () => <CollapsibleSection title="LLM provider" anchorId="llm-provider" defaultOpen><div /></CollapsibleSection> };
+});
 vi.mock('./settings/AIModelsSection', () => ({ default: () => <div data-testid="ai-models-section" /> }));
 vi.mock('./settings/FailoverSection', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./settings/FailoverSection')>();
@@ -235,6 +238,7 @@ describe('Settings deep links', () => {
     ['youtube', 'general'],
     ['segment-actions', 'detection'],
     ['pattern-cleanup-section', 'detection'],
+    ['llm-provider', 'ai'],
     ['api-tokens', 'data'],
   ])('#%s activates the %s category', async (anchor, category) => {
     nav.hash = `#${anchor}`;

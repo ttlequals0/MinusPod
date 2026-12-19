@@ -420,6 +420,7 @@ class TestSeedSnapshot:
             'ad_detection_parallel_windows': '4',
             'ad_reviewer_parallel_ads': '4',
             'artwork_watermark_enabled': 'false',
+            'allow_public_processing': 'true',
             'audio_bitrate': '128k',
             'auto_process_enabled': 'true',
             'enable_ad_review': 'true',
@@ -597,7 +598,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 216
+        assert len(payload_keys) == 217
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

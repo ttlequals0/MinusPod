@@ -89,6 +89,13 @@ _THREAD_JOIN_TIMEOUT_S = 5.0
 
 
 @pytest.fixture(autouse=True)
+def _linux_first_run_backend(monkeypatch):
+    """Platform defaults (first-run backend, data and cache dirs) behave as on Linux whatever the host; darwin tests opt in."""
+    from utils import host
+    monkeypatch.setattr(host, 'is_macos', lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_generated_encryption_key():
     """App import on a fresh test database generates a key file; tests that need one create it themselves."""
     secrets_crypto.key_file_path().unlink(missing_ok=True)

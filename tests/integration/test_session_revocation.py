@@ -146,6 +146,7 @@ def test_required_auth_reports_passwordless_instance_as_locked(monkeypatch):
     db = database.Database()
     db.set_setting('app_password', '')
     monkeypatch.setenv('MINUSPOD_REQUIRE_AUTH', 'true')
+    monkeypatch.setattr('api.auth_state.running_in_container', lambda: False)
     ensure_generated_setup_token(db)
     client = app.test_client()
 
@@ -153,7 +154,8 @@ def test_required_auth_reports_passwordless_instance_as_locked(monkeypatch):
 
     assert status == {'passwordSet': False, 'authenticated': False,
                       'setupRequired': True, 'setupAccess': 'none',
-                      'setupTokenSource': 'generated', 'setupComplete': None}
+                      'setupTokenSource': 'generated', 'setupLogLocation': 'console',
+                      'setupComplete': None}
     assert client.post('/api/v1/auth/login', json={'password': ''}).status_code == 503
 
 

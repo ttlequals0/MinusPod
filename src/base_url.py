@@ -1,4 +1,4 @@
-"""Effective public base URL: env BASE_URL, else the saved setting, else the localhost default."""
+"""Effective public base URL: env BASE_URL, else the saved setting, else MINUSPOD_APP_BASE_URL, else the localhost default."""
 import logging
 import os
 from contextlib import contextmanager
@@ -14,6 +14,7 @@ BASE_URL_SETTING = 'base_url'
 DEFAULT_BASE_URL = 'http://localhost:8000'
 SOURCE_ENV = 'env'
 SOURCE_SAVED = 'saved'
+SOURCE_APP = 'app'
 SOURCE_DEFAULT = 'default'
 
 
@@ -21,6 +22,21 @@ def env_base_url() -> str | None:
     """The BASE_URL env value, or None when unset or blank."""
     value = os.environ.get('BASE_URL')
     return value if value and value.strip() else None
+
+
+_warned_app_values: set[str] = set()  # warn once per bad value, not once per read
+
+
+def app_base_url() -> str | None:
+    """The MINUSPOD_APP_BASE_URL value when valid; None when unset, blank or invalid (warned)."""
+    raw = os.environ.get('MINUSPOD_APP_BASE_URL')
+    if not raw or not raw.strip():
+        return None
+    url, error = normalize_base_url(raw)
+    if error and raw not in _warned_app_values:
+        _warned_app_values.add(raw)
+        logger.warning("Ignoring MINUSPOD_APP_BASE_URL: %s", error)
+    return url
 
 
 _scope: ContextVar[dict | None] = ContextVar('base_url_scope', default=None)
@@ -80,6 +96,9 @@ def _read_base_url(db) -> tuple[str, str]:
         saved = None
     if saved and saved.strip():
         return saved.strip(), SOURCE_SAVED
+    app = app_base_url()
+    if app is not None:
+        return app, SOURCE_APP
     return DEFAULT_BASE_URL, SOURCE_DEFAULT
 
 
@@ -104,7 +123,7 @@ def base_url_state(db=None) -> dict:
 
 
 def configured_base_url(db=None) -> str:
-    """The env or saved address; empty when neither is set, so the localhost default is never published."""
+    """The env, saved or app address; empty when none is set, so the localhost default is never published."""
     value, source = effective_base_url(db)
     return '' if source == SOURCE_DEFAULT else value
 

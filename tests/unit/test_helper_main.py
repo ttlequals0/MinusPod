@@ -305,6 +305,148 @@ def test_check_mode_prints_versions_for_installed_libs():
     assert set(json.loads(out.stdout)) == {'ctranslate2', 'faster_whisper', 'onnxruntime', 'onnx_asr'}
 
 
+def _check_in_subprocess(backend, blocked):
+    code = (f"import sys; [sys.modules.__setitem__(m, None) for m in {blocked!r}]; "
+            "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")
+    env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src')}
+    env.pop('WHISPER_BACKEND', None)
+    if backend:
+        env['WHISPER_BACKEND'] = backend
+    return subprocess.run([sys.executable, '-c', code], cwd=str(ROOT), env=env,
+                          capture_output=True, timeout=60)
+
+
+def test_check_mode_parakeet_backend_ignores_whisper_modules():
+    pytest.importorskip('onnx_asr')
+    out = _check_in_subprocess('parakeet', ['ctranslate2', 'faster_whisper'])
+    assert out.returncode == 0, out.stderr
+    assert set(json.loads(out.stdout)) == {'onnxruntime', 'onnx_asr'}
+
+
+def test_check_mode_local_backend_ignores_parakeet_modules():
+    pytest.importorskip('faster_whisper')
+    out = _check_in_subprocess('local', ['onnx_asr', 'onnxruntime'])
+    assert out.returncode == 0, out.stderr
+    assert set(json.loads(out.stdout)) == {'ctranslate2', 'faster_whisper'}
+
+
+def test_check_mode_unset_backend_still_requires_every_module():
+    out = _check_in_subprocess(None, ['onnx_asr'])
+    assert out.returncode == 1
+    assert b'onnx_asr' in out.stderr
+
+
+def test_check_mode_parakeet_backend_fails_without_its_module():
+    out = _check_in_subprocess('parakeet', ['onnx_asr'])
+    assert out.returncode == 1
+    assert b'onnx_asr' in out.stderr
+
+
+def _check_with_fake_mlx(backend):
+    code = ("import sys, types; "
+            "[sys.modules.__setitem__(m, types.ModuleType(m)) for m in ('mlx', 'mlx.core', 'mlx_whisper')]; "
+            "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")
+    env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src'), 'WHISPER_BACKEND': backend}
+    return subprocess.run([sys.executable, '-c', code], cwd=str(ROOT), env=env, capture_output=True, timeout=60)
+
+
+def test_check_mode_mlx_backend_imports_only_the_mlx_modules():
+    out = _check_with_fake_mlx('mlx-whisper')
+    assert out.returncode == 0, out.stderr
+    assert set(json.loads(out.stdout)) == {'mlx.core', 'mlx_whisper'}
+
+
+def test_check_mode_mlx_backend_fails_without_its_module():
+    out = _check_in_subprocess('mlx-whisper', ['mlx', 'mlx.core', 'mlx_whisper'])
+    assert out.returncode == 1
+    assert b'mlx' in out.stderr
+
+
+def test_check_mode_unset_backend_does_not_need_mlx():
+    for lib in ('ctranslate2', 'faster_whisper', 'onnxruntime', 'onnx_asr'):
+        pytest.importorskip(lib)
+    out = _check_in_subprocess(None, ['mlx', 'mlx.core', 'mlx_whisper'])
+    assert out.returncode == 0, out.stderr
+    assert not any(name.startswith('mlx') for name in json.loads(out.stdout))
+
+
+def test_prefetch_prints_start_progress_and_done(monkeypatch, capsys):
+    import parakeet_transcriber
+
+    def fake_prefetch(quantization, on_progress):
+        on_progress(5, 10)
+        return True
+
+    monkeypatch.setattr(parakeet_transcriber, 'prefetch_model', fake_prefetch)
+    assert helper_main.main(argv=['--prefetch-parakeet']) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events == [{'event': 'start', 'quantization': 'int8'},
+                      {'event': 'progress', 'done': 5, 'total': 10},
+                      {'event': 'done'}]
+
+
+def test_prefetch_fp32_and_failure_reporting(monkeypatch, capsys):
+    import parakeet_transcriber
+    seen = []
+
+    def failing(quantization, on_progress):
+        seen.append(quantization)
+        raise OSError('disk full')
+
+    monkeypatch.setattr(parakeet_transcriber, 'prefetch_model', failing)
+    assert helper_main.main(argv=['--prefetch-parakeet', '--quantization', 'fp32']) == 1
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert seen == [None]
+    assert events[-1] == {'event': 'error', 'message': 'disk full'}
+
+
+def test_prefetch_incomplete_copy_and_bad_args(monkeypatch, capsys):
+    import parakeet_transcriber
+    monkeypatch.setattr(parakeet_transcriber, 'prefetch_model', lambda q, cb: False)
+    assert helper_main.main(argv=['--prefetch-parakeet']) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])['event'] == 'error'
+    assert helper_main.main(argv=['--prefetch-parakeet', '--bogus']) == 2
+
+
+def test_prefetch_mlx_whisper_prints_start_progress_and_done(monkeypatch, capsys):
+    import mlx_whisper_transcriber
+
+    def fake_prefetch(model, on_progress):
+        on_progress(5, None)
+        return True
+
+    monkeypatch.setattr(mlx_whisper_transcriber, 'prefetch_model', fake_prefetch)
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--model', 'medium']) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events == [{'event': 'start', 'model': 'medium', 'repo': 'mlx-community/whisper-medium-mlx'},
+                      {'event': 'progress', 'done': 5, 'total': None},
+                      {'event': 'done'}]
+
+
+def test_prefetch_mlx_whisper_defaults_to_the_configured_model(monkeypatch, capsys):
+    import mlx_whisper_transcriber
+    monkeypatch.setenv('WHISPER_MODEL', 'turbo')
+    monkeypatch.setattr(mlx_whisper_transcriber, 'prefetch_model', lambda model, cb: True)
+    assert helper_main.main(argv=['--prefetch-mlx-whisper']) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[0])['repo'] == 'mlx-community/whisper-large-v3-turbo'
+
+
+def test_prefetch_mlx_whisper_errors(monkeypatch, capsys):
+    import mlx_whisper_transcriber
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--model', 'nope']) == 2
+    event = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert event['event'] == 'error' and 'supported: tiny' in event['message']
+
+    def failing(model, cb):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(mlx_whisper_transcriber, 'prefetch_model', failing)
+    assert helper_main.main(argv=['--prefetch-mlx-whisper']) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {'event': 'error', 'message': 'disk full'}
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--bogus']) == 2
+    assert helper_main.main(argv=['--prefetch-mlx-whisper', '--model']) == 2
+
+
 def test_check_mode_fails_naming_the_missing_module():
     code = ("import sys; sys.modules['ctranslate2'] = None; "
             "from transcribe_helper.__main__ import main; sys.exit(main(argv=['--check']))")
@@ -500,3 +642,24 @@ def test_clean_shutdown_near_the_join_budget_is_not_cut_by_the_watchdog(monkeypa
     server.finished.set()
     watchdog.join(timeout=WAIT_S)
     assert closed == [1] and forced == []
+
+
+def test_quiet_resource_tracker_silences_the_leak_warning_after_a_hard_exit():
+    code = (
+        "import os, sys\n"
+        "sys.path.insert(0, 'src')\n"
+        "from transcribe_helper.__main__ import quiet_resource_tracker\n"
+        "os.environ['PYTHONWARNINGS'] = 'error::DeprecationWarning'\n"
+        "quiet_resource_tracker()\n"
+        "quiet_resource_tracker()\n"
+        "print(os.environ['PYTHONWARNINGS'], flush=True)\n"
+        "import multiprocessing as mp\n"
+        "lock = mp.get_context('spawn').RLock()\n"
+        "os._exit(0)\n"
+    )
+    # The tracker outlives the child and writes to the inherited stderr, so read until it closes.
+    proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err = proc.communicate(timeout=30)
+    assert out.strip() == 'error::DeprecationWarning,ignore:resource_tracker:UserWarning'
+    assert 'leaked semaphore' not in err
+

@@ -26,7 +26,7 @@ import transcriber
 from changelog import load_sections, version_key
 import config
 from config import (
-    PARAKEET_MODEL_NAME, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET, is_keep_like, is_pending_review,
+    PARAKEET_MODEL_NAME, WHISPER_BACKEND_API, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, is_keep_like, is_pending_review,
     resolve_whisper_device,
 )
 from database.settings import registry_default
@@ -89,7 +89,7 @@ def _effective_whisper_config(db):
                         else setting('whisper_model'),
         # Effective device, not the raw env value: an unrecognized setting
         # transcribes on CPU, and the UI should say so (#605).
-        'whisperDevice': resolve_whisper_device(),
+        'whisperDevice': 'apple-gpu' if backend == WHISPER_BACKEND_MLX else resolve_whisper_device(),
         'whisperApiHost': None,
     }
 

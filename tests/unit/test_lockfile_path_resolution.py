@@ -1,4 +1,5 @@
 """The flask-key lockfile path is resolved at call time, not frozen at import."""
+
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('lockfile_path_test_')

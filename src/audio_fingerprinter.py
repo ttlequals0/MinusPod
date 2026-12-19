@@ -565,8 +565,15 @@ def _content_key(data):
     return hashlib.blake2b(data, digest_size=16).digest()
 
 
+def chromaprint_library_available():
+    """True when pyacoustid loaded libchromaprint, which decoding a stored fingerprint needs."""
+    return getattr(acoustid, 'chromaprint', None) is not None
+
+
 def _decode_chromaprint(fp_bytes):
     """acoustid's decode of a chromaprint, cached by content; raises as acoustid does."""
+    if not chromaprint_library_available():
+        raise RuntimeError("libchromaprint not found")
     decode = acoustid.chromaprint.decode_fingerprint
     return _PATTERN_CACHE.get_or_compute(('decode', decode, _content_key(fp_bytes)), lambda: decode(fp_bytes))
 
@@ -1223,11 +1230,16 @@ class AudioFingerprinter:
         self._fpcalc_path = self._find_fpcalc()
 
     def _find_fpcalc(self) -> str | None:
-        """Find the fpcalc binary."""
+        """Find the fpcalc binary; None, with fingerprinting off, also when libchromaprint did not load."""
+        if not chromaprint_library_available():
+            logger.warning("libchromaprint not found (on macOS set DYLD_FALLBACK_LIBRARY_PATH to its "
+                           "directory) - audio fingerprinting disabled")
+            return None
         # Check common locations
         paths = [
             '/usr/bin/fpcalc',
             '/usr/local/bin/fpcalc',
+            '/opt/homebrew/bin/fpcalc',
             'fpcalc'  # In PATH
         ]
 

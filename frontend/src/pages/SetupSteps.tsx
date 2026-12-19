@@ -110,7 +110,7 @@ function FinishStep({ llmConfigured }: { llmConfigured: boolean }) {
     try {
       await completeSetup();
       // Route first: the steps replace the app until the refreshed status reports setup complete.
-      if (openAi) void navigate('/settings#ai-models');
+      if (openAi) void navigate('/settings#llm-provider');
       await refreshStatus();
     } catch (err) {
       setError(getErrorMessage(err, 'Could not finish setup. Try again.'));
@@ -144,7 +144,7 @@ const TITLES: Record<StepName, string> = {
 function SetupSteps({ state }: { state: SetupState }) {
   // Fixed on first render so acknowledging the key does not change the step count.
   const [steps] = useState<StepName[]>(() => [
-    'address',
+    ...(state.baseUrl.source === 'app' ? [] : ['address' as const]),
     ...(state.encryptionKey.source === 'generated' && !state.encryptionKey.backupAcknowledged ? ['key' as const] : []),
     'finish',
   ]);

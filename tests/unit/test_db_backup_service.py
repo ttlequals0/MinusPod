@@ -163,7 +163,9 @@ def test_shared_destination_temp_symlink_cannot_redirect_snapshot(db, tmp_path, 
     def substitute_public_temp(database, path, **kwargs):
         (dest / TEMP_BACKUP_NAME).symlink_to(victim)
         assert path.parent.stat().st_mode & 0o777 == 0o700
-        assert path.stat().st_mode & 0o777 == 0o600
+        # Without /proc the snapshot goes to a private dir with no pre-created file.
+        if path.exists():
+            assert path.stat().st_mode & 0o777 == 0o600
         return snapshot(database, path, **kwargs)
 
     monkeypatch.setattr(db_backup_service, 'snapshot_database', substitute_public_temp)
@@ -267,27 +269,28 @@ def test_staging_cleanup_failure_does_not_block_snapshot(db, tmp_path, monkeypat
     stale.mkdir()
     old = time.time() - STALE_STAGING_SECONDS - 60
     os.utime(stale, (old, old))
-    original_lstat, original_scandir, original_rmtree = Path.lstat, os.scandir, shutil.rmtree
+    original_stat, original_scandir, original_rmdir = os.stat, os.scandir, os.rmdir
 
-    def lstat(path):
-        if path.name == stale.name and failure == 'disappeared':
-            original_rmtree(stale)
-        return original_lstat(path)
+    def stat_(path, *args, **kwargs):
+        if path == stale.name and failure == 'disappeared' and stale.exists():
+            shutil.rmtree(stale)
+        return original_stat(path, *args, **kwargs)
 
     def scandir(path):
         if (failure == 'inspect' and isinstance(path, int)
-                and Path(os.readlink(f'/proc/self/fd/{path}')).name == stale.name):
+                and (os.fstat(path).st_dev, os.fstat(path).st_ino)
+                == (stale.stat().st_dev, stale.stat().st_ino)):
             raise PermissionError('staging inspection unavailable')
         return original_scandir(path)
 
-    def rmtree(path, *args, **kwargs):
-        if failure == 'remove' and Path(path).name == stale.name:
+    def rmdir(path, *args, **kwargs):
+        if failure == 'remove' and path == stale.name:
             raise PermissionError('staging removal unavailable')
-        return original_rmtree(path, *args, **kwargs)
+        return original_rmdir(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, 'lstat', lstat)
+    monkeypatch.setattr(os, 'stat', stat_)
     monkeypatch.setattr(os, 'scandir', scandir)
-    monkeypatch.setattr(shutil, 'rmtree', rmtree)
+    monkeypatch.setattr(os, 'rmdir', rmdir)
     db.set_setting('audio_bitrate', '96k')
     summary = backup_now(db)
     assert summary['mode'] == 'overwrite'
@@ -301,19 +304,18 @@ def test_untrusted_staging_preserves_prior_backup_and_closes_descriptors(
     db.set_setting('db_backup_dest', str(dest))
     backup_now(db)
     before = (dest / FIXED_BACKUP_NAME).read_bytes()
-    mkdtemp = db_backup_service.tempfile.mkdtemp
+    mkdir = os.mkdir
     fstat = os.fstat
     open_fd = os.open
     stage_inode = None
     opened = []
 
-    def create_untrusted_stage(**kwargs):
+    def create_untrusted_stage(name, mode=0o777, *, dir_fd=None):
         nonlocal stage_inode
-        path = mkdtemp(**kwargs)
-        stage_inode = os.stat(path).st_ino
+        mkdir(name, mode, dir_fd=dir_fd)
+        stage_inode = os.stat(name, dir_fd=dir_fd).st_ino
         if unsafe_stage == 'permissions':
-            os.chmod(path, 0o755)
-        return path
+            os.chmod(name, 0o755, dir_fd=dir_fd)
 
     def inspect_stage(fd):
         result = fstat(fd)
@@ -328,7 +330,7 @@ def test_untrusted_staging_preserves_prior_backup_and_closes_descriptors(
         opened.append(fd)
         return fd
 
-    monkeypatch.setattr(db_backup_service.tempfile, 'mkdtemp', create_untrusted_stage)
+    monkeypatch.setattr(os, 'mkdir', create_untrusted_stage)
     monkeypatch.setattr(os, 'fstat', inspect_stage)
     monkeypatch.setattr(os, 'open', record_open)
     with pytest.raises(ValueError, match='staging directory is not private'):
@@ -340,20 +342,223 @@ def test_untrusted_staging_preserves_prior_backup_and_closes_descriptors(
             fstat(fd)
 
 
-def test_unavailable_descriptor_paths_preserve_prior_backup(db, tmp_path, monkeypatch):
+@pytest.fixture
+def no_proc_fd(monkeypatch):
+    monkeypatch.setattr(db_backup_service, '_FD_ROOT', Path('/nonexistent/proc/self/fd'))
+
+
+def test_backup_without_proc_fd_overwrites_and_leaves_no_staging(db, tmp_path, no_proc_fd):
+    dest = tmp_path / 'backups'
+    db.set_setting('db_backup_dest', str(dest))
+    backup_now(db)
+    db.set_setting('audio_bitrate', '96k')
+    summary = backup_now(db)
+    assert summary['mode'] == 'overwrite'
+    assert _read_setting_from_backup(dest / FIXED_BACKUP_NAME, 'audio_bitrate') == '96k'
+    assert list(dest.iterdir()) == [dest / FIXED_BACKUP_NAME]
+
+
+def test_backup_without_proc_fd_rotates_and_prunes(db, tmp_path, no_proc_fd):
+    dest = tmp_path / 'backups'
+    db.set_setting('db_backup_dest', str(dest))
+    db.set_setting('db_backup_keep_count', '2')
+    for _ in range(3):
+        summary = backup_now(db)
+    names = sorted(p.name for p in dest.iterdir())
+    assert summary['mode'] == 'rotate'
+    assert len(names) == 2 and all(ROTATED_NAME_RE.match(n) for n in names)
+
+
+def _data_dir_leftovers(db):
+    return [p for p in Path(db.data_dir).iterdir() if p.name.startswith('.minuspod-snapshot-')]
+
+
+@pytest.mark.parametrize('keep', ['1', '3'])
+def test_backup_without_proc_fd_leaves_no_private_staging(db, tmp_path, no_proc_fd, keep):
+    dest = tmp_path / 'backups'
+    db.set_setting('db_backup_dest', str(dest))
+    db.set_setting('db_backup_keep_count', keep)
+    summary = backup_now(db)
+    assert _data_dir_leftovers(db) == []
+    assert list(dest.iterdir()) == [Path(summary['path'])]
+    with sqlite3.connect(summary['path']) as conn:
+        assert conn.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+
+
+def test_backup_without_proc_fd_never_opens_a_path_under_the_destination(
+        db, tmp_path, monkeypatch, no_proc_fd):
+    dest = tmp_path / 'parent' / 'backups'
+    db.set_setting('db_backup_dest', str(dest))
+    backup_now(db)
+    decoy = tmp_path / 'decoy'
+    decoy.mkdir()
+    snapshot = db_backup_service.snapshot_database
+    seen = []
+
+    def swap_then_snapshot(database, path, **kwargs):
+        seen.append(Path(path))
+        parent = tmp_path / 'parent'
+        parent.rename(tmp_path / 'parent-moved')
+        parent.symlink_to(decoy, target_is_directory=True)
+        return snapshot(database, path, **kwargs)
+
+    monkeypatch.setattr(db_backup_service, 'snapshot_database', swap_then_snapshot)
+    try:
+        backup_now(db)
+    except Exception:
+        pass
+    assert list(decoy.iterdir()) == []
+    assert seen and not any(str(tmp_path / 'parent') in str(p) for p in seen)
+    moved = tmp_path / 'parent-moved' / 'backups'
+    assert list(moved.iterdir()) == [moved / FIXED_BACKUP_NAME]
+    assert _data_dir_leftovers(db) == []
+
+
+def test_backup_without_proc_fd_copy_failure_cleans_up_and_keeps_prior_backup(
+        db, tmp_path, monkeypatch, no_proc_fd):
     dest = tmp_path / 'backups'
     db.set_setting('db_backup_dest', str(dest))
     backup_now(db)
     before = (dest / FIXED_BACKUP_NAME).read_bytes()
-    is_dir = db_backup_service.Path.is_dir
-    monkeypatch.setattr(db_backup_service.Path, 'is_dir',
-                        lambda path: False if str(path) == '/proc/self/fd' else is_dir(path))
 
-    with pytest.raises(RuntimeError, match='Scheduled backups require Linux'):
+    def fail_copy(*_args, **_kwargs):
+        raise OSError('copy failed')
+
+    monkeypatch.setattr(db_backup_service, '_copy_into_dir', fail_copy)
+    with pytest.raises(OSError, match='copy failed'):
         backup_now(db)
-
     assert (dest / FIXED_BACKUP_NAME).read_bytes() == before
     assert list(dest.iterdir()) == [dest / FIXED_BACKUP_NAME]
+    assert _data_dir_leftovers(db) == []
+
+
+def _pin(path):
+    return db_backup_service._ensure_dest_dir(path)
+
+
+def _swap_for_decoy(pinned, decoy):
+    """Move `pinned` aside and put a symlink to `decoy` at its path; returns the moved directory."""
+    moved = pinned.with_name(pinned.name + '-moved')
+    pinned.rename(moved)
+    pinned.symlink_to(decoy)
+    return moved
+
+
+def _rotated(stamp):
+    return f'minuspod-backup-auto-{stamp}.db'
+
+
+def test_next_rotated_name_skips_taken_names_without_proc_fd(tmp_path, no_proc_fd):
+    dest = tmp_path / 'd'
+    dest.mkdir()
+    now = datetime(2030, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    (dest / _rotated('20300102-030405')).write_text('x')
+    (dest / _rotated('20300102-030406')).symlink_to(tmp_path / 'missing')
+    fd = _pin(dest)
+    try:
+        assert db_backup_service._next_rotated_name(fd, now) == _rotated('20300102-030407')
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.parametrize('keep', [1, 2])
+def test_prune_rotated_works_through_fd_without_proc_fd(tmp_path, no_proc_fd, keep):
+    dest = tmp_path / 'd'
+    dest.mkdir()
+    names = [_rotated(f'2030010{n}-000000') for n in range(1, 5)]
+    for name in names:
+        (dest / name).write_text('x')
+    (dest / FIXED_BACKUP_NAME).write_text('x')
+    (dest / 'unrelated.txt').write_text('x')
+    fd = _pin(dest)
+    try:
+        pruned = db_backup_service._prune_rotated(fd, keep, keep_name=names[-1])
+    finally:
+        os.close(fd)
+    left = sorted(p.name for p in dest.iterdir())
+    if keep == 1:
+        assert pruned == 3
+        assert left == sorted([names[-1], FIXED_BACKUP_NAME, 'unrelated.txt'])
+    else:
+        assert pruned == 3
+        assert left == sorted(names[2:] + ['unrelated.txt'])
+
+
+def test_prune_and_name_lookup_ignore_a_swapped_ancestor_symlink(tmp_path, no_proc_fd):
+    dest = tmp_path / 'd'
+    dest.mkdir()
+    old = _rotated('20300101-000000')
+    new = _rotated('20300102-000000')
+    for name in (old, new, FIXED_BACKUP_NAME):
+        (dest / name).write_text('pinned')
+    decoy = tmp_path / 'decoy'
+    decoy.mkdir()
+    for name in (old, new, FIXED_BACKUP_NAME):
+        (decoy / name).write_text('decoy')
+    fd = _pin(dest)
+    try:
+        moved = _swap_for_decoy(dest, decoy)
+        assert db_backup_service._next_rotated_name(
+            fd, datetime(2030, 1, 2, 0, 0, 0, tzinfo=timezone.utc)) == _rotated('20300102-000001')
+        db_backup_service._prune_rotated(fd, 1, keep_name=new)
+    finally:
+        os.close(fd)
+    assert sorted(p.name for p in moved.iterdir()) == sorted([new, FIXED_BACKUP_NAME])
+    assert sorted(p.name for p in decoy.iterdir()) == sorted([old, new, FIXED_BACKUP_NAME])
+    assert all(p.read_text() == 'decoy' for p in decoy.iterdir())
+
+
+@pytest.mark.parametrize('child_type', ['file', 'nested-dir', 'link-out'])
+def test_stale_staging_sweep_works_through_fd_without_proc_fd(tmp_path, no_proc_fd, child_type):
+    dest = tmp_path / 'd'
+    dest.mkdir()
+    stale = dest / '.minuspod-backup-old'
+    stale.mkdir()
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'keep').write_text('keep')
+    if child_type == 'file':
+        (stale / TEMP_BACKUP_NAME).write_text('x')
+    elif child_type == 'nested-dir':
+        (stale / 'sub').mkdir()
+        (stale / 'sub' / 'f').write_text('x')
+    else:
+        (stale / 'link').symlink_to(outside)
+    recent = dest / '.minuspod-backup-new'
+    recent.mkdir()
+    old = time.time() - STALE_STAGING_SECONDS - 60
+    for path in (*stale.rglob('*'), stale):
+        os.utime(path, (old, old), follow_symlinks=False)
+    fd = _pin(dest)
+    try:
+        db_backup_service._sweep_stale_staging_dirs(fd)
+    finally:
+        os.close(fd)
+    assert not stale.exists()
+    assert recent.exists()
+    assert (outside / 'keep').read_text() == 'keep'
+
+
+def test_stale_staging_sweep_ignores_a_swapped_ancestor_symlink(tmp_path, no_proc_fd):
+    dest = tmp_path / 'd'
+    dest.mkdir()
+    decoy = tmp_path / 'decoy'
+    decoy.mkdir()
+    old = time.time() - STALE_STAGING_SECONDS - 60
+    for root in (dest, decoy):
+        stale = root / '.minuspod-backup-old'
+        stale.mkdir()
+        (stale / 'f').write_text(root.name)
+        os.utime(stale / 'f', (old, old))
+        os.utime(stale, (old, old))
+    fd = _pin(dest)
+    try:
+        moved = _swap_for_decoy(dest, decoy)
+        db_backup_service._sweep_stale_staging_dirs(fd)
+    finally:
+        os.close(fd)
+    assert not (moved / '.minuspod-backup-old').exists()
+    assert (decoy / '.minuspod-backup-old' / 'f').read_text() == 'decoy'
 
 
 def test_directory_creation_swap_does_not_chmod_or_write_unrelated_directory(

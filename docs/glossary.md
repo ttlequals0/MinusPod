@@ -219,6 +219,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **MP3 stream copy** - An opt-in cut path that preserves source-coded MP3 audio outside splice transitions and falls back to re-encoding when the cut is incompatible or fails validation. [Configuration > Output audio](configuration.md#output-audio)
 
+**MLX Whisper** - Whisper running on the Apple GPU through the `mlx-whisper` package, available only on Apple silicon Macs. It runs in the transcription helper process and is selected with `WHISPER_BACKEND=mlx-whisper`. [Transcription > MLX Whisper](transcription.md#mlx-whisper-apple-gpu)
+
 **Mark action** - A segment action that leaves the audio intact and publishes a skippable chapter when chapters are enabled. Keep leaves the audio intact without an ad chapter. [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters)
 
 **Not this ad (audio match)** - The button on a row in a pattern's Recent matches that sends a reject correction for that episode and marks the match. A rejected match stays in the history but no longer counts toward the pattern's matches or mean similarity. [How It Works > Audio fingerprints](how-it-works.md#audio-fingerprints)
@@ -429,7 +431,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Transcript differential** - Comparing the locally transcribed audio with a publisher transcript to find speech absent from the publisher's copy. Gaps need corroboration before they can be cut. [Upstream Transcript Differential](transcript-differential.md)
 
-**Transcription backend** - The engine that turns audio into timed words: faster-whisper, Parakeet, or a remote OpenAI-compatible API. Chosen by `WHISPER_BACKEND` or in Settings > Transcription. [Transcription](transcription.md)
+**Transcription backend** - The engine that turns audio into timed words: faster-whisper, Parakeet, MLX Whisper (Apple silicon Macs), or a remote OpenAI-compatible API. Chosen by `WHISPER_BACKEND` or in Settings > Transcription. [Transcription](transcription.md)
 
 **Transcription helper** - The separate process, `python -m transcribe_helper`, that holds the local transcription model and decodes. It exits when the idle model unloads. [Transcription > The transcription helper process](transcription.md#the-transcription-helper-process)
 

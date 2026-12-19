@@ -26,7 +26,7 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-CSRF-
 - `PUT /auth/password` is exempt: initial setup uses `X-MinusPod-Setup-Token` when a token is required, and a later change requires `currentPassword`.
 - Logout can clear stale unauthenticated state, but an authenticated logout still needs CSRF.
 
-`GET /api/v1/auth/status` needs no sign-in and returns `passwordSet`, `authenticated`, `setupRequired`, `setupAccess`, `setupTokenSource` and `setupComplete`.
+`GET /api/v1/auth/status` needs no sign-in and returns `passwordSet`, `authenticated`, `setupRequired`, `setupAccess`, `setupTokenSource`, `setupLogLocation` and `setupComplete`.
 
 - `setupRequired` is true when the server requires a password (`MINUSPOD_REQUIRE_AUTH`) and none is set.
 - `setupComplete` is true once first-run setup is finished, the same value as `complete` in `GET /api/v1/setup/state`. It is null unless the caller is signed in.
@@ -38,7 +38,8 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) need an `X-CSRF-
   - `token`: send the setup token in `X-MinusPod-Setup-Token`. It is `MINUSPOD_SETUP_TOKEN`, or a one-time token the server generated and logged at startup. A generated token is asked for through a reverse proxy (a request with `X-Forwarded-For` or `Forwarded`). A generated token is also asked for from any other address (including the `100.64.0.0/10` range Tailscale uses), or when `MINUSPOD_SETUP_TOKEN_REQUIRED` is true.
   - `unavailable`: a remote caller and no token could be generated or read. Set `MINUSPOD_SETUP_TOKEN` and run `docker compose up -d`, or use the server itself.
 - `setupTokenSource` says where the token comes from: `env` (`MINUSPOD_SETUP_TOKEN`), `generated` (read it with `docker compose logs minuspod`) or `null`. The token itself is never returned.
-- Once a password is set, `setupAccess` and `setupTokenSource` are `null`.
+- `setupLogLocation` says where the server logs a generated token: `container` (Docker), `file` (`MINUSPOD_LOG_FILE` is set) or `console` (the terminal or service that started MinusPod). It is a category, never a path.
+- Once a password is set, `setupAccess`, `setupTokenSource` and `setupLogLocation` are `null`.
 - A wrong setup token gets a 403 and does not count toward the route's limit of 3 requests per hour. Five wrong tokens from a public IP address lock that address out for 15 minutes with a 429 that carries `Retry-After`.
 - Setting `MINUSPOD_SETUP_TOKEN` applies the same check when required auth is off.
 
@@ -46,7 +47,7 @@ First-run setup routes (all need authentication, and writes need CSRF):
 
 - `GET /api/v1/setup/state` - Setup progress. Installs that had a password or a feed before this existed read as complete. Fields:
   - `complete`.
-  - `baseUrl` (`value` and `source`: `env`, `saved` or `default`).
+  - `baseUrl` (`value` and `source`: `env`, `saved`, `app` or `default`).
   - `encryptionKey` (`source`: `env`, `generated` or `none`, and `backupAcknowledged`).
   - `llmConfigured` (true when the LLM provider is `none`, or a model and any needed key are set).
 - `POST /api/v1/setup/complete` - Mark setup finished.
@@ -511,12 +512,13 @@ Key endpoints:
   - `reviewerNeedsLlm` is true when the reviewer is on but its route resolves to System One, so it does not run.
   - `llmEnabled` is false when `llmProvider` is `none`.
   - `reviewLinksInNotes` reports whether served episode descriptions carry the review and rate links. `feedItunesBlock` reports whether every served feed carries `itunes:block` (default on). Set both with `PUT /api/v1/settings/ad-detection`.
+  - `allowPublicProcessing` reports whether a podcast app request without a feed key can start processing an episode that is not processed yet. `MINUSPOD_ALLOW_PUBLIC_PROCESSING` supplies the default, and a value saved with `PUT /api/v1/settings/ad-detection` wins. It has no effect while `feedAuthEnabled` is true, because a keyed request can always start processing.
   - `processingSummaryInNotes` reports whether served episode descriptions end with a processing summary: a cut line such as `3 ads removed (4:12)` and a `Mode: Standard` line. Set it with `PUT /api/v1/settings/ad-detection`.
   - `usePublisherAssets` reports whether Skip ad detection feeds use the publisher's transcript and chapters instead of Whisper and the chapter model (default off). Set it with `PUT /api/v1/settings/ad-detection`; it does not rebuild served feeds. Processing stats on an episode's runs add `transcriptSource`, `upstreamTranscript` and `chaptersSource`.
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
-- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. It answers 400 for an invalid address and 409 while the `BASE_URL` environment variable is set, and is limited to 30/hour. Session only (an API token gets 403). Each change is logged with the old and new address. The effective value and its source (`baseUrlSource`: `env`, `saved` or `default`) are also in `settings` of `GET /api/v1/system/status`.
+- `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. It answers 400 for an invalid address and 409 while the `BASE_URL` environment variable is set, and is limited to 30/hour. Session only (an API token gets 403). Each change is logged with the old and new address. The effective value and its source (`baseUrlSource`: `env`, `saved`, `app` or `default`) are also in `settings` of `GET /api/v1/system/status`.
 - `GET/PUT /api/v1/settings/retention` - Get or update retention configuration. Omitted fields keep their value. See [Unfetched-episode retention](configuration.md#unfetched-episode-retention).
   - `retentionDays`: how long the processed audio survives.
   - `originalRetentionDays`: how long the pre-cut original survives. The server clamps it to `retentionDays` on save.
@@ -559,8 +561,9 @@ Key endpoints:
     - `parakeetCpuWorkers` (integer 1 to 16, default 1): how many Parakeet 30 second windows decode at once on CPU, at about 0.4 GB more RAM per extra window. Applies from the next transcription. `GET /api/v1/settings` also returns the read-only `parakeetCpuWorkersApplies`, true only while the backend is local Parakeet on CPU.
     - `tailRetranscribeMinSeconds` and `tailRetranscribeMaxSeconds` (0 to 7200 seconds, defaults 10 and 600): length range of an untranscribed episode tail that is re-transcribed without voice-activity filtering. A minimum above the maximum is a 400.
     - `whisperCpuThreads` (integer 0 to 64, default 0, seeded from `WHISPER_CPU_THREADS`): threads local faster-whisper uses on the CPU. 0 keeps the engine default of 4. It is ignored on CUDA, and a change reloads the model on the next transcription. `GET /api/v1/settings` also returns the read-only `whisperCpuThreadsApplies`, true only when the backend is local faster-whisper and the selected device is CPU. A load-time fall back from CUDA to CPU still uses the count, and the flag does not show it.
-    - `gpuTranscribeMaxConcurrent` (integer 1 to 8, default 1, seeded from `GPU_TRANSCRIBE_MAX_CONCURRENT`): caps local CUDA decodes at once. Applies from the next transcription. `GET /api/v1/settings` also returns the read-only `gpuTranscribeMaxConcurrentApplies`, true only when the transcription device is CUDA.
-    - `whisperDevice` (`auto`, `cpu` or `cuda`, seeded from `WHISPER_DEVICE`): device for both local backends. `auto` uses CUDA when a GPU is usable. `cuda` returns 400 when none is (`whisperDeviceCudaAvailable` in `GET /api/v1/settings` reports it). A change reloads the local models on the next transcription and never interrupts a run in progress. It is the configured value; the status endpoint's `whisperDevice` stays the effective device.
+    - `gpuTranscribeMaxConcurrent` (integer 1 to 8, default 1, seeded from `GPU_TRANSCRIBE_MAX_CONCURRENT`): caps local CUDA decodes at once. Applies from the next transcription. `GET /api/v1/settings` also returns the read-only `gpuTranscribeMaxConcurrentApplies`, true only when the transcription device is CUDA and the backend is not `mlx-whisper`.
+    - `whisperBackend` (`local`, `parakeet`, `mlx-whisper` or `openai-api`, from `WHISPER_BACKEND`): with no stored value and no `WHISPER_BACKEND`, an install that has the Parakeet packages but not faster-whisper uses `parakeet`, and so does macOS whenever the Parakeet packages are installed. Selecting a local backend whose packages are missing returns 400 (`whisperLocalAvailable`, `whisperParakeetAvailable` and `whisperMlxAvailable` in `GET /api/v1/settings` report them; `mlx-whisper` installs only on Apple silicon Macs); re-sending the stored value is accepted.
+    - `whisperDevice` (`auto`, `cpu` or `cuda`, seeded from `WHISPER_DEVICE`): device for the faster-whisper and Parakeet backends; `mlx-whisper` ignores it and the status endpoint reports its `whisperDevice` as `apple-gpu`. `auto` uses CUDA when a GPU is usable. `cuda` returns 400 when none is (`whisperDeviceCudaAvailable` in `GET /api/v1/settings` reports it). A change reloads the local models on the next transcription and never interrupts a run in progress. It is the configured value; the status endpoint's `whisperDevice` stays the effective device.
   - Display preferences for the web UI: `dateFormat` (`auto`, `mdy`, `dmy`, `iso`), `timeFormat` (`auto`, `12h`, `24h`) and `weekStart` (`auto`, `sunday`, `monday`, `saturday`, `friday`). All default to `auto`, which follows the browser locale. Any other value is a 400.
   - Running jobs when a provider account changes:
     - `affectedRunsAction` (`requeue` or `cancel`, default `requeue`; anything else is a 400 and nothing is saved) says what to do with running jobs bound to an account the save replaces. An account is replaced by a changed endpoint for a provider type, a changed endpoint for the secondary provider, or a changed secondary provider type. A save that moves no account ignores it. Choosing a different primary provider type moves no job.

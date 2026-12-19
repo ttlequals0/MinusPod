@@ -326,16 +326,57 @@ def test_mp3_with_valid_key_reaches_handler(client, db):
     assert resp.status_code != 401
 
 
-def test_public_request_cannot_start_processing_when_disabled(client, db, monkeypatch):
+def _set_public_processing(db, allowed):
+    db.set_setting('allow_public_processing', 'true' if allowed else 'false',
+                   is_default=False)
+
+
+def test_public_request_cannot_start_processing_when_disabled(client, db):
     _set_auth(db, False)
+    _set_public_processing(db, False)
     _seed_feed(db, 'public-feed')
-    monkeypatch.setenv('MINUSPOD_ALLOW_PUBLIC_PROCESSING', 'false')
 
     with patch('main_app.processing.start_background_processing') as start:
         response = client.get('/episodes/public-feed/abcdefabcdef.mp3')
 
     assert response.status_code == 503
+    assert response.get_data(as_text=True) == 'Public requests cannot start episode processing'
     assert not start.called
+
+
+def test_public_request_passes_gate_when_allowed(client, db):
+    _set_auth(db, False)
+    _set_public_processing(db, True)
+    _seed_feed(db, 'public-feed')
+
+    response = client.get('/episodes/public-feed/abcdefabcdef.mp3')
+
+    assert 'Public requests cannot' not in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize('allowed', [True, False])
+def test_keyed_request_passes_gate_whatever_the_setting(client, db, allowed):
+    _set_auth(db, True)
+    _set_public_processing(db, allowed)
+    _seed_feed(db, 'auth-feed', key=KEY)
+
+    response = client.get(f'/episodes/auth-feed/abcdefabcdef.mp3?key={KEY}')
+
+    assert response.status_code != 401
+    assert 'Public requests cannot' not in response.get_data(as_text=True)
+
+
+def test_allow_public_processing_api_round_trip(client, db):
+    resp = client.put('/api/v1/settings/ad-detection',
+                      json={'allowPublicProcessing': False})
+    assert resp.status_code == 200
+    assert db.get_setting('allow_public_processing') == 'false'
+    settings = client.get('/api/v1/settings').get_json()
+    assert settings['allowPublicProcessing'] == {'value': False, 'isDefault': False}
+    assert 'allowPublicProcessing' in settings['defaults']
+
+    client.put('/api/v1/settings/ad-detection', json={'allowPublicProcessing': True})
+    assert client.get('/api/v1/settings').get_json()['allowPublicProcessing']['value'] is True
 
 
 def test_cover_with_path_key_200(client, db):

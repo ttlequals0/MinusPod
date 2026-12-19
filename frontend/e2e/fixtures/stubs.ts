@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { AUDIOBOOKSHELF_OFF } from '../../src/api/audiobookshelfDefaults';
+import type { SetupState } from './setup-api';
 
 // API bodies the AdSieve specs stub the same way.
 
@@ -93,3 +94,60 @@ export async function mockPatterns(page: Page, patterns: { length: number }) {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
+
+// Bodies for the Settings page specs that mock every call it makes.
+const idleProvider = { configured: false, source: 'none' };
+export const providers = {
+  cryptoReady: true, anthropic: idleProvider, openai: idleProvider, openrouter: idleProvider, whisper: idleProvider,
+  ollama: idleProvider, typesafe: idleProvider, 'systemone-compatible': idleProvider,
+};
+export const systemStatus = {
+  status: 'ok', version: '0.0.0-test', uptime: 1, feeds: { total: 1 }, episodes: { total: 0, byStatus: {} }, storage: { usedMb: 0, fileCount: 0 },
+  settings: { retentionDays: 30, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: 'https://example.com', baseUrlSource: 'saved' },
+  stats: { totalTimeSaved: 0, totalInputTokens: 0, totalOutputTokens: 0, totalLlmCost: 0 },
+};
+export const replacementAudio = { source: 'default', canRevert: false, exists: true, sizeBytes: 44, updatedAt: 1, durationSeconds: 0, channels: 1, sampleRateHz: 8000 };
+// Header-only WAV (zero samples) for the replacement-audio player.
+export const emptyWav = Buffer.from('524946462400000057415645666d74201000000001000100401f0000401f0000010008006461746100000000', 'hex');
+export const dashboardStats = {
+  totalEpisodesProcessed: 0, totalRuns: 0, episodesWithTimeSaved: 0, avgTimeSavedSeconds: 0, minTimeSavedSeconds: 0, maxTimeSavedSeconds: 0,
+  totalTimeSavedSeconds: 0, avgAdsRemoved: 0, minAdsRemoved: 0, maxAdsRemoved: 0, totalAdsRemoved: 0, avgCostPerEpisode: 0,
+  minCostPerEpisode: 0, maxCostPerEpisode: 0, avgProcessingTimeSeconds: 0, minProcessingTimeSeconds: 0, maxProcessingTimeSeconds: 0,
+  avgEpisodeLengthSeconds: 0, minEpisodeLengthSeconds: 0, maxEpisodeLengthSeconds: 0, totalInputTokens: 0, totalOutputTokens: 0,
+  totalLlmCost: 0, avgInputTokens: 0, avgOutputTokens: 0, avgAudioCuesDetected: 0, minAudioCuesDetected: 0, maxAudioCuesDetected: 0,
+  totalAudioCuesDetected: 0,
+};
+export const onePixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+const setupState: SetupState = {
+  complete: true, baseUrl: { value: 'https://example.com', source: 'saved' },
+  encryptionKey: { source: 'env', backupAcknowledged: true }, llmConfigured: false,
+};
+
+export const settingsPageStubs: Record<string, unknown> = {
+  '/stats/dashboard': dashboardStats,
+  '/episodes/pending-recuts': { count: 0, episodes: [] },
+  '/feeds/example-podcast/episodes': { episodes: [], total: 0 },
+  '/feeds/example-podcast/cue-templates': [],
+  '/settings/update-check': { enabled: true, channel: 'stable' },
+  '/settings/community-sync': syncStatus('contribute'),
+  '/community-patterns/sync-status': syncStatus('contribute'),
+  '/changelog': { current: '0.0.0-test', sections: [] },
+  '/community-patterns/snapshots': { snapshots: [] },
+  '/health': { status: 'ok', version: '0.0.0-test' },
+  '/system/updates': { current: { version: '0.0.0-test' }, stable: null, edge: null, channel: 'stable', updateAvailable: false },
+  '/system/status': systemStatus,
+  '/settings/youtube': youtubeSettings,
+  '/settings/gpodder': gpodderSettings,
+  '/settings/notifications/email': emailSettings,
+  '/settings/notifications/timezone': { timezone: 'UTC' },
+  '/settings/replacement-audio': replacementAudio,
+  '/settings/db-backup': {
+    enabled: false, cron: '0 3 * * *', dest: '', effectiveDest: '/app/data/backups', destWritable: true, destError: null,
+    keepCount: 7, lastRun: null, lastError: null, lastSummary: null,
+  },
+  '/setup/state': setupState,
+  '/settings/providers': providers,
+  '/settings/reviewer': { updatePatternsFromReviewerAdjustments: false, minTrimThreshold: 0, parallelAds: 1, parallelAdsDefault: 1 },
+  '/settings/retention': { retentionDays: 30, originalRetentionDays: 30, enabled: true, unfetchedRetentionDays: 0, fetchedRetentionGraceDays: 7 },
+  '/settings/audio': { keepOriginalAudio: false },
+};

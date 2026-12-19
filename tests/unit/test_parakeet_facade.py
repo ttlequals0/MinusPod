@@ -16,6 +16,7 @@ import parakeet_transcriber as pt
 import run_context
 from transcriber import helper
 from transcriber.helper import HelperClient
+from utils import helper_model
 from utils.errors import HelperRestartedError, ModelLoadError
 
 Singleton = pt.ParakeetModelSingleton
@@ -85,7 +86,7 @@ def fake(monkeypatch, tmp_path):
         return env.fetch_result
 
     monkeypatch.setenv('HF_HOME', str(tmp_path))
-    monkeypatch.setattr(pt, '_helper_client', lambda: client)
+    monkeypatch.setattr(helper_model, 'helper_client', lambda: client)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: env.device)
     monkeypatch.setattr(pt, 'whisper_device_is_auto', lambda: env.auto)
     monkeypatch.setattr(pt, 'note_auto_cuda_failure', lambda: env.noted.append(1))
@@ -393,7 +394,7 @@ def live(monkeypatch, tmp_path):
         client=client, spawned=spawned, discarded=[], fetch_result=(True, False),
         model_dir=str(tmp_path / 'parakeet' / pt.PARAKEET_MODEL_NAME))
     monkeypatch.setenv('HF_HOME', str(tmp_path))
-    monkeypatch.setattr(pt, '_helper_client', lambda: client)
+    monkeypatch.setattr(helper_model, 'helper_client', lambda: client)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
     monkeypatch.setattr(pt, 'whisper_device_is_auto', lambda: False)
     monkeypatch.setattr(pt, '_restore_backup', lambda model_dir: None)

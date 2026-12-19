@@ -4,7 +4,7 @@
 
 ---
 
-This guide runs MinusPod on a Mac with an Apple Silicon chip, with fast Parakeet transcription done by a small server on the Mac itself.
+The [macOS app](installation.md#macos-app) is the simplest way to run MinusPod on an Apple Silicon Mac and needs no Docker. This guide is the Docker alternative, with fast Parakeet transcription done by a small server on the Mac itself.
 
 > **Untested.** This guide was written from the documentation and source code of MinusPod and of the Parakeet server it uses. It has not been run on a Mac. Not yet checked: that the container can reach a server bound to the Mac's loopback address, the transcription speed, and whether the server's handling of pauses affects ad detection. Please report what you find.
 

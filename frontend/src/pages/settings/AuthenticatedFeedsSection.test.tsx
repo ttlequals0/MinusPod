@@ -302,3 +302,32 @@ describe('AuthenticatedFeedsSection deep link', () => {
     expect(await screen.findByRole('heading', { name: 'Download history' })).toBeDefined();
   });
 });
+
+describe('AuthenticatedFeedsSection public processing switch', () => {
+  const label = 'Start processing when an episode is played';
+
+  it('reflects the saved value and saves a change', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({ allowPublicProcessing: { value: true, isDefault: true } }));
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: label });
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ allowPublicProcessing: false }));
+  });
+
+  it('says it has no effect while a key is required', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({
+      allowPublicProcessing: { value: false, isDefault: false },
+      feedAuthEnabled: { value: true, isDefault: false },
+    }));
+    renderSection();
+    expect(await screen.findByText(/No effect while a key is required in feed URLs\./)).toBeDefined();
+  });
+
+  it('omits the no-effect note while feed keys are off', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({ allowPublicProcessing: { value: false, isDefault: false } }));
+    renderSection();
+    await screen.findByRole('switch', { name: label });
+    expect(screen.queryByText(/No effect while a key/)).toBeNull();
+  });
+});

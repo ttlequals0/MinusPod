@@ -1,6 +1,6 @@
 import { apiRequest } from './client';
 
-type BaseUrlSource = 'env' | 'saved' | 'default';
+type BaseUrlSource = 'env' | 'saved' | 'app' | 'default';
 
 export interface SetupState {
   complete: boolean;
@@ -14,7 +14,7 @@ export const SETUP_STATE_QUERY_KEY = ['setup', 'state'] as const;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // True only for a source value the UI knows how to show.
-export const isBaseUrlSource = (v: unknown): v is BaseUrlSource => v === 'env' || v === 'saved' || v === 'default';
+export const isBaseUrlSource = (v: unknown): v is BaseUrlSource => v === 'env' || v === 'saved' || v === 'app' || v === 'default';
 
 function parseSetupState(raw: unknown): SetupState {
   const r = isRecord(raw) ? raw : null;

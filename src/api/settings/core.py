@@ -2,6 +2,7 @@
 
 import os
 from flask import request
+import transcriber
 from api import (
     api, log_request, json_response, error_response,
     get_database, coded_error_response, limiter,
@@ -22,7 +23,7 @@ from config import (
     AD_REVIEWER_PARALLEL_ADS_MIN,
     AD_REVIEWER_PARALLEL_ADS_MAX,
     coerce_bool_setting,
-    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET, resolve_whisper_device,
+    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, resolve_whisper_device,
     resolve_tail_retranscribe_tunables,
     global_hold_for_review,
     ad_chapter_compat_view,
@@ -178,6 +179,9 @@ def _build_settings_payload():
         registry_default('artwork_watermark_enabled'))
     artwork_watermark_enabled = (
         artwork_watermark_value.lower() in ('true', '1', 'yes'))
+    allow_public_processing = coerce_bool_setting(common._setting_value(
+        settings, 'allow_public_processing',
+        registry_default('allow_public_processing')))
     artwork_badge_position = common._setting_value(
         settings, 'artwork_badge_position',
         registry_default('artwork_badge_position'))
@@ -695,6 +699,8 @@ def _build_settings_payload():
             'process_new_episodes_first', process_new_episodes_first),
         'artworkWatermarkEnabled': _sv(
             'artwork_watermark_enabled', artwork_watermark_enabled),
+        'allowPublicProcessing': _sv(
+            'allow_public_processing', allow_public_processing),
         'artworkBadgePosition': _sv(
             'artwork_badge_position', artwork_badge_position),
         'lowAdYieldAction': _sv('low_ad_yield_action', low_ad_yield_action),
@@ -922,8 +928,11 @@ def _build_settings_payload():
         'tailRetranscribeMaxSeconds': _sv('tail_retranscribe_max_seconds', tail_window['max_seconds']),
         'whisperDevice': _sv('whisper_device', get_env_backed_str('whisper_device', settings=settings)),
         'whisperDeviceCudaAvailable': cuda_available(),
+        'whisperLocalAvailable': transcriber.local.local_transcription_available(WHISPER_BACKEND_LOCAL),
+        'whisperParakeetAvailable': transcriber.local.local_transcription_available(WHISPER_BACKEND_PARAKEET),
+        'whisperMlxAvailable': transcriber.local.local_transcription_available(WHISPER_BACKEND_MLX),
         'gpuTranscribeMaxConcurrent': _sv('gpu_transcribe_max_concurrent', gpu_transcribe_max_concurrent),
-        'gpuTranscribeMaxConcurrentApplies': device == 'cuda',
+        'gpuTranscribeMaxConcurrentApplies': device == 'cuda' and whisper_backend != WHISPER_BACKEND_MLX,
         'whisperCpuThreads': _sv('whisper_cpu_threads', whisper_cpu_threads),
         'whisperCpuThreadsApplies': (
             whisper_backend == WHISPER_BACKEND_LOCAL and device == 'cpu'),

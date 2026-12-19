@@ -556,19 +556,24 @@ def _burst_wav(path, bursts, seconds=120.0, rate=16000):
         w.writeframes(b''.join(frames))
 
 
-def _burst_onset(path):
+def _burst_onsets(path, count):
+    """Onsets (s) of the first `count` bursts, which are at least 1 s apart."""
     import subprocess
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-ac', '1', '-ar', '16000',
                           '-f', 's16le', '-'], capture_output=True, check=True).stdout
     samples = struct.unpack(f'<{len(raw) // 2}h', raw)
-    return next(i for i, v in enumerate(samples) if abs(v) > 5000) / 16000
+    onsets = []
+    for i, v in enumerate(samples):
+        if abs(v) > 5000 and (not onsets or i - onsets[-1] > 16000):
+            onsets.append(i)
+    return [i / 16000 for i in onsets[:count]]
 
 
 def test_timeline_maps_agree_with_the_audio_after_many_crossfades(tmp_path):
     if not shutil.which('ffmpeg'):
         pytest.skip('ffmpeg is unavailable')
     src = tmp_path / 'bursts.wav'
-    _burst_wav(src, [110.0])
+    _burst_wav(src, [5.0, 110.0])
     ads = [{'start': s, 'end': s + 10.0} for s in (10.0, 25.0, 40.0, 55.0, 70.0)]
     out = tmp_path / 'out.mp3'
     applied = AudioProcessor(replacement_sound_enabled=False, edge_crossfade_s=0.04).remove_ads(
@@ -577,7 +582,9 @@ def test_timeline_maps_agree_with_the_audio_after_many_crossfades(tmp_path):
     mapped = adjust_timestamp(110.0, applied, 0.0)
     assert mapped == pytest.approx(60.0, abs=0.001)
     # Five crossfaded joins: the burst lands where every timeline map puts it (no 5 x 40 ms drift).
-    assert _burst_onset(out) == pytest.approx(mapped, abs=0.015)
+    # The uncut burst at 5 s gives the decoder's own delay, which differs between ffmpeg builds.
+    early, late = _burst_onsets(out, 2)
+    assert late - (early - 5.0) == pytest.approx(mapped, abs=0.015)
     # Against a plain-cut render, so encoder padding cancels out.
     plain = tmp_path / 'plain.mp3'
     AudioProcessor(replacement_sound_enabled=False).remove_ads(str(src), [dict(a) for a in ads], str(plain))

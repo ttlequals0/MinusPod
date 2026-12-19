@@ -99,6 +99,18 @@ def test_parakeet_backend_reports_model_and_device(app_client, db, monkeypatch):
     assert settings['whisperApiHost'] is None
 
 
+def test_mlx_backend_reports_the_configured_model_on_the_apple_gpu(app_client, db, monkeypatch):
+    monkeypatch.setenv('WHISPER_DEVICE', 'cuda')
+    db.set_setting('whisper_backend', 'mlx-whisper')
+    db.set_setting('whisper_model', 'medium')
+
+    settings = _status_settings(app_client)
+
+    assert settings['whisperBackend'] == 'mlx-whisper'
+    assert settings['whisperModel'] == 'medium'
+    assert settings['whisperDevice'] == 'apple-gpu'
+
+
 def test_auto_that_fell_back_to_cpu_reports_cpu(app_client, db, monkeypatch):
     import config
     db.set_setting('whisper_backend', 'local')

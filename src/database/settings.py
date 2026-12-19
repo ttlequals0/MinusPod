@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
 
+import config
 from database.error_text import redact_setting_value
+from utils import host
 
 from config import (
     TAIL_RETRANSCRIBE_MIN_SECONDS, TAIL_RETRANSCRIBE_MAX_SECONDS,
@@ -30,7 +32,7 @@ from config import (
     PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER, PROVIDER_OPENAI_COMPATIBLE,
     PROVIDER_OLLAMA,
     SYSTEMONE_PROVIDERS,
-    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET,
+    WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX,
     WHISPER_COMPUTE_TYPE_DEFAULT,
     AD_DETECTION_PARALLEL_WINDOWS_DEFAULT,
     AD_REVIEWER_PARALLEL_ADS_DEFAULT,
@@ -61,6 +63,7 @@ from config import (
     resolve_jit_blocked_user_agents,
     WHISPER_POOL_MAX_REQUESTS_RANGE, WHISPER_POOL_MAX_EPISODES_RANGE,
     PROCESSING_SCHEDULE_DAY_KEYS,
+    PARAKEET_PACKAGES, WHISPER_LOCAL_PACKAGES,
 )
 from utils.community_tags import DEFAULT_SERVER_URL
 from secrets_crypto import (
@@ -157,6 +160,14 @@ def _positive_decimal(value: str) -> bool:
         return parsed.is_finite() and parsed > 0
     except (InvalidOperation, TypeError, ValueError):
         return False
+
+
+def _first_run_whisper_backend() -> str:
+    """Local Whisper; Parakeet when its packages are installed and Whisper's are not, or on macOS."""
+    if config.packages_installed(PARAKEET_PACKAGES) and (
+            host.is_macos() or not config.packages_installed(WHISPER_LOCAL_PACKAGES)):
+        return WHISPER_BACKEND_PARAKEET
+    return WHISPER_BACKEND_LOCAL
 
 
 def _one_of(*values: str) -> Callable[[str], bool]:
@@ -286,6 +297,7 @@ class SettingSpec:
     env:            env var consulted by registry_default() before `default`.
     env_blank_is_unset: `os.environ.get(env) or default` semantics (blank env falls
                     through to `default`).
+    env_unset_default: default used only while `env` is not set; a set env var still resolves normally.
     factory:        lazy default (prompts, operator env models); wins over
                     env/default. None skips seeding and clears the row at reset.
     reset_factory:  reset-time override when reset must differ from the seed-time
@@ -315,6 +327,7 @@ class SettingSpec:
     default: str | None = None
     env: str | None = None
     env_blank_is_unset: bool = False
+    env_unset_default: Callable[[], str] | None = None
     factory: Callable[[], str] | None = None
     reset_factory: Callable[[], str] | None = None
     secret: bool = False
@@ -450,7 +463,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'failover_whisper_backend': SettingSpec(
         default='openai-api', seeded=True, payload_key='failoverWhisperBackend',
         validator=_one_of(WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API,
-                          WHISPER_BACKEND_PARAKEET)),
+                          WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)),
     'failover_whisper_model': SettingSpec(
         default='', seeded=True, payload_key='failoverWhisperModel'),
     'failover_whisper_api_base_url': SettingSpec(
@@ -892,10 +905,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='en', env='WHISPER_LANGUAGE', env_blank_is_unset=True,
         seeded=True, in_ad_reset=True, payload_key='whisperLanguage'),
     'whisper_backend': SettingSpec(
-        default='local', env='WHISPER_BACKEND', in_ad_reset=True,
+        default='local', env='WHISPER_BACKEND', env_unset_default=_first_run_whisper_backend, in_ad_reset=True,
         payload_key='whisperBackend',
         validator=_one_of(WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API,
-                          WHISPER_BACKEND_PARAKEET)),
+                          WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)),
     'whisper_api_base_url': SettingSpec(
         default='', env='WHISPER_API_BASE_URL', in_ad_reset=True,
         payload_key='whisperApiBaseUrl'),
@@ -1007,6 +1020,11 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         payload_key='artworkWatermarkEnabled',
         payload_factory=lambda: coerce_bool_setting(
             resolve_env_backed_default('artwork_watermark_enabled'))),
+    'allow_public_processing': SettingSpec(
+        env_backed=True,
+        payload_key='allowPublicProcessing',
+        payload_factory=lambda: coerce_bool_setting(
+            resolve_env_backed_default('allow_public_processing'))),
     'artwork_badge_position': SettingSpec(
         env_backed=True,
         payload_key='artworkBadgePosition'),
@@ -1356,6 +1374,8 @@ def registry_default(key: str) -> str | None:
     if spec.factory is not None:
         return spec.factory()
     if spec.env is not None:
+        if spec.env_unset_default is not None and spec.env not in os.environ:
+            return spec.env_unset_default()
         if spec.env_blank_is_unset:
             raw = os.environ.get(spec.env) or spec.default
         else:

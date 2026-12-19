@@ -217,7 +217,8 @@ def test_a_set_password_closes_tokenless_setup(client, db):
     assert _put(client, LAN).status_code in (401, 403)
 
 
-def test_token_is_logged_once_while_no_password_exists(db, caplog):
+def test_token_is_logged_once_while_no_password_exists(db, caplog, monkeypatch):
+    monkeypatch.setattr('api.auth_state.running_in_container', lambda: True)
     token = effective_setup_token(db, create=True)[0]
     with caplog.at_level(logging.WARNING, logger='podcast.api'):
         announce_generated_setup_token(db)
@@ -226,6 +227,37 @@ def test_token_is_logged_once_while_no_password_exists(db, caplog):
     assert len(lines) == 1 and lines[0].levelno == logging.WARNING
     assert 'docker compose logs' in lines[0].getMessage()
     assert 'needs no token from a private network' in lines[0].getMessage()
+
+
+def test_log_hint_names_the_log_file_not_the_container_command_outside_docker(db, caplog, monkeypatch):
+    monkeypatch.setattr('api.auth_state.running_in_container', lambda: False)
+    token = effective_setup_token(db, create=True)[0]
+    with caplog.at_level(logging.WARNING, logger='podcast.api'):
+        announce_generated_setup_token(db)
+    line = next(r.getMessage() for r in caplog.records if token in r.getMessage())
+    assert 'docker' not in line
+
+
+@pytest.mark.parametrize('in_container, log_file, expected', [
+    (True, None, 'container'),
+    (True, '/var/log/minuspod.log', 'container'),
+    (False, '/var/log/minuspod.log', 'file'),
+    (False, None, 'console'),
+])
+def test_status_reports_where_the_generated_token_is_logged(client, monkeypatch, in_container, log_file, expected):
+    monkeypatch.setattr('api.auth_state.running_in_container', lambda: in_container)
+    if log_file:
+        monkeypatch.setenv('MINUSPOD_LOG_FILE', log_file)
+    else:
+        monkeypatch.delenv('MINUSPOD_LOG_FILE', raising=False)
+    body = _status(client, REMOTE)
+    assert body['setupLogLocation'] == expected
+    assert '/var/log' not in str(body)
+
+
+def test_status_hides_the_log_location_once_a_password_is_set(client, db):
+    db.set_setting('app_password', generate_password_hash(PW))
+    assert _status(client, REMOTE)['setupLogLocation'] is None
 
 
 def test_required_flag_keeps_the_previous_log_wording(db, caplog, monkeypatch):

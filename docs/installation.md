@@ -7,6 +7,7 @@
 ## Contents
 
 - [Choose a setup](#choose-a-setup)
+- [macOS app](#macos-app)
 - [Requirements](#requirements)
 - [Parakeet sizing](#parakeet-sizing)
 - [Checking resource use](#checking-resource-use)
@@ -27,6 +28,39 @@
   - The cross-fetch differential cuts only when another detector or a matched cue agrees, and holds the region for review otherwise.
 
 A fresh install without an LLM usually finishes a regular podcast episode with zero ads found, because no known pattern matched. Use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](llm-providers.md#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](llm-providers.md#running-without-an-llm).
+
+## macOS app
+
+A native app for Apple silicon Macs on macOS 14 or later. It bundles Python, ffmpeg and the transcription runtime (MLX Whisper and Parakeet), so it needs no Docker, environment variables or terminal.
+
+The app suits on-demand use: open it when you want episodes processed and quit it when you are done. Feeds and audio are served only while it is open and the Mac is awake.
+
+1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
+2. Open the DMG and drag MinusPod to Applications.
+3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
+4. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
+5. Choose an AI provider under Settings > AI and transcription, or finish later.
+6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For an app on another device, use **Copy Address for Other Devices** in the menu bar item; the address works for devices on the same network as the Mac.
+
+The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it.
+
+| Menu item | What it does |
+|---|---|
+| Open MinusPod | Shows the MinusPod window |
+| Open in Browser | Opens the web UI in the default browser instead |
+| Copy Address for Other Devices | Copies the address podcast apps on other devices use |
+| Allow Other Devices on My Network | On by default. Turn it off to make the server reachable from this Mac only |
+| Open at Login | Starts the app when you log in |
+| Show Log, Open Data Folder | Opens the log file or the data folder |
+| Restart Server | Restarts the bundled server |
+| Quit | Stops the server and frees the port |
+
+| Item | Location |
+|---|---|
+| Data (database, encryption key, audio) | `~/Library/Application Support/MinusPod` |
+| Logs | `~/Library/Logs/MinusPod` |
+
+To uninstall, quit the app and delete it from Applications. The data folder stays until you delete it. If the app is force-quit, the next launch stops the server it left behind.
 
 ## Requirements
 
@@ -150,6 +184,8 @@ MinusPod asks for a setup token when the setup page is reached through a reverse
 docker compose logs minuspod
 docker compose -f docker-compose.cpu.yml logs minuspod
 ```
+
+Without Docker, the token is in the console output of the server process. If `MINUSPOD_LOG_FILE` is set, it is in that file instead.
 
 The token is deleted once the password is set. To always require it, even on the local network, set `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. To choose your own token, set `MINUSPOD_SETUP_TOKEN`.
 

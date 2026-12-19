@@ -182,7 +182,7 @@ test('key step: skipping after a failed load moves on without acknowledging', as
   expect(state.encryptionKey.backupAcknowledged).toBe(false);
 });
 
-test('finish: with no AI provider it completes setup and opens AI models', async ({ page }) => {
+test('finish: with no AI provider it completes setup and opens LLM provider', async ({ page }) => {
   const calls = await mockApi(page, { state: baseState({ llmConfigured: false }) });
   await page.goto('');
   await page.getByRole('button', { name: 'Skip for now' }).click();
@@ -190,7 +190,7 @@ test('finish: with no AI provider it completes setup and opens AI models', async
   await expect(page.getByText(/still needs an AI provider/)).toBeVisible();
   await assertContract(page, 'finish-no-llm');
   await page.getByRole('button', { name: 'Finish and choose a provider' }).click();
-  await expect(page).toHaveURL(/\/settings#ai-models$/);
+  await expect(page).toHaveURL(/\/settings#llm-provider$/);
   expect(calls.some((c) => c.path === '/setup/complete' && c.method === 'POST')).toBe(true);
 });
 

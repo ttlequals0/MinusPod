@@ -6,8 +6,9 @@ import os
 import threading
 from urllib.parse import urlsplit
 from api import json_response, error_response
+import transcriber
 from config import (
-    WHISPER_BACKENDS,
+    WHISPER_BACKENDS, WHISPER_LOCAL_BACKENDS,
     WHISPER_COMPUTE_TYPES,
     PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA,
     SYSTEMONE_PROVIDERS,
@@ -15,6 +16,7 @@ from config import (
     HTTP_TIMEOUT_API,
     coerce_bool_setting,
 )
+from database.settings import registry_default
 from rate_limit_hold import clear_holds_for_provider_change
 from pricing_fetcher import force_refresh_pricing
 from whisper_pool import get_pool
@@ -57,8 +59,10 @@ def _mark_whisper_for_reload():
     try:
         from transcriber.local import WhisperModelSingleton
         from parakeet_transcriber import ParakeetModelSingleton
+        from mlx_whisper_transcriber import MlxWhisperModelSingleton
         WhisperModelSingleton.mark_for_reload()
         ParakeetModelSingleton.mark_for_reload()
+        MlxWhisperModelSingleton.mark_for_reload()
     except Exception as e:
         logger.warning(f"Could not mark Whisper model for reload: {e}")
 
@@ -331,6 +335,13 @@ def _native_timeout_field(db, data, key):
     return provider in SYSTEMONE_PROVIDERS
 
 
+def _local_backend_selectable(db, backend, setting_key='whisper_backend'):
+    """False when `backend` needs packages this install lacks; re-sending the value stored under `setting_key` is allowed."""
+    if backend not in WHISPER_LOCAL_BACKENDS or transcriber.local.local_transcription_available(backend):
+        return True
+    return db is not None and backend == (db.get_setting(setting_key) or registry_default(setting_key))
+
+
 def _validate_failover_settings_payload(data, db=None):
     for key in ('failoverLlmEnabled', 'failoverWhisperEnabled'):
         if key in data and not isinstance(data[key], bool):
@@ -384,6 +395,9 @@ def _validate_failover_settings_payload(data, db=None):
         return (
             'failoverWhisperBackend must be one of: '
             f'{", ".join(WHISPER_BACKENDS)}', 400)
+    if ('failoverWhisperBackend' in data
+            and not _local_backend_selectable(db, data['failoverWhisperBackend'], 'failover_whisper_backend')):
+        return transcriber.local._local_unavailable_message(data['failoverWhisperBackend']), 400
     if ('failoverWhisperModel' in data and len(data['failoverWhisperModel']) > 200):
         return 'failoverWhisperModel must be at most 200 characters', 400
     if 'failoverWhisperApiModel' in data:
@@ -420,6 +434,8 @@ def _validate_failover_settings_payload(data, db=None):
     if 'whisperBackend' in data and data['whisperBackend'] not in WHISPER_BACKENDS:
         return (
             f'whisperBackend must be one of: {", ".join(WHISPER_BACKENDS)}', 400)
+    if 'whisperBackend' in data and not _local_backend_selectable(db, data['whisperBackend']):
+        return transcriber.local._local_unavailable_message(data['whisperBackend']), 400
     if 'whisperApiModel' in data:
         model = str(data['whisperApiModel']).strip()
         if not model or len(model) > 200:

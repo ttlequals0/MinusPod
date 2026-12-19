@@ -15,7 +15,7 @@ from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-BAKED_PATH = '/usr/local/bin/yt-dlp'
+BAKED_PATH = os.environ.get('MINUSPOD_YTDLP_PATH') or '/usr/local/bin/yt-dlp'
 RUNTIME_NOT_EXECUTABLE = 'runtime yt-dlp copy is not executable; using the image copy'
 UPDATE_INTERVAL = timedelta(hours=24)
 FAILURE_UPDATE_COOLDOWN = timedelta(hours=1)

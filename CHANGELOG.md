@@ -8,10 +8,42 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.104.31] - 2026-12-19
 
 ### Fixed
 
+- Stopping the server no longer writes a "leaked semaphore" warning from the transcription helper to the log. The warning was harmless: the helper exits without Python's usual cleanup, and the semaphore is freed anyway.
+
+## [2.104.30] - 2026-12-19
+
+### Added
+
+- MinusPod runs from source on macOS without Docker. With no data directory set, data goes to `~/Library/Application Support/MinusPod` and the model cache to `~/Library/Caches/MinusPod`. Docker and Linux defaults are unchanged.
+- New transcription backend MLX Whisper, which runs Whisper on the Apple GPU of an Apple silicon Mac. Choose it in Settings > Transcription or set `WHISPER_BACKEND=mlx-whisper`. It uses the existing Whisper model setting.
+- `MINUSPOD_LOG_FILE` writes the server log to a rotating file (10 MB, 5 backups) as well as the console.
+- `MINUSPOD_YTDLP_PATH` sets where the server looks for its bundled yt-dlp.
+- `python -m transcribe_helper --prefetch-parakeet` and `--prefetch-mlx-whisper` download a speech model before first use and print progress.
+- API: `GET /api/v1/settings` includes `whisperLocalAvailable`, `whisperParakeetAvailable` and `whisperMlxAvailable`. `GET /api/v1/auth/status` includes `setupLogLocation` (`container`, `file` or `console`).
+- A native macOS app for Apple silicon Macs on macOS 14 or later. Download the DMG from the Releases page, drag MinusPod to Applications and double-click it. It bundles Python, ffmpeg and the transcription runtime, so it needs no Docker, environment variables or terminal. It shows in the Dock and the menu bar, serves feeds to other devices on the network by default, and downloads the speech model in the background on first run.
+- `MINUSPOD_APP_BASE_URL` lets an app launcher supply the feed address when none is saved. First-time setup then skips the Feed address step, and the address stays editable in Settings. API: `baseUrl.source` can be `app`.
+- Settings has a "Start processing when an episode is played" switch (`allowPublicProcessing` in the settings API). It controls whether a podcast app can start processing by requesting an episode that is not processed yet. `MINUSPOD_ALLOW_PUBLIC_PROCESSING` now supplies the default, and a value saved in Settings wins. With feed authentication on, signed feed URLs can always start processing.
+
+### Changed
+
+- Settings disables a local transcription backend whose packages are not installed, for both the main and the failover backend. The API answers 400 when one is selected.
+- With no backend chosen, an install that has Parakeet but not faster-whisper uses Parakeet. macOS uses Parakeet whenever it is installed.
+- The setup screens say where to find the setup token for the way the server runs. Docker installs see the same text as before.
+- An unknown `WHISPER_BACKEND` value falls back to `local` with a warning.
+- The server raises its open-file limit at startup when the limit is low.
+- Help text for the failover backend and the backup directory in Settings says "server" where it said "container".
+
+### Fixed
+
+- **Finish and choose a provider** at the end of first-time setup opened Settings on AI models, where no model can be picked until a provider is set. It now opens the LLM provider section.
+- Database backups, scheduled and manual, work on hosts without `/proc`. Before, they failed with an error.
+- A run left behind by a dead process is detected on hosts without `/proc` when `psutil` is installed.
+- Audio fingerprinting turns itself off with a warning when the chromaprint library cannot be loaded. Before, storing a fingerprint raised an error.
+- `python -m transcribe_helper --check` checks only the packages of the backend named by `WHISPER_BACKEND`. With it unset, it checks faster-whisper and Parakeet as before.
 - YouTube Data API requests work through a SOCKS proxy URL (`socks4`, `socks5` or `socks5h`) in Settings > YouTube. Before, every request failed with `InvalidSchema` because the SOCKS support for `requests` (PySocks) was not installed, and MinusPod fell back to yt-dlp. `requests[socks]` is now a dependency. (#1233)
 - Test key in Settings > YouTube sends its request through the proxy URL, as discovery does. Before, it bypassed the proxy, so it could report "Key works" while discovery through the proxy failed. (#1233)
 

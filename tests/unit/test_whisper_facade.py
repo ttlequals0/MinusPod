@@ -1,4 +1,5 @@
 """WhisperModelSingleton asks the helper client for the model and hands back proxies."""
+import importlib.util
 import logging
 import sys
 import threading
@@ -330,18 +331,18 @@ def test_explicit_cuda_fallback_does_not_remember_a_failure(stored_device, fake)
 
 @pytest.fixture(autouse=True)
 def fresh_package_probe():
-    local._package_missing.cache_clear()
+    config.packages_installed.cache_clear()
     yield
-    local._package_missing.cache_clear()
+    config.packages_installed.cache_clear()
 
 
 def test_availability_uses_find_spec(monkeypatch):
-    monkeypatch.setattr(local.importlib.util, 'find_spec',
+    monkeypatch.setattr(importlib.util, 'find_spec',
                         lambda name: None if name == 'ctranslate2' else object())
     assert local.local_transcription_available('local') is False
     assert 'ctranslate2' in local._local_unavailable_message('local')
-    local._package_missing.cache_clear()
-    monkeypatch.setattr(local.importlib.util, 'find_spec', lambda name: object())
+    config.packages_installed.cache_clear()
+    monkeypatch.setattr(importlib.util, 'find_spec', lambda name: object())
     assert local.local_transcription_available('local') is True
 
 

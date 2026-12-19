@@ -1070,6 +1070,24 @@ def test_is_configured_parakeet_failover_follows_availability(available):
         db.clear_setting('failover_whisper_enabled')
 
 
+@pytest.mark.parametrize('available', [True, False])
+def test_is_configured_mlx_failover_follows_availability(available):
+    db = Database()
+    db.set_setting('failover_whisper_enabled', 'true', is_default=False)
+    db.set_setting('failover_whisper_backend', 'mlx-whisper', is_default=False)
+    db.clear_setting('failover_whisper_api_base_url')
+    failover.invalidate_cache()
+    try:
+        with patch.object(transcriber.mlx_whisper_transcriber, 'mlx_available', return_value=available):
+            assert failover.is_configured(failover.TARGET_WHISPER) is available
+    finally:
+        db.clear_setting('failover_whisper_enabled')
+
+
+def test_mlx_runtime_config_is_device_only():
+    assert failover._local_runtime_config({}, {'WHISPER_DEVICE': 'cpu'}, 'mlx-whisper') == {'device': 'cpu'}
+
+
 def test_parakeet_runtime_config_is_device_only():
     config = failover._local_runtime_config({}, {'WHISPER_DEVICE': 'cpu'}, 'parakeet')
     assert config == {'device': 'cpu'}

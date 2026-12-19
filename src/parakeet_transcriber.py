@@ -4,7 +4,6 @@ import errno
 import fcntl
 import fnmatch
 import glob
-import importlib.util
 import json
 import logging
 import os
@@ -19,15 +18,18 @@ from collections.abc import Callable
 
 import numpy as np
 
+import config
 from config import (
-    PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
+    PARAKEET_PACKAGES, WHISPER_BACKEND_PARAKEET, PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
     PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
     PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
     whisper_device_is_auto,
 )
 from utils.errors import ModelLoadError
-from utils.reload_flag import ReloadFlagMixin
+from utils.paths import resolve_cache_dir
+from utils import download_progress, helper_model
+from utils.helper_model import HelperModelSingleton
 
 logger = logging.getLogger('podcast.parakeet')
 
@@ -60,7 +62,7 @@ _ENGLISH = ('en', 'english', '', None)
 
 def parakeet_available() -> bool:
     """True when the onnx_asr package is importable."""
-    return importlib.util.find_spec('onnx_asr') is not None
+    return config.packages_installed(PARAKEET_PACKAGES)
 
 
 def parakeet_unavailable_message() -> str:
@@ -355,6 +357,36 @@ def _fetch_model_files(model_dir, quantization):
     return _record_model_files(model_dir, quantization, sha, now), False
 
 
+def _default_model_dir():
+    return os.path.join(str(resolve_cache_dir()), 'parakeet', PARAKEET_MODEL_NAME)
+
+
+def _expected_bytes(quantization):
+    """Download size of the selected files from the hub listing, or None when it cannot be read."""
+    try:
+        from huggingface_hub import HfApi
+        info = HfApi().model_info(PARAKEET_MODEL_REPO, files_metadata=True,
+                                  timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
+        required, optional = _model_patterns(quantization)
+        sizes = [s.size for s in (info.siblings or []) if any(fnmatch.fnmatchcase(s.rfilename, p) for p in required + optional)]
+        return sum(sizes) if sizes and all(isinstance(n, int) for n in sizes) else None
+    except Exception:
+        return None
+
+
+def prefetch_model(quantization='int8', on_progress=None, poll_seconds=1.0):
+    """Download the Parakeet model into the cache now; True when the copy is recorded complete.
+
+    on_progress(done_bytes, total_bytes_or_None) is called about every poll_seconds while downloading.
+    """
+    model_dir = _default_model_dir()
+    with download_progress.report_progress(model_dir, lambda: _expected_bytes(quantization), on_progress, poll_seconds):
+        _restore_backup(model_dir)
+        with _flock(model_dir, '.lock', fcntl.LOCK_SH):
+            recorded, _recheck_due = _fetch_model_files(model_dir, quantization)
+    return bool(recorded)
+
+
 def _recheck(model_dir, quantization):
     """Clean leftovers, then probe and swap in a new commit when due; True on success, False when skipped."""
     now = _clock()
@@ -437,35 +469,14 @@ def _start_recheck(model_dir, quantization):
         logger.warning("Could not start the Parakeet model check (%s)", type(e).__name__)
 
 
-def _helper_client():
-    # A top-level import is a cycle (transcriber imports this module) and would pull database into the helper.
-    from transcriber import helper
-    return helper.get_client()
-
-
-def _retry_restarted(call, reload):
-    # Function-level for the same reason as _helper_client.
-    from transcriber import helper
-    return helper.retry_restarted(call, reload)
-
-
-def _hold_cancellable(lock):
-    # Function-level for the same reason as _helper_client.
-    from transcriber import helper
-    return helper.hold_cancellable(lock)
-
-
-class ParakeetModelSingleton(ReloadFlagMixin):
+class ParakeetModelSingleton(HelperModelSingleton):
     """Parent-side handle on the Parakeet model held by the transcription helper."""
-    _lock = threading.Lock()
-    _flag_lock = threading.Lock()
-    _needs_reload = False
-    _reload_marks = 0
+    BACKEND = WHISPER_BACKEND_PARAKEET
 
     @classmethod
     def get_instance(cls):
-        with _hold_cancellable(cls._lock):
-            client = _helper_client()
+        with helper_model.hold_cancellable(cls._lock):
+            client = helper_model.helper_client()
             device = resolve_whisper_device()
             force = cls._take_reload()
             try:
@@ -481,7 +492,7 @@ class ParakeetModelSingleton(ReloadFlagMixin):
     def _load(cls, client, device, force):
         """Fetch the files here, then have the helper load them; returns its LoadedInfo."""
         quantization = None if device == 'cuda' else 'int8'
-        model_dir = os.path.join(os.environ.get('HF_HOME', '/app/data/.cache'), 'parakeet', PARAKEET_MODEL_NAME)
+        model_dir = _default_model_dir()
         fetched = {}
 
         def prepare():
@@ -505,26 +516,8 @@ class ParakeetModelSingleton(ReloadFlagMixin):
         return info
 
     @classmethod
-    def unload_model(cls) -> bool:
-        """Retire the helper holding the Parakeet model once its decodes end; False if it could not."""
-        client = _helper_client()
-        marks = cls._marks_so_far()
-        unloaded = False
-        if client.is_loaded('parakeet'):
-            if not client.terminate():
-                # A load is in flight and produces a fresh model; this unload does nothing.
-                return False
-            unloaded = True
-        cls._clear_reload_unless_marked(marks)
-        return unloaded
-
-    @classmethod
-    def is_loaded(cls) -> bool:
-        return _helper_client().is_loaded('parakeet')
-
-    @classmethod
     def mark_for_reload(cls):
-        cls._mark_reload()
+        super().mark_for_reload()
         reset_auto_cuda_failure()
 
 
@@ -697,7 +690,7 @@ def _decode_window(model, samples, rate, window):
 def decode(wav_path: str, language: str | None, workers: int = 1,
            on_progress: Callable[[float, float], None] | None = None) -> list[dict]:
     """Transcribe a preprocessed WAV in the helper; workers is the CPU window concurrency."""
-    client = _helper_client()
+    client = helper_model.helper_client()
 
     def attempt():
         info = ParakeetModelSingleton.get_instance()
@@ -709,4 +702,4 @@ def decode(wav_path: str, language: str | None, workers: int = 1,
         return client.decode_parakeet(wav_path, language, workers, device, on_progress)
 
     # The next attempt reloads through get_instance, so there is nothing to reload in between.
-    return _retry_restarted(attempt, lambda: None)
+    return helper_model.retry_restarted(attempt, lambda: None)

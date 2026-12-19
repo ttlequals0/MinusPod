@@ -2,7 +2,14 @@
 import os
 from pathlib import Path
 
+from utils import host
+
 DEFAULT_DATA_DIR = '/app/data'
+_MAC_APP_NAME = 'MinusPod'
+
+
+def _home_library(*parts: str) -> Path:
+    return Path(os.path.expanduser('~'), 'Library', *parts)
 
 
 def resolve_data_dir() -> Path:
@@ -12,7 +19,17 @@ def resolve_data_dir() -> Path:
         os.environ.get('DATA_DIR')
         or os.environ.get('DATA_PATH')
         or os.environ.get('MINUSPOD_DATA_DIR')
-        or DEFAULT_DATA_DIR
+        or (str(_home_library('Application Support', _MAC_APP_NAME)) if host.is_macos() else DEFAULT_DATA_DIR)
+    )
+
+
+def resolve_cache_dir() -> Path:
+    """Model cache root: HF_HOME, else the macOS cache dir, else the Docker-era default."""
+    # Linux keeps the literal even when DATA_DIR moves so an existing model cache is not orphaned.
+    return Path(
+        os.environ.get('HF_HOME')
+        or (str(_home_library('Caches', _MAC_APP_NAME, 'huggingface')) if host.is_macos()
+            else os.path.join(DEFAULT_DATA_DIR, '.cache'))
     )
 
 

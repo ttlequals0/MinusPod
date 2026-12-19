@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
 import { capture, expectTargets, noOverflow, openSection as openSettingsSection } from './fixtures/settings-section';
-import { sharedStub, processingTimeouts, audiobookshelfSettings } from './fixtures/stubs';
+import { sharedStub, processingTimeouts, settingsPageStubs, onePixelPng, emptyWav, audiobookshelfSettings } from './fixtures/stubs';
 import { AUDIOBOOKSHELF_DEFAULTS } from '../src/api/audiobookshelfDefaults';
 
 const defaults = AUDIOBOOKSHELF_DEFAULTS;
@@ -25,8 +25,13 @@ const feed = {
 
 interface Opts { libraries?: 'ok' | 'fail' | 'empty'; patches?: Record<string, unknown>[]; }
 
+let failedCalls: string[] = [];
+test.beforeEach(() => { failedCalls = []; });
+test.afterEach(() => { expect(failedCalls, 'every /api/v1 call the page makes needs a mock').toEqual([]); });
+
 async function mockApi(page: Page, abs: object, opts: Opts = {}) {
   const state: Record<string, unknown> = { ...feed };
+  page.on('response', (r) => { if (r.url().includes('/api/v1/') && r.status() >= 400 && !(opts.libraries === 'fail' && r.url().endsWith('/libraries'))) failedCalls.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
     const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
@@ -49,7 +54,10 @@ async function mockApi(page: Page, abs: object, opts: Opts = {}) {
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
     else if (p === '/feeds') body = { feeds: [state], lastRefreshCompletedAt: null };
+    else if (p in settingsPageStubs) body = settingsPageStubs[p];
     else if (p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
+    if (p === '/feeds/example-podcast/artwork') return route.fulfill({ status: 200, contentType: 'image/png', body: onePixelPng });
+    if (p === '/settings/replacement-audio/file') return route.fulfill({ status: 200, contentType: 'audio/wav', body: emptyWav });
     body ??= sharedStub(p);
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });

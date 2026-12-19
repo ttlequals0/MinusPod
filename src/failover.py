@@ -18,7 +18,7 @@ import webhook_service
 import transcriber
 from config import (
     FAILOVER_API_TARGET_NAMES, HTTP_TIMEOUT_PROBE, WHISPER_BACKEND_API, WHISPER_BACKEND_LOCAL,
-    PARAKEET_MODEL_NAME, WHISPER_BACKEND_PARAKEET, WHISPER_LOCAL_BACKENDS,
+    PARAKEET_MODEL_NAME, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, WHISPER_LOCAL_BACKENDS,
     DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, get_env_backed_int, resolve_whisper_device,
     PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE, TYPESAFE_SYSTEMONE_URL,
 )
@@ -91,7 +91,7 @@ def is_configured(target: str, cfg: dict | None = None) -> bool:
         if not coerce_bool_setting(_setting('failover_whisper_enabled')):
             return False
         backend = _setting('failover_whisper_backend') or WHISPER_BACKEND_API
-        if backend in (WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_LOCAL):
+        if backend in WHISPER_LOCAL_BACKENDS:
             return transcriber.local.local_transcription_available(backend)
         return bool(_setting('failover_whisper_api_base_url'))
     return False
@@ -124,7 +124,7 @@ def _configured_in_transaction(conn, target: str) -> bool:
     if not coerce_bool_setting(_setting_in_transaction(conn, 'failover_whisper_enabled')):
         return False
     backend = _setting_in_transaction(conn, 'failover_whisper_backend') or WHISPER_BACKEND_API
-    if backend in (WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_LOCAL):
+    if backend in WHISPER_LOCAL_BACKENDS:
         return transcriber.local.local_transcription_available(backend)
     return bool(_setting_in_transaction(conn, 'failover_whisper_api_base_url'))
 
@@ -551,7 +551,7 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
 def _local_runtime_config(settings: dict, environment: dict, backend: str) -> dict:
     """Device and compute type normalized the way the runtime loads them."""
     device = resolve_whisper_device()
-    if backend == WHISPER_BACKEND_PARAKEET:
+    if backend in (WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX):
         return {'device': device}
     return {
         'device': device,

@@ -2,6 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { ACCOUNT_PREFLIGHT_DEBOUNCE_MS } from '../src/pages/settings/accountSwitch';
+import { sharedStub, processingTimeouts, settingsPageStubs, audiobookshelfSettings, emptyWav } from './fixtures/stubs';
 
 // Screenshots are written only when MINUSPOD_SHOTS names a directory.
 const SHOTS = process.env.MINUSPOD_SHOTS;
@@ -47,12 +48,35 @@ function settingsFixture(secondary: boolean, primaryType: string): Record<string
   return out;
 }
 
+let failedCalls: string[] = [];
+test.beforeEach(() => { failedCalls = []; });
+test.afterEach(() => { expect(failedCalls, 'every /api/v1 call the page makes needs a mock').toEqual([]); });
+
+// Calls the Settings page makes that this spec does not assert on.
+const pageStubs: Record<string, unknown> = {
+  ...settingsPageStubs,
+  '/settings/audiobookshelf': audiobookshelfSettings,
+  '/settings/processing-timeouts': processingTimeouts,
+  '/settings/webhooks': { webhooks: [] },
+  '/auth/tokens': { tokens: [] },
+  '/feeds': { feeds: [], lastRefreshCompletedAt: null },
+  '/feeds/subscriber-keys': { keys: [] },
+  '/feeds/problems': { count: 0, threshold: 3, problems: [] },
+  '/settings/models': { models: [], count: 0 },
+};
+
 interface Seen { puts: Record<string, unknown>[]; preflights: URL[] }
 type Answer = { count: number; runs: unknown[] } | 'error';
 
 async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondary', Answer>>, opts: { secondary?: boolean; primaryType?: string } = {}) {
   const seen: Seen = { puts: [], preflights: [] };
   const settings = settingsFixture(!!opts.secondary, opts.primaryType ?? 'openai-compatible');
+  // The 'error' answer 404s on purpose.
+  page.on('response', (r) => {
+    if (r.url().includes('/api/v1/') && r.status() >= 400 && !r.url().includes('/affected-runs')) {
+      failedCalls.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
+    }
+  });
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -116,6 +140,9 @@ async function mockApi(page: Page, answers: Partial<Record<'primary' | 'secondar
       if (answer === 'error') return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not found"}' });
       body = { slot, accountId: 'abc', affectedRuns: answer };
     }
+    // WebKit holds the page load event on an unanswered <audio> request, so the player's file needs a real body.
+    if (p === '/settings/replacement-audio/file') return route.fulfill({ status: 200, contentType: 'audio/wav', body: emptyWav });
+    body ??= p.startsWith('/settings/models') ? pageStubs['/settings/models'] : pageStubs[p] ?? sharedStub(p);
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });

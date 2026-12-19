@@ -146,7 +146,7 @@ MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork ma
 Compose requires a password before normal API use.
 
 - First-time setup: from a direct connection (no `X-Forwarded-For` or `Forwarded` header) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10`, the page needs no token. Open it and set a password. A setup token is needed when the page is reached through a reverse proxy or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
-  - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted when the password is set.
+  - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (macOS app: Show Log in the menu bar item; CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted when the password is set.
   - `MINUSPOD_SETUP_TOKEN` in the environment still works and wins over the generated one. When it is set, the token is required from every caller except a direct loopback connection, even if `MINUSPOD_REQUIRE_AUTH` is off. Remove it after setup.
   - Until a password is set, anyone who can reach the page on the local network can set it, so set one right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
   - If the token does not work, see [Cannot get past the setup screen](troubleshooting.md#cannot-get-past-the-setup-screen).
@@ -330,11 +330,11 @@ Copies stay consistent while the app is running, and each snapshot is a single f
 - Keep 1 (overwrite): one fixed file, `minuspod-backup.db`, replaced on each run.
 - Keep 2 or more (rotate): timestamped files named `minuspod-backup-auto-YYYYMMDD-HHMMSS.db`, with the oldest pruned once the count is exceeded. The `-auto-` prefix keeps scheduler files distinct from operator-saved downloads (`minuspod-backup-YYYYMMDD-HHMMSS.db`), so a download parked in the same directory is never pruned.
 
-The default destination is `/app/data/backups/` inside the container. A destination directory MinusPod creates gets mode `0700`; an existing directory keeps its own permissions. Each backup file is written with mode `0600`, so other UIDs on the host cannot read a dump that holds provider secrets.
+The default destination is `/app/data/backups/` inside the container (`~/Library/Application Support/MinusPod/backups` in the macOS app). A destination directory MinusPod creates gets mode `0700`; an existing directory keeps its own permissions. Each backup file is written with mode `0600`, so other UIDs on the host cannot read a dump that holds provider secrets.
 
 These files carry the same sensitive contents listed under [Database backup sensitivity](#database-backup-sensitivity), and unlike the download path they are never encrypted. Point the destination at a directory you trust, and treat it like a credential store.
 
-Staging uses private directories and atomic publication, so a temporary-file symlink cannot redirect a backup. A detected change of destination during a run stops publication and preserves the previous backup. Scheduled backups require Linux `/proc/self/fd`, available in the Docker images.
+Staging uses private directories and atomic publication, so a temporary-file symlink cannot redirect a backup. A detected change of destination during a run stops publication and preserves the previous backup.
 
 ### Restore and passphrase rotation
 

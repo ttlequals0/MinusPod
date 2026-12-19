@@ -144,7 +144,7 @@ function DatabaseBackupSection() {
               />
             </div>
             <p id="db-backup-dest-help" className="text-xs text-muted-foreground">
-              Directory path inside the container. Empty uses the default.
+              Directory path on the server. Empty uses the default.
             </p>
             {data.destError && (
               <p role="alert" className="text-xs text-warning">

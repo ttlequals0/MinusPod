@@ -366,7 +366,10 @@ def test_rebuild_leaves_no_shadow_or_retired_table_and_search_still_works():
 
 def test_retired_index_purge_releases_write_lock_between_small_batches(monkeypatch):
     slug = _feed('purge-write-batches')
-    episodes = [_episode(_eid(), title='Retained search result') for _ in range(101)]
+    # Distinct titles and dates: same title+date rows are deduped on insert.
+    episodes = [_episode(_eid(), title=f'Retained search result {n:03d}',
+                         published=f'2026-01-01T00:{n // 60:02d}:{n % 60:02d}Z')
+                for n in range(101)]
     episodes[0]['title'] = 'Retained search sentinel'
     db.bulk_upsert_discovered_episodes(slug, episodes)
     conn = db.get_connection()

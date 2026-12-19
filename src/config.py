@@ -1,6 +1,7 @@
 """Centralized configuration constants: magic numbers and thresholds live here for tuning and consistency."""
 import contextvars
 import fnmatch
+import importlib.util
 import json
 import logging
 import math
@@ -11,7 +12,7 @@ import string
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache, lru_cache
 from typing import Any
 from urllib.parse import urlparse, urlsplit
 
@@ -1991,8 +1992,39 @@ LOCAL_MODEL_IDLE_UNLOAD_SECONDS_MAX = 3600
 WHISPER_BACKEND_LOCAL = 'local'
 WHISPER_BACKEND_API = 'openai-api'
 WHISPER_BACKEND_PARAKEET = 'parakeet'
-WHISPER_LOCAL_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET)
-WHISPER_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET)
+WHISPER_BACKEND_MLX = 'mlx-whisper'
+WHISPER_LOCAL_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)
+WHISPER_BACKENDS = (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX)
+# Importable packages each local backend needs; remote-only installs ship neither.
+WHISPER_LOCAL_PACKAGES = ('ctranslate2', 'faster_whisper')
+PARAKEET_PACKAGES = ('onnx_asr',)
+MLX_WHISPER_PACKAGES = ('mlx_whisper',)  # Apple silicon only
+# Local backend -> (importable packages, human name).
+LOCAL_BACKEND_INFO = {
+    WHISPER_BACKEND_LOCAL: (WHISPER_LOCAL_PACKAGES, 'Local Whisper'),
+    WHISPER_BACKEND_PARAKEET: (PARAKEET_PACKAGES, 'Parakeet'),
+    WHISPER_BACKEND_MLX: (MLX_WHISPER_PACKAGES, 'MLX Whisper'),
+}
+
+
+@cache
+def packages_installed(names: tuple[str, ...]) -> bool:
+    """True when every named package is importable; a missing parent package counts as absent."""
+    try:
+        return all(importlib.util.find_spec(name) is not None for name in names)
+    except (ImportError, ValueError):
+        return False
+
+# WHISPER_MODEL values the MLX backend runs, and the mlx-community repo each downloads.
+MLX_WHISPER_MODEL_REPOS = {
+    'tiny': 'mlx-community/whisper-tiny-mlx',
+    'base': 'mlx-community/whisper-base-mlx',
+    'small': 'mlx-community/whisper-small-mlx',
+    'medium': 'mlx-community/whisper-medium-mlx',
+    'large-v3': 'mlx-community/whisper-large-v3-mlx',
+    'large-v3-turbo': 'mlx-community/whisper-large-v3-turbo',
+    'turbo': 'mlx-community/whisper-large-v3-turbo',
+}
 
 PARAKEET_MODEL_NAME = 'nemo-parakeet-tdt-0.6b-v3'
 PARAKEET_MODEL_REPO = 'istupakov/parakeet-tdt-0.6b-v3-onnx'  # Hub repo onnx-asr maps the model name to
@@ -3269,6 +3301,7 @@ ENV_BACKED_SETTINGS = (
     ('auto_process_enabled', 'AUTO_PROCESS_ENABLED', 'true', _validate_bool_string),
     ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'false', _validate_bool_string),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
+    ('allow_public_processing', 'MINUSPOD_ALLOW_PUBLIC_PROCESSING', 'true', _validate_bool_string),
     ('artwork_badge_position', 'ARTWORK_BADGE_POSITION', 'bottom-right', _validate_badge_position),
     # Gates the reviewer calibration self-test auto-run on review_model change.
     ('reviewer_calibration_on_change', 'REVIEWER_CALIBRATION_ON_CHANGE', 'true', _validate_bool_string),

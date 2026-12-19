@@ -8,6 +8,7 @@ import type { ClaudeModel } from '../../api/types';
 import { makeFailoverProbe, makeFailoverTarget } from '../../test/failover';
 import { expectGatedByLlm, expectNotGatedByLlm } from '../../test/llmGate';
 import { llmState } from '../../test/llmEnabled';
+import { ALL_BACKENDS_AVAILABLE } from './WhisperBackendOptions';
 
 vi.mock('../../hooks/useLlmEnabled', async () => (await import('../../test/llmEnabled')).llmEnabledMock);
 afterEach(() => { llmState.enabled = true; });
@@ -252,10 +253,46 @@ describe('FailoverSection transcription failover', () => {
     renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'parakeet' } });
     await openSection();
     const select = screen.getByLabelText('Failover backend') as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['local', 'parakeet', 'openai-api']);
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['local', 'parakeet', 'mlx-whisper', 'openai-api']);
     expect(screen.queryByLabelText('Local model')).toBeNull();
     expect(screen.queryByLabelText('API base URL')).toBeNull();
-    expect(screen.getByText('Runs in this container; no model or endpoint settings.')).toBeDefined();
+    expect(screen.getByText('Runs on this server; no model or endpoint settings.')).toBeDefined();
+  });
+
+  it('offers a model field for the mlx-whisper failover backend', async () => {
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'mlx-whisper' } });
+    await openSection();
+    expect(screen.getByLabelText('Local model')).toBeDefined();
+    expect(screen.getByText('MLX Whisper model name: tiny, base, small, medium, large-v3 or large-v3-turbo.')).toBeDefined();
+    expect(screen.queryByLabelText('API base URL')).toBeNull();
+  });
+
+  it('disables the mlx-whisper failover backend when it is not installed', async () => {
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'local' }, availability: { ...ALL_BACKENDS_AVAILABLE, mlx: false } });
+    await openSection();
+    const option = screen.getByRole('option', { name: /MLX Whisper/ }) as HTMLOptionElement;
+    expect(option.disabled).toBe(true);
+    expect(option.textContent).toContain('not installed');
+    expect(screen.getByText(/does not include MLX Whisper \(Apple silicon Macs only\), so it cannot be selected/)).toBeDefined();
+  });
+
+  it('disables a failover backend that is not installed and says why', async () => {
+    renderSection({ whisper: { ...baseWhisper, enabled: true, backend: 'parakeet' }, availability: { ...ALL_BACKENDS_AVAILABLE, local: false } });
+    await openSection();
+    const local = screen.getByRole('option', { name: /faster-whisper/ }) as HTMLOptionElement;
+    expect(local.disabled).toBe(true);
+    expect(local.textContent).toContain('not installed');
+    expect((screen.getByRole('option', { name: /Parakeet/ }) as HTMLOptionElement).disabled).toBe(false);
+    expect(screen.getByText(/does not include faster-whisper, so it cannot be selected/)).toBeDefined();
+  });
+
+  it('leaves only the remote failover API selectable when no local backend is installed', async () => {
+    renderSection({
+      whisper: { ...baseWhisper, enabled: true }, availability: { local: false, parakeet: false, mlx: false },
+    });
+    await openSection();
+    expect(screen.getByText(/no local transcription packages/)).toBeDefined();
+    expect((screen.getByRole('option', { name: /Remote API/ }) as HTMLOptionElement).disabled).toBe(false);
   });
 
   it('shows the API fields for the API backend', async () => {

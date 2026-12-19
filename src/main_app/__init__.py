@@ -3,6 +3,7 @@ import copy
 import fcntl
 import json
 import logging
+import logging.handlers
 import os
 import secrets
 import signal
@@ -16,6 +17,7 @@ from utils.feed_listener import FeedListenerMiddleware, is_feed_listener_request
 from utils.feed_port import configured_feed_port
 from utils.session_defaults import _default_session_cookie_secure
 from utils.paths import resolve_data_dir
+from utils.process_info import running_in_container
 from utils.trusted_proxy import PeerGatedProxyFix, parse_trusted_networks
 # Re-exported: main_app.shutdown_event stays the same object every waiter uses.
 from utils.shutdown import shutdown_event
@@ -58,12 +60,38 @@ class _RequestIDFilter(logging.Filter):
         return True
 
 
+LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
+LOG_FILE_BACKUPS = 5
+
+
+def _add_log_file_handler(root, formatter, filters):
+    """Attach the optional MINUSPOD_LOG_FILE handler; a file that cannot be opened is skipped with a warning."""
+    log_file = os.environ.get('MINUSPOD_LOG_FILE')
+    if not log_file:
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(log_file)), exist_ok=True)
+        handler = logging.handlers.RotatingFileHandler(
+            log_file, maxBytes=LOG_FILE_MAX_BYTES, backupCount=LOG_FILE_BACKUPS, encoding='utf-8')
+    except OSError as exc:
+        root.warning('Log file %s unavailable, logging to the console only: %s', log_file, exc)
+        return
+    handler.setFormatter(formatter)
+    for log_filter in filters:
+        handler.addFilter(log_filter)
+    root.addHandler(handler)
+    # Workers rotate independently, so a rotation can clobber a backup or leave a worker on a rotated file.
+    if os.environ.get('GUNICORN_WORKERS', '2').strip() not in ('1', ''):
+        root.warning('MINUSPOD_LOG_FILE with more than one worker: rotation is not coordinated; use GUNICORN_WORKERS=1')
+
+
 def setup_logging():
     """Configure application logging.
 
     Environment variables:
         LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR). Default: INFO
         LOG_FORMAT: Log output format ('text' or 'json'). Default: text
+        MINUSPOD_LOG_FILE: Also write logs to this rotating file (10 MB, 5 backups). Default: unset
     """
     global _logging_configured
     if _logging_configured:
@@ -91,6 +119,7 @@ def setup_logging():
     root.handlers.clear()
     root.setLevel(getattr(logging, log_level, logging.INFO))
     root.addHandler(console_handler)
+    _add_log_file_handler(root, formatter, console_handler.filters)
 
     # Set specific logger levels
     logging.getLogger('werkzeug').setLevel(logging.INFO)
@@ -509,7 +538,7 @@ else:
     # Docker deployments behind a proxy typically need this; a loud warn
     # on startup saves a support round-trip when lockout appears not to
     # work.
-    if os.environ.get('DOCKER_CONTAINER') or os.path.exists('/.dockerenv'):
+    if running_in_container():
         audio_logger.warning(
             "Running in a container without MINUSPOD_TRUSTED_PROXY_COUNT set; "
             "remote_addr will reflect the proxy hop, not the real client. "

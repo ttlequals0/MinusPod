@@ -91,7 +91,9 @@ def test_failed_payload_proof_leaves_requested_cuts_and_output_unchanged(source,
 
     def corrupt(*args):
         bridge = bytearray(original(*args))
-        bridge[-1] ^= 1
+        # Flip every byte after the header: which reservoir bytes the next frame reads depends on the encoder
+        for i in range(4, len(bridge)):
+            bridge[i] ^= 1
         return bytes(bridge)
 
     monkeypatch.setattr(mp3_stream_copy, '_bridge', corrupt)

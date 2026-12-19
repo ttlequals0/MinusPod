@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+import config
 import transcriber
 from config import WHISPER_BACKEND_API, WHISPER_BACKEND_LOCAL
 from utils.errors import LocalTranscriptionUnavailableError
@@ -21,7 +22,7 @@ def _settings(backend):
 
 @pytest.fixture
 def missing_stack(monkeypatch):
-    monkeypatch.setattr(transcriber.local, '_package_missing', lambda name: name == 'faster_whisper')
+    monkeypatch.setattr(config, 'packages_installed', lambda names: 'faster_whisper' not in names)
 
 
 def test_module_imports_without_local_packages():
@@ -92,7 +93,8 @@ def test_api_backend_skips_the_guard(missing_stack):
         assert t.transcribe_chunked('/nonexistent.mp3') == sentinel
 
 
-def test_local_health_reports_missing_packages(missing_stack):
+def test_local_health_reports_missing_packages(missing_stack, monkeypatch):
+    monkeypatch.setattr(transcriber.settings, '_get_whisper_settings', lambda: _settings(WHISPER_BACKEND_LOCAL))
     health = transcriber.local.get_local_transcriber_health()
     assert health['available'] is False
     assert 'faster-whisper' in health['reason']

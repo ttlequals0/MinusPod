@@ -17,7 +17,9 @@ from functools import wraps
 
 from database.feed_subscribers import parse_subscriber_token
 from database.podcasts import is_recents_feed, recents_cutoff
-from feed_build_support import active_feed_key, feed_auth_enabled  # noqa: F401
+from feed_build_support import (  # noqa: F401
+    active_feed_key, allow_public_processing, feed_auth_enabled,
+)
 from flask import abort, g, request
 
 from utils.http import client_ip

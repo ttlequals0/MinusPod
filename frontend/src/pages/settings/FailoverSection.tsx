@@ -4,6 +4,7 @@ import type {
 import { FAILOVER_TARGET_LABELS, FAILOVER_TARGETS, failoverSourceLabel, failoverTargetLabel } from '../../api/failover';
 import type { LlmProvider, WhisperBackend } from '../../api/types';
 import { SLOT_LABELS, WHISPER_BACKENDS } from '../../api/types';
+import { ALL_BACKENDS_AVAILABLE, WhisperBackendOptions, backendAvailabilityHelp, type BackendAvailability } from './WhisperBackendOptions';
 import type { ProviderStatus } from '../../api/providers';
 import { testFailoverProviderConnection, testFailoverWhisperConnection } from '../../api/providers';
 import type { ModelCatalog } from '../../hooks/useModelCatalog';
@@ -75,6 +76,7 @@ interface FailoverSectionProps {
   onWhisperApiKeyClear: () => Promise<void>;
   skipFlacCompression: boolean;
   cryptoReady: boolean;
+  availability?: BackendAvailability;
 }
 
 const EVENT_LIMIT = 20;
@@ -210,8 +212,10 @@ function FailoverSection({
   probeIntervalMinutes, onProbeIntervalChange, recoveryProbes, onRecoveryProbesChange,
   llm, onLlmChange, onLlmApiKeySave, onLlmApiKeyClear, failoverCatalog,
   whisper, activeWhisperMaxAttempts, onWhisperChange, onWhisperApiKeySave, onWhisperApiKeyClear, skipFlacCompression, cryptoReady,
+  availability = ALL_BACKENDS_AVAILABLE,
 }: FailoverSectionProps) {
   const llmEnabled = useLlmEnabled();
+  const availabilityHelp = backendAvailabilityHelp(availability);
   const keyMeta = keyMetaForType(llm.provider);
   const whisperKey = keyStatus(whisper.apiKeyConfigured);
   const events = overview?.events.slice(0, EVENT_LIMIT) ?? [];
@@ -428,13 +432,14 @@ function FailoverSection({
                   onChange={(e) => onWhisperChange({ backend: e.target.value as WhisperBackend })}
                   className={`w-full ${selectBase}`}
                 >
-                  <option value={WHISPER_BACKENDS.LOCAL}>Local (faster-whisper)</option>
-                  <option value={WHISPER_BACKENDS.PARAKEET}>Local (Parakeet TDT 0.6B v3)</option>
-                  <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
+                  <WhisperBackendOptions availability={availability} />
                 </select>
+                {availabilityHelp && (
+                  <p className="mt-1 text-sm text-muted-foreground">{availabilityHelp}</p>
+                )}
               </div>
 
-              {whisper.backend === WHISPER_BACKENDS.LOCAL ? (
+              {whisper.backend === WHISPER_BACKENDS.LOCAL || whisper.backend === WHISPER_BACKENDS.MLX ? (
                 <div>
                   <label htmlFor="failoverWhisperModel" className={labelBase}>
                     Local model
@@ -449,10 +454,14 @@ function FailoverSection({
                     className={`w-full ${inputBase} placeholder:text-muted-foreground font-mono`}
                     aria-describedby="failoverWhisperModel-help"
                   />
-                  <p id="failoverWhisperModel-help" className="mt-1 text-sm text-muted-foreground">faster-whisper model name, such as small or large-v3.</p>
+                  <p id="failoverWhisperModel-help" className="mt-1 text-sm text-muted-foreground">
+                    {whisper.backend === WHISPER_BACKENDS.MLX
+                      ? 'MLX Whisper model name: tiny, base, small, medium, large-v3 or large-v3-turbo.'
+                      : 'faster-whisper model name, such as small or large-v3.'}
+                  </p>
                 </div>
               ) : whisper.backend === WHISPER_BACKENDS.PARAKEET ? (
-                <p className="text-sm text-muted-foreground">Runs in this container; no model or endpoint settings.</p>
+                <p className="text-sm text-muted-foreground">Runs on this server; no model or endpoint settings.</p>
               ) : (
                 <>
                   <div>

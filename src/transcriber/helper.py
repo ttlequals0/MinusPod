@@ -19,6 +19,7 @@ from typing import TypeVar
 
 import run_context
 import processing_timeouts
+from config import WHISPER_BACKEND_MLX
 from transcribe_helper import protocol
 from utils import subprocess_registry
 from utils.http import redact_log_text
@@ -392,14 +393,14 @@ class HelperClient:
         info = HelperInfo(frame.get('language'), frame.get('language_probability'))
         return _SegmentStream(self, helper, request), info
 
-    def decode_parakeet(self, path: str, language: str | None, workers: int, device: str,
-                        on_progress: Callable[[float, float], None] | None = None) -> list[dict]:
+    def _decode_result(self, backend: str, mode: str, path: str, language: str | None, options: dict,
+                       on_progress: Callable[[float, float], None] | None = None) -> dict:
+        """Run a whole-file decode on the helper's loaded backend and return its result frame."""
         helper = self._current()
-        if helper is None or not helper.loaded or helper.backend != 'parakeet':
-            raise HelperRestartedError('transcription helper has no Parakeet model loaded')
+        if helper is None or not helper.loaded or helper.backend != backend:
+            raise HelperRestartedError(f'transcription helper has no {backend} model loaded')
         request = self._submit(helper, 'decode', {
-            'op': 'decode', 'mode': 'parakeet', 'audio_path': path, 'language': language,
-            'options': {'workers': workers, 'device': device}})
+            'op': 'decode', 'mode': mode, 'audio_path': path, 'language': language, 'options': options})
         while True:
             frame = self._wait_frame(helper, request)
             ev = frame['ev']
@@ -410,9 +411,19 @@ class HelperClient:
                     self._cancel_request(helper, request)
                     raise
             elif ev == 'result':
-                return frame['segments']
+                return frame
             elif ev == 'error':
                 _raise_for_error(frame, 'decode')
+
+    def decode_parakeet(self, path: str, language: str | None, workers: int, device: str,
+                        on_progress: Callable[[float, float], None] | None = None) -> list[dict]:
+        frame = self._decode_result('parakeet', 'parakeet', path, language,
+                                    {'workers': workers, 'device': device}, on_progress)
+        return frame['segments']
+
+    def decode_mlx(self, path: str, language: str | None) -> tuple[list[dict], str | None]:
+        frame = self._decode_result(WHISPER_BACKEND_MLX, protocol.MODE_MLX_WHISPER, path, language, {})
+        return frame['segments'], frame.get('language')
 
     def terminate(self, reason: str = 'unload') -> bool:
         """Unload drains in-flight decodes then stops off-thread; shutdown kills now and is final. False if nothing to stop or a load is in flight."""

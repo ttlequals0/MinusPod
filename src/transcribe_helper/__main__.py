@@ -1,6 +1,7 @@
 """Entry point of the transcription helper process."""
 import faulthandler
 import gc
+import importlib
 import json
 import logging
 import os
@@ -11,7 +12,9 @@ import threading
 import time
 import traceback
 
+from config import LOCAL_BACKEND_INFO, WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET
 from transcribe_helper import protocol
+from utils.errors import ModelLoadError
 
 DECODE_JOIN_S = 5.0
 # Close time on top of the join; DECODE_JOIN_S + this stays under the parent's 10 s SIGTERM+SIGKILL ladder.
@@ -21,21 +24,33 @@ _TERMINAL = ('done', 'result', 'error')
 
 
 def default_backends() -> dict:
+    from transcribe_helper.mlx_whisper_backend import MlxWhisperBackend
     from transcribe_helper.parakeet_backend import ParakeetBackend
     from transcribe_helper.whisper_backend import WhisperBackend
-    return {'local': WhisperBackend, 'parakeet': ParakeetBackend}
+    return {'local': WhisperBackend, 'parakeet': ParakeetBackend, WHISPER_BACKEND_MLX: MlxWhisperBackend}
+
+
+# Packages per backend, plus the runtime modules a --check also proves importable.
+_CHECK_EXTRA = {WHISPER_BACKEND_PARAKEET: ('onnxruntime',), WHISPER_BACKEND_MLX: ('mlx.core',)}
+_CHECK_MODULES = {
+    backend: _CHECK_EXTRA.get(backend, ()) + packages for backend, (packages, _name) in LOCAL_BACKEND_INFO.items()
+}
 
 
 def _check() -> int:
+    """Import the modules the backend named in WHISPER_BACKEND needs; the faster-whisper and Parakeet ones when it is unset."""
+    modules = _CHECK_MODULES.get(os.environ.get('WHISPER_BACKEND', '').strip().lower())
+    if modules is None:
+        # MLX stays out of the unset check: Docker and Linux installs never carry it.
+        modules = tuple(m for name in (WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_PARAKEET) for m in _CHECK_MODULES[name])
     versions = {}
-    for key, module in (('ctranslate2', 'ctranslate2'), ('faster_whisper', 'faster_whisper'),
-                        ('onnxruntime', 'onnxruntime'), ('onnx_asr', 'onnx_asr')):
+    for module in modules:
         try:
-            mod = __import__(module)
+            mod = importlib.import_module(module)
         except Exception as exc:
             print(f'transcribe_helper --check failed: {module}: {exc}', file=sys.stderr)
             return 1
-        versions[key] = getattr(mod, '__version__', 'imported')
+        versions[module] = getattr(mod, '__version__', 'imported')
     print(json.dumps(versions))
     return 0
 
@@ -257,9 +272,67 @@ class _Server:
         return self.exit_code
 
 
+def _prefetch_parakeet(args: list[str]) -> int:
+    """Download the Parakeet model, printing one JSON event per line on stdout."""
+    if args not in ([], ['--quantization', 'int8'], ['--quantization', 'fp32']):
+        print('usage: --prefetch-parakeet [--quantization int8|fp32]', file=sys.stderr)
+        return 2
+    quantization = None if args[1:] == ['fp32'] else 'int8'
+
+    def emit(**event):
+        print(json.dumps(event), flush=True)
+
+    emit(event='start', quantization=quantization or 'fp32')
+    try:
+        from parakeet_transcriber import prefetch_model
+        ok = prefetch_model(quantization, lambda done, total: emit(event='progress', done=done, total=total))
+    except Exception as exc:
+        emit(event='error', message=str(exc))
+        return 1
+    emit(event='done' if ok else 'error', **({} if ok else {'message': 'model files are not complete'}))
+    return 0 if ok else 1
+
+
+def _prefetch_mlx_whisper(args: list[str]) -> int:
+    """Download the MLX Whisper model, printing one JSON event per line on stdout."""
+    if args and not (len(args) == 2 and args[0] == '--model' and args[1]):
+        print('usage: --prefetch-mlx-whisper [--model NAME]', file=sys.stderr)
+        return 2
+    from mlx_whisper_transcriber import model_repo, prefetch_model
+    model = args[1] if args else os.environ.get('WHISPER_MODEL', 'small')
+
+    def emit(**event):
+        print(json.dumps(event), flush=True)
+
+    try:
+        repo = model_repo(model)
+        emit(event='start', model=model, repo=repo)
+        prefetch_model(model, lambda done, total: emit(event='progress', done=done, total=total))
+    except ModelLoadError as exc:
+        emit(event='error', message=str(exc))
+        return 2
+    except Exception as exc:
+        emit(event='error', message=str(exc))
+        return 1
+    emit(event='done')
+    return 0
+
+
+def quiet_resource_tracker() -> None:
+    """Silence the tracker's leak warning: os._exit skips the cleanup it expects, and the tracker frees the rest."""
+    rule = 'ignore:resource_tracker:UserWarning'
+    current = os.environ.get('PYTHONWARNINGS', '')
+    if rule not in current.split(','):
+        os.environ['PYTHONWARNINGS'] = f'{current},{rule}' if current else rule
+
+
 def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
     if argv == ['--check']:
         return _check()
+    if argv and argv[0] == '--prefetch-parakeet':
+        return _prefetch_parakeet(argv[1:])
+    if argv and argv[0] == '--prefetch-mlx-whisper':
+        return _prefetch_mlx_whisper(argv[1:])
     # fd 1 becomes stderr before anything else so library output cannot reach the protocol
     proto = os.fdopen(os.dup(1), 'wb', buffering=0)
     os.dup2(2, 1)
@@ -274,6 +347,7 @@ def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
 
 
 if __name__ == '__main__':
+    quiet_resource_tracker()
     code = main(argv=sys.argv[1:])
     sys.stdout.flush()
     os._exit(code)

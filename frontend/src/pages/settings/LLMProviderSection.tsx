@@ -242,7 +242,7 @@ function LLMProviderSection({
   const secondaryKeyMeta = keyMetaForType(secondaryProvider);
 
   return (
-    <CollapsibleSection title="LLM provider" defaultOpen>
+    <CollapsibleSection title="LLM provider" anchorId="llm-provider" defaultOpen>
       <div className="space-y-4 max-sm:[&_input]:min-h-11 max-sm:[&_select]:min-h-11 max-sm:[&_button]:min-h-11">
         <div>
           <span className="text-sm font-medium text-foreground">{SLOT_LABELS.primary}</span>

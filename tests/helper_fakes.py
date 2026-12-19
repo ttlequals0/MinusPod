@@ -15,6 +15,8 @@ ENV_KEYS = ('LD_LIBRARY_PATH', 'HF_HOME', 'HUGGINGFACE_HUB_CACHE', 'XDG_CACHE_HO
 
 def _fd_targets():
     targets = {}
+    if not os.path.isdir('/proc/self/fd'):  # no /proc (macOS): the fd-leak test skips itself
+        return targets
     for name in os.listdir('/proc/self/fd'):
         try:
             targets[name] = os.readlink(f'/proc/self/fd/{name}')

@@ -161,3 +161,12 @@ def detect_non_english_segment(text: str, primary_language: str) -> bool:
                     f"spanish_words={spanish_word_count}, primary_lang={primary_language}")
 
     return is_likely_foreign
+
+
+def flag_foreign_segment(seg: dict, detected_lang: str | None, enabled: bool) -> bool:
+    """Mark seg as a potential DAI ad when it reads as non-English; True if flagged."""
+    if not (enabled and detect_non_english_segment(seg['text'], detected_lang)):
+        return False
+    seg['is_foreign_language'] = True
+    seg['detected_language'] = 'non-english'
+    return True

@@ -12,6 +12,7 @@ from tests.app_bootstrap import bootstrap
 _test_data_dir = bootstrap('settings_test_', passphrase='settings-validation-test-passphrase')
 
 import database
+import transcriber
 import webhook_service
 from api.settings import ad_detection, provider_phases
 from main_app import app
@@ -545,6 +546,18 @@ class TestParakeetBackendSetting:
         )
         assert response.status_code == 200, response.data
         assert db.get_setting('whisper_backend') == 'parakeet'
+        db.set_setting('whisper_backend', 'local', is_default=False)
+
+    def test_whisper_backend_accepts_mlx_whisper(self, client):
+        db = database.Database()
+        with patch.object(transcriber.local, 'local_transcription_available', return_value=True):
+            response = client.put(
+                '/api/v1/settings/ad-detection',
+                data=json.dumps({'whisperBackend': 'mlx-whisper'}),
+                content_type='application/json',
+            )
+        assert response.status_code == 200, response.data
+        assert db.get_setting('whisper_backend') == 'mlx-whisper'
         db.set_setting('whisper_backend', 'local', is_default=False)
 
     def test_whisper_backend_rejects_unknown(self, client):
@@ -2215,7 +2228,8 @@ class TestUsePublisherAssets:
 
 class TestFeedFlagsRejectNonBooleans:
     @pytest.mark.parametrize('key', ['onlyExposeProcessedDefault', 'chaptersInNotes', 'reviewLinksInNotes',
-                                     'processingSummaryInNotes', 'feedItunesBlock', 'usePublisherAssets'])
+                                     'processingSummaryInNotes', 'feedItunesBlock', 'usePublisherAssets',
+                                     'allowPublicProcessing'])
     def test_string_value_is_rejected(self, client, key):
         resp = client.put('/api/v1/settings/ad-detection',
                           data=json.dumps({key: 'false'}),

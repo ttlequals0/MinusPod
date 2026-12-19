@@ -137,6 +137,14 @@ paths:
                       `MINUSPOD_SETUP_TOKEN`; `generated` is a one-time token the server logs once per start (for
                       example `docker compose logs minuspod`) and deletes when the first password is set. Null once a
                       password is set, or when no token applies. The token itself is never returned.
+                  setupLogLocation:
+                    type: [string, 'null']
+                    enum: [container, file, console, null]
+                    description: |
+                      Where the server logs a generated setup token, as a category and never a path, so the setup page
+                      can word where to look. `container` means the server runs in Docker (read the container logs),
+                      `file` means `MINUSPOD_LOG_FILE` is set, `console` means the terminal or service that started
+                      MinusPod. Null once a password is set.
 
   /auth/login:
     post:
@@ -9084,12 +9092,12 @@ paths:
                   example: ''
                 whisperModel:
                   type: string
-                  description: faster-whisper model (tiny, base, small, medium, large-v3); ignored by the parakeet and openai-api backends
+                  description: faster-whisper or MLX Whisper model (tiny, base, small, medium, large-v3; MLX also large-v3-turbo); ignored by the parakeet and openai-api backends
                   example: small
                 whisperBackend:
                   type: string
-                  description: Whisper backend to use (local uses local GPU/CPU, openai-api uses an external OpenAI-compatible API, parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process)
-                  enum: [local, openai-api, parakeet]
+                  description: Whisper backend to use (local uses local GPU/CPU, openai-api uses an external OpenAI-compatible API, parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU of an Apple silicon Mac)
+                  enum: [local, openai-api, parakeet, mlx-whisper]
                   example: local
                 whisperApiBaseUrl:
                   type: string
@@ -9389,7 +9397,7 @@ paths:
                   enum: [auto, cpu, cuda]
                   description: |
                     Device for the local transcription backends (faster-whisper and
-                    Parakeet). auto uses CUDA when a GPU is usable and CPU otherwise.
+                    Parakeet); mlx-whisper ignores it and always uses the Apple GPU. auto uses CUDA when a GPU is usable and CPU otherwise.
                     cuda returns 400 when no CUDA GPU is available to the container.
                     WHISPER_DEVICE seeds the default. A change reloads the local
                     models on the next transcription and never interrupts a run in
@@ -9671,6 +9679,9 @@ paths:
                 feedAuthEnabled:
                   type: boolean
                   description: Require the global feed auth key on all public feed and episode URLs. Enabling generates the key if absent.
+                allowPublicProcessing:
+                  type: boolean
+                  description: Let a request without a feed key start processing an episode that is not processed yet, as a podcast app does when it plays one. Has no effect while feedAuthEnabled is true, because keyed requests can always start processing. The MINUSPOD_ALLOW_PUBLIC_PROCESSING environment variable supplies the default; a value saved here wins.
                 downloadHistoryEnabled:
                   type: boolean
                   description: Record episode downloads for the History Downloads tab.
@@ -10128,8 +10139,8 @@ paths:
                   description: Enable or disable the transcriber failover provider. Off by default.
                 failoverWhisperBackend:
                   type: string
-                  enum: [local, openai-api, parakeet]
-                  description: Transcriber failover backend (parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process).
+                  enum: [local, openai-api, parakeet, mlx-whisper]
+                  description: Transcriber failover backend (parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU).
                 failoverWhisperModel:
                   type: string
                   description: Local model name for the transcriber failover, when its backend is local.
@@ -21144,8 +21155,8 @@ components:
         value: { type: string, example: 'http://localhost:8000' }
         source:
           type: string
-          enum: [env, saved, default]
-          description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `default` neither'
+          enum: [env, saved, app, default]
+          description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `app` the MINUSPOD_APP_BASE_URL an app launcher supplies when none is saved, `default` none of these'
 
     ProviderStatus:
       type: object
@@ -21473,7 +21484,7 @@ components:
           properties:
             value:
               type: string
-              description: faster-whisper model for transcription; ignored by the parakeet and openai-api backends
+              description: faster-whisper or MLX Whisper model for transcription; ignored by the parakeet and openai-api backends
             isDefault:
               type: boolean
         whisperBackend:
@@ -21481,7 +21492,7 @@ components:
           properties:
             value:
               type: string
-              description: Whisper backend to use (local, openai-api, parakeet; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process)
+              description: Whisper backend to use (local, openai-api, parakeet, mlx-whisper; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU)
             isDefault:
               type: boolean
         whisperApiBaseUrl:
@@ -22106,6 +22117,18 @@ components:
           type: boolean
           readOnly: true
           description: True when a CUDA GPU is usable by the container, which is what whisperDevice cuda requires.
+        whisperLocalAvailable:
+          type: boolean
+          readOnly: true
+          description: True when the faster-whisper packages are installed, which the `local` whisperBackend requires. PUT answers 400 for `local` when false (re-sending the stored value is accepted).
+        whisperParakeetAvailable:
+          type: boolean
+          readOnly: true
+          description: True when the Parakeet packages are installed, which the `parakeet` whisperBackend requires. PUT answers 400 for `parakeet` when false (re-sending the stored value is accepted).
+        whisperMlxAvailable:
+          type: boolean
+          readOnly: true
+          description: True when the mlx-whisper package is installed, which the `mlx-whisper` whisperBackend requires and which only installs on Apple silicon Macs. PUT answers 400 for `mlx-whisper` when false (re-sending the stored value is accepted).
         whisperCpuThreads:
           type: object
           description: Threads the local faster-whisper backend uses on the CPU (0 to 64, default 0 for the engine default of 4).
@@ -22129,7 +22152,7 @@ components:
         gpuTranscribeMaxConcurrentApplies:
           type: boolean
           readOnly: true
-          description: True only when the resolved transcription device is CUDA; otherwise gpuTranscribeMaxConcurrent has no effect.
+          description: True only when the resolved transcription device is CUDA and the backend is not mlx-whisper; otherwise gpuTranscribeMaxConcurrent has no effect.
         tailRetranscribeMinSeconds:
           type: object
           description: Shortest untranscribed tail, in seconds, re-transcribed without voice-activity filtering (default 10).
@@ -22620,6 +22643,14 @@ components:
             value:
               type: boolean
               description: Whether the global feed auth key is required on all public feed and episode URLs. Off by default.
+            isDefault:
+              type: boolean
+        allowPublicProcessing:
+          type: object
+          properties:
+            value:
+              type: boolean
+              description: Whether a request without a feed key can start processing an episode that is not processed yet. Defaults to MINUSPOD_ALLOW_PUBLIC_PROCESSING, or true when that is unset.
             isDefault:
               type: boolean
         downloadHistoryEnabled:
@@ -23238,8 +23269,8 @@ components:
           properties:
             value:
               type: string
-              enum: [local, openai-api, parakeet]
-              description: Backend value; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process.
+              enum: [local, openai-api, parakeet, mlx-whisper]
+              description: Backend value; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU.
             isDefault:
               type: boolean
         failoverWhisperModel:
@@ -23526,8 +23557,8 @@ components:
               type: boolean
             failoverWhisperBackend:
               type: string
-              enum: [local, openai-api, parakeet]
-              description: Failover transcriber backend; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process.
+              enum: [local, openai-api, parakeet, mlx-whisper]
+              description: Failover transcriber backend; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU.
             failoverWhisperModel:
               type: string
             failoverWhisperApiBaseUrl:
@@ -23633,6 +23664,8 @@ components:
               type: boolean
             feedAuthEnabled:
               type: boolean
+            allowPublicProcessing:
+              type: boolean
             downloadHistoryEnabled:
               type: boolean
             downloadGeoLookupEnabled:
@@ -23734,10 +23767,10 @@ components:
               description: Effective transcription model from settings (local model, or the remote API model when the backend is openai-api)
             whisperDevice:
               type: string
-              description: Local compute device, or "remote" when transcription runs on a remote transcription API
+              description: Local compute device, "apple-gpu" for mlx-whisper, or "remote" when transcription runs on a remote transcription API
             whisperBackend:
               type: string
-              description: Transcription backend in use (local, openai-api or parakeet; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process)
+              description: Transcription backend in use (local, openai-api, parakeet or mlx-whisper; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU)
             whisperApiHost:
               type: [string, 'null']
               description: scheme://host of the remote transcription endpoint, or null when transcription is local
@@ -23746,8 +23779,8 @@ components:
               description: Effective public feed address (see `baseUrlSource`)
             baseUrlSource:
               type: string
-              enum: [env, saved, default]
-              description: '`env` is the BASE_URL environment variable, `saved` the address saved in the app, `default` neither'
+              enum: [env, saved, app, default]
+              description: '`env` is the BASE_URL environment variable, `saved` the address saved in the app, `app` the MINUSPOD_APP_BASE_URL an app launcher supplies when none is saved, `default` none of these'
         stats:
           type: object
           properties:
@@ -23873,8 +23906,8 @@ components:
           properties:
             backend:
               type: string
-              enum: [local, openai-api, parakeet]
-              description: The configured backend, which is what decides the rest of this object; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process.
+              enum: [local, openai-api, parakeet, mlx-whisper]
+              description: The configured backend, which is what decides the rest of this object; parakeet runs NVIDIA Parakeet TDT 0.6B v3 in-process, mlx-whisper runs Whisper on the Apple GPU.
             available:
               type: boolean
               description: >-

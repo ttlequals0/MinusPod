@@ -15,6 +15,7 @@ from database import Database
 from database.api_tokens import TOKEN_PREFIX
 from database.settings import GENERATED_SETUP_TOKEN_KEY
 from utils.feed_port import configured_feed_port
+from utils.process_info import running_in_container
 from utils.trusted_proxy import direct_peer, is_tokenless_setup_peer, parse_peer
 from utils.session_defaults import base_url_is_https
 from utils.validation import is_public_ip_for_lockout
@@ -180,6 +181,13 @@ def ensure_generated_setup_token(db=None) -> None:
     effective_setup_token(db, create=True)
 
 
+def setup_log_location() -> str:
+    """Category of place the generated setup token is logged: container, file or console (never a path)."""
+    if running_in_container():
+        return 'container'
+    return 'file' if os.environ.get('MINUSPOD_LOG_FILE') else 'console'
+
+
 def announce_generated_setup_token(db=None) -> None:
     """Log the generated token once per process while no password exists, creating it if missing; the only place it is logged."""
     token, source = effective_setup_token(db, create=True)
@@ -189,7 +197,10 @@ def announce_generated_setup_token(db=None) -> None:
     opening = ("First-run setup: enter this setup token on the setup page to set the password" if _setup_token_required()
                else "First-run setup needs no token from a private network; to set the password through a reverse "
                     "proxy or from a public address, enter this setup token")
-    logger.warning("%s: %s (find it again with `docker compose logs minuspod`)", opening, token)
+    if setup_log_location() == 'container':
+        logger.warning("%s: %s (find it again with `docker compose logs minuspod`)", opening, token)
+    else:
+        logger.warning("%s: %s", opening, token)
 
 
 @dataclass(frozen=True)

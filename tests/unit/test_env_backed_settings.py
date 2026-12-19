@@ -262,6 +262,7 @@ class TestSizeCapRegistryEntries:
         assert 'auto_process_enabled' in keys
         assert 'feed_auth_enabled' in keys
         assert 'artwork_watermark_enabled' in keys
+        assert 'allow_public_processing' in keys
 
     def test_size_cap_env_values_resolve(self, monkeypatch):
         monkeypatch.setenv('MINUSPOD_MAX_ARTWORK_BYTES', '10485760')
@@ -283,6 +284,33 @@ class TestSizeCapRegistryEntries:
         assert config.resolve_env_backed_default('auto_process_enabled') == 'false'
         assert config.resolve_env_backed_default('feed_auth_enabled') == 'true'
         assert config.resolve_env_backed_default('artwork_watermark_enabled') == 'false'
+
+
+class TestAllowPublicProcessingPrecedence:
+    KEY = 'allow_public_processing'
+
+    def test_code_default_is_true(self):
+        env = os.environ.copy()
+        env.pop('MINUSPOD_ALLOW_PUBLIC_PROCESSING', None)
+        with patch.dict(os.environ, env, clear=True):
+            assert config.resolve_env_backed_default(self.KEY) == 'true'
+
+    def test_env_supplies_default_and_garbage_falls_back(self):
+        with patch.dict(os.environ, {'MINUSPOD_ALLOW_PUBLIC_PROCESSING': 'false'}, clear=False):
+            assert config.resolve_env_backed_default(self.KEY) == 'false'
+        with patch.dict(os.environ, {'MINUSPOD_ALLOW_PUBLIC_PROCESSING': 'maybe'}, clear=False):
+            assert config.resolve_env_backed_default(self.KEY) == 'true'
+
+    def test_env_seeds_row_and_saved_value_wins(self, fresh_db_dir):
+        db_path = os.path.join(fresh_db_dir, "podcast.db")
+        with patch.dict(os.environ, {'MINUSPOD_ALLOW_PUBLIC_PROCESSING': 'false'}, clear=False):
+            db = _reload_db(fresh_db_dir)
+            assert db.get_setting_bool(self.KEY, True) is False
+            db.set_setting(self.KEY, 'true', is_default=False)
+            _reload_db(fresh_db_dir)
+        row = _row(db_path, self.KEY)
+        assert row['value'] == 'true'
+        assert row['is_default'] == 0
 
 
 class TestCorrectivePassV2:

@@ -9,7 +9,7 @@ import { SetupTokenCleanup, SetupTokenField, SetupUnavailable, setupErrorMessage
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../utils/passwordRules';
 
 function FirstRunSetup() {
-  const { setupAccess, setupTokenSource, refreshStatus } = useAuth();
+  const { setupAccess, setupTokenSource, setupLogLocation, refreshStatus } = useAuth();
   const [token, setToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -46,7 +46,7 @@ function FirstRunSetup() {
       <div className="space-y-6">
         <p role="status" className="text-sm text-foreground">Password set.</p>
         <p className="text-sm text-muted-foreground">
-          <SetupTokenCleanup />
+          <SetupTokenCleanup logLocation={setupLogLocation} />
         </p>
         <button type="button" onClick={() => void refreshStatus()} className={btnCardPrimary}>
           Continue
@@ -54,11 +54,11 @@ function FirstRunSetup() {
       </div>
     );
   } else if (setupAccess === 'unavailable') {
-    body = <SetupUnavailable />;
+    body = <SetupUnavailable logLocation={setupLogLocation} />;
   } else {
     body = (
       <form onSubmit={handleSubmit} className="space-y-6">
-        {needsToken && <SetupTokenField value={token} onChange={setToken} disabled={isSubmitting} autoFocus source={setupTokenSource} />}
+        {needsToken && <SetupTokenField value={token} onChange={setToken} disabled={isSubmitting} autoFocus source={setupTokenSource} logLocation={setupLogLocation} />}
         <div className="space-y-4">
           <NewPasswordFields
             newPassword={newPassword}

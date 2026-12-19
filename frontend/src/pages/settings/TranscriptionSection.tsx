@@ -10,6 +10,7 @@ import LanguageCombobox from '../../components/LanguageCombobox';
 import NumberInput from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import ProviderKeyField from './ProviderKeyField';
+import { ALL_BACKENDS_AVAILABLE, WhisperBackendOptions, backendAvailabilityHelp, type BackendAvailability } from './WhisperBackendOptions';
 import SavedBadge from './SavedBadge';
 import type { ProviderName, ProviderStatus, ProviderTestResult, ProvidersResponse, ConnectionTestResult } from '../../api/providers';
 import { btnLg, btnPrimary } from '../../components/buttonStyles';
@@ -84,6 +85,7 @@ interface TranscriptionSectionProps {
   whisperDevice: string;
   onWhisperDeviceChange: (device: string) => void;
   whisperDeviceCudaAvailable: boolean;
+  availability?: BackendAvailability;
   whisperComputeType: string;
   onWhisperComputeTypeChange: (computeType: string) => void;
   localModelIdleUnloadSeconds: number;
@@ -157,6 +159,7 @@ function TranscriptionSection({
   whisperDevice,
   onWhisperDeviceChange,
   whisperDeviceCudaAvailable,
+  availability = ALL_BACKENDS_AVAILABLE,
   whisperComputeType,
   onWhisperComputeTypeChange,
   localModelIdleUnloadSeconds,
@@ -208,6 +211,7 @@ function TranscriptionSection({
   timeoutsError,
 }: TranscriptionSectionProps) {
   const whisperStatus = providersState?.whisper ?? NONE_STATUS;
+  const availabilityHelp = backendAvailabilityHelp(availability);
   const cryptoReady = providersState?.cryptoReady ?? false;
   // Capacity poll should only run while the section is on screen, but its
   // fields must stay in the DOM while collapsed so settings search can
@@ -228,18 +232,30 @@ function TranscriptionSection({
             onChange={(e) => onWhisperBackendChange(e.target.value as WhisperBackend)}
             className={`w-full ${selectBase}`}
           >
-            <option value={WHISPER_BACKENDS.LOCAL}>Local (faster-whisper)</option>
-            <option value={WHISPER_BACKENDS.PARAKEET}>Local (Parakeet TDT 0.6B v3)</option>
-            <option value={WHISPER_BACKENDS.OPENAI_API}>Remote API (OpenAI-compatible)</option>
+            <WhisperBackendOptions availability={availability} />
           </select>
+          {availabilityHelp && (
+            <p className="mt-1 text-sm text-muted-foreground">{availabilityHelp}</p>
+          )}
           {whisperBackend === WHISPER_BACKENDS.PARAKEET && (
             <p className="mt-1 text-sm text-muted-foreground">
               Runs locally on the configured device; the model downloads on first use. English transcripts drop words in other scripts.
             </p>
           )}
+          {whisperBackend === WHISPER_BACKENDS.MLX && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Runs on the Apple GPU of this Mac; the model downloads on first use. Needs an Apple silicon Mac.
+            </p>
+          )}
         </div>
 
-        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+        {whisperBackend === WHISPER_BACKENDS.MLX && (
+          <p className="pt-2 border-t border-border text-sm text-muted-foreground">
+            MLX Whisper always runs on the Apple GPU, so the device setting does not apply.
+          </p>
+        )}
+
+        {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && whisperBackend !== WHISPER_BACKENDS.MLX && (
           <div className="pt-2 border-t border-border">
             <label htmlFor="whisperDevice" className={labelBase}>
               Device
@@ -264,7 +280,7 @@ function TranscriptionSection({
           </div>
         )}
 
-        {whisperBackend === WHISPER_BACKENDS.LOCAL && (
+        {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.MLX) && (
           <div>
             <label htmlFor="whisperModel" className={labelBase}>
               Whisper model
@@ -582,7 +598,7 @@ function TranscriptionSection({
         </div>
 
         <div className="space-y-4 pt-2 border-t border-border">
-          {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && (
+          {whisperBackend !== WHISPER_BACKENDS.OPENAI_API && whisperBackend !== WHISPER_BACKENDS.MLX && (
             <div>
               <NumberRow
                 id="gpuTranscribeMaxConcurrent"
@@ -618,7 +634,8 @@ function TranscriptionSection({
             </p>
           </div>
 
-          {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.PARAKEET) && (
+          {(whisperBackend === WHISPER_BACKENDS.LOCAL || whisperBackend === WHISPER_BACKENDS.PARAKEET
+            || whisperBackend === WHISPER_BACKENDS.MLX) && (
             <div className="pt-2 border-t border-border">
               <label htmlFor="localModelIdleUnloadSeconds" className={labelBase}>
                 Unload idle model after (seconds)

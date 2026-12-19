@@ -383,7 +383,8 @@ def _validate_processing_defaults_payload(data):
         return f'episodeLogLevel must be one of: {", ".join(EPISODE_LOG_LEVELS)}', 400
     if 'feedAuthEnabled' in data and not isinstance(data['feedAuthEnabled'], bool):
         return 'feedAuthEnabled must be a boolean', 400
-    for key in ('downloadHistoryEnabled', 'downloadGeoLookupEnabled'):
+    for key in ('downloadHistoryEnabled', 'downloadGeoLookupEnabled',
+                'allowPublicProcessing'):
         if key in data and not isinstance(data[key], bool):
             return f'{key} must be a boolean', 400
     if 'autoProcessMaxAgeHours' in data and not valid_auto_process_max_age(data['autoProcessMaxAgeHours']):
@@ -818,6 +819,11 @@ def _apply_processing_flags(db, data):
         value = 'true' if data['processNewEpisodesFirst'] else 'false'
         db.set_setting('process_new_episodes_first', value, is_default=False)
         logger.info(f"Updated process-new-episodes-first to: {value}")
+
+    if 'allowPublicProcessing' in data:
+        value = 'true' if data['allowPublicProcessing'] else 'false'
+        db.set_setting('allow_public_processing', value, is_default=False)
+        logger.info(f"Updated allow public processing to: {value}")
 
     if 'artworkWatermarkEnabled' in data:
         value = 'true' if data['artworkWatermarkEnabled'] else 'false'

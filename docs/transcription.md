@@ -26,12 +26,13 @@
 - [Transcription language](#transcription-language)
 - [Processing timeouts](#processing-timeouts)
 
-MinusPod has three transcription backends. Pick one with `WHISPER_BACKEND` or in Settings > Transcription > Backend. The setting names still say "whisper" for all of them.
+MinusPod has four transcription backends. Pick one with `WHISPER_BACKEND` or in Settings > Transcription > Backend. The setting names still say "whisper" for all of them.
 
 | Backend | `WHISPER_BACKEND` | Runs where | Good at | Settings that apply |
 |---|---|---|---|---|
 | faster-whisper (default) | `local` | In the container: CUDA in the GPU image, CPU in the CPU image | Proper names, sponsor names, promo codes; several model sizes | `WHISPER_MODEL`, `WHISPER_COMPUTE_TYPE`, `WHISPER_DEVICE`, language |
 | Parakeet TDT 0.6B v3 (recommended) | `parakeet` | In the container through onnx-asr: CUDA in the GPU image, CPU in the CPU image | Speed on a GPU; fewer repetition loops | `WHISPER_DEVICE`, language |
+| MLX Whisper (Apple silicon Macs only) | `mlx-whisper` | In the native macOS app, on the Apple GPU through the mlx-whisper package | Whisper models at GPU speed on a Mac; faster-whisper has no Mac GPU path | `WHISPER_MODEL`, language |
 | Remote API | `openai-api` | A separate server (whisper.cpp, Groq, OpenAI, OpenRouter, OpenVINO) | Hosts with no GPU; offloading to another machine | `WHISPER_API_BASE_URL`, `WHISPER_API_KEY`, `WHISPER_API_MODEL`, `whisperMaxAttempts` |
 
 Every backend runs without a GPU.
@@ -127,6 +128,8 @@ The standby transcriber stays in the Failover section.
 
 The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. CPU uses int8 weights; CUDA uses the unquantized export. Download sizes, RAM guidance, and the resource-measurement procedure are in [Installation > Parakeet sizing](installation.md#parakeet-sizing).
 
+`python -m transcribe_helper --prefetch-parakeet [--quantization int8|fp32]` downloads the model ahead of time and prints one JSON progress event per line.
+
 After the first download, normal loads read the local copy and skip the network. At most once every 7 days, a load starts a background check that asks Hugging Face for the current model revision, with a 10 second timeout. The job that triggered the check keeps using the local copy and never waits for it.
 
 - **Unchanged revision.** Nothing is downloaded.
@@ -154,6 +157,25 @@ The faster-whisper model, compute type and the API settings do not apply to this
 On narrative shows with music beds (issue #834), Parakeet also produced fewer repetition loops than the Whisper large models.
 
 The CPU image supports Linux arm64, including Docker on Apple Silicon, using the CPU provider. MinusPod does not select Metal or CoreML acceleration, and native macOS and Mac GPU performance have not been measured. For an accelerated external transcriber, use an OpenAI-compatible server with `WHISPER_BACKEND=openai-api`.
+
+## MLX Whisper (Apple GPU)
+
+MLX Whisper runs OpenAI Whisper models on the Apple GPU through the `mlx-whisper` package. It needs an Apple silicon Mac; the package does not install anywhere else, so the option shows "not installed" in Settings > Transcription > Backend on other hosts. faster-whisper has no GPU path on a Mac, so this is the backend to pick for Whisper models there. Parakeet stays the first-run default on a Mac.
+
+Select it in Settings > Transcription > Backend with "Local (MLX Whisper, Apple GPU)", or set:
+
+```
+WHISPER_BACKEND=mlx-whisper
+```
+
+- **Models.** It reads the same `WHISPER_MODEL` setting as faster-whisper. Supported values: `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` (and `turbo`, the same model). Any other value fails the load with an error that lists these.
+- **Cache.** Weights come from the `mlx-community` repositories on Hugging Face and download on first use into `$HF_HOME/hub`, like faster-whisper. With `HF_HUB_OFFLINE=1` it only uses what is already cached. `python -m transcribe_helper --prefetch-mlx-whisper [--model NAME]` downloads the model ahead of time (default: `WHISPER_MODEL`) and prints one JSON progress event per line.
+- **Device.** `WHISPER_DEVICE` does not apply. MLX always uses the Apple GPU, and Settings hides the device, compute type and concurrent GPU decode controls for this backend.
+- **One decode at a time.** The helper runs one MLX decode at once, so two episodes share the GPU in turn.
+- **Cancel.** The `mlx-whisper` library cannot be interrupted partway through a chunk. A cancel takes effect when the chunk ends, or after the helper is killed if it does not stop within 5 seconds.
+- **Word timestamps.** Always on. The language setting is passed through; `auto` lets the model detect it.
+
+MLX Whisper can also be the failover transcriber; see [Failover > Configuration reference](failover.md#configuration-reference).
 
 ## Remote Whisper APIs
 
@@ -310,6 +332,7 @@ Episodes longer than one chunk are transcribed in pieces.
 
 - Local faster-whisper sizes chunks from available GPU memory, or from available system memory on CPU. In a container with a memory limit (cgroup v1 or v2), system memory is the smaller of what the host reports and what is left under the limit. The log line "Calculated chunk duration" shows the result.
 - Parakeet starts with 1,800-second outer chunks that overlap by 30 seconds, and decodes each through its 30-second windows.
+- MLX Whisper uses the same 1,800-second outer chunks with a 30-second overlap, and Whisper itself steps through each chunk in 30-second windows.
 - Remote API chunk sizes come from their separate settings. Chunks upload and transcribe concurrently, since there is no shared GPU to protect.
 
 Each chunk is cut by its own ffmpeg pass, which also applies loudness
