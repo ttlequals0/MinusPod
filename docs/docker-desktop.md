@@ -46,7 +46,7 @@ Both commands print a version. If either fails, Docker Desktop is not running ye
 
 ## Set up the folder and start MinusPod
 
-Use the CPU image. It runs on Windows and on both kinds of Mac, natively as arm64 on Apple Silicon. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, use a remote Whisper server. See [Remote Whisper APIs](transcription.md#remote-whisper-apis). On Apple Silicon, an untested option is a Parakeet server running on the Mac itself. See [MinusPod on Apple Silicon](apple-silicon.md).
+On an Apple silicon Mac, the [macOS app](installation.md#macos-app) needs no Docker and is the simpler setup. With Docker Desktop, use the CPU image. It runs on Windows and on both kinds of Mac, natively as arm64 on Apple Silicon. Docker Desktop on a Mac cannot pass the Mac GPU to a container, so transcription runs on the CPU there. For faster transcription, use a remote Whisper server. See [Remote Whisper APIs](transcription.md#remote-whisper-apis). On Apple Silicon, an untested option is a Parakeet server running on the Mac itself. See [MinusPod on Apple Silicon](apple-silicon.md).
 
 The setup makes a folder with a `data` folder in it, then downloads the compose file. The password, feed address and encryption key are all set in the browser afterwards. To configure MinusPod with environment variables instead, see [Advanced setup](#advanced-setup).
 

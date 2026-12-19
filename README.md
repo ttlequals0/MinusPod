@@ -75,7 +75,19 @@ The full pipeline, including the verification pass, sliding windows, pattern lea
 
 A fresh install without an LLM usually finishes a regular podcast episode with zero ads found, because no known pattern matched. Use an LLM provider (a small hosted model or local Ollama both work, see [Recommended models](https://minuspod.app/docs/llm-providers/#recommended-models)) or mark ads by hand to teach it. More in [Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm).
 
+## Run it on a Mac, on demand
+
+On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app. There is no Docker and no always-on server: open the app when you want episodes processed and quit it when you are done.
+
+1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
+2. Open the DMG, drag MinusPod to Applications and double-click it.
+3. Set a password, save the encryption key, choose an AI provider and add a feed.
+
+Transcription runs on the Mac itself, with Parakeet by default or MLX Whisper on the Apple GPU. Feeds and audio are served only while the app is open and the Mac is awake, so podcast apps on other devices download episodes during that time. More in [macOS app](https://minuspod.app/docs/installation/#macos-app).
+
 ## Requirements
+
+The rest of this page covers the Docker setup.
 
 - Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required. On an Apple silicon Mac the CPU image runs natively as arm64, and transcription runs on the CPU because Docker cannot pass the Mac GPU to a container.
 - An LLM: an Anthropic or [OpenRouter](https://openrouter.ai) API key, [Ollama](https://ollama.com) for local inference, a System One credential, or any OpenAI-compatible endpoint. An LLM is optional: set `LLM_PROVIDER=none` to run without one ([Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm)). Without an LLM, SponsorBlock covers YouTube feeds only.
@@ -100,7 +112,7 @@ docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 Open `http://localhost:8000/ui/`, set an application password, confirm the feed address, save the encryption key it shows, choose an AI provider under Settings > AI and transcription, and add a feed. To configure MinusPod with environment variables instead, see [Advanced setup](https://minuspod.app/docs/installation/#advanced-setup).
 
 - The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `data/` directory.
-- On Apple silicon Macs, use the CPU image and a remote Whisper server for faster transcription (see [Transcription](https://minuspod.app/docs/transcription/)). You can also try the untested [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) with Parakeet running natively on the Mac.
+- On Apple silicon Macs, the [Mac app](#run-it-on-a-mac-on-demand) is the simplest setup. With Docker there, use the CPU image and a remote Whisper server for faster transcription (see [Transcription](https://minuspod.app/docs/transcription/)). You can also try the untested [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) with Parakeet running natively on the Mac.
 - On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://minuspod.app/docs/docker-desktop/).
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:

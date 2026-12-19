@@ -1,6 +1,9 @@
 name: macOS app
 
+# A pre-release published by scripts/publish_release.sh gets the signed DMG attached.
 on:
+  release:
+    types: [prereleased]
   workflow_dispatch:
   pull_request:
     paths:
@@ -64,6 +67,12 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Refuse an unsigned release build
+        if: github.event_name == 'release' && steps.cert.outputs.present != 'true'
+        run: |
+          echo "A release DMG must be signed; the signing secrets are missing" >&2
+          exit 1
+
       - name: Import signing certificate
         if: steps.cert.outputs.present == 'true'
         env:
@@ -109,3 +118,28 @@ jobs:
           path: dist/MinusPod-*-arm64.dmg
           retention-days: 14
           if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: MinusPod-macos-arm64-dmg
+          path: dist
+
+      - name: Attach the DMG to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          DMG="dist/MinusPod-${TAG#v}-arm64.dmg"
+          if [ ! -f "$DMG" ]; then
+            echo "Built DMG does not match $TAG:" >&2
+            ls dist >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "$DMG" --repo "$GITHUB_REPOSITORY" --clobber

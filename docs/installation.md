@@ -33,10 +33,14 @@ A fresh install without an LLM usually finishes a regular podcast episode with z
 
 A native app for Apple silicon Macs on macOS 14 or later. It bundles Python, ffmpeg and the transcription runtime (MLX Whisper and Parakeet), so it needs no Docker, environment variables or terminal.
 
-1. Open the DMG and drag MinusPod to Applications.
-2. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
-3. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
-4. Choose an AI provider under Settings > AI and transcription, or finish later.
+The app suits on-demand use: open it when you want episodes processed and quit it when you are done. Feeds and audio are served only while it is open and the Mac is awake.
+
+1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
+2. Open the DMG and drag MinusPod to Applications.
+3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
+4. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
+5. Choose an AI provider under Settings > AI and transcription, or finish later.
+6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For an app on another device, use **Copy Address for Other Devices** in the menu bar item; the address works for devices on the same network as the Mac.
 
 The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it.
 

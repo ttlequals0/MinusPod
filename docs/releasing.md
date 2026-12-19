@@ -44,6 +44,11 @@ carry curated, operator-facing notes.
    minutes for the CPU build to finish). The workflow skips itself when
    the published release is not the newest one, so publishing an old
    version never moves the edge tags backwards.
+7. Publishing the pre-release also triggers the macOS app workflow
+   (`.github/workflows/macos-app.yml`), which builds, signs and
+   notarizes the DMG and attaches it to the release as
+   `MinusPod-X.Y.Z-arm64.dmg`. The DMG stays on the release when it is
+   promoted to stable.
 
 The GPU image is amd64-only. The CPU workflow publishes one manifest for
 amd64 and arm64. Use `promote_cpu_tag=true` only for a manual move of
