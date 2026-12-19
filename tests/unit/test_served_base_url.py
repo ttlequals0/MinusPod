@@ -154,6 +154,15 @@ def test_feed_by_ip_has_every_link_on_the_ip(client, feed):
     assert _prefixes(response) == {IP_BASE}
 
 
+def test_feed_without_episodes_has_its_cover_link_on_the_ip(client, feed):
+    no_items = re.sub(r'<item>.*</item>\n', '', _cached_rss(CANONICAL))
+    assert 'enclosure' not in no_items
+    routes_mod.storage.save_rss(SLUG, no_items)
+    response = _get(client, f'/{SLUG}', '192.0.2.10:8000', _sock())
+    assert response.status_code == 200
+    assert _prefixes(response) == {IP_BASE}
+
+
 def test_feed_by_name_then_ip_then_name_never_refreshes_or_rewrites_the_cache(client, feed):
     by_name = _get(client, f'/{SLUG}', f'{LOCAL_NAME}:8000')
     by_ip = _get(client, f'/{SLUG}', '192.0.2.10:8000', _sock())

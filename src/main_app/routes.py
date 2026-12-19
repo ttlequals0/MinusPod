@@ -121,7 +121,9 @@ def _awaiting_approval_response(slug, episode_id):
 def _on_served_address(rss: str, cached_base: str | None) -> str:
     """Re-point cached feed links from the canonical address to the one this request used."""
     served = served_base_url()
-    if not cached_base or served == cached_base:
+    # A feed with no enclosures has no cached prefix; its cover link is on the canonical address.
+    cached_base = cached_base or get_base_url()
+    if served == cached_base:
         return rss
     return rss.replace(cached_base + '/', served + '/')
 
@@ -618,6 +620,7 @@ def register_routes(app):
         return response
 
     @app.route('/pair-assets/<name>')
+    @limiter.limit('60 per minute')
     def serve_pair_asset(name):
         """Serve the pairing page script and stylesheet; 404 outside the Mac app."""
         if name not in PAIR_PAGE_ASSETS or pairing_tokens.launcher_secret() is None:
