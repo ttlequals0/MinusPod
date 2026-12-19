@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { settingsFixture } from './fixtures/settings-page';
 import { shoot } from './fixtures/shots';
 import { capture, expectTargets, noOverflow, openSection as openSettingsSection } from './fixtures/settings-section';
-import { sharedStub, processingTimeouts, audiobookshelfSettings } from './fixtures/stubs';
+import { sharedStub, processingTimeouts, audiobookshelfSettings, emailSettings, gpodderSettings, syncStatus, youtubeSettings } from './fixtures/stubs';
 import { AUDIOBOOKSHELF_DEFAULTS } from '../src/api/audiobookshelfDefaults';
 
 const defaults = AUDIOBOOKSHELF_DEFAULTS;
@@ -23,10 +23,69 @@ const feed = {
   feedType: 'subscribed', episodeCount: 3, processingMode: 'standard', audiobookshelfSyncExcluded: false,
 };
 
+const idleProvider = { configured: false, source: 'none' };
+const providers = {
+  cryptoReady: true, anthropic: idleProvider, openai: idleProvider, openrouter: idleProvider, whisper: idleProvider,
+  ollama: idleProvider, typesafe: idleProvider, 'systemone-compatible': idleProvider,
+};
+const systemStatus = {
+  status: 'ok', version: '0.0.0-test', uptime: 1, feeds: { total: 1 }, episodes: { total: 0, byStatus: {} }, storage: { usedMb: 0, fileCount: 0 },
+  settings: { retentionDays: 30, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: 'https://example.com', baseUrlSource: 'saved' },
+  stats: { totalTimeSaved: 0, totalInputTokens: 0, totalOutputTokens: 0, totalLlmCost: 0 },
+};
+const replacementAudio = { source: 'default', canRevert: false, exists: true, sizeBytes: 44, updatedAt: 1, durationSeconds: 0, channels: 1, sampleRateHz: 8000 };
+// Header-only WAV (zero samples) for the replacement-audio player.
+const emptyWav = Buffer.from('524946462400000057415645666d74201000000001000100401f0000401f0000010008006461746100000000', 'hex');
+const dashboardStats = {
+  totalEpisodesProcessed: 0, totalRuns: 0, episodesWithTimeSaved: 0, avgTimeSavedSeconds: 0, minTimeSavedSeconds: 0, maxTimeSavedSeconds: 0,
+  totalTimeSavedSeconds: 0, avgAdsRemoved: 0, minAdsRemoved: 0, maxAdsRemoved: 0, totalAdsRemoved: 0, avgCostPerEpisode: 0,
+  minCostPerEpisode: 0, maxCostPerEpisode: 0, avgProcessingTimeSeconds: 0, minProcessingTimeSeconds: 0, maxProcessingTimeSeconds: 0,
+  avgEpisodeLengthSeconds: 0, minEpisodeLengthSeconds: 0, maxEpisodeLengthSeconds: 0, totalInputTokens: 0, totalOutputTokens: 0,
+  totalLlmCost: 0, avgInputTokens: 0, avgOutputTokens: 0, avgAudioCuesDetected: 0, minAudioCuesDetected: 0, maxAudioCuesDetected: 0,
+  totalAudioCuesDetected: 0,
+};
+const onePixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+const stubs: Record<string, unknown> = {
+  '/stats/dashboard': dashboardStats,
+  '/episodes/pending-recuts': { count: 0, episodes: [] },
+  '/feeds/example-podcast/episodes': { episodes: [], total: 0 },
+  '/feeds/example-podcast/cue-templates': [],
+  '/settings/update-check': { enabled: true, channel: 'stable' },
+  '/settings/community-sync': syncStatus('contribute'),
+  '/community-patterns/sync-status': syncStatus('contribute'),
+  '/changelog': { current: '0.0.0-test', sections: [] },
+  '/community-patterns/snapshots': { snapshots: [] },
+  '/health': { status: 'ok', version: '0.0.0-test' },
+  '/system/updates': { current: { version: '0.0.0-test' }, stable: null, edge: null, channel: 'stable', updateAvailable: false },
+  '/system/status': systemStatus,
+  '/settings/youtube': youtubeSettings,
+  '/settings/gpodder': gpodderSettings,
+  '/settings/notifications/email': emailSettings,
+  '/settings/notifications/timezone': { timezone: 'UTC' },
+  '/settings/replacement-audio': replacementAudio,
+  '/settings/db-backup': {
+    enabled: false, cron: '0 3 * * *', dest: '', effectiveDest: '/app/data/backups', destWritable: true, destError: null,
+    keepCount: 7, lastRun: null, lastError: null, lastSummary: null,
+  },
+  '/setup/state': {
+    complete: true, baseUrl: { value: 'https://example.com', source: 'saved' },
+    encryptionKey: { source: 'env', backupAcknowledged: true }, llmConfigured: false,
+  },
+  '/settings/providers': providers,
+  '/settings/reviewer': { updatePatternsFromReviewerAdjustments: false, minTrimThreshold: 0, parallelAds: 1, parallelAdsDefault: 1 },
+  '/settings/retention': { retentionDays: 30, originalRetentionDays: 30, enabled: true, unfetchedRetentionDays: 0, fetchedRetentionGraceDays: 7 },
+  '/settings/audio': { keepOriginalAudio: false },
+};
+
 interface Opts { libraries?: 'ok' | 'fail' | 'empty'; patches?: Record<string, unknown>[]; }
+
+let failedCalls: string[] = [];
+test.beforeEach(() => { failedCalls = []; });
+test.afterEach(() => { expect(failedCalls, 'every /api/v1 call the page makes needs a mock').toEqual([]); });
 
 async function mockApi(page: Page, abs: object, opts: Opts = {}) {
   const state: Record<string, unknown> = { ...feed };
+  page.on('response', (r) => { if (r.url().includes('/api/v1/') && r.status() >= 400 && !(opts.libraries === 'fail' && r.url().endsWith('/libraries'))) failedCalls.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
     const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
@@ -49,7 +108,10 @@ async function mockApi(page: Page, abs: object, opts: Opts = {}) {
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
     else if (p === '/feeds') body = { feeds: [state], lastRefreshCompletedAt: null };
+    else if (p in stubs) body = stubs[p];
     else if (p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
+    if (p === '/feeds/example-podcast/artwork') return route.fulfill({ status: 200, contentType: 'image/png', body: onePixelPng });
+    if (p === '/settings/replacement-audio/file') return route.fulfill({ status: 200, contentType: 'audio/wav', body: emptyWav });
     body ??= sharedStub(p);
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
