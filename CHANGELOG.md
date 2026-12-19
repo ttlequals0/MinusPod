@@ -12,7 +12,7 @@ release notes.
 
 ### Changed
 
-- The README has a "Ways to run it" table near the top that lists every setup: the Mac app, the GPU and CPU images, Docker Desktop, Docker on Apple silicon, and Intel or AMD GPUs. These were notes under the quick start before.
+- The README has a "Ways to run it" table near the top that lists every setup: the Mac app, the GPU and CPU images, Docker Desktop, Docker on Apple silicon, and Intel or AMD GPUs. Most of these were notes under the quick start before.
 
 ### Fixed
 
