@@ -6,10 +6,12 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('culvert_client_dispatch_test_', reset_storage=True)
+_test_data_dir = bootstrap('culvert_client_dispatch_test_', reset_storage=True, passphrase='culvert-client-dispatch-pass')
 
 import config  # noqa: E402
 import culvert_dispatch as cd  # noqa: E402
+import secrets_crypto  # noqa: E402
+from culvert_identity import IDENTITY_KEYS  # noqa: E402
 from culvert_slug import slug_hash  # noqa: E402
 from culvert_status import State  # noqa: E402
 from main_app import app, db, storage  # noqa: E402
@@ -31,6 +33,12 @@ def world():
     db.set_setting('feed_auth_enabled', 'true', is_default=False)
     db.set_setting('feed_auth_key', KEY, is_default=False)
     db.set_setting('allow_public_processing', 'true', is_default=False)
+    secrets_crypto.reset_cache()
+    # Relayed documents are rewritten from the stored address, so it carries the slug key the calls use.
+    db.set_secret(IDENTITY_KEYS[0], 'ee' * 32)
+    db.set_secret(IDENTITY_KEYS[1], 'dd' * 32)
+    db.set_secret(IDENTITY_KEYS[2], SLUG_KEY)
+    db.set_setting('culvert_enabled', 'true', is_default=False)
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EP, original_url=f'local://{EP}', status='discovered', title='Ep1')
     db.upsert_episode(SLUG, EP, status='processed', processed_version=1, processed_file=episode_relative_path(EP, 1))
@@ -42,6 +50,10 @@ def world():
          patch.object(config, 'URL_PREFIX', ''):
         yield
     db.delete_podcast(SLUG)
+    db.set_setting('culvert_enabled', 'false', is_default=False)
+    for key in IDENTITY_KEYS:
+        db.clear_setting(key)
+    secrets_crypto.reset_cache()
     db.set_setting('feed_auth_enabled', 'false', is_default=False)
 
 
