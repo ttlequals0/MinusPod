@@ -9,6 +9,8 @@ import ssl
 import struct
 import threading
 import time
+from enum import Enum
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import certifi
@@ -16,6 +18,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidSta
 from websockets.sync.client import connect as ws_connect
 
 import culvert_contract
+import culvert_identity
 from config import valid_server_url
 from culvert_identity import Identity
 from culvert_status import CulvertStatus, State
@@ -43,11 +46,50 @@ LIMITED_MIN_SECONDS = 60
 LIMITED_MAX_SECONDS = 86400
 VERSION_RECHECK_SECONDS = 3600
 STOP_JOIN_SECONDS = 5.0
+ROTATE_TIMEOUT_SECONDS = 15.0  # how long a rotate waits for rotated before the outcome counts as unknown
 CLOSE_STEP_SECONDS = 1.5
 MAX_ID = 4294967295
 _ID_HEADER = struct.Struct('>I')
 _HEX64 = re.compile(r'[0-9a-f]{64}')
 _ERROR_CODE = re.compile(r'[a-z_]{1,32}')
+
+
+class RotationOutcome(str, Enum):
+    ROTATED = 'rotated'
+    FAILED = 'failed'  # nothing was stored and the relay kept the old secret
+    NOT_CONNECTED = 'not_connected'
+    BUSY = 'busy'  # a rotation is already pending, or its stored secret cannot be read
+    UNKNOWN = 'unknown'  # the relay may hold the new secret; the next connect settles it
+
+
+class RotationResult(NamedTuple):
+    outcome: RotationOutcome
+    reason: str | None = None  # short code, never carries a secret
+
+
+class _Rotation:
+    """One rotate request in flight; the first outcome set wins."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._done = threading.Event()
+        self.result = None
+
+    @property
+    def done(self):
+        return self._done.is_set()
+
+    def resolve(self, outcome, reason=None):
+        """Record the outcome unless one is already set; True when this call set it."""
+        with self._lock:
+            if self.result is not None:
+                return False
+            self.result = RotationResult(outcome, reason)
+        self._done.set()
+        return True
+
+    def wait(self, timeout):
+        return self._done.wait(timeout)
 
 
 class _RedactingFilter(logging.Filter):
@@ -88,6 +130,10 @@ def _positive_int(value, ceiling=None):
 def _close_code(exc):
     frame = exc.rcvd or exc.sent
     return frame.code if frame else None
+
+
+def _secret_rejected(response):
+    return response.status_code == 401 and response.headers.get('X-Culvert') == 'secret_rejected'
 
 
 def _retry_after(headers):
@@ -179,6 +225,7 @@ class _Session:
         self._out = queue.SimpleQueue()
         self._tasks = queue.SimpleQueue()
         self._closers = []
+        self._rotation = None
         self._threads = [threading.Thread(target=self._write_loop, name='culvert-writer', daemon=True)]
         for index in range(limits.max_streams):
             self._threads.append(threading.Thread(target=self._work_loop, name=f'culvert-stream-{index}', daemon=True))
@@ -201,6 +248,9 @@ class _Session:
         with self._lock:
             self._dead = True
             streams = list(self._streams.values())
+            rotation = self._rotation
+        if rotation is not None:
+            rotation.resolve(RotationOutcome.UNKNOWN, 'connection_lost')
         for stream in streams:
             self._cancel(stream)
         self._out.put(None)
@@ -211,6 +261,21 @@ class _Session:
             closers = list(self._closers)
         for thread in self._threads + closers:
             thread.join(max(0.0, deadline - time.monotonic()))
+
+    def start_rotation(self, secret):
+        """Queue the rotate frame; None when the socket is closing or a rotation is already in flight."""
+        with self._lock:
+            if self._dead or (self._rotation is not None and not self._rotation.done):
+                return None
+            self._rotation = rotation = _Rotation()
+            self._out.put((None, json.dumps({'type': 'rotate', 'secret': secret}, separators=(',', ':'))))
+        return rotation
+
+    def _on_rotation_answer(self, outcome, reason=None):
+        with self._lock:
+            rotation = self._rotation
+        if rotation is not None:
+            rotation.resolve(outcome, reason)
 
     def _on_text(self, text):
         try:
@@ -233,6 +298,10 @@ class _Session:
             stream = self._stream(stream_id)
             if stream:
                 self._cancel(stream)
+        elif kind == 'rotated':
+            self._on_rotation_answer(RotationOutcome.ROTATED)
+        elif kind == 'err' and frame.get('code') == 'rotate_failed':
+            self._on_rotation_answer(RotationOutcome.FAILED, 'relay_rejected')
         elif kind == 'err':
             code = frame.get('code')
             logger.warning('Culvert relay reported error %s', code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else 'unknown')
@@ -384,9 +453,13 @@ class CulvertClient:
     """Keeps one socket to the relay open, reconnecting by policy, and answers relayed requests."""
 
     def __init__(self, server_url, identity: Identity, dispatcher, *, status: CulvertStatus | None = None,
-                 wait=None, clock=time.monotonic, rng=random.random, connect_fn=ws_connect, worker_limit=None):
+                 wait=None, clock=time.monotonic, rng=random.random, connect_fn=ws_connect, worker_limit=None,
+                 db=None, rotate_timeout=ROTATE_TIMEOUT_SECONDS):
         self._uri = connect_uri(server_url)
         self._identity = identity
+        self.identity_guard = threading.RLock()  # held while the stored and in-memory identity change together
+        self._db = db
+        self._rotate_timeout = rotate_timeout
         self._dispatcher = dispatcher
         self.status = status or CulvertStatus()
         self._stop = threading.Event()
@@ -403,6 +476,11 @@ class CulvertClient:
         self._ever_connected = False
         self._retry_after_hint = None
         self.terminal = False
+
+    @property
+    def identity(self):
+        """The identity this client connects with; changes only when a rotation is committed."""
+        return self._identity
 
     @property
     def stopping(self):
@@ -428,6 +506,38 @@ class CulvertClient:
         if thread is not None and thread is not threading.current_thread():
             thread.join(STOP_JOIN_SECONDS)
 
+    def rotate_secret(self):
+        """Replace the instance secret on the live socket; safe to call from any thread."""
+        with self._lock:
+            session, ws = self._session, self._ws
+        if session is None:
+            return RotationResult(RotationOutcome.NOT_CONNECTED)
+        if self._db is None:
+            return RotationResult(RotationOutcome.FAILED, 'no_store')
+        try:
+            candidate = culvert_identity.begin_rotation(self._db)
+        except culvert_identity.CryptoUnavailableError:
+            return RotationResult(RotationOutcome.FAILED, 'encryption_unavailable')
+        except culvert_identity.IdentityStateError as exc:
+            return RotationResult(RotationOutcome.FAILED, f'identity_{exc.state.value}')
+        except culvert_identity.RotationPendingError:
+            return RotationResult(RotationOutcome.BUSY, 'rotation_pending')
+        self.status.set_rotation_pending(True)
+        rotation = session.start_rotation(candidate)
+        if rotation is None:
+            self._clear_pending()  # the frame was never queued, so the relay still holds the old secret
+            return RotationResult(RotationOutcome.NOT_CONNECTED)
+        if not rotation.wait(self._rotate_timeout) and rotation.resolve(RotationOutcome.UNKNOWN, 'timeout'):
+            _force_close(ws)  # reconnecting settles which secret the relay holds
+        outcome, reason = rotation.result
+        if outcome is RotationOutcome.ROTATED:
+            if self._adopt(candidate):
+                return RotationResult(outcome)
+            return RotationResult(RotationOutcome.UNKNOWN, 'store_failed')
+        if outcome is RotationOutcome.FAILED:
+            self._clear_pending()
+        return RotationResult(outcome, reason)
+
     def _set(self, state, error=None):
         self.status.set(state, error)
         logger.info('Culvert %s%s', state.value, f' ({error})' if error else '')
@@ -448,31 +558,78 @@ class CulvertClient:
         self._set(state, error)
         return ceiling / 2 + self._rng() * ceiling / 2
 
+    def _open(self, secret):
+        return self._connect(
+            self._uri,
+            ssl=_tls_context() if self._uri.startswith('wss:') else None,
+            additional_headers={
+                'X-Culvert-Protocol': str(PROTOCOL_VERSION),
+                'X-Culvert-Token': self._identity.route_token,
+                'X-Culvert-Secret': secret,
+            },
+            user_agent_header=app_user_agent(),
+            compression=None,
+            open_timeout=OPEN_TIMEOUT_SECONDS,
+            close_timeout=CLOSE_TIMEOUT_SECONDS,
+            ping_interval=PING_INTERVAL_SECONDS,
+            ping_timeout=PING_TIMEOUT_SECONDS,
+            max_size=MAX_FRAME_BYTES,
+            logger=ws_logger,
+            legacy=True,
+        )
+
+    def _stored_pending(self):
+        """The pending secret of an unsettled rotation, or None; the pending flag follows what is stored."""
+        if self._db is None:
+            return None
+        try:
+            result = culvert_identity.load_identity(self._db)
+        except Exception as exc:
+            logger.warning('Culvert pending secret read failed: %s', type(exc).__name__)
+            return None
+        self.status.set_rotation_pending(result.pending_state is not culvert_identity.PendingState.NONE)
+        return result.pending
+
+    def _clear_pending(self):
+        """Drop the pending secret once the relay is known to hold the instance secret."""
+        try:
+            culvert_identity.abort_rotation(self._db)
+        except Exception as exc:
+            logger.warning('Culvert pending secret clear failed: %s', type(exc).__name__)
+            return
+        self.status.set_rotation_pending(False)
+
+    def _adopt(self, secret):
+        """Promote the pending secret to the instance secret; the stored and in-memory identity change together."""
+        with self.identity_guard:
+            try:
+                culvert_identity.commit_rotation(self._db, secret)
+            except Exception as exc:
+                logger.warning('Culvert secret promotion failed: %s', type(exc).__name__)
+                return False
+            self._identity = self._identity._replace(instance_secret=secret)
+        self.status.set_rotation_pending(False)
+        return True
+
     def _attempt(self):
         """One connect and serve cycle; returns the wait before the next one, or None to stop."""
         if self._ever_connected or self._failures:
             self.status.set(State.RECONNECTING)
+        pending = self._stored_pending()
         try:
-            ws = self._connect(
-                self._uri,
-                ssl=_tls_context() if self._uri.startswith('wss:') else None,
-                additional_headers={
-                    'X-Culvert-Protocol': str(PROTOCOL_VERSION),
-                    'X-Culvert-Token': self._identity.route_token,
-                    'X-Culvert-Secret': self._identity.instance_secret,
-                },
-                user_agent_header=app_user_agent(),
-                compression=None,
-                open_timeout=OPEN_TIMEOUT_SECONDS,
-                close_timeout=CLOSE_TIMEOUT_SECONDS,
-                ping_interval=PING_INTERVAL_SECONDS,
-                ping_timeout=PING_TIMEOUT_SECONDS,
-                max_size=MAX_FRAME_BYTES,
-                logger=ws_logger,
-                legacy=True,
-            )
+            ws = self._open(self._identity.instance_secret)
+            if pending:
+                self._clear_pending()
         except InvalidStatus as exc:
-            return self._on_rejected(exc.response)
+            if not (pending and _secret_rejected(exc.response)):
+                return self._on_rejected(exc.response)
+            try:
+                ws = self._open(pending)
+            except InvalidStatus as retry_exc:
+                return self._on_rejected(retry_exc.response)
+            except (OSError, TimeoutError, InvalidHandshake) as retry_exc:
+                return self._backoff(f'connect_{type(retry_exc).__name__}')
+            self._adopt(pending)
         except (OSError, TimeoutError, InvalidHandshake) as exc:
             return self._backoff(f'connect_{type(exc).__name__}')
         with self._lock:
@@ -490,7 +647,7 @@ class CulvertClient:
     def _on_rejected(self, response):
         code = response.status_code
         marker = response.headers.get('X-Culvert')
-        if code == 401 and marker == 'secret_rejected':
+        if _secret_rejected(response):
             self._set(State.SECRET_REJECTED, 'secret_rejected')
             return None
         if code == 410 and marker == 'expired':

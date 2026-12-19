@@ -1,7 +1,8 @@
 """Which vendored Culvert transcripts are replayed against the real client, skipped, or only the relay's."""
 from culvert_status import State
 
-# name -> expected final client state, plus options: clients, worker_limit, protocol, error, delay, instant
+# name -> expected final client state, plus options: clients, worker_limit, protocol, error, delay, instant,
+# rotate (the outcome of a rotate_secret call once connected), reconnect (the test drops the socket afterwards)
 PLAYED = {
     'connect_first': {'state': State.CONNECTED},
     'connect_known': {'state': State.CONNECTED},
@@ -27,11 +28,11 @@ PLAYED = {
     'close_protocol_error': {'state': State.RECONNECTING, 'error': 'protocol_error', 'delay': 0.75, 'instant': 0},
     'close_expired': {'state': State.ADDRESS_LOST, 'error': 'expired', 'terminal': True},
     'close_restart': {'state': State.CONNECTED, 'delay': 0.75},
+    'rotate_ok': {'state': State.CONNECTED, 'rotate': 'rotated', 'reconnect': True},
+    'rotate_failed': {'state': State.CONNECTED, 'rotate': 'failed'},
 }
 
 SKIPPED = {
-    'rotate_ok': 'secret rotation is not built yet',
-    'rotate_failed': 'secret rotation is not built yet',
     'err_window_exceeded': 'shows an app sending past the window; a correct client waits for an ack, covered by scripted tests',
     'err_unknown_id': 'shows the app sending end for an id that is not open; a correct client never does, covered by scripted tests',
 }

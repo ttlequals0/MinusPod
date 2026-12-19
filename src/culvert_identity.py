@@ -1,4 +1,7 @@
-"""Culvert instance identity: route token, instance secret and slug key, kept as encrypted secrets."""
+"""Culvert instance identity: route token, instance secret and slug key, kept as encrypted secrets.
+
+A secret rotation in progress is a fourth encrypted value, the pending secret, kept until its outcome is known.
+"""
 import re
 import secrets
 from enum import Enum
@@ -9,6 +12,7 @@ from secrets_crypto import is_available as crypto_available
 ROUTE_TOKEN_KEY = 'culvert_route_token'
 INSTANCE_SECRET_KEY = 'culvert_instance_secret'
 SLUG_KEY_KEY = 'culvert_slug_key'
+PENDING_SECRET_KEY = 'culvert_pending_secret'
 IDENTITY_KEYS = (ROUTE_TOKEN_KEY, INSTANCE_SECRET_KEY, SLUG_KEY_KEY)
 _HEX64 = re.compile(r'[0-9a-f]{64}')
 
@@ -20,6 +24,12 @@ class IdentityState(str, Enum):
     UNREADABLE = 'unreadable'  # a stored value cannot be decrypted or is malformed
 
 
+class PendingState(str, Enum):
+    NONE = 'none'
+    PRESENT = 'present'
+    UNREADABLE = 'unreadable'  # stored but cannot be decrypted or is malformed; never replaced or cleared
+
+
 class Identity(NamedTuple):
     route_token: str
     instance_secret: str
@@ -29,6 +39,8 @@ class Identity(NamedTuple):
 class IdentityResult(NamedTuple):
     state: IdentityState
     identity: Identity | None = None
+    pending: str | None = None  # the secret of a rotation whose outcome is not known yet
+    pending_state: PendingState = PendingState.NONE
 
 
 class IdentityError(Exception):
@@ -47,21 +59,43 @@ class IdentityStateError(IdentityError):
         self.state = state
 
 
+class RotationPendingError(IdentityError):
+    """A rotation is already pending, or its stored secret cannot be read."""
+
+    def __init__(self, pending_state: PendingState):
+        super().__init__(f'culvert rotation is {pending_state.value}')
+        self.pending_state = pending_state
+
+
+class RotationMismatchError(IdentityError):
+    """The stored pending secret is not the one being committed."""
+
+
 def _new_value() -> str:
     return secrets.token_hex(32)
 
 
+def _load_pending(db) -> tuple[str | None, PendingState]:
+    if not db.get_setting(PENDING_SECRET_KEY):
+        return None, PendingState.NONE
+    value = db.get_secret(PENDING_SECRET_KEY)
+    if isinstance(value, str) and _HEX64.fullmatch(value):
+        return value, PendingState.PRESENT
+    return None, PendingState.UNREADABLE
+
+
 def load_identity(db) -> IdentityResult:
-    """Read the three values; never creates or repairs anything."""
+    """Read the three values and any pending secret; never creates or repairs anything."""
+    pending, pending_state = _load_pending(db)
     present = [bool(db.get_setting(key)) for key in IDENTITY_KEYS]
     if not any(present):
-        return IdentityResult(IdentityState.MISSING)
+        return IdentityResult(IdentityState.MISSING, None, pending, pending_state)
     if not all(present):
-        return IdentityResult(IdentityState.PARTIAL)
+        return IdentityResult(IdentityState.PARTIAL, None, pending, pending_state)
     values = [db.get_secret(key) for key in IDENTITY_KEYS]
     if not all(isinstance(v, str) and _HEX64.fullmatch(v) for v in values):
-        return IdentityResult(IdentityState.UNREADABLE)
-    return IdentityResult(IdentityState.OK, Identity(*values))
+        return IdentityResult(IdentityState.UNREADABLE, None, pending, pending_state)
+    return IdentityResult(IdentityState.OK, Identity(*values), pending, pending_state)
 
 
 def _store(db, values: dict[str, str]) -> None:
@@ -82,21 +116,50 @@ def ensure_identity(db) -> IdentityResult:
 
 
 def reset_identity(db) -> IdentityResult:
-    """Replace all three values, whatever state they are in."""
+    """Replace all three values, whatever state they are in; a pending secret belongs to the old address."""
     if not crypto_available():
         raise CryptoUnavailableError('secret encryption is not set up')
     with db.settings_transaction():
         _store(db, {key: _new_value() for key in IDENTITY_KEYS})
+        db.clear_setting(PENDING_SECRET_KEY)
     return load_identity(db)
 
 
-def rotate_secret(db) -> IdentityResult:
-    """Replace only the instance secret; needs a complete, readable identity."""
+def _ready_for_rotation(db) -> IdentityResult:
+    """The loaded identity, or the error that stops a rotation step; call inside a settings transaction."""
     if not crypto_available():
         raise CryptoUnavailableError('secret encryption is not set up')
+    result = load_identity(db)
+    if result.state is not IdentityState.OK:
+        raise IdentityStateError(result.state)
+    return result
+
+
+def begin_rotation(db) -> str:
+    """Store a new candidate secret as pending and return it; the instance secret is not touched."""
     with db.settings_transaction():
-        state = load_identity(db).state
-        if state is not IdentityState.OK:
-            raise IdentityStateError(state)
-        _store(db, {INSTANCE_SECRET_KEY: _new_value()})
-    return load_identity(db)
+        result = _ready_for_rotation(db)
+        if result.pending_state is not PendingState.NONE:
+            raise RotationPendingError(result.pending_state)
+        candidate = _new_value()
+        db.set_secret(PENDING_SECRET_KEY, candidate)
+    return candidate
+
+
+def commit_rotation(db, secret: str) -> None:
+    """Make the pending secret the instance secret; a repeat after a commit is a no-op."""
+    with db.settings_transaction():
+        result = _ready_for_rotation(db)
+        if result.pending_state is PendingState.NONE and result.identity.instance_secret == secret:
+            return
+        if result.pending != secret:
+            raise RotationMismatchError('the stored pending secret differs')
+        db.set_secret(INSTANCE_SECRET_KEY, secret)
+        db.clear_setting(PENDING_SECRET_KEY)
+
+
+def abort_rotation(db) -> None:
+    """Drop the pending secret after the relay is known to still hold the instance secret."""
+    with db.settings_transaction():
+        _ready_for_rotation(db)
+        db.clear_setting(PENDING_SECRET_KEY)

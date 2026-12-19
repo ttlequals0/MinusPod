@@ -62,6 +62,7 @@ SECRET_SETTING_KEYS = frozenset(
         "culvert_route_token",
         "culvert_instance_secret",
         "culvert_slug_key",
+        "culvert_pending_secret",
         "gpodder_password",
         "abs_api_key",
     }

@@ -6,6 +6,7 @@ import pytest
 
 import culvert_identity
 import culvert_lifecycle
+from culvert_client import RotationOutcome, RotationResult
 from culvert_identity import Identity
 from culvert_lifecycle import CulvertService
 from culvert_status import CulvertStatus, State
@@ -34,8 +35,9 @@ class FakeDb:
 class FakeClient:
     instances = []
 
-    def __init__(self, url, identity, dispatcher, *, status):
-        self.url, self.identity, self.dispatcher, self.status = url, identity, dispatcher, status
+    def __init__(self, url, identity, dispatcher, *, status, db=None):
+        self.url, self.identity, self.dispatcher, self.status, self.db = url, identity, dispatcher, status, db
+        self.identity_guard = threading.RLock()
         self.started = self.stopped = 0
         FakeClient.instances.append(self)
 
@@ -44,6 +46,9 @@ class FakeClient:
 
     def stop(self):
         self.stopped += 1
+
+    def rotate_secret(self):
+        return RotationResult(RotationOutcome.ROTATED)
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +94,41 @@ def test_a_changed_identity_restarts_the_client():
     assert len(FakeClient.instances) == 2 and FakeClient.instances[0].stopped == 1
 
 
+def test_a_rotation_committed_by_the_client_does_not_restart_it():
+    db = FakeDb()
+    svc = service(db)
+    svc.reconcile()
+    client = FakeClient.instances[0]
+    with client.identity_guard:
+        db.secrets[culvert_identity.INSTANCE_SECRET_KEY] = 'd' * 64
+        client.identity = client.identity._replace(instance_secret='d' * 64)
+    svc.reconcile()
+    assert len(FakeClient.instances) == 1 and client.stopped == 0
+
+
+def test_the_client_is_given_the_database():
+    db = FakeDb()
+    svc = service(db)
+    svc.reconcile()
+    assert FakeClient.instances[0].db is db
+
+
+def test_rotating_without_a_client_is_not_connected():
+    svc = service(FakeDb())
+    assert svc.rotate_secret().outcome is RotationOutcome.NOT_CONNECTED
+    svc.reconcile()
+    assert svc.rotate_secret() == RotationResult(RotationOutcome.ROTATED)
+
+
+def test_the_module_rotate_goes_to_the_active_service(monkeypatch):
+    monkeypatch.setattr(culvert_lifecycle, '_active', None)
+    assert culvert_lifecycle.rotate_secret().outcome is RotationOutcome.NOT_CONNECTED
+    svc = service(FakeDb())
+    svc.reconcile()
+    monkeypatch.setattr(culvert_lifecycle, '_active', svc)
+    assert culvert_lifecycle.rotate_secret().outcome is RotationOutcome.ROTATED
+
+
 def test_an_unset_url_uses_the_default():
     svc = service(FakeDb(url=None))
     svc.reconcile()
@@ -112,7 +152,7 @@ def test_an_invalid_url_shows_offline_and_starts_nothing():
 ])
 def test_a_missing_partial_or_unreadable_identity_is_address_lost_and_nothing_is_written(values, error, monkeypatch):
     writers = {name: MagicMock(side_effect=AssertionError(f'{name} must not run'))
-               for name in ('ensure_identity', 'reset_identity', 'rotate_secret')}
+               for name in ('ensure_identity', 'reset_identity', 'begin_rotation', 'commit_rotation', 'abort_rotation')}
     for name, mock in writers.items():
         monkeypatch.setattr(culvert_identity, name, mock)
         monkeypatch.setattr(culvert_lifecycle, name, mock, raising=False)

@@ -3127,7 +3127,8 @@ SETTING_CONSTRAINTS = {
     'culvert_enabled': SettingConstraint('bool'),
     'culvert_server_url': SettingConstraint('url'),
     **{key: SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters')
-       for key in ('culvert_route_token', 'culvert_instance_secret', 'culvert_slug_key')},
+       for key in ('culvert_route_token', 'culvert_instance_secret', 'culvert_slug_key',
+                   'culvert_pending_secret')},
     'community_sync_frequency': SettingConstraint('choice', options=SYNC_FREQUENCIES),
     'community_sync_slot': SettingConstraint('int', 0, 10079),
     'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),

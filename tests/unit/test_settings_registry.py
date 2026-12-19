@@ -136,6 +136,7 @@ SEED_SNAPSHOT = {
     'systemone_tunables_secondary_typesafe': '{"categoryContext":2,"categoryPass":true,"defaultCategory":"sponsor","detectionEnter":0.95,"detectionStay":0.4,"maxChoiceOptions":255,"maxConcurrentOperations":4,"maxPromptTokens":null,"maxQuestionsPerRequest":null,"maxRequestBytes":null,"requestDeadlineSeconds":75.0,"retryAfterMaxSeconds":5.0}',
     'systemone_tunables_secondary_compatible': '{"categoryContext":2,"categoryPass":true,"defaultCategory":"sponsor","detectionEnter":0.95,"detectionStay":0.4,"maxChoiceOptions":null,"maxConcurrentOperations":4,"maxPromptTokens":null,"maxQuestionsPerRequest":null,"maxRequestBytes":null,"requestDeadlineSeconds":75.0,"retryAfterMaxSeconds":5.0}',
 
+    'culvert_enabled': 'false',
     'podping_enabled': 'false',
     'processing_hard_timeout_seconds': '7200',
     'processing_soft_timeout_seconds': '3600',

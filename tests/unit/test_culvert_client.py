@@ -726,5 +726,5 @@ def test_status_starts_disabled_and_is_a_snapshot():
 
 
 def test_the_client_has_no_identity_writers():
-    for name in ('ensure_identity', 'reset_identity', 'rotate_secret'):
+    for name in ('ensure_identity', 'reset_identity', 'begin_rotation', 'commit_rotation', 'abort_rotation'):
         assert not hasattr(culvert_client, name)

@@ -24,6 +24,7 @@ class Snapshot(NamedTuple):
     last_error: str | None  # short code, never carries a secret
     last_connected_at: str | None
     idle_expiry_days: int | None  # from the last ready frame
+    rotation_pending: bool = False  # a secret rotation whose outcome is not settled
 
 
 class CulvertStatus:
@@ -35,6 +36,7 @@ class CulvertStatus:
         self._last_error = None
         self._last_connected_at = None
         self._idle_expiry_days = None
+        self._rotation_pending = False
 
     def set(self, state: State, error: str | None = None) -> None:
         with self._lock:
@@ -48,6 +50,11 @@ class CulvertStatus:
             self._last_connected_at = utc_now_iso()
             self._idle_expiry_days = idle_expiry_days
 
+    def set_rotation_pending(self, pending: bool) -> None:
+        with self._lock:
+            self._rotation_pending = pending
+
     def snapshot(self) -> Snapshot:
         with self._lock:
-            return Snapshot(self._state, self._last_error, self._last_connected_at, self._idle_expiry_days)
+            return Snapshot(self._state, self._last_error, self._last_connected_at, self._idle_expiry_days,
+                            self._rotation_pending)
