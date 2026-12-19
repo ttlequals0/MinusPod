@@ -217,6 +217,7 @@ def test_page_is_served_for_a_live_token_with_private_headers(client):
     assert resp.headers['Referrer-Policy'] == 'no-referrer'
     csp = resp.headers['Content-Security-Policy']
     assert f'connect-src \'self\' {CANONICAL}' in csp
+    assert "default-src 'none'" in csp and "img-src 'self';" in csp
     assert 'https:' not in csp and 'unsafe-inline' not in csp
     assert 'Add MinusPod feeds' in resp.get_data(as_text=True)
 

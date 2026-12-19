@@ -615,7 +615,7 @@ def register_routes(app):
         response = send_from_directory(PAIR_PAGE_DIR, 'index.html', max_age=0)
         response.headers.update(PRIVATE_HEADERS)
         response.headers['Content-Security-Policy'] = (
-            f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src {connect}; "
+            f"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {connect}; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         return response
 

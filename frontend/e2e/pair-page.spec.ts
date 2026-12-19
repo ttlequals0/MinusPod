@@ -19,11 +19,16 @@ const FEEDS = [
   feed('night-example', 'Night Example'),
 ];
 
+// 1x1 solid PNG, scaled by the page
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+const NO_ART = 'daily-example';
+
 type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean; opml?: boolean };
 
 async function mount(page: Page, mode: Mode = {}) {
   const posts: unknown[] = [];
   const nameHits: string[] = [];
+  const artHits: string[] = [];
   const asset = (name: string, type: string) => ({ status: 200, contentType: type, body: readFileSync(path.join(PAGE_DIR, name)) });
   await page.route(`${IP_BASE}/**`, async (route) => {
     const url = new URL(route.request().url());
@@ -37,6 +42,11 @@ async function mount(page: Page, mode: Mode = {}) {
         feeds: mode.feeds ?? FEEDS, opmlPath: mode.opml === false ? null : `/opml/modified.opml?key=${KEY}`,
       } });
     }
+    const art = url.pathname.match(/^\/api\/v1\/feeds\/([^/]+)\/artwork$/);
+    if (art) {
+      artHits.push(art[1]);
+      return art[1] === NO_ART ? route.fulfill({ status: 404 }) : route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    }
     if (url.pathname === `/api/v1/app/pairing/${TOKEN}/address`) {
       posts.push(route.request().postDataJSON());
       return route.fulfill({ status: 204 });
@@ -49,7 +59,7 @@ async function mount(page: Page, mode: Mode = {}) {
     return route.abort('namenotresolved');
   });
   await page.goto(`${IP_BASE}/pair/${TOKEN}`);
-  return { posts, nameHits };
+  return { posts, nameHits, artHits };
 }
 
 const subscribeHrefs = (page: Page) => page.locator('a:has-text("Subscribe")').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute('href')));
@@ -115,5 +125,36 @@ test.describe('pairing page', () => {
     const sub = (await first.getByRole('link', { name: 'Subscribe' }).boundingBox())!;
     const cp = (await first.getByRole('button', { name: 'Copy' }).boundingBox())!;
     console.log(`TARGETS ${info.project.name} subscribe ${sub.width}x${sub.height} copy ${cp.width}x${cp.height}`);
+  });
+
+  test('cards share one height, titles clamp and artwork falls back to a placeholder', async ({ page }) => {
+    const { artHits } = await mount(page);
+    const cards = page.locator('.feed');
+    await expect(cards).toHaveCount(FEEDS.length);
+    await expect.poll(() => artHits.sort()).toEqual(FEEDS.map((f) => f.slug).sort());
+    await expect(page.locator('img.cover')).toHaveCount(FEEDS.length - 1);
+    await expect(page.locator('.cover-ph')).toHaveCount(1);
+    await expect(cards.nth(1).locator('.cover-ph')).toHaveCount(1);
+    const heights = await cards.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height * 100) / 100));
+    expect(new Set(heights).size).toBe(1);
+    const box = async (sel: string, i: number) => (await cards.nth(i).locator(sel).boundingBox())!;
+    const withArt = await box('img.cover', 0);
+    const noArt = await box('.cover-ph', 1);
+    expect([withArt.width, withArt.height]).toEqual([56, 56]);
+    expect([noArt.width, noArt.height]).toEqual([56, 56]);
+    expect(withArt.x).toBe(noArt.x);
+    const title = cards.nth(2).locator('.feed-title');
+    await expect(title).toHaveAttribute('title', FEEDS[2].title);
+    const t = await title.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight, line: parseFloat(getComputedStyle(el).lineHeight) }));
+    expect(t.scroll).toBeGreaterThan(t.client);
+    expect(t.client).toBeLessThanOrEqual(t.line * 2 + 1);
+    const short = await cards.nth(0).locator('.feed-title').evaluate((el) => el.clientHeight);
+    expect(short).toBeLessThan(t.client);
+    for (const el of await page.locator('.feed .btn').all()) {
+      const b = (await el.boundingBox())!;
+      expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.width).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 });

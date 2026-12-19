@@ -41,6 +41,28 @@
     return Promise.resolve(ok);
   }
 
+  function artworkUrl(slug) {
+    return new URL('../api/v1/feeds/' + encodeURIComponent(slug) + '/artwork', location.href).href;
+  }
+
+  function cover(slug) {
+    var img = document.createElement('img');
+    img.className = 'cover';
+    img.alt = '';
+    img.width = 56;
+    img.height = 56;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('error', function () {
+      var ph = document.createElement('span');
+      ph.className = 'cover-ph';
+      ph.setAttribute('aria-hidden', 'true');
+      img.replaceWith(ph);
+    });
+    img.src = artworkUrl(slug);
+    return img;
+  }
+
   function feedRow(feed, base) {
     var url = join(base, feed.path);
     var item = document.createElement('li');
@@ -48,6 +70,10 @@
     var title = document.createElement('p');
     title.className = 'feed-title';
     title.textContent = feed.title;
+    title.title = feed.title;
+    var head = document.createElement('div');
+    head.className = 'feed-head';
+    head.append(cover(feed.slug), title);
     var actions = document.createElement('div');
     actions.className = 'actions';
     var subscribe = document.createElement('a');
@@ -65,7 +91,7 @@
       });
     });
     actions.append(subscribe, copy);
-    item.append(title, actions);
+    item.append(head, actions);
     return item;
   }
 
