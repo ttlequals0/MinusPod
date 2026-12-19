@@ -318,6 +318,14 @@ def _prefetch_mlx_whisper(args: list[str]) -> int:
     return 0
 
 
+def quiet_resource_tracker() -> None:
+    """Silence the tracker's leak warning: os._exit skips the cleanup it expects, and the tracker frees the rest."""
+    rule = 'ignore:resource_tracker:UserWarning'
+    current = os.environ.get('PYTHONWARNINGS', '')
+    if rule not in current.split(','):
+        os.environ['PYTHONWARNINGS'] = f'{current},{rule}' if current else rule
+
+
 def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
     if argv == ['--check']:
         return _check()
@@ -339,6 +347,7 @@ def main(backends: dict | None = None, argv: list[str] | None = None) -> int:
 
 
 if __name__ == '__main__':
+    quiet_resource_tracker()
     code = main(argv=sys.argv[1:])
     sys.stdout.flush()
     os._exit(code)

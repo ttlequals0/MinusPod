@@ -642,3 +642,24 @@ def test_clean_shutdown_near_the_join_budget_is_not_cut_by_the_watchdog(monkeypa
     server.finished.set()
     watchdog.join(timeout=WAIT_S)
     assert closed == [1] and forced == []
+
+
+def test_quiet_resource_tracker_silences_the_leak_warning_after_a_hard_exit():
+    code = (
+        "import os, sys\n"
+        "sys.path.insert(0, 'src')\n"
+        "from transcribe_helper.__main__ import quiet_resource_tracker\n"
+        "os.environ['PYTHONWARNINGS'] = 'error::DeprecationWarning'\n"
+        "quiet_resource_tracker()\n"
+        "quiet_resource_tracker()\n"
+        "print(os.environ['PYTHONWARNINGS'], flush=True)\n"
+        "import multiprocessing as mp\n"
+        "lock = mp.get_context('spawn').RLock()\n"
+        "os._exit(0)\n"
+    )
+    # The tracker outlives the child and writes to the inherited stderr, so read until it closes.
+    proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err = proc.communicate(timeout=30)
+    assert out.strip() == 'error::DeprecationWarning,ignore:resource_tracker:UserWarning'
+    assert 'leaked semaphore' not in err
+

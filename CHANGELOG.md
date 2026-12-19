@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.104.31] - 2026-12-19
+
+### Fixed
+
+- Stopping the server no longer writes a "leaked semaphore" warning from the transcription helper to the log. The warning was harmless: the helper exits without Python's usual cleanup, and the semaphore is freed anyway.
+
 ## [2.104.30] - 2026-12-19
 
 ### Added
