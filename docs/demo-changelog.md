@@ -6,6 +6,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Added
 
+- The demo answers `/settings/culvert` with Culvert off when a snapshot has no recording. The Culvert section shows that Culvert is not available in the demo, its controls are disabled, and its writes answer 403 like every other settings write.
 - The demo answers `/settings/gpodder` with the sync off state when a snapshot has no recording, and its writes answer 403 like every other settings write.
 - The demo export allowlist empties the new `gpodder_pushed` table and excludes the `gpodder_*` settings, so the demo shows gPodder sync off.
 - The demo export allowlist empties the new `community_sponsors` table (the cached AdSieve sponsor list), so the demo shows its sync off state.

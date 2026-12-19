@@ -1,5 +1,6 @@
 import { apiRequest } from './client';
 import type { ConnectionTestResult } from './providers';
+import type { SyncAddress } from './gpodder';
 
 export type AudiobookshelfState = 'off' | 'blocked' | 'error' | 'pending' | 'idle';
 
@@ -19,6 +20,7 @@ export interface AudiobookshelfWritable {
   syncLocal: boolean;
   maxEpisodesToKeep: number;
   removeOnDelete: boolean;
+  address: SyncAddress;
 }
 
 export interface AudiobookshelfStatus {
@@ -29,6 +31,7 @@ export interface AudiobookshelfStatus {
   lastError: string | null;
   nextAttemptAt: string | null;
   counts: { podcasts: number; episodes: number };
+  warning?: 'culvert_inactive' | null;
 }
 
 export interface AudiobookshelfSettings extends AudiobookshelfWritable {

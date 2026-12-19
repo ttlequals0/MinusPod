@@ -7,10 +7,19 @@ import DataManagementSection from './DataManagementSection';
 
 const mockDownloadBackup = vi.fn();
 
+const mockExportOpml = vi.fn();
+const mockGetCulvert = vi.fn();
+const mockGetSettings = vi.fn();
+
 vi.mock('../../api/settings', () => ({
   downloadBackup: (...args: unknown[]) => mockDownloadBackup(...args),
-  exportOpml: vi.fn(),
-  getSettings: vi.fn().mockResolvedValue({}),
+  exportOpml: (...args: unknown[]) => mockExportOpml(...args),
+  getSettings: (...args: unknown[]) => mockGetSettings(...args),
+}));
+
+vi.mock('../../api/culvert', async (orig) => ({
+  ...(await orig<typeof import('../../api/culvert')>()),
+  getCulvertSettings: (...args: unknown[]) => mockGetCulvert(...args),
 }));
 
 function renderSection() {
@@ -35,6 +44,9 @@ describe('DataManagementSection backup export', () => {
     vi.clearAllMocks();
     localStorage.setItem('settings-section-data-management', 'true');
     mockDownloadBackup.mockResolvedValue(undefined);
+    mockGetSettings.mockResolvedValue({});
+    mockGetCulvert.mockResolvedValue({ enabled: false, active: false, status: { state: 'disabled', rotation: null } });
+    mockExportOpml.mockResolvedValue(undefined);
   });
 
   it('requests encryption from the primary backup action', async () => {
@@ -66,5 +78,39 @@ describe('DataManagementSection backup export', () => {
     expect(await screen.findByText(
       'Encrypted backup unavailable. Set MINUSPOD_MASTER_PASSPHRASE and restart, or download plaintext below.',
     )).toBeDefined();
+  });
+});
+
+describe('DataManagementSection OPML address', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem('settings-section-data-management', 'true');
+    mockGetSettings.mockResolvedValue({ opmlModifiedUrl: 'https://local.example.com/opml', remoteOpmlModifiedUrl: 'https://relay.example.com/opml' });
+    mockExportOpml.mockResolvedValue(undefined);
+  });
+
+  it('shows no address option while Culvert is not active', async () => {
+    mockGetCulvert.mockResolvedValue({ enabled: false, active: false, status: { state: 'disabled', rotation: null } });
+    renderSection();
+    await waitFor(() => expect(mockGetCulvert).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Modified feeds use')).toBeNull();
+  });
+
+  it('downloads the modified OPML with remote addresses when chosen', async () => {
+    mockGetCulvert.mockResolvedValue({ enabled: true, active: true, status: { state: 'connected', rotation: null } });
+    renderSection();
+    await userEvent.selectOptions(await screen.findByLabelText('Modified feeds use'), 'remote');
+    await userEvent.click(screen.getByRole('button', { name: 'Modified feeds' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /Download file/ }));
+    await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('modified', undefined, 'remote'));
+  });
+
+  it('keeps the original export on upstream addresses', async () => {
+    mockGetCulvert.mockResolvedValue({ enabled: true, active: true, status: { state: 'connected', rotation: null } });
+    renderSection();
+    await userEvent.selectOptions(await screen.findByLabelText('Modified feeds use'), 'remote');
+    await userEvent.click(screen.getByRole('button', { name: 'Original feeds' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /Download file/ }));
+    await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('original', undefined, 'local'));
   });
 });

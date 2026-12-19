@@ -30,6 +30,8 @@ export interface Feed {
   title: string;
   sourceUrl: string;
   feedUrl: string;
+  // The Culvert address; null while Culvert is not active.
+  remoteFeedUrl?: string | null;
   // Local (imported-archive) feeds have no upstream RSS: subscribed is the
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
@@ -1066,6 +1068,7 @@ export interface Settings {
   sessionLifetimeHours: SettingValueRange;
   sessionRememberDays: SettingValueRange;
   opmlModifiedUrl: string | null;
+  remoteOpmlModifiedUrl?: string | null;
   opmlOriginalUrl: string | null;
   audioBitrate: SettingValue;
   audioEncoderCompressionLevel: SettingValue;

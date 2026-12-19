@@ -10,6 +10,8 @@ import { btnBase, btnOutline, btnPrimary, btnSecondary, touchTarget } from './bu
 import { feedDisplayTitle } from '../utils/feedTitle';
 import { Skeleton } from './Skeleton';
 import { DemoDisabled } from './DemoDisabled';
+import { useCulvertSettings } from '../hooks/useCulvertSettings';
+import { labelBase, selectBase } from './fieldStyles';
 
 interface Props {
   open: boolean;
@@ -24,6 +26,8 @@ function FeedOpmlExportDialogImpl({ onClose }: Omit<Props, 'open'>) {
   const feeds = useMemo(() => data ?? [], [data]);
   // null means every feed, including feeds returned by a later refresh.
   const [selected, setSelected] = useState<Set<string> | null>(null);
+  const { data: culvert } = useCulvertSettings();
+  const [remote, setRemote] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -50,7 +54,7 @@ function FeedOpmlExportDialogImpl({ onClose }: Omit<Props, 'open'>) {
     setBusy(true);
     setError('');
     try {
-      await exportOpml('modified', allSelected ? undefined : Array.from(effective));
+      await exportOpml('modified', allSelected ? undefined : Array.from(effective), culvert?.active && remote ? 'remote' : 'local');
       onClose();
     } catch (e) {
       setError(getErrorMessage(e, 'Export failed'));
@@ -75,6 +79,16 @@ function FeedOpmlExportDialogImpl({ onClose }: Omit<Props, 'open'>) {
         </div>
         <CloseButton onClick={onClose} label="Close dialog" />
       </div>
+
+      {culvert?.active && (
+        <div className="px-6 py-3 border-b border-border">
+          <label htmlFor="feed-opml-address" className={labelBase}>Addresses</label>
+          <select id="feed-opml-address" className={`${selectBase} w-full`} value={remote ? 'remote' : 'local'} onChange={(e) => setRemote(e.target.value === 'remote')}>
+            <option value="local">Local addresses</option>
+            <option value="remote">Remote addresses (Culvert)</option>
+          </select>
+        </div>
+      )}
 
       <div className="px-6 py-2 border-b border-border flex items-center justify-between text-sm">
         <Checkbox

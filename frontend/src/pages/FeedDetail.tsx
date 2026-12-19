@@ -730,6 +730,8 @@ function FeedDetail() {
                 same-utility conflicts by scale, not by source order. */}
             <CopyButton
               text={feed.feedUrl}
+              remoteText={feed.remoteFeedUrl}
+              menuClassName="min-w-0 max-sm:flex-1"
               label="Copy feed URL"
               className={`shrink-0 max-sm:w-full justify-center px-2.5 py-2 sm:px-0 sm:py-0 sm:p-1.5 gap-1.5 sm:gap-2 ${btnSecondary} sm:bg-transparent sm:text-muted-foreground sm:hover:bg-accent`}
               copiedClassName="text-success bg-success/10 sm:bg-transparent"

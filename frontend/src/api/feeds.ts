@@ -213,6 +213,7 @@ interface SubscriberKey {
 interface CreatedSubscriberKey extends SubscriberKey {
   token: string;
   feedUrl: string;
+  remoteFeedUrl?: string | null;
 }
 
 export async function getSubscriberKeys(slug: string): Promise<SubscriberKey[]> {

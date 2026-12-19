@@ -36,6 +36,8 @@ interface DropdownMenuProps {
   align?: 'left' | 'right' | 'auto';
   /** Set false to align phone menus to their anchor instead of centering. */
   centerOnMobile?: boolean;
+  /** Classes for the wrapper around the trigger; layout callers use it to stretch the trigger. */
+  rootClassName?: string;
 }
 
 const ROVING_KEYS = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
@@ -50,6 +52,7 @@ function DropdownMenu({
   chevronClassName = 'w-4 h-4',
   align = 'auto',
   centerOnMobile,
+  rootClassName = 'min-w-0',
 }: DropdownMenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
@@ -79,7 +82,7 @@ function DropdownMenu({
   };
 
   return (
-    <div ref={rootRef} className="min-w-0">
+    <div ref={rootRef} className={rootClassName}>
       <button
         ref={triggerRef}
         {...triggerProps}

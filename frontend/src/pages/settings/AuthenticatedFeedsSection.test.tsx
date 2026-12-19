@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AuthenticatedFeedsSection from './AuthenticatedFeedsSection';
 import type { Settings } from '../../api/types';
+import { ApiError } from '../../api/client';
 import { SettingsSectionTargetContext } from '../../context/SettingsSectionTargetContext';
 
 const mockGetSettings = vi.fn();
@@ -15,6 +16,12 @@ vi.mock('../../api/settings', () => ({
   getSettings: (...args: unknown[]) => mockGetSettings(...args),
   updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
   regenerateFeedKey: (...args: unknown[]) => mockRegenerateFeedKey(...args),
+}));
+
+const mockGetCulvert = vi.fn();
+vi.mock('../../api/culvert', async (orig) => ({
+  ...(await orig<typeof import('../../api/culvert')>()),
+  getCulvertSettings: (...args: unknown[]) => mockGetCulvert(...args),
 }));
 
 const mockGetGpodder = vi.fn();
@@ -72,6 +79,7 @@ function renderSection() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetGpodder.mockResolvedValue({ enabled: false });
+  mockGetCulvert.mockResolvedValue({ enabled: false, active: false, status: { state: 'disabled', rotation: null } });
   mockUpdateSettings.mockResolvedValue({ message: 'ok' });
   mockRegenerateFeedKey.mockResolvedValue({ feedAuthKey: 'new-key' });
   mockRegenerateAllFeeds.mockResolvedValue({ message: 'ok', feedCount: 3 });
@@ -329,5 +337,27 @@ describe('AuthenticatedFeedsSection public processing switch', () => {
     renderSection();
     await screen.findByRole('switch', { name: label });
     expect(screen.queryByText(/No effect while a key/)).toBeNull();
+  });
+});
+
+describe('AuthenticatedFeedsSection with Culvert on', () => {
+  it('locks the key toggle and says why', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({ feedAuthEnabled: { value: true, isDefault: false } as Settings['feedAuthEnabled'], feedAuthKey: 'k'.repeat(64) }));
+    mockGetCulvert.mockResolvedValue({ enabled: true, active: true, status: { state: 'connected', rotation: null } });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Require key in feed URLs' });
+    await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBe('true'));
+    expect(screen.getByText(/Culvert needs feed keys, so this stays on while Culvert is on\./)).toBeDefined();
+    await userEvent.click(toggle);
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the lock reason when the server refuses to turn the keys off', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({ feedAuthEnabled: { value: true, isDefault: false } as Settings['feedAuthEnabled'], feedAuthKey: 'k'.repeat(64) }));
+    mockUpdateSettings.mockRejectedValue(new ApiError('Authenticated feeds cannot be turned off while Culvert is on.', 409, { code: 'feed_auth_required_by_culvert' }));
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Require key in feed URLs' });
+    await userEvent.click(toggle);
+    expect(await screen.findByText('Culvert needs feed keys, so this stays on while Culvert is on.')).toBeDefined();
   });
 });

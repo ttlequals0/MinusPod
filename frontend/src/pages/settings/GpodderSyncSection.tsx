@@ -29,6 +29,7 @@ import { subHeading } from '../../components/pageStyles';
 import { formatTimeAgo, plural } from '../../utils/format';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
+import SyncAddressChoice from './SyncAddressChoice';
 import ConnectionTestButton from './ConnectionTestButton';
 import { callout, COMMON_DETAIL_TEXT, NumberRow, normalizeUrl, sameValue, SyncNoteLine, TextField } from './syncFormParts';
 import { pickWritable, useSyncNow, useSyncSettings, writableKeys } from './syncSettingsHooks';
@@ -237,6 +238,8 @@ function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation
         </label>
         <p className="text-sm text-muted-foreground">Best effort: removed only when the server holds the identical URL, and for every device on servers with one list per account.</p>
       </div>
+
+      <SyncAddressChoice target="gPodder" value={draft.address} onChange={(v) => set('address', v)} warning={status.warning} />
 
       <div className="pt-3 border-t border-border space-y-3">
         <NumberRow

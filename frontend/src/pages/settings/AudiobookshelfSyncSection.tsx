@@ -29,6 +29,7 @@ import { formatTimeAgo, plural } from '../../utils/format';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import SavedBadge from './SavedBadge';
 import ConnectionTestButton from './ConnectionTestButton';
+import SyncAddressChoice from './SyncAddressChoice';
 import { callout, COMMON_DETAIL_TEXT, NumberRow, normalizeUrl, sameValue, SyncNoteLine, TextField } from './syncFormParts';
 import { pickWritable, useSyncNow, useSyncSettings, writableKeys } from './syncSettingsHooks';
 
@@ -247,6 +248,8 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
           <Checkbox checked={draft.syncLocal} onChange={(v) => set('syncLocal', v)} label="Local" />
         </div>
       </div>
+
+      <SyncAddressChoice target="Audiobookshelf" value={draft.address} onChange={(v) => set('address', v)} warning={status.warning} />
 
       <div className="pt-3 border-t border-border space-y-3">
         <NumberRow

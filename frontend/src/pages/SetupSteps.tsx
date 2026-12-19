@@ -1,20 +1,34 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SETUP_STATE_QUERY_KEY, acknowledgeEncryptionKey, completeSetup, type SetupState } from '../api/setup';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { CULVERT_QUERY_KEY, enableCulvert } from '../api/culvert';
+import CulvertDisclosure from '../components/CulvertDisclosure';
+import RadioCardGroup, { type RadioCardOption } from '../components/RadioCardGroup';
+import { useCulvertSettings } from '../hooks/useCulvertSettings';
+import { CULVERT_DOCS_URL } from '../utils/culvertLinks';
 import { btnCardGhost, btnCardPrimary } from '../components/buttonStyles';
 import Checkbox from '../components/Checkbox';
 import { EncryptionKeyDisplay, useEncryptionKey } from '../components/EncryptionKeyField';
 import { FeedAddressInput, defaultFeedAddress } from '../components/FeedAddress';
-import { formErrorBox } from '../components/fieldStyles';
+import { focusRing, formErrorBox } from '../components/fieldStyles';
 import SetupShell from '../components/SetupShell';
 import { useFeedAddress } from '../hooks/useFeedAddress';
 
-type StepName = 'address' | 'key' | 'finish';
+type StepName = 'access' | 'key' | 'finish';
+type AccessChoice = 'culvert' | 'own' | 'local';
 
-function AddressStep({ state, onNext }: { state: SetupState; onNext: () => void }) {
+const DOCS = 'https://minuspod.app/docs';
+const linkClass = `text-primary underline hover:no-underline ${focusRing}`;
+const CULVERT_CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
+
+function DocLink({ href, children }: { href: string; children: string }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>{children}</a>;
+}
+
+function AddressForm({ state, onNext, help }: { state: SetupState; onNext: () => void; help: ReactNode }) {
   const address = useFeedAddress({ baseUrl: state.baseUrl, start: defaultFeedAddress(state.baseUrl), saveDefault: true });
 
   const submit = async (e: FormEvent) => {
@@ -31,8 +45,8 @@ function AddressStep({ state, onNext }: { state: SetupState; onNext: () => void 
         error={address.error}
         disabled={address.saving}
         source={address.source}
-        autoFocus
       />
+      <p className="text-sm text-muted-foreground">{help}</p>
       <div className="space-y-2">
         <button type="submit" disabled={address.saving || !address.value.trim()} className={btnCardPrimary}>
           {address.saving ? 'Saving...' : address.unchanged ? 'Continue' : 'Save and continue'}
@@ -42,6 +56,100 @@ function AddressStep({ state, onNext }: { state: SetupState; onNext: () => void 
         )}
       </div>
     </form>
+  );
+}
+
+function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; onNext: () => void }) {
+  const queryClient = useQueryClient();
+  const enable = useMutation({
+    mutationFn: enableCulvert,
+    onSuccess: (data) => {
+      queryClient.setQueryData(CULVERT_QUERY_KEY, data);
+      onNext();
+    },
+  });
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3 text-sm text-foreground">
+        <CulvertDisclosure feedAuthWillTurnOn={!feedAuthEnabled} mentionOpml={false} />
+        <p className="text-muted-foreground">
+          Culvert is in beta. <DocLink href={CULVERT_DOCS_URL}>How Culvert works</DocLink>
+        </p>
+      </div>
+      {enable.isError && (
+        <div role="alert" className={formErrorBox}>{getErrorMessage(enable.error, 'Could not turn on Culvert. Try again.')}</div>
+      )}
+      <button type="button" disabled={enable.isPending} onClick={() => enable.mutate()} className={btnCardPrimary}>
+        {enable.isPending ? 'Turning on...' : 'Turn on Culvert and continue'}
+      </button>
+    </div>
+  );
+}
+
+function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }) {
+  const mac = state.baseUrl.source === 'app';
+  const { data: culvert, isPending } = useCulvertSettings();
+  const [picked, setPicked] = useState<AccessChoice | null>(null);
+  const culvertReady = culvert?.cryptoReady === true;
+
+  // Only the Mac variant waits: it preselects Culvert when it is usable.
+  if (mac && isPending) return <p role="status" className="text-sm text-muted-foreground">Checking whether Culvert is available...</p>;
+
+  const fallback: AccessChoice = mac ? 'local' : state.baseUrl.source === 'saved' || state.baseUrl.source === 'env' ? 'own' : 'local';
+  const choice = picked ?? (mac && culvertReady ? 'culvert' : fallback);
+
+  const options: RadioCardOption<AccessChoice>[] = [
+    {
+      value: 'culvert',
+      label: mac ? 'Culvert relay (suggested)' : 'Culvert relay',
+      help: mac
+        ? 'A public address that works on every phone and never changes.'
+        : 'A public address with nothing to configure.',
+      blocked: !isPending && !culvertReady,
+      note: !isPending && !culvertReady ? CULVERT_CRYPTO_NOTE : undefined,
+    },
+    ...(mac ? [] : [{
+      value: 'own' as const,
+      label: 'My own address',
+      help: 'A reverse proxy or tunnel that you run.',
+    }]),
+    {
+      value: 'local',
+      label: 'Local network only',
+      help: 'Works with apps that fetch on the device. Apps that fetch from their own servers, such as Pocket Casts, will not work.',
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <RadioCardGroup name="feed-access" ariaLabel="How podcast apps reach MinusPod" value={choice} options={options} onChange={setPicked} />
+      {choice === 'culvert' && <CulvertChoice feedAuthEnabled={culvert?.feedAuthEnabled ?? false} onNext={onNext} />}
+      {choice === 'own' && (
+        <AddressForm
+          key="own"
+          state={state}
+          onNext={onNext}
+          help={<>Use the public address of your reverse proxy or tunnel. <DocLink href={`${DOCS}/security-and-storage/#cloudflare-tunnel`}>Cloudflare tunnel</DocLink> and <DocLink href={`${DOCS}/security-and-storage/#feed-only-port`}>Feed-only port</DocLink> explain two ways to set one up.</>}
+        />
+      )}
+      {choice === 'local' && !mac && (
+        <AddressForm
+          key="local"
+          state={state}
+          onNext={onNext}
+          help={<>Use an address your devices can reach on your network. <DocLink href={`${DOCS}/security-and-storage/#local-access`}>Local access</DocLink> has the details.</>}
+        />
+      )}
+      {choice === 'local' && mac && (
+        <div className="space-y-6">
+          <p className="text-sm text-muted-foreground">
+            MinusPod keeps using the address the app supplies: <span className="break-all font-mono text-xs text-foreground">{state.baseUrl.value}</span>.{' '}
+            <DocLink href={`${DOCS}/security-and-storage/#local-access`}>Local access</DocLink>
+          </p>
+          <button type="button" onClick={onNext} className={btnCardPrimary}>Continue</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -136,7 +244,7 @@ function FinishStep({ llmConfigured }: { llmConfigured: boolean }) {
 }
 
 const TITLES: Record<StepName, string> = {
-  address: 'Feed address',
+  access: 'Feed access',
   key: 'Save your encryption key',
   finish: 'Almost done',
 };
@@ -144,7 +252,7 @@ const TITLES: Record<StepName, string> = {
 function SetupSteps({ state }: { state: SetupState }) {
   // Fixed on first render so acknowledging the key does not change the step count.
   const [steps] = useState<StepName[]>(() => [
-    ...(state.baseUrl.source === 'app' ? [] : ['address' as const]),
+    'access' as const,
     ...(state.encryptionKey.source === 'generated' && !state.encryptionKey.backupAcknowledged ? ['key' as const] : []),
     'finish',
   ]);
@@ -153,7 +261,7 @@ function SetupSteps({ state }: { state: SetupState }) {
   const next = () => setIndex((i) => Math.min(i + 1, steps.length - 1));
 
   const intro: Record<StepName, string> = {
-    address: 'Podcast apps use this address to reach MinusPod. It is written into every feed.',
+    access: 'Choose how your podcast apps reach MinusPod. You can change this later in Settings.',
     key: 'MinusPod uses this key to encrypt the provider API keys you save. You need it to restore an encrypted database backup. A copy is kept in your data folder.',
     finish: state.llmConfigured
       ? 'MinusPod is ready. You can change any of this later in Settings.'
@@ -162,7 +270,7 @@ function SetupSteps({ state }: { state: SetupState }) {
 
   return (
     <SetupShell title={TITLES[name]} intro={intro[name]} step={{ index: index + 1, total: steps.length }}>
-      {name === 'address' && <AddressStep state={state} onNext={next} />}
+      {name === 'access' && <AccessStep state={state} onNext={next} />}
       {name === 'key' && <KeyStep onNext={next} />}
       {name === 'finish' && <FinishStep llmConfigured={state.llmConfigured} />}
     </SetupShell>

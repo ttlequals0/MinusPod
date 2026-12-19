@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import CopyButton from './CopyButton';
+import { copyText } from '../utils/clipboard';
 
 vi.mock('../utils/clipboard', () => ({ copyText: vi.fn().mockResolvedValue(true) }));
 
@@ -12,5 +14,31 @@ describe('CopyButton', () => {
     expect(button.getAttribute('type')).toBe('button');
     fireEvent.click(button);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('stays a plain button without a remote address', () => {
+    render(<CopyButton text="local" remoteText={null} label="Copy URL" />);
+    expect(screen.getByRole('button', { name: 'Copy URL' }).getAttribute('aria-haspopup')).toBeNull();
+  });
+
+  it('offers a local and a remote copy when the feed has a remote address', async () => {
+    const user = userEvent.setup();
+    render(<CopyButton text="https://local.example.com/feed" remoteText="https://relay.example.com/r/token/hash" label="Copy URL" />);
+    await user.click(screen.getByRole('button', { name: /Copy URL/ }));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Copy local feedFor apps on your network',
+      'Copy remote feedWorks anywhere through Culvert',
+    ]);
+    await user.click(screen.getByRole('menuitem', { name: /Copy remote feed/ }));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith('https://relay.example.com/r/token/hash'));
+    expect((await screen.findAllByText('Copied')).length).toBeGreaterThan(0);
+  });
+
+  it('copies the local address from the menu', async () => {
+    const user = userEvent.setup();
+    render(<CopyButton text="https://local.example.com/feed" remoteText="https://relay.example.com/r/token/hash" />);
+    await user.click(screen.getByRole('button', { name: /Copy URL/ }));
+    await user.click(screen.getByRole('menuitem', { name: /Copy local feed/ }));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith('https://local.example.com/feed'));
   });
 });

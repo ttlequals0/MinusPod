@@ -114,3 +114,9 @@ test('the settings fixture is served with the date and time settings, keeping re
   expect(body.weekStart).toEqual({ value: 'auto', isDefault: true });
   expect(body.defaults).toEqual({ chaptersMode: 'auto', dateFormat: 'auto', timeFormat: 'auto', weekStart: 'auto' });
 });
+
+test('emptyDefault answers the Culvert settings route with Culvert off and unavailable', () => {
+  const f = emptyDefault('/settings/culvert');
+  expect(f.status).toBe(200);
+  expect(f.body).toMatchObject({ enabled: false, active: false, status: { state: 'disabled' } });
+});

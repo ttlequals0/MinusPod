@@ -23,6 +23,7 @@ import TroubleshootingSection from './settings/TroubleshootingSection';
 import DatabaseStatsSection from './settings/DatabaseStatsSection';
 import NotificationsSection from './settings/NotificationsSection';
 import AuthenticatedFeedsSection from './settings/AuthenticatedFeedsSection';
+import CulvertSection from './settings/CulvertSection';
 import SecuritySection from './settings/SecuritySection';
 import ConfirmResetButton from './settings/ConfirmResetButton';
 import AppearanceSection from './settings/AppearanceSection';
@@ -2165,6 +2166,8 @@ function Settings() {
       <DatabaseBackupSection />
 
       <NotificationsSection />
+
+      <CulvertSection />
 
       <AuthenticatedFeedsSection />
 

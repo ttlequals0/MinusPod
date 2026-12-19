@@ -71,7 +71,7 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
         <FeedStatusSummary counts={feed.statusCounts} className="mt-1" />
       </div>
       <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-        <CopyButton text={feed.feedUrl} hideLabelOnMobile />
+        <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} hideLabelOnMobile />
         {hasUpstream && (
           <>
             <div>

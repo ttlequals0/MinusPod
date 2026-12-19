@@ -12,13 +12,21 @@ import { feedDisplayTitle } from '../../utils/feedTitle';
 import { sortFeeds } from '../../utils/feedSort';
 import { getSettings, updateSettings, regenerateFeedKey } from '../../api/settings';
 import { feedsQueryOptions, regenerateAllFeeds } from '../../api/feeds';
-import { getErrorMessage } from '../../api/client';
+import { getApiErrorCode, getErrorMessage } from '../../api/client';
+import { useCulvertSettings } from '../../hooks/useCulvertSettings';
 import { GPODDER_QUERY_KEY, getGpodderSettings } from '../../api/gpodder';
 import { ConfirmModal } from '../../components/Modal';
 import { btnBase, btnSecondary } from '../../components/buttonStyles';
 import { selectBase, labelBase } from '../../components/fieldStyles';
 import { subHeading } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
+
+const CULVERT_LOCK_TEXT = 'Culvert needs feed keys, so this stays on while Culvert is on.';
+
+function toggleErrorText(error: unknown): string {
+  if (getApiErrorCode(error) === 'feed_auth_required_by_culvert') return CULVERT_LOCK_TEXT;
+  return getErrorMessage(error, 'Could not update setting.');
+}
 
 const GPODDER_KEY_WARNING = 'gPodder sync is on. Changing the feed key changes every feed URL, and synced apps will subscribe again and lose their listening state.';
 
@@ -30,14 +38,16 @@ interface SettingToggleRowProps {
   pending: boolean;
   error: string | null;
   className?: string;
+  // Read-only for a reason shown beside the help text.
+  lockedReason?: string;
 }
 
-function SettingToggleRow({ label, help, checked, onToggle, pending, error, className }: SettingToggleRowProps) {
+function SettingToggleRow({ label, help, checked, onToggle, pending, error, className, lockedReason }: SettingToggleRowProps) {
   return (
     <div className={className}>
       <label className="flex items-center gap-3 cursor-pointer">
         <DemoDisabled>
-          <ToggleSwitch checked={checked} onChange={onToggle} disabled={pending} ariaLabel={label} />
+          <ToggleSwitch checked={checked} onChange={onToggle} disabled={pending || !!lockedReason} ariaLabel={label} />
         </DemoDisabled>
         <span className="text-sm font-medium text-foreground">
           {label}
@@ -45,6 +55,7 @@ function SettingToggleRow({ label, help, checked, onToggle, pending, error, clas
       </label>
       <p className="mt-2 text-sm text-muted-foreground">
         {help}
+        {lockedReason && <> {lockedReason}</>}
       </p>
       {error !== null && (
         <p className="mt-2 text-sm text-destructive">
@@ -63,6 +74,8 @@ function AuthenticatedFeedsSection() {
     queryFn: getSettings,
   });
 
+  const { data: culvert } = useCulvertSettings();
+  const culvertOn = culvert?.enabled === true;
   const enabled = settings?.feedAuthEnabled?.value ?? false;
   const allowPublicProcessing = settings?.allowPublicProcessing?.value ?? true;
   const feedAuthKey = settings?.feedAuthKey ?? null;
@@ -122,7 +135,8 @@ function AuthenticatedFeedsSection() {
           checked={enabled}
           onToggle={(checked) => (gpodderOn ? setConfirmToggle(checked) : toggleMutation.mutate(checked))}
           pending={toggleMutation.isPending}
-          error={toggleMutation.isError ? getErrorMessage(toggleMutation.error, 'Could not update setting.') : null}
+          error={toggleMutation.isError ? toggleErrorText(toggleMutation.error) : null}
+          lockedReason={culvertOn && enabled ? CULVERT_LOCK_TEXT : undefined}
         />
 
         {enabled && feedAuthKey && (

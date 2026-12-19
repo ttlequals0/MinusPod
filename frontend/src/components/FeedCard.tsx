@@ -97,7 +97,7 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
         </div>
       </div>
       <div className="px-4 py-3 bg-secondary/50 border-t border-border rounded-b-lg flex justify-between items-center">
-        <CopyButton text={feed.feedUrl} className="h-8 px-2" />
+        <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} className="h-8 px-2" />
         <div className="flex gap-2">
           {hasUpstream && (
             <FeedRefreshMenu slug={feed.slug} onRefresh={onRefresh} isRefreshing={isRefreshing} />

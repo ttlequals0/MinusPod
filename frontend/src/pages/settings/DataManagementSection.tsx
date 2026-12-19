@@ -6,6 +6,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfirmResetButton from './ConfirmResetButton';
 import NumberInput from '../../components/NumberInput';
+import { useCulvertSettings } from '../../hooks/useCulvertSettings';
 import { exportOpml, getSettings, downloadBackup } from '../../api/settings';
 import { getErrorMessage } from '../../api/client';
 import { useTransientState } from '../../hooks/useTransientState';
@@ -13,7 +14,7 @@ import { copyText } from '../../utils/clipboard';
 import { BYTES_PER_MB, formatStorage } from './settingsUtils';
 import ConfigurationTransferSection from './ConfigurationTransferSection';
 import { btnBase, btnSecondary } from '../../components/buttonStyles';
-import { labelBase } from '../../components/fieldStyles';
+import { labelBase, selectBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 
 
@@ -50,11 +51,16 @@ function DataManagementSection({
     if (await copyText(url)) setOpmlCopied(mode);
   };
 
+  // The address choice exists only while Culvert is active; it applies to the modified export.
+  const { data: culvert } = useCulvertSettings();
+  const [opmlAddress, setOpmlAddress] = useState<'local' | 'remote'>('local');
+  const address = culvert?.active ? opmlAddress : 'local';
+
   const handleExportOpml = async (mode: 'original' | 'modified' = 'original') => {
     setOpmlStatus('loading', null);
     setOpmlError('');
     try {
-      await exportOpml(mode);
+      await exportOpml(mode, undefined, mode === 'modified' ? address : 'local');
       setOpmlStatus('success');
     } catch (err) {
       setOpmlStatus('error', 5000);
@@ -121,9 +127,20 @@ function DataManagementSection({
               </p>
             </div>
           </div>
+          {culvert?.active && (
+            <div className="mb-3">
+              <label htmlFor="opml-address" className={labelBase}>Modified feeds use</label>
+              <select id="opml-address" className={`${selectBase} w-full`} value={opmlAddress} onChange={(e) => setOpmlAddress(e.target.value as 'local' | 'remote')}>
+                <option value="local">Local addresses</option>
+                <option value="remote">Remote addresses (Culvert)</option>
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">Remote addresses work from anywhere. Original feeds always use the upstream source URLs.</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 items-stretch gap-2">
             {(['modified', 'original'] as const).map((mode) => {
-              const url = mode === 'modified' ? settings?.opmlModifiedUrl : settings?.opmlOriginalUrl;
+              const modifiedUrl = address === 'remote' ? settings?.remoteOpmlModifiedUrl : settings?.opmlModifiedUrl;
+              const url = mode === 'modified' ? modifiedUrl : settings?.opmlOriginalUrl;
               const items: DropdownMenuItem[] = [];
               if (url) {
                 items.push({
