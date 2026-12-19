@@ -1,9 +1,13 @@
 """Effective public base URL: env BASE_URL, else the saved setting, else MINUSPOD_APP_BASE_URL, else the localhost default."""
+import ipaddress
 import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
+from urllib.parse import urlsplit
+
+from flask import has_request_context, request
 
 import config
 from utils.url import URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, url_structure_problem
@@ -114,6 +118,65 @@ def effective_base_url(db=None) -> tuple[str, str]:
 
 def get_base_url(db=None) -> str:
     return effective_base_url(db)[0]
+
+
+def _unmapped_ip(text):
+    """An ipaddress object with IPv4-mapped IPv6 reduced to IPv4, or None when text is not an IP."""
+    try:
+        ip = ipaddress.ip_address(text.split('%', 1)[0])
+    except ValueError:
+        return None
+    return ip.ipv4_mapped or ip if ip.version == 6 else ip
+
+
+def _socket_ip(environ):
+    sock = environ.get('gunicorn.socket')
+    try:
+        name = sock.getsockname()
+    except (AttributeError, OSError):
+        return None
+    return _unmapped_ip(name[0]) if isinstance(name, tuple) and name else None
+
+
+def served_base_url(db=None, allow_loopback: bool = True) -> str:
+    """The address for links in this response: the one the request used when the Mac app vouches for it, else the canonical one.
+
+    allow_loopback=False keeps links a phone must use off a localhost request (the app's own window).
+    """
+    canonical = get_base_url(db)
+    if not has_request_context() or effective_base_url(db)[1] != SOURCE_APP:
+        return canonical
+    app_url = urlsplit(app_base_url() or '')
+    default_port = 443 if app_url.scheme == 'https' else 80
+    try:
+        asked = urlsplit('//' + request.host)
+        asked_port = asked.port or default_port
+        app_port = app_url.port or default_port
+    except ValueError:
+        return canonical
+    host = asked.hostname
+    if not host or asked_port != app_port:
+        return canonical
+    local_name = (os.environ.get('MINUSPOD_APP_LOCAL_NAME') or '').strip().lower()
+    ip = _unmapped_ip(host)
+    if ip is not None:
+        vouched = ip == _socket_ip(request.environ) or (allow_loopback and host == '127.0.0.1')
+    else:
+        vouched = (allow_loopback and host == 'localhost') or (bool(local_name) and host == local_name)
+    if not vouched:
+        return canonical
+    shown = f'[{host}]' if ':' in host else host
+    return f'{app_url.scheme}://{shown}:{asked_port}{config.URL_PREFIX}'
+
+
+def local_name_base_url() -> str | None:
+    """The Mac's `.local` name at the app's port and scheme, or None when the app set no name or address."""
+    name = (os.environ.get('MINUSPOD_APP_LOCAL_NAME') or '').strip().lower()
+    app_url = urlsplit(app_base_url() or '')
+    if not name or not app_url.scheme:
+        return None
+    port = f':{app_url.port}' if app_url.port else ''
+    return f'{app_url.scheme}://{name}{port}{config.URL_PREFIX}'
 
 
 def base_url_state(db=None) -> dict:

@@ -33,6 +33,10 @@ LAST_USED_REFRESH_SECONDS = 60
 CLOCK_SKEW_SECONDS = 60
 # Probes answer without the session check so a database failure cannot turn them into a 500.
 AUTH_HOOK_EXEMPT_ENDPOINTS = frozenset({'api.health_live', 'api.health_check'})
+# Pairing routes answer to the launcher secret or a pairing token, never a session.
+APP_PAIRING_ENDPOINTS = frozenset({
+    'api.app_pairing_create', 'api.app_pairing_state', 'api.app_pairing_feeds', 'api.app_pairing_address',
+})
 # Routes an API token can never call: credential and session management, config import, secret reveal.
 SESSION_ONLY_ENDPOINTS = frozenset({
     'api.list_api_tokens', 'api.create_api_token', 'api.revoke_api_token', 'api.revoke_all_api_tokens',

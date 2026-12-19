@@ -40,15 +40,15 @@ The app suits on-demand use: open it when you want episodes processed and quit i
 3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
 4. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
 5. Choose an AI provider under Settings > AI and transcription, or finish later.
-6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For an app on another device, use **Copy Address for Other Devices** in the menu bar item; the address works for devices on the same network as the Mac.
+6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For a phone, choose **Add to My Phone...** in the menu bar item and scan the QR code with the phone. The phone opens a page with a Subscribe link and a Copy button for every feed. The code works for 10 minutes, and the phone must be on the same network as the Mac.
 
-The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it.
+The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it. If the Mac's network address changes and a phone was added by IP address, the Mac posts a notification asking you to scan again.
 
 | Menu item | What it does |
 |---|---|
 | Open MinusPod | Shows the MinusPod window |
 | Open in Browser | Opens the web UI in the default browser instead |
-| Copy Address for Other Devices | Copies the address podcast apps on other devices use |
+| Add to My Phone... | Shows a QR code. Scan it to get a page with subscribe and copy buttons for every feed |
 | Allow Other Devices on My Network | On by default. Turn it off to make the server reachable from this Mac only |
 | Open at Login | Starts the app when you log in |
 | Show Log, Open Data Folder | Opens the log file or the data folder |

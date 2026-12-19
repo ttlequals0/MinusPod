@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light dark;
+  --background: hsl(210 17% 95%);
+  --foreground: hsl(213 10% 17%);
+  --card: hsl(0 0% 100%);
+  --muted-foreground: hsl(210 5% 32%);
+  --primary: hsl(194 66% 32.1%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(210 10% 90%);
+  --secondary-foreground: hsl(213 10% 17%);
+  --border: hsl(210 15% 85%);
+  --ring: hsl(194 66% 45%);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: hsl(213 10% 17%);
+    --foreground: hsl(0 0% 98.1%);
+    --card: hsl(210 8% 25%);
+    --muted-foreground: hsl(0 0% 83.2%);
+    --primary: hsl(194 66% 61%);
+    --primary-foreground: hsl(213 10% 17%);
+    --secondary: hsl(210 6% 34%);
+    --secondary-foreground: hsl(0 0% 90%);
+    --border: hsl(210 8% 22%);
+    --ring: hsl(194 66% 61%);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 16px/1.5 Roboto, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+main {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1.5rem max(1rem, env(safe-area-inset-right)) 2.5rem max(1rem, env(safe-area-inset-left));
+}
+h1 { margin: 0 0 0.75rem; font-size: 1.5rem; line-height: 1.25; }
+p { margin: 0 0 1rem; color: var(--muted-foreground); }
+.feeds { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.75rem; }
+.feed {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+}
+.feed-title { margin: 0 0 0.75rem; color: var(--foreground); font-weight: 500; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 0.5rem; }
+.btn {
+  flex: 1 1 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn-primary { background: var(--primary); color: var(--primary-foreground); }
+.btn-secondary { background: var(--secondary); color: var(--secondary-foreground); }
+#opml-row .btn { width: 100%; }
+.btn:focus-visible, .fallback:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.fallback {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+}
+[hidden] { display: none !important; }

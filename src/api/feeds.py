@@ -24,7 +24,7 @@ from cancel import request_cancellation, wait_for_cancellation
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.error_text import redact_error
 import feed_problems
-from base_url import get_base_url
+from base_url import served_base_url
 from processing_queue import ProcessingQueue
 from config import (
     resolve_dormant_feed_days,
@@ -924,7 +924,7 @@ logger = logging.getLogger('podcast.api')
 
 def _public_feed_url(slug, key):
     """Subscribable feed URL, carrying ?key= while feed auth is enabled."""
-    return modified_feed_url(get_base_url(), slug, key)
+    return modified_feed_url(served_base_url(allow_loopback=False), slug, key)
 
 
 def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
@@ -1873,7 +1873,7 @@ def export_opml():
             return error_response('slugs matched no feeds', 400)
     # Keyed while feed auth is enabled, so a re-import after enable or
     # rotation subscribes apps with working URLs.
-    base_url = get_base_url()
+    base_url = served_base_url()
     xml_output = build_opml_xml(podcasts, mode, base_url, get_feed_auth_key(db))
 
     filename = 'minuspod-feeds.opml' if mode == 'original' else 'minuspod-feeds-modified.opml'

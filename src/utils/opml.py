@@ -16,6 +16,13 @@ def modified_feed_url(base_url: str, slug: str, key: str | None) -> str:
     return f"{url}?key={key}" if key else url
 
 
+def podcast_title(podcast: dict) -> str:
+    """Display title: the override when set, else the feed title, else the slug."""
+    title_override = podcast.get('title_override')
+    return (title_override if (title_override or '').strip()
+            else podcast.get('title') or podcast.get('slug', ''))
+
+
 def build_opml_xml(podcasts: list[dict], mode: str, base_url: str,
                    feed_auth_key: str | None = None) -> str:
     """Render feeds as an OPML 2.0 document string.
@@ -29,9 +36,7 @@ def build_opml_xml(podcasts: list[dict], mode: str, base_url: str,
     body = ET.SubElement(opml, 'body')
 
     for podcast in podcasts:
-        title_override = podcast.get('title_override')
-        title = (title_override if (title_override or '').strip()
-                 else podcast.get('title') or podcast.get('slug', ''))
+        title = podcast_title(podcast)
         if mode == 'modified':
             feed_url = modified_feed_url(base_url, podcast['slug'], feed_auth_key)
         else:

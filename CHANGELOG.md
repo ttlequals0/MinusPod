@@ -10,6 +10,12 @@ release notes.
 
 ## [2.104.31] - 2026-12-19
 
+### Added
+
+- Mac app: **Add to My Phone...** in the menu bar item shows a QR code. It replaces Copy Address for Other Devices. Scan it with a phone on the same network to open a page with a Subscribe link and a Copy button for every feed, plus one OPML link when feed auth is on. The code works for 10 minutes. The page uses the Mac's `.local` name when the phone can reach it, so the feeds survive an address change.
+- Mac app: when the Mac's network address changes and a phone was added by IP address, the Mac posts a notification asking you to scan again.
+- API: `POST /api/v1/app/pairing`, `GET /api/v1/app/pairing`, `GET /api/v1/app/pairing/{token}` and `POST /api/v1/app/pairing/{token}/address`, plus the `/pair/<token>` page. They answer 404 unless the macOS app started the server. New variables `MINUSPOD_APP_LOCAL_NAME` and `MINUSPOD_APP_LAUNCHER_SECRET` are set by the app.
+
 ### Changed
 
 - The README has a "Ways to run it" table near the top that lists every setup: the Mac app, the GPU and CPU images, Docker Desktop, Docker on Apple silicon, and Intel or AMD GPUs. Most of these were notes under the quick start before.
@@ -17,6 +23,8 @@ release notes.
 ### Fixed
 
 - Stopping the server no longer writes a "leaked semaphore" warning from the transcription helper to the log. The warning was harmless: the helper exits without Python's usual cleanup, and the semaphore is freed anyway.
+- The failed count on the auto-process queue no longer grows forever. A failed queue entry is removed once it is 48 hours past its last attempt, when automatic retries have stopped. The episode keeps its failed status and error, and its history stays.
+- On the Mac app, a phone that opened a feed by the Mac's IP address got episode links on the Mac's `.local` name. A phone that could not resolve that name could not download them. Feed, chapter, and OPML links now use the address the request came in on, as long as it is the Mac's own IP, its `.local` name, or `localhost`. Any other address in the request is ignored, and a `BASE_URL` or saved address still applies as before.
 
 ## [2.104.30] - 2026-12-19
 

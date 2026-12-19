@@ -11932,6 +11932,158 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /app/pairing:
+    post:
+      tags: [Setup]
+      summary: Mint a pairing token (Mac app launcher)
+      description: >-
+        Used only by the macOS app launcher. Needs no session or CSRF token. Accepted only when the TCP peer is
+        loopback and `X-MinusPod-Launcher-Secret` matches the secret the launcher gave the server. Answers 404 on
+        installs that were not started by the Mac app. The token works for 10 minutes; only its hash is stored.
+      operationId: createAppPairing
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Token minted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expiresAt, path]
+                properties:
+                  token: { type: string, description: URL-safe random token }
+                  expiresAt: { type: string, format: date-time }
+                  path: { type: string, description: 'Page path including any URL prefix, `/pair/<token>`' }
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    get:
+      tags: [Setup]
+      summary: Whether a phone was added by IP address (Mac app launcher)
+      description: >-
+        Same guard as the POST. `ipPaired` stays true once any phone reported that it uses the IP address.
+      operationId: getAppPairing
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Pairing state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ipPaired]
+                properties:
+                  ipPaired: { type: boolean }
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /app/pairing/{token}:
+    get:
+      tags: [Setup]
+      summary: Feed addresses for a pairing token
+      description: >-
+        The token is the credential, so no session is needed. Feed paths are relative to `ipBase` or `nameBase` and
+        carry `?key=` while feed auth is on. Sent with `Cache-Control: no-store`.
+      operationId: getAppPairingFeeds
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Feeds for the phone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ipBase, nameBase, healthPath, expiresAt, feeds, opmlPath]
+                properties:
+                  ipBase: { type: string, description: 'Address this request used, or the canonical address' }
+                  nameBase:
+                    type: [string, 'null']
+                    description: The Mac's `.local` name address, null when the app set no name
+                  healthPath: { type: string, description: Path to probe on `nameBase` }
+                  expiresAt: { type: string, format: date-time }
+                  feeds:
+                    type: array
+                    items:
+                      type: object
+                      required: [slug, title, path]
+                      properties:
+                        slug: { type: string }
+                        title: { type: string }
+                        path: { type: string, description: 'Path and query, relative to a base address' }
+                  opmlPath:
+                    type: [string, 'null']
+                    description: Modified-feeds OPML path with key, null while feed auth is off
+        '404':
+          description: Unknown or expired token, or not running under the Mac app
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /app/pairing/{token}/address:
+    post:
+      tags: [Setup]
+      summary: Report which address a phone uses
+      description: >-
+        The token is the credential. `ip` sets the flag read by `GET /app/pairing`; `name` never clears it.
+      operationId: setAppPairingAddress
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string, enum: ['ip', 'name'] }
+      responses:
+        '204':
+          description: Recorded
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Unknown or expired token, or not running under the Mac app
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /settings/base-url:
     put:
       tags: [Settings]

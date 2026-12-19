@@ -11,6 +11,19 @@ enum ServerEnvironment {
         Settings.allowNetwork ? networkAddress() : Settings.localBase
     }
 
+    // Random per launcher run, shared by every server restart.
+    static let launcherSecret: String = {
+        var rng = SystemRandomNumberGenerator()
+        return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
+    }()
+
+    // The Mac's mDNS name, or nil when the host name is a real domain.
+    static func localName() -> String? {
+        let name = ProcessInfo.processInfo.hostName
+        if name.hasSuffix(".local") { return name }
+        return name.contains(".") ? nil : name + ".local"
+    }
+
     static func make() -> [String: String] {
         let parent = ProcessInfo.processInfo.environment
         let res = Settings.resources.path
@@ -30,10 +43,13 @@ enum ServerEnvironment {
             "MINUSPOD_YTDLP_PATH": "\(res)/bin/yt-dlp",
             "MINUSPOD_LOG_FILE": Settings.logFile.path,
         ]) { _, new in new }
+        if let local = localName() { env["MINUSPOD_APP_LOCAL_NAME"] = local }
         // Developer overrides, applied last so they win.
         for (key, value) in parent where key == "DATA_DIR" || key.hasPrefix("MINUSPOD_") {
             env[key] = value
         }
+        // Set after the overrides: the launcher must know the secret it sends.
+        env["MINUSPOD_APP_LAUNCHER_SECRET"] = launcherSecret
         return env
     }
 
@@ -61,7 +77,7 @@ enum ServerEnvironment {
         return name.contains(".") ? name : name + ".local"
     }
 
-    private static func primaryIPv4() -> String? {
+    static func primaryIPv4() -> String? {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let first = head else { return nil }
         defer { freeifaddrs(head) }

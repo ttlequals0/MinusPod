@@ -1,0 +1,109 @@
+"""Mac app pairing routes: /app/pairing endpoints."""
+import logging
+import re
+
+from flask import Response, request
+
+import config
+import pairing_tokens
+from api import api, error_response, get_database, get_feed_auth_key, json_response, limiter, log_request
+from base_url import local_name_base_url, served_base_url
+from utils.opml import modified_feed_url, podcast_title
+from utils.trusted_proxy import direct_peer, parse_peer
+
+logger = logging.getLogger('podcast.api')
+
+LAUNCHER_SECRET_HEADER = 'X-MinusPod-Launcher-Secret'
+TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{20,100}')
+HEALTH_PATH = '/api/v1/health'
+PRIVATE_HEADERS = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
+def _private(response):
+    response.headers.update(PRIVATE_HEADERS)
+    return response
+
+
+def _not_found():
+    return _private(error_response('Not found', 404))
+
+
+def _launcher_error():
+    """The refusal for a call that is not from the launcher, else None."""
+    if pairing_tokens.launcher_secret() is None:
+        return _not_found()
+    peer = parse_peer(direct_peer(request.environ))
+    if peer is None or not peer.is_loopback:
+        return _private(error_response('Forbidden', 403))
+    if not pairing_tokens.secret_matches(request.headers.get(LAUNCHER_SECRET_HEADER)):
+        return _private(error_response('Forbidden', 403))
+    return None
+
+
+def live_token_expiry(db, token):
+    """Expiry of a usable pairing token, or None (also None when not under the Mac app)."""
+    if pairing_tokens.launcher_secret() is None or not TOKEN_RE.fullmatch(token):
+        return None
+    return pairing_tokens.token_expiry(db, token)
+
+
+@api.route('/app/pairing', methods=['POST'])
+@limiter.limit('30 per minute')
+@log_request
+def app_pairing_create():
+    """Mint a pairing token. Launcher only: loopback peer plus the launcher secret header."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    token, expires_at = pairing_tokens.mint_token(get_database())
+    return _private(json_response(
+        {'token': token, 'expiresAt': expires_at, 'path': f'{config.URL_PREFIX}/pair/{token}'}, 201))
+
+
+@api.route('/app/pairing', methods=['GET'])
+@limiter.limit('60 per minute')
+@log_request
+def app_pairing_state():
+    """Whether any phone was added by IP address. Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    return _private(json_response({'ipPaired': pairing_tokens.ip_paired(get_database())}))
+
+
+@api.route('/app/pairing/<token>', methods=['GET'])
+@limiter.limit('30 per minute')
+@log_request
+def app_pairing_feeds(token):
+    """Feed paths for a phone, authorized by the pairing token alone."""
+    db = get_database()
+    expires_at = live_token_expiry(db, token)
+    if expires_at is None:
+        return _not_found()
+    key = get_feed_auth_key(db)
+    feeds = [{'slug': p['slug'], 'title': podcast_title(p), 'path': modified_feed_url('', p['slug'], key)}
+             for p in db.get_all_podcast_rows()]
+    return _private(json_response({
+        'ipBase': served_base_url(db, allow_loopback=False),
+        'nameBase': local_name_base_url(),
+        'healthPath': HEALTH_PATH,
+        'expiresAt': expires_at,
+        'feeds': feeds,
+        'opmlPath': modified_feed_url('', 'opml/modified.opml', key) if key else None,
+    }))
+
+
+@api.route('/app/pairing/<token>/address', methods=['POST'])
+@limiter.limit('30 per minute')
+@log_request
+def app_pairing_address(token):
+    """Record which address a phone uses, authorized by the pairing token alone."""
+    db = get_database()
+    if live_token_expiry(db, token) is None:
+        return _not_found()
+    body = request.get_json(silent=True)
+    choice = body.get('address') if isinstance(body, dict) else None
+    if choice not in pairing_tokens.ADDRESS_CHOICES:
+        return _private(error_response('address must be "ip" or "name"', 400))
+    pairing_tokens.record_address(db, choice)
+    return _private(Response(status=204))

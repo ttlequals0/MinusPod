@@ -6,8 +6,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = ServerController()
     private let prefetch = ModelPrefetch()
     private let mainWindow = MainWindowController()
+    private let pairingWindow = PairingWindowController()
+    private let addressWatcher = AddressWatcher()
     private var statusItem: NSStatusItem?
-    private var addressItem = NSMenuItem()
+    private var phoneItem = NSMenuItem()
     private let statusLine = NSMenuItem(title: "Starting...", action: nil, keyEquivalent: "")
     private let networkItem = NSMenuItem(title: "Allow Other Devices on My Network", action: #selector(toggleNetwork), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
@@ -24,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wireCallbacks()
 
         server.start()
+        addressWatcher.start()
     }
 
     // Closing the window leaves the server running in the Dock and menu bar.
@@ -125,8 +128,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(statusLine)
         menu.addItem(makeItem("Open MinusPod", #selector(openUI)))
         menu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
-        addressItem = makeItem("Copy Address for Other Devices", #selector(copyAddress))
-        menu.addItem(addressItem)
+        phoneItem = makeItem("Add to My Phone...", #selector(addToPhone))
+        menu.addItem(phoneItem)
         menu.addItem(.separator())
         networkItem.target = self
         loginItem.target = self
@@ -192,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         networkItem.state = Settings.allowNetwork ? .on : .off
-        addressItem.isHidden = !Settings.allowNetwork
+        phoneItem.isHidden = !Settings.allowNetwork
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -219,9 +222,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func reloadUI() { mainWindow.reload() }
 
-    @objc private func copyAddress() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(server.feedAddress, forType: .string)
+    @objc private func addToPhone() {
+        guard let ip = ServerEnvironment.primaryIPv4() else {
+            showMessage("MinusPod could not find this Mac's network address.")
+            return
+        }
+        Task { [self] in
+            guard let path = await PairingAPI.create() else {
+                showMessage("MinusPod could not create a pairing code. Make sure the server is running and try again.")
+                return
+            }
+            pairingWindow.show(url: "http://\(ip):\(Settings.port)\(path)")
+        }
     }
 
     @objc private func toggleNetwork() {
@@ -283,6 +295,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func present(_ alert: NSAlert) -> NSApplication.ModalResponse {
         NSApp.activate()
         return alert.runModal()
+    }
+
+    private func showMessage(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.addButton(withTitle: "OK")
+        present(alert)
     }
 
     private func showPortBusy(_ port: Int) {
