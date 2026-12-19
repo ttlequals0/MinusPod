@@ -64,6 +64,19 @@ https://github.com/user-attachments/assets/834f0a42-93ae-4e44-82ba-b0dc920e7039
 
 The full pipeline, including the verification pass, sliding windows, pattern learning, and audio analysis, is in [How it works](https://minuspod.app/docs/how-it-works/).
 
+## Ways to run it
+
+| You have | Run | Start here |
+|---|---|---|
+| An Apple silicon Mac | The Mac app, which runs on demand without Docker | [Run it on a Mac](#run-it-on-a-mac-on-demand) |
+| A Linux host with an NVIDIA GPU (amd64) | The GPU image, which needs the NVIDIA container runtime | [Quick start](#quick-start) |
+| Any other amd64 or arm64 host | The CPU image | [Quick start](#quick-start) |
+| Windows or macOS with Docker Desktop | The CPU image | [Docker Desktop guide](https://minuspod.app/docs/docker-desktop/) |
+| An Apple silicon Mac, with Docker | The CPU image with a remote Whisper server for faster transcription, or Parakeet running natively on the Mac (untested) | [Transcription](https://minuspod.app/docs/transcription/), [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) |
+| An Intel or AMD GPU | The CPU image with a Whisper server running on the GPU | [OpenVINO](https://minuspod.app/docs/transcription-openvino/), [AMD ROCm](https://minuspod.app/docs/amd-whisper/) |
+
+The GPU and CPU images read the same `data/` directory.
+
 ## Choose a setup
 
 - With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](https://minuspod.app/docs/configuration/#ad-reviewer) is on by default for new installs and checks each proposed cut once. An upgraded install keeps its old setting, so turn the reviewer on under Settings if it is off.
@@ -111,9 +124,7 @@ docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 
 Open `http://localhost:8000/ui/`, set an application password, confirm the feed address, save the encryption key it shows, choose an AI provider under Settings > AI and transcription, and add a feed. To configure MinusPod with environment variables instead, see [Advanced setup](https://minuspod.app/docs/installation/#advanced-setup).
 
-- The GPU image is amd64 and needs the NVIDIA container runtime. The CPU image runs natively on amd64 and arm64. Both read the same `data/` directory.
-- On Apple silicon Macs, the [Mac app](#run-it-on-a-mac-on-demand) is the simplest setup. With Docker there, use the CPU image and a remote Whisper server for faster transcription (see [Transcription](https://minuspod.app/docs/transcription/)). You can also try the untested [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) with Parakeet running natively on the Mac.
-- On Windows or macOS with Docker Desktop, follow the [Docker Desktop guide](https://minuspod.app/docs/docker-desktop/).
+The Mac app, Docker Desktop, Docker on Apple silicon and Intel or AMD GPU setups are in [Ways to run it](#ways-to-run-it).
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 

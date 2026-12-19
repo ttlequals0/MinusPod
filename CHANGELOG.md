@@ -10,6 +10,10 @@ release notes.
 
 ## [2.104.31] - 2026-12-19
 
+### Changed
+
+- The README has a "Ways to run it" table near the top that lists every setup: the Mac app, the GPU and CPU images, Docker Desktop, Docker on Apple silicon, and Intel or AMD GPUs. These were notes under the quick start before.
+
 ### Fixed
 
 - Stopping the server no longer writes a "leaked semaphore" warning from the transcription helper to the log. The warning was harmless: the helper exits without Python's usual cleanup, and the semaphore is freed anyway.
