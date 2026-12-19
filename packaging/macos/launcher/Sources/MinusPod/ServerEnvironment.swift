@@ -28,7 +28,10 @@ enum ServerEnvironment {
             // Same defaults as the Compose file; the web setup saves everything else.
             "SESSION_COOKIE_SECURE": "auto",
             "MINUSPOD_REQUIRE_AUTH": "true",
-            "MINUSPOD_ALLOW_PUBLIC_PROCESSING": "false",
+            // Playing an unprocessed episode in a podcast app starts processing.
+            "MINUSPOD_ALLOW_PUBLIC_PROCESSING": "true",
+            // The console log does not rotate; minuspod.log already records requests.
+            "GUNICORN_ACCESS_LOG": "",
             // Before a password exists, only this Mac may set one without the setup token.
             "MINUSPOD_SETUP_TOKEN_REQUIRED": "true",
             "MINUSPOD_APP_BASE_URL": feedAddress(),

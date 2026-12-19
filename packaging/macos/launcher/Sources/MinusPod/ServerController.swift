@@ -156,6 +156,12 @@ final class ServerController {
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         let console = Settings.consoleLogFile.path
+        // Keep one previous console log once it passes 10 MB.
+        if let size = (try? FileManager.default.attributesOfItem(atPath: console))?[.size] as? Int,
+           size > 10_000_000 {
+            try? FileManager.default.removeItem(atPath: console + ".1")
+            try? FileManager.default.moveItem(atPath: console, toPath: console + ".1")
+        }
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_addopen(&actions, 1, console, O_WRONLY | O_CREAT | O_APPEND, 0o644)
         posix_spawn_file_actions_addopen(&actions, 2, console, O_WRONLY | O_CREAT | O_APPEND, 0o644)
