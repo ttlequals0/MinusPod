@@ -100,7 +100,7 @@ Watch setup start to finish, including the AdSieve choice. The portrait cut and 
 https://github.com/user-attachments/assets/aceba3b4-9e3b-417d-80f5-acc9c1001b5b
 
 1. Open [http://localhost:8000/ui/](http://localhost:8000/ui/) in a browser on the same computer and choose an application password. MinusPod refuses protected access until you do.
-2. Confirm the feed address (for this computer, `http://localhost:8000`), then save the encryption key shown. You need it to restore an encrypted database backup.
+2. In the **Feed access** step, choose **Local network only** and confirm the feed address (for this computer, `http://localhost:8000`), then save the encryption key shown. You need it to restore an encrypted database backup.
 3. Choose an AI provider and model under Settings > AI and transcription. Choose None to run without an LLM.
 4. Add a feed. Use the search in Add feed, or paste an RSS address. [Finding feeds and usage](feeds-and-usage.md) covers both.
 5. Copy the MinusPod feed address shown for that feed. Paste it into your podcast app instead of the original address.

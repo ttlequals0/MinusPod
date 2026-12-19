@@ -13,6 +13,24 @@ release notes.
 ### Fixed
 
 - Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
+## [2.104.32] - 2026-12-19
+
+### Added
+
+- Culvert (feed relay), in Beta. Turn it on under Settings > Data and security > Culvert (feed relay) to give a server with no inbound access a public feed address. Podcast apps that fetch from their own servers, such as Pocket Casts, then need no tunnel, proxy or open port. MinusPod connects out to a relay and answers podcast app requests through that connection. It serves only what the feed-only port serves, GET and HEAD only, and never the web UI or API. The relay operator and Cloudflare can see traffic in transit, and nothing is served while the server is off. The official relay is `culvert.minuspod.app`, and the **Relay server** setting points MinusPod at your own. Culvert needs secret encryption. See [Culvert](https://minuspod.app/docs/culvert/).
+- Culvert settings show the connection state (connected, reconnecting, offline, limited, address lost, secret rejected, in use by another instance, relay version not supported), which also shows under System status while Culvert is on, when the relay will forget an unused address, and the last error. **Reset to default** puts the relay server back to the default. **Reset address** creates a new address and changes every remote URL. **Rotate secret** replaces the secret and keeps every URL. Turning Culvert off keeps the address. MinusPod never creates a new address by itself.
+- Each feed has a remote feed address next to its local one. While Culvert is on, the copy button opens a menu with **Copy local feed** and **Copy remote feed**. The remote address replaces each show name with a hash. Moving a subscription between the two addresses means adding it again in the podcast app.
+- OPML export can write remote addresses. The dashboard's Export OPML dialog and Settings > Data and security > Data management have a **Remote addresses (Culvert)** choice for modified feeds, and the **Copy URL** link follows it.
+- First-run setup has a **Feed access** step with three choices: Culvert relay, My own address and Local network only. On the Mac app the step has two: Culvert relay (suggested) and Local network only.
+- gPodder sync and Audiobookshelf sync have a **Feed addresses** choice, local (Default) or remote. While Culvert is off, a target set to remote keeps what it pushed, sends nothing new and shows a warning.
+- API: `GET /api/v1/settings/culvert` (also the `culvert` field of `GET /api/v1/system/status`), and the session-only `POST /api/v1/settings/culvert/enable`, `POST /api/v1/settings/culvert/disable`, `PUT /api/v1/settings/culvert/server-url`, `POST /api/v1/settings/culvert/rotate-secret` and `POST /api/v1/settings/culvert/reset-address`. Feed objects, and the feed create and subscriber key responses, carry `remoteFeedUrl`, and `GET /api/v1/settings` carries `remoteOpmlModifiedUrl`. `GET` and `POST /api/v1/feeds/export-opml` take `address=local|remote`. `address` is a field of `/api/v1/settings/gpodder` and `/api/v1/settings/audiobookshelf`, whose `status` carries `warning`. Turning `feedAuthEnabled` off while Culvert is on is a 409 with code `feed_auth_required_by_culvert`.
+- New dependency `websockets`, for the relay connection.
+
+### Changed
+
+- Authenticated feeds is on by default for a new install. An existing install keeps the setting it had, and an upgrade does not change it.
+- Turning Culvert on turns Authenticated feeds on if it was off, which changes local feed URLs once. The prompt says so first, and an OPML export lets you re-add the feeds. Authenticated feeds cannot be turned off while Culvert is on.
+- Every request through Culvert needs a feed key, whatever the Authenticated feeds or public processing setting says.
 
 ## [2.104.31] - 2026-12-19
 

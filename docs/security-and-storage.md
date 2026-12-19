@@ -8,6 +8,7 @@
 
 - [Remote access and security](#remote-access-and-security)
 - [Local access](#local-access)
+- [Culvert (feed relay)](#culvert-feed-relay)
 - [Authenticated feeds](#authenticated-feeds-optional)
 - [Provider admission controls](#provider-admission-controls)
 - [Data storage](#data-storage)
@@ -22,7 +23,7 @@
 
 MinusPod does not need a public address when your podcast app fetches feeds from the phone or computer it runs on. Set the feed address (under Settings, or with `BASE_URL`) to an address that device can reach, such as `http://192.168.1.50:8000`, a `.local` name or a VPN address. [Listen on your phone](docker-desktop.md#listen-on-your-phone) has the steps.
 
-An app that fetches feeds from its vendor's servers cannot reach a private address, even when the phone is on the same Wi-Fi as MinusPod. Those apps need a public URL, for example through the [Cloudflare tunnel](#cloudflare-tunnel).
+An app that fetches feeds from its vendor's servers cannot reach a private address, even when the phone is on the same Wi-Fi as MinusPod. Those apps need a public URL, for example through [Culvert](#culvert-feed-relay) or the [Cloudflare tunnel](#cloudflare-tunnel).
 
 These apps fetch from the device:
 
@@ -91,6 +92,15 @@ Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over t
 - Cookies: with the feed port set and `SESSION_COOKIE_SECURE` unset or `auto`, the session and CSRF cookies are Secure only when the request itself is HTTPS. `BASE_URL` does not affect it. A public `https://` feed address plus the UI on plain LAN http can therefore sign in. An explicit `true` or `false` still wins. When the web UI is behind a TLS-terminating reverse proxy, set `MINUSPOD_TRUSTED_PROXY_COUNT` or `SESSION_COOKIE_SECURE=true`. The cookie is Secure only when MinusPod sees the request as HTTPS.
 - Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point at the feed host.
 - What stays needed: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port need the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example stays optional. Keep a password set, because the main port is still reachable on your LAN.
+
+### Culvert (feed relay)
+
+Culvert (Beta) is a third way to give podcast apps a public feed address, next to the [Cloudflare tunnel](#cloudflare-tunnel) and the [feed-only port](#feed-only-port). MinusPod connects out to a relay, so no port is opened and no tunnel or proxy is needed. It is off by default (Default: off). The full guide is [Culvert](culvert.md).
+
+- A relayed request can reach only the endpoints the feed-only port serves, GET and HEAD only. The web UI and API are not reachable through it.
+- A feed key is always required on a relayed request, whatever the Authenticated feeds setting says, and a request without one is refused before any processing starts.
+- The relay operator and Cloudflare can see the traffic in transit. Show names are hashed in the address, but the feed itself passes through.
+- Culvert needs secret encryption and turns [Authenticated feeds](#authenticated-feeds-optional) on.
 
 ### Client IP for login lockout
 
@@ -226,9 +236,9 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-With Authenticated feeds off (Default: off), the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
+Authenticated feeds is on for a new install (Default: on). An existing install keeps the setting it had, and an upgrade does not change it. With it off, the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
 
-Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
+Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them. The setting cannot be turned off while [Culvert](#culvert-feed-relay) is on, because every request through Culvert needs a key. Turning Culvert on turns Authenticated feeds on if it was off, which changes the local feed URLs once.
 
 A feed's settings page has a Security section that creates a credential scoped to that feed and labels it for a device or subscriber. From the Security section you can also revoke a credential without changing any other subscription. The same section lists every subscriber feed across all podcasts with its label and feed. Who fetched what is shown in [Download History](download-history.md).
 
@@ -310,6 +320,7 @@ The SQLite backup files produced by `GET /api/v1/system/backup`, by the periodic
 - Flask session signing key
 - Webhook HMAC secrets
 - Password hash (scrypt)
+- The Culvert address values, if Culvert was ever turned on (encrypted like provider keys)
 - API token hashes (SHA-256)
 
 Treat the file like a credential. `GET /api/v1/system/backup` requests an encrypted download (Default: `encrypted=true`).

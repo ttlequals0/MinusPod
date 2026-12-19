@@ -15,6 +15,7 @@
 - [New episodes are not appearing](#new-episodes-are-not-appearing)
 - [The podcast app shows old notes or audio](#the-podcast-app-shows-old-notes-or-audio)
 - [The feed URL returns 401](#the-feed-url-returns-401)
+- [A remote (Culvert) feed does not load](#a-remote-culvert-feed-does-not-load)
 - [Cannot get past the setup screen](#cannot-get-past-the-setup-screen)
 
 What MinusPod does not do is in [Limitations](limitations.md). Install, GPU, memory and proxy problems are in [Deployment > Common issues](DEPLOYMENT.md#common-issues), [Docker Desktop](docker-desktop.md#troubleshooting), [gPodder sync](gpodder-sync.md#troubleshooting), [Audiobookshelf sync](audiobookshelf-sync.md#status-and-troubleshooting) and [YouTube feeds](youtube-feeds.md#troubleshooting).
@@ -115,6 +116,12 @@ Failure reasons show on the history page, and on the episode page when you hover
 ## The feed URL returns 401
 
 Authenticated feeds is on and the request has no valid `?key=`. Settings > Data and security > Authenticated feeds shows the global key. A feed's Security section issues per-subscriber keys for that feed, each revocable alone. Regenerate key makes the old global key return 401, so re-add the feed with the new URL; subscriber keys keep working. See [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
+
+---
+
+## A remote (Culvert) feed does not load
+
+Open Settings > Data and security > Culvert (feed relay) and read the connection state. Anything other than Connected explains the failure and says what to do. A remote address always needs its `?key=`, so a 401 means the key is missing. A 503 means the server is off, Culvert is off, or MinusPod is not connected. A 410 means the relay forgot the address. See [Culvert > Troubleshooting](culvert.md#troubleshooting).
 
 ---
 
