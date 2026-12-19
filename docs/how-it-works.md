@@ -29,7 +29,7 @@ Processing happens on demand when you play an episode, or automatically when new
 | **Verification Pass** | Post-cut re-detection catches missed ads by re-transcribing processed audio | Automatic, per-feed opt-out |
 | **Audio Enforcement** | Volume and transition signals programmatically validate and extend ad detections | Automatic |
 | **Pattern Learning** | System learns from corrections, patterns promote from podcast to network to global scope | Automatic |
-| **Confidence Thresholds** | >=80% confidence: cut (configurable); 50-79%: kept for review; <50%: rejected | Automatic |
+| **Confidence Thresholds** | >= the minimum cut confidence (Default: 80%): cut; 30% up to that minimum: left in the audio; <30%: rejected | Automatic |
 | **Keep Content Only** | Inverted detection: the model marks show content and the rest is removed, guarded by safety gates | Feed page > Feed Settings > Processing mode |
 | **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, no ads cut | Feed page > Feed Settings > Processing mode |
 | **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > AI and transcription > Transcription > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
@@ -107,7 +107,7 @@ After ad detection, a validation layer reviews each detection before audio proce
 
 Ads are classified as:
 - **ACCEPT** - High confidence, removed from audio
-- **REVIEW** - Medium confidence, removed but flagged for review
+- **REVIEW** - Below the minimum cut confidence: left in the audio and listed under Not cut. A detection that a hold rule blocks is also marked REVIEW and [held for review](#held-for-review)
 - **REJECT** - Too short/long, low confidence, or missing ad signals; kept in audio
 
 Rejected ads appear in a separate "Rejected Detections" section in the UI so you can verify the validator's decisions.

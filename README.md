@@ -27,7 +27,6 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 **Transcription and LLMs**
 - Transcribe locally with faster-whisper or Parakeet, or remotely through whisper.cpp, Groq, OpenAI or OpenVINO. [Transcription](https://minuspod.app/docs/transcription/)
 - Use Anthropic, OpenRouter, Ollama, System One or any OpenAI-compatible endpoint, with [failover](https://minuspod.app/docs/failover/). [LLM providers](https://minuspod.app/docs/llm-providers/)
-- Run without an LLM and cut only the ads MinusPod already knows. [Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm)
 
 **Patterns and sponsors**
 - Learned patterns scoped per podcast, network or globally. [Configuration](https://minuspod.app/docs/configuration/)
@@ -69,12 +68,7 @@ The full pipeline is in [How it works](https://minuspod.app/docs/how-it-works/).
 
 The GPU and CPU images read the same `data/` directory.
 
-## Choose a setup
-
-- With an LLM (recommended): the LLM finds ads on any show from the first episode.
-- Without an LLM: MinusPod cuts only ads it already knows or that something else marks.
-
-See [Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm) and [Recommended models](https://minuspod.app/docs/llm-providers/#recommended-models).
+Some podcast apps, such as Pocket Casts, Overcast and Castro, fetch feeds from their own servers and need a feed address reachable from the internet. Apps that fetch on the device, such as AntennaPod and Apple Podcasts, work on a home network. See [Local access](https://minuspod.app/docs/security-and-storage/#local-access).
 
 ## Run it on a Mac, on demand
 
@@ -89,7 +83,7 @@ Details are in [macOS app](https://minuspod.app/docs/installation/#macos-app).
 ## Requirements
 
 - Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required.
-- An LLM is optional: an Anthropic or [OpenRouter](https://openrouter.ai) key, [Ollama](https://ollama.com), System One or any OpenAI-compatible endpoint.
+- An LLM provider: an Anthropic or [OpenRouter](https://openrouter.ai) key, [Ollama](https://ollama.com), System One or any OpenAI-compatible endpoint. See [LLM providers](https://minuspod.app/docs/llm-providers/) and [Recommended models](https://minuspod.app/docs/llm-providers/#recommended-models). Running without one is possible with limits: [Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm).
 
 Sizing is in [Installation](https://minuspod.app/docs/installation/#memory-requirements).
 
