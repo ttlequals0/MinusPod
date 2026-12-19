@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/ee8f862a-2a66-4e62-bc5c-bee98fa96c97
 
 ## Finding Podcast RSS Feeds
 
-MinusPod has a built-in podcast search on the Add Feed page. It uses Apple's iTunes directory by default, which needs no account or API key. To use [PodcastIndex.org](https://podcastindex.org) instead, pick it under Settings > Podcast search, get free API credentials at [api.podcastindex.org/signup](https://api.podcastindex.org/signup), and add them there. The **Test connection** button sends a signed one-result search to check the credentials. Installs that already had PodcastIndex credentials before the provider option existed keep using PodcastIndex until they choose otherwise.
+MinusPod has a built-in podcast search on the Add Feed page. It uses Apple's iTunes directory (Default), which needs no account or API key. To use [PodcastIndex.org](https://podcastindex.org) instead, pick it under Settings > Podcast search, get free API credentials at [api.podcastindex.org/signup](https://api.podcastindex.org/signup), and add them there. The **Test connection** button sends a signed one-result search to check the credentials. Installs that already had PodcastIndex credentials before the provider option existed keep using PodcastIndex until they choose otherwise.
 
 ![Podcast search on the Add Feed page, Dracula dark theme](images/podcast-search-dark.png)
 
@@ -95,9 +95,9 @@ A subscribed feed lists an episode as soon as MinusPod discovers it, before it i
 
 | Setting | Where | Effect |
 |---|---|---|
-| Hide unprocessed | Feed Settings, per feed: Inherit, On or Off | On lists only episodes that finished processing. Off lists every discovered episode. Inherit follows the global default. |
-| Only expose processed episodes in feed | Settings > Global defaults | The default for feeds set to Inherit. Off by default. |
-| Require manual approval | Settings > Global defaults, and per feed | Holds a finished episode out of the feed until you approve it. An episode that has not finished processing is not held. |
+| Hide unprocessed | Feed Settings, per feed: Inherit (Default), On or Off | On lists only episodes that finished processing. Off lists every discovered episode. Inherit follows the global default. |
+| Only expose processed episodes in feed (Default: off) | Settings > Global defaults | The default for feeds set to Inherit. |
+| Require manual approval (Default: off) | Settings > Global defaults, and per feed | Holds a finished episode out of the feed until you approve it. An episode that has not finished processing is not held. |
 
 - A dormant feed that also hides unprocessed episodes leaves new episodes out of the feed, so an app cannot request them on demand. See [Dormant feeds](configuration.md#dormant-feeds).
 - A held episode answers requests for its audio with 503 and `{"error": "awaiting_approval"}`.
@@ -145,7 +145,7 @@ stops matching it. Apple Podcasts and Overcast treat the feed as private but
 still accept it when added by URL.
 
 Turn it off with **Mark served feeds private** in Settings
-(`feedItunesBlock`, on by default). The upstream value then passes through
+(`feedItunesBlock`, Default: on). The upstream value then passes through
 unchanged. Pocket Casts keeps a match it already made, so remove a matched
 feed and add it again.
 

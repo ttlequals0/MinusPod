@@ -51,10 +51,10 @@ behind that address.
 
 The diagram shows four concurrent episodes as an example.
 
-- `WHISPER_POOL_MAX_EPISODES` accepts 1 to 16 and defaults to 1. Out-of-range values are clamped.
-- `WHISPER_POOL_MAX_REQUESTS` (1 to 64, default 4) limits how many transcription requests are in flight at once.
+- `WHISPER_POOL_MAX_EPISODES` accepts 1 to 16 (Default: 1). Out-of-range values are clamped.
+- `WHISPER_POOL_MAX_REQUESTS` (1 to 64, Default: 4) limits how many transcription requests are in flight at once.
 
-The pool is off by default, so one episode runs at a time. Turn it on and raise
+With the pool off (Default: off), one episode runs at a time. Turn it on and raise
 its per-episode limit to transcribe several at once; the rest wait in the queue
 and start as slots free. Each running episode flows through the same pipeline
 once its transcript is ready.
@@ -109,7 +109,7 @@ A YouTube feed has no upstream RSS, so MinusPod builds the episode list itself a
   - The first probe that finds marks queues the episode.
   - If none appear after the last probe, the LLM pipeline runs as a fallback.
   - With the fallback off, the episode enters a watch window and is checked at the watch interval until the watch ceiling. It then runs the LLM pipeline or, with the ceiling setting off, is served as published.
-- **Cutting.** Marks are cut as given, with no LLM call by default. Learned patterns (audio fingerprints and text patterns) always run, and MinusPod learns new patterns from the marks it cuts. Pass 1 detection, a per-feed switch, adds the LLM on top and cuts both sets of segments. If the marks change during the watch window, the episode is recut from the retained original.
+- **Cutting.** Marks are cut as given, with no LLM call. Learned patterns (audio fingerprints and text patterns) always run, and MinusPod learns new patterns from the marks it cuts. Pass 1 detection, a per-feed switch (Default: off), adds the LLM on top and cuts both sets of segments. If the marks change during the watch window, the episode is recut from the retained original.
 - **Transcript.** When captions exist and the captions setting is on, they become the transcript and Whisper is skipped. Creator chapters are reused, so the chapter generation call is skipped too.
 - **Metadata backfill.** A background pass fills missing descriptions and exact publish times from each video's metadata, for up to 10 episodes per refresh pass, without downloading.
 
@@ -228,8 +228,8 @@ Open a pattern on the Patterns page and select its Audio tab. What each control 
 </picture>
 
 A run with no free evidence to fall back on, or one that died on a bad API key,
-fails outright and waits for you on the episode page. The offline queue is off
-until you turn it on; without it, an unreachable endpoint retries and then gives up.
+fails outright and waits for you on the episode page. The offline queue (Default: off)
+stays off until you turn it on; without it, an unreachable endpoint retries and then gives up.
 
 ---
 

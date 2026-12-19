@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/d79e83fb-12cd-4f21-a394-5330c0222920
 
 A YouTube feed is a podcast feed MinusPod builds from a YouTube playlist or channel, for a show that only exists on YouTube. MinusPod lists the videos on the normal feed refresh schedule, downloads their audio with yt-dlp, removes sponsor segments, and serves every discovered video as an episode in an RSS feed. Like a [local feed](local-feeds.md), it has no podcast RSS upstream.
 
-YouTube's terms of service restrict downloading. This feature is for personal use with content you are allowed to keep; check the terms before enabling it. It is off by default.
+YouTube's terms of service restrict downloading. This feature is for personal use with content you are allowed to keep; check the terms before enabling it (Default: off).
 
 ## What decides the cuts
 
@@ -95,7 +95,7 @@ Accepted forms:
 | Legacy names | `https://www.youtube.com/c/example-channel`, `https://www.youtube.com/user/example-channel` |
 
 - A video URL creates a feed with that one episode, and the lookup card shows the source kind as Video.
-- A channel feed lists long-form uploads by default (see [Shorts and duration filters](#shorts-and-duration-filters)).
+- A channel feed lists long-form uploads (see [Shorts and duration filters](#shorts-and-duration-filters)).
 - Adding a source that already exists is rejected, and the lookup reports the existing feed.
 - A private or missing playlist returns "Playlist not found or private".
 - The first listing runs in the background after the add request returns, so the new feed page can be empty for a moment. Later listings follow the normal feed refresh schedule.
@@ -107,18 +107,18 @@ Accepted forms:
 
 A YouTube episode waits before processing so the SponsorBlock community has time to mark it.
 
-1. **Delay.** The episode waits **Processing delay (minutes)** (default 60, range 0 to 1440) counted from the video's publish time; 0 means as soon as discovered. A video already older than the delay is checked on the next watcher pass. Without a Data API key a listing can carry only the upload date, and the delay then counts from midnight UTC on that date.
-2. **Probe loop.** MinusPod asks SponsorBlock for marks up to **SponsorBlock probe attempts** times (default 6, range 0 to 48), **Probe interval (minutes)** apart (default 30, range 5 to 1440). The first attempt that finds marks queues the episode.
-3. **No marks after the last probe.** If **Fall back to the LLM pipeline when no marks appear** is on (default), the episode is queued for the normal LLM pipeline. If it is off, the episode enters the watch window and keeps waiting.
-4. **Watch window.** Every **Watch interval (hours)** (default 6, range 1 to 48) MinusPod checks again, and queues the episode when marks appear. If none appear by the **Watch ceiling (days)** (default 7, range 1 to 60), measured from the publish date, the episode runs through the LLM pipeline. With **Run the LLM pipeline when the watch ceiling passes** off (default on, per-feed override available), it is served as published with no cuts.
+1. **Delay.** The episode waits **Processing delay (minutes)** (Default: 60, range 0 to 1440) counted from the video's publish time; 0 means as soon as discovered. A video already older than the delay is checked on the next watcher pass. Without a Data API key a listing can carry only the upload date, and the delay then counts from midnight UTC on that date.
+2. **Probe loop.** MinusPod asks SponsorBlock for marks up to **SponsorBlock probe attempts** times (Default: 6, range 0 to 48), **Probe interval (minutes)** apart (Default: 30, range 5 to 1440). The first attempt that finds marks queues the episode.
+3. **No marks after the last probe.** If **Fall back to the LLM pipeline when no marks appear** is on (Default: on), the episode is queued for the normal LLM pipeline. If it is off, the episode enters the watch window and keeps waiting.
+4. **Watch window.** Every **Watch interval (hours)** (Default: 6, range 1 to 48) MinusPod checks again, and queues the episode when marks appear. If none appear by the **Watch ceiling (days)** (Default: 7, range 1 to 60), measured from the publish date, the episode runs through the LLM pipeline. With **Run the LLM pipeline when the watch ceiling passes** off (Default: on, per-feed override available), it is served as published with no cuts.
    - A duration mismatch counts as no marks.
    - A lookup that fails in the watcher is retried and never counts as no marks.
    - A lookup that fails during the run at the ceiling still serves the episode as published, and the state line says the lookup failed.
-5. **Pass 1 detection.** A per-feed switch. When on, the LLM detector runs in addition to SponsorBlock even when marks exist, and both sets of segments are cut.
+5. **Pass 1 detection.** A per-feed switch (Default: off). When on, the LLM detector runs in addition to SponsorBlock even when marks exist, and both sets of segments are cut.
 
 A failed SponsorBlock lookup is retried at the state's normal interval, capped at 24 hours. If a queued episode reaches the pipeline and no usable marks are left, or the lookup fails, the run steps aside instead of failing. The episode goes back to waiting and the watcher checks again.
 
-**Re-check after the cut.** SponsorBlock can get a second segment after the first cut. While **Re-check SponsorBlock after the first cut** is on (default), MinusPod looks up a cut episode again every **Watch interval (hours)**. It does so until the **Watch ceiling (days)**, counted from the publish date.
+**Re-check after the cut.** SponsorBlock can get a second segment after the first cut. While **Re-check SponsorBlock after the first cut** is on (Default: on), MinusPod looks up a cut episode again every **Watch interval (hours)**. It does so until the **Watch ceiling (days)**, counted from the publish date.
 
 - Each segment ID is acted on once per episode. A new one that passes the usual mark filters is added to the markers, and the episode is recut from the retained original.
 - The recut runs no download, transcription or LLM pass, keeps the existing cuts and your corrections, and publishes a new audio version with transcript timing and chapters remapped.
@@ -155,11 +155,11 @@ Three suffixes can follow:
 
 ## Transcripts and chapters
 
-- **Captions first.** When **Use YouTube captions as the transcript** is on (global default, per-feed override), yt-dlp downloads the captions in a separate step after the audio. That way a caption failure cannot cost the audio. The captions become the transcript and Whisper is skipped. Speaker-change markers (`>>`) and bracketed sound cues such as `[Music]` are removed.
+- **Captions first.** When **Use YouTube captions as the transcript** is on (Default: on, per-feed override), yt-dlp downloads the captions in a separate step after the audio. That way a caption failure cannot cost the audio. The captions become the transcript and Whisper is skipped. Speaker-change markers (`>>`) and bracketed sound cues such as `[Music]` are removed.
   - Language: the feed's language override, else the video's own original language, else the global transcription language. Only that language is requested, the original auto track first and the plain track as a fallback.
   - The episode is transcribed instead of using a track in another language if no track matches. It is also transcribed if the language is unknown and the video has several caption tracks (as an auto-dubbed video does).
 - **Caption fetch failures.** When the caption download is rate limited (HTTP 429) or otherwise fails, the run continues as if the video had no captions and a warning is logged. It transcribes only if **Transcribe when captions are missing** is on. [Cookies](#cookies) can help with rate limits.
-- **Whisper when none.** With the captions toggle off, the normal transcription backend runs. With it on and a video that has no captions, the backend (Whisper or Parakeet) runs only if **Transcribe when captions are missing** is on. That setting is global, default off, with a per-feed override. When it is off:
+- **Whisper when none.** With the captions toggle off, the normal transcription backend runs. With it on and a video that has no captions, the backend (Whisper or Parakeet) runs only if **Transcribe when captions are missing** is on. That setting is global (Default: off), with a per-feed override. When it is off:
   - With SponsorBlock marks, the cuts come from the marks alone and the LLM is skipped, even with **pass 1 detection**, because there is no transcript.
   - With no marks, the episode keeps waiting and does not fall back to the LLM. Once the watch ceiling passes, or when you reprocess it, it is served unmodified.
 - **Verification pass.** On an LLM run the verification pass transcribes the cut audio again, even when captions were the transcript for pass 1. Turn it off with **Verification pass by default** in Settings > AI and transcription > Transcription or the feed's **Verification** select. See [Skipping the verification pass](how-it-works.md#skipping-the-verification-pass).
@@ -173,14 +173,14 @@ Three suffixes can follow:
 
 ## Shorts and duration filters
 
-- Playlist feeds skip videos of 180 seconds or less by default.
+- Playlist feeds skip videos of 180 seconds or less.
 - Channel feeds read the channel's long-form uploads list (`UULF` in place of `UU`), so Shorts never appear. If a channel has no long-form list, which happens when it only has live streams, MinusPod lists its finished live streams instead.
-- Turning on **Shorts** for a feed (API: `youtubeIncludeShorts`) includes them. For a channel it switches to the full uploads list.
+- Turning on **Shorts** (Default: off) for a feed (API: `youtubeIncludeShorts`) includes them. For a channel it switches to the full uploads list.
 - Live and upcoming videos are never listed.
 
 ## Private and deleted episodes
 
-Playlist listings hide private and deleted episodes by default, because their download fails. Turn **Hide private and deleted episodes** off (API: `hidePrivate` globally, `ytHidePrivateOverride` per feed) when the cookies file belongs to an account that can watch them. They are then listed as Private episode (or Deleted episode) until that account supplies the real title. The Data API listing never returns these entries.
+Playlist listings hide private and deleted episodes, because their download fails. Turn **Hide private and deleted episodes** (Default: on) off (API: `hidePrivate` globally, `ytHidePrivateOverride` per feed) when the cookies file belongs to an account that can watch them. They are then listed as Private episode (or Deleted episode) until that account supplies the real title. The Data API listing never returns these entries.
 
 The feed's normal minimum and maximum episode duration filters still apply on top of this. See [Configuration > Episode duration filters](configuration.md#episode-duration-filters).
 
@@ -205,7 +205,7 @@ When a SponsorBlock lookup fails, the watcher marks the API as down and checks i
 
 MinusPod can help you send the ads it cut back to SponsorBlock, but only by hand. SponsorBlock's rules forbid automated submissions, so MinusPod never submits on its own: a person reviews each segment and chooses to send it.
 
-Turn on **Allow SponsorBlock submissions** in Settings > YouTube and enter your SponsorBlock user ID. It is off by default. The ID is stored encrypted and hidden by default; **Show** reveals it and **Copy** copies it. Each submission carries the reputation of that ID, so use an account you are willing to be judged by.
+Turn on **Allow SponsorBlock submissions** (Default: off) in Settings > YouTube and enter your SponsorBlock user ID. The ID is stored encrypted and hidden by default; **Show** reveals it and **Copy** copies it. Each submission carries the reputation of that ID, so use an account you are willing to be judged by.
 
 The SponsorBlock browser extension is not required. Choose **Generate** beside the field and MinusPod makes a random ID and stores it. Use **Show** and **Copy** any time to read the stored ID. Pasting it into the extension under Options, Import lets you see your submissions there. Generate only works while no ID is stored, and a generated ID cannot be cleared or replaced. **Clear user ID** only applies to an ID you pasted yourself. A new ID has no reputation, so its first segments stay hidden from other users until they are upvoted.
 
@@ -227,7 +227,7 @@ Read the SponsorBlock guidelines on segment timing and categories before you sub
 
 ## Voting on SponsorBlock segments
 
-MinusPod can vote on the SponsorBlock segments it used to cut an episode. Voting is off by default. Turn on **Allow SponsorBlock votes** in Settings > YouTube and save a SponsorBlock user ID. It is the same ID that submissions use, and **Generate** works the same way. Votes are sent to the SponsorBlock server with that user ID, so SponsorBlock can tie each vote to it.
+MinusPod can vote on the SponsorBlock segments it used to cut an episode. Turn on **Allow SponsorBlock votes** (Default: off) in Settings > YouTube and save a SponsorBlock user ID. It is the same ID that submissions use, and **Generate** works the same way. Votes are sent to the SponsorBlock server with that user ID, so SponsorBlock can tie each vote to it.
 
 - **Buttons.** Each SponsorBlock segment in the episode's detected ads has an up and a down button. An upvote is sent at once. A downvote asks you to confirm first. A vote that was sent stays marked. A vote SponsorBlock did not take shows a note, and you can press the button again.
 - **Automatic upvotes.** A thumbs up on the episode upvotes every SponsorBlock segment cut from it, and **Confirm** on a SponsorBlock segment upvotes that segment. The votes go out in the background, so rating or confirming never waits on SponsorBlock, and a failed vote never fails the action. A segment that already has a sent vote, up or down, is skipped. Untick **Confirm all cuts and dismiss held ones** to rate without voting.
@@ -256,7 +256,7 @@ MinusPod keeps yt-dlp current in these layers:
 
 - **Baked floor.** Both images ship a pinned yt-dlp (the version in `ytdlp-version.txt`) and the Deno runtime it needs for YouTube.
 - **Data-volume copy.** On first use MinusPod copies the baked binary into the data volume and runs that copy. A newer baked version replaces an older copy after an image upgrade. If the copy cannot execute, MinusPod uses the image copy and shows an error under Settings > YouTube.
-- **Daily update.** With **Update yt-dlp daily** on (default), MinusPod updates the data-volume copy once at start and then every 24 hours.
+- **Daily update.** With **Update yt-dlp daily** on (Default: on), MinusPod updates the data-volume copy once at start and then every 24 hours.
 - **Update now.** Runs an update immediately; limited to 6 per hour.
 - **Outdated extractor.** When a download fails with a message such as "Unable to extract" or "nsig extraction failed", MinusPod runs one update and retries on the next attempt. The update runs at most once an hour and not when automatic yt-dlp updates are turned off. The episode shows the error until then.
 

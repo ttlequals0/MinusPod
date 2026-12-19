@@ -103,7 +103,7 @@ Concurrency:
 
 Retries and cost:
 
-- HTTP retry count uses the per-slot retry setting. TypeSafe and compatible providers default to two retries. Shared retry and Retry-After handling are in [LLM providers](llm-providers.md#system-one-request-limits).
+- HTTP retry count uses the per-slot retry setting. TypeSafe and compatible providers use two retries (Default: 2). Shared retry and Retry-After handling are in [LLM providers](llm-providers.md#system-one-request-limits).
 - Each actual POST attempt has its own request usage record. Missing token usage stays unknown, not zero.
 - TypeSafe's known Jev price is $0.042 USD per 1 million input tokens, with free output tokens. Compatible endpoint costs use provider-reported costs or configured pricing, otherwise they stay unknown.
 - Caller prompts, policy, and context are translated into the adapter's questions. Saved temperature, thinking budgets, token caps, JSON-schema controls, and Ollama context settings are kept but ignored on System One routes.

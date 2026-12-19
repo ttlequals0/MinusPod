@@ -24,7 +24,7 @@ Push the feeds MinusPod serves to a gPodder server, so podcast apps that sync wi
 
 ## What it does
 
-MinusPod adds the URL of each feed it serves to the gPodder server as a subscription, and removes it when you delete the feed. Sync is one way, from MinusPod to the server, and is off by default.
+MinusPod adds the URL of each feed it serves to the gPodder server as a subscription, and removes it when you delete the feed. Sync is one way, from MinusPod to the server, and starts disabled (Default: off).
 
 The settings and actions are also in the REST API; see [API & Webhooks](api-and-webhooks.md).
 
@@ -32,9 +32,9 @@ The settings and actions are also in the REST API; see [API & Webhooks](api-and-
 
 1. Make sure the feed address is set to the public address of this instance, in the setup screen, Settings, or `BASE_URL` (see [BASE_URL](#base_url)).
 2. Open Settings, General, Integrations, gPodder sync.
-3. Turn on **Enable gPodder sync**.
+3. Turn on **Enable gPodder sync** (Default: off).
 4. Enter **Server URL**, **Username** and **Password**. Example: `https://sync.example.com`, `alice`.
-5. Leave **Device name** as `minuspod`, or change it. This is the device MinusPod pushes to. Use 1 to 64 letters, digits, underscores, dots or hyphens.
+5. Leave **Device name** (Default: `minuspod`) as it is, or change it. This is the device MinusPod pushes to. Use 1 to 64 letters, digits, underscores, dots or hyphens.
 6. Select **Save**. The test uses the saved values, so save before you select **Test connection**.
 7. Under **Also push to these devices**, tick the devices your apps use, for example `phone`. Select **Refresh list** to reload the list from the server. See [Which servers](#which-servers).
 8. Under **Feeds to sync**, choose the feed kinds. See [Which feeds are pushed](#which-feeds-are-pushed).
@@ -89,7 +89,7 @@ Changing the key, or turning authentication on or off, changes every URL. MinusP
 
 ## Replacing the original feed
 
-**Remove the original feed when adding the MinusPod one** is off by default. When on, MinusPod also removes the original podcast URL of a subscribed feed from the server as it adds the MinusPod URL. That way the app does not list the show twice.
+**Remove the original feed when adding the MinusPod one** (Default: off). When on, MinusPod also removes the original podcast URL of a subscribed feed from the server as it adds the MinusPod URL. That way the app does not list the show twice.
 
 - Subscribed feeds only. Local, YouTube and Recents feeds have no original URL.
 - Best effort. The original is removed only when the server holds exactly the same URL. An app that stored a different spelling keeps its subscription.

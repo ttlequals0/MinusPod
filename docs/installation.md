@@ -21,7 +21,7 @@
 
 ## Choose a setup
 
-- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs and checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
+- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) (Default on new installs: on) checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
 - Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. It suits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
   - Cuts on their own: learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks.
   - Audio cues only snap edges and back up other detections.
@@ -49,7 +49,7 @@ The speech model downloads in the background on first run, and the menu bar stat
 | Open MinusPod | Shows the MinusPod window |
 | Open in Browser | Opens the web UI in the default browser instead |
 | Add to My Phone... | Shows a QR code. Scan it to get a page with subscribe and copy buttons for every feed |
-| Allow Other Devices on My Network | On by default. Turn it off to make the server reachable from this Mac only |
+| Allow Other Devices on My Network | Default: on. Turn it off to make the server reachable from this Mac only |
 | Open at Login | Starts the app when you log in |
 | Show Log, Open Data Folder | Opens the log file or the data folder |
 | Restart Server | Restarts the bundled server |
@@ -240,9 +240,9 @@ If you only follow YouTube sources, MinusPod can cut sponsor segments from commu
 
    Open the setup page and finish the steps as in the Quick Start.
 
-2. Open Settings > General > YouTube and turn on **Enable YouTube feeds**. Leave **Use YouTube captions as the transcript** on and **Transcribe when captions are missing** off (both are the defaults).
-3. Turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** in Settings > General > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, it keeps waiting for marks and is served unmodified once the watch ceiling passes.
-4. Leave **Pass 1 detection** off for each feed (the default), so the LLM does not run on top of the marks.
+2. Open Settings > General > YouTube and turn on **Enable YouTube feeds** (Default: off). Leave **Use YouTube captions as the transcript** on (Default: on) and **Transcribe when captions are missing** off (Default: off).
+3. Turn off **LLM fallback** (Default: on) and **Run the LLM pipeline when the watch ceiling passes** (Default: on) in Settings > General > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, it keeps waiting for marks and is served unmodified once the watch ceiling passes.
+4. Leave **Pass 1 detection** off for each feed (Default: off), so the LLM does not run on top of the marks.
 
 With these settings, cuts come from SponsorBlock marks plus learned audio and text patterns. Whisper does not run: captions become the transcript, and a video with no captions is cut from its marks alone with no transcript. The transcription backend runs only if you turn on **Transcribe when captions are missing**. The LLM detection, boundary review and verification stages do not run.
 

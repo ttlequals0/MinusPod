@@ -30,14 +30,14 @@ MinusPod has four transcription backends. Pick one with `WHISPER_BACKEND` or in 
 
 | Backend | `WHISPER_BACKEND` | Runs where | Good at | Settings that apply |
 |---|---|---|---|---|
-| faster-whisper (default) | `local` | In the container: CUDA in the GPU image, CPU in the CPU image | Proper names, sponsor names, promo codes; several model sizes | `WHISPER_MODEL`, `WHISPER_COMPUTE_TYPE`, `WHISPER_DEVICE`, language |
+| faster-whisper (Default) | `local` | In the container: CUDA in the GPU image, CPU in the CPU image | Proper names, sponsor names, promo codes; several model sizes | `WHISPER_MODEL`, `WHISPER_COMPUTE_TYPE`, `WHISPER_DEVICE`, language |
 | Parakeet TDT 0.6B v3 (recommended) | `parakeet` | In the container through onnx-asr: CUDA in the GPU image, CPU in the CPU image | Speed on a GPU; fewer repetition loops | `WHISPER_DEVICE`, language |
 | MLX Whisper (Apple silicon Macs only) | `mlx-whisper` | In the native macOS app, on the Apple GPU through the mlx-whisper package | Whisper models at GPU speed on a Mac; faster-whisper has no Mac GPU path | `WHISPER_MODEL`, language |
 | Remote API | `openai-api` | A separate server (whisper.cpp, Groq, OpenAI, OpenRouter, OpenVINO) | Hosts with no GPU; offloading to another machine | `WHISPER_API_BASE_URL`, `WHISPER_API_KEY`, `WHISPER_API_MODEL`, `whisperMaxAttempts` |
 
 Every backend runs without a GPU.
 
-A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, default 1800). A longer idle time means fewer reloads but holds GPU memory longer.
+A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, Default: 1800). A longer idle time means fewer reloads but holds GPU memory longer.
 
 - The timer does not wait for the queue to empty, so GPU memory is freed even while an episode is in detection or rendering.
 - The next transcription waits while the [helper process](#the-transcription-helper-process) starts and loads the model, which takes a few seconds. The web server keeps answering.
@@ -52,7 +52,7 @@ Measured on a Tesla T4 across three episodes:
 - Names: Parakeet is weaker on sponsor names and promo codes, so transcript normalization rules (Settings > AI and transcription > Transcript normalization) matter more with it.
 - Fillers: Parakeet keeps "uh" and "um" in the transcript.
 
-Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) with faster transcription and matching detection results. `WHISPER_BACKEND` still defaults to `local`, so an existing install keeps its transcriber until you set `WHISPER_BACKEND=parakeet` or pick it in Settings > Transcription > Backend.
+Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) with faster transcription and matching detection results. `WHISPER_BACKEND` is still `local` (Default), so an existing install keeps its transcriber until you set `WHISPER_BACKEND=parakeet` or pick it in Settings > Transcription > Backend.
 
 - Stay on faster-whisper for shows where sponsor names and promo codes drive detection and normalization rules do not cover them.
 - Use the remote API backend when the host has no usable GPU.
@@ -72,18 +72,18 @@ Both local backends run their model in a separate helper process, `python -m tra
 
 ## Whisper (faster-whisper)
 
-The default local backend. It runs faster-whisper on CTranslate2, with the model set by `WHISPER_MODEL` (default `small` on GPU, `tiny` in the CPU image). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to this backend only.
+The local backend (Default). It runs faster-whisper on CTranslate2, with the model set by `WHISPER_MODEL` (Default: `small` on GPU, `tiny` in the CPU image). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to this backend only.
 
 ### CPU threads
 
-**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64. `WHISPER_CPU_THREADS` seeds it. The default is 0, which keeps the engine default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy.
+**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64 (Default: 0). `WHISPER_CPU_THREADS` seeds it. 0 keeps the engine default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy.
 
 - It has no effect while the selected device is CUDA, or on Parakeet or a remote backend. If a CUDA load falls back to the CPU, the count applies to that load.
 - Changing it reloads the model on the next transcription and does not interrupt one already running.
 
 ### GPU compute type
 
-CTranslate2 supports only certain compute types per GPU generation. Set `WHISPER_COMPUTE_TYPE` as an env var or in the dropdown in Settings > Transcription. The default `auto` picks `float16` on CUDA and `int8` on CPU. If `float16` fails at model init (common on Pascal GTX 10xx and Maxwell GTX 9xx), the server retries `int8_float16`, then `int8`, then `float32` and logs the final active type. Any other explicit choice that fails raises an error.
+CTranslate2 supports only certain compute types per GPU generation. Set `WHISPER_COMPUTE_TYPE` as an env var or in the dropdown in Settings > Transcription. `auto` (Default) picks `float16` on CUDA and `int8` on CPU. If `float16` fails at model init (common on Pascal GTX 10xx and Maxwell GTX 9xx), the server retries `int8_float16`, then `int8`, then `float32` and logs the final active type. Any other explicit choice that fails raises an error.
 
 Pick a value that matches your GPU:
 
@@ -120,9 +120,9 @@ Use `WHISPER_DEVICE=cpu` with the CPU image or `WHISPER_DEVICE=cuda` with the NV
 Other Settings > Transcription controls for both local backends:
 
 - **Device** (seeded by `WHISPER_DEVICE`): `auto` uses a GPU when one is usable, and `cpu` and `cuda` pin it. `cuda` is refused when the container has no GPU. With `auto`, a GPU that is visible but fails to load the model falls back to CPU for that load with one warning. The process then keeps using CPU until the model is reloaded or the setting changes. A pinned `cuda` fails instead. Changing it reloads the local models on the next transcription and does not interrupt one already running.
-- **Concurrent GPU decodes** (1 to 8, default 1, seeded by `GPU_TRANSCRIBE_MAX_CONCURRENT`): how many local transcriptions decode on the GPU at once. Applies from the next transcription.
-- **Tail re-run minimum** and **Tail re-run maximum** (seconds, defaults 10 and 600): which untranscribed episode tails are transcribed again without voice-activity filtering. The second pass means a quiet ad break at the end still reaches ad detection.
-- **Verification pass by default** (run or skip): moved here from Global defaults. Feeds can still override it.
+- **Concurrent GPU decodes** (1 to 8, Default: 1, seeded by `GPU_TRANSCRIBE_MAX_CONCURRENT`): how many local transcriptions decode on the GPU at once. Applies from the next transcription.
+- **Tail re-run minimum** and **Tail re-run maximum** (seconds, Default: 10 and 600): which untranscribed episode tails are transcribed again without voice-activity filtering. The second pass means a quiet ad break at the end still reaches ad detection.
+- **Verification pass by default** (run (Default) or skip): moved here from Global defaults. Feeds can still override it.
 
 The standby transcriber stays in the Failover section.
 
@@ -146,7 +146,7 @@ For an offline installation, first complete a transcription on a connected insta
 
 Parakeet v3 is multilingual and cannot be pinned to a language. With the transcription language set to `en`, words written in other scripts (Cyrillic, Greek, CJK, Arabic and so on) are dropped before the transcript is built. The count is logged at INFO. With `auto` or a non-English language, nothing is dropped.
 
-On CPU, Parakeet decodes its 30-second windows one at a time by default. Raise **Parallel decode workers** in Settings > Transcription (`parakeetCpuWorkers`, 1 to 16) to decode several at once on the same model. The change applies from the next transcription without a restart.
+On CPU, Parakeet decodes its 30-second windows one at a time. Raise **Parallel decode workers** in Settings > Transcription (`parakeetCpuWorkers`, 1 to 16, Default: 1) to decode several at once on the same model. The change applies from the next transcription without a restart.
 
 - On one 6-core i5-9500T with the int8 weights, 4 windows decoded a 10-minute excerpt 1.3x faster than 1 (same transcript). In that test, peak RAM grew by about 0.4 GB per extra window. Measure on your own host and leave room under any container memory limit. The log states the estimated extra RAM when the count changes.
 - CUDA always decodes one window at a time, and the control says so when it has no effect.
@@ -160,7 +160,7 @@ The CPU image supports Linux arm64, including Docker on Apple Silicon, using the
 
 ## MLX Whisper (Apple GPU)
 
-MLX Whisper runs OpenAI Whisper models on the Apple GPU through the `mlx-whisper` package. It needs an Apple silicon Mac; the package does not install anywhere else, so the option shows "not installed" in Settings > Transcription > Backend on other hosts. faster-whisper has no GPU path on a Mac, so this is the backend to pick for Whisper models there. Parakeet stays the first-run default on a Mac.
+MLX Whisper runs OpenAI Whisper models on the Apple GPU through the `mlx-whisper` package. It needs an Apple silicon Mac; the package does not install anywhere else, so the option shows "not installed" in Settings > Transcription > Backend on other hosts. faster-whisper has no GPU path on a Mac, so this is the backend to pick for Whisper models there. Parakeet stays the first-run backend on a Mac (Default on a Mac).
 
 Select it in Settings > Transcription > Backend with "Local (MLX Whisper, Apple GPU)", or set:
 
@@ -271,7 +271,7 @@ The result separates three situations:
 - Reachable, but the request failed. Either no transcription endpoint exists at that path (HTTP 404; OVMS only answers under its versioned base such as `/v3`), or the endpoint refused the request. Refusal examples: wrong model name, missing API key. The message includes the server's response where it helps. If the connection succeeds but the server takes more than 30 seconds (common while a model cold-loads), the test says so rather than reporting the server as down.
 - Connected: the endpoint accepted the sample and returned a transcription result.
 
-The sample is uploaded in the format a real episode uses: FLAC by default, or WAV when Skip FLAC compression is on. Because of this, the test also catches a server that cannot decode FLAC.
+The sample is uploaded in the format a real episode uses: FLAC (Default), or WAV when Skip FLAC compression (Default: off) is on. Because of this, the test also catches a server that cannot decode FLAC.
 
 A saved whisper API key is sent with the probe only when the tested URL points at the same server as the saved base URL. Save both the key and the base URL before testing a keyed endpoint.
 
@@ -317,7 +317,7 @@ All settings can also be configured via the Settings UI under the Transcription 
 
 ### Raw MP3 chunks
 
-On a weak CPU, the loudness filters and re-encode that prepare each chunk can take longer than the upload budget. With **Send raw MP3 chunks** on (Settings > Transcription, off by default), each chunk of an MP3 episode sent to a remote API is stream-copied from the original instead. Stream-copying takes seconds.
+On a weak CPU, the loudness filters and re-encode that prepare each chunk can take longer than the upload budget. With **Send raw MP3 chunks** on (Settings > Transcription; Default: off), each chunk of an MP3 episode sent to a remote API is stream-copied from the original instead. Stream-copying takes seconds.
 
 - Hosted Whisper models normalise audio themselves, but a self-hosted server that relies on MinusPod's loudness filters may transcribe quieter audio less well.
 - Chunk edges fall on MP3 frame boundaries, about 26 ms.
@@ -343,18 +343,18 @@ chunk size is halved and the queued extractions are redone at the new size.
 
 ## Failover transcriber
 
-An optional standby transcriber takes over when the active backend is unreachable, times out, or an API backend rejects the request with 401, 402, 403, or 404. The standby transcriber is set under Settings > AI and transcription > Failover. On the API backend, `whisperMaxAttempts` (Settings > Transcription, 1-10, default 2) sets how many attempts a chunk gets before it counts as failed and the switch is considered. See [Failover](failover.md#what-happens-mid-run) for how a switch affects a chunk already in progress, and [Failover > Configuration reference](failover.md#configuration-reference) for every failover transcriber setting.
+An optional standby transcriber takes over when the active backend is unreachable, times out, or an API backend rejects the request with 401, 402, 403, or 404. The standby transcriber is set under Settings > AI and transcription > Failover. On the API backend, `whisperMaxAttempts` (Settings > Transcription, 1-10, Default: 2) sets how many attempts a chunk gets before it counts as failed and the switch is considered. See [Failover](failover.md#what-happens-mid-run) for how a switch affects a chunk already in progress, and [Failover > Configuration reference](failover.md#configuration-reference) for every failover transcriber setting.
 
 ## Transcription language
 
-faster-whisper and remote transcription requests default to English. Parakeet detects language itself; its `en` setting applies the script filter described [above](#parakeet). If you run a non-English show, pick the language in Settings > Transcription or set `WHISPER_LANGUAGE` on first boot. Use `auto` for multilingual feeds; the model detects the language per request. Full list: [supported languages](https://whisper-api.com/docs/languages/). A feed can override the global choice with the **Language** select in Feed Settings; **Global default** follows it.
+faster-whisper and remote transcription requests use English (Default: `en`). Parakeet detects language itself; its `en` setting applies the script filter described [above](#parakeet). If you run a non-English show, pick the language in Settings > Transcription or set `WHISPER_LANGUAGE` on first boot. Use `auto` for multilingual feeds; the model detects the language per request. Full list: [supported languages](https://whisper-api.com/docs/languages/). A feed can override the global choice with the **Language** select in Feed Settings; **Global default** follows it.
 
 ## Processing timeouts
 
 Two timeouts for long-running jobs, both in Settings > Transcription:
 
-- Soft timeout (default 60 minutes): a status entry older than this clears from the status display once SQLite confirms no live run owns it. Waiting entries older than the soft timeout drop from the status list. A live run whose heartbeat is that old is logged as a warning. It never stops a run.
-- Hard timeout (default 120 minutes): the longest a run may take. Must be greater than the soft timeout.
+- Soft timeout (Default: 60 minutes): a status entry older than this clears from the status display once SQLite confirms no live run owns it. Waiting entries older than the soft timeout drop from the status list. A live run whose heartbeat is that old is logged as a warning. It never stops a run.
+- Hard timeout (Default: 120 minutes): the longest a run may take. Must be greater than the soft timeout.
 
 A run older than the hard timeout stops at its next check, checked every 15 seconds.
 

@@ -38,32 +38,32 @@ A feed's page has the tabs **Episodes**, **Feed settings**, **Ad distribution** 
 
 Settings > Global defaults controls verification and cross-fetch differential:
 
-- Verification: run or skip.
-- Cross-fetch: run automatically for feeds that look DAI-served, always run, or stay off.
+- Verification: run (Default) or skip.
+- Cross-fetch: run automatically for feeds that look DAI-served (Default), always run, or stay off.
 
-Settings > Output > Transcripts and chapters controls chapter mode: preserve upstream chapters automatically, always generate chapters, or turn chapters off. During normal processing, the mode applies only when Generate Chapters is on.
+Settings > Output > Transcripts and chapters controls chapter mode: preserve upstream chapters automatically (Default), always generate chapters, or turn chapters off. During normal processing, the mode applies only when Generate Chapters is on.
 
-**Use publisher transcript and chapters.** Off by default. It makes a Skip ad detection feed use the transcript and chapters the publisher links instead of Whisper and the chapter model. Set it in the same section, or per feed in Feed Settings (shown only in the Skip ad detection mode). Every other mode ignores it. See [How It Works > Skip Ad Detection](how-it-works.md#skip-ad-detection). API fields: `usePublisherAssets` on `PUT /api/v1/settings/ad-detection` (boolean) and on `PATCH /api/v1/feeds/{slug}` (`on`, `off` or `null` to follow the global setting).
+**Use publisher transcript and chapters** (Default: off). It makes a Skip ad detection feed use the transcript and chapters the publisher links instead of Whisper and the chapter model. Set it in the same section, or per feed in Feed Settings (shown only in the Skip ad detection mode). Every other mode ignores it. See [How It Works > Skip Ad Detection](how-it-works.md#skip-ad-detection). API fields: `usePublisherAssets` on `PUT /api/v1/settings/ad-detection` (boolean) and on `PATCH /api/v1/feeds/{slug}` (`on`, `off` or `null` to follow the global setting).
 
 New feeds use each global choice. A feed set to Inherit follows it; an explicit Feed Settings value overrides it. The same controls are in `PUT /api/v1/settings/ad-detection` and `PATCH /api/v1/feeds/{slug}`; see the [OpenAPI specification](../openapi.yaml) for fields and accepted values.
 
-**Require manual approval.** Off by default. Turn it on in Settings > Global defaults, or set one feed to On in Feed Settings (Inherit follows the global choice). API fields: `requireManualApprovalDefault` on `PUT /api/v1/settings/ad-detection` and `requireManualApproval` on `PATCH /api/v1/feeds/{slug}`.
+**Require manual approval** (Default: off). Turn it on in Settings > Global defaults, or set one feed to On in Feed Settings (Inherit follows the global choice). API fields: `requireManualApprovalDefault` on `PUT /api/v1/settings/ad-detection` and `requireManualApproval` on `PATCH /api/v1/feeds/{slug}`.
 
 - A finished episode stays out of the served RSS feed, the Recents feed and the audio URL until you approve it. The audio URL answers 503 with `Retry-After: 1800`.
 - An `Episode Awaiting Approval` event replaces `Episode Processed`. An `Episode Pending Review` event fires alongside either one when the episode has detections held for review.
 - Approve from the episode page, the Queue page's Episode review tab, or `POST /api/v1/feeds/{slug}/episodes/{id}/approve`. A recut also approves the episode.
 - An approved episode stays approved through later reprocesses.
 
-**Widen held ads by (seconds).** 0 to 120, default 0, set in Settings > Global defaults. It applies to all feeds; there is no per-feed control. API: `heldWidenSeconds` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 120 or a non-number is a 400.
+**Widen held ads by (seconds)** (Default: 0). 0 to 120, set in Settings > Global defaults. It applies to all feeds; there is no per-feed control. API: `heldWidenSeconds` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 120 or a non-number is a 400.
 
 - At 0, a held ad's edges stay within the reviewed span plus or minus 0.5 seconds, and Adjust only records the new span for the next recut.
 - Higher values let you move the edges that many seconds past the reviewed span, stopping at cut, approved, kept and rejected neighbours and the episode edges. Adjust then approves the held ad at once.
 
 ### Auto-process window
 
-A new episode is auto-queued only if it was published within the auto-process window; older ones stay discovered until you process them. Default 48 hours, range 1 to 720 hours. A feed can set its own window in Feed Settings; empty inherits the global value. API: `autoProcessMaxAgeHours` on `PUT /api/v1/settings/ad-detection` and `autoProcessMaxAgeHoursOverride` (null inherits) on `PATCH /api/v1/feeds/{slug}`.
+A new episode is auto-queued only if it was published within the auto-process window; older ones stay discovered until you process them. The window (Default: 48 hours) ranges from 1 to 720 hours. A feed can set its own window in Feed Settings; empty inherits the global value. API: `autoProcessMaxAgeHours` on `PUT /api/v1/settings/ad-detection` and `autoProcessMaxAgeHoursOverride` (null inherits) on `PATCH /api/v1/feeds/{slug}`.
 
-**Episodes to process when a feed is added.** 0 to 25, default 0 (off), set in Settings > Global defaults. API: `feedAddBackfillCount` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 25 is a 400. It queues the newest N episodes of a new feed regardless of age, in addition to the auto-process window.
+**Episodes to process when a feed is added** (Default: 0, off). 0 to 25, set in Settings > Global defaults. API: `feedAddBackfillCount` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 25 is a 400. It queues the newest N episodes of a new feed regardless of age, in addition to the auto-process window.
 
 - Applies once per feed, on the first successful refresh of a feed added through Add feed, a YouTube add or an OPML import.
 - Feeds created by a configuration import, the recents feed and local feeds are excluded.
@@ -73,9 +73,9 @@ A new episode is auto-queued only if it was published within the auto-process wi
 
 ### Audio leveling
 
-Audio Leveling evens out quiet and loud passages. After ad removal it runs an extra ffmpeg pass with the `dynaudnorm` filter, with Gentle, Normal, Aggressive, Extreme, and Maximum intensity presets. The pass adds processing time but does not change detection or cut boundaries.
+Audio Leveling (Default: off) evens out quiet and loud passages. After ad removal it runs an extra ffmpeg pass with the `dynaudnorm` filter, with Gentle, Normal (Default), Aggressive, Extreme, and Maximum intensity presets. The pass adds processing time but does not change detection or cut boundaries.
 
-A feed can override the on/off choice in Feed settings > Audio leveling: Use global setting (the default), On or Off. The intensity preset stays global.
+A feed can override the on/off choice in Feed settings > Audio leveling: Use global setting (Default), On or Off. The intensity preset stays global.
 
 - A change applies to episodes processed afterward and to any later recut or reprocess. Other episodes keep their audio.
 - A recut starts from the retained original, so leveling is never applied twice.
@@ -86,14 +86,14 @@ A feed can override the on/off choice in Feed settings > Audio leveling: Use glo
 Customize ad detection in Settings:
 - **LLM Provider** - Switch between Anthropic (direct API), OpenRouter, Ollama (local), or OpenAI-compatible endpoints at runtime without restarting the container
 - **AI Model** - Model for first pass ad detection. A provider selector sits beside it; leave it on Default to use the LLM Provider above, or pick a different configured provider to run detection there instead
-- **Verification Model** - Separate model for the post-cut verification pass. Its provider selector defaults to Same as detection and can be pointed at any other configured provider
-- **Chapters Model** - Model for chapter generation (a small model like Haiku works well here). Its provider selector also defaults to Same as detection
+- **Verification Model** - Separate model for the post-cut verification pass. Its provider selector (Default: Same as detection) can be pointed at any other configured provider
+- **Chapters Model** - Model for chapter generation (a small model like Haiku works well here). Its provider selector (Default: Same as detection) works the same way
 - **Ad chapters** - Set a category's segment action to Mark (see Segment categories below) to publish it as a skippable chapter instead of leaving it in the audio. See [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters)
-- **Audio Bitrate** - Output bitrate for processed audio (default 128k)
-- **Audio Encoder Compression Level** - ffmpeg's `libmp3lame` `-compression_level`: 0 is slowest and best quality, 9 is fastest. Default `default` leaves the flag unset, so ffmpeg's own encoding behavior is unchanged
+- **Audio Bitrate** (Default: 128k) - Output bitrate for processed audio
+- **Audio Encoder Compression Level** (Default: `default`) - ffmpeg's `libmp3lame` `-compression_level`: 0 is slowest and best quality, 9 is fastest. `default` leaves the flag unset, so ffmpeg's own encoding behavior is unchanged
 - **System Prompts** - Customizable prompts for first pass and verification detection
-- **Ad break filler gap threshold** - ads in the same break separated by less than this many seconds of speech are merged into one cut. Default 12 seconds. Set to 0 to disable. Merges that would exceed 5 minutes total are skipped. See [Nearby-Ad Merge](how-it-works.md#nearby-ad-merge)
-- **Compare with the publisher transcript** - diffs the Whisper transcript against the feed's `podcast:transcript` tag, when one exists, and uses missing speech as ad evidence. On by default; each feed can override it (Feed Settings > Advanced > Transcript diff). See [Upstream Transcript Differential](transcript-differential.md)
+- **Ad break filler gap threshold** (Default: 12 seconds) - ads in the same break separated by less than this many seconds of speech are merged into one cut. Set to 0 to disable. Merges that would exceed 5 minutes total are skipped. See [Nearby-Ad Merge](how-it-works.md#nearby-ad-merge)
+- **Compare with the publisher transcript** (Default: on) - diffs the Whisper transcript against the feed's `podcast:transcript` tag, when one exists, and uses missing speech as ad evidence. Each feed can override it (Feed Settings > Advanced > Transcript diff). See [Upstream Transcript Differential](transcript-differential.md)
 - **LLM Tunables** - See below
 
 Each customizable prompt has its own **Reset** button next to its label. The prompts, all under Settings > Detection > Prompts, are the first pass system, verification and chapter prompts, plus the Ad Reviewer's review and resurrect prompts. The section-wide "Reset Prompts to Default" and "Reset Reviewer Prompts to Default" buttons are separate. The per-prompt button needs two clicks. It is disabled (with a tooltip) while that prompt is at its default.
@@ -116,13 +116,13 @@ A value outside the allowed range is rejected with a 400. Changes apply to later
 
 Four toggles decide which LLM passes receive the running list of known sponsors: Detection, Verification, Reviewer, and Resurrect. Turning one off does not turn off that pass. Its prompt is no longer seeded with prior sponsors, so the pass judges each candidate on its own.
 
-All four default on. API: `PUT /api/v1/settings/ad-detection` with `seedSponsorsDetection`, `seedSponsorsVerification`, `seedSponsorsReviewer`, `seedSponsorsResurrect` (booleans).
+All four are on (Default). API: `PUT /api/v1/settings/ad-detection` with `seedSponsorsDetection`, `seedSponsorsVerification`, `seedSponsorsReviewer`, `seedSponsorsResurrect` (booleans).
 
 ### Ad Reviewer
 
 The ad reviewer is a third LLM stage between detection and audio cutting. After pass 1 detection (and again after pass 2), it takes each candidate ad with 60 seconds of transcript on either side. It then confirms the ad, adjusts the start or end within a configured cap, or rejects it as a false positive. It also re-checks validator-rejected detections whose confidence is within 20 percentage points of your `min_cut_confidence` slider, and may resurrect them as real ads.
 
-On by default for new installs. An install upgraded from a release where it was off keeps it off until you turn it on under Settings > Detection > Ad reviewer. With the LLM provider set to None, or when the review route resolves to System One, it does not run and costs nothing. Settings reset leaves this switch as you set it.
+The reviewer is a global switch (Default on new installs: on). An install upgraded from a release where it was off keeps it off until you turn it on under Settings > Detection > Ad reviewer. With the LLM provider set to None, or when the review route resolves to System One, it does not run and costs nothing. Settings reset leaves this switch as you set it.
 
 It helps most with:
 
@@ -137,12 +137,12 @@ Run the reviewer on a more capable model than detection and verification. Those 
 
 The switch and behavior settings are under Settings > Detection > Ad reviewer. Provider and model are under Settings > AI and transcription > AI models, next to the detection and verification models:
 
-- **Enable ad reviewer** - master toggle, on by default for new installs
+- **Enable ad reviewer** (Default on new installs: on) - master toggle
 - **LLM provider required** - System One and TypeSafe are not supported for the reviewer as of 2.103.1. A review provider or model that routes to System One is refused with a 400 on save. If `Same as pass` or a slot still resolves to System One, the reviewer does not run. A notice then appears here (`reviewerNeedsLlm` in `GET /api/v1/settings`); choose an LLM provider under AI models
-- **Ad reviewer provider** (AI models) - `Same as pass` (default) runs the reviewer on the provider and model that resolved the pass it is reviewing, and ignores the review model setting. `Provider A` or `Provider B` runs it on that slot instead, for example detection on Provider A and review on a more capable Provider B model
+- **Ad reviewer provider** (AI models) - `Same as pass` (Default) runs the reviewer on the provider and model that resolved the pass it is reviewing, and ignores the review model setting. `Provider A` or `Provider B` runs it on that slot instead, for example detection on Provider A and review on a more capable Provider B model
 - **Ad reviewer model** (AI models) - used only when Ad reviewer provider is not `Same as pass`. `Same as pass model` reuses the pass-1 detection model on pass-1 review and the verification model on pass-2 review. You can override it with one model for both reviewer passes
 - **Runs on** (read-only) - the provider and model the reviewer resolves to, with a link to AI models
-- **Max boundary shift** - caps how far the reviewer can move start or end timestamps when it adjusts. Default 60 seconds, enforced regardless of the prompt
+- **Max boundary shift** (Default: 60 seconds) - caps how far the reviewer can move start or end timestamps when it adjusts. Enforced regardless of the prompt
 - **Review prompt** - system prompt for the confirm/adjust/reject reviewer
 - **Resurrect prompt** - system prompt for the resurrect/reject reviewer over rejected detections
 
@@ -153,9 +153,9 @@ Reviewer activity surfaces in two places:
 
 ### Text recurrence hints
 
-Settings > Global defaults has a Text recurrence hints toggle. When on, MinusPod compares the current transcript against a show's last two or more processed episodes and flags near-verbatim repeated wording, such as intros, credits and other boilerplate. Pass 1 detection receives those spans as a hint; nothing is cut on text recurrence alone.
+Settings > Global defaults has a Text recurrence hints toggle (Default: off). When on, MinusPod compares the current transcript against a show's last two or more processed episodes and flags near-verbatim repeated wording, such as intros, credits and other boilerplate. Pass 1 detection receives those spans as a hint; nothing is cut on text recurrence alone.
 
-Off by default. API: `PUT /api/v1/settings/ad-detection` with `textRecurrenceHints` (boolean).
+API: `PUT /api/v1/settings/ad-detection` with `textRecurrenceHints` (boolean).
 
 ### Detection Tuning
 
@@ -166,9 +166,9 @@ Settings > Detection > Ad detection has two subsections for tuning how aggressiv
 | Control | Default | Range | Notes |
 |---|---|---|---|
 | Hold floor | 0.60 | 0.0 - 1.0 | Confidence a standalone verification catch must reach to hold for review. Below it, the catch is dropped and logged instead of surfacing. |
-| Autocut | off (0) | 0.5 - 1.0, or off | When enabled, cuts a standalone catch automatically once it reaches this confidence, instead of holding it for review. Off by default, so catches only ever hold or drop. |
+| Autocut | off (0) | 0.5 - 1.0, or off | When enabled, cuts a standalone catch automatically once it reaches this confidence, instead of holding it for review. While it is off, catches only ever hold or drop. |
 | Pattern-learning floor | 0.85 | 0.5 - 1.0 | Minimum confidence before a detection can teach the pattern matcher a new sponsor. Applies to ads up to 90 seconds. |
-| Pattern-learning floor, long ads | 0.92 | 0.5 - 1.0 | Same floor for ads longer than 90 seconds. Higher by default, since a long span is costlier to learn wrong. |
+| Pattern-learning floor, long ads | 0.92 | 0.5 - 1.0 | Same floor for ads longer than 90 seconds. Set higher, since a long span is costlier to learn wrong. |
 | Learning minimum length | 15s | 1 - 600s | Below this, a detection is usually a fragment or a passing mention rather than an ad, so nothing is learned from it. |
 | Learning maximum length | 120s | 1 - 1800s | A longer detection is split at its ad transitions and each read is learned separately. Raise this for feeds whose ad blocks run long. |
 
@@ -188,11 +188,11 @@ See [Cross-Fetch Differential](how-it-works.md#cross-fetch-differential) for how
 
 #### Opening window exclusion
 
-`adDetectionExcludeStartSeconds` (Settings > Detection > Ad detection, 0 to 600 s, default 0) ignores any ad marker that begins inside the first N seconds of an episode. This keeps a show's opening cue from being mistaken for an ad break. It applies to the first pass, cue pairs, and the verification pass. A feed can inherit the global value or disable it with 0. A feed can also set its own 1 to 600 s window (`adDetectionExcludeStartOverride` in Feed Settings). It takes effect on the next process or reprocess.
+`adDetectionExcludeStartSeconds` (Default: 0; Settings > Detection > Ad detection, 0 to 600 s) ignores any ad marker that begins inside the first N seconds of an episode. This keeps a show's opening cue from being mistaken for an ad break. It applies to the first pass, cue pairs, and the verification pass. A feed can inherit the global value or disable it with 0. A feed can also set its own 1 to 600 s window (`adDetectionExcludeStartOverride` in Feed Settings). It takes effect on the next process or reprocess.
 
 #### Longest single LLM detection
 
-`maxLlmWindowAdSeconds` is the longest single ad the model may report for one detection window. It is under Settings > Detection > Ad detection as "Longest single LLM detection" (60 to 900 s, default 420 s). A longer one is discarded as implausible.
+`maxLlmWindowAdSeconds` is the longest single ad the model may report for one detection window. It is under Settings > Detection > Ad detection as "Longest single LLM detection" (60 to 900 s, Default: 420 s). A longer one is discarded as implausible.
 
 - Per feed, the cap is the largest of this global value, the feed's max ad duration cap and the feed's max ad duration (reject) override. The global max ad duration setting does not raise it.
 - A show whose mid-roll is one continuous 8 to 10 minute block can be detected as one span by raising either feed value.
@@ -201,7 +201,7 @@ See [Cross-Fetch Differential](how-it-works.md#cross-fetch-differential) for how
 
 #### Cut share limit
 
-`maxUncorroboratedCutShare` holds cuts with no supporting evidence when together they exceed a share of the episode. It is "Cut share limit" under Settings > Detection > Ad detection, 0 to 100 %, default 50 %. Past it, all of those cuts are held for review with the reason "Large share of episode". 0 turns the guard off.
+`maxUncorroboratedCutShare` holds cuts with no supporting evidence when together they exceed a share of the episode. It is "Cut share limit" under Settings > Detection > Ad detection, 0 to 100 %, Default: 50 %. Past it, all of those cuts are held for review with the reason "Large share of episode". 0 turns the guard off.
 
 - A cut counts as supported when it has any of these:
   - A confirmation, a description chapter trim, or a SponsorBlock mark.
@@ -248,7 +248,7 @@ When a detection window runs out of output tokens while the model is still reaso
 
 The `reasoningFallbackLevel` setting chooses the level of the first retry:
 
-- `auto` (default): `none` on the native Ollama provider, `low` on every other provider. Many local models support thinking only on or off, so a low retry on native Ollama would repeat the same request. An OpenAI-compatible endpoint that points at an Ollama server counts as OpenAI-compatible and gets `low`. A failover provider is judged by its own type.
+- `auto` (Default): `none` on the native Ollama provider, `low` on every other provider. Many local models support thinking only on or off, so a low retry on native Ollama would repeat the same request. An OpenAI-compatible endpoint that points at an Ollama server counts as OpenAI-compatible and gets `low`. A failover provider is judged by its own type.
 - `low`: retry at low effort, then with reasoning disabled. Choose it on Ollama for a model with named effort levels, since low effort usually keeps ad boundaries more accurate than turning reasoning off.
 - `none`: retry with reasoning disabled straight away. Choose it on any other provider whose model supports only thinking on or off but accepts a named effort and treats it as on. MinusPod cannot detect such models.
 
@@ -256,7 +256,7 @@ The setting is global and also applies to reviewer, chapter and verification cal
 
 #### Precise cut edges
 
-Under Global defaults in Settings. API: `preciseCutEdges` on `PUT /api/v1/settings/ad-detection` (default off). Moves each cut edge up to 1.5 s into the nearest pause beside a word or sentence boundary so no cut splits a word. The audio around each cut edge is read to find the pause. It also re-decodes near-empty transcript lines during hole repair and shortens the fade beside a moved edge. When no 20 dB pause qualifies, it checks shallower pauses and the quietest frame of the edge's word gap. Near-digital DAI splices are preferred over late word times. Plain cuts are joined with an equal-power crossfade. Two global defaults under Precise cut edges tune it, and both apply to all feeds. They are **Pause drop below speech (dB)** (`cutEdgePauseDropDb`, 6 to 40, default 15) and **Cut edge crossfade (ms)** (`cutEdgeCrossfadeMs`, 0 to 200, default 40; 0 keeps plain cuts).
+Under Global defaults in Settings. API: `preciseCutEdges` on `PUT /api/v1/settings/ad-detection` (Default: off). Moves each cut edge up to 1.5 s into the nearest pause beside a word or sentence boundary so no cut splits a word. The audio around each cut edge is read to find the pause. It also re-decodes near-empty transcript lines during hole repair and shortens the fade beside a moved edge. When no 20 dB pause qualifies, it checks shallower pauses and the quietest frame of the edge's word gap. Near-digital DAI splices are preferred over late word times. Plain cuts are joined with an equal-power crossfade. Two global defaults under Precise cut edges tune it, and both apply to all feeds. They are **Pause drop below speech (dB)** (`cutEdgePauseDropDb`, 6 to 40, Default: 15) and **Cut edge crossfade (ms)** (`cutEdgeCrossfadeMs`, 0 to 200, Default: 40; 0 keeps plain cuts).
 
 #### Env-var defaults
 
@@ -297,9 +297,9 @@ The transcriber's Voice Activity Detection skips regions it classifies as silenc
 
 The VAD gap detector runs after the other stages and treats untranscribed spans as ad candidates:
 
-- **Head gap** at the top of the episode: cut whenever the first transcribed segment starts more than `VAD_GAP_START_MIN_SECONDS` (default 3s) into the audio and nothing already covers it.
-- **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (default 8s) and have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
-- **Tail gap** at the bottom: cut when the span is at least `VAD_GAP_TAIL_MIN_SECONDS` (default 3s) and the postroll detector has not already marked it.
+- **Head gap** at the top of the episode: cut whenever the first transcribed segment starts more than `VAD_GAP_START_MIN_SECONDS` (Default: 3s) into the audio and nothing already covers it.
+- **Mid gap** between segments: if adjacent to a detected ad, the ad's boundary is extended in place. Otherwise the gap must be at least `VAD_GAP_MID_MIN_SECONDS` (Default: 8s) and have ad-signoff language before it or show-resume language after it. Neutral content pauses are left alone.
+- **Tail gap** at the bottom: cut when the span is at least `VAD_GAP_TAIL_MIN_SECONDS` (Default: 3s) and the postroll detector has not already marked it.
 
 Disable with `VAD_GAP_DETECTION_ENABLED=false` or via `PUT /api/v1/settings` `{"vadGapDetectionEnabled": false}`. The on/off switch and thresholds are not in the UI.
 
@@ -307,7 +307,7 @@ Disable with `VAD_GAP_DETECTION_ENABLED=false` or via `PUT /api/v1/settings` `{"
 |---|---|---|
 | Cut speech-free gaps next to ads (`vadGapCutSpeechlessAdjacent`) | off | When a stretch with no speech, usually music, touches an ad, cut it with the ad. Off keeps it. Applies only while the detector is on, to gaps with no sign-off or resume wording. With the setting on, a gap past the 60 s adjacency cap is held for review. |
 
-The setting is in Settings > Detection > Ad detection. A feed can override it in Feed settings > Advanced > Speech-free gaps: Use global setting (the default), Cut or Keep. API: `vadGapCutSpeechlessOverride` (`true`, `false` or `null` to inherit) on `POST /api/v1/feeds` and `PATCH /api/v1/feeds/{slug}`; the setting and the override are both in the config export and import.
+The setting is in Settings > Detection > Ad detection. A feed can override it in Feed settings > Advanced > Speech-free gaps: Use global setting (Default), Cut or Keep. API: `vadGapCutSpeechlessOverride` (`true`, `false` or `null` to inherit) on `POST /api/v1/feeds` and `PATCH /api/v1/feeds/{slug}`; the setting and the override are both in the config export and import.
 
 If the detector cuts too aggressively on a podcast, raise the mid threshold before disabling. `VAD_GAP_MID_MIN_SECONDS=15` or higher limits the standalone mid path to very long spans; the adjacent-ad-extend path still fires.
 
@@ -326,7 +326,7 @@ If no passphrase or generated key exists, the key inputs collapse to a "Setup re
 
 Alongside Provider A you can configure one Provider B: a separate provider type, base URL, and API key that a stage's provider selector can route to. Use it to split cost or capacity across two accounts or providers.
 
-Provider B is off by default. Configure it with `PUT /api/v1/settings/ad-detection`:
+Provider B (Default: off) is set up with `PUT /api/v1/settings/ad-detection`:
 
 - `secondaryProviderEnabled` (boolean) - turns the slot on or off. A stage routed to Provider B while this is off falls back to Provider A. Alias: `providerBEnabled`.
 - `secondaryProvider` - the provider type: `anthropic`, `openrouter`, `openai-compatible`, or `ollama`. An empty value clears it. Alias: `providerB`.
@@ -342,7 +342,7 @@ Base URLs for either slot that embed credentials in the `user:pass@host` form ar
 
 ### Per-provider timeout and retries
 
-Provider A, Provider B, and the LLM failover provider each have their own request timeout and max-retries override, blank by default. Blank falls back to the provider-type default: 120 seconds and 3 retries for Anthropic and OpenRouter, 600 seconds and 2 retries for OpenAI-compatible endpoints and Ollama. Set via `PUT /api/v1/settings/ad-detection`:
+Provider A, Provider B, and the LLM failover provider each have their own request timeout and max-retries override (Default: blank). Blank falls back to the provider-type default: 120 seconds and 3 retries for Anthropic and OpenRouter, 600 seconds and 2 retries for OpenAI-compatible endpoints and Ollama. Set via `PUT /api/v1/settings/ad-detection`:
 
 | Payload key | DB setting | Range |
 |---|---|---|
@@ -359,7 +359,7 @@ Every value must be a JSON integer or `null`/omitted; a numeric string (`"30"`) 
 - Each slot reads its own override, whichever slot a stage uses.
 - See [Failover](failover.md#per-provider-timeouts-and-retries) for how the failover provider's timeout and retries are used mid-run.
 
-`whisperMaxAttempts` sets upload attempts per chunk, including the first upload. `failoverWhisperMaxAttempts` independently sets failover transcriber upload attempts, 1 to 10. Null or blank inherits the current `whisperMaxAttempts`; omitting it leaves the override unchanged. Configure it under Settings > AI and transcription > Failover, including when the active transcriber runs locally.
+`whisperMaxAttempts` (Default: 2) sets upload attempts per chunk, including the first upload. `failoverWhisperMaxAttempts` independently sets failover transcriber upload attempts, 1 to 10. Null or blank inherits the current `whisperMaxAttempts`; omitting it leaves the override unchanged. Configure it under Settings > AI and transcription > Failover, including when the active transcriber runs locally.
 
 ### Rotating or clearing a provider key
 
@@ -383,7 +383,7 @@ Changing a slot's endpoint, or the secondary slot's provider type, moves it to a
 
 Provider admission reserves budget before a run starts and reconciles it afterwards against actual spend. When some spend has no resolved cost, usually an unpriced or custom model, the reservation is settled as uncertain and keeps counting its reserved amount against the daily total. Settling on the known-only subtotal would understate the run and release budget it may have used.
 
-Admission is cautious the same way. A run whose cost cannot be estimated is denied by default; the behavior is configurable to allow it outright, or against a fixed fallback reservation. A run abandoned by a dead worker is also settled as uncertain, not released, if it had already attempted a provider call.
+Admission is cautious the same way. A run whose cost cannot be estimated is denied (Default); the behavior is configurable to allow it outright, or against a fixed fallback reservation. A run abandoned by a dead worker is also settled as uncertain, not released, if it had already attempted a provider call.
 
 If your daily budget looks consumed faster than your invoices suggest, unpriced models are the usual cause. Set prices for those model ids (Settings > AI and transcription > AI models) to make the estimates more accurate. The condition shows per episode as `hasUnknownCost` and in the UI as a partial-total marker.
 
@@ -401,7 +401,7 @@ The active run and the latest attempted run are usually the same. They diverge w
 
 ### JSON schema response format
 
-Applies to OpenAI-compatible and Ollama endpoints, whether the stage runs on Provider A or Provider B. When on, MinusPod asks the endpoint to enforce a JSON schema on detection, review, category repair, and trim-recovery responses instead of only asking for JSON, which cuts malformed replies. Off by default; the toggle is in **Settings > AI and transcription > LLM provider**.
+Applies to OpenAI-compatible and Ollama endpoints, whether the stage runs on Provider A or Provider B. When on, MinusPod asks the endpoint to enforce a JSON schema on detection, review, category repair, and trim-recovery responses instead of only asking for JSON, which cuts malformed replies. The toggle (Default: off) is in **Settings > AI and transcription > LLM provider**.
 
 Support varies by model, not just by server. After the endpoint verifies, MinusPod probes each model the ad pipeline is configured to use, once. Provider A and an enabled Provider B are both probed. One answer is stored per model name, so two OpenAI-compatible endpoints serving the same model name share it. Plain JSON mode is remembered the same way, per model. A model that rejects the schema, or passes the probe but rejects a real request, falls back to plain JSON mode. Check that your server implements `response_format` with `type: json_schema` before relying on it.
 
@@ -411,7 +411,7 @@ Anthropic and OpenRouter call sites are unaffected by this toggle.
 
 ### Cover art badge
 
-Settings > Output > Cover art has an **Overlay MinusPod badge on cover art** toggle, off by default. When on, MinusPod adds a small badge to a corner of each served feed's cover art. This makes the filtered version easy to tell from the original in your podcast app. **Badge position** picks the corner: bottom-right (default), bottom-left, top-right, or top-left. `ARTWORK_BADGE_POSITION` seeds it on a fresh deploy. The badged image is served at `/<slug>/cover-minuspod.jpg`. **Refresh all artwork** in the same section re-renders every feed's cover art. Run it after toggling the setting or swapping the badge asset.
+Settings > Output > Cover art has an **Overlay MinusPod badge on cover art** toggle (Default: off). When on, MinusPod adds a small badge to a corner of each served feed's cover art. This makes the filtered version easy to tell from the original in your podcast app. **Badge position** picks the corner: bottom-right (Default), bottom-left, top-right, or top-left. `ARTWORK_BADGE_POSITION` seeds it on a fresh deploy. The badged image is served at `/<slug>/cover-minuspod.jpg`. **Refresh all artwork** in the same section re-renders every feed's cover art. Run it after toggling the setting or swapping the badge asset.
 
 Feeds in pass-through mode get a grayscale badge with a white ring instead of the green one, so they stand out from feeds MinusPod cleans. The badge follows the feed's processing mode, so switching a feed into or out of pass-through gives its cover art a new URL.
 
@@ -424,7 +424,7 @@ Pass-through is a preset on each feed's **Processing mode** select (Feed Setting
 The served feed URL does not change, and switching to another mode resumes full processing for new episodes.
 
 - The serving stack names episode files `.mp3` and declares `audio/mpeg`. Because of that, an enclosure that is not already MP3, or whose codec ffprobe cannot identify, is re-encoded to MP3 at the configured bitrate. An MP3 enclosure is relayed as-is.
-- The download size cap (`MINUSPOD_MAX_AUDIO_DOWNLOAD_MB`, default 500) still applies. Raise it before archiving very large episodes.
+- The download size cap (`MINUSPOD_MAX_AUDIO_DOWNLOAD_MB`, Default: 500) still applies. Raise it before archiving very large episodes.
 - Chapters and a transcript published on the episode's RSS item are imported and shown, with a Publisher transcript badge on the episode page. Episodes already in pass-through pick them up on their next reprocess. Skip ad detection feeds can use the same assets with **Use publisher transcript and chapters**.
 - Episodes served untouched keep their original audio until you reprocess them. The per-episode Recut action still works on episodes with a retained original and ad markers.
 - You can still process single episodes of a Pass-through feed. Reprocess, Full reprocess and Re-detect ads run the normal pipeline on the episodes you pick, from the episode page, the row menu, a multi-select or Reprocess all. The episode stays forced to process, and the run cuts the audio as in Standard mode. New episodes, plays of unprocessed episodes, and automatic reruns on the feed stay pass-through. Setting the episode back to pass-through relays it untouched.
@@ -448,7 +448,7 @@ Each category maps to one action:
 
 | Action | Effect |
 |---|---|
-| Remove | Cut from the audio. Default for every category. |
+| Remove (Default) | Cut from the audio. Default for every category. |
 | Beep | Replaced with a tone; the episode's duration is unchanged. |
 | Keep | Left in the audio untouched. |
 | Mark | Left in the audio untouched, and published as a skippable chapter. See [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters). |
@@ -458,13 +458,13 @@ Resolution order: a per-feed override wins; otherwise the global default; otherw
 - Global API: `segmentCategoryActions` on `PUT /api/v1/settings/ad-detection` (a partial map, merged over the stored map).
 - Per-feed API: `segmentCategoryActions` on `PATCH /api/v1/feeds/{slug}` (replaces the stored override map outright; `null` clears every override).
 
-Show-segments detection (whether intro, outro, and recap markers are produced at all) has its own global default on the **Segment actions** card. It is off by default and saves immediately when toggled.
+Show-segments detection (whether intro, outro, and recap markers are produced at all) has its own global default on the **Segment actions** card (Default: off). It saves immediately when toggled.
 
 - A feed inherits it until it sets its own value. The feed settings page has an explicit **Inherit / On / Off** choice (`detectShowSegments` on `PATCH /api/v1/feeds/{slug}`; `null` means inherit). It shows the effective value while inheriting.
 - Off: the LLM never produces intro/outro/recap markers for that feed, so those rows of the action map have nothing to act on.
 - On: intro/outro/recap detection is added to that feed's LLM detection windows. The other four categories are detected regardless.
 
-Short host asks have their own switch on the same card, off by default. The switch is **Detect short host asks and sponsor thanks** (`snipShortAsks` on `PUT /api/v1/settings/ad-detection`; per feed `snipShortAsks` on `PATCH /api/v1/feeds/{slug}`, `null` inherits).
+Short host asks have their own switch on the same card. The switch is **Detect short host asks and sponsor thanks** (Default: off) (`snipShortAsks` on `PUT /api/v1/settings/ad-detection`; per feed `snipShortAsks` on `PATCH /api/v1/feeds/{slug}`, `null` inherits).
 
 - The global `PUT` accepts `true`, `false` or `null` (`null` resets to off), rejects anything else with 400 `snipShortAsks must be true, false, or null`, and echoes the stored value as `snipShortAsks`.
 - When on, the detection, review and resurrect prompts treat spoken subscribe and rating asks, the host's own promotion and sponsor thank-yous as ads. Those markers use a 2 second floor instead of the 7 and 10 second ones.
@@ -478,7 +478,7 @@ To apply a new map to an already-processed feed, use **Re-render episodes** on t
 
 ### Holding uncertain detections for review
 
-A detection the pipeline is unsure about can be held for review. A held detection stays in the audio until a person approves it. **Hold uncertain detections for review** turns holding on or off (`holdForReview` on `PUT /api/v1/settings/ad-detection`). A feed can override it with `holdForReview` on `PATCH /api/v1/feeds/{slug}`; `null` inherits. Holding is off on new installs. An install upgraded from an earlier version keeps holding until you turn it off, because the upgrade writes `true`.
+A detection the pipeline is unsure about can be held for review. A held detection stays in the audio until a person approves it. **Hold uncertain detections for review** (Default on new installs: off) turns holding on or off (`holdForReview` on `PUT /api/v1/settings/ad-detection`). A feed can override it with `holdForReview` on `PATCH /api/v1/feeds/{slug}`; `null` inherits. An install upgraded from an earlier version keeps holding until you turn it off, because the upgrade writes `true`.
 
 With holding off, holds left at the end of a run or a recut are closed, after the second pass and its automatic approvals.
 
@@ -486,9 +486,9 @@ With holding off, holds left at the end of a run or a recut are closed, after th
 - Closing records nothing against the detection: no false-positive correction, no dismissal, no pattern change. Confirm it later and the next recut cuts it.
 - If you turn holding back on, a closed hold becomes pending again at that episode's next recut or reprocess.
 
-Over-length ads (max ad duration, 300 seconds by default):
+Over-length ads (max ad duration, Default: 300 seconds):
 
-- An ad over the limit is cut when its adjusted confidence is 0.90 or more and it is within the confirmed cap (`max_ad_duration_confirmed`, 900 seconds by default). This does not depend on the holding setting.
+- An ad over the limit is cut when its adjusted confidence is 0.90 or more and it is within the confirmed cap (`max_ad_duration_confirmed`, Default: 900 seconds). This does not depend on the holding setting.
 - With holding off, an LLM detection with raw confidence above 0.95 is also cut up to the same cap, even when its adjusted confidence is lower.
 - Any other over-length ad is held and then closed.
 - A feed's own max ad duration cap still holds any ad over it.
@@ -505,14 +505,14 @@ Episode-level queue holds are a separate mechanism and are not affected.
 
 ### Queue priority
 
-Each feed has a **Queue priority**: High, Normal (default), or Low, set on the feed's settings page. High processes ahead of other queued episodes; Low runs only when nothing else is waiting.
+Each feed has a **Queue priority**: High, Normal (Default), or Low, set on the feed's settings page. High processes ahead of other queued episodes; Low runs only when nothing else is waiting.
 
 Three automatic boosts stack on a feed's base priority. Each size is a setting under **Queue > Queue Control > Queue priority**:
 
 | Boost | Default | When it applies |
 |---|---|---|
 | Play or reprocess | 20 | You press play on an unprocessed episode, or reprocess one by hand (Reprocess, Full Analysis, or Re-detect Ads). Always applies. |
-| New episode | 5 | The episode's publish date is within 48 hours of now, and the global **Process new episodes first** toggle (on by default) is on. |
+| New episode | 5 | The episode's publish date is within 48 hours of now, and the global **Process new episodes first** toggle (Default: on) is on. |
 | Reprocess All | 0 | Bulk work: Reprocess All on a feed, or segment re-renders. The default of 0 keeps a backlog run behind everything else. |
 
 The defaults put a request you make now ahead of backlog work. Raise the Reprocess All boost only if you want backfills to compete with new releases.
@@ -527,7 +527,7 @@ Changing a feed's queue priority restamps every episode of that feed still pendi
 
 - `As queued` keeps queue order. `Oldest first` and `Newest first` follow the publish date; episodes without one go last.
 - The feed's episodes keep the same places in the queue; the order only decides which takes each place. Other feeds are not moved, and priorities still come first.
-- Set the default under Queue control on the Queue page and override it per feed. A change applies to episodes already waiting.
+- Set the global choice (Default: `As queued`) under Queue control on the Queue page and override it per feed. A change applies to episodes already waiting.
 - While some episodes are held (a rate limit or the processing schedule), the first row of the Processing Queue list may not be the next one processed.
 - API: `queueOrder` (`queued`, `oldest_first`, or `newest_first`) on `PUT /api/v1/settings/ad-detection`, and `queueOrder` (same values, or `null` to follow the default) on `PATCH /api/v1/feeds/{slug}`.
 
@@ -537,7 +537,7 @@ Each feed can list glob patterns under **Episode filters > Skip episodes by titl
 
 Matching is against the whole title, case-insensitive. `*` is a wildcard; a pattern without one must match the entire title, so a substring match needs `*` on both sides. For example `Bonus Episode *` skips any title starting with "Bonus Episode", and `*live show*` skips any title containing "live show".
 
-The shared **Skipped episodes** choice applies to title, description, and duration filters. **Keep in feed with original audio** (default) serves the episode unmodified. **Hide from feed** removes it from served RSS. Either way, a manual reprocess overrides the blacklist.
+The shared **Skipped episodes** choice applies to title, description, and duration filters. **Keep in feed with original audio** (Default) serves the episode unmodified. **Hide from feed** removes it from served RSS. Either way, a manual reprocess overrides the blacklist.
 
 API: `titleSkipPatterns` (array of strings, max 50 patterns, 200 characters each) and `titleSkipAction` (`serve_original` or `hide`) on `PATCH /api/v1/feeds/{slug}`.
 
@@ -593,7 +593,7 @@ API: `chapterNotes` (string up to 1000 characters, or null) on `PATCH /api/v1/fe
 
 ### Show-notes chapters
 
-When MinusPod generates chapters, the chapters LLM looks for start times in the description. Any parts it finds become the chapters, with short titles from the notes' own wording (see [How It Works](how-it-works.md#chapter-generation)). With no LLM, or when its call fails, pattern rules still read a list with one time at the start of each line. Turn off **Chapters > Chapters from show notes** for a feed whose timestamp lines are not a topic list. Its chapters then come from LLM topic detection, which still gets the listed times as hints. On by default.
+When MinusPod generates chapters, the chapters LLM looks for start times in the description. Any parts it finds become the chapters, with short titles from the notes' own wording (see [How It Works](how-it-works.md#chapter-generation)). With no LLM, or when its call fails, pattern rules still read a list with one time at the start of each line. Turn off **Chapters > Chapters from show notes** (Default: on) for a feed whose timestamp lines are not a topic list. Its chapters then come from LLM topic detection, which still gets the listed times as hints.
 
 API: `showNotesChapters` (boolean) on `PATCH /api/v1/feeds/{slug}`.
 
@@ -601,10 +601,10 @@ API: `showNotesChapters` (boolean) on `PATCH /api/v1/feeds/{slug}`.
 
 The four fields under **Chapter density** in Settings > Output > Transcripts and chapters set how finely generated chapters split an episode:
 
-- **Target chapter length (seconds)** - 120 to 3600, default 600.
-- **Transcript window (seconds)** - 600 to 10800, default 2700. One LLM call per window.
-- **Maximum chapters** - 1 to 200, default 40.
-- **Shortest chapter (seconds)** - 30 to 900, default 180. Shorter chapters merge into the previous one.
+- **Target chapter length (seconds)** - 120 to 3600 (Default: 600).
+- **Transcript window (seconds)** - 600 to 10800 (Default: 2700). One LLM call per window.
+- **Maximum chapters** - 1 to 200 (Default: 40).
+- **Shortest chapter (seconds)** - 30 to 900 (Default: 180). Shorter chapters merge into the previous one.
 
 **Save chapter density** applies them from the next episode.
 
@@ -664,7 +664,7 @@ A YouTube feed can override the delay, probe attempts, probe interval, LLM fallb
 
 Global retention is in Settings > Data and security > Storage and retention and applies to every feed. A feed can override it with the **Retention** control on its settings page:
 
-- **Use global** (default) follows the global window.
+- **Use global** (Default) follows the global window.
 - **Keep for N days** sets a window for this feed alone. For example, set it short for a daily news show you never revisit, or long for a show you catch up on slowly.
 - **Archive, never delete** keeps every processed episode indefinitely. Use it for shows that have stopped publishing, where a swept episode is gone for good because the publisher's feed no longer carries it.
 
@@ -678,9 +678,9 @@ API: `retentionDaysOverride` (integer, `null` to inherit, `0` to archive, 1 to 3
 
 ### Unfetched-episode retention
 
-A podcast app that is offline for a while can come back to find episodes already deleted by retention. Settings > Data and security > Storage and retention > **Keep never-downloaded episodes for** keeps a processed episode that no client has downloaded for that many days after processing. This replaces the normal window. Default 0 (off). It applies only when longer than the feed's window (global retention or the feed's own override), so it never makes anything expire sooner. Archived feeds, local feeds, and a globally disabled retention are not swept at all.
+A podcast app that is offline for a while can come back to find episodes already deleted by retention. Settings > Data and security > Storage and retention > **Keep never-downloaded episodes for** (Default: 0, off) keeps a processed episode that no client has downloaded for that many days after processing. This replaces the normal window. It applies only when longer than the feed's window (global retention or the feed's own override), so it never makes anything expire sooner. Archived feeds, local feeds, and a globally disabled retention are not swept at all.
 
-**Keep after first download for** (default 3 days) keeps a downloaded episode at least that long after its first download, so an app whose download failed partway can retry. After that the normal window applies. If the normal window has already passed, the episode is swept on the next cleanup.
+**Keep after first download for** (Default: 3 days) keeps a downloaded episode at least that long after its first download, so an app whose download failed partway can retry. After that the normal window applies. If the normal window has already passed, the episode is swept on the next cleanup.
 
 A download is the first `GET` that serves the episode's processed audio.
 
@@ -688,13 +688,13 @@ A download is the first `GET` that serves the episode's processed audio.
 - When retention resets an episode to Discovered, or a reprocess, recut or regeneration produces new processed audio, its download time is cleared and the copy starts fresh. A reset episode shows an "Audio removed" chip and is processed again when a podcast app requests it.
 - Episodes kept this way still drop their pre-cut original on the **Retain original audio** schedule. Failed episodes are not kept longer.
 
-On upgrade, each processed episode's first download is filled in from [download history](download-history.md) where a record exists. An episode with no record counts as never downloaded. That includes episodes downloaded before download history existed, while it was off, or longer ago than it keeps rows (90 days by default).
+On upgrade, each processed episode's first download is filled in from [download history](download-history.md) where a record exists. An episode with no record counts as never downloaded. That includes episodes downloaded before download history existed, while it was off, or longer ago than it keeps rows (Default: 90 days).
 
 API: `unfetchedRetentionDays` (0 to 3650) and `fetchedRetentionGraceDays` (0 to 365) on `GET`/`PUT /api/v1/settings/retention`.
 
 ### Blocked user agents for just-in-time processing
 
-Settings > Data and security > Security has an **Agents that skip processing** list, empty by default. If a listed User-Agent asks for an episode MinusPod has not processed yet, MinusPod answers 302 to the original audio URL. It does not queue a transcription and ad-detection run. Already-processed episodes are unaffected and serve the cut version to every client.
+Settings > Data and security > Security has an **Agents that skip processing** list (Default: empty). If a listed User-Agent asks for an episode MinusPod has not processed yet, MinusPod answers 302 to the original audio URL. It does not queue a transcription and ad-detection run. Already-processed episodes are unaffected and serve the cut version to every client.
 
 Matching is case-insensitive, and a bare pattern matches anywhere in the agent string. Start a pattern with `^` to anchor it to the beginning, which short strings like `atc/` need so they cannot match mid-string in an unrelated agent. Each entry is limited to 200 characters; blank entries are dropped on save. The [opawg/user-agents](https://github.com/opawg/user-agents) registry lists the real strings crawlers and podcast apps send.
 
@@ -702,11 +702,11 @@ API: `jitBlockedUserAgents` (array of strings) on `PUT /api/v1/settings/ad-detec
 
 ### Local upload size limit
 
-Caps the size of one local-feed upload request (a single episode or a batch of staged import files). Set it in Settings > Output > Audio > Max upload size, or with `localUploadMaxMb` on `PUT /api/v1/settings/ad-detection`. Default 1024 MB, range 1 to 4096 MB. A reverse proxy or Cloudflare in front of the server may cap uploads lower; see [Upload size behind a proxy](DEPLOYMENT.md#upload-size-behind-a-proxy).
+Caps the size of one local-feed upload request (a single episode or a batch of staged import files). Set it in Settings > Output > Audio > Max upload size, or with `localUploadMaxMb` on `PUT /api/v1/settings/ad-detection`. Range 1 to 4096 MB (Default: 1024 MB). A reverse proxy or Cloudflare in front of the server may cap uploads lower; see [Upload size behind a proxy](DEPLOYMENT.md#upload-size-behind-a-proxy).
 
 ### Dormant feeds
 
-Settings > Global defaults > **Pause auto-process for unrequested feeds** stops spending transcription and LLM money on feeds nobody listens to. Set a number of days; default 0 (off). A subscribed feed whose served RSS no client has fetched in that many days goes dormant, and new episodes found by a refresh are no longer queued. A feed never fetched counts from the day it was added.
+Settings > Global defaults > **Pause auto-process for unrequested feeds** stops spending transcription and LLM money on feeds nobody listens to. Set a number of days (Default: 0, off). A subscribed feed whose served RSS no client has fetched in that many days goes dormant, and new episodes found by a refresh are no longer queued. A feed never fetched counts from the day it was added.
 
 A dormant feed:
 
@@ -772,7 +772,7 @@ A job's account is its provider type plus its endpoint (base URL), never its key
 
 - **Changing the endpoint** of a slot moves it to a different account.
   - A running job bound to the old account is refused at its next model request, goes back to the queue in its place and starts again. A transcript it already saved is normally reused. A job that makes no further model request is not affected.
-  - When running jobs would be left on the old account, the settings page lists them (podcast, episode, state, provider) and offers Requeue jobs (the default) or Cancel jobs. The list covers every provider type that reads the changed endpoint, so a sibling type (for example Ollama and OpenAI Compatible share one base URL) is listed too.
+  - When running jobs would be left on the old account, the settings page lists them (podcast, episode, state, provider) and offers Requeue jobs (Default) or Cancel jobs. The list covers every provider type that reads the changed endpoint, so a sibling type (for example Ollama and OpenAI Compatible share one base URL) is listed too.
   - Save Changes applies your choice when the save commits. Requeue does not stop the job right away; Cancel asks it to stop at once.
   - Only running jobs bound to the old account are listed and acted on. Queued jobs hold no account and need nothing. Cancel applies only to the jobs the page listed; a job that started after the list was shown is requeued.
   - The page shows no choice when no running job would be left on the old account. After the save it says how many jobs were cancelled or requeued.
@@ -803,7 +803,7 @@ An environment variable is read at app start, so after changing one run `docker 
 
 ## Output audio
 
-Settings > Output > Audio has independent **Replacement sound** and **MP3 stream copy** choices. Replacement sound is on by default; stream copy is off. Feed Settings > Served feed and storage can override either or inherit it. Turning replacement sound off omits the clip even when a cut falls back to re-encoding. Explicit Beep actions still use the replacement clip.
+Settings > Output > Audio has independent **Replacement sound** (Default: on) and **MP3 stream copy** (Default: off) choices. Feed Settings > Served feed and storage can override either or inherit it. Turning replacement sound off omits the clip even when a cut falls back to re-encoding. Explicit Beep actions still use the replacement clip.
 
 Stream copy tries compatible, unprotected MPEG-1 Layer III MP3 cuts, preserving source-coded audio outside splice transitions.
 
@@ -820,13 +820,13 @@ API: `audioReplacementSoundEnabled` and `audioMp3StreamCopyEnabled` on `PUT /api
 
 ## Experiments
 
-The Experiments group under Settings > Detection holds opt-in features still being evaluated. All are disabled by default. Turning one on does not change existing processed episodes; it applies to subsequent runs.
+The Experiments group under Settings > Detection holds opt-in features still being evaluated. All are disabled (Default: off). Turning one on does not change existing processed episodes; it applies to subsequent runs.
 
 ### Ad Addressing Mode
 
 Settings > Detection > Ad addressing mode has a select, marked experimental:
 
-- **Timestamps** (default): the model gives a start and end time for each ad.
+- **Timestamps** (Default): the model gives a start and end time for each ad.
 - **Segment IDs**: the model names numbered transcript lines, and MinusPod maps them back to the exact Whisper times.
 - **Random**: draws one of the two per detection run (and again for the verification pass), so production traffic accumulates an unbiased comparison.
 
@@ -839,7 +839,7 @@ Each LLM-detected marker records its detection mode (`addressing_mode`) and the 
 
 Markers and log rows recorded before 2.100.13 carry no mode and are excluded.
 
-Default `timestamps`. API: `PUT /api/v1/settings/ad-detection` with `adAddressingMode` (`timestamps`, `segment_ids`, or `random`).
+API: `PUT /api/v1/settings/ad-detection` with `adAddressingMode` (`timestamps`, `segment_ids`, or `random`).
 
 The Stats page also compares ad yield per mode: ads proposed, ads that survived into the pipeline, and why the rest were dropped. The "invalid ref" drop exists only for segment IDs: a made-up segment ID is caught and dropped. A made-up timestamp passes and must be caught by later validation, if at all. Runs before yield tracking (2.92.0) carry no yield data, so the yield sample can lag the compliance sample.
 
@@ -853,7 +853,7 @@ Detection, verification, and reviewer prompts use explicit placeholder substitut
 
 ### Per-pass prompt overrides
 
-Each pass (first, verification, reviewer, resurrect) has an optional **Override** field in Settings, empty by default. Its text is appended to that pass's prompt at run time, so you can add a tweak (e.g. "keep this show's news roundup") without editing the built-in prompt. To place it elsewhere, add `{override}` to a customized prompt. An empty override changes nothing.
+Each pass (first, verification, reviewer, resurrect) has an optional **Override** field in Settings (Default: empty). Its text is appended to that pass's prompt at run time, so you can add a tweak (e.g. "keep this show's news roundup") without editing the built-in prompt. To place it elsewhere, add `{override}` to a customized prompt. An empty override changes nothing.
 
 ### Per-feed detection notes
 
@@ -861,11 +861,11 @@ The global overrides apply to every feed. For one show, use **Detection notes** 
 
 ### Audio Cue Detection
 
-Audio cue detection snaps ad cuts to a show's recurring chime or stinger. It is off by default. Setup, cue types, the find-audio-cues scan, and every tuning control are in [Audio Cue Detection](audio-cues.md).
+Audio cue detection (Default: off) snaps ad cuts to a show's recurring chime or stinger. Setup, cue types, the find-audio-cues scan, and every tuning control are in [Audio Cue Detection](audio-cues.md).
 
 ## Pattern Cleanup
 
-Pattern Cleanup runs an LLM review of your learned ad patterns on a schedule. It suggests trims, splits, sponsor renames, and retirements for patterns that carry extra show content or have stopped matching. Off by default. Nothing it suggests changes a pattern until you approve it on the Patterns page, unless the automatic option below is on.
+Pattern Cleanup (Default: off) runs an LLM review of your learned ad patterns on a schedule. It suggests trims, splits, sponsor renames, and retirements for patterns that carry extra show content or have stopped matching. Nothing it suggests changes a pattern until you approve it on the Patterns page, unless the automatic option below is on.
 
 - Choose its provider, model, UTC cron schedule, model-review batch size, and unused-days threshold under Settings > Detection > Pattern cleanup. Run now also works with scheduling off.
 - **Fix new patterns automatically** reviews each new pattern after the episode that taught it and applies a split or a text-only trim without approval. See [Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically).
@@ -877,7 +877,7 @@ Full documentation, including force recheck, approve/reject/undo, and the API: [
 
 Reprocessing re-runs detection without re-fetching the episode from the source feed. The episode menu offers four modes; the bulk feed actions offer the same set except Recut Audio:
 
-- **Reprocess** (default) - uses the learned pattern database plus the LLM. Fastest for routine re-detection.
+- **Reprocess** (Default) - uses the learned pattern database plus the LLM. Fastest for routine re-detection.
 - **Full Analysis** - skips the pattern database for a fresh LLM-only pass. On a YouTube feed with an LLM configured it is titled **Reprocess with AI** and runs AI detection once even when SponsorBlock marks exist; the marks are still cut.
 - **Recut Audio** - re-cuts the retained original from the episode's current ad list and re-times the saved transcript, with no re-transcription or LLM call. Use it after editing ads by hand. Chapter topics are not regenerated. The MP3 and chapter JSON stay in sync when their timestamps are remapped.
 - **Re-detect Ads** - reruns detection and re-cuts using the saved transcript, skipping transcription, which dominates processing time on local hardware. Use it to iterate on detection settings or models without paying for transcription each time. Requires an existing transcript; episodes without one are skipped. It is also offered for failed episodes that still have a transcript. Not available (409) on a feed set to Pass-through, skip ad detection, or `cue_only` mode, which have no detection LLM call to rerun. **Recut Audio** is the equivalent after editing ad markers by hand.
@@ -892,14 +892,14 @@ On first load the app asks you to choose Receive patterns, Receive and contribut
 ### What you control
 
 - **Consent** - Receive patterns downloads AdSieve patterns. Receive and contribute also lets the instance vote and submit your own patterns, and creates an instance ID. Neither stops new requests and keeps the patterns you have; a request already in progress may finish.
-- **Server URL** - the AdSieve server; the default is the public server. It must be HTTPS, except for localhost and loopback addresses. Changing it downloads the patterns again, and changing the host discards unsent votes and submissions. API tokens cannot change it.
-- **Sync** - Daily (default) or Weekly, at a random time chosen once for this instance. **Sync now** starts a sync at once, limited to 6 an hour. A failed sync is retried after one hour at the earliest, with delays that grow up to the sync interval; see [AdSieve (Beta)](adsieve.md#receiving-patterns).
+- **Server URL** - the AdSieve server; the public server (Default). It must be HTTPS, except for localhost and loopback addresses. Changing it downloads the patterns again, and changing the host discards unsent votes and submissions. API tokens cannot change it.
+- **Sync** - Daily (Default) or Weekly, at a random time chosen once for this instance. **Sync now** starts a sync at once, limited to 6 an hour. A failed sync is retried after one hour at the earliest, with delays that grow up to the sync interval; see [AdSieve (Beta)](adsieve.md#receiving-patterns).
 - **Health check** - While the System health panel is open and the last check is more than 5 minutes old, the AdSieve row sends one request to the server's `/health/ready`. That request also queries the server's database. It sends at most one request every 5 minutes per worker process. The status read waits at most 5 seconds; a slower check finishes in the background and shows on the next read. The request has one 4 second limit covering connecting, headers and body. The hourly contract check never marks the server reachable. Nothing is sent while the panel is closed, before you choose Receive patterns or Receive and contribute, or during a rate limit.
 - **What to sync** - category changes take effect at the next sync. Unchecked categories are turned off without deleting their patterns; checking them again restores them.
 - **Instance ID** - shown on demand, copied to another instance, or replaced by pasting one. Only a signed-in session can read or set it.
 - **Per-pattern protection** - pin an AdSieve pattern with **Protect from sync** to block updates or deletion by a sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them and the original from sync.
-- **Use AdSieve patterns to find ads** - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance, listed on the Patterns page with a "Not used" label. It takes effect on the next episode. A pattern you protected from sync is your own copy and keeps matching.
-- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy. Under Sync history the newest copies are listed, each with a Restore button. A copy from a different AdSieve server than the configured one is refused on restore. **Copies to keep** sets how many are kept (1 to 3, default 3); lowering it deletes the extra oldest copies at once.
+- **Use AdSieve patterns to find ads** (Default: on) - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance, listed on the Patterns page with a "Not used" label. It takes effect on the next episode. A pattern you protected from sync is your own copy and keeps matching.
+- **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy. Under Sync history the newest copies are listed, each with a Restore button. A copy from a different AdSieve server than the configured one is refused on restore. **Copies to keep** sets how many are kept (1 to 3, Default: 3); lowering it deletes the extra oldest copies at once.
 - **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any marked Protect from sync) and the saved sync history. A restore therefore cannot bring them back. While receiving is on, the patterns download again at the next sync.
 
 ### Settings and environment variables
@@ -935,13 +935,13 @@ Disabled patterns, patterns with no match within the Pattern Cleanup unused-days
 
 ### Splice check
 
-The global toggle **Hold long cuts without splice evidence** is in Settings > Detection > Ad detection. It holds a cut of 60 seconds or more for review unless the audio carries evidence of an insertion point near its edges. The rule applies only once the feed's splice calibration reads calibrated, after five episodes of history. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence. It also explains why a feed whose ads are read straight through in one take has every long cut held.
+The global toggle **Hold long cuts without splice evidence** (Default: on) is in Settings > Detection > Ad detection. It holds a cut of 60 seconds or more for review unless the audio carries evidence of an insertion point near its edges. The rule applies only once the feed's splice calibration reads calibrated, after five episodes of history. See [How It Works > Held for Review](how-it-works.md#held-for-review) for what counts as evidence. It also explains why a feed whose ads are read straight through in one take has every long cut held.
 
 The per-feed **Splice check** setting, under Advanced on the feed's settings page, overrides the global either way. A feed that can never satisfy the check then stops being held, without changing your other feeds.
 
 | Setting | Effect |
 |---|---|
-| Use global | Follows the global `splice_veto_enabled` setting, on unless an operator changed it |
+| Use global (Default) | Follows the global `splice_veto_enabled` setting, on unless an operator changed it |
 | Hold cuts without splice evidence | Forces the check on for this feed |
 | Cut without splice evidence | Turns it off for this feed, so long cuts are judged on the other validation rules alone |
 
@@ -949,7 +949,7 @@ Turning it off gives up a safety net, so use it for a feed you have already watc
 
 ### Local processing switches
 
-Audio analysis reads the whole episode with ffmpeg and numpy on the MinusPod host. When transcription and detection run on remote services it is the main remaining CPU cost, which matters on a small box. Both switches are global and on by default.
+Audio analysis reads the whole episode with ffmpeg and numpy on the MinusPod host. When transcription and detection run on remote services it is the main remaining CPU cost, which matters on a small box. Both switches are global.
 
 | Setting (API key) | Default | Off |
 |---|---|---|
@@ -962,7 +962,7 @@ Both are in Settings > Detection > Ad detection and `PUT /api/v1/settings/ad-det
 
 Your LLM or Whisper server may run only part of the day (a desktop PC hosting Ollama, for example). Episodes that arrive while it is off normally retry a few times and trip the circuit breaker. They end up permanently failed until you reprocess them by hand. The offline queue instead parks an episode that fails because the endpoint is unreachable, with a "queued (offline)" status. MinusPod probes the endpoint every few minutes. Once it answers, the parked episodes return to the processing queue on their own.
 
-Off by default. Configure it in **Queue > Queue Control**.
+Configure it in **Queue > Queue Control**.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -975,7 +975,7 @@ Only connection-level failures qualify: connection refused, DNS errors, timeouts
 
 Hosted LLM providers answer a 429 with the time their limit resets. Without this feature, an episode that hits one burns its retries against a provider that will not answer for another hour. Every episode behind it does the same. The rate-limit hold puts the episode back in the queue and stops the queue from claiming anything until the reset time passes, then carries on by itself.
 
-Off by default. Configure it in **Queue > Queue Control**.
+Configure it in **Queue > Queue Control**.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -1027,7 +1027,7 @@ Limits are scoped to one provider account, meaning one credential slot on one pr
 
 When any cap is reached, that account's queue is paused. A per-minute pause (RPM or TPM) lifts about 60 seconds after the oldest contributing call in the window. The per-day pause lifts at the next UTC midnight, regardless of your server's timezone or the provider's billing day. When more than one cap is over, the later reset wins.
 
-All are off by default (0 means unlimited). Configure them under **Settings > AI and transcription > LLM provider**, or with `PUT /api/v1/settings/ad-detection`:
+The caps are all 0 (Default: 0, unlimited). Configure them under **Settings > AI and transcription > LLM provider**, or with `PUT /api/v1/settings/ad-detection`:
 
 - `providerRequestsPerMin`, `providerRequestsPerDay`, `providerTokensPerMin` - caps for the Provider A account (env `PROVIDER_REQUESTS_PER_MIN`, `PROVIDER_REQUESTS_PER_DAY`, `PROVIDER_TOKENS_PER_MIN`).
 - `secondaryProviderRequestsPerMin`, `secondaryProviderRequestsPerDay`, `secondaryProviderTokensPerMin` - caps for the Provider B account (env `SECONDARY_PROVIDER_REQUESTS_PER_MIN`, `SECONDARY_PROVIDER_REQUESTS_PER_DAY`, `SECONDARY_PROVIDER_TOKENS_PER_MIN`); aliases `providerBRequestsPerMin`, `providerBRequestsPerDay`, `providerBTokensPerMin`.
@@ -1040,7 +1040,7 @@ A held or limited provider never reroutes to another provider; the episode waits
 
 Some hosts share a GPU with other work, or should stay quiet during the day to save power. The processing schedule limits new runs to a weekly window. Outside it, episodes wait in the queue and the local transcription model is unloaded so the GPU is free.
 
-Off by default. Configure it in **Queue > Queue Control > Processing schedule**.
+Configure it in **Queue > Queue Control > Processing schedule**.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -1055,7 +1055,7 @@ Outside the window no new run starts. That covers automatic processing, Reproces
 
 Approving or rejecting a held ad still works outside the window, because it recuts the retained original without starting a processing run. The operator pause on new processing takes precedence: while it is on, nothing starts even inside the window.
 
-While the window is closed and nothing is running, the local transcription model is unloaded after the configured idle time (default 1800 seconds), the same timeout described in [Transcription](transcription.md).
+While the window is closed and nothing is running, the local transcription model is unloaded after the configured idle time (Default: 1800 seconds), the same timeout described in [Transcription](transcription.md).
 
 When episodes are waiting, the Queue page shows a Queue hold box saying processing is outside its schedule and when it resumes. A waiting row reads "Held: outside the processing schedule. Resumes" followed by the time; the status bar shows "Outside schedule until" and the same time.
 
@@ -1065,7 +1065,7 @@ API: `GET/PUT /api/v1/settings/processing-schedule`. See [API & Webhooks](api-an
 
 ## Whisper Pool
 
-Off by default. With a remote Whisper backend (`WHISPER_BACKEND=openai-api`) that accepts several requests at once, the pool lets MinusPod process more than one episode at a time. The episodes share one cap on in-flight transcription requests. Configure it in **Settings > Transcription** under the remote backend fields.
+With a remote Whisper backend (`WHISPER_BACKEND=openai-api`) that accepts several requests at once, the pool lets MinusPod process more than one episode at a time. The episodes share one cap on in-flight transcription requests. Configure it in **Settings > Transcription** under the remote backend fields.
 
 | Setting | Env | Default | Notes |
 |---|---|---|---|
@@ -1124,7 +1124,7 @@ Podcast and episode artwork fetches do the same: after a 403 with the download U
 
 ## Scheduled Database Backups
 
-MinusPod can snapshot its SQLite database to a directory on a cron schedule. Off by default. "Back up now" runs a snapshot immediately whether or not the schedule is enabled, rate limited to 6 runs per hour. Configure it in **Settings > Data and security > Scheduled backups**.
+MinusPod can snapshot its SQLite database to a directory on a cron schedule (Default: off). "Back up now" runs a snapshot immediately whether or not the schedule is enabled, rate limited to 6 runs per hour. Configure it in **Settings > Data and security > Scheduled backups**.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -1145,7 +1145,7 @@ Snapshots are plain SQLite files and are never encrypted, even with an encryptio
 
 ## Feed Refresh and Podping
 
-MinusPod checks each feed's upstream RSS at a rate that matches how the feed publishes. A daily show is checked about every two hours, an hourly feed as often as the refresh interval allows, and a quiet feed less often. The refresh interval you set is the shortest wait between checks and the fallback when nothing better is known. The adaptive maximum is the longest wait for a healthy feed (60 minutes by default). Turn adaptive refresh off to check every feed on the fixed interval.
+MinusPod checks each feed's upstream RSS at a rate that matches how the feed publishes. A daily show is checked about every two hours, an hourly feed as often as the refresh interval allows, and a quiet feed less often. The refresh interval you set is the shortest wait between checks and the fallback when nothing better is known. The adaptive maximum is the longest wait for a healthy feed (Default: 60 minutes). Turn adaptive refresh off to check every feed on the fixed interval.
 
 Podping is an opt-in accelerator that triggers an immediate refresh of a single feed when its host announces a new episode. Scheduled polling never turns off, so it stays the fallback for hosts that do not send Podping and for missed notifications. See [Podcasting 2.0 > Podping](podcasting-2.0.md#podping) for how the listener works, which hosts send Podping, and the per-feed Podping coverage line on the feed detail page.
 

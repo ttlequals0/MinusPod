@@ -24,7 +24,7 @@ MinusPod is a proxy that rewrites someone else's feed, so the Podcast Namespace
 
 Almost none of this is configurable. Each feed can choose how its
 `podcast:chapters` tag is populated (see "Chapter modes" below), and
-Podping listening is an opt-in, instance-wide toggle (see "Podping"
+Podping listening is an opt-in, instance-wide toggle (Default: off; see "Podping"
 below). Everything else is automatic for every feed MinusPod serves.
 
 This document covers the proxy case. On a [local feed](local-feeds.md)
@@ -109,7 +109,7 @@ Pass-through episodes are the exception: nothing is cut, so the publisher's time
 
 ### Chapter modes
 
-Settings > Output > Transcripts and chapters sets the chapter mode: **Auto** (the default),
+Settings > Output > Transcripts and chapters sets the chapter mode: **Auto** (Default),
 **Always generate**, or **Off**. New feeds and feeds set to Inherit use that
 choice; an explicit Feed Settings value overrides it. During normal processing,
 the mode is applied only when Generate Chapters is on.
@@ -143,7 +143,7 @@ probing, no generation, nothing saved, so those episodes carry no
 
 Most apps show `podcast:chapters` only once playback starts. To list chapters while browsing, turn on **List chapters in episode
 descriptions** under Settings > Output > Transcripts and chapters (`chaptersInNotes`,
-off by default).
+Default: off).
 
 - Each episode's description in the served feed, and on the episode page, ends with a `Chapters` block: one `mm:ss Title` line per chapter, `h:mm:ss` past an hour. It uses the same chapters as the JSON.
 - The block is added when the description is served and never stored, so turning the setting off removes it and regenerating chapters updates it.
@@ -158,7 +158,7 @@ is served unchanged, without the chapter block or the timestamp shift.
 
 To jump from a podcast app to an episode in MinusPod, turn on **Add review
 links to episode descriptions** under Settings > Output > Transcripts and chapters
-(`reviewLinksInNotes`, off by default). The description of every episode
+(`reviewLinksInNotes`, Default: off). The description of every episode
 MinusPod has seen then ends with these links:
 
 - **Review in MinusPod** opens the episode page.
@@ -176,7 +176,7 @@ Behavior:
 
 To see what MinusPod did to an episode without opening it, turn on **Add a
 processing summary to episode descriptions** under Settings > Output > Transcripts and
-chapters (`processingSummaryInNotes`, off by default). The description of each
+chapters (`processingSummaryInNotes`, Default: off). The description of each
 processed episode then ends with a summary of up to two lines:
 
 - The cut line: `3 ads removed (4:12)`, `1 ad removed (0:45)` for a single cut, or `No ads removed` when nothing was cut.
@@ -205,17 +205,17 @@ so an app that skips by chapter can jump past it.
 - A feed whose chapters mode is Off gets no chapters, Mark or not.
 
 A marked segment needs a detection confidence of at least **Minimum
-confidence** (Settings > Output > Transcripts and chapters, 0.9 by default). Turn on
-**Include segments waiting for review** to chapter held segments too, when
+confidence** (Settings > Output > Transcripts and chapters, Default: 0.9). Turn on
+**Include segments waiting for review** (Default: off) to chapter held segments too, when
 the category they are held under resolves to Mark on that feed.
 
 - They use the waiting-for-review title format.
 - Rejecting one removes its chapter without a recut.
 - Confirming one queues a recut, which rebuilds the chapter list.
 
-Titles come from **Chapter title** (`Ad: {label}` by default), **Title
-while waiting for review** (`Possible ad: {label}`), and **Resume title**
-(`Show`). `{label}` is the category name, such as Sponsor. `{category}` is
+Titles come from **Chapter title** (Default: `Ad: {label}`), **Title
+while waiting for review** (Default: `Possible ad: {label}`), and **Resume title**
+(Default: `Show`). `{label}` is the category name, such as Sponsor. `{category}` is
 its id, such as `sponsor`, for players that match chapter titles by
 keyword.
 
@@ -254,7 +254,7 @@ for these notifications about the feeds it re-serves, but never sends its own.
 ### MinusPod listens (opt-in)
 
 Settings > General > Global defaults has a **Podping notifications**
-toggle, off by default. When enabled, MinusPod polls public Hive API nodes
+toggle (Default: off). When enabled, MinusPod polls public Hive API nodes
 roughly every 3 seconds for new blocks, reads the `podping` and `pp_`-prefixed
 custom JSON operations in them, and checks each announced feed URL against your
 configured feeds. On a match it stamps that feed's "last podping" time and

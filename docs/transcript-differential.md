@@ -95,7 +95,7 @@ leaves a status (`error` or `unreliable`) in the run stats and the episode's
 ## Settings
 
 - **Compare with the publisher transcript** (Settings > Ad Detection) is the
-  global default, on by default.
+  global setting (Default: on).
 - Each feed's Advanced settings has its own **Transcript diff** select
   (Inherit / On / Off), next to **Cross-fetch diff**, that overrides the
   global default for that feed. See [Configuration > Ad Detection

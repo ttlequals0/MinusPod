@@ -67,7 +67,7 @@ The docker-compose includes an optional Cloudflare tunnel service for secure rem
 The tunnel exposes the admin interface to the public internet. Unless all of these are set, anyone who reaches the tunnel URL can hit unauthenticated paths and attempt to log in:
 
 1. Set a password via Settings > Data and security > Security.
-2. `SESSION_COOKIE_SECURE=true` (the default).
+2. `SESSION_COOKIE_SECURE=true` (Default: `true`, unless `BASE_URL` starts with `http://`).
 3. An encryption key so provider API keys are encrypted at rest: your own `MINUSPOD_MASTER_PASSPHRASE`, or the key a fresh install generates (see [Provider key encryption](#provider-key-encryption)).
 4. Either the [feed-only port](#feed-only-port) with the tunnel pointed at it, or a Cloudflare WAF rule blocking `/ui` and `/api` (see below). The docs and OpenAPI spec live under `/api/v1/docs` and `/api/v1/openapi.yaml`, so they're already covered by the `/api` block.
 5. `MINUSPOD_TRUSTED_PROXY_COUNT=1` (see [Client IP for login lockout](#client-ip-for-login-lockout)).
@@ -100,7 +100,7 @@ The login lockout blocks an address for 15 minutes after 5 failed logins within 
 - Docker with published ports and no reverse proxy: `remote_addr` is the Docker bridge gateway; lockout will not fire. A startup WARN surfaces this. Deploy behind a proxy or switch to `network_mode: host`.
 - Behind Cloudflare, nginx, Traefik, or cloudflared: set `MINUSPOD_TRUSTED_PROXY_COUNT=1`. Cloudflare sets `X-Forwarded-For` automatically.
 - Multi-proxy chain (e.g., Cloudflare -> nginx -> MinusPod): set the count to the number of proxies you actually trust. Too high a count lets an attacker spoof their client IP by prepending entries to `X-Forwarded-For`.
-- Forwarded headers are honored only when the connecting peer is a trusted proxy: `MINUSPOD_TRUSTED_PROXIES` (comma-separated IPs or CIDRs), defaulting to loopback and private ranges.
+- Forwarded headers are honored only when the connecting peer is a trusted proxy: `MINUSPOD_TRUSTED_PROXIES` (comma-separated IPs or CIDRs; Default: loopback and private ranges).
 - When a proxy or tunnel is the only entry point, set `MINUSPOD_TRUSTED_PROXIES` to its address. Also set `MINUSPOD_BIND_ADDRESS=127.0.0.1`, or remove the published host port, so clients cannot reach the app directly.
 - First-run setup without a token is allowed from a direct loopback connection, or from a private or link-local address (listed under Security recommendations) when MinusPod generated the token. A request with a forwarding header always needs the token.
 
@@ -131,7 +131,7 @@ An API token (`Authorization: Bearer mp_...`) lets a script call `/api/v1` witho
 
 Operator checklist:
 
-- Serve over HTTPS (`SESSION_COOKIE_SECURE=true` is the default).
+- Serve over HTTPS (`SESSION_COOKIE_SECURE=true`; Default: `true`, unless `BASE_URL` starts with `http://`).
 - `MINUSPOD_TRUSTED_PROXY_COUNT=1` if behind a reverse proxy (see above).
 - An encryption key so provider keys encrypt at rest: `MINUSPOD_MASTER_PASSPHRASE`,
   or the key a fresh install generates. The key encrypts stored API keys; it is not
@@ -151,7 +151,7 @@ Compose requires a password before normal API use.
   - Until a password is set, anyone who can reach the page on the local network can set it, so set one right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
   - If the token does not work, see [Cannot get past the setup screen](troubleshooting.md#cannot-get-past-the-setup-screen).
 - Later changes use the current password instead of CSRF.
-- A normal session lasts 24 hours from its last use by default. A sign-in that ticks "Remember me" lasts 30 days from its last use. Set both lengths in Settings > Data and security > Security. Leave "Remember me" unticked on a shared device.
+- A normal session lasts a number of hours from its last use (Default: 24). A sign-in that ticks "Remember me" lasts a number of days from its last use (Default: 30). Set both lengths in Settings > Data and security > Security. Leave "Remember me" unticked on a shared device.
 - Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's.
 - Signing out clears the session in this browser only, and a copied cookie stays usable until its idle limit. Changing the password signs out every device and every copy of a cookie.
 - Raising a session length can make a session that passed the old limit valid again while it is inside the new one.
@@ -218,7 +218,7 @@ MinusPod sends to the AdSieve server only what [AdSieve (Beta)](adsieve.md#what-
 
 ### Rate limiting storage
 
-The default `memory-threadsafe://` backend tracks limits inside each worker, so with two workers a client can receive up to twice a declared limit. Set `RATE_LIMIT_STORAGE_URI=redis://redis:6379` and provide Redis when the limit must apply across every worker or host. Validate Redis connectivity before exposing the service. Keep two or more application workers because long refresh requests can occupy one worker.
+The `memory-threadsafe://` backend (Default) tracks limits inside each worker, so with two workers a client can receive up to twice a declared limit. Set `RATE_LIMIT_STORAGE_URI=redis://redis:6379` and provide Redis when the limit must apply across every worker or host. Validate Redis connectivity before exposing the service. Keep two or more application workers because long refresh requests can occupy one worker.
 
 ### Request correlation
 
@@ -226,7 +226,7 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-By default the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
+With Authenticated feeds off (Default: off), the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
 
 Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
 
@@ -242,7 +242,7 @@ Enabling or rotating the global key changes every global URL, so podcast apps us
 - Revoking a scoped key stops it at once. Deleting its audit record afterward does not make the token valid again.
 - A key scoped to Recents can read `/recents`, its cover, and assets for episodes currently eligible for that feed. It cannot read source RSS or an unrelated, expired, or unprocessed episode, and loses access to an item that falls outside the Recents window or item limit.
 
-Request and gunicorn access logs omit query strings by default. Source URLs shown in the UI or written to logs also drop user information and query strings. Legacy credential-bearing artwork paths are redacted, and public feed responses use `Referrer-Policy: no-referrer`. `LOG_DOWNLOAD_QUERY=true` is a diagnostic override and can expose signed CDN or listener tokens.
+Request and gunicorn access logs omit query strings. Source URLs shown in the UI or written to logs also drop user information and query strings. Legacy credential-bearing artwork paths are redacted, and public feed responses use `Referrer-Policy: no-referrer`. `LOG_DOWNLOAD_QUERY=true` (Default: `false`) is a diagnostic override and can expose signed CDN or listener tokens.
 
 ### Provider admission controls
 
@@ -261,7 +261,7 @@ Budgets can be entered in supported ISO currencies. MinusPod fetches a Frankfurt
 - The rate is saved with the selected currency and source date, and stays visible when the currency service is unavailable.
 - Admission checks always use the resulting USD micro-dollar limit.
 
-Compose deployments disable unauthenticated just-in-time processing by default. Set `MINUSPOD_ALLOW_PUBLIC_PROCESSING=true` only when a public request should be allowed to start transcription and provider work. Enabling Authenticated Feeds also permits a valid global or feed-scoped subscriber credential to start that work.
+Compose deployments disable unauthenticated just-in-time processing (`MINUSPOD_ALLOW_PUBLIC_PROCESSING`, Default: `false` in Compose, `true` in a source run). Set `MINUSPOD_ALLOW_PUBLIC_PROCESSING=true` only when a public request should be allowed to start transcription and provider work. Enabling Authenticated Feeds also permits a valid global or feed-scoped subscriber credential to start that work.
 
 ### Getting the feeds into an app
 
@@ -312,7 +312,7 @@ The SQLite backup files produced by `GET /api/v1/system/backup`, by the periodic
 - Password hash (scrypt)
 - API token hashes (SHA-256)
 
-Treat the file like a credential. `GET /api/v1/system/backup` requests an encrypted download by default.
+Treat the file like a credential. `GET /api/v1/system/backup` requests an encrypted download (Default: `encrypted=true`).
 
 - Encryption requires an encryption key: `MINUSPOD_MASTER_PASSPHRASE` (run `docker compose up -d` after setting it) or the generated key.
 - Without a key the request returns HTTP 409 `backup_encryption_unavailable`; an encryption failure returns HTTP 500. Neither falls back to plaintext.
@@ -323,14 +323,14 @@ Encrypted downloads use the versioned `MPBK02` envelope, which carries its own s
 
 ### Scheduled database backups
 
-Scheduled backups copy the SQLite database to a directory you choose, on a cron schedule, for recovery after a bad upgrade or a lost volume. The feature is off by default. Configure it in **Settings > Data and security > Scheduled backups**, or via `GET/PUT /api/v1/settings/db-backup`. "Back up now" (`POST /api/v1/system/db-backup/run`) runs one immediately whether or not scheduling is on.
+Scheduled backups copy the SQLite database to a directory you choose, on a cron schedule, for recovery after a bad upgrade or a lost volume. The feature starts disabled (Default: off). Configure it in **Settings > Data and security > Scheduled backups**, or via `GET/PUT /api/v1/settings/db-backup`. "Back up now" (`POST /api/v1/system/db-backup/run`) runs one immediately whether or not scheduling is on.
 
 Copies stay consistent while the app is running, and each snapshot is a single file with no `-wal` or `-shm` sidecars. Keep count controls the filenames:
 
 - Keep 1 (overwrite): one fixed file, `minuspod-backup.db`, replaced on each run.
 - Keep 2 or more (rotate): timestamped files named `minuspod-backup-auto-YYYYMMDD-HHMMSS.db`, with the oldest pruned once the count is exceeded. The `-auto-` prefix keeps scheduler files distinct from operator-saved downloads (`minuspod-backup-YYYYMMDD-HHMMSS.db`), so a download parked in the same directory is never pruned.
 
-The default destination is `/app/data/backups/` inside the container (`~/Library/Application Support/MinusPod/backups` in the macOS app). A destination directory MinusPod creates gets mode `0700`; an existing directory keeps its own permissions. Each backup file is written with mode `0600`, so other UIDs on the host cannot read a dump that holds provider secrets.
+The destination (Default: `/app/data/backups/`) is a directory inside the container (`~/Library/Application Support/MinusPod/backups` in the macOS app). A destination directory MinusPod creates gets mode `0700`; an existing directory keeps its own permissions. Each backup file is written with mode `0600`, so other UIDs on the host cannot read a dump that holds provider secrets.
 
 These files carry the same sensitive contents listed under [Database backup sensitivity](#database-backup-sensitivity), and unlike the download path they are never encrypted. Point the destination at a directory you trust, and treat it like a credential store.
 
