@@ -54,8 +54,9 @@ class TestDueFeedSelection:
         for i in range(5):
             slug = f'feed-{i}'
             temp_db.create_podcast(slug, f'https://example.com/{i}.xml', title=slug)
-            temp_db.update_podcast(slug, last_refresh_attempt_at=_iso_ago(3600 + i),
-                                   next_refresh_at=_iso_ago(2700 + i))
+            # Minutes apart: each stamp reads the clock, so a 1 s step can tie across a second boundary.
+            temp_db.update_podcast(slug, last_refresh_attempt_at=_iso_ago(3600 + 60 * i),
+                                   next_refresh_at=_iso_ago(2700 + 60 * i))
 
         assert temp_db.get_due_feed_slugs(limit=2) == ['feed-4', 'feed-3']
 
