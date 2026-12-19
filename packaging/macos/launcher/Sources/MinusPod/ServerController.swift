@@ -86,7 +86,8 @@ final class ServerController {
             completion()
             return
         }
-        kill(-groupID, SIGTERM)
+        // Only the leader: gunicorn forwards the signal, and a worker that gets it twice skips its drain.
+        kill(pid != 0 ? pid : -groupID, SIGTERM)
         waitForGroupExit(deadline: Date().addingTimeInterval(Self.stopTimeout), completion: completion)
     }
 

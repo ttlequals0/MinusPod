@@ -36,6 +36,8 @@ def snapshot_path(hub, repo: str) -> str:
     except importlib.import_module('huggingface_hub.errors').LocalEntryNotFoundError:
         if os.environ.get('HF_HUB_OFFLINE', '').upper() in _TRUTHY:
             raise
+        # Progress bars on stderr reach the server log as warnings.
+        importlib.import_module('huggingface_hub.utils').disable_progress_bars()
         return hub.snapshot_download(repo_id=repo)
 
 
