@@ -35,15 +35,13 @@ def _load(raw: str | None) -> dict:
     try:
         state = json.loads(raw or '')
     except ValueError:
-        state = {}
-    if not isinstance(state, dict):
-        state = {}
+        state = None
+    state = state if isinstance(state, dict) else {}
     tokens = state.get('tokens')
     return {'tokens': tokens if isinstance(tokens, dict) else {}, 'ipPaired': state.get('ipPaired') is True}
 
 
-def _live(tokens: dict, now) -> dict:
-    cutoff = now.timestamp()
+def _live(tokens: dict, cutoff: float) -> dict:
     return {h: exp for h, exp in tokens.items() if isinstance(exp, (int, float)) and exp > cutoff}
 
 
@@ -55,7 +53,7 @@ def mint_token(db) -> tuple[str, str]:
 
     def merge(raw):
         state = _load(raw)
-        live = _live(state['tokens'], now)
+        live = _live(state['tokens'], now.timestamp())
         newest = sorted(live.items(), key=lambda item: item[1])[-(MAX_LIVE_TOKENS - 1):]
         state['tokens'] = dict(newest)
         state['tokens'][_hash(token)] = expires.timestamp()
@@ -67,22 +65,15 @@ def mint_token(db) -> tuple[str, str]:
 
 def token_expiry(db, token: str) -> str | None:
     """Expiry (ISO 8601 UTC) of a live token, or None when unknown or expired."""
-    now = utc_now()
-    expires = _live(_load(db.get_setting(PAIRING_SETTING))['tokens'], now).get(_hash(token))
-    if expires is None:
-        return None
-    return epoch_to_iso(expires)
+    expires = _live(_load(db.get_setting(PAIRING_SETTING))['tokens'], utc_now().timestamp()).get(_hash(token))
+    return None if expires is None else epoch_to_iso(expires)
 
 
-def record_address(db, choice: str) -> None:
-    """Remember that a phone uses the IP address; choosing the name never clears it."""
-    if choice != 'ip':
-        return
-
+def mark_ip_paired(db) -> None:
+    """Remember that a phone uses the IP address."""
     def merge(raw):
         state = _load(raw)
         state['ipPaired'] = True
-        state['tokens'] = _live(state['tokens'], utc_now())
         return json.dumps(state)
 
     db.merge_setting(PAIRING_SETTING, merge)

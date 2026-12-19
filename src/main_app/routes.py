@@ -22,7 +22,7 @@ from werkzeug.utils import safe_join
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
 from api import apply_url_prefix, image_response, limiter, public_path
-from api.app_pairing import live_token_expiry
+from api.app_pairing import PRIVATE_HEADERS, live_token_expiry
 import pairing_tokens
 from config import (
     FEED_REQUEST_TOUCH_INTERVAL_SECONDS,
@@ -181,7 +181,8 @@ PUBLIC_FEED_ENDPOINTS = frozenset({
 # Mac app pairing page and its assets: no session, no CSRF cookie, never on the feed-only listener.
 PAIRING_PAGE_ENDPOINTS = frozenset({'serve_pair_page', 'serve_pair_asset'})
 PAIR_PAGE_DIR = Path(__file__).parent / 'pair_page'
-PAIR_PAGE_ASSETS = {'pair.js': 'text/javascript', 'pair.css': 'text/css'}
+PAIR_PAGE_ASSETS = frozenset({'pair.js', 'pair.css'})
+SESSIONLESS_ENDPOINTS = PUBLIC_FEED_ENDPOINTS | PAIRING_PAGE_ENDPOINTS
 
 # The only endpoints reachable on the feed-only listener (GET/HEAD); a new route is blocked there by default.
 FEED_LISTENER_ENDPOINTS = (
@@ -604,14 +605,13 @@ def register_routes(app):
     @app.route('/pair/<token>')
     @limiter.limit('30 per minute')
     def serve_pair_page(token):
-        """Serve the phone pairing page for a live token; 404 otherwise, and always outside the Mac app."""
+        """Serve the phone pairing page for a live token; 404 otherwise."""
         if live_token_expiry(db, token) is None:
             abort(404)
         name_base = urlsplit(local_name_base_url() or '')
         connect = f"'self' {name_base.scheme}://{name_base.netloc}" if name_base.netloc else "'self'"
-        response = send_from_directory(PAIR_PAGE_DIR, 'index.html', mimetype='text/html', max_age=0)
-        response.headers['Cache-Control'] = 'no-store'
-        response.headers['Referrer-Policy'] = 'no-referrer'
+        response = send_from_directory(PAIR_PAGE_DIR, 'index.html', max_age=0)
+        response.headers.update(PRIVATE_HEADERS)
         response.headers['Content-Security-Policy'] = (
             f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src {connect}; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -622,7 +622,7 @@ def register_routes(app):
         """Serve the pairing page script and stylesheet; 404 outside the Mac app."""
         if name not in PAIR_PAGE_ASSETS or pairing_tokens.launcher_secret() is None:
             abort(404)
-        response = send_from_directory(PAIR_PAGE_DIR, name, mimetype=PAIR_PAGE_ASSETS[name], max_age=0)
+        response = send_from_directory(PAIR_PAGE_DIR, name, max_age=0)
         response.headers['Cache-Control'] = 'no-cache'
         return response
 
@@ -665,6 +665,7 @@ def register_routes(app):
 
         # Check if RSS cache exists or is stale
         cached_rss = storage.get_rss(slug)
+        cached_base = None
         last_checked, last_attempt = db.get_podcast_rss_freshness(slug)
 
         should_refresh = False
@@ -733,6 +734,7 @@ def register_routes(app):
                 # mismatch): the client must wait for the synchronous refresh.
                 refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh)
                 cached_rss = storage.get_rss(slug)
+                cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
             else:
                 # Stale-while-revalidate: valid cached RSS exists and only the
                 # 15-min freshness window lapsed. Serve the cache now and refresh
@@ -745,7 +747,7 @@ def register_routes(app):
             feed_logger.info(f"[{slug}] Serving RSS feed")
             return _conditional_feed_response(
                 _on_served_address(_personalize_rss_for_subscriber(cached_rss),
-                                   extract_cached_base_url(cached_rss)),
+                                   cached_base),
                 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")

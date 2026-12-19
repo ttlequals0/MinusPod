@@ -13,8 +13,7 @@ enum ServerEnvironment {
 
     // Random per launcher run, shared by every server restart.
     static let launcherSecret: String = {
-        var rng = SystemRandomNumberGenerator()
-        return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
+        (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     }()
 
     // The Mac's mDNS name, or nil when the host name is a real domain.

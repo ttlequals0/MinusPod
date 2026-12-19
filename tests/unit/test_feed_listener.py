@@ -5,6 +5,7 @@ import pytest
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from tests.app_bootstrap import bootstrap
+from tests.socket_helpers import FakeSocket
 
 bootstrap('feed_listener_test_')
 
@@ -17,14 +18,6 @@ from utils.session_defaults import _default_session_cookie_secure  # noqa: E402
 
 FEED_PORT = 8010
 MAIN_PORT = 8000
-
-
-class _Sock:
-    def __init__(self, name):
-        self.name = name
-
-    def getsockname(self):
-        return self.name
 
 
 def _probe(environ):
@@ -55,9 +48,9 @@ def test_parse_rejects_main_port():
 
 
 @pytest.mark.parametrize('environ,expected', [
-    ({'gunicorn.socket': _Sock(('0.0.0.0', FEED_PORT)), 'SERVER_PORT': str(MAIN_PORT)}, True),
-    ({'gunicorn.socket': _Sock(('::', MAIN_PORT, 0, 0)), 'SERVER_PORT': str(FEED_PORT)}, False),
-    ({'gunicorn.socket': _Sock('/run/app.sock'), 'SERVER_PORT': str(FEED_PORT)}, False),
+    ({'gunicorn.socket': FakeSocket(('0.0.0.0', FEED_PORT)), 'SERVER_PORT': str(MAIN_PORT)}, True),
+    ({'gunicorn.socket': FakeSocket(('::', MAIN_PORT, 0, 0)), 'SERVER_PORT': str(FEED_PORT)}, False),
+    ({'gunicorn.socket': FakeSocket('/run/app.sock'), 'SERVER_PORT': str(FEED_PORT)}, False),
     ({'SERVER_PORT': str(FEED_PORT)}, True),
     ({'SERVER_PORT': 'bad'}, False),
     ({}, False),
@@ -78,7 +71,7 @@ def test_host_header_and_forwarded_host_cannot_change_the_port():
 
     wrapped = FeedListenerMiddleware(ProxyFix(inner, x_host=1), FEED_PORT)
     environ = {
-        'gunicorn.socket': _Sock(('0.0.0.0', FEED_PORT)), 'SERVER_PORT': str(FEED_PORT),
+        'gunicorn.socket': FakeSocket(('0.0.0.0', FEED_PORT)), 'SERVER_PORT': str(FEED_PORT),
         'HTTP_HOST': f'x:{MAIN_PORT}', 'HTTP_X_FORWARDED_HOST': f'x:{MAIN_PORT}',
     }
     wrapped(environ, lambda *a: None)
@@ -92,7 +85,7 @@ def feed_client(monkeypatch):
 
 
 def _base(port):
-    return {'gunicorn.socket': _Sock(('0.0.0.0', port)), 'SERVER_PORT': str(port)}
+    return {'gunicorn.socket': FakeSocket(('0.0.0.0', port)), 'SERVER_PORT': str(port)}
 
 
 def _url(rule):

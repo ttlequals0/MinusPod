@@ -172,7 +172,10 @@ def check_auth():
     if request.endpoint in AUTH_HOOK_EXEMPT_ENDPOINTS:
         return None
 
-    if _is_public_artwork_request(path, request.method) or request.endpoint in APP_PAIRING_ENDPOINTS:
+    if request.endpoint in APP_PAIRING_ENDPOINTS:
+        return None
+
+    if _is_public_artwork_request(path, request.method):
         return None
 
     state = resolve_auth()

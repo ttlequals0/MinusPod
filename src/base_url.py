@@ -1,5 +1,4 @@
 """Effective public base URL: env BASE_URL, else the saved setting, else MINUSPOD_APP_BASE_URL, else the localhost default."""
-import ipaddress
 import logging
 import os
 from contextlib import contextmanager
@@ -10,6 +9,7 @@ from urllib.parse import urlsplit
 from flask import has_request_context, request
 
 import config
+from utils.trusted_proxy import parse_peer
 from utils.url import URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, url_structure_problem
 
 logger = logging.getLogger(__name__)
@@ -120,13 +120,8 @@ def get_base_url(db=None) -> str:
     return effective_base_url(db)[0]
 
 
-def _unmapped_ip(text):
-    """An ipaddress object with IPv4-mapped IPv6 reduced to IPv4, or None when text is not an IP."""
-    try:
-        ip = ipaddress.ip_address(text.split('%', 1)[0])
-    except ValueError:
-        return None
-    return ip.ipv4_mapped or ip if ip.version == 6 else ip
+def _app_local_name() -> str:
+    return (os.environ.get('MINUSPOD_APP_LOCAL_NAME') or '').strip().lower()
 
 
 def _socket_ip(environ):
@@ -135,14 +130,12 @@ def _socket_ip(environ):
         name = sock.getsockname()
     except (AttributeError, OSError):
         return None
-    return _unmapped_ip(name[0]) if isinstance(name, tuple) and name else None
+    return parse_peer(name[0].split('%', 1)[0]) if isinstance(name, tuple) and name else None
 
 
 def served_base_url(db=None, allow_loopback: bool = True) -> str:
-    """The address for links in this response: the one the request used when the Mac app vouches for it, else the canonical one.
-
-    allow_loopback=False keeps links a phone must use off a localhost request (the app's own window).
-    """
+    """The address for links in this response: the request's when the Mac app vouches for it, else the canonical one.
+    allow_loopback=False keeps links a phone must use off a localhost request (the app's own window)."""
     canonical = get_base_url(db)
     if not has_request_context() or effective_base_url(db)[1] != SOURCE_APP:
         return canonical
@@ -157,12 +150,12 @@ def served_base_url(db=None, allow_loopback: bool = True) -> str:
     host = asked.hostname
     if not host or asked_port != app_port:
         return canonical
-    local_name = (os.environ.get('MINUSPOD_APP_LOCAL_NAME') or '').strip().lower()
-    ip = _unmapped_ip(host)
+    local_name = _app_local_name()
+    ip = parse_peer(host.split('%', 1)[0])
     if ip is not None:
         vouched = ip == _socket_ip(request.environ) or (allow_loopback and host == '127.0.0.1')
     else:
-        vouched = (allow_loopback and host == 'localhost') or (bool(local_name) and host == local_name)
+        vouched = (allow_loopback and host == 'localhost') or bool(local_name and host == local_name)
     if not vouched:
         return canonical
     shown = f'[{host}]' if ':' in host else host
@@ -171,7 +164,7 @@ def served_base_url(db=None, allow_loopback: bool = True) -> str:
 
 def local_name_base_url() -> str | None:
     """The Mac's `.local` name at the app's port and scheme, or None when the app set no name or address."""
-    name = (os.environ.get('MINUSPOD_APP_LOCAL_NAME') or '').strip().lower()
+    name = _app_local_name()
     app_url = urlsplit(app_base_url() or '')
     if not name or not app_url.scheme:
         return None

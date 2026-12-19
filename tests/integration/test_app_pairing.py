@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.socket_helpers import FakeSocket
 
 _test_data_dir = bootstrap('app_pairing_test_', secret_key='app-pairing-test-secret')
 
@@ -22,11 +23,6 @@ SLUG = 'example-podcast'
 T0 = datetime(2026, 12, 19, 12, 0, 0, tzinfo=timezone.utc)
 
 
-class _Sock:
-    def getsockname(self):
-        return ('192.0.2.10', 8000)
-
-
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.delenv('BASE_URL', raising=False)
@@ -42,6 +38,8 @@ def _env(monkeypatch):
     if not app_db.get_podcast_by_slug(SLUG):
         app_db.create_podcast(SLUG, 'https://up.example.com/a.xml', 'Example Podcast')
     yield
+    # A leftover feed would make later files' requests for this slug refresh it over the network.
+    app_db.delete_podcast(SLUG)
     app_db.clear_setting(pairing_tokens.PAIRING_SETTING)
     app_db.set_setting('feed_auth_enabled', 'false', is_default=False)
     app_db.set_setting('feed_auth_key', '', is_default=False)
@@ -66,8 +64,6 @@ def _mint(client):
     assert resp.status_code == 201
     return resp.get_json()
 
-
-# --- minting and the launcher guard ---
 
 def test_create_returns_token_expiry_and_path(client):
     body = _mint(client)
@@ -115,7 +111,6 @@ def test_state_route_has_the_same_guard(client):
     assert client.get('/api/v1/app/pairing', headers=HEADER).get_json() == {'ipPaired': False}
 
 
-# --- unknown and expired tokens ---
 
 def test_unknown_token_is_404_everywhere(client):
     token = 'a' * 43
@@ -134,13 +129,12 @@ def test_expired_token_is_404_everywhere(client, monkeypatch):
     assert client.get(f'/pair/{token}').status_code == 404
 
 
-# --- token JSON ---
 
 def test_feed_list_with_feed_auth_on(client):
     _feed_auth(True)
     token = _mint(client)['token']
     resp = client.get(f'/api/v1/app/pairing/{token}', headers={'Host': '192.0.2.10:8000'},
-                      environ_overrides={'gunicorn.socket': _Sock()})
+                      environ_overrides={'gunicorn.socket': FakeSocket(('192.0.2.10', 8000))})
     body = resp.get_json()
     assert resp.status_code == 200
     assert resp.headers['Cache-Control'] == 'no-store'
@@ -190,7 +184,6 @@ def test_json_routes_conform_to_the_spec(client):
     assert_response_conforms('get', '/app/pairing/{token}', client.get(f'/api/v1/app/pairing/{token}'))
 
 
-# --- address ---
 
 def test_address_ip_sets_the_flag_and_name_keeps_it(client):
     token = _mint(client)['token']
@@ -214,7 +207,6 @@ def test_address_without_a_body_is_400(client):
     assert client.post(f'/api/v1/app/pairing/{token}/address').status_code == 400
 
 
-# --- page ---
 
 def test_page_is_served_for_a_live_token_with_private_headers(client):
     token = _mint(client)['token']
@@ -242,7 +234,6 @@ def test_page_ships_no_external_resources():
         assert 'https://' not in text and 'innerHTML' not in text
 
 
-# --- no session, no CSRF ---
 
 def test_routes_need_no_session_or_csrf_when_a_password_is_set(client):
     app_db.set_setting('app_password', generate_password_hash('pw-for-pairing-tests', method='scrypt'))

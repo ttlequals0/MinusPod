@@ -1,4 +1,4 @@
-"""Mac app pairing routes: /app/pairing endpoints."""
+"""Mac app pairing routes."""
 import logging
 import re
 
@@ -15,7 +15,6 @@ logger = logging.getLogger('podcast.api')
 
 LAUNCHER_SECRET_HEADER = 'X-MinusPod-Launcher-Secret'
 TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{20,100}')
-HEALTH_PATH = '/api/v1/health'
 PRIVATE_HEADERS = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
 
 
@@ -33,15 +32,14 @@ def _launcher_error():
     if pairing_tokens.launcher_secret() is None:
         return _not_found()
     peer = parse_peer(direct_peer(request.environ))
-    if peer is None or not peer.is_loopback:
-        return _private(error_response('Forbidden', 403))
-    if not pairing_tokens.secret_matches(request.headers.get(LAUNCHER_SECRET_HEADER)):
+    if (peer is None or not peer.is_loopback
+            or not pairing_tokens.secret_matches(request.headers.get(LAUNCHER_SECRET_HEADER))):
         return _private(error_response('Forbidden', 403))
     return None
 
 
 def live_token_expiry(db, token):
-    """Expiry of a usable pairing token, or None (also None when not under the Mac app)."""
+    """Expiry of a usable pairing token, else None."""
     if pairing_tokens.launcher_secret() is None or not TOKEN_RE.fullmatch(token):
         return None
     return pairing_tokens.token_expiry(db, token)
@@ -86,7 +84,7 @@ def app_pairing_feeds(token):
     return _private(json_response({
         'ipBase': served_base_url(db, allow_loopback=False),
         'nameBase': local_name_base_url(),
-        'healthPath': HEALTH_PATH,
+        'healthPath': '/api/v1/health',
         'expiresAt': expires_at,
         'feeds': feeds,
         'opmlPath': modified_feed_url('', 'opml/modified.opml', key) if key else None,
@@ -105,5 +103,6 @@ def app_pairing_address(token):
     choice = body.get('address') if isinstance(body, dict) else None
     if choice not in pairing_tokens.ADDRESS_CHOICES:
         return _private(error_response('address must be "ip" or "name"', 400))
-    pairing_tokens.record_address(db, choice)
+    if choice == 'ip':
+        pairing_tokens.mark_ip_paired(db)
     return _private(Response(status=204))

@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.socket_helpers import FakeSocket
 
 _test_data_dir = bootstrap('served_base_url_test_', secret_key='served-base-url-secret')
 
@@ -25,16 +26,8 @@ KEY = 'c' * 64
 SLUG = 'example-podcast'
 
 
-class _Sock:
-    def __init__(self, name):
-        self.name = name
-
-    def getsockname(self):
-        return self.name
-
-
 def _sock(addr='192.0.2.10', port=8000):
-    return {'gunicorn.socket': _Sock((addr, port))}
+    return {'gunicorn.socket': FakeSocket((addr, port))}
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +65,7 @@ def test_no_request_context_is_canonical():
     ('evil.example:8000', _sock(), CANONICAL),
     ('192.0.2.99:8000', _sock(), CANONICAL),
     ('192.0.2.10:8000', {}, CANONICAL),
-    ('192.0.2.10:8000', {'gunicorn.socket': _Sock('/run/app.sock')}, CANONICAL),
+    ('192.0.2.10:8000', {'gunicorn.socket': FakeSocket('/run/app.sock')}, CANONICAL),
     ('192.0.2.10:9000', _sock(), CANONICAL),
     ('192.0.2.10', _sock(), CANONICAL),
     (f'{LOCAL_NAME}:9000', {}, CANONICAL),

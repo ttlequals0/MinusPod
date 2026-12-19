@@ -53,12 +53,9 @@ def test_live_tokens_are_capped():
     assert len(stored['tokens']) == pairing_tokens.MAX_LIVE_TOKENS
 
 
-def test_ip_flag_is_set_by_ip_and_kept_by_name():
+def test_ip_flag_is_set_by_mark_ip_paired():
     assert pairing_tokens.ip_paired(app_db) is False
-    pairing_tokens.record_address(app_db, 'name')
-    assert pairing_tokens.ip_paired(app_db) is False
-    pairing_tokens.record_address(app_db, 'ip')
-    pairing_tokens.record_address(app_db, 'name')
+    pairing_tokens.mark_ip_paired(app_db)
     assert pairing_tokens.ip_paired(app_db) is True
 
 
