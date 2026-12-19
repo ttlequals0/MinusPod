@@ -60,6 +60,8 @@ Mac app pairing routes (404 unless the server was started by the macOS app). Non
 - `GET /api/v1/app/pairing` - Same guard. Returns `ipPaired`, true once any phone reported that it uses the Mac's IP address.
 - `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `expiresAt`, `feeds` (`slug`, `title`, `path`) and `opmlPath` (null while feed auth is off). Paths are relative to a base and carry `?key=` while feed auth is on. 404 for an unknown or expired token.
 - `POST /api/v1/app/pairing/{token}/address` - Body `{"address": "ip"}` or `{"address": "name"}`. Returns 204. `ip` sets the flag that `ipPaired` reports; `name` never clears it. 400 for another body.
+- `GET /api/v1/app/culvert` - Same launcher guard. Returns `enabled` and the Culvert connection `state` (`disabled` while off, `unknown` when no worker reports).
+- `POST /api/v1/app/culvert/reconnect` - Same guard. Asks the Culvert client to drop its backoff and reconnect now. Returns 202 `{"requested": true}`, or 200 `{"requested": false}` while Culvert is off. A relay-imposed wait (limited, version not supported) is kept.
 
 The phone page itself is `GET /pair/<token>` (not under `/api/v1`), served only while the token is live.
 
@@ -498,6 +500,7 @@ Key endpoints:
 - `GET /api/v1/changelog` - Released changelog sections, newest first (`limit` 1 to 50, default 10, larger values clamp). Optional `since` X.Y.Z keeps only newer sections; 400 on a malformed `since` or `limit` below 1. Drives the What's new dialog
 - `GET /api/v1/system/status` - Active Podping node, per-node HTTP status, and manual check progress. Also includes worker-scoped SQLite WAL, checkpoint, transaction and busy diagnostics.
   - `patternServer`: null while AdSieve consent is unset or `neither`. Otherwise `mode`, `reachable`, `reachableDetail` (a fixed reason when `reachable` is false), `checkedAt`, `lastSuccessAt`, `lastChanged`, `holdUntil`, `holdSince` and `outboxCount`. It also holds `contractCompatible` (true, false, or null while the server's version is unknown) and `writesPaused` (true while a version mismatch pauses submitting and voting). Cached for 15 seconds.
+  - `culvert`: `enabled` and `status`, the same connection status as `GET /api/v1/settings/culvert` (no secret, token or digest). `status.state` is `disabled` while Culvert is off.
   - `?probe=1` lets the read check the AdSieve server. When the last check is over 5 minutes old, consent allows and no rate-limit hold is active, it sends one `GET /health/ready`. It sends at most one every 5 minutes per worker process and records the result.
     - The read waits at most 5 seconds. A slower check finishes in the background and shows on the next read.
     - The request times out after 4 seconds each for connecting, for the headers and for the body.

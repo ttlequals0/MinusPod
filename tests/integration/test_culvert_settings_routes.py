@@ -356,3 +356,18 @@ def test_rotate_secret_queues_one_request_for_the_leader(client, db):
     assert resp.get_json()['status']['rotation']['status'] == 'pending'
     again = post(client, '/rotate-secret')
     assert again.status_code == 409 and again.get_json()['code'] == 'rotation_busy'
+
+
+def test_system_status_carries_the_culvert_connection(client, db):
+    resp = client.get('/api/v1/system/status')
+    assert_response_conforms('get', '/system/status', resp)
+    assert resp.get_json()['culvert']['enabled'] is False
+    assert resp.get_json()['culvert']['status']['state'] == 'disabled'
+    post(client, '/enable')
+    publish(db, state='offline', lastError='connect_OSError')
+    resp = client.get('/api/v1/system/status')
+    assert_response_conforms('get', '/system/status', resp)
+    culvert = resp.get_json()['culvert']
+    assert culvert['enabled'] is True and culvert['status']['state'] == 'offline'
+    assert culvert['status'] == client.get(URL).get_json()['status']
+    assert 'f' * 16 not in resp.get_data(as_text=True)

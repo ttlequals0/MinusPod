@@ -5,7 +5,7 @@ import { settingsFixture } from './fixtures/settings-page';
 import { culvertOff, mockSetupApi, baseState } from './fixtures/setup-api';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { SHOTS, shoot } from './fixtures/shots';
-import { sharedStub, processingTimeouts, gpodderSettings } from './fixtures/stubs';
+import { sharedStub, processingTimeouts, gpodderSettings, systemStatus } from './fixtures/stubs';
 
 const SLUG = 'example-podcast';
 const ANCHOR = 'culvert';
@@ -34,6 +34,7 @@ interface Mock {
   gpodder?: Json;
   settings?: Json;
   remoteFeed?: boolean;
+  system?: Json;
   put?: (route: Route) => Promise<void> | void;
 }
 
@@ -55,6 +56,7 @@ async function mockApi(page: Page, opts: Mock = {}) {
     else if (p === `/feeds/${SLUG}`) body = feed(opts.remoteFeed === true);
     else if (p === `/feeds/${SLUG}/episodes`) body = { episodes: [], total: 0, limit: 50, offset: 0 };
     else if (p === '/feeds/problems' || p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
+    if (p === '/system/status' && opts.system) body = { ...systemStatus, transcriber: { available: true, backend: 'local', device: 'cpu', lastOutcome: null }, ...opts.system };
     body ??= sharedStub(p);
     if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -175,6 +177,75 @@ test('reset warning and relay server change warning', async ({ page }) => {
   await expect(change.getByText(/A different relay server needs a new address/)).toBeVisible();
   await measure(page, change, 'server-change-warning');
   await shoot(page, `server-change-warning-${page.viewportSize()!.width}`, 'culvert-ui');
+});
+
+const SYSTEM = '[data-search-key="settings-section-system-status"]';
+const openSystemStatus = async (page: Page) => {
+  const section = await openSettings(page, 'system-status', SYSTEM, (s) => s.getByRole('button', { name: 'System health' }));
+  await section.getByRole('button', { name: 'System health' }).click();
+  return section;
+};
+
+const SYSTEM_STATES: [string, Json, string][] = [
+  ['connected', connectedBody('connected'), 'Connected'],
+  ['offline', connectedBody('offline', { lastError: 'connect_TimeoutError' }), 'Offline'],
+  ['secret-rejected', connectedBody('secret_rejected', { lastError: 'secret_rejected' }), 'Secret rejected'],
+];
+
+for (const [name, body, label] of SYSTEM_STATES) {
+  test(`system status shows Culvert ${name}`, async ({ page }) => {
+    await mockApi(page, { culvert: body, system: { culvert: { enabled: true, status: body.status } } });
+    const section = await openSystemStatus(page);
+    await expect(section.getByText('Culvert', { exact: true })).toBeVisible();
+    await expect(section.getByText(label, { exact: true })).toBeVisible();
+    await measure(page, section, `sysstatus-${name}`);
+    await capture(page, `sysstatus-${name}`, section.getByRole('button', { name: 'System health' }));
+  });
+}
+
+test('system status shows nothing about Culvert while it is off', async ({ page }) => {
+  await mockApi(page, { system: { culvert: { enabled: false, status: culvertOff.status } } });
+  const section = await openSystemStatus(page);
+  await expect(section.getByText('Transcriber')).toBeVisible();
+  await expect(section.getByText('Culvert')).toHaveCount(0);
+  await capture(page, 'sysstatus-off', section.getByRole('button', { name: 'System health' }));
+});
+
+test('relay server reset is enabled for a custom server', async ({ page }) => {
+  await mockApi(page, { culvert: { ...connectedBody('connected'), serverUrl: 'https://relay.example.com' } });
+  const section = await openCulvert(page);
+  const reset = section.getByRole('button', { name: 'Reset to default' });
+  await expect(reset).toBeEnabled();
+  await measure(page, section, 'server-reset-custom');
+  const box = (await reset.boundingBox())!;
+  if (SHOTS) appendFileSync(path.join(SHOTS, 'culvert-measurements.txt'), `${test.info().project.name} server-reset | Reset to default | ${box.width.toFixed(1)} x ${box.height.toFixed(1)}\n`);
+  await capture(page, 'server-reset-custom', section.getByLabel('Relay server'));
+});
+
+test('relay server reset is disabled for the default server', async ({ page }) => {
+  await mockApi(page, { culvert: connectedBody('connected') });
+  const section = await openCulvert(page);
+  await expect(section.getByRole('button', { name: 'Reset to default' })).toBeDisabled();
+  await measure(page, section, 'server-reset-default');
+  await capture(page, 'server-reset-default', section.getByLabel('Relay server'));
+});
+
+test('relay server reset warning', async ({ page }) => {
+  let sent: unknown;
+  await mockApi(page, {
+    culvert: { ...connectedBody('connected'), serverUrl: 'https://relay.example.com' },
+    put: (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'A different relay server needs a new address.', code: 'reset_required' }) });
+    },
+  });
+  const section = await openCulvert(page);
+  await section.getByRole('button', { name: 'Reset to default' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Reset the relay server to the default?' });
+  await expect(dialog.getByText(/default relay server needs a new address/)).toBeVisible();
+  expect(sent).toEqual({ serverUrl: 'https://culvert.example.com', confirm: false });
+  await measure(page, dialog, 'server-reset-warning');
+  await shoot(page, `server-reset-warning-${page.viewportSize()!.width}`, 'culvert-ui');
 });
 
 test('feed card copy button is a plain button without a remote address and a menu with one', async ({ page }) => {

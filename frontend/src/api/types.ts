@@ -2,6 +2,7 @@ import type { DetectionStage } from '../utils/detectionStage';
 import type { CorroborationSource } from '../utils/corroboration';
 import type { SegmentCategory, SegmentAction } from '../utils/segmentCategory';
 import type { FailoverOverview } from './failover';
+import type { CulvertStatus } from './culvert';
 
 // Per-feed episode status counts (#466). Keys use the API status aliases (DB 'processed' arrives as
 // 'completed'); 'deferred' is the offline queue. Single source of truth for the status set: the key type and
@@ -1793,6 +1794,7 @@ export interface SystemStatus {
     totalLlmCost: number;
   };
   patternServer?: PatternServerStatus | null;
+  culvert?: { enabled: boolean; status: CulvertStatus };
   transcriber?: {
     available: boolean;
     backend: WhisperBackend;

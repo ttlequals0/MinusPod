@@ -8,6 +8,8 @@ import { btnBase } from './buttonStyles';
 import { badgeBase } from './badgeStyles';
 import { shouldRecommendReviewer } from '../hooks/reviewerRecommended';
 import type { Settings } from '../api/types';
+import { STATE_TEXT } from '../pages/settings/culvertStatusText';
+import type { CulvertState } from '../api/culvert';
 import { makeFailoverProbe, makeFailoverTarget } from '../test/failover';
 
 const requestPodpingCheck = vi.hoisted(() => vi.fn());
@@ -677,5 +679,39 @@ describe('Ad reviewer row', () => {
     fireEvent.click(screen.getByText('System health'));
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
     expect(screen.queryByText('off (recommended)')).toBeNull();
+  });
+});
+
+describe('Culvert row', () => {
+  const culvert = (enabled: boolean, state: CulvertState) => ({
+    enabled,
+    status: { state, lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, expiresAt: null, rotation: null },
+  });
+  const open = (c: ReturnType<typeof culvert> | undefined) => {
+    getSettings.mockResolvedValue({});
+    getFeedProblems.mockResolvedValue({ count: 0, feeds: [] });
+    render(<SystemHealthPanel status={status({ culvert: c })} sectionVisible />);
+    fireEvent.click(screen.getByText('System health'));
+  };
+
+  const states = Object.keys(STATE_TEXT) as Array<keyof typeof STATE_TEXT>;
+  it.each(states)('shows the %s state and its message while Culvert is on', (state) => {
+    open(culvert(true, state));
+    expect(screen.getByText('Culvert')).toBeDefined();
+    expect(screen.getByText(STATE_TEXT[state].label, { exact: false })).toBeDefined();
+    expect(screen.getByText(STATE_TEXT[state].message)).toBeDefined();
+  });
+
+  it('shows nothing about Culvert while it is off or not reported', () => {
+    open(culvert(false, 'disabled'));
+    expect(screen.queryByText('Culvert')).toBeNull();
+  });
+
+  it('warns overall for a Culvert problem, not for a connection or a passing reconnect', () => {
+    expect(rollupHealth(status({ culvert: culvert(true, 'secret_rejected') }))).toBe('warning');
+    expect(rollupHealth(status({ culvert: culvert(true, 'offline') }))).toBe('warning');
+    expect(rollupHealth(status({ culvert: culvert(true, 'reconnecting') }))).toBe('healthy');
+    expect(rollupHealth(status({ culvert: culvert(true, 'connected') }))).toBe('healthy');
+    expect(rollupHealth(status({ culvert: culvert(false, 'disabled') }))).toBe('healthy');
   });
 });

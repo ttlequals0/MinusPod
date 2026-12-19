@@ -132,6 +132,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
     : disable.isError ? actionError(disable.error, 'Could not turn off Culvert.') : null;
   const urlError = saveUrl.isError && !serverChange && getApiErrorCode(saveUrl.error) !== 'reset_required'
     ? actionError(saveUrl.error, 'Could not save the relay server.') : null;
+  const backToDefault = serverChange === data.defaultServerUrl;
   const disabledWithAddress = !data.enabled && data.identityExists;
 
   return (
@@ -185,11 +186,11 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
 
       <div className="pt-3 border-t border-border space-y-2">
         <label htmlFor={urlId} className={labelBase}>Relay server</label>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             id={urlId}
             type="url"
-            className={`${inputBase} min-w-0 flex-1 max-w-md`}
+            className={`${inputBase} min-w-[14rem] flex-1 max-w-md`}
             value={url}
             onChange={(e) => { setUrlSaved(false); setUrlDraft(e.target.value); }}
           />
@@ -201,6 +202,16 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
               onClick={() => saveUrl.mutate({ serverUrl: url.trim(), confirm: false })}
             >
               {saveUrl.isPending ? 'Saving...' : 'Save server'}
+            </button>
+          </DemoDisabled>
+          <DemoDisabled>
+            <button
+              type="button"
+              className={`${btnBase} ${btnSecondary} shrink-0`}
+              disabled={saveUrl.isPending || !data.cryptoReady || data.serverUrl === data.defaultServerUrl}
+              onClick={() => saveUrl.mutate({ serverUrl: data.defaultServerUrl, confirm: false })}
+            >
+              Reset to default
             </button>
           </DemoDisabled>
           {urlSaved && urlDraft === null && <SavedBadge />}
@@ -270,14 +281,17 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
       )}
       {serverChange && (
         <ConfirmModal
-          title="Change the relay server?"
-          confirmLabel="Change server"
+          title={backToDefault ? 'Reset the relay server to the default?' : 'Change the relay server?'}
+          confirmLabel={backToDefault ? 'Reset server' : 'Change server'}
           busyLabel="Saving..."
           pending={saveUrl.isPending}
           onCancel={() => setServerChange(null)}
           onConfirm={() => saveUrl.mutate({ serverUrl: serverChange, confirm: true })}
         >
-          <p>A different relay server needs a new address, so every remote feed URL changes. Podcast apps that use a remote URL stop updating until you add the feeds again.</p>
+          <p>
+            {backToDefault ? 'The default relay server needs a new address, so every remote feed URL changes.' : 'A different relay server needs a new address, so every remote feed URL changes.'}
+            {' '}Podcast apps that use a remote URL stop updating until you add the feeds again.
+          </p>
           <p>The old server forgets the old address on its own.</p>
         </ConfirmModal>
       )}

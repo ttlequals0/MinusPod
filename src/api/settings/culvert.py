@@ -27,6 +27,13 @@ _IDENTITY_MESSAGES = {
 }
 
 
+def culvert_status_block(db) -> dict:
+    """The enabled flag and connection status shared by the settings route and GET /system/status."""
+    exists = load_identity(db).state is not IdentityState.MISSING
+    enabled = db.get_setting_bool(ENABLED_KEY, False)
+    return {'enabled': enabled, 'status': culvert_status_store.status_view(db, enabled, exists)}
+
+
 def culvert_payload(db) -> dict:
     """Culvert state for the UI; the route token, instance secret and slug key are never included."""
     state = load_identity(db).state

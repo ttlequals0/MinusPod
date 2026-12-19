@@ -26,6 +26,9 @@ vi.mock('../../api/culvert', async (orig) => ({
   rotateCulvertSecret: () => api.rotate(),
 }));
 
+const demoFlag = vi.hoisted(() => ({ on: false }));
+vi.mock('../../demo/flag', () => ({ get IS_DEMO() { return demoFlag.on; } }));
+
 const status = (over: Partial<CulvertStatus> = {}): CulvertStatus => ({
   state: 'disabled', lastError: null, lastConnectedAt: null, idleExpiryDays: null,
   rotationPending: false, expiresAt: null, rotation: null, ...over,
@@ -48,6 +51,7 @@ function renderSection(data: CulvertSettings) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  demoFlag.on = false;
   localStorage.setItem('settings-section-culvert-(feed-relay)', 'true');
 });
 
@@ -144,6 +148,42 @@ describe('CulvertSection', () => {
     expect(api.setUrl).toHaveBeenLastCalledWith('https://relay.example.org', false);
     await user.click(within(dialog).getByRole('button', { name: 'Change server' }));
     await waitFor(() => expect(api.setUrl).toHaveBeenLastCalledWith('https://relay.example.org', true));
+  });
+
+  describe('Reset to default', () => {
+    const custom = (over: Partial<CulvertSettings> = {}) => ({ ...on('connected'), serverUrl: 'https://relay.example.com', ...over });
+    const resetButton = () => screen.findByRole('button', { name: 'Reset to default' });
+
+    it('is disabled while the saved server is the default', async () => {
+      renderSection(on('connected'));
+      expect(((await resetButton()) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('warns first, then sends the default from the API with confirm', async () => {
+      const user = userEvent.setup();
+      api.setUrl
+        .mockRejectedValueOnce(new ApiError('A different relay server needs a new address.', 409, { code: 'reset_required' }))
+        .mockResolvedValueOnce(on('connecting'));
+      renderSection(custom());
+      await user.click(await resetButton());
+      expect(api.setUrl).toHaveBeenLastCalledWith('https://culvert.example.com', false);
+      const dialog = await screen.findByRole('dialog', { name: 'Reset the relay server to the default?' });
+      expect(within(dialog).getByText(/default relay server needs a new address, so every remote feed URL changes/)).toBeDefined();
+      await user.click(within(dialog).getByRole('button', { name: 'Reset server' }));
+      await waitFor(() => expect(api.setUrl).toHaveBeenLastCalledWith('https://culvert.example.com', true));
+      await waitFor(() => expect((screen.getByLabelText('Relay server') as HTMLInputElement).value).toBe('https://culvert.example.com'));
+    });
+
+    it('is disabled without secret encryption', async () => {
+      renderSection(custom({ cryptoReady: false }));
+      expect(((await resetButton()) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('is disabled in the demo', async () => {
+      demoFlag.on = true;
+      renderSection(custom());
+      expect(((await resetButton()) as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 
   it('resets the address only after the warning dialog is confirmed', async () => {

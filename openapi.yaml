@@ -12039,6 +12039,86 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /app/culvert:
+    get:
+      tags: [Setup]
+      summary: Culvert state for the Mac app launcher
+      description: >-
+        Same guard as `/app/pairing`: loopback peer plus `X-MinusPod-Launcher-Secret`, 404 when the Mac app did not
+        start the server.
+      operationId: getAppCulvert
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Culvert state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, state]
+                properties:
+                  enabled: { type: boolean }
+                  state:
+                    type: string
+                    description: Connection state; `disabled` while off, `unknown` when no worker reports
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /app/culvert/reconnect:
+    post:
+      tags: [Setup]
+      summary: Reconnect Culvert now (Mac app launcher)
+      description: >-
+        Same guard as `/app/pairing`. Asks the background leader to drop the reconnect backoff and open a new relay
+        connection, for a wake from sleep or a network change. A wait the relay imposed is kept.
+      operationId: reconnectAppCulvert
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Culvert is off, nothing was requested
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requested]
+                properties:
+                  requested: { type: boolean }
+        '202':
+          description: The leader will reconnect on its next poll
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requested]
+                properties:
+                  requested: { type: boolean }
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /app/pairing/{token}:
     get:
       tags: [Setup]
@@ -24439,6 +24519,15 @@ components:
             server (at most once every 5 minutes per worker process) and records the result. The read waits at most
             5 seconds for it; a slower check finishes in the background and shows on the next read. The request times
             out after 4 seconds each for connecting, for the headers and for the body.
+        culvert:
+          type: object
+          description: >-
+            Culvert (feed relay) connection, the same status as GET /settings/culvert. Informational only and never
+            gates readiness. status.state is disabled while enabled is false.
+          required: [enabled, status]
+          properties:
+            enabled: { type: boolean }
+            status: { $ref: '#/components/schemas/CulvertStatus' }
         security:
           type: object
           properties:

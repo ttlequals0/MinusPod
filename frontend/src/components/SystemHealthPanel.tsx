@@ -12,6 +12,7 @@ import { badgeBase, countPill, tint } from './badgeStyles';
 import { subCard } from './pageStyles';
 import { RetryHoldButton } from './AdSieveWriteNotice';
 import FeedProblems, { useFeedProblems } from './FeedProblems';
+import { STATE_TEXT, type StateText } from '../pages/settings/culvertStatusText';
 
 const NODE_STALE_MS = 10 * 60 * 1000;
 
@@ -65,9 +66,26 @@ function failedOver(status: SystemStatus): FailoverTargetName[] {
   return targets ? FAILOVER_TARGETS.filter((name) => targets[name]?.active) : [];
 }
 
+const CULVERT_TONE: Partial<Record<StateText['tone'], Health>> = {
+  success: 'healthy',
+  warning: 'warning',
+  destructive: 'critical',
+};
+
+function culvertHealth(c: SystemStatus['culvert']): Health | 'neutral' {
+  if (!c?.enabled || c.status.state === 'disabled') return 'neutral';
+  return CULVERT_TONE[STATE_TEXT[c.status.state].tone] ?? 'neutral';
+}
+
+function culvertProblem(c: SystemStatus['culvert']): boolean {
+  const health = culvertHealth(c);
+  return (health === 'warning' || health === 'critical') && c?.status.state !== 'reconnecting';
+}
+
 // Single rollup across the health signals: transcriber down or every Podping
 // node down is critical; a degraded refresh, a partial Podping outage, a
-// failed last transcription, or any target on failover is a warning.
+// failed last transcription, any target on failover, or a Culvert problem that
+// is not a passing reconnect is a warning (remote feeds fail, the instance works).
 export function rollupHealth(status: SystemStatus): Health {
   const t = status.transcriber;
   const p = status.podping;
@@ -75,7 +93,8 @@ export function rollupHealth(status: SystemStatus): Health {
   const podping = podpingHealth(p);
   if (t?.available === false || podping === 'critical') return 'critical';
   if (f?.outageDegraded || podping === 'warning' || t?.lastOutcome?.status === 'failed'
-      || failedOver(status).length > 0) {
+      || failedOver(status).length > 0
+      || culvertProblem(status.culvert)) {
     return 'warning';
   }
   return 'healthy';
@@ -113,6 +132,18 @@ function TranscriberRow({ t }: { t: NonNullable<SystemStatus['transcriber']> }) 
     <>
       <Row tone={tone} label="Transcriber" detail={detail} />
       {!t.available && t.reason && <p className="pl-4 text-xs text-muted-foreground break-words">{t.reason}</p>}
+    </>
+  );
+}
+
+function CulvertRow({ c }: { c: NonNullable<SystemStatus['culvert']> }) {
+  const state = c.status.state;
+  if (!c.enabled || state === 'disabled') return null;
+  const text = STATE_TEXT[state];
+  return (
+    <>
+      <Row tone={culvertHealth(c)} label="Culvert" detail={text.label} />
+      <p className="pl-4 text-xs text-muted-foreground break-words">{text.message}</p>
     </>
   );
 }
@@ -360,6 +391,7 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
           {status.feedRefresh && <FeedRefreshRow f={status.feedRefresh} />}
           {status.failover && <FailoverRow status={status} />}
           {patternServer && <PatternServerRow p={patternServer} />}
+          {status.culvert && <CulvertRow c={status.culvert} />}
           {reviewerOff && <Row tone="neutral" label="Ad reviewer" detail="off (recommended)" />}
           <FeedProblems />
         </div>
