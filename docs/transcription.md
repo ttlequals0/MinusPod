@@ -215,7 +215,7 @@ The `--dtw large.v3.turbo` flag enables word-level timestamps for precise ad bou
 
 `WHISPER_DEVICE=cpu` stops MinusPod from initializing a local CUDA GPU. MinusPod already preprocesses audio to 16kHz mono WAV, so the whisper.cpp `--convert` flag is not needed.
 
-> **Warning:** If you add `--convert` for use with other clients, be aware that whisper.cpp writes temporary converted files to the current working directory. In Docker, the default CWD may not be writable, causing whisper.cpp to silently return empty transcription results (200 with 0 segments). Set `working_dir: /tmp` in your compose file or mount a writable volume if you need `--convert`.
+> **Warning:** If you add `--convert` for use with other clients, whisper.cpp writes temporary converted files to the current working directory. In Docker, the default CWD may not be writable, causing whisper.cpp to silently return empty transcription results (200 with 0 segments). Set `working_dir: /tmp` in your compose file or mount a writable volume if you need `--convert`.
 
 ### whisper.cpp on Apple Silicon (native)
 
@@ -255,7 +255,7 @@ If word timings or accuracy are a concern, [whisper.cpp on Apple Silicon (native
 
 ### Intel GPU (OpenVINO Model Server)
 
-On an Intel host with a capable integrated or discrete GPU, OpenVINO Model Server runs Whisper as a remote OpenAI-compatible backend with word-level timestamps. As a result, transcription stops pinning every CPU core. See [Intel GPU Transcription (OpenVINO)](transcription-openvino.md) for the full setup.
+On an Intel host with a capable integrated or discrete GPU, OpenVINO Model Server runs Whisper as a remote OpenAI-compatible backend with word-level timestamps, so transcription stops pinning every CPU core. See [Intel GPU Transcription (OpenVINO)](transcription-openvino.md) for the full setup.
 
 ### AMD GPU (ROCm whisper.cpp)
 
@@ -263,7 +263,7 @@ whisper.cpp's official images are CUDA-only. A community-contributed guide build
 
 ### Testing a remote endpoint
 
-Only one path on a server accepts transcription requests, so the base URL path is easy to get wrong. The **Test connection** button under the API Base URL field (Settings > Transcription, backend set to Remote API) uploads a one-second generated audio sample. The button uses the same request the real pipeline sends. Because of this, a pass means an actual episode upload will work. It uses the values in the form, saved or not.
+Only one path on a server accepts transcription requests, so the base URL path is easy to get wrong. The **Test connection** button under the API Base URL field (Settings > Transcription, backend set to Remote API) uploads a one-second generated audio sample. The button uses the same request the real pipeline sends, so a pass means an actual episode upload will work. It uses the values in the form, saved or not.
 
 The result separates three situations:
 
@@ -271,7 +271,7 @@ The result separates three situations:
 - Reachable, but the request failed. Either no transcription endpoint exists at that path (HTTP 404; OVMS only answers under its versioned base such as `/v3`), or the endpoint refused the request. Refusal examples: wrong model name, missing API key. The message includes the server's response where it helps. If the connection succeeds but the server takes more than 30 seconds (common while a model cold-loads), the test says so rather than reporting the server as down.
 - Connected: the endpoint accepted the sample and returned a transcription result.
 
-The sample is uploaded in the format a real episode uses: FLAC (Default), or WAV when Skip FLAC compression (Default: off) is on. Because of this, the test also catches a server that cannot decode FLAC.
+The sample is uploaded in the format a real episode uses: FLAC (Default), or WAV when Skip FLAC compression (Default: off) is on, so the test also catches a server that cannot decode FLAC.
 
 A saved whisper API key is sent with the probe only when the tested URL points at the same server as the saved base URL. Save both the key and the base URL before testing a keyed endpoint.
 

@@ -87,7 +87,7 @@ A background check probes enabled targets at the configured **Probe interval** (
 
 Two consecutive failed probes of an original provider trigger automatic failover. Recovery requires **N consecutive healthy probes** of that provider (**Recovery probes**, `failoverRecoveryProbes`, 1-10, Default: 3). Results from before the failover or from an obsolete provider configuration cannot recover it. A manual failover stays active until cancelled.
 
-An eligible failed processing call triggers failover immediately after its normal retries, without waiting for two failed probes. Before processing, MinusPod rechecks the endpoints the run needs. MinusPod does so when their cached probes are older than the interval or no longer match the provider configuration, failover state, or local transcription outcome. Scheduled checks keep probing the original providers so automatic recovery can occur while work uses failover endpoints.
+An eligible failed processing call triggers failover immediately after its normal retries, without waiting for two failed probes. Before processing, MinusPod rechecks the endpoints the run needs when their cached probes are older than the interval or no longer match the provider configuration, failover state, or local transcription outcome. Scheduled checks keep probing the original providers so automatic recovery can occur while work uses failover endpoints.
 
 ## Manual control
 

@@ -440,8 +440,6 @@ Steps of the bulk flow:
    - Share all at, which sets one tier on every listed pattern that allows it.
      Selected patterns stay selected.
 
-   Nothing is sent until you press Send.
-
 Results appear on each pattern as they arrive:
 
 | Result | Meaning |
