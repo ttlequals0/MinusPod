@@ -66,6 +66,7 @@ from config import (
     PARAKEET_PACKAGES, WHISPER_LOCAL_PACKAGES,
 )
 from utils.community_tags import DEFAULT_SERVER_URL
+from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
 from secrets_crypto import (
     CryptoUnavailableError, decrypt, encrypt, is_ciphertext,
     SECRET_SETTING_KEYS,
@@ -830,6 +831,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'community_server_url': SettingSpec(
         default=DEFAULT_SERVER_URL, resettable=False,
         constraint=SETTING_CONSTRAINTS['community_server_url']),
+    'culvert_enabled': SettingSpec(
+        default='false', seeded=True, resettable=False,
+        constraint=SETTING_CONSTRAINTS['culvert_enabled']),
+    'culvert_server_url': SettingSpec(
+        default=CULVERT_DEFAULT_SERVER_URL, resettable=False,
+        constraint=SETTING_CONSTRAINTS['culvert_server_url']),
     'community_sync_frequency': SettingSpec(
         default='daily', seeded=True, resettable=False,
         constraint=SETTING_CONSTRAINTS['community_sync_frequency']),

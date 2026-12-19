@@ -79,6 +79,8 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'base_url', 'setup_completed', 'generated_setup_token', 'encryption_key_backup_acknowledged',
     # pattern server consent and identity belong to this instance; its sync run state is flagged in the registry
     'community_consent', 'community_instance_id', 'community_sync_slot',
+    # the relay identity and its on/off switch belong to this instance
+    'culvert_enabled', 'culvert_server_url', 'culvert_route_token', 'culvert_instance_secret', 'culvert_slug_key',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration

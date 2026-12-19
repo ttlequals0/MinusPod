@@ -20,6 +20,7 @@ flask-limiter>=3.5.0
 gunicorn==27.0.1
 requests[socks]>=2.34.2         # PySocks, for a SOCKS URL in the YouTube proxy setting
 httpx==0.29.0
+websockets>=17.0                # Culvert relay client (outbound WebSocket)
 
 # HTML parsing (pricepertoken.com pricing scraper)
 beautifulsoup4>=4.15.0

@@ -302,6 +302,8 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',
+    # Culvert relay switch, URL and identity
+    'culvert_enabled', 'culvert_server_url', 'culvert_route_token', 'culvert_instance_secret', 'culvert_slug_key',
     # gPodder sync settings and run state; the demo never syncs
     'gpodder_enabled', 'gpodder_server_url', 'gpodder_username', 'gpodder_device_id',
     'gpodder_target_devices', 'gpodder_sync_subscribed', 'gpodder_sync_youtube', 'gpodder_sync_local',
