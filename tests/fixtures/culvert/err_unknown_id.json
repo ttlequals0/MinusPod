@@ -1,0 +1,53 @@
+{
+  "name": "err_unknown_id",
+  "contract": "0.1.0",
+  "description": "The app refers to an id that is not open: err unknown_id, and the socket stays open.",
+  "steps": [
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "1",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+        "user-agent": "MinusPod/0.0.0"
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 101,
+      "headers": {}
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "ready",
+        "protocol": 1,
+        "contract": "0.1.0",
+        "maxStreams": 8,
+        "windowBytes": 4194304,
+        "chunkBytes": 262144,
+        "idleExpiryDays": 90
+      }
+    },
+    {
+      "actor": "app",
+      "kind": "text",
+      "frame": {
+        "type": "end",
+        "id": 7
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "err",
+        "code": "unknown_id",
+        "id": 7
+      }
+    }
+  ]
+}

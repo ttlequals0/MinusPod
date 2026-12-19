@@ -1,0 +1,86 @@
+{
+  "name": "err_too_many_streams",
+  "contract": "0.1.0",
+  "description": "The app has no free worker: err too_many_streams before any res gives the listener 502 origin_error.",
+  "steps": [
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "1",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+        "user-agent": "MinusPod/0.0.0"
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 101,
+      "headers": {}
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "ready",
+        "protocol": 1,
+        "contract": "0.1.0",
+        "maxStreams": 8,
+        "windowBytes": 4194304,
+        "chunkBytes": 262144,
+        "idleExpiryDays": 90
+      }
+    },
+    {
+      "actor": "listener",
+      "kind": "http_request",
+      "method": "GET",
+      "path": "/r/a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4/episodes/0123456789abcdef/a1b2c3d4e5f6.mp3",
+      "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de",
+      "headers": {
+        "host": "culvert.minuspod.app",
+        "user-agent": "ExamplePodcastApp/1.0",
+        "accept": "*/*",
+        "accept-language": "en"
+      },
+      "ip": "203.0.113.7",
+      "stream": 1
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "req",
+        "id": 1,
+        "method": "GET",
+        "path": "/episodes/0123456789abcdef/a1b2c3d4e5f6.mp3",
+        "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de",
+        "headers": {
+          "user-agent": "ExamplePodcastApp/1.0",
+          "accept": "*/*"
+        },
+        "clientIp": "203.0.113.7"
+      }
+    },
+    {
+      "actor": "app",
+      "kind": "text",
+      "frame": {
+        "type": "err",
+        "code": "too_many_streams",
+        "id": 1
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "http_response",
+      "status": 502,
+      "headers": {
+        "x-culvert": "origin_error"
+      },
+      "body_b64": "",
+      "stream": 1
+    }
+  ]
+}

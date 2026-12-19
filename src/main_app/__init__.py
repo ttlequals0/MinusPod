@@ -381,6 +381,11 @@ def graceful_shutdown(signum, frame):
     logger.info(f"Received {sig_name} signal, initiating graceful shutdown...")
 
     shutdown_event.set()
+    # The relay socket closes now so the relay marks this instance offline, not after the drain.
+    try:
+        culvert_lifecycle.stop_active()
+    except Exception as exc:
+        logger.warning("culvert shutdown failed: %s", exc)
 
     deadline = time.monotonic() + drain_seconds
     owned = processing_queue.owned_active_run_ids()
@@ -754,6 +759,7 @@ from main_app.background import (
 from whisper_pool import set_background_role
 from podping_listener import podping_listener_loop
 import community_outbox
+import culvert_lifecycle
 import db_backup_service
 import stall_watchdog
 from status_service import reconcile_startup_state
@@ -798,6 +804,17 @@ def _log_missing_model_settings(db_instance):
             f"No model configured for: {', '.join(missing_models)}. "
             "Set them in Settings > AI models, or set OPENAI_MODEL and restart."
         )
+
+
+def _start_culvert(is_leader: bool):
+    """Start the relay lifecycle thread in the background leader; not under tests or the demo snapshot backend."""
+    if not (is_leader and _background_threads_enabled()):
+        return None
+    thread = threading.Thread(
+        target=culvert_lifecycle.culvert_loop, args=(app, db, shutdown_event), name='culvert-lifecycle', daemon=True)
+    thread.start()
+    logger.info("Started Culvert lifecycle thread (active only when culvert_enabled)")
+    return thread
 
 
 # Startup initialization (runs when module is imported by gunicorn)
@@ -903,6 +920,7 @@ def _startup():
             logger.info("Started podping listener thread (active only when podping_enabled)")
         else:
             logger.debug("Background threads not started")
+        _start_culvert(is_leader)
 
         # No inline initial RSS refresh: background_rss_refresh (started above)
         # staggers due feeds from its first tick, draining a fresh boot in batches;

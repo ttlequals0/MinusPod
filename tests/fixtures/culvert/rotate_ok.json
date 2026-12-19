@@ -1,0 +1,94 @@
+{
+  "name": "rotate_ok",
+  "contract": "0.1.0",
+  "description": "Secret rotation: the relay answers rotated, and the next connect uses the new secret.",
+  "steps": [
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "1",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+        "user-agent": "MinusPod/0.0.0"
+      },
+      "conn": "1"
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 101,
+      "headers": {},
+      "conn": "1"
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "ready",
+        "protocol": 1,
+        "contract": "0.1.0",
+        "maxStreams": 8,
+        "windowBytes": 4194304,
+        "chunkBytes": 262144,
+        "idleExpiryDays": 90
+      },
+      "conn": "1"
+    },
+    {
+      "actor": "app",
+      "kind": "text",
+      "frame": {
+        "type": "rotate",
+        "secret": "9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d"
+      },
+      "conn": "1"
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "rotated"
+      },
+      "conn": "1"
+    },
+    {
+      "actor": "app",
+      "kind": "close",
+      "code": 1000,
+      "conn": "1"
+    },
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "1",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d9a8b7c6d",
+        "user-agent": "MinusPod/0.0.0"
+      },
+      "conn": "2"
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 101,
+      "headers": {},
+      "conn": "2"
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "ready",
+        "protocol": 1,
+        "contract": "0.1.0",
+        "maxStreams": 8,
+        "windowBytes": 4194304,
+        "chunkBytes": 262144,
+        "idleExpiryDays": 90
+      },
+      "conn": "2"
+    }
+  ]
+}

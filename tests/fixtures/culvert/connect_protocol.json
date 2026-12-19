@@ -1,0 +1,25 @@
+{
+  "name": "connect_protocol",
+  "contract": "0.1.0",
+  "description": "The relay does not speak the requested protocol number: 426 and protocol.",
+  "steps": [
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "2",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+        "user-agent": "MinusPod/0.0.0"
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 426,
+      "headers": {
+        "x-culvert": "protocol"
+      }
+    }
+  ]
+}

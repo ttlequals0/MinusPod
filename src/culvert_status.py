@@ -1,0 +1,53 @@
+"""Thread-safe connection state of the Culvert relay client."""
+import threading
+from enum import Enum
+from typing import NamedTuple
+
+from utils.time import utc_now_iso
+
+
+class State(str, Enum):
+    DISABLED = 'disabled'
+    CONNECTING = 'connecting'
+    CONNECTED = 'connected'
+    RECONNECTING = 'reconnecting'
+    OFFLINE = 'offline'
+    LIMITED = 'limited'
+    ADDRESS_LOST = 'address_lost'
+    SECRET_REJECTED = 'secret_rejected'
+    IN_USE_ELSEWHERE = 'in_use_elsewhere'
+    VERSION_NOT_SUPPORTED = 'version_not_supported'
+
+
+class Snapshot(NamedTuple):
+    state: State
+    last_error: str | None  # short code, never carries a secret
+    last_connected_at: str | None
+    idle_expiry_days: int | None  # from the last ready frame
+
+
+class CulvertStatus:
+    """Holds the state, last error code, last connect time and the relay's idle expiry."""
+
+    def __init__(self, state: State = State.DISABLED):
+        self._lock = threading.Lock()
+        self._state = state
+        self._last_error = None
+        self._last_connected_at = None
+        self._idle_expiry_days = None
+
+    def set(self, state: State, error: str | None = None) -> None:
+        with self._lock:
+            self._state = state
+            if error is not None:
+                self._last_error = error
+
+    def connected(self, idle_expiry_days: int | None) -> None:
+        with self._lock:
+            self._state = State.CONNECTED
+            self._last_connected_at = utc_now_iso()
+            self._idle_expiry_days = idle_expiry_days
+
+    def snapshot(self) -> Snapshot:
+        with self._lock:
+            return Snapshot(self._state, self._last_error, self._last_connected_at, self._idle_expiry_days)

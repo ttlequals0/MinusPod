@@ -1,0 +1,170 @@
+{
+  "contract": "0.1.0",
+  "fixtures": [
+    {
+      "name": "connect_first",
+      "file": "connect_first.json",
+      "description": "A token the relay has never seen registers on its first authenticated connect."
+    },
+    {
+      "name": "connect_known",
+      "file": "connect_known.json",
+      "description": "A token with a stored secret hash reconnects with the same secret."
+    },
+    {
+      "name": "connect_bad_secret",
+      "file": "connect_bad_secret.json",
+      "description": "The secret does not match the registered hash: 401 and secret_rejected."
+    },
+    {
+      "name": "connect_expired",
+      "file": "connect_expired.json",
+      "description": "The token is tombstoned: 410 and expired."
+    },
+    {
+      "name": "connect_protocol",
+      "file": "connect_protocol.json",
+      "description": "The relay does not speak the requested protocol number: 426 and protocol."
+    },
+    {
+      "name": "connect_limited",
+      "file": "connect_limited.json",
+      "description": "The instance is banned, over a limit or registration is rate limited: 429 with Retry-After."
+    },
+    {
+      "name": "connect_replaced",
+      "file": "connect_replaced.json",
+      "description": "A second connect for the same token closes the first socket with 4001."
+    },
+    {
+      "name": "get_feed",
+      "file": "get_feed.json",
+      "description": "GET of a feed: 200, gzip-encoded body in two binary frames, one ack."
+    },
+    {
+      "name": "head_feed",
+      "file": "head_feed.json",
+      "description": "HEAD of an episode: res then end, no binary frames, Content-Length passes through."
+    },
+    {
+      "name": "get_range",
+      "file": "get_range.json",
+      "description": "Range request: 206 with Content-Range, four body bytes."
+    },
+    {
+      "name": "get_not_modified",
+      "file": "get_not_modified.json",
+      "description": "Conditional GET: 304 with ETag, no body."
+    },
+    {
+      "name": "get_origin_503",
+      "file": "get_origin_503.json",
+      "description": "Origin 503 with Retry-After (JIT processing) reaches the listener unchanged, with no X-Culvert."
+    },
+    {
+      "name": "get_redirect",
+      "file": "get_redirect.json",
+      "description": "Origin 302 with Location passes through; the relay does not follow it."
+    },
+    {
+      "name": "cancel",
+      "file": "cancel.json",
+      "description": "The listener disconnects mid-body: the relay sends cancel and the app sends nothing more for that id."
+    },
+    {
+      "name": "rotate_ok",
+      "file": "rotate_ok.json",
+      "description": "Secret rotation: the relay answers rotated, and the next connect uses the new secret."
+    },
+    {
+      "name": "rotate_failed",
+      "file": "rotate_failed.json",
+      "description": "The relay cannot store the new secret: err rotate_failed with no id, and the socket stays open."
+    },
+    {
+      "name": "two_streams",
+      "file": "two_streams.json",
+      "description": "Two listeners at once: ids 1 and 2 interleave on one socket."
+    },
+    {
+      "name": "window",
+      "file": "window.json",
+      "description": "With windowBytes 8 and chunkBytes 4 the app waits for an ack before it would exceed the window."
+    },
+    {
+      "name": "err_unknown_id",
+      "file": "err_unknown_id.json",
+      "description": "The app refers to an id that is not open: err unknown_id, and the socket stays open."
+    },
+    {
+      "name": "origin_error",
+      "file": "origin_error.json",
+      "description": "The app cannot produce a response: err origin_error, and the listener gets 502 with X-Culvert origin_error."
+    },
+    {
+      "name": "err_too_many_streams",
+      "file": "err_too_many_streams.json",
+      "description": "The app has no free worker: err too_many_streams before any res gives the listener 502 origin_error."
+    },
+    {
+      "name": "err_window_exceeded",
+      "file": "err_window_exceeded.json",
+      "description": "The app sends past windowBytes: the relay rejects the frame, sends err window_exceeded and aborts the response."
+    },
+    {
+      "name": "err_internal",
+      "file": "err_internal.json",
+      "description": "The relay fails on one stream: err internal with an id aborts that response only."
+    },
+    {
+      "name": "close_limited",
+      "file": "close_limited.json",
+      "description": "A limit trips on a live socket: the relay closes it with 4002."
+    },
+    {
+      "name": "close_protocol_error",
+      "file": "close_protocol_error.json",
+      "description": "A frame the relay cannot parse: err bad_frame with no id, then close 4003."
+    },
+    {
+      "name": "close_expired",
+      "file": "close_expired.json",
+      "description": "The registration expired while the socket was open: close 4004."
+    },
+    {
+      "name": "close_restart",
+      "file": "close_restart.json",
+      "description": "The relay restarts: close 1001, and the app reconnects with backoff."
+    },
+    {
+      "name": "listener_unknown_token",
+      "file": "listener_unknown_token.json",
+      "description": "A token with no registered hash: 404 from the Worker, no socket involved."
+    },
+    {
+      "name": "listener_expired",
+      "file": "listener_expired.json",
+      "description": "A tombstoned token: 410 expired from the Worker, no socket involved."
+    },
+    {
+      "name": "listener_offline",
+      "file": "listener_offline.json",
+      "description": "A registered instance with no socket: 503 offline with Retry-After 300."
+    },
+    {
+      "name": "listener_limited",
+      "file": "listener_limited.json",
+      "description": "A banned or over-limit instance: 429 limited with Retry-After."
+    },
+    {
+      "name": "listener_timeout",
+      "file": "listener_timeout.json",
+      "description": "No res within 30 seconds: the relay sends err timeout for the id and the listener gets 504 with X-Culvert timeout."
+    },
+    {
+      "name": "listener_method",
+      "file": "listener_method.json",
+      "description": "A method other than GET or HEAD: 405 from the Worker, no socket involved."
+    }
+  ]
+}

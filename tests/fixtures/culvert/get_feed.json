@@ -1,0 +1,126 @@
+{
+  "name": "get_feed",
+  "contract": "0.1.0",
+  "description": "GET of a feed: 200, gzip-encoded body in two binary frames, one ack.",
+  "steps": [
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "1",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+        "user-agent": "MinusPod/0.0.0"
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 101,
+      "headers": {}
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "ready",
+        "protocol": 1,
+        "contract": "0.1.0",
+        "maxStreams": 8,
+        "windowBytes": 4194304,
+        "chunkBytes": 262144,
+        "idleExpiryDays": 90
+      }
+    },
+    {
+      "actor": "listener",
+      "kind": "http_request",
+      "method": "GET",
+      "path": "/r/a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4/0123456789abcdef",
+      "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de",
+      "headers": {
+        "host": "culvert.minuspod.app",
+        "user-agent": "ExamplePodcastApp/1.0",
+        "accept": "*/*",
+        "accept-language": "en",
+        "accept-encoding": "gzip"
+      },
+      "ip": "203.0.113.7",
+      "stream": 1
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "req",
+        "id": 1,
+        "method": "GET",
+        "path": "/0123456789abcdef",
+        "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de",
+        "headers": {
+          "user-agent": "ExamplePodcastApp/1.0",
+          "accept": "*/*",
+          "accept-encoding": "gzip"
+        },
+        "clientIp": "203.0.113.7"
+      }
+    },
+    {
+      "actor": "app",
+      "kind": "text",
+      "frame": {
+        "type": "res",
+        "id": 1,
+        "status": 200,
+        "headers": {
+          "content-type": "application/rss+xml",
+          "content-encoding": "gzip",
+          "content-length": "26",
+          "etag": "\"a1\""
+        }
+      }
+    },
+    {
+      "actor": "app",
+      "kind": "binary",
+      "id": 1,
+      "payload_b64": "H4sIAAAAAAACA7Mp"
+    },
+    {
+      "actor": "app",
+      "kind": "binary",
+      "id": 1,
+      "payload_b64": "Ki7WtwMAZykovQYAAAA="
+    },
+    {
+      "actor": "relay",
+      "kind": "text",
+      "frame": {
+        "type": "ack",
+        "id": 1,
+        "bytes": 26
+      }
+    },
+    {
+      "actor": "app",
+      "kind": "text",
+      "frame": {
+        "type": "end",
+        "id": 1
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "http_response",
+      "status": 200,
+      "headers": {
+        "content-type": "application/rss+xml",
+        "content-encoding": "gzip",
+        "content-length": "26",
+        "etag": "\"a1\""
+      },
+      "body_b64": "H4sIAAAAAAACA7MpKi7WtwMAZykovQYAAAA=",
+      "stream": 1
+    }
+  ]
+}

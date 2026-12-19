@@ -1,0 +1,28 @@
+{
+  "name": "listener_unknown_token",
+  "contract": "0.1.0",
+  "description": "A token with no registered hash: 404 from the Worker, no socket involved.",
+  "steps": [
+    {
+      "actor": "listener",
+      "kind": "http_request",
+      "method": "GET",
+      "path": "/r/e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7/0123456789abcdef",
+      "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de",
+      "headers": {
+        "host": "culvert.minuspod.app",
+        "user-agent": "ExamplePodcastApp/1.0",
+        "accept": "*/*",
+        "accept-language": "en"
+      },
+      "ip": "203.0.113.7"
+    },
+    {
+      "actor": "relay",
+      "kind": "http_response",
+      "status": 404,
+      "headers": {},
+      "body_b64": ""
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "listener_offline",
+  "contract": "0.1.0",
+  "description": "A registered instance with no socket: 503 offline with Retry-After 300.",
+  "steps": [
+    {
+      "actor": "listener",
+      "kind": "http_request",
+      "method": "GET",
+      "path": "/r/a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4/0123456789abcdef",
+      "query": "key=feedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0defeedc0de",
+      "headers": {
+        "host": "culvert.minuspod.app",
+        "user-agent": "ExamplePodcastApp/1.0",
+        "accept": "*/*",
+        "accept-language": "en"
+      },
+      "ip": "203.0.113.7"
+    },
+    {
+      "actor": "relay",
+      "kind": "http_response",
+      "status": 503,
+      "headers": {
+        "x-culvert": "offline",
+        "retry-after": "300"
+      },
+      "body_b64": ""
+    }
+  ]
+}

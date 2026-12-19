@@ -1,0 +1,569 @@
+"""Outbound WebSocket to the Culvert relay: serves relayed feed requests through an injected dispatcher."""
+import json
+import logging
+import queue
+import random
+import re
+import socket
+import ssl
+import struct
+import threading
+import time
+from urllib.parse import urlsplit
+
+import certifi
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
+from websockets.sync.client import connect as ws_connect
+
+import culvert_contract
+from config import valid_server_url
+from culvert_identity import Identity
+from culvert_status import CulvertStatus, State
+from utils.app_version import app_user_agent
+
+logger = logging.getLogger('podcast.culvert.client')
+
+PROTOCOL_VERSION = 1
+CONNECT_PATH = '/v1/connect'
+# Control-frame ping every 30 s: well under the ~100 s idle limit of the relay's edge, and a dead peer is
+# noticed within PING_INTERVAL + PING_TIMEOUT. The relay answers pings from hibernation, so idle stays cheap.
+PING_INTERVAL_SECONDS = 30
+PING_TIMEOUT_SECONDS = 20
+OPEN_TIMEOUT_SECONDS = 10
+CLOSE_TIMEOUT_SECONDS = 2
+READY_TIMEOUT_SECONDS = 10
+MAX_FRAME_BYTES = 262144  # incoming frames are small JSON; a req carries at most a few KiB of headers
+MAX_STREAMS_CAP = 64
+BACKOFF_BASE_SECONDS = 1.0
+BACKOFF_CAP_SECONDS = 300.0
+STABLE_SECONDS = 60.0  # a connection this old resets the backoff
+OFFLINE_AFTER_FAILURES = 3
+LIMITED_DEFAULT_SECONDS = 3600
+LIMITED_MIN_SECONDS = 60
+LIMITED_MAX_SECONDS = 86400
+VERSION_RECHECK_SECONDS = 3600
+STOP_JOIN_SECONDS = 5.0
+CLOSE_STEP_SECONDS = 1.5
+MAX_ID = 4294967295
+_ID_HEADER = struct.Struct('>I')
+_HEX64 = re.compile(r'[0-9a-f]{64}')
+_ERROR_CODE = re.compile(r'[a-z_]{1,32}')
+
+
+class _RedactingFilter(logging.Filter):
+    """Keeps websockets from logging handshake headers: drops below WARNING and masks 64-hex values."""
+
+    def filter(self, record):
+        if record.levelno < logging.WARNING:
+            return False
+        record.msg = _HEX64.sub('[redacted]', record.getMessage())
+        record.args = None
+        record.exc_info = record.exc_text = None
+        return True
+
+
+ws_logger = logging.getLogger('podcast.culvert.ws')
+ws_logger.addFilter(_RedactingFilter())
+
+
+def connect_uri(server_url: str) -> str:
+    """The relay's WebSocket URL for a validated server URL; https becomes wss, loopback http becomes ws."""
+    if not valid_server_url(server_url):
+        raise ValueError('invalid culvert server url')
+    parts = urlsplit(server_url)
+    scheme = 'wss' if parts.scheme == 'https' else 'ws'
+    return f'{scheme}://{parts.netloc}{parts.path.rstrip("/")}{CONNECT_PATH}'
+
+
+def _tls_context():
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _positive_int(value, ceiling=None):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return min(value, ceiling) if ceiling else value
+
+
+def _close_code(exc):
+    frame = exc.rcvd or exc.sent
+    return frame.code if frame else None
+
+
+def _retry_after(headers):
+    try:
+        return int(headers.get('Retry-After', ''))
+    except (TypeError, ValueError):
+        return None
+
+
+class _Stream:
+    """One relayed request: its flow-control window and cancellation."""
+
+    def __init__(self, stream_id, window_bytes):
+        self.id = stream_id
+        self._window = window_bytes
+        self._unacked = 0
+        self._cancelled = False
+        self._response = None
+        self._cond = threading.Condition()
+
+    @property
+    def cancelled(self):
+        return self._cancelled
+
+    def reserve(self, nbytes):
+        """Block until nbytes fit in the window; False when the stream was cancelled meanwhile."""
+        with self._cond:
+            while not self._cancelled and self._unacked + nbytes > self._window:
+                self._cond.wait()
+            if self._cancelled:
+                return False
+            self._unacked += nbytes
+            return True
+
+    def ack(self, nbytes):
+        with self._cond:
+            self._unacked = max(0, self._unacked - nbytes)
+            self._cond.notify_all()
+
+    def attach(self, response):
+        """Record the response to close on cancel; False when the stream is already cancelled."""
+        with self._cond:
+            if self._cancelled:
+                return False
+            self._response = response
+            return True
+
+    def cancel(self):
+        """Stop the stream and wake its worker; returns the response to close the first time only."""
+        with self._cond:
+            if self._cancelled:
+                return None
+            self._cancelled = True
+            response, self._response = self._response, None
+            self._cond.notify_all()
+            return response
+
+
+class _Limits:
+    def __init__(self, max_streams, window_bytes, chunk_bytes, idle_expiry_days):
+        self.max_streams = max_streams
+        self.window_bytes = window_bytes
+        self.chunk_bytes = chunk_bytes
+        self.idle_expiry_days = idle_expiry_days
+        self.piece_bytes = min(chunk_bytes, window_bytes)
+
+
+def _limits_from_ready(frame, worker_limit=None):
+    max_streams = _positive_int(frame.get('maxStreams'), MAX_STREAMS_CAP)
+    window = _positive_int(frame.get('windowBytes'))
+    chunk = _positive_int(frame.get('chunkBytes'))
+    if None in (max_streams, window, chunk):
+        return None
+    if worker_limit is not None:
+        max_streams = min(max_streams, max(0, worker_limit))
+    days = frame.get('idleExpiryDays')
+    return _Limits(max_streams, window, chunk, days if _positive_int(days) else None)
+
+
+class _Session:
+    """One open socket: a single writer, a worker per stream slot and the reader loop."""
+
+    def __init__(self, ws, limits, dispatcher):
+        self._ws = ws
+        self._limits = limits
+        self._dispatcher = dispatcher
+        self._lock = threading.Lock()
+        self._streams = {}
+        self._out = queue.SimpleQueue()
+        self._tasks = queue.SimpleQueue()
+        self._closers = []
+        self._threads = [threading.Thread(target=self._write_loop, name='culvert-writer', daemon=True)]
+        for index in range(limits.max_streams):
+            self._threads.append(threading.Thread(target=self._work_loop, name=f'culvert-stream-{index}', daemon=True))
+        self._dead = False
+        for thread in self._threads:
+            thread.start()
+
+    def run_reader(self):
+        """Dispatch frames until the socket closes; returns the close code or None."""
+        try:
+            while True:
+                message = self._ws.recv()
+                if isinstance(message, str):
+                    self._on_text(message)
+        except ConnectionClosed as exc:
+            return _close_code(exc)
+
+    def abort(self, join_seconds=2.0):
+        """Cancel every stream, stop the writer and workers, and wait briefly for them."""
+        with self._lock:
+            self._dead = True
+            streams = list(self._streams.values())
+        for stream in streams:
+            self._cancel(stream)
+        self._out.put(None)
+        for _ in range(self._limits.max_streams):
+            self._tasks.put(None)
+        deadline = time.monotonic() + join_seconds
+        with self._lock:
+            closers = list(self._closers)
+        for thread in self._threads + closers:
+            thread.join(max(0.0, deadline - time.monotonic()))
+
+    def _on_text(self, text):
+        try:
+            frame = json.loads(text)
+        except ValueError:
+            return
+        if not isinstance(frame, dict):
+            return
+        kind = frame.get('type')
+        stream_id = frame.get('id')
+        valid_id = isinstance(stream_id, int) and not isinstance(stream_id, bool) and 1 <= stream_id <= MAX_ID
+        if kind == 'req' and valid_id:
+            self._on_req(stream_id, frame)
+        elif kind == 'ack' and valid_id:
+            stream = self._stream(stream_id)
+            nbytes = frame.get('bytes')
+            if stream and isinstance(nbytes, int) and not isinstance(nbytes, bool) and nbytes > 0:
+                stream.ack(nbytes)
+        elif kind in ('cancel', 'err') and valid_id:
+            stream = self._stream(stream_id)
+            if stream:
+                self._cancel(stream)
+        elif kind == 'err':
+            code = frame.get('code')
+            logger.warning('Culvert relay reported error %s', code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else 'unknown')
+
+    def _stream(self, stream_id):
+        with self._lock:
+            return self._streams.get(stream_id)
+
+    def _on_req(self, stream_id, frame):
+        with self._lock:
+            if self._dead or stream_id in self._streams:
+                return
+            full = len(self._streams) >= self._limits.max_streams
+            stream = None if full else _Stream(stream_id, self._limits.window_bytes)
+            if stream:
+                self._streams[stream_id] = stream
+        if stream is None:
+            self._enqueue(None, self._frame('err', stream_id, code='too_many_streams'))
+        else:
+            self._tasks.put((stream, frame))
+
+    def _cancel(self, stream):
+        response = stream.cancel()
+        if response is not None:
+            self._close_async(response)
+
+    def _close_async(self, response):
+        thread = threading.Thread(target=self._close_response, args=(response,), name='culvert-close', daemon=True)
+        with self._lock:
+            self._closers = [t for t in self._closers if t.is_alive()] + [thread]
+        thread.start()
+
+    @staticmethod
+    def _close_response(response):
+        try:
+            response.close()
+        except Exception as exc:
+            logger.warning('Culvert response close failed: %s', type(exc).__name__)
+
+    @staticmethod
+    def _frame(kind, stream_id, **fields):
+        return json.dumps({'type': kind, 'id': stream_id, **fields}, separators=(',', ':'))
+
+    def _enqueue(self, stream, data):
+        """Queue a frame for the writer; frames of a cancelled stream are dropped there."""
+        self._out.put((stream, data))
+
+    def _write_loop(self):
+        while True:
+            item = self._out.get()
+            if item is None:
+                return
+            stream, data = item
+            if stream is not None and stream.cancelled:
+                continue
+            try:
+                self._ws.send(data)
+            except Exception as exc:
+                logger.info('Culvert socket write failed: %s', type(exc).__name__)
+                _force_close(self._ws)
+                return
+
+    def _work_loop(self):
+        while True:
+            task = self._tasks.get()
+            if task is None:
+                return
+            stream, request = task
+            try:
+                self._serve(stream, request)
+            except Exception as exc:
+                logger.error('Culvert stream failed: %s', type(exc).__name__)
+                self._enqueue(stream, self._frame('err', stream.id, code='internal'))
+            finally:
+                with self._lock:
+                    self._streams.pop(stream.id, None)
+
+    def _serve(self, stream, request):
+        sid = stream.id
+        method, path, query = request.get('method'), request.get('path'), request.get('query')
+        headers, client_ip = request.get('headers'), request.get('clientIp')
+        if (not isinstance(method, str) or not isinstance(path, str) or not isinstance(query, str)
+                or not isinstance(headers, dict) or not isinstance(client_ip, str)):
+            self._enqueue(stream, self._frame('err', sid, code='origin_error'))
+            return
+        try:
+            response = self._dispatcher(method, path, query, headers, client_ip, self._limits.chunk_bytes)
+        except Exception as exc:
+            logger.error('Culvert dispatch raised: %s', type(exc).__name__)
+            response = None
+        try:
+            if response is None or getattr(response, 'failed', False):
+                self._enqueue(stream, self._frame('err', sid, code='origin_error'))
+                return
+            if not stream.attach(response):
+                return
+            self._enqueue(stream, self._frame('res', sid, status=response.status, headers=dict(response.headers)))
+            self._send_body(stream, response, method)
+        finally:
+            if response is not None:
+                self._close_response(response)
+
+    def _send_body(self, stream, response, method):
+        sid = stream.id
+        piece_bytes = self._limits.piece_bytes
+        try:
+            if method != 'HEAD':
+                for chunk in response.body:
+                    view = memoryview(chunk)
+                    for start in range(0, len(view), piece_bytes):
+                        piece = view[start:start + piece_bytes]
+                        if not stream.reserve(len(piece)):
+                            return
+                        self._enqueue(stream, _ID_HEADER.pack(sid) + bytes(piece))
+                    if stream.cancelled:
+                        return
+        except Exception as exc:
+            logger.error('Culvert response body failed: %s', type(exc).__name__)
+            self._enqueue(stream, self._frame('err', sid, code='internal'))
+            return
+        if stream.cancelled:
+            return
+        if getattr(response, 'failed', False):
+            self._enqueue(stream, self._frame('err', sid, code='internal'))
+        else:
+            self._enqueue(stream, self._frame('end', sid))
+
+
+def _force_close(ws):
+    """Close the socket without waiting on a peer or a blocked writer."""
+    try:
+        ws.socket.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    ws.close_socket()
+
+
+def _close_normally(ws):
+    """Send close 1000, bounded: a writer stuck on a full socket must not hold shutdown."""
+    closer = threading.Thread(target=ws.close, args=(1000,), name='culvert-close-ws', daemon=True)
+    closer.start()
+    closer.join(CLOSE_STEP_SECONDS)
+    if closer.is_alive():
+        _force_close(ws)
+        closer.join(CLOSE_STEP_SECONDS)
+
+
+class CulvertClient:
+    """Keeps one socket to the relay open, reconnecting by policy, and answers relayed requests."""
+
+    def __init__(self, server_url, identity: Identity, dispatcher, *, status: CulvertStatus | None = None,
+                 wait=None, clock=time.monotonic, rng=random.random, connect_fn=ws_connect, worker_limit=None):
+        self._uri = connect_uri(server_url)
+        self._identity = identity
+        self._dispatcher = dispatcher
+        self.status = status or CulvertStatus()
+        self._stop = threading.Event()
+        self._wait = wait or self._stop.wait
+        self._clock = clock
+        self._rng = rng
+        self._connect = connect_fn
+        self._worker_limit = worker_limit
+        self._thread = None
+        self._lock = threading.Lock()
+        self._ws = None
+        self._session = None
+        self._failures = 0
+        self._ever_connected = False
+        self._retry_after_hint = None
+        self.terminal = False
+
+    @property
+    def stopping(self):
+        return self._stop.is_set()
+
+    def start(self):
+        with self._lock:
+            if self._thread is not None:
+                return
+            self._thread = threading.Thread(target=self._run, name='culvert-client', daemon=True)
+        self.status.set(State.CONNECTING)
+        self._thread.start()
+
+    def stop(self):
+        """Close with 1000, cancel in-flight streams and join; safe to call more than once."""
+        self._stop.set()
+        with self._lock:
+            ws, session, thread = self._ws, self._session, self._thread
+        if session is not None:
+            session.abort(join_seconds=1.0)
+        if ws is not None:
+            _close_normally(ws)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(STOP_JOIN_SECONDS)
+
+    def _set(self, state, error=None):
+        self.status.set(state, error)
+        logger.info('Culvert %s%s', state.value, f' ({error})' if error else '')
+
+    def _run(self):
+        while not self._stop.is_set():
+            delay = self._attempt()
+            if delay is None:
+                self.terminal = not self._stop.is_set()
+                return
+            if self._wait(delay):
+                return
+
+    def _backoff(self, error):
+        self._failures += 1
+        ceiling = min(BACKOFF_CAP_SECONDS, BACKOFF_BASE_SECONDS * 2 ** (self._failures - 1))
+        state = State.OFFLINE if self._failures >= OFFLINE_AFTER_FAILURES else State.RECONNECTING
+        self._set(state, error)
+        return ceiling / 2 + self._rng() * ceiling / 2
+
+    def _attempt(self):
+        """One connect and serve cycle; returns the wait before the next one, or None to stop."""
+        if self._ever_connected or self._failures:
+            self.status.set(State.RECONNECTING)
+        try:
+            ws = self._connect(
+                self._uri,
+                ssl=_tls_context() if self._uri.startswith('wss:') else None,
+                additional_headers={
+                    'X-Culvert-Protocol': str(PROTOCOL_VERSION),
+                    'X-Culvert-Token': self._identity.route_token,
+                    'X-Culvert-Secret': self._identity.instance_secret,
+                },
+                user_agent_header=app_user_agent(),
+                compression=None,
+                open_timeout=OPEN_TIMEOUT_SECONDS,
+                close_timeout=CLOSE_TIMEOUT_SECONDS,
+                ping_interval=PING_INTERVAL_SECONDS,
+                ping_timeout=PING_TIMEOUT_SECONDS,
+                max_size=MAX_FRAME_BYTES,
+                logger=ws_logger,
+                legacy=True,
+            )
+        except InvalidStatus as exc:
+            return self._on_rejected(exc.response)
+        except (OSError, TimeoutError, InvalidHandshake) as exc:
+            return self._backoff(f'connect_{type(exc).__name__}')
+        with self._lock:
+            self._ws = ws
+        if self._stop.is_set():
+            _close_normally(ws)
+            return None
+        try:
+            return self._serve(ws)
+        finally:
+            with self._lock:
+                self._ws = self._session = None
+            _force_close(ws)
+
+    def _on_rejected(self, response):
+        code = response.status_code
+        marker = response.headers.get('X-Culvert')
+        if code == 401 and marker == 'secret_rejected':
+            self._set(State.SECRET_REJECTED, 'secret_rejected')
+            return None
+        if code == 410 and marker == 'expired':
+            self._set(State.ADDRESS_LOST, 'expired')
+            return None
+        if code == 426 and marker == 'protocol':
+            self._set(State.VERSION_NOT_SUPPORTED, 'protocol')
+            return VERSION_RECHECK_SECONDS
+        if code == 429:
+            hint = _retry_after(response.headers)
+            self._retry_after_hint = None if hint is None else min(max(hint, LIMITED_MIN_SECONDS), LIMITED_MAX_SECONDS)
+            self._set(State.LIMITED, 'limited')
+            return self._retry_after_hint or LIMITED_DEFAULT_SECONDS
+        return self._backoff('bad_request' if code == 400 else f'http_{code}')
+
+    def _read_ready(self, ws):
+        """The limits from the relay's first frame, or an (error, delay) failure tuple."""
+        try:
+            frame = json.loads(ws.recv(timeout=READY_TIMEOUT_SECONDS))
+        except TimeoutError:
+            return None, 'ready_timeout'
+        except (ValueError, TypeError):
+            return None, 'bad_ready'
+        if not isinstance(frame, dict) or frame.get('type') != 'ready':
+            return None, 'bad_ready'
+        if frame.get('protocol') != PROTOCOL_VERSION or culvert_contract.paused_reason(frame.get('contract')):
+            return None, 'version_not_supported'
+        limits = _limits_from_ready(frame, self._worker_limit)
+        return (limits, None) if limits else (None, 'bad_ready')
+
+    def _serve(self, ws):
+        try:
+            limits, error = self._read_ready(ws)
+        except ConnectionClosed as exc:
+            return self._on_closed(_close_code(exc), 0.0)
+        if limits is None:
+            _close_normally(ws)
+            if error == 'version_not_supported':
+                self._set(State.VERSION_NOT_SUPPORTED, 'contract_mismatch')
+                return VERSION_RECHECK_SECONDS
+            return self._backoff(error)
+        session = _Session(ws, limits, self._dispatcher)
+        with self._lock:
+            self._session = session
+        if self._stop.is_set():
+            session.abort()
+            return None
+        self._ever_connected = True
+        self.status.connected(limits.idle_expiry_days)
+        logger.info('Culvert connected')
+        started = self._clock()
+        try:
+            code = session.run_reader()
+        finally:
+            session.abort()
+        return self._on_closed(code, self._clock() - started)
+
+    def _on_closed(self, code, lived_seconds):
+        if self._stop.is_set():
+            return None
+        if lived_seconds >= STABLE_SECONDS:
+            self._failures = 0
+        if code == 4001:
+            self._set(State.IN_USE_ELSEWHERE, 'replaced')
+            return None
+        if code == 4004:
+            self._set(State.ADDRESS_LOST, 'expired')
+            return None
+        if code == 4002:
+            self._set(State.LIMITED, 'limited')
+            return self._retry_after_hint or LIMITED_DEFAULT_SECONDS
+        if code == 4003:
+            return self._backoff('protocol_error')
+        if code == 1001:
+            return self._backoff('relay_restart')
+        return self._backoff(f'closed_{code}' if code else 'connection_lost')
