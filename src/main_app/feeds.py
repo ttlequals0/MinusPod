@@ -239,8 +239,9 @@ def _parse_backoff_skip(slug: str, backoff: float) -> RefreshOutcome:
               f'{backoff / 60:.0f} min')
 
 
-def _record_parse_failure(slug: str, podcast=None) -> float:
+def _record_parse_failure(slug: str, podcast=None, log: bool = True) -> float:
     """Bump the feed's consecutive unparseable-body counter and return the backoff now in effect.
+    log=False leaves the warning to a caller that reports the failure itself.
     Separate from the alerting refresh-failure counter: a fetch that never reached
     the parser must not extend this one."""
     try:
@@ -248,9 +249,10 @@ def _record_parse_failure(slug: str, podcast=None) -> float:
         db.update_podcast(slug, parse_failure_count=count,
                           last_parse_failure_at=utc_now_iso())
         backoff = _parse_backoff_seconds(count)
-        refresh_logger.warning(
-            f"[{slug}] Feed body unparseable {count} time(s) in a row; "
-            f"holding forced full fetches after a 304 for {backoff / 60:.0f} min")
+        if log:
+            refresh_logger.warning(
+                f"[{slug}] Feed body unparseable {count} time(s) in a row; "
+                f"holding forced full fetches after a 304 for {backoff / 60:.0f} min")
         return backoff
     except Exception:
         refresh_logger.exception(f"[{slug}] Failed to record parse failure")
@@ -494,7 +496,9 @@ def _discover_and_queue(slug, podcast, feed_content, parsed_feed, channel_elem):
 
 
 def _discover_partial(slug, podcast, refetch_body, first_body):
-    """Discovery only from a cut-off body's complete leading items; (0, 0) when none or on failure."""
+    """Discovery only from a cut-off body's complete leading items.
+
+    Returns (inserted, queued, complete_items_used); all 0 when none or on failure."""
     # Not a refresh: the served feed is rebuilt from the whole document, so metadata, the
     # served RSS and the stored validators stay untouched. A failure here must not hide
     # the parse failure already recorded.
@@ -502,16 +506,16 @@ def _discover_partial(slug, podcast, refetch_body, first_body):
         partial = ((refetch_body and rss_parser.parse_truncated_feed(refetch_body, source=slug))
                    or rss_parser.parse_truncated_feed(first_body, source=slug))
         if not partial:
-            return 0, 0
+            return 0, 0, 0
         feed, document = partial
         inserted, queued = _discover_and_queue(
             slug, podcast, document, feed, rss_parser.find_channel_element(document))
         refresh_logger.info(
             f"[{slug}] Truncated feed: {len(feed.entries)} complete item(s) used for discovery")
-        return inserted, queued
+        return inserted, queued, len(feed.entries)
     except Exception:
         refresh_logger.exception(f"[{slug}] Discovery from truncated feed failed")
-        return 0, 0
+        return 0, 0, 0
 
 
 def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
@@ -692,15 +696,22 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                 parsed_feed = rss_parser.parse_feed(feed_content, source=slug)
         if not parsed_feed or (not parsed_feed.feed and not parsed_feed.entries
                                and getattr(parsed_feed, 'bozo', False)):
-            refresh_logger.error(f"[{slug}] Fetched feed could not be parsed as RSS")
-            parse_error = ('Fetched feed could not be parsed as RSS (the URL '
-                           'may be returning an error page)')
-            if record_failure:
-                backoff = _record_parse_failure(slug, podcast=podcast)
-                parse_error += f'; holding forced full fetches after a 304 for {backoff / 60:.0f} min'
-                _record_refresh_failure(slug, parse_error, podcast=podcast)
-            inserted, queued_count = (0, 0) if parsed_feed else _discover_partial(
+            inserted, queued_count, used = (0, 0, 0) if parsed_feed else _discover_partial(
                 slug, podcast, feed_content, first_body)
+            if used:
+                parse_error = (f'Feed body was cut short ({len(feed_content or first_body)} bytes); '
+                               f'used {used} complete item(s)')
+            else:
+                refresh_logger.error(f"[{slug}] Fetched feed could not be parsed as RSS")
+                parse_error = ('Fetched feed could not be parsed as RSS (the URL '
+                               'may be returning an error page)')
+            if record_failure:
+                backoff = _record_parse_failure(slug, podcast=podcast, log=not used)
+                backoff_note = f'holding forced full fetches after a 304 for {backoff / 60:.0f} min'
+                parse_error += f'{", " if used else "; "}{backoff_note}'
+                _record_refresh_failure(slug, parse_error, podcast=podcast)
+            if used:
+                refresh_logger.warning(f"[{slug}] {parse_error}")
             status_service.complete_feed_refresh(slug, 0)
             _refresh_coalesce.invalidate(slug)
             return RefreshOutcome(False, 'parse_failed', inserted, queued_count, error=parse_error)

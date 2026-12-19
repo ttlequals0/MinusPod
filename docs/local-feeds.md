@@ -68,7 +68,7 @@ POST /api/v1/feeds/{slug}/episodes
 
 Multipart form: `audio` (required, `.mp3` only, up to 1 GB), plus optional `title`, `season`, `episode`, `publishedAt`, `description`, and `artwork`.
 
-- Season defaults to 1; episode defaults to one past the highest existing episode number in that season.
+- Season (Default: 1) and episode (Default: one past the highest existing episode number in that season).
 - The pair mints an episode id of the form `s01e05`. MinusPod refuses to overwrite an existing id (409); use bulk import with `overwrite: true` for that.
 
 After upload:
@@ -224,7 +224,7 @@ Until an episode is processed, its enclosure URL is unversioned, which triggers 
 
 ## Served feed size
 
-Local feeds serve every episode by default, so the served RSS includes the whole archive. Set `maxEpisodes` (`PATCH /api/v1/feeds/{slug}`) to trim to the newest N; 0 or unset serves everything. The ceiling is 10000 episodes. On subscribed feeds the same field stays clamped to 10-500.
+Local feeds serve every episode, so the served RSS includes the whole archive. Set `maxEpisodes` (Default: unset, serves everything) on `PATCH /api/v1/feeds/{slug}` to trim to the newest N; 0 also serves everything. The ceiling is 10000 episodes. On subscribed feeds the same field stays clamped to 10-500.
 
 A 1000-episode archive runs roughly 1.5-2 MB of XML per request, which current podcast apps handle. A few older or resource-constrained ones may not, so set a cap if a listener reports their app failing to load the feed.
 

@@ -3,11 +3,12 @@
 Every /api/v1 route must be listed here. Use TOKEN_ALLOWED only if it exposes no operator
 credential and changes none; otherwise add it to SESSION_ONLY_ENDPOINTS in api/auth_state.py.
 """
+from api.auth_state import APP_PAIRING_ENDPOINTS
 
 PUBLIC_ENDPOINTS = frozenset({
     'api.health_check', 'api.health_live', 'api.auth_status', 'api.auth_login',
     'api.status_stream', 'api.get_artwork',
-})
+}) | APP_PAIRING_ENDPOINTS  # launcher secret or pairing token, never a session
 
 TOKEN_ALLOWED = frozenset({
     'api.account_affected_runs',

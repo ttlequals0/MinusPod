@@ -73,7 +73,7 @@ If the failover attempt also fails, its error determines offline-queue deferral 
 
 ## Health probes
 
-A background check probes enabled targets at the configured **Probe interval** (`failoverProbeIntervalMinutes`, 1-60 minutes, default 5).
+A background check probes enabled targets at the configured **Probe interval** (`failoverProbeIntervalMinutes`, 1-60 minutes, Default: 5).
 
 - LLM probes require a successful response with a valid model catalog or provider-specific key metadata. Malformed responses, authentication failures, timeouts, and throttling do not count as healthy.
   - An OpenAI-compatible or Ollama endpoint must answer `GET /models` with a `data` list, as for model discovery and Test Connection. An endpoint without one probes unhealthy and fails over after two probes.
@@ -85,9 +85,9 @@ A background check probes enabled targets at the configured **Probe interval** (
   - A probe that finds local processing busy leaves the healthy and failed counts unchanged. A failover-model decode does not invalidate a probe of the original model.
   - When the failover transcriber is also local with a different model, each recovery probe loads the original model between episodes: expect one extra model load per probe interval until recovery.
 
-Two consecutive failed probes of an original provider trigger automatic failover. Recovery requires **N consecutive healthy probes** of that provider (**Recovery probes**, `failoverRecoveryProbes`, 1-10, default 3). Results from before the failover or from an obsolete provider configuration cannot recover it. A manual failover stays active until cancelled.
+Two consecutive failed probes of an original provider trigger automatic failover. Recovery requires **N consecutive healthy probes** of that provider (**Recovery probes**, `failoverRecoveryProbes`, 1-10, Default: 3). Results from before the failover or from an obsolete provider configuration cannot recover it. A manual failover stays active until cancelled.
 
-An eligible failed processing call triggers failover immediately after its normal retries, without waiting for two failed probes. Before processing, MinusPod rechecks the endpoints the run needs. MinusPod does so when their cached probes are older than the interval or no longer match the provider configuration, failover state, or local transcription outcome. Scheduled checks keep probing the original providers so automatic recovery can occur while work uses failover endpoints.
+An eligible failed processing call triggers failover immediately after its normal retries, without waiting for two failed probes. Before processing, MinusPod rechecks the endpoints the run needs when their cached probes are older than the interval or no longer match the provider configuration, failover state, or local transcription outcome. Scheduled checks keep probing the original providers so automatic recovery can occur while work uses failover endpoints.
 
 ## Manual control
 
@@ -125,7 +125,7 @@ curl -s -X POST http://your-server:8000/api/v1/failover/probe \
 - If a state change cannot be saved, trigger and cancel return `503 failover_transition_failed`. Repeating an already-applied action succeeds without duplicating its event.
 - A manual trigger on a target with no failover configured returns `409 failover_not_configured`.
 - Triggering `llm-b` while Provider B is disabled returns `409 failover_target_disabled`. Disabling Provider B in Settings also cancels any active Provider B failover.
-- Triggering an already-active automatic failover by hand upgrades it to manual, so it no longer auto-recovers on healthy probes. Cancelling with `source=manual` (the API default) clears either kind.
+- Triggering an already-active automatic failover by hand upgrades it to manual, so it no longer auto-recovers on healthy probes. Cancelling with `source=manual` (Default) clears either kind.
 - `POST /failover/probe` also re-drives deferred episodes right away when a probe records a target's recovery, instead of waiting for the next maintenance tick.
 
 `POST /api/v1/settings/providers/failover/test-connection` and `POST /api/v1/settings/providers/failover-whisper/test-connection` validate the saved (or not-yet-saved, via the request body) failover configuration, like the Provider B and Whisper test-connection routes. See [API & Webhooks](api-and-webhooks.md#api) for the full route list, including `GET /api/v1/settings/models?slot=failover` for the failover model catalog.
@@ -134,7 +134,7 @@ curl -s -X POST http://your-server:8000/api/v1/failover/probe \
 
 All settings are under `PUT /api/v1/settings/ad-detection`; database-only, no environment variable backing.
 
-**LLM failover** (`failoverLlmEnabled`, default off):
+**LLM failover** (`failoverLlmEnabled`, Default: off):
 
 | Payload key | Kind / range | Default |
 |---|---|---|
@@ -151,7 +151,7 @@ All settings are under `PUT /api/v1/settings/ad-detection`; database-only, no en
 
 `GET /api/v1/settings` reports `failoverLlmApiKeyConfigured` (boolean) instead of the key. Failover is considered configured once it is enabled, a provider type is set, and a detection model is set.
 
-**Transcriber failover** (`failoverWhisperEnabled`, default off):
+**Transcriber failover** (`failoverWhisperEnabled`, Default: off):
 
 | Payload key | Kind / range | Default |
 |---|---|---|

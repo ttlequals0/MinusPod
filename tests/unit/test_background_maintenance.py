@@ -259,6 +259,7 @@ class TestGeoLookupThread:
         fake_db = MagicMock()
         fake_db.reset_orphaned_queue_items.return_value = (0, 0)
         fake_db.reset_failed_queue_items.return_value = 0
+        fake_db.clear_expired_failed_queue_items.return_value = 0
         monkeypatch.setattr(background, 'db', fake_db)
         monkeypatch.setattr(background, 'reset_stuck_processing_episodes', lambda: None)
         monkeypatch.setattr(background, '_run_tick', lambda fn, name: None)
@@ -271,6 +272,7 @@ class TestGeoLookupThread:
         fake_db = MagicMock()
         fake_db.reset_orphaned_queue_items.return_value = (0, 0)
         fake_db.reset_failed_queue_items.return_value = 0
+        fake_db.clear_expired_failed_queue_items.return_value = 0
         monkeypatch.setattr(background, 'db', fake_db)
         monkeypatch.setattr(background, 'reset_stuck_processing_episodes', lambda: None)
         monkeypatch.setattr(background, '_run_tick', lambda fn, name: None)
@@ -379,6 +381,7 @@ def test_the_maintenance_tick_starts_the_upgrade_steps(monkeypatch):
     fake_db = MagicMock()
     fake_db.reset_orphaned_queue_items.return_value = (0, 0)
     fake_db.reset_failed_queue_items.return_value = 0
+    fake_db.clear_expired_failed_queue_items.return_value = 0
     monkeypatch.setattr(background, 'db', fake_db)
     background._run_maintenance_tick(MagicMock())
     assert started == [1]

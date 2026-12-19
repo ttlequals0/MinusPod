@@ -4,7 +4,7 @@
 
 ---
 
-Off by default. A suggestion changes a pattern only after you approve it, except a split or text-only trim on a new pattern when [Fix new patterns automatically](#fix-new-patterns-automatically) is on.
+Pattern Cleanup (Default: off) suggests changes, and a suggestion changes a pattern only after you approve it, except a split or text-only trim on a new pattern when [Fix new patterns automatically](#fix-new-patterns-automatically) is on.
 
 ## Contents
 
@@ -57,11 +57,11 @@ Up to 50 patterns run as one run. More are cleaned by one background worker in c
 
 Settings > Detection > Pattern cleanup has:
 
-- **Enable scheduled cleanup** - turns the cron schedule on or off. Run now works either way.
-- **Schedule** - a 5-field cron expression, interpreted as UTC. Default `0 4 * * 0` (weekly, Sunday 04:00).
+- **Enable scheduled cleanup** (Default: off) - turns the cron schedule on or off. Run now works either way.
+- **Schedule** - a 5-field cron expression, interpreted as UTC (Default: `0 4 * * 0`, weekly, Sunday 04:00).
 - **Cleanup Provider** / **Cleanup Model** - which credential slot and model review the patterns. Left blank, both inherit the detection stage's slot and model. A System One route is not supported: enabling cleanup or starting a run is blocked until you choose a chat provider and model. A higher-quality model than your everyday detection model is recommended, since cleanup runs rarely.
-- **Patterns per run** - how many patterns one run sends to the model, 1 to 200, default 25. Patterns never reviewed go first, then patterns whose reviews failed. Statistics checks cover all active learned patterns without model calls.
-- **Retire after (days unused)** - how long without a match before cleanup suggests retiring a pattern, 7 to 3650 days, default 90.
+- **Patterns per run** - how many patterns one run sends to the model, 1 to 200 (Default: 25). Patterns never reviewed go first, then patterns whose reviews failed. Statistics checks cover all active learned patterns without model calls.
+- **Retire after (days unused)** - how long without a match before cleanup suggests retiring a pattern, 7 to 3650 days (Default: 90).
 
 Save configuration changes before starting a run. Run now and Force recheck
 all use the saved provider, model, and batch size.
@@ -80,7 +80,7 @@ failover retries.
 
 ## Fix new patterns automatically
 
-Off by default. The **Fix new patterns automatically** switch in the Pattern cleanup settings (`autoApplyNew`) reviews each text pattern after the episode that learned it. It applies a trim or split without waiting for you. It takes effect only while **Enable scheduled cleanup** is also on. It uses the same provider, model and prompt. Turning either switch off keeps the saved value of the other and stops new patterns from being queued.
+The **Fix new patterns automatically** switch (Default: off) in the Pattern cleanup settings (`autoApplyNew`) reviews each text pattern after the episode that learned it. It applies a trim or split without waiting for you. It takes effect only while **Enable scheduled cleanup** is also on. It uses the same provider, model and prompt. Turning either switch off keeps the saved value of the other and stops new patterns from being queued.
 
 - **What is queued**: a text pattern newly inserted while an episode is processed, from detection or from a verification miss, while both switches are on. Not queued: a pattern that reuses an existing near-duplicate, one made from a correction or by hand, and an AdSieve pattern. Episode processing only marks the new row; it never calls the model or waits. Nothing is queued while the LLM provider is `none` or the cleanup route is unsupported. Turning either switch off empties the queue within about a minute, and turning it back on does not requeue earlier patterns.
 - **When the pass runs**: in the background, only while no episode is processing, oldest pattern first, at most **Patterns per run** patterns per pass. If an episode starts mid-pass, the pass stops after the pattern in hand and the rest stay queued. It needs a supported chat provider and model.
@@ -266,7 +266,7 @@ All routes are under `/api/v1`, and every `POST`/`PUT` needs the `X-CSRF-Token` 
 | `PUT /settings/pattern-cleanup` | Update the seven settings |
 | `POST /patterns/cleanup/run` | Start a run (`{"force": true}` to force, or `{"patternIds": [...]}`, 1 to 1000 ids, to review exactly those patterns, in runs of 50 above that size). Returns 202 with `{"runId"}` (plus `batches` above 50 ids), 400 `not_edited` for an unedited AdSieve pattern, and 409 if one is already running. The route is rate limited to 6/hour |
 | `GET /patterns/cleanup/runs` | Recent scheduled and manual runs, newest first; `?trigger=new_patterns` lists the new-patterns passes instead |
-| `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, default 50) and `before_id` (smallest id already loaded); `offset` remains supported |
+| `GET /patterns/cleanup/suggestions` | List suggestions, filterable by `status` and `kind`; paginate with `limit` (1-200, Default: 50) and `before_id` (smallest id already loaded); `offset` remains supported |
 | `POST /patterns/cleanup/suggestions/{id}/approve` | Approve one suggestion |
 | `POST /patterns/cleanup/suggestions/{id}/reject` | Reject one suggestion |
 | `POST /patterns/cleanup/suggestions/{id}/undo` | Undo an approved suggestion |

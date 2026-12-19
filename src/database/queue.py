@@ -124,6 +124,8 @@ _QUEUE_STATUS_ITEMS_LIMIT = 100
 # Bound on the pending rows returned by get_pending_queued_episodes.
 PENDING_QUEUE_LIMIT = 200
 QUEUE_INSERT_CHUNK = 50
+# A failed row older than this is past automatic retry; the maintenance tick deletes it.
+FAILED_RETRY_WINDOW_HOURS = 48
 
 
 def compute_queue_priority(feed_priority, published_at_iso, manual=False,
@@ -783,6 +785,18 @@ class QueueMixin:
         conn.commit()
         return cursor.rowcount
 
+    def clear_expired_failed_queue_items(self, max_age_hours: int = FAILED_RETRY_WINDOW_HOURS) -> int:
+        """Delete failed queue rows past the retry window; episodes are untouched. Returns count deleted."""
+        conn = self.get_connection()
+        cursor = conn.execute(
+            """DELETE FROM auto_process_queue
+               WHERE status = 'failed'
+                 AND datetime(updated_at) <= datetime('now', '-' || ? || ' hours')""",
+            (max_age_hours,)
+        )
+        conn.commit()
+        return cursor.rowcount
+
     def clear_pending_queue_items(self) -> int:
         """Clear all pending items from the auto-process queue. Returns count deleted."""
         conn = self.get_connection()
@@ -857,7 +871,8 @@ class QueueMixin:
 
         return len(reset_items), len(failed_items)
 
-    def reset_failed_queue_items(self, max_retries: int = 4, max_age_hours: int = 48) -> int:
+    def reset_failed_queue_items(self, max_retries: int = 4,
+                                 max_age_hours: int = FAILED_RETRY_WINDOW_HOURS) -> int:
         """Reset failed queue items eligible for automatic retry with backoff.
 
         Default max_retries=4 gives initial + 3 retries, 5m/15m/30m apart. Resets only

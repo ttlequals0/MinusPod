@@ -637,7 +637,7 @@ def _check_session():
     """Reset this request's auth state and mark it for one check on first use; anonymous pages read no settings."""
     # Public feed endpoints never read the session, so their responses stay cacheable.
     load_request_auth(
-        check=request.endpoint not in PUBLIC_FEED_ENDPOINTS and not is_feed_listener_request())
+        check=request.endpoint not in SESSIONLESS_ENDPOINTS and not is_feed_listener_request())
 
 
 init_limiter(app)
@@ -682,8 +682,8 @@ def _apply_csrf_cookie(response):
     """
     from flask import request
     from api.csrf import apply_csrf_cookie
-    from main_app.routes import PUBLIC_FEED_ENDPOINTS
-    if request.endpoint in PUBLIC_FEED_ENDPOINTS or is_feed_listener_request():
+    from main_app.routes import SESSIONLESS_ENDPOINTS
+    if request.endpoint in SESSIONLESS_ENDPOINTS or is_feed_listener_request():
         return response
     cookie_secure = app.config.get('SESSION_COOKIE_SECURE', True)
     state = cookie_auth()
@@ -732,7 +732,7 @@ def _apply_security_headers(response):
     return response
 
 # Register routes from routes module
-from main_app.routes import FEED_LISTENER_ENDPOINTS, PUBLIC_FEED_ENDPOINTS, register_routes
+from main_app.routes import FEED_LISTENER_ENDPOINTS, SESSIONLESS_ENDPOINTS, register_routes
 register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])
 

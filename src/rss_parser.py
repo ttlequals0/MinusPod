@@ -723,16 +723,19 @@ class RSSParser:
             # A file-like object stops feedparser treating the body as a URL or path to open.
             feed = feedparser.parse(io.BytesIO(header_bytes))
             if feed.bozo:
+                truncated = _is_truncation_error(feed.bozo_exception)
                 # Named: a malformed body correlates with the gzip retry above,
                 # and without the feed there is no way to tie the two together.
-                logger.warning("RSS parse warning: source=%s bytes=%d err=%s",
-                               source or 'unknown', len(feed_content or ''),
-                               feed.bozo_exception)
-                if _is_truncation_error(feed.bozo_exception):
+                # A truncation is reported once by the refresh, so it stays at INFO here.
+                logger.log(logging.INFO if truncated else logging.WARNING,
+                           "RSS parse warning: source=%s bytes=%d err=%s",
+                           source or 'unknown', len(feed_content or ''),
+                           feed.bozo_exception)
+                if truncated:
                     # A document that ends mid-element parses to a short entry
                     # list. Accepting it would drop every episode past the cut,
                     # so fail the parse and keep the stored episodes instead.
-                    logger.warning(
+                    logger.info(
                         "feed_document_truncated: source=%s bytes=%d entries=%d",
                         source or 'unknown', len(feed_content or ''),
                         len(feed.entries),

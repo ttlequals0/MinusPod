@@ -18,8 +18,6 @@ final class ServerController {
     private var intentionalStop = false
     private var restartTimes: [Date] = []
     private var cleaningUp = false
-    // The address the running server was started with.
-    private(set) var feedAddress = Settings.localBase
     private var logTimer: Timer?
 
     private static let backoff: [TimeInterval] = [2, 5, 15]
@@ -164,9 +162,7 @@ final class ServerController {
     private func spawn() -> Bool {
         let python = Settings.pythonURL.path
         let args = [python, "-m", "gunicorn", "-c", Settings.gunicornConf.path, "main_app:app"]
-        let environment = ServerEnvironment.make()
-        feedAddress = environment["MINUSPOD_APP_BASE_URL"] ?? Settings.localBase
-        let env = environment.map { "\($0.key)=\($0.value)" }
+        let env = ServerEnvironment.make().map { "\($0.key)=\($0.value)" }
 
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)

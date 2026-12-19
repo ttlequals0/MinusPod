@@ -29,6 +29,7 @@ def test_periodic_block_resets_stuck_processing_rows():
     mock_db.claim_next_queued_episode.return_value = None
     mock_db.reset_orphaned_queue_items.return_value = (0, 0)
     mock_db.reset_failed_queue_items.return_value = 0
+    mock_db.clear_expired_failed_queue_items.return_value = 0
 
     with patch.object(background, 'db', mock_db), \
          patch.object(background, 'shutdown_event') as ev, \

@@ -26,7 +26,7 @@ Send your MinusPod feeds to an Audiobookshelf podcast library.
 
 ## What it does
 
-Sync goes one way, from MinusPod to Audiobookshelf, and is off by default.
+Sync goes one way, from MinusPod to Audiobookshelf, and starts disabled (Default: off).
 
 - The first time an episode of a feed finishes processing after you turn sync on, MinusPod creates that feed as a podcast in the library you chose. The podcast is created with Audiobookshelf's own auto-download turned on, and its feed URL is the MinusPod feed URL.
 - MinusPod then asks Audiobookshelf to download each finished episode from MinusPod.
@@ -51,10 +51,10 @@ The settings and actions are also in the REST API; see [API](#api).
 5. Select **Save**. **Test connection** and the library list use the saved values, so save before you test.
 6. Select **Test connection**. A good result reads "Connected. The server accepted the API token and has N podcast libraries."
 7. Under **Library**, choose the **Podcast library**. When the library has more than one folder, choose the **Folder** too. A library with a single folder is filled in for you.
-8. Under **Feeds to sync**, tick the kinds to send: **Subscribed** (on by default), **YouTube** (on by default) and **Local** (off by default). A recents feed is never sent.
-9. Set **Max episodes to keep in Audiobookshelf**, 0 to 1000. 0 keeps all episodes. Audiobookshelf applies the limit, not MinusPod.
-10. Decide on **Remove from Audiobookshelf when a feed is deleted** (off by default). See [Deleting a feed](#deleting-a-feed).
-11. Turn on **Enable Audiobookshelf sync** and select **Save**. Turning sync on records the start time; only episodes that finish after it are sent.
+8. Under **Feeds to sync**, tick the kinds to send: **Subscribed** (Default: on), **YouTube** (Default: on) and **Local** (Default: off). A recents feed is never sent.
+9. Set **Max episodes to keep in Audiobookshelf**, 0 to 1000 (Default: 0). 0 keeps all episodes. Audiobookshelf applies the limit, not MinusPod.
+10. Decide on **Remove from Audiobookshelf when a feed is deleted** (Default: off). See [Deleting a feed](#deleting-a-feed).
+11. Turn on **Enable Audiobookshelf sync** (Default: off) and select **Save**. Turning sync on records the start time; only episodes that finish after it are sent.
 
 Turning sync off and on again records a new start time. Episodes that finished while it was off are not sent.
 
@@ -106,7 +106,7 @@ When the feed address (`BASE_URL` or the saved address) or the feed key changes,
 
 ## Deleting a feed
 
-- By default, deleting a feed in MinusPod leaves its podcast in Audiobookshelf untouched. MinusPod forgets it created it.
+- With **Remove from Audiobookshelf when a feed is deleted** off (Default: off), deleting a feed in MinusPod leaves its podcast in Audiobookshelf untouched. MinusPod forgets it created it.
 - With **Remove from Audiobookshelf when a feed is deleted** on, the next pass removes the podcast's library entry. Downloaded files are never deleted.
 - A feed that was never created in Audiobookshelf, for example one that was excluded or of a kind that was not ticked, has no entry to remove. A feed that is excluded when it is deleted keeps its entry, even if its podcast was created earlier. A feed whose kind was unticked after its podcast was created still has the entry removed.
 

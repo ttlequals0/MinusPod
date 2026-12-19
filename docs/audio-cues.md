@@ -26,7 +26,7 @@ transcript, and the cue only sharpens an ad's boundaries. The one exception is
 the opt-in cue-pair setting below, which can propose a missed break for the
 reviewer to evaluate.
 
-Audio cue detection is off by default. Turn it on under Settings > Experiments >
+Audio cue detection (Default: off) is enabled under Settings > Experiments >
 Audio Cue Detection. It applies only to episodes processed after you enable it.
 
 **Cross-fetch differential detection is significantly more accurate on feeds
@@ -60,7 +60,7 @@ a "Cue snapped" badge in the detected-ads list on the episode page.
 
 ### Remove cue with ad
 
-Ad-break templates have **Remove cue with ad** enabled by default. Turn it off in the capture dialog or template list to keep that cue with the programme.
+Ad-break templates have **Remove cue with ad** (Default: on). Turn it off in the capture dialog or template list to keep that cue with the programme.
 
 When enabled:
 
@@ -70,11 +70,11 @@ When enabled:
 
 Show intro, show outro, and content-transition cues remain programme audio. A transition cue enabled for snapping keeps its cue span outside the cut. Saved manual trims and protected content still take precedence.
 
-API metadata, creation, and updates use `removeWithAd` (boolean). Cue-template export and import preserve it; an older imported template without the field defaults to true.
+API metadata, creation, and updates use `removeWithAd` (boolean). Cue-template export and import preserve it; an older imported template without the field is treated as true.
 
 ### Block reach
 
-Some breaks open with a bumper cue, then run several reads with host lead-ins and promos between them. The detector may find only the reads, so the cut starts late and leaves the gaps. **Block reach** (`audioCueBlockReachSeconds`, per feed `cueBlockReachOverride`, 0 to 600 seconds, default 0 = off) fixes that after review has finished.
+Some breaks open with a bumper cue, then run several reads with host lead-ins and promos between them. The detector may find only the reads, so the cut starts late and leaves the gaps. **Block reach** (`audioCueBlockReachSeconds`, per feed `cueBlockReachOverride`, 0 to 600 seconds, Default: 0, off) fixes that after review has finished.
 
 - **Anchor.** An ad-break cue (role `boundary` or `start`) at or above the snap confidence floor anchors the first cut that begins within the reach of the cue's end. That cut's start moves back to the cue. The start lands 0.05 seconds before the cue when the cue is cut with the ad (template or feed **Cut matched cue audio**, and **Remove cue with ad**). Otherwise it lands 0.05 seconds after the cue. A cue already inside a cut only joins gaps.
 - **Join.** From the anchored cut, each following cut that starts within the reach of the block's end is joined: the earlier cut's end runs to the next cut's start. Cuts stay separate markers, so sponsor and category attribution is kept, and the cut step merges them into one removed span.
@@ -89,7 +89,7 @@ DAI-inserted ads are usually bracketed by short silences at the splice point.
 After cue snap runs, a second pass moves any remaining edge to the midpoint of
 the nearest qualifying silence span. An edge already moved by cue snap is skipped.
 
-Silence snap is per-feed and off by default. Enable it with the **Snap cuts to
+Silence snap is per-feed (Default: off). Enable it with the **Snap cuts to
 silence** toggle in Feed settings on the feed detail page. Use it on feeds with
 dynamically inserted ads and audible silence gaps at the splice points, and leave
 it off where the host pauses mid-read. The "Silence snapped" badge in the
@@ -109,7 +109,7 @@ You pick a type from a fixed dropdown, so the model always sees a consistent
 phrase. The type also decides which edge the cue may move:
 
 - **Ad-break boundary (both ends)** - the same sound plays entering and leaving
-  the break. Snaps either edge of a detected ad. This is the default.
+  the break (Default). Snaps either edge of a detected ad.
 - **Ad-break start** - snaps an ad's start only, and opens a span when cue-pair
   gap-filling is on.
 - **Ad-break end** - snaps an ad's end only, and closes a span.
@@ -130,7 +130,7 @@ that only lists episodes with their original audio still retained, since a cue
 can sit inside a removed ad.
 
 The mark dialog uses the same waveform as the ad editor to bracket the cue
-(0.2 to 10 seconds by default, up to 60 for a show intro or outro). The Snap to
+(0.2 to 10 seconds, up to 60 for a show intro or outro). The Snap to
 onset assist nudges an edge to the nearest sharp amplitude rise; turn it off for a
 ramped sound with no clean attack. Pick a cue type, then Save, or Save and preview
 to see every place the cue matches on that episode before it goes live.
@@ -232,32 +232,32 @@ database settings configured in the UI and at `GET/PUT /api/v1/settings`; none h
 an environment variable. The group headings below match the three cards shown when
 the toggle is on.
 
-- **Enable audio cue detection** - master toggle, off by default. Turns on
+- **Enable audio cue detection** (Default: off) - master toggle. Turns on
   whichever mode applies to the feed.
 
 ### Finding cues
 
 Spots candidate cues in the audio and brackets how long a cue may run.
 
-- **Frequency band** - the low and high edges, in Hz, of the band the spectral
+- **Frequency band** (Default: 1500 to 8000 Hz) - the low and high edges, in Hz, of the band the spectral
   fallback listens in. Chimes and bells usually sit between roughly 1.5 and
   8 kHz. The low edge must be below the high edge.
-- **Prominence threshold** - how far above the in-band speech baseline, in dB, a
+- **Prominence threshold** (Default: 9.0 dB) - how far above the in-band speech baseline, in dB, a
   sound must rise to count as a cue in the spectral fallback. Lower catches
   quieter cues but adds false positives.
-- **Minimum confidence** - drops cues weaker than this. The model is never shown
+- **Minimum confidence** (Default: 0.80) - drops cues weaker than this. The model is never shown
   a cue below 0.80 confidence regardless of this value.
-- **Capture minimum length (s)** - shortest cue you may bracket.
-- **Capture maximum length (s)** - longest cue you may bracket.
-- **Show-intro capture maximum (s)** - longest show-intro stinger you may bracket.
-- **Show-outro capture maximum (s)** - longest show-outro stinger you may bracket.
+- **Capture minimum length (s)** (Default: 0.2) - shortest cue you may bracket.
+- **Capture maximum length (s)** (Default: 10) - longest cue you may bracket.
+- **Show-intro capture maximum (s)** (Default: 60) - longest show-intro stinger you may bracket.
+- **Show-outro capture maximum (s)** (Default: 60) - longest show-outro stinger you may bracket.
 
 ### Matching templates
 
 Scores saved cue templates against new episodes.
 
-- **Template match score** - the cross-correlation score a marked template must
-  reach to register on another episode (0 to 0.99, default 0.75). Lower catches
+- **Template match score** (Default: 0.75) - the cross-correlation score a marked template must
+  reach to register on another episode (0 to 0.99). Lower catches
   more occurrences but risks false matches. Applies only to feeds with templates;
   otherwise the spectral knobs above are used. With the default floors a cue
   must still reach 0.80 confidence to affect a cut, so a lower value here mostly
@@ -272,7 +272,7 @@ Scores saved cue templates against new episodes.
   every template for that run, and the `Suggest threshold` sweep strips them so
   it can measure the full score distribution.
 
-- **Voiceover attenuation (dB)** - off by default. For a cue that is a music bed
+- **Voiceover attenuation (dB)** (Default: 0, off) - for a cue that is a music bed
   under a per-episode voiceover, this attenuates the 800-3400 Hz speech band
   during matching so the cue keys on the bed. Bass beds and high chimes are
   unaffected. Try 9-12 dB if a music-bed cue matches inconsistently.
@@ -281,41 +281,41 @@ Scores saved cue templates against new episodes.
 
 Uses accepted cues to snap ad edges or build ads from cue pairs.
 
-- **Snap confidence floor** - minimum cue confidence before a cue may move an ad
+- **Snap confidence floor** (Default: 0.80) - minimum cue confidence before a cue may move an ad
   edge. Higher is stricter.
-- **Snap lead window (s)** - how far before an ad edge a cue may sit and still
+- **Snap lead window (s)** (Default: 10) - how far before an ad edge a cue may sit and still
   snap the boundary.
-- **Snap lag window (s)** - how far after an ad edge a cue may sit and still snap
+- **Snap lag window (s)** (Default: 4) - how far after an ad edge a cue may sit and still snap
   the boundary.
-- **Block reach (s)** - see [Block reach](#block-reach). 0 (default) turns it off.
+- **Block reach (s)** - see [Block reach](#block-reach). 0 (Default: 0) turns it off.
 - **Silence threshold (dBFS)** - audio quieter than this counts as silence for
-  silence snap (-90 to -20, default -50). Applies only on feeds with the
+  silence snap (-90 to -20, Default: -50). Applies only on feeds with the
   per-feed **Snap cuts to silence** toggle enabled. Raise it if the feed's
   ad-break gaps carry room tone that never drops below the default; lower it
   if ordinary speech pauses count as silence.
 - **Silence minimum duration (s)** - shortest quiet span that counts as a
-  silence (0.1 to 5, default 0.3). Raise it if short natural pauses qualify
+  silence (0.1 to 5, Default: 0.3). Raise it if short natural pauses qualify
   as splice silences.
 - **Silence snap max distance (s)** - farthest an ad edge may move to reach a
-  detected silence (0.25 to 10, default 2). Widen it if edges consistently
+  detected silence (0.25 to 10, Default: 2). Widen it if edges consistently
   land more than 2 s from the real splice; a wider window risks snapping to a
   pause inside the ad.
-- **Cue-pair confidence floor** - minimum cue confidence to synthesize an ad from
+- **Cue-pair confidence floor** (Default: 0.85) - minimum cue confidence to synthesize an ad from
   a cue pair. Higher than the snap floor because this creates an ad rather than
   refining one.
-- **Cue-pair minimum break (s)** - shortest span between two cues that may form a
+- **Cue-pair minimum break (s)** (Default: 30) - shortest span between two cues that may form a
   synthesized ad.
-- **Cue-pair maximum break (s)** - longest synthesized cut, including any cue
+- **Cue-pair maximum break (s)** (Default: 480) - longest synthesized cut, including any cue
   spans removed with the ad.
-- **Cue-pair maximum break (fraction of episode)** - reject a cue pair spanning
+- **Cue-pair maximum break (fraction of episode)** (Default: 0.5) - reject a cue pair spanning
   more than this fraction of the episode. 0 disables it.
-- **Create ads from cue pairs** - experimental, off by default. When two
+- **Create ads from cue pairs** (Default: off) - experimental. When two
   high-confidence cues bracket a plausible break the model missed, synthesize a
   cue-only ad for that span. The reviewer still evaluates it. This relaxes the
   "cue is supporting evidence only" rule, so leave it off until you trust the
   matcher on a feed. This setting and the cue-only preset can cut audio on cue
   evidence the LLM never reviewed.
-- **Cut matched cue audio** - off by default. Cuts every match of a cue
+- **Cut matched cue audio** (Default: off) - cuts every match of a cue
   template on its own, with no ad next to it. See Cut matched audio below.
 
 ### Cut matched audio
@@ -355,7 +355,7 @@ false cut.
 **Safety policy.** The per-feed **Cue-only safety** select controls how much
 a new or shaky template is trusted:
 
-- **Hold new templates for review** (`hold_new`, the default) - a template's
+- **Hold new templates for review** (`hold_new`) (Default) - a template's
   synthesized cuts are held for review until it has matched a paired
   start/end cue on 3 episodes. Holds carry the `cue_template_unproven`
   reason.
@@ -406,12 +406,12 @@ Per-feed controls sit on the feed detail page under Feed settings:
   - **Snap lead** (`cueSnapLeadOverride`) - seconds.
   - **Snap lag** (`cueSnapLagOverride`) - seconds.
   - **Block reach** (`cueBlockReachOverride`) - seconds, 0 to 600.
-- **Snap cuts to silence** (`silenceSnapEnabled`) - off by default. See
+- **Snap cuts to silence** (`silenceSnapEnabled`) (Default: off) - See
   [Silence snap](#silence-snap).
-- **Snap to content transitions** (`transitionSnapEnabled`) - off by default.
+- **Snap to content transitions** (`transitionSnapEnabled`) (Default: off) -
   Content-transition cues may snap ad edges the same way boundary cues do.
 - **Cue-only safety** (`cueOnlySafety`) - `cue_only` feeds only. `hold_new`
-  (default) or `auto_cut`; see Cue-only preset above.
+  (Default) or `auto_cut`; see Cue-only preset above.
 - **Skip transcription** (`skipTranscription`) - `cue_only` feeds, or Standard
   and Keep content feeds with a Chapter trim pattern. See Cue-only preset above.
 
@@ -420,7 +420,7 @@ processed after the change.
 
 ## Requirements and notes
 
-Marking a cue requires the source episode's retained original audio. `keep_original_audio` is on by default. If you set a shorter `original_retention_days` than `retention_days`,
+Marking a cue requires the source episode's retained original audio. `keep_original_audio` (Default: on). If you set a shorter `original_retention_days` than `retention_days`,
 originals age out earlier and those episodes drop out of the cue picker even
 though the processed audio remains. Each template stores its own raw audio, so a
 saved cue keeps working after its source episode's original is gone.

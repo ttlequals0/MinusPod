@@ -406,6 +406,7 @@ class TestClaimGateTitleBlacklist:
         # well-formed result so it does not raise before the claim gate runs.
         mock_db.reset_orphaned_queue_items.return_value = (0, 0)
         mock_db.reset_failed_queue_items.return_value = 0
+        mock_db.clear_expired_failed_queue_items.return_value = 0
 
         from whisper_pool import WhisperPool
         inactive_pool = WhisperPool(lambda: {

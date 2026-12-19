@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from functools import lru_cache, wraps
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import requests
 import requests.exceptions
@@ -20,8 +20,10 @@ from werkzeug.exceptions import NotFound
 from werkzeug.utils import safe_join
 
 import config
-from base_url import get_base_url
-from api import apply_url_prefix, image_response, public_path
+from base_url import get_base_url, local_name_base_url, served_base_url
+from api import apply_url_prefix, image_response, limiter, public_path
+from api.app_pairing import PRIVATE_HEADERS, live_token_expiry
+import pairing_tokens
 from config import (
     FEED_REQUEST_TOUCH_INTERVAL_SECONDS,
     HTTP_MAX_REDIRECTS_FEED,
@@ -116,6 +118,16 @@ def _awaiting_approval_response(slug, episode_id):
                     headers={'Retry-After': str(AWAITING_APPROVAL_RETRY_SECONDS)})
 
 
+def _on_served_address(rss: str, cached_base: str | None) -> str:
+    """Re-point cached feed links from the canonical address to the one this request used."""
+    served = served_base_url()
+    # A feed with no enclosures has no cached prefix; its cover link is on the canonical address.
+    cached_base = cached_base or get_base_url()
+    if served == cached_base:
+        return rss
+    return rss.replace(cached_base + '/', served + '/')
+
+
 def _personalize_rss_for_subscriber(cached_rss: str) -> str:
     supplied = request.args.get('key') or ''
     if not SUBSCRIBER_KEY_RE.fullmatch(supplied):
@@ -167,6 +179,12 @@ PUBLIC_FEED_ENDPOINTS = frozenset({
     'apple_touch_icon',
     'health_check',
 })
+
+# Mac app pairing page and its assets: no session, no CSRF cookie, never on the feed-only listener.
+PAIRING_PAGE_ENDPOINTS = frozenset({'serve_pair_page', 'serve_pair_asset'})
+PAIR_PAGE_DIR = Path(__file__).parent / 'pair_page'
+PAIR_PAGE_ASSETS = frozenset({'pair.js', 'pair.css'})
+SESSIONLESS_ENDPOINTS = PUBLIC_FEED_ENDPOINTS | PAIRING_PAGE_ENDPOINTS
 
 # The only endpoints reachable on the feed-only listener (GET/HEAD); a new route is blocked there by default.
 FEED_LISTENER_ENDPOINTS = (
@@ -586,6 +604,31 @@ def register_routes(app):
     # Short-circuit favicon/apple-touch-icon requests so they don't fall through
     # to the /<slug> feed route and trigger expensive DB lookups.
 
+    @app.route('/pair/<token>')
+    @limiter.limit('30 per minute')
+    def serve_pair_page(token):
+        """Serve the phone pairing page for a live token; 404 otherwise."""
+        if live_token_expiry(db, token) is None:
+            abort(404)
+        name_base = urlsplit(local_name_base_url() or '')
+        connect = f"'self' {name_base.scheme}://{name_base.netloc}" if name_base.netloc else "'self'"
+        response = send_from_directory(PAIR_PAGE_DIR, 'index.html', max_age=0)
+        response.headers.update(PRIVATE_HEADERS)
+        response.headers['Content-Security-Policy'] = (
+            f"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {connect}; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        return response
+
+    @app.route('/pair-assets/<name>')
+    @limiter.limit('60 per minute')
+    def serve_pair_asset(name):
+        """Serve the pairing page script and stylesheet; 404 outside the Mac app."""
+        if name not in PAIR_PAGE_ASSETS or pairing_tokens.launcher_secret() is None:
+            abort(404)
+        response = send_from_directory(PAIR_PAGE_DIR, name, max_age=0)
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
+
     @app.route('/favicon.ico')
     def favicon():
         response = send_from_directory(STATIC_DIR, 'favicon.svg')
@@ -625,6 +668,7 @@ def register_routes(app):
 
         # Check if RSS cache exists or is stale
         cached_rss = storage.get_rss(slug)
+        cached_base = None
         last_checked, last_attempt = db.get_podcast_rss_freshness(slug)
 
         should_refresh = False
@@ -693,6 +737,7 @@ def register_routes(app):
                 # mismatch): the client must wait for the synchronous refresh.
                 refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh)
                 cached_rss = storage.get_rss(slug)
+                cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
             else:
                 # Stale-while-revalidate: valid cached RSS exists and only the
                 # 15-min freshness window lapsed. Serve the cache now and refresh
@@ -704,7 +749,8 @@ def register_routes(app):
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
             return _conditional_feed_response(
-                _personalize_rss_for_subscriber(cached_rss),
+                _on_served_address(_personalize_rss_for_subscriber(cached_rss),
+                                   cached_base),
                 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
@@ -981,7 +1027,7 @@ def register_routes(app):
             if (isinstance(image, str)
                     and image.startswith(image_prefix)
                     and is_chapter_image_filename(image[len(image_prefix):])):
-                chapter['img'] = rss_parser._resolved_base_url().rstrip('/') + image
+                chapter['img'] = served_base_url().rstrip('/') + image
                 if supplied_key:
                     chapter['img'] += '?' + urlencode({'key': supplied_key})
         body = {key: value for key, value in chapters.items() if key != ID3_CHAPTER_SOURCE_KEY}
@@ -1052,7 +1098,7 @@ def register_routes(app):
                 f"no auth key provided or is invalid "
                 f"[{client_ip()}]")
             abort(401)
-        base_url = get_base_url()
+        base_url = served_base_url()
         xml = build_opml_xml(db.get_all_podcast_rows(), mode, base_url, key)
         feed_logger.info(f"Served OPML via URL (mode={mode})")
         # mimetype (not content_type): Werkzeug appends charset=utf-8 for

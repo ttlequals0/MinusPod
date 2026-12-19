@@ -134,7 +134,7 @@ Keep the ID private. Anyone who has it can vote and submit as you.
 
 ## The server URL
 
-The default is the public AdSieve server. Under Settings, Server URL, you can
+The Server URL is the public AdSieve server (Default). Under Settings, Server URL, you can
 point the instance at a self-hosted copy.
 
 - The URL must use HTTPS. Plain HTTP is accepted only for localhost and
@@ -149,7 +149,7 @@ point the instance at a self-hosted copy.
 
 ## Receiving patterns
 
-With either receiving choice, the instance syncs daily (the default) or weekly,
+With either receiving choice, the instance syncs daily (Default) or weekly,
 at its own random time. Settings shows the last sync, the next sync and the last
 error.
 
@@ -230,7 +230,7 @@ exceptions:
 
 - Your own patterns are never changed by a sync.
 - Before a sync that changes anything, MinusPod saves a copy of the AdSieve
-  patterns, keeping the newest three by default. Settings lists them under Sync
+  patterns, keeping the newest three (Default: 3). Settings lists them under Sync
   history with a Restore button. See
   [Configuration](configuration.md#adsieve-beta).
 - A copy saved from a different server than the one configured now, or while a
@@ -439,8 +439,6 @@ Steps of the bulk flow:
    - Clear selection.
    - Share all at, which sets one tier on every listed pattern that allows it.
      Selected patterns stay selected.
-
-   Nothing is sent until you press Send.
 
 Results appear on each pattern as they arrive:
 

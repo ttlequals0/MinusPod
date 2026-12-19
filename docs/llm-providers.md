@@ -36,7 +36,7 @@ To run the LLM on your own GPU through Ollama, size the card for the detection m
 
 The verification and chapter models are smaller and load one at a time, so they do not add to that figure. These sizes come from author testing, not a benchmark. The full tables are in [Local Ollama Models](#local-ollama-models-by-vram-tier).
 
-Local transcription on the same card needs room too: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 30 minutes after its last use by default, so budget for both at once, or transcribe on the CPU or a remote backend.
+Local transcription on the same card needs room too: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 30 minutes after its last use (Default: 1800 seconds), so budget for both at once, or transcribe on the CPU or a remote backend.
 
 Video walkthrough: two provider slots, a model per stage, failover, and the spend ledger. The portrait cut and the file are in [Videos](videos/README.md).
 
@@ -371,11 +371,11 @@ Disabled unsupported routes remain editable, but enabling or manually running th
 
 System One tuning keeps four profiles: TypeSafe and compatible settings for each credential slot.
 
-- **Deadlines**: the logical request deadline (default 75 seconds) covers every adapter stage, queue wait, retry, and upstream request. Each HTTP request also uses the slot timeout (default 60 seconds).
+- **Deadlines**: the logical request deadline (Default: 75 seconds) covers every adapter stage, queue wait, retry, and upstream request. Each HTTP request also uses the slot timeout (Default: 60 seconds).
 - **Protocol caps**: blank caps remove local limits but do not prevent upstream truncation. Truncated responses are rejected.
-- **Retries**: the per-slot setting counts retries after the initial request; TypeSafe and compatible providers default to two. Retries use the shared backoff policy. The first retry can honor a rate-limit reset or Retry-After hint, capped by the profile's maximum Retry-After wait (default 5 seconds, zero allowed) and the remaining logical deadline.
+- **Retries**: the per-slot setting counts retries after the initial request (Default: 2 for TypeSafe and compatible providers). Retries use the shared backoff policy. The first retry can honor a rate-limit reset or Retry-After hint, capped by the profile's maximum Retry-After wait (Default: 5 seconds, zero allowed) and the remaining logical deadline.
 - **Usage**: each HTTP attempt has its own usage record. Missing usage stays unknown.
-- **Concurrency**: maximum concurrent operations defaults to 4 per process, not per cluster. Operations sharing a normalized endpoint and credential share capacity across slots and provider types, and conflicting profile limits use the stricter one. A local queue timeout sends no HTTP request and does not trigger the provider circuit breaker or chat failover.
+- **Concurrency**: maximum concurrent operations (Default: 4) is counted per process, not per cluster. Operations sharing a normalized endpoint and credential share capacity across slots and provider types, and conflicting profile limits use the stricter one. A local queue timeout sends no HTTP request and does not trigger the provider circuit breaker or chat failover.
 
 System One ignores saved temperature, thinking budgets, token caps, JSON-schema settings, and Ollama context settings, but retains them for later chat routes. Use the System One controls for adapter tuning. Caller prompts, policy, and context pass through in its structured questions.
 
@@ -383,7 +383,7 @@ System One ignores saved temperature, thinking budgets, token caps, JSON-schema 
 
 | Setup | What finds ads | Good fit |
 |-------|----------------|----------|
-| With an LLM (recommended) | The LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs; an upgraded install can turn it on under Settings. | Regular podcast feeds |
+| With an LLM (recommended) | The LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) (Default on new installs: on) reviews each proposed cut; an upgraded install can turn it on under Settings. | Regular podcast feeds |
 | Without an LLM (provider None) | Only ads MinusPod already knows or that something else marks: learned text patterns and audio fingerprints, AdSieve patterns and SponsorBlock marks on YouTube feeds. Audio cues and the cross-fetch differential only back up other detections. | A YouTube-only instance, an instance that already has patterns for its shows, or zero LLM cost over coverage |
 
 A fresh install on None will usually finish a regular podcast episode with zero ads found, because no known pattern matched. Add an LLM provider (a small hosted model or local Ollama both work, see [Recommended Models](#recommended-models)) or mark ads by hand to teach it.
@@ -428,9 +428,9 @@ Saved API keys and model choices are kept when you switch to None. When you swit
 
 MinusPod supports Provider A and one optional Provider B, each with its own type, base URL, and API key. See [Provider B](configuration.md#provider-b). Each pipeline stage picks one of the two slots, not a provider type. Settings > AI and transcription > AI models shows a slot selector next to each model selector:
 
-- **Ad Detection Provider** - `Default (Provider A)` or `Provider B`. Provider B only appears in the list once it is enabled and configured.
-- **Verification Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`. Pointing it at the other slot suits cost control (a cheap pass-2 check) or comparing two providers on one episode.
-- **Chapters Provider** - `Same as detection` (default), `Default (Provider A)`, or `Provider B`, independent of the other two.
+- **Ad Detection Provider** - `Default (Provider A)` (Default) or `Provider B`. Provider B only appears in the list once it is enabled and configured.
+- **Verification Provider** - `Same as detection` (Default), `Default (Provider A)`, or `Provider B`. Pointing it at the other slot suits cost control (a cheap pass-2 check) or comparing two providers on one episode.
+- **Chapters Provider** - `Same as detection` (Default), `Default (Provider A)`, or `Provider B`, independent of the other two.
 
 The AI models section also lists the ad reviewer's provider and model after verification, described in [Ad Reviewer](configuration.md#ad-reviewer). The selectors are disabled while the reviewer is off; turn it on under Settings > Detection > Ad reviewer, which shows a read-only "Runs on" line linking back here. They list only LLM providers and models.
 
@@ -462,7 +462,7 @@ A run's routes are frozen when it starts, and a rotated key is picked up without
 
 ### Staying under an account's limits
 
-Each slot has optional requests-per-minute, requests-per-day, and tokens-per-minute caps, counted per account, so two accounts on one provider throttle independently. The per-day counter resets at UTC midnight. All are off by default. See [Manual request-rate limits](configuration.md#manual-request-rate-limits).
+Each slot has optional requests-per-minute, requests-per-day, and tokens-per-minute caps, counted per account, so two accounts on one provider throttle independently. The per-day counter resets at UTC midnight. All are 0, meaning unlimited (Default: 0). See [Manual request-rate limits](configuration.md#manual-request-rate-limits).
 
 ## LLM Pricing
 
@@ -519,7 +519,7 @@ It prints a pipe-delimited table (case id, expected label, verdict, agreement) f
 
 Agreement below 0.75 means the reviewer disagrees with the expected keep/drop call on 2 or more of the 8 cases. Treat it as a signal to check the model for this stage, not a hard failure: the corpus is small and phrasing differs between models. A low or dropping structured fraction on a model that used to report it means it stopped emitting the `is_ad` field, which weakens the contradiction guard.
 
-The self-test also runs automatically in the background whenever the reviewer model setting (`reviewModel`) changes via the Settings API, and stores its result under `reviewer_calibration_last`. A failed or slow run never blocks the settings save. Each auto-run costs 8 LLM calls. Set `reviewer_calibration_on_change` to `false` (or `REVIEWER_CALIBRATION_ON_CHANGE`) to disable it. Runs emit reviewer telemetry lines tagged `slug=reviewer-calibration`; exclude that slug from reviewer metric queries so corpus cases do not skew real verdict counts.
+The self-test also runs automatically in the background whenever the reviewer model setting (`reviewModel`) changes via the Settings API, and stores its result under `reviewer_calibration_last`. A failed or slow run never blocks the settings save. Each auto-run costs 8 LLM calls. Set `reviewer_calibration_on_change` (Default: `true`) to `false` (or `REVIEWER_CALIBRATION_ON_CHANGE`) to disable it. Runs emit reviewer telemetry lines tagged `slug=reviewer-calibration`; exclude that slug from reviewer metric queries so corpus cases do not skew real verdict counts.
 
 ---
 

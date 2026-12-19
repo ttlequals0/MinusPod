@@ -21,7 +21,7 @@
 
 ## Choose a setup
 
-- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) is on by default for new installs and checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
+- With an LLM (recommended for regular podcast feeds): the LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) (Default on new installs: on) checks each proposed cut once and fixes boundaries. An upgraded install keeps its old setting, so turn it on under Settings if it is off.
 - Without an LLM (provider None): MinusPod only cuts ads it already knows or that something else marks. It suits a YouTube-only instance, an instance that already has patterns for its shows, or a setup where zero LLM cost matters more than coverage.
   - Cuts on their own: learned text patterns and audio fingerprints (made when you mark, confirm or adjust ads), AdSieve patterns and, on YouTube feeds, SponsorBlock marks.
   - Audio cues only snap edges and back up other detections.
@@ -40,16 +40,16 @@ The app suits on-demand use: open it when you want episodes processed and quit i
 3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
 4. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
 5. Choose an AI provider under Settings > AI and transcription, or finish later.
-6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For an app on another device, use **Copy Address for Other Devices** in the menu bar item; the address works for devices on the same network as the Mac.
+6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For a phone, choose **Add to My Phone...** in the menu bar item and scan the QR code with the phone. The phone opens a page with a Subscribe link and a Copy button for every feed. The code works for 10 minutes, and the phone must be on the same network as the Mac.
 
-The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it.
+The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it. If the Mac's network address changes and a phone was added by IP address, the Mac posts a notification asking you to scan again.
 
 | Menu item | What it does |
 |---|---|
 | Open MinusPod | Shows the MinusPod window |
 | Open in Browser | Opens the web UI in the default browser instead |
-| Copy Address for Other Devices | Copies the address podcast apps on other devices use |
-| Allow Other Devices on My Network | On by default. Turn it off to make the server reachable from this Mac only |
+| Add to My Phone... | Shows a QR code. Scan it to get a page with subscribe and copy buttons for every feed |
+| Allow Other Devices on My Network | Default: on. Turn it off to make the server reachable from this Mac only |
 | Open at Login | Starts the app when you log in |
 | Show Log, Open Data Folder | Opens the log file or the data folder |
 | Restart Server | Restarts the bundled server |
@@ -240,9 +240,9 @@ If you only follow YouTube sources, MinusPod can cut sponsor segments from commu
 
    Open the setup page and finish the steps as in the Quick Start.
 
-2. Open Settings > General > YouTube and turn on **Enable YouTube feeds**. Leave **Use YouTube captions as the transcript** on and **Transcribe when captions are missing** off (both are the defaults).
-3. Turn off **LLM fallback** and **Run the LLM pipeline when the watch ceiling passes** in Settings > General > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, it keeps waiting for marks and is served unmodified once the watch ceiling passes.
-4. Leave **Pass 1 detection** off for each feed (the default), so the LLM does not run on top of the marks.
+2. Open Settings > General > YouTube and turn on **Enable YouTube feeds** (Default: off). Leave **Use YouTube captions as the transcript** on (Default: on) and **Transcribe when captions are missing** off (Default: off).
+3. Turn off **LLM fallback** (Default: on) and **Run the LLM pipeline when the watch ceiling passes** (Default: on) in Settings > General > YouTube, or per feed under the feed's YouTube section. With the fallback on, an episode with no marks goes to the LLM pipeline. With both off, it keeps waiting for marks and is served unmodified once the watch ceiling passes.
+4. Leave **Pass 1 detection** off for each feed (Default: off), so the LLM does not run on top of the marks.
 
 With these settings, cuts come from SponsorBlock marks plus learned audio and text patterns. Whisper does not run: captions become the transcript, and a video with no captions is cut from its marks alone with no transcript. The transcription backend runs only if you turn on **Transcribe when captions are missing**. The LLM detection, boundary review and verification stages do not run.
 

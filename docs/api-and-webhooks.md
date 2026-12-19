@@ -54,6 +54,15 @@ First-run setup routes (all need authentication, and writes need CSRF):
 - `GET /api/v1/setup/encryption-key` - The key the app generated on a fresh install, needed to restore an encrypted backup. Session only (an API token gets 403), not cached, limited to 30/hour. 404 when the key is not app-generated, 409 until a password is set.
 - `POST /api/v1/setup/encryption-key/acknowledge` - Record that the key was saved. Session only; 404 when the key is not app-generated.
 
+Mac app pairing routes (404 unless the server was started by the macOS app). None needs a session or CSRF token, and responses are sent with `Cache-Control: no-store`:
+
+- `POST /api/v1/app/pairing` - Mint a 10-minute pairing token. Launcher only: the TCP peer must be loopback and `X-MinusPod-Launcher-Secret` must match, else 403. Returns 201 with `token`, `expiresAt` and `path` (`/pair/<token>`). Only a hash of the token is stored.
+- `GET /api/v1/app/pairing` - Same guard. Returns `ipPaired`, true once any phone reported that it uses the Mac's IP address.
+- `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `expiresAt`, `feeds` (`slug`, `title`, `path`) and `opmlPath` (null while feed auth is off). Paths are relative to a base and carry `?key=` while feed auth is on. 404 for an unknown or expired token.
+- `POST /api/v1/app/pairing/{token}/address` - Body `{"address": "ip"}` or `{"address": "name"}`. Returns 204. `ip` sets the flag that `ipPaired` reports; `name` never clears it. 400 for another body.
+
+The phone page itself is `GET /pair/<token>` (not under `/api/v1`), served only while the token is live.
+
 `POST /api/v1/auth/login` accepts an optional boolean `rememberMe` (default false; any other type is a 400).
 
 - A normal session lasts `sessionLifetimeHours` from its last use. A remembered one lasts `sessionRememberDays`.
