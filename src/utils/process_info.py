@@ -17,11 +17,7 @@ def running_in_container() -> bool:
 
 
 def pid_stat(pid: int) -> tuple[float, str] | None:
-    """(start time, state letter) for pid, or None when unreadable.
-
-    The source is fixed per host (/proc if mounted, else psutil), so stored values only ever
-    meet values from the same source.
-    """
+    """(start time, state letter) for pid, or None when unreadable; one fixed source per host, so values compare."""
     if host.proc_available():
         try:
             with open(f'{_PROC_ROOT}/{pid}/stat') as fd:

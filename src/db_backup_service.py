@@ -148,11 +148,7 @@ def _exists_at(fd: int, name: str) -> bool:
 
 
 def _next_rotated_name(dest_fd: int, now: datetime) -> str:
-    """Return a non-colliding rotated backup name for `now` in the pinned directory.
-
-    Two backups in the same UTC second would share a filename and the second os.replace would destroy
-    the first snapshot, so step forward a second until the name is free (keepCount > 1 keeps distinct files).
-    """
+    """A rotated backup name for `now` that does not collide; steps forward a second until free."""
     for offset in range(60):
         stamp = (now + timedelta(seconds=offset)).strftime('%Y%m%d-%H%M%S')
         name = _rotated_name(stamp)
