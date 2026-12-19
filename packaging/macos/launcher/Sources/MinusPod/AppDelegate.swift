@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
     private var prefetchPercent: Int?
     private var openedUI = false
+    private var openWhenReady = false
     private var launchedAtLogin = false
     private var terminating = false
     private var signalSources: [DispatchSourceSignal] = []
@@ -153,10 +154,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func serverBecameReady() {
-        if !openedUI && !launchedAtLogin {
-            openedUI = true
+        if openWhenReady || (!openedUI && !launchedAtLogin) {
             NSWorkspace.shared.open(Settings.uiURL)
         }
+        openedUI = true
+        openWhenReady = false
         if !Settings.didPrefetchModel && !prefetch.isRunning { prefetch.start() }
     }
 
@@ -168,7 +170,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: actions
 
-    @objc private func openUI() { NSWorkspace.shared.open(Settings.uiURL) }
+    // The browser opens once the server answers; a stopped server is started first.
+    @objc private func openUI() {
+        switch server.state {
+        case .running: NSWorkspace.shared.open(Settings.uiURL)
+        case .starting: openWhenReady = true
+        case .stopped:
+            openWhenReady = true
+            server.start()
+        }
+    }
 
     @objc private func copyAddress() {
         NSPasteboard.general.clearContents()
@@ -230,11 +241,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showPortBusy(_ port: Int) {
         let alert = NSAlert()
         alert.messageText = "Port \(port) is already in use"
-        alert.informativeText = "Another program is using port \(port), so MinusPod cannot start its server. Quit that program and open MinusPod again."
+        alert.informativeText = "Another program is using port \(port), so MinusPod cannot start its server. Quit that program, then choose Try Again."
+        alert.addButton(withTitle: "Try Again")
         alert.addButton(withTitle: "Quit")
-        alert.addButton(withTitle: "Close")
         NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { NSApp.terminate(nil) }
+        if alert.runModal() == .alertFirstButtonReturn {
+            server.start()
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
     private func showServerFailure(_ message: String) {
