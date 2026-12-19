@@ -686,6 +686,34 @@ def test_stop_during_reconnect_wait_ends_the_thread():
         assert time.monotonic() - started < 2.0
 
 
+def _idle_client():
+    return CulvertClient('http://127.0.0.1:1', Identity(TOKEN, SECRET, SLUG_KEY), lambda *a: None)
+
+
+def test_reconnect_now_ends_a_backoff_wait_early():
+    client = _idle_client()
+    timer = threading.Timer(0.1, client.reconnect_now)
+    timer.start()
+    started = time.monotonic()
+    assert client._wait_or_wake(30) is False
+    assert time.monotonic() - started < 5.0
+    timer.join()
+
+
+def test_reconnect_now_keeps_a_wait_the_relay_asked_for():
+    client = _idle_client()
+    client.status.set(State.LIMITED)
+    client.reconnect_now()
+    assert client._wake.is_set() is False
+
+
+def test_reconnect_now_resets_the_backoff_count():
+    client = _idle_client()
+    client._failures = 6
+    client.reconnect_now()
+    assert client._failures == 0 and client._wake.is_set()
+
+
 # secrets
 
 def test_token_and_secret_never_reach_a_log_at_any_level(caplog):

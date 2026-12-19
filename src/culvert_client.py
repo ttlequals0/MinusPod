@@ -463,7 +463,8 @@ class CulvertClient:
         self._dispatcher = dispatcher
         self.status = status or CulvertStatus()
         self._stop = threading.Event()
-        self._wait = wait or self._stop.wait
+        self._wake = threading.Event()
+        self._wait = wait or self._wait_or_wake
         self._clock = clock
         self._rng = rng
         self._connect = connect_fn
@@ -494,9 +495,27 @@ class CulvertClient:
         self.status.set(State.CONNECTING)
         self._thread.start()
 
+    def _wait_or_wake(self, delay):
+        """Sleep out a backoff; a reconnect request or stop ends it early. True when stopping."""
+        self._wake.wait(delay)
+        self._wake.clear()
+        return self._stop.is_set()
+
+    def reconnect_now(self):
+        """Drop the backoff and any live socket so the next attempt starts at once; a relay-imposed wait is kept."""
+        if self._stop.is_set() or self.status.snapshot().state in (State.LIMITED, State.VERSION_NOT_SUPPORTED):
+            return
+        self._failures = 0
+        with self._lock:
+            ws = self._ws
+        if ws is not None:
+            _force_close(ws)
+        self._wake.set()
+
     def stop(self):
         """Close with 1000, cancel in-flight streams and join; safe to call more than once."""
         self._stop.set()
+        self._wake.set()
         with self._lock:
             ws, session, thread = self._ws, self._session, self._thread
         if session is not None:

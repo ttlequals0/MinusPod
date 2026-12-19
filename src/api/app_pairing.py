@@ -1,10 +1,11 @@
-"""Mac app pairing routes."""
+"""Mac app routes: pairing, plus the launcher's Culvert state and reconnect."""
 import logging
 import re
 
 from flask import Response, request
 
 import config
+import culvert_status_store
 import pairing_tokens
 from api import api, error_response, get_database, get_feed_auth_key, json_response, limiter, log_request
 from base_url import local_name_base_url, served_base_url
@@ -67,6 +68,35 @@ def app_pairing_state():
     if error is not None:
         return error
     return _private(json_response({'ipPaired': pairing_tokens.ip_paired(get_database())}))
+
+
+@api.route('/app/culvert', methods=['GET'])
+@limiter.limit('120 per minute')
+@log_request
+def app_culvert_state():
+    """Whether Culvert is on and its connection state, for the launcher. Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    db = get_database()
+    enabled = db.get_setting_bool('culvert_enabled', False)
+    state = culvert_status_store.status_view(db, enabled, False)['state']
+    return _private(json_response({'enabled': enabled, 'state': state}))
+
+
+@api.route('/app/culvert/reconnect', methods=['POST'])
+@limiter.limit('30 per minute')
+@log_request
+def app_culvert_reconnect():
+    """Ask the leader's Culvert client to reconnect now (wake, network change). Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    db = get_database()
+    if not db.get_setting_bool('culvert_enabled', False):
+        return _private(json_response({'requested': False}))
+    culvert_status_store.request_reconnect(db)
+    return _private(json_response({'requested': True}, 202))
 
 
 @api.route('/app/pairing/<token>', methods=['GET'])

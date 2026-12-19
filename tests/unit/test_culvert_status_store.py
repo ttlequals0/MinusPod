@@ -91,6 +91,18 @@ def test_an_abandoned_request_expires(pair):
     assert view['status'] == 'done' and view['outcome'] == 'failed' and view['reason'] == 'expired'
 
 
+def test_reconnect_request_is_served_once_and_a_stale_one_is_dropped(pair):
+    leader, worker = pair
+    assert store.claim_reconnect(leader) is False
+    store.request_reconnect(worker)
+    assert store.claim_reconnect(leader) is True
+    assert store.claim_reconnect(leader) is False
+    old = (utc_now() - timedelta(seconds=store.RECONNECT_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
+    leader.set_setting(store.RECONNECT_SETTING, json.dumps({'requestId': 'x', 'requestedAt': old}))
+    assert store.claim_reconnect(leader) is False
+    assert leader.get_setting(store.RECONNECT_SETTING) in (None, '')
+
+
 class RotatingClient:
     def __init__(self, *args, **kwargs):
         self.identity_guard = threading.RLock()
@@ -141,3 +153,27 @@ def test_history_survives_a_restart_and_is_dropped_with_the_address(pair, monkey
     culvert_identity.reset_identity(leader)
     second.tick()
     assert second._status.snapshot().last_connected_at is None
+
+
+class ReconnectingClient(RotatingClient):
+    reconnects = 0
+
+    def reconnect_now(self):
+        type(self).reconnects += 1
+
+
+def test_leader_tick_wakes_the_client_for_a_reconnect_request(pair, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert-status')
+    import secrets_crypto
+    secrets_crypto.reset_cache()
+    leader, worker = pair
+    culvert_identity.ensure_identity(leader)
+    leader.set_setting('culvert_enabled', 'true')
+    service = CulvertService(object(), leader, status=CulvertStatus(), client_factory=ReconnectingClient)
+    ReconnectingClient.reconnects = 0
+    service.tick()
+    assert ReconnectingClient.reconnects == 0
+    store.request_reconnect(worker)
+    service.tick()
+    service.tick()
+    assert ReconnectingClient.reconnects == 1

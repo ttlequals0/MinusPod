@@ -1,7 +1,7 @@
 """Culvert status shared across workers: the background leader publishes it, every worker reads it.
 
 The relay client runs only in the leader process, so its in-memory state is stored as one settings
-row. A rotation request is a second row the leader picks up on its poll.
+row. A rotation or reconnect request is a further row the leader picks up on its poll.
 """
 import hashlib
 import json
@@ -19,6 +19,8 @@ ROTATE_SETTING = 'culvert_rotate_request'
 HEARTBEAT_SECONDS = 30
 STALE_SECONDS = 90
 ROTATE_EXPIRY_SECONDS = 60
+RECONNECT_SETTING = 'culvert_reconnect_request'
+RECONNECT_EXPIRY_SECONDS = 60
 UNKNOWN = 'unknown'  # the leader is not reporting; never a client state
 
 
@@ -174,3 +176,21 @@ def finish_rotation(db, request_id, outcome, reason) -> None:
                            'finishedAt': utc_now_iso()})
 
     db.merge_setting(ROTATE_SETTING, done)
+
+
+def request_reconnect(db) -> None:
+    """Ask the leader to drop its backoff and reconnect; repeated requests collapse into one."""
+    db.set_setting(RECONNECT_SETTING, json.dumps({'requestId': uuid.uuid4().hex, 'requestedAt': utc_now_iso()}))
+
+
+def claim_reconnect(db) -> bool:
+    """Leader side: consume a fresh reconnect request; a stale one is dropped unserved."""
+    raw = db.get_setting(RECONNECT_SETTING)
+    if not raw:
+        return False
+    try:
+        row = json.loads(raw)
+    except (TypeError, ValueError):
+        row = None
+    claimed = db.clear_setting_if_equal(RECONNECT_SETTING, raw)
+    return claimed and isinstance(row, dict) and _fresh(row.get('requestedAt'), RECONNECT_EXPIRY_SECONDS)

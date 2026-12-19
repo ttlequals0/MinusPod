@@ -36,6 +36,14 @@ def rotate_secret() -> RotationResult:
     return service.rotate_secret()
 
 
+def reconnect_now() -> None:
+    """Ask the running client to reconnect at once; a no-op when none is running."""
+    with _active_lock:
+        service = _active
+    if service is not None:
+        service.reconnect_now()
+
+
 class CulvertService:
     """Reconciles the running client with the settings; never creates or repairs identity values."""
 
@@ -58,10 +66,19 @@ class CulvertService:
                 self._reconcile()
 
     def tick(self):
-        """One leader iteration: follow the settings, publish the status, serve a queued rotation."""
+        """One leader iteration: follow the settings, publish the status, serve a queued rotation or reconnect."""
         self.reconcile()
         self._publisher.publish(self._status.snapshot(), self._fingerprint)
         self._serve_rotation_request()
+        if store.claim_reconnect(self._db):
+            self.reconnect_now()
+
+    def reconnect_now(self):
+        """Wake the current client out of its backoff; nothing when none is running."""
+        with self._lock:
+            client = self._client
+        if client is not None:
+            client.reconnect_now()
 
     def restore_history(self):
         """Seed the last connect time from the stored status so it survives a restart."""

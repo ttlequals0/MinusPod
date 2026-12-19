@@ -171,6 +171,19 @@ def test_remote_feed_holds_only_remote_links_and_each_one_works(world):
     assert all(kinds.values()), kinds
 
 
+def test_relayed_feed_has_remote_links_when_the_app_address_is_loopback(world, monkeypatch):
+    # Allow Other Devices off: the app supplies a loopback address and no .local name.
+    monkeypatch.setenv('MINUSPOD_APP_BASE_URL', 'http://localhost:8000')
+    monkeypatch.delenv('MINUSPOD_APP_LOCAL_NAME', raising=False)
+    monkeypatch.delenv('BASE_URL', raising=False)
+    db.set_setting('base_url', '', is_default=False)
+    xml = feed_xml(SLUG)
+    links = instance_links(xml)
+    assert links and links == feed_links(xml)
+    assert all(u.startswith(_identity().base + '/') for u in links)
+    assert 'localhost' not in xml and '127.0.0.1' not in xml
+
+
 def local_path_for(remote_url):
     """The local path (with key) a remote URL stands for."""
     path, query = split(remote_path(remote_url))

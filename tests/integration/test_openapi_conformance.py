@@ -228,6 +228,7 @@ UNCOVERED = {
     '/system/diagnostic-export': 'binary or streaming body',
     '/app/pairing': 'needs the launcher secret; covered in test_app_pairing',
     '/app/pairing/{token}': 'needs a minted token; covered in test_app_pairing',
+    '/app/culvert': 'needs the launcher secret; covered in test_app_culvert',
 }
 
 
