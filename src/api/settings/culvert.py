@@ -10,6 +10,7 @@ from config import SETTING_CONSTRAINTS
 from culvert_identity import (
     CryptoUnavailableError, IdentityState, ensure_identity, load_identity, reset_identity,
 )
+import culvert_status_store
 from culvert_urls import culvert_active, forget_remote_address
 from feed_build_support import feed_auth_enabled
 from secrets_crypto import is_available as crypto_available
@@ -29,8 +30,9 @@ _IDENTITY_MESSAGES = {
 def culvert_payload(db) -> dict:
     """Culvert state for the UI; the route token, instance secret and slug key are never included."""
     state = load_identity(db).state
+    enabled = db.get_setting_bool(ENABLED_KEY, False)
     return {
-        'enabled': db.get_setting_bool(ENABLED_KEY, False),
+        'enabled': enabled,
         'serverUrl': db.get_setting(SERVER_URL_KEY) or CULVERT_DEFAULT_SERVER_URL,
         'defaultServerUrl': CULVERT_DEFAULT_SERVER_URL,
         'identityExists': state is not IdentityState.MISSING,
@@ -38,6 +40,7 @@ def culvert_payload(db) -> dict:
         'cryptoReady': crypto_available(),
         'active': culvert_active(db),
         'feedAuthEnabled': feed_auth_enabled(db),
+        'status': culvert_status_store.status_view(db, enabled, state is not IdentityState.MISSING),
     }
 
 
@@ -151,3 +154,18 @@ def reset_culvert_address():
     logger.info('Culvert address reset')
     _changed(db)
     return json_response(culvert_payload(db))
+
+
+@api.route('/settings/culvert/rotate-secret', methods=['POST'])
+@limiter.limit('5 per hour')
+@log_request
+def rotate_culvert_secret():
+    """Ask the background leader to replace the instance secret; the outcome is in status.rotation."""
+    db = get_database()
+    result = culvert_status_store.request_rotation(db)
+    if result == 'not_connected':
+        return coded_error_response('Culvert must be connected to rotate the secret.', 409, 'not_connected')
+    if result == 'busy':
+        return coded_error_response('A secret rotation is already in progress.', 409, 'rotation_busy')
+    logger.info('Culvert secret rotation requested')
+    return json_response({'accepted': True, **culvert_payload(db)}, 202)

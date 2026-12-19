@@ -14881,6 +14881,47 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /settings/culvert/rotate-secret:
+    post:
+      tags: [Settings]
+      summary: Replace the Culvert instance secret
+      description: >-
+        Asks the background leader to replace the instance secret on the live relay connection. The route returns at
+        once; read status.rotation from GET /settings/culvert for the outcome. The address and every remote URL stay the
+        same. Answers 409 with code not_connected unless Culvert is connected, and with code rotation_busy while a
+        request is queued or running. Session only: an API token gets 403. Limited to 5/hour.
+      operationId: rotateCulvertSecret
+      security:
+        - sessionCookie: []
+      responses:
+        '202':
+          description: The request is queued; the state
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/CulvertSettings' }
+                  - type: object
+                    properties:
+                      accepted: { type: boolean }
+        '409':
+          description: Culvert is not connected (code not_connected) or a rotation is in progress (code rotation_busy)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /settings/culvert/reset-address:
     post:
       tags: [Settings]
@@ -17095,7 +17136,7 @@ components:
             address: { type: string }
     CulvertSettings:
       type: object
-      required: [enabled, serverUrl, defaultServerUrl, identityExists, identityState, cryptoReady, active, feedAuthEnabled]
+      required: [enabled, serverUrl, defaultServerUrl, identityExists, identityState, cryptoReady, active, feedAuthEnabled, status]
       properties:
         enabled: { type: boolean, description: The switch. Turning it off keeps the address. }
         serverUrl: { type: string }
@@ -17108,7 +17149,36 @@ components:
         cryptoReady: { type: boolean, description: Whether secret encryption is set up, which Culvert needs to store its address. }
         active: { type: boolean, description: True when Culvert is on and the address is usable, so remote URLs are served. }
         feedAuthEnabled: { type: boolean, readOnly: true }
+        status: { $ref: '#/components/schemas/CulvertStatus' }
         feedAuthTurnedOn: { type: boolean, description: Present on the enable response only; true when enabling turned Authenticated feeds on. }
+    CulvertStatus:
+      type: object
+      description: >-
+        The relay connection as the background leader last reported it, the same from every worker. No secret, token or
+        digest is included.
+      required: [state, lastError, lastConnectedAt, idleExpiryDays, rotationPending, expiresAt, rotation]
+      properties:
+        state:
+          type: string
+          enum: [disabled, connecting, connected, reconnecting, offline, limited, address_lost, secret_rejected, in_use_elsewhere, version_not_supported, unknown]
+          description: unknown means Culvert is on but the leader has not reported recently.
+        lastError: { type: [string, 'null'], description: Short code of the last connection problem. }
+        lastConnectedAt: { type: [string, 'null'], format: date-time }
+        idleExpiryDays: { type: [integer, 'null'], description: Days the relay keeps an address that stops connecting, from its last ready message. }
+        rotationPending: { type: boolean, description: A secret rotation is waiting to be settled. }
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: While Culvert is off with a stored address, lastConnectedAt plus idleExpiryDays. Null when unknown.
+        rotation:
+          type: [object, 'null']
+          description: The latest secret rotation request; null when none was made.
+          properties:
+            status: { type: string, enum: [pending, running, done] }
+            outcome: { type: [string, 'null'], enum: [rotated, failed, not_connected, busy, unknown, null] }
+            reason: { type: [string, 'null'] }
+            requestedAt: { type: string, format: date-time }
+            finishedAt: { type: [string, 'null'], format: date-time }
     YoutubeSettings:
       type: object
       properties:

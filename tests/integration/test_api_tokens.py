@@ -353,6 +353,7 @@ EXPECTED_SESSION_ONLY = {
     'api.update_db_backup_settings',
     'api.get_encryption_key', 'api.acknowledge_encryption_key', 'api.update_base_url',
     'api.enable_culvert', 'api.disable_culvert', 'api.set_culvert_server_url', 'api.reset_culvert_address',
+    'api.rotate_culvert_secret',
 }
 
 

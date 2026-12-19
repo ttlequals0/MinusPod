@@ -1,4 +1,6 @@
 """Culvert settings routes, the address on feed objects and the OPML address option."""
+import json
+
 import pytest
 from werkzeug.security import generate_password_hash
 
@@ -13,6 +15,7 @@ from culvert_identity import IDENTITY_KEYS, IdentityState, load_identity  # noqa
 from culvert_slug import slug_hash  # noqa: E402
 from database import Database  # noqa: E402
 from main_app import app  # noqa: E402
+from utils.time import utc_now_iso  # noqa: E402
 
 PW = 'correct-password-123456'
 URL = '/api/v1/settings/culvert'
@@ -22,6 +25,7 @@ ADMIN_ROUTES = (
     ('post', URL + '/disable', None),
     ('put', URL + '/server-url', {'serverUrl': 'https://relay.example.com'}),
     ('post', URL + '/reset-address', {'confirm': True}),
+    ('post', URL + '/rotate-secret', None),
 )
 
 
@@ -39,7 +43,8 @@ def db(monkeypatch):
     d.create_podcast(SLUG, 'https://example.com/feed.xml', title='Example Show')
     yield d
     d.delete_podcast(SLUG)
-    for key in (*IDENTITY_KEYS, 'culvert_enabled', 'culvert_server_url', 'feed_auth_enabled', 'feed_auth_key'):
+    for key in (*IDENTITY_KEYS, 'culvert_enabled', 'culvert_server_url', 'feed_auth_enabled', 'feed_auth_key',
+                'culvert_status', 'culvert_rotate_request'):
         d.clear_setting(key)
     d.set_setting('app_password', '')
     conn.execute("DELETE FROM api_tokens")
@@ -299,3 +304,55 @@ def test_enable_mints_the_key_when_feed_auth_is_on_without_one(client, db):
     assert not db.get_setting('feed_auth_key')
     post(client, '/enable')
     assert len(db.get_setting('feed_auth_key')) == 64
+
+
+def publish(db, **fields):
+    body = {'state': 'connected', 'lastError': None, 'lastConnectedAt': '2026-01-01T00:00:00Z',
+            'idleExpiryDays': 30, 'rotationPending': False, 'identity': 'f' * 16, 'observedAt': utc_now_iso()}
+    db.set_setting('culvert_status', json.dumps({**body, **fields}))
+
+
+def test_status_is_reported_without_a_leader_report(client, db):
+    assert client.get(URL).get_json()['status']['state'] == 'disabled'
+    post(client, '/enable')
+    status = client.get(URL).get_json()['status']
+    assert status['state'] == 'unknown' and status['rotation'] is None
+
+
+def test_status_comes_from_the_leader_row_and_carries_no_digest(client, db):
+    post(client, '/enable')
+    publish(db, state='offline', lastError='connect_OSError')
+    resp = client.get(URL)
+    assert_response_conforms('get', '/settings/culvert', resp)
+    status = resp.get_json()['status']
+    assert status['state'] == 'offline' and status['lastError'] == 'connect_OSError'
+    assert status['idleExpiryDays'] == 30 and status['expiresAt'] is None
+    assert 'f' * 16 not in resp.get_data(as_text=True)
+
+
+def test_disabled_status_reports_when_the_address_expires(client, db):
+    post(client, '/enable')
+    publish(db, state='disabled')
+    post(client, '/disable')
+    status = client.get(URL).get_json()['status']
+    assert status['state'] == 'disabled'
+    assert status['expiresAt'] == '2026-01-31T00:00:00Z'
+
+
+def test_rotate_secret_needs_a_connected_leader(client, db):
+    post(client, '/enable')
+    resp = post(client, '/rotate-secret')
+    assert resp.status_code == 409 and resp.get_json()['code'] == 'not_connected'
+    publish(db, state='reconnecting')
+    assert post(client, '/rotate-secret').get_json()['code'] == 'not_connected'
+
+
+def test_rotate_secret_queues_one_request_for_the_leader(client, db):
+    post(client, '/enable')
+    publish(db)
+    resp = post(client, '/rotate-secret')
+    assert resp.status_code == 202
+    assert_response_conforms('post', '/settings/culvert/rotate-secret', resp, 202)
+    assert resp.get_json()['status']['rotation']['status'] == 'pending'
+    again = post(client, '/rotate-secret')
+    assert again.status_code == 409 and again.get_json()['code'] == 'rotation_busy'

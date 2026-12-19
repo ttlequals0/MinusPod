@@ -1,0 +1,176 @@
+"""Culvert status shared across workers: the background leader publishes it, every worker reads it.
+
+The relay client runs only in the leader process, so its in-memory state is stored as one settings
+row. A rotation request is a second row the leader picks up on its poll.
+"""
+import hashlib
+import json
+import logging
+import uuid
+from datetime import timedelta
+
+from culvert_status import State
+from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
+
+logger = logging.getLogger('podcast.culvert')
+
+STATUS_SETTING = 'culvert_status'
+ROTATE_SETTING = 'culvert_rotate_request'
+HEARTBEAT_SECONDS = 30
+STALE_SECONDS = 90
+ROTATE_EXPIRY_SECONDS = 60
+UNKNOWN = 'unknown'  # the leader is not reporting; never a client state
+
+
+def fingerprint(identity) -> str | None:
+    """Short digest naming one address, so history from an earlier address is never reused."""
+    if identity is None:
+        return None
+    return hashlib.sha256(identity.route_token.encode()).hexdigest()[:16]
+
+
+def _load(db, key) -> dict:
+    try:
+        value = json.loads(db.get_setting(key) or '{}')
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def load_history(db, current_fingerprint) -> tuple[str | None, int | None]:
+    """Last connected time and idle expiry of the stored address, or Nones when they belong to another."""
+    row = _load(db, STATUS_SETTING)
+    if current_fingerprint is None or row.get('identity') != current_fingerprint:
+        return None, None
+    return row.get('lastConnectedAt'), row.get('idleExpiryDays')
+
+
+class StatusPublisher:
+    """Leader side: writes the snapshot when it changes and at least every HEARTBEAT_SECONDS."""
+
+    def __init__(self, db):
+        self._db = db
+        self._last = None
+        self._last_at = None
+
+    def publish(self, snapshot, identity_fingerprint) -> None:
+        body = {
+            'state': snapshot.state.value,
+            'lastError': snapshot.last_error,
+            'lastConnectedAt': snapshot.last_connected_at,
+            'idleExpiryDays': snapshot.idle_expiry_days,
+            'rotationPending': snapshot.rotation_pending,
+            'identity': identity_fingerprint,
+        }
+        now = utc_now()
+        due = self._last_at is None or (now - self._last_at).total_seconds() >= HEARTBEAT_SECONDS
+        if body == self._last and not due:
+            return
+        self._db.set_setting(STATUS_SETTING, json.dumps({**body, 'observedAt': now.strftime(ISO_FORMAT)}))
+        self._last, self._last_at = body, now
+
+
+def _fresh(stamp, seconds) -> bool:
+    parsed = parse_iso_utc(stamp)
+    return parsed is not None and (utc_now() - parsed).total_seconds() <= seconds
+
+
+def _expires_at(last_connected_at, idle_expiry_days):
+    parsed = parse_iso_utc(last_connected_at)
+    if parsed is None or not isinstance(idle_expiry_days, int) or idle_expiry_days <= 0:
+        return None
+    return (parsed + timedelta(days=idle_expiry_days)).strftime(ISO_FORMAT)
+
+
+def rotation_view(db) -> dict | None:
+    """The latest rotation request and its outcome, without the request id."""
+    row = _load(db, ROTATE_SETTING)
+    if not row:
+        return None
+    status = row.get('status')
+    if status in ('pending', 'running') and not _fresh(row.get('requestedAt'), ROTATE_EXPIRY_SECONDS):
+        status = 'done'
+        row = {**row, 'outcome': 'failed', 'reason': 'expired'}
+    return {
+        'status': status,
+        'outcome': row.get('outcome'),
+        'reason': row.get('reason'),
+        'requestedAt': row.get('requestedAt'),
+        'finishedAt': row.get('finishedAt'),
+    }
+
+
+def status_view(db, enabled, identity_exists) -> dict:
+    """The connection status any worker reports; no secret, token or digest leaves here."""
+    row = _load(db, STATUS_SETTING)
+    live = _fresh(row.get('observedAt'), STALE_SECONDS)
+    last_connected = row.get('lastConnectedAt')
+    days = row.get('idleExpiryDays')
+    if not enabled:
+        state = State.DISABLED.value
+    elif not live:
+        state = UNKNOWN
+    elif row.get('state') == State.DISABLED.value:
+        state = State.CONNECTING.value  # enabled, leader has not reconciled yet
+    else:
+        state = row.get('state', UNKNOWN)
+    return {
+        'state': state,
+        'lastError': row.get('lastError') if enabled else None,
+        'lastConnectedAt': last_connected,
+        'idleExpiryDays': days,
+        'rotationPending': bool(row.get('rotationPending')) and enabled,
+        'expiresAt': _expires_at(last_connected, days) if identity_exists and not enabled else None,
+        'rotation': rotation_view(db),
+    }
+
+
+def request_rotation(db) -> str:
+    """Ask the leader to rotate: accepted, busy (one is already queued or running) or not_connected."""
+    row = _load(db, STATUS_SETTING)
+    if not (_fresh(row.get('observedAt'), STALE_SECONDS) and row.get('state') == State.CONNECTED.value):
+        return 'not_connected'
+    outcome = 'accepted'
+
+    def create_or_reuse(raw):
+        nonlocal outcome
+        try:
+            current = json.loads(raw) if raw else {}
+        except (TypeError, ValueError):
+            current = {}
+        if (isinstance(current, dict) and current.get('status') in ('pending', 'running')
+                and _fresh(current.get('requestedAt'), ROTATE_EXPIRY_SECONDS)):
+            outcome = 'busy'
+            return raw
+        return json.dumps({'requestId': uuid.uuid4().hex, 'status': 'pending', 'requestedAt': utc_now_iso()})
+
+    db.merge_setting(ROTATE_SETTING, create_or_reuse)
+    return outcome
+
+
+def claim_rotation(db) -> str | None:
+    """Leader side: move a pending request to running and return its id, or None."""
+    raw = db.get_setting(ROTATE_SETTING)
+    try:
+        row = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(row, dict) or row.get('status') != 'pending':
+        return None
+    claimed = json.dumps({**row, 'status': 'running'})
+    return row.get('requestId') if db.replace_setting_if_equal(ROTATE_SETTING, raw, claimed) == claimed else None
+
+
+def finish_rotation(db, request_id, outcome, reason) -> None:
+    """Leader side: record the result of the request it claimed."""
+    def done(raw):
+        try:
+            row = json.loads(raw) if raw else {}
+        except (TypeError, ValueError):
+            row = {}
+        if not isinstance(row, dict) or row.get('requestId') != request_id:
+            return raw or ''
+        return json.dumps({**row, 'status': 'done', 'outcome': outcome, 'reason': reason,
+                           'finishedAt': utc_now_iso()})
+
+    db.merge_setting(ROTATE_SETTING, done)

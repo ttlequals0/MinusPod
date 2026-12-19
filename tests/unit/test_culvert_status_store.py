@@ -1,0 +1,143 @@
+"""Culvert status and rotation requests cross workers through the settings table."""
+import json
+import threading
+from datetime import timedelta
+
+import pytest
+
+import culvert_identity
+import culvert_status_store as store
+from culvert_client import RotationOutcome, RotationResult
+from culvert_lifecycle import CulvertService
+from culvert_status import CulvertStatus, State
+from tests.conftest import _new_isolated_database
+from utils.time import ISO_FORMAT, utc_now
+
+
+@pytest.fixture
+def pair(temp_db, temp_dir):
+    """Two handles on one database file, standing in for the leader and another worker."""
+    other = _new_isolated_database(temp_dir)
+    yield temp_db, other
+
+
+def publish(db, status):
+    store.StatusPublisher(db).publish(status.snapshot(), 'abc')
+
+
+def test_another_worker_reads_what_the_leader_published(pair):
+    leader, worker = pair
+    status = CulvertStatus()
+    status.connected(21)
+    status.set(State.OFFLINE, 'connect_OSError')
+    publish(leader, status)
+    view = store.status_view(worker, True, True)
+    assert view['state'] == 'offline' and view['lastError'] == 'connect_OSError'
+    assert view['idleExpiryDays'] == 21 and view['lastConnectedAt']
+    assert 'abc' not in json.dumps(view)
+
+
+def test_a_silent_leader_reads_as_unknown(pair):
+    leader, worker = pair
+    publish(leader, CulvertStatus(State.CONNECTED))
+    old = (utc_now() - timedelta(seconds=store.STALE_SECONDS + 5)).strftime(ISO_FORMAT)
+    leader.set_setting(store.STATUS_SETTING, json.dumps({'state': 'connected', 'observedAt': old}))
+    assert store.status_view(worker, True, True)['state'] == 'unknown'
+    assert store.status_view(worker, False, True)['state'] == 'disabled'
+
+
+def test_disabled_expiry_is_last_connect_plus_idle_days(pair):
+    leader, worker = pair
+    leader.set_setting(store.STATUS_SETTING, json.dumps({
+        'state': 'disabled', 'lastConnectedAt': '2026-03-01T12:00:00Z', 'idleExpiryDays': 14,
+        'observedAt': '2026-03-02T00:00:00Z'}))
+    assert store.status_view(worker, False, True)['expiresAt'] == '2026-03-15T12:00:00Z'
+    assert store.status_view(worker, False, False)['expiresAt'] is None
+    assert store.status_view(worker, True, True)['expiresAt'] is None
+
+
+def test_publisher_skips_unchanged_status_until_the_heartbeat(temp_db):
+    status = CulvertStatus(State.CONNECTING)
+    publisher = store.StatusPublisher(temp_db)
+    publisher.publish(status.snapshot(), 'abc')
+    first = temp_db.get_setting(store.STATUS_SETTING)
+    publisher.publish(status.snapshot(), 'abc')
+    assert temp_db.get_setting(store.STATUS_SETTING) == first
+    status.set(State.CONNECTED)
+    publisher.publish(status.snapshot(), 'abc')
+    assert json.loads(temp_db.get_setting(store.STATUS_SETTING))['state'] == 'connected'
+
+
+def test_rotation_request_needs_a_connected_leader_and_is_single_flight(pair):
+    leader, worker = pair
+    assert store.request_rotation(worker) == 'not_connected'
+    publish(leader, CulvertStatus(State.CONNECTED))
+    assert store.request_rotation(worker) == 'accepted'
+    assert store.request_rotation(leader) == 'busy'
+    request_id = store.claim_rotation(leader)
+    assert request_id and store.claim_rotation(leader) is None
+    assert store.rotation_view(worker)['status'] == 'running'
+    store.finish_rotation(leader, request_id, 'rotated', None)
+    view = store.rotation_view(worker)
+    assert view['status'] == 'done' and view['outcome'] == 'rotated' and 'requestId' not in view
+    assert store.request_rotation(worker) == 'accepted'
+
+
+def test_an_abandoned_request_expires(pair):
+    leader, worker = pair
+    old = (utc_now() - timedelta(seconds=store.ROTATE_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
+    leader.set_setting(store.ROTATE_SETTING, json.dumps({'requestId': 'x', 'status': 'running', 'requestedAt': old}))
+    view = store.rotation_view(worker)
+    assert view['status'] == 'done' and view['outcome'] == 'failed' and view['reason'] == 'expired'
+
+
+class RotatingClient:
+    def __init__(self, *args, **kwargs):
+        self.identity_guard = threading.RLock()
+        self.identity = args[1]
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def rotate_secret(self):
+        return RotationResult(RotationOutcome.ROTATED)
+
+
+def test_the_leader_tick_publishes_and_serves_a_queued_rotation(pair, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert-status')
+    import secrets_crypto
+    secrets_crypto.reset_cache()
+    leader, worker = pair
+    culvert_identity.ensure_identity(leader)
+    leader.set_setting('culvert_enabled', 'true', is_default=False)
+    service = CulvertService(object(), leader, status=CulvertStatus(), client_factory=RotatingClient)
+    service.tick()
+    service._status.connected(30)
+    service.tick()
+    assert store.status_view(worker, True, True)['state'] == 'connected'
+    assert store.request_rotation(worker) == 'accepted'
+    service.tick()
+    service._rotation_thread.join(5)
+    view = store.status_view(worker, True, True)['rotation']
+    assert view['status'] == 'done' and view['outcome'] == 'rotated'
+
+
+def test_history_survives_a_restart_and_is_dropped_with_the_address(pair, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert-status')
+    import secrets_crypto
+    secrets_crypto.reset_cache()
+    leader, _ = pair
+    culvert_identity.ensure_identity(leader)
+    first = CulvertService(object(), leader, status=CulvertStatus(), client_factory=RotatingClient)
+    first.restore_history()
+    first._status.connected(30)
+    first.tick()
+    second = CulvertService(object(), leader, status=CulvertStatus(), client_factory=RotatingClient)
+    second.restore_history()
+    assert second._status.snapshot().idle_expiry_days == 30
+    culvert_identity.reset_identity(leader)
+    second.tick()
+    assert second._status.snapshot().last_connected_at is None
