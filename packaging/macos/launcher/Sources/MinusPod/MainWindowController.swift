@@ -15,7 +15,8 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
         config.websiteDataStore = WKWebsiteDataStore.default()
         let web = WKWebView(frame: .zero, configuration: config)
         web.allowsBackForwardNavigationGestures = true
-        web.isInspectable = true
+        // defaults write com.minuspod.app webInspector -bool true
+        web.isInspectable = UserDefaults.standard.bool(forKey: "webInspector")
 
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),

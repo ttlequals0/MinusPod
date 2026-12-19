@@ -221,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func copyAddress() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(ServerEnvironment.networkAddress(), forType: .string)
+        NSPasteboard.general.setString(server.feedAddress, forType: .string)
     }
 
     @objc private func toggleNetwork() {

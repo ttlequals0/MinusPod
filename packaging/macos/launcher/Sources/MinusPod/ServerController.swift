@@ -18,6 +18,8 @@ final class ServerController {
     private var intentionalStop = false
     private var restartTimes: [Date] = []
     private var cleaningUp = false
+    // The address the running server was started with.
+    private(set) var feedAddress = Settings.localBase
     private var logTimer: Timer?
 
     private static let backoff: [TimeInterval] = [2, 5, 15]
@@ -161,7 +163,9 @@ final class ServerController {
     private func spawn() -> Bool {
         let python = Settings.pythonURL.path
         let args = [python, "-m", "gunicorn", "-c", Settings.gunicornConf.path, "main_app:app"]
-        let env = ServerEnvironment.make().map { "\($0.key)=\($0.value)" }
+        let environment = ServerEnvironment.make()
+        feedAddress = environment["MINUSPOD_APP_BASE_URL"] ?? Settings.localBase
+        let env = environment.map { "\($0.key)=\($0.value)" }
 
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)
@@ -277,6 +281,7 @@ final class ServerController {
                 let console = Settings.consoleLogFile.path
                 try? FileManager.default.removeItem(atPath: console + ".1")
                 try? FileManager.default.copyItem(atPath: console, toPath: console + ".1")
+                // Lines written between the copy and the truncate are lost; the server keeps the file open, so it cannot be renamed.
                 truncate(console, 0)
             }
         }
@@ -289,7 +294,8 @@ final class ServerController {
     private func poll(gen: Int, deadline: Date) {
         guard gen == generation, state == .starting else { return }
         if Date() >= deadline {
-            onGaveUp?("The server did not become ready within 3 minutes.")
+            // Stop it so the app is not left showing "Starting..." with a dead poll.
+            stop { [weak self] in self?.onGaveUp?("The server did not become ready within 3 minutes.") }
             return
         }
         var request = URLRequest(url: Settings.healthURL)

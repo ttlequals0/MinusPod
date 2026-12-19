@@ -17,12 +17,14 @@ else
 fi
 
 macho_list | tr '\0' '\n' > "$TMP/all.txt"
-# V8 needs JIT memory; nothing else in the bundle does.
-grep -vx "$RES/bin/deno" "$TMP/all.txt" | grep -vx "$APP/Contents/MacOS/MinusPod" > "$TMP/regular.txt" || true
+# V8 (deno) and numba (word timing in mlx-whisper, run by Python) generate machine code at runtime.
+JIT_BINARIES=("$RES/bin/deno" "$RES/python/bin/python3.12")
+for f in "${JIT_BINARIES[@]}"; do grep -qx "$f" "$TMP/all.txt" || die "missing JIT binary $f"; done
+grep -vxF -e "$APP/Contents/MacOS/MinusPod" "${JIT_BINARIES[@]/#/-e}" "$TMP/all.txt" > "$TMP/regular.txt" || true
 
 # Mach-O files first, then the app bundle last.
 tr '\n' '\0' < "$TMP/regular.txt" | xargs -0 -P 4 -n 25 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist"
-"${SIGN[@]}" --entitlements "$MAC_DIR/entitlements-deno.plist" "$RES/bin/deno"
+"${SIGN[@]}" --entitlements "$MAC_DIR/entitlements-jit.plist" "${JIT_BINARIES[@]}"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist" "$APP/Contents/MacOS/MinusPod"
 "${SIGN[@]}" --entitlements "$MAC_DIR/entitlements.plist" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"

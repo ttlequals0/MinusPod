@@ -44,7 +44,7 @@ Downloads and native builds are cached in `dist/macos-cache`; set `MINUSPOD_MAC_
 |---|---|---|
 | `allow-dyld-environment-variables` | all binaries | The launcher passes `DYLD_FALLBACK_LIBRARY_PATH` so Python finds `libchromaprint.dylib` |
 | `disable-library-validation` | all binaries | Python extension modules, wheel-vendored dylibs and the PyInstaller-based `yt-dlp` load libraries that do not share one signing team |
-| `allow-jit`, `allow-unsigned-executable-memory` | `deno` only | V8 generates machine code at runtime |
+| `allow-jit`, `allow-unsigned-executable-memory` | `deno` and `python3.12` | V8 generates machine code at runtime, and so does numba, which mlx-whisper uses for word timing |
 
 ## ffmpeg features the app uses
 
