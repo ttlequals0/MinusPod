@@ -538,7 +538,11 @@ def test_api_get_goes_through_a_socks_proxy():
         server.join(timeout=10)
         srv.close()
     # socks5h: the proxy resolves the API host, not this machine.
-    assert connect_requests and b'www.googleapis.com' in connect_requests[0]
+    assert connect_requests
+    request = connect_requests[0]
+    # CONNECT layout: VER CMD RSV ATYP, then a length-prefixed host for ATYP 3 (domain name).
+    assert request[3] == 3
+    assert request[5:5 + request[4]] == b'www.googleapis.com'
 
 
 def test_list_videos_threads_the_stored_proxy_to_the_api():
