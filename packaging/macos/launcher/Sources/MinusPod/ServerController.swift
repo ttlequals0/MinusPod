@@ -77,7 +77,7 @@ final class ServerController {
         }
     }
 
-    // SIGTERM to the whole group, SIGKILL after the timeout.
+    // SIGTERM to the server, SIGKILL to the whole group after the timeout.
     func stop(completion: @escaping () -> Void) {
         intentionalStop = true
         generation += 1
