@@ -1,0 +1,302 @@
+import { appendFileSync } from 'node:fs';
+import path from 'node:path';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { settingsFixture } from './fixtures/settings-page';
+import { culvertOff, mockSetupApi, baseState } from './fixtures/setup-api';
+import { expectNoHorizontalScroll } from './fixtures/no-scroll';
+import { SHOTS, shoot } from './fixtures/shots';
+import { sharedStub, processingTimeouts, gpodderSettings } from './fixtures/stubs';
+
+const SLUG = 'example-podcast';
+const ANCHOR = 'culvert';
+const SECTION = '[data-search-key="settings-section-culvert-(feed-relay)"]';
+const REMOTE = 'https://culvert.example.com/r/0123456789abcdef/a1b2c3d4e5f60718?key=example';
+
+type Json = Record<string, unknown>;
+
+const status = (over: Json = {}) => ({ ...culvertOff.status, ...over });
+const culvert = (over: Json = {}, st: Json = {}) => ({ ...culvertOff, ...over, status: status(st) });
+const connectedBody = (state: string, st: Json = {}) => culvert(
+  { enabled: true, active: true, identityExists: true, identityState: 'ok' },
+  { state, lastConnectedAt: '2026-12-01T10:00:00Z', idleExpiryDays: 30, ...st },
+);
+
+const feed = (remote: boolean) => ({
+  slug: SLUG, title: 'The Daily Tech Show', sourceUrl: 'https://example.com/rss', feedUrl: `https://your-server:8000/feeds/${SLUG}?key=example`,
+  remoteFeedUrl: remote ? REMOTE : null, feedType: 'subscribed', description: 'A placeholder show.', episodeCount: 12, processedCount: 8,
+  statusCounts: { discovered: 4, pending: 0, processing: 0, completed: 8, failed: 0, permanently_failed: 0, deferred: 0 },
+  lastRefreshed: '2026-12-01T10:00:00Z', nextRefreshAt: '2026-12-01T11:00:00Z', refreshIntervalSeconds: 3600, refreshIntervalReason: 'default',
+  lastPodpingAt: null, podpingCoverage: null, createdAt: '2026-10-01T10:00:00Z', lastEpisodeDate: '2026-11-30T10:00:00Z',
+});
+
+interface Mock {
+  culvert?: Json;
+  gpodder?: Json;
+  settings?: Json;
+  remoteFeed?: boolean;
+  put?: (route: Route) => Promise<void> | void;
+}
+
+async function mockApi(page: Page, opts: Mock = {}) {
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    const method = route.request().method();
+    let body: unknown;
+    if (p === '/settings/culvert' && method === 'PUT') return opts.put?.(route);
+    if (p === '/settings/culvert/server-url' && opts.put) return opts.put(route);
+    if (p === '/settings') body = { ...settingsFixture(), opmlModifiedUrl: 'https://your-server:8000/opml?key=example', opmlOriginalUrl: null, remoteOpmlModifiedUrl: opts.culvert?.active ? 'https://culvert.example.com/r/0123456789abcdef/opml?key=example' : null, ...opts.settings };
+    else if (p === '/settings/culvert') body = opts.culvert ?? culvertOff;
+    else if (p === '/settings/gpodder') body = opts.gpodder ?? gpodderSettings;
+    else if (p === '/settings/whisper-models') body = { models: [] };
+    else if (p === '/settings/processing-timeouts') body = processingTimeouts;
+    else if (p === '/settings/webhooks') body = { webhooks: [] };
+    else if (p === '/auth/tokens') body = { tokens: [] };
+    else if (p === '/feeds') body = { feeds: [feed(opts.remoteFeed === true)], lastRefreshCompletedAt: null, total: 1, totalPages: 1, page: 1, limit: 100 };
+    else if (p === `/feeds/${SLUG}`) body = feed(opts.remoteFeed === true);
+    else if (p === `/feeds/${SLUG}/episodes`) body = { episodes: [], total: 0, limit: 50, offset: 0 };
+    else if (p === '/feeds/problems' || p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
+    body ??= sharedStub(p);
+    if (body === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not mocked"}' });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+}
+
+// Settings deep link; the anchor activates the right category panel.
+async function openSettings(page: Page, anchor: string, section: string, ready: (s: Locator) => Locator, alsoOpen: string[] = []) {
+  await page.addInitScript((keys) => keys.forEach((key) => localStorage.setItem(key, 'true')), [`settings-section-${anchor}`, ...alsoOpen]);
+  await page.goto(`settings#${anchor}`);
+  const loc = page.locator(section);
+  await expect(ready(loc)).toBeVisible({ timeout: 15_000 });
+  await loc.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  return loc;
+}
+
+const openCulvert = (page: Page) => openSettings(page, ANCHOR, SECTION, (s) => s.getByRole('switch', { name: 'Use Culvert' }));
+
+// Viewport capture with the target scrolled near the top.
+async function capture(page: Page, name: string, target: Locator) {
+  const width = page.viewportSize()!.width;
+  await target.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'instant' }));
+  await page.waitForTimeout(250);
+  await shoot(page, `${name}-${width}`, 'culvert-ui');
+}
+
+// Every control is at least 44 px tall on a coarse pointer; sizes are written beside the screenshots.
+async function measure(page: Page, scope: Locator, label: string) {
+  const coarse = Boolean(test.info().project.use.hasTouch);
+  const failures: string[] = [];
+  for (const el of await scope.locator('button:visible, [role=switch]:visible, input:visible, select:visible, a:visible').all()) {
+    const box = await el.boundingBox();
+    if (!box) continue;
+    const name = (await el.getAttribute('aria-label')) || (await el.innerText().catch(() => '')).trim() || (await el.getAttribute('id')) || 'control';
+    if (SHOTS) appendFileSync(path.join(SHOTS, 'culvert-measurements.txt'), `${test.info().project.name} ${label} | ${name.replace(/\s+/g, ' ')} | ${box.width.toFixed(1)} x ${box.height.toFixed(1)}\n`);
+    const inline = (await el.evaluate((n) => n.tagName === 'A' && !n.classList.contains('touch-target') && n.closest('p, li') !== null));
+    if (coarse && !inline && box.height < 43.5 && (await el.getAttribute('aria-expanded')) === null) failures.push(`${name}: ${box.height}px`);
+  }
+  expect(failures).toEqual([]);
+  await expectNoHorizontalScroll(page);
+}
+
+const STATES: [string, Json][] = [
+  ['connected', connectedBody('connected')],
+  ['connecting', connectedBody('connecting')],
+  ['reconnecting', connectedBody('reconnecting', { lastError: 'connect_OSError' })],
+  ['offline', connectedBody('offline', { lastError: 'connect_TimeoutError' })],
+  ['limited', connectedBody('limited', { lastError: 'limited' })],
+  ['address-lost', connectedBody('address_lost', { lastError: 'expired' })],
+  ['secret-rejected', connectedBody('secret_rejected', { lastError: 'secret_rejected' })],
+  ['in-use-elsewhere', connectedBody('in_use_elsewhere', { lastError: 'replaced' })],
+  ['version-not-supported', connectedBody('version_not_supported', { lastError: 'protocol' })],
+];
+
+for (const [name, body] of STATES) {
+  test(`section state ${name}`, async ({ page }) => {
+    await mockApi(page, { culvert: body });
+    const section = await openCulvert(page);
+    await expect(section.getByRole('status', { name: 'Culvert connection' })).toBeVisible();
+    await measure(page, section, `state-${name}`);
+    await capture(page, `state-${name}`, section);
+  });
+}
+
+test('section state rotation outcome and pending rotation', async ({ page }) => {
+  await mockApi(page, { culvert: connectedBody('connected', { rotationPending: true, rotation: { status: 'done', outcome: 'unknown', reason: 'timeout', requestedAt: '2026-12-01T10:00:00Z', finishedAt: '2026-12-01T10:00:15Z' } }) });
+  const section = await openCulvert(page);
+  await expect(section.getByText(/The relay may already hold the new secret/)).toBeVisible();
+  await measure(page, section, 'state-rotation');
+  await capture(page, 'state-rotation', section.getByRole('button', { name: 'Reset address' }));
+});
+
+test('disabled with a stored address shows the expiry', async ({ page }) => {
+  await mockApi(page, { culvert: culvert({ identityExists: true, identityState: 'ok' }, { expiresAt: '2027-01-15T10:00:00Z', lastConnectedAt: '2026-12-16T10:00:00Z', idleExpiryDays: 30 }) });
+  const section = await openCulvert(page);
+  await expect(section.getByTestId('culvert-expiry')).toContainText('The relay keeps your address until');
+  await measure(page, section, 'disabled-expiry');
+  await capture(page, 'disabled-expiry', section);
+});
+
+test('secret encryption not set up', async ({ page }) => {
+  await mockApi(page, { culvert: culvert({ cryptoReady: false }) });
+  const section = await openCulvert(page);
+  await expect(section.getByText(/Culvert needs secret encryption/)).toBeVisible();
+  await expect(section.getByRole('switch', { name: 'Use Culvert' })).toHaveAttribute('aria-disabled', 'true');
+  await measure(page, section, 'no-encryption');
+  await capture(page, 'no-encryption', section);
+});
+
+test('enable prompt', async ({ page }) => {
+  await mockApi(page, { culvert: culvert({ feedAuthEnabled: false }) });
+  const section = await openCulvert(page);
+  await section.getByRole('switch', { name: 'Use Culvert' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/Authenticated feeds will be turned on/)).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'acceptable use policy' })).toBeVisible();
+  await measure(page, dialog, 'enable-prompt');
+  await shoot(page, `enable-prompt-${page.viewportSize()!.width}`, 'culvert-ui');
+});
+
+test('reset warning and relay server change warning', async ({ page }) => {
+  await mockApi(page, {
+    culvert: connectedBody('secret_rejected', { lastError: 'secret_rejected' }),
+    put: (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'A different relay server needs a new address.', code: 'reset_required' }) }),
+  });
+  const section = await openCulvert(page);
+  await section.getByRole('button', { name: 'Reset address' }).first().click();
+  const reset = page.getByRole('dialog');
+  await expect(reset.getByText(/Every remote feed URL changes/)).toBeVisible();
+  await measure(page, reset, 'reset-warning');
+  await shoot(page, `reset-warning-${page.viewportSize()!.width}`, 'culvert-ui');
+  await reset.getByRole('button', { name: 'Cancel' }).click();
+  const input = section.getByLabel('Relay server');
+  await input.fill('https://relay.example.org');
+  await section.getByRole('button', { name: 'Save server' }).click();
+  const change = page.getByRole('dialog');
+  await expect(change.getByText(/A different relay server needs a new address/)).toBeVisible();
+  await measure(page, change, 'server-change-warning');
+  await shoot(page, `server-change-warning-${page.viewportSize()!.width}`, 'culvert-ui');
+});
+
+test('feed card copy button is a plain button without a remote address and a menu with one', async ({ page }) => {
+  await mockApi(page, { remoteFeed: false });
+  await page.goto('');
+  const plain = page.getByRole('button', { name: 'Copy URL' }).first();
+  await expect(plain).toBeVisible({ timeout: 15_000 });
+  await expect(plain).not.toHaveAttribute('aria-haspopup', 'menu');
+  await shoot(page, `copy-plain-${page.viewportSize()!.width}`, 'culvert-ui');
+
+  const remote = await page.context().newPage();
+  await mockApi(remote, { remoteFeed: true });
+  await remote.setViewportSize(page.viewportSize()!);
+  await remote.goto('');
+  const menu = remote.getByRole('button', { name: /Copy URL/ }).first();
+  await expect(menu).toHaveAttribute('aria-haspopup', 'menu', { timeout: 15_000 });
+  await menu.click();
+  await expect(remote.getByRole('menuitem', { name: /Copy local feed/ })).toBeVisible();
+  await expect(remote.getByRole('menuitem', { name: /Copy remote feed/ })).toBeVisible();
+  const items = await remote.getByRole('menuitem').all();
+  if (test.info().project.use.hasTouch) for (const item of items) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  for (const item of items) {
+    const box = (await item.boundingBox())!;
+    if (SHOTS) appendFileSync(path.join(SHOTS, 'culvert-measurements.txt'), `${test.info().project.name} copy-menu | ${(await item.innerText()).split('\n')[0]} | ${box.width.toFixed(1)} x ${box.height.toFixed(1)}\n`);
+  }
+  const trigger = (await menu.boundingBox())!;
+  if (SHOTS) appendFileSync(path.join(SHOTS, 'culvert-measurements.txt'), `${test.info().project.name} copy-trigger | Copy URL menu | ${trigger.width.toFixed(1)} x ${trigger.height.toFixed(1)}\n`);
+  if (test.info().project.use.hasTouch) {
+    expect(trigger.height).toBeGreaterThanOrEqual(43.5);
+    expect(trigger.width).toBeGreaterThanOrEqual(43.5);
+  }
+  await expectNoHorizontalScroll(remote);
+  await shoot(remote, `copy-dropdown-${remote.viewportSize()!.width}`, 'culvert-ui');
+});
+
+test('feed detail copy dropdown', async ({ page }) => {
+  await mockApi(page, { remoteFeed: true });
+  await page.goto(`feeds/${SLUG}`);
+  const menu = page.getByRole('button', { name: /Copy feed URL/ }).first();
+  await expect(menu).toHaveAttribute('aria-haspopup', 'menu', { timeout: 15_000 });
+  await menu.click();
+  await expect(page.getByRole('menuitem', { name: /Copy remote feed/ })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await shoot(page, `copy-dropdown-detail-${page.viewportSize()!.width}`, 'culvert-ui');
+});
+
+test('OPML export address option', async ({ page }) => {
+  await mockApi(page, { culvert: connectedBody('connected') });
+  const section = await openSettings(page, 'authenticated-feeds', '[data-search-key="settings-section-data-management"]', (s) => s.getByLabel('Modified feeds use'), ['settings-section-data-management']);
+  await section.evaluate((el) => { if (!el.querySelector('select')) throw new Error('missing select'); });
+  await measure(page, section, 'opml-option');
+  await capture(page, 'opml-option', section);
+});
+
+test('gPodder with remote addresses while Culvert is off', async ({ page }) => {
+  const idle = { ...gpodderSettings.status, state: 'idle', lastSuccessAt: '2026-12-01T10:00:00Z', pushed: { phone: 3 }, warning: 'culvert_inactive' };
+  const body = { ...gpodderSettings, enabled: true, serverUrl: 'https://sync.example.com', username: 'alice', passwordConfigured: true, address: 'remote', status: idle, defaults: { ...gpodderSettings.defaults, address: 'local' } };
+  await mockApi(page, { gpodder: body });
+  const section = await openSettings(page, 'gpodder-sync', '[data-search-key="settings-section-gpodder-sync"]', (s) => s.getByLabel('Addresses to send to gPodder'));
+  await expect(section.getByRole('alert').filter({ hasText: 'Culvert is off or has no usable address' })).toBeVisible();
+  await measure(page, section, 'gpodder-warning');
+  await capture(page, 'gpodder-warning', section.getByText('Feed addresses', { exact: true }));
+});
+
+test('gPodder offers remote addresses while Culvert is active', async ({ page }) => {
+  const body = { ...gpodderSettings, enabled: true, serverUrl: 'https://sync.example.com', username: 'alice', passwordConfigured: true, address: 'local', defaults: { ...gpodderSettings.defaults, address: 'local' } };
+  await mockApi(page, { gpodder: body, culvert: connectedBody('connected') });
+  const section = await openSettings(page, 'gpodder-sync', '[data-search-key="settings-section-gpodder-sync"]', (s) => s.getByLabel('Addresses to send to gPodder'));
+  await expect(section.getByRole('option', { name: 'Remote addresses (Culvert)' })).toBeEnabled();
+  await measure(page, section, 'gpodder-remote-choice');
+});
+
+test('Authenticated feeds toggle is locked while Culvert is on', async ({ page }) => {
+  await mockApi(page, { culvert: connectedBody('connected'), settings: { feedAuthEnabled: { value: true, isDefault: false }, feedAuthKey: 'k'.repeat(64) } });
+  const section = await openSettings(page, 'authenticated-feeds', '[data-search-key="settings-section-authenticated-feeds"]', (s) => s.getByRole('switch', { name: 'Require key in feed URLs' }));
+  await expect(section.getByRole('switch', { name: 'Require key in feed URLs' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(section.getByText('Culvert needs feed keys, so this stays on while Culvert is on.')).toBeVisible();
+  await capture(page, 'authfeeds-locked', section.getByText('Require key in feed URLs', { exact: true }));
+});
+
+test.describe('first-run Feed access step', () => {
+  test('standard install', async ({ page }) => {
+    await mockSetupApi(page, { state: baseState() });
+    await page.goto('');
+    await expect(page.getByRole('heading', { name: 'Feed access' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('radio')).toHaveCount(3);
+    await measure(page, page.locator('main, body').first(), 'setup-standard');
+    await shoot(page, `setup-standard-${page.viewportSize()!.width}`, 'culvert-ui');
+    await page.getByRole('radio', { name: /Culvert relay/ }).check({ force: true });
+    await expect(page.getByText('The relay operator can see traffic as it passes through.')).toBeVisible();
+    await measure(page, page.locator('body'), 'setup-standard-culvert');
+    await shoot(page, `setup-standard-culvert-${page.viewportSize()!.width}`, 'culvert-ui');
+  });
+
+  test('Mac app', async ({ page }) => {
+    await mockSetupApi(page, { state: baseState({ baseUrl: { value: 'http://example-mac.local:8000', source: 'app' } }) });
+    await page.goto('');
+    await expect(page.getByRole('radio', { name: /Culvert relay \(suggested\)/ })).toBeChecked({ timeout: 15_000 });
+    await expect(page.getByRole('radio')).toHaveCount(2);
+    await measure(page, page.locator('body'), 'setup-mac');
+    await shoot(page, `setup-mac-${page.viewportSize()!.width}`, 'culvert-ui');
+    await page.getByRole('radio', { name: /Local network only/ }).check({ force: true });
+    await expect(page.getByText('http://example-mac.local:8000')).toBeVisible();
+    await shoot(page, `setup-mac-local-${page.viewportSize()!.width}`, 'culvert-ui');
+  });
+
+  test('encryption not set up blocks the Culvert choice', async ({ page }) => {
+    await mockSetupApi(page, { state: baseState(), culvert: { ...culvertOff, cryptoReady: false } });
+    await page.goto('');
+    await expect(page.getByText(/Needs secret encryption/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('radio', { name: /Culvert relay/ })).toBeDisabled();
+    await shoot(page, `setup-no-encryption-${page.viewportSize()!.width}`, 'culvert-ui');
+  });
+});
+
+test('wider widths keep the Culvert section inside the viewport', async ({ page }) => {
+  test.skip(page.viewportSize()!.width !== 1440, 'runs once, in the desktop project');
+  await mockApi(page, { culvert: connectedBody('offline', { lastError: 'connect_TimeoutError' }) });
+  for (const width of [466, 626, 890, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const section = await openCulvert(page);
+    await measure(page, section, `width-${width}`);
+    await capture(page, 'width-offline', section);
+  }
+});
