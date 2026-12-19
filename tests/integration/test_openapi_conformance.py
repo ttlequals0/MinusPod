@@ -149,6 +149,7 @@ GET_ROUTES = [
     ('/settings/youtube', ''),
     ('/settings/gpodder', ''),
     ('/settings/audiobookshelf', ''),
+    ('/settings/culvert', ''),
     ('/youtube/search', 'q=example'),
     ('/settings/audio', ''),
     ('/settings/processing-timeouts', ''),

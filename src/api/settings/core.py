@@ -8,6 +8,7 @@ from api import (
     get_database, coded_error_response, limiter,
 )
 from base_url import served_base_url
+from culvert_urls import remote_address
 from utils import preview_cache
 import community_consent
 import community_sync_engine
@@ -223,6 +224,9 @@ def _build_settings_payload():
         _opml_base = served_base_url(db, allow_loopback=False)
         opml_modified_url = modified_feed_url(_opml_base, 'opml/modified.opml', feed_auth_key)
         opml_original_url = modified_feed_url(_opml_base, 'opml/original.opml', feed_auth_key)
+    remote = remote_address(db)
+    remote_opml_modified_url = (modified_feed_url(remote.base, 'opml/modified.opml', feed_auth_key)
+                                if remote and feed_auth_enabled and feed_auth_key else None)
 
     try:
         max_feed_episodes = int(common._setting_value(
@@ -719,6 +723,7 @@ def _build_settings_payload():
             'download_history_retention_days', download_history_retention_days),
         'feedAuthKey': feed_auth_key,
         'opmlModifiedUrl': opml_modified_url,
+        'remoteOpmlModifiedUrl': remote_opml_modified_url,
         'opmlOriginalUrl': opml_original_url,
         'vttTranscriptsEnabled': _sv('vtt_transcripts_enabled', vtt_enabled),
         'chaptersEnabled': _sv('chapters_enabled', chapters_enabled),

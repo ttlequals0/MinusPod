@@ -365,20 +365,20 @@ class TestCorrectivePassPerKey:
             # marker and the group snapshot covering it, then plant a legacy
             # customized row still flagged is_default=1.
             conn.execute(
-                "DELETE FROM schema_migrations WHERE name = 'env_backed_corrective:feed_auth_enabled'"
+                "DELETE FROM schema_migrations WHERE name = 'env_backed_corrective:artwork_watermark_enabled'"
             )
             conn.execute(
                 "DELETE FROM schema_migrations WHERE name = 'env_backed_settings_correct_flags_v2'"
             )
             conn.execute(
-                "UPDATE settings SET value = 'true', is_default = 1 WHERE key = 'feed_auth_enabled'"
+                "UPDATE settings SET value = 'true', is_default = 1 WHERE key = 'artwork_watermark_enabled'"
             )
             conn.commit()
 
-        with patch.dict(os.environ, {'FEED_AUTH_ENABLED': 'false'}, clear=False):
+        with patch.dict(os.environ, {'ARTWORK_WATERMARK_ENABLED': 'false'}, clear=False):
             _reload_db(fresh_db_dir)
 
-        row = _row(db_path, 'feed_auth_enabled')
+        row = _row(db_path, 'artwork_watermark_enabled')
         assert row['value'] == 'true', "Legacy customization must survive"
         assert row['is_default'] == 0
 

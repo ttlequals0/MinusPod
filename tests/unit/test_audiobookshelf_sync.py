@@ -8,6 +8,10 @@ import pytest
 
 import audiobookshelf_client as ac
 import audiobookshelf_sync as sync
+from culvert_identity import ensure_identity, reset_identity
+from culvert_slug import slug_hash
+from culvert_urls import remote_address
+from database.settings import registry_current_value
 from tests.sync_helpers import RecordingFake, sync_db
 from utils.episode_paths import episode_relative_path
 from utils.sync_http import Result
@@ -665,3 +669,116 @@ def test_tick_with_work_takes_the_lock(db, abs_, monkeypatch):
     seen = _Counting(db, monkeypatch)
     sync.audiobookshelf_tick(db)
     assert seen.locks == 1
+
+
+# ---- address: local or remote (Culvert) ----
+
+KEY = 'k' * 64
+
+
+def culvert_on(db):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', KEY, is_default=False)
+    ensure_identity(db)
+    db.set_setting('culvert_enabled', 'true', is_default=False)
+    return remote_address(db)
+
+
+def remote_feed(address, slug=SLUG):
+    return f'{address.base}/{slug_hash(address.slug_key, slug)}?key={KEY}'
+
+
+def remote_episode(address, eid, slug=SLUG):
+    return f'{address.base}/episodes/{slug_hash(address.slug_key, slug)}/{eid}.mp3?key={KEY}'
+
+
+def test_the_address_setting_defaults_to_local(db):
+    assert registry_current_value(db, 'abs_address') == 'local'
+    assert sync.status(db)['warning'] is None
+
+
+def test_a_remote_target_creates_and_pushes_with_hashed_remote_urls(db, abs_):
+    address = culvert_on(db)
+    db.set_setting('abs_address', 'remote', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    assert sync.reconcile(db)['ok']
+    item = next(iter(abs_.items.values()))
+    assert item['feed_url'] == remote_feed(address)
+    assert abs_.pushed_urls() == [remote_episode(address, EP1)]
+    assert SLUG not in item['feed_url'] and SLUG not in abs_.pushed_urls()[0]
+    assert BASE not in item['feed_url']
+
+
+def test_a_remote_target_needs_no_public_local_address(db, abs_, monkeypatch):
+    culvert_on(db)
+    db.set_setting('abs_address', 'remote', is_default=False)
+    monkeypatch.delenv('BASE_URL')
+    feed(db)
+    episode(db, EP1)
+    assert sync.status(db)['blockedReason'] is None
+    assert sync.reconcile(db)['ok'] and abs_.pushed_urls()
+
+
+def test_changing_the_address_setting_fixes_the_feed_url_of_existing_items(db, abs_):
+    address = culvert_on(db)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    item_id = next(iter(abs_.items))
+    assert abs_.items[item_id]['feed_url'] == f'{BASE}/{SLUG}?key={KEY}'
+    db.set_setting('abs_address', 'remote', is_default=False)
+    out = sync.reconcile(db)
+    assert out['updated'] == 1 and abs_.items[item_id]['feed_url'] == remote_feed(address)
+    assert len(abs_.items) == 1
+
+
+def test_a_remote_target_keeps_what_it_pushed_when_culvert_goes_off(db, abs_):
+    address = culvert_on(db)
+    db.set_setting('abs_address', 'remote', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.set_setting('culvert_enabled', 'false', is_default=False)
+    episode(db, EP2)
+    db.delete_podcast(SLUG)
+    calls, rows = len(abs_.calls), db.abs_podcast_rows()
+    out = sync.reconcile(db)
+    assert not out['ran'] and out['detail'] == 'culvert_inactive'
+    assert len(abs_.calls) == calls  # nothing created, fixed, pushed or removed
+    assert db.abs_podcast_rows() == rows
+    status = sync.status(db)
+    assert status['warning'] == 'culvert_inactive' and status['blockedReason'] is None
+    assert next(iter(abs_.items.values()))['feed_url'] == remote_feed(address)
+
+
+def test_a_remote_target_does_not_repush_an_episode_already_present_under_either_name(db, abs_):
+    address = culvert_on(db)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    db.set_setting('abs_address', 'remote', is_default=False)
+    sync.reconcile(db)
+    db.get_connection().execute("DELETE FROM abs_pushed")  # a lost local record must not duplicate
+    db.get_connection().commit()
+    item = next(iter(abs_.items.values()))
+    item['episodes'] = [remote_episode(address, EP1)]
+    before = len(abs_.pushed_urls())
+    sync.reconcile(db)
+    assert len(abs_.pushed_urls()) == before
+
+
+def test_resetting_the_address_fixes_every_feed_url(db, abs_):
+    old = culvert_on(db)
+    db.set_setting('abs_address', 'remote', is_default=False)
+    feed(db)
+    episode(db, EP1)
+    sync.reconcile(db)
+    reset_identity(db)
+    new = remote_address(db)
+    out = sync.reconcile(db)
+    assert out['updated'] == 1
+    assert next(iter(abs_.items.values()))['feed_url'] == remote_feed(new) != remote_feed(old)
+    episode(db, EP2)
+    sync.reconcile(db)
+    assert abs_.pushed_urls()[-1] == remote_episode(new, EP2)

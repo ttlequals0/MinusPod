@@ -6,12 +6,17 @@ SubElement/tostring, so stdlib ET builds only; untrusted OPML is never parsed he
 """
 import xml.etree.ElementTree as ET
 
+from culvert_urls import remote_slug
 
-def modified_feed_url(base_url: str, slug: str, key: str | None) -> str:
+
+def modified_feed_url(base_url: str, slug: str, key: str | None, slug_key: str | None = None) -> str:
     """MinusPod-served feed URL, carrying ?key= while feed auth is enabled.
 
     api.feeds._public_feed_url delegates here so the export and the UI feedUrl never drift.
+    slug_key swaps the slug for its Culvert hash; base_url is then the remote base.
     """
+    if slug_key:
+        slug = remote_slug(slug_key, slug, 'serve_rss')
     url = f"{base_url.rstrip('/')}/{slug}"
     return f"{url}?key={key}" if key else url
 
@@ -24,7 +29,7 @@ def podcast_title(podcast: dict) -> str:
 
 
 def build_opml_xml(podcasts: list[dict], mode: str, base_url: str,
-                   feed_auth_key: str | None = None) -> str:
+                   feed_auth_key: str | None = None, slug_key: str | None = None) -> str:
     """Render feeds as an OPML 2.0 document string.
 
     mode='modified' emits ad-free feed URLs (keyed when feed_auth_key is set);
@@ -38,7 +43,7 @@ def build_opml_xml(podcasts: list[dict], mode: str, base_url: str,
     for podcast in podcasts:
         title = podcast_title(podcast)
         if mode == 'modified':
-            feed_url = modified_feed_url(base_url, podcast['slug'], feed_auth_key)
+            feed_url = modified_feed_url(base_url, podcast['slug'], feed_auth_key, slug_key)
         else:
             # Local and recents feeds have no upstream to point at.
             if podcast.get('feed_type') in ('local', 'recents'):

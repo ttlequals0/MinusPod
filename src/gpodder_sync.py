@@ -6,14 +6,16 @@ from urllib.parse import urlsplit
 
 import gpodder_client
 from base_url import configured_base_url
+from culvert_urls import remote_address
 from database.settings import (
     GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_default,
     registry_int,
 )
 from feed_build_support import active_feed_key
 from sync_common import (
-    FEED_KINDS, SettingsSnapshot, UrlReasonError, clear_if_set, enabled_feed_kinds, feed_kind, reset_retry,
-    retry_gate, run_exclusive, schedule_retry, set_text, sync_state, text_setting,
+    CULVERT_INACTIVE, FEED_KINDS, SettingsSnapshot, UrlReasonError, clear_if_set, culvert_warning,
+    enabled_feed_kinds, feed_kind, pushes_remote, reset_retry, retry_gate, run_exclusive, schedule_retry,
+    set_text, sync_state, text_setting,
 )
 from utils.opml import modified_feed_url
 from utils.sync_http import normalize_server_url
@@ -126,7 +128,7 @@ def _blocked_reason(db) -> str | None:
         return 'not_configured'
     if gpodder_client.valid_gpodder_server_url(server) is not None:
         return 'invalid_server_url'
-    return _base_url_reason(configured_base_url(db).strip())
+    return None if pushes_remote(db, 'gpodder_address') else _base_url_reason(configured_base_url(db).strip())
 
 
 def status(db) -> dict:
@@ -139,6 +141,7 @@ def status(db) -> dict:
     return {
         'state': state,
         'blockedReason': blocked or None,
+        'warning': culvert_warning(db, 'gpodder_address') if enabled else None,
         'lastSuccessAt': text_setting(db, 'gpodder_last_success_at'),
         'lastError': last_error,
         'nextAttemptAt': text_setting(db, 'gpodder_next_attempt_at'),
@@ -147,9 +150,16 @@ def status(db) -> dict:
 
 
 def desired_urls(db, rows: list[dict] | None = None) -> dict[str, dict]:
-    """Served URL to {slug, feed_type, upstream} for every feed the kind switches allow."""
-    base_url = configured_base_url(db).strip()
-    if _base_url_reason(base_url):
+    """Served URL to {slug, feed_type, upstream} for every feed the kind switches allow.
+
+    The URLs are the Culvert ones when the address setting is remote, and none while Culvert cannot supply them.
+    """
+    wants_remote = pushes_remote(db, 'gpodder_address')
+    remote = remote_address(db) if wants_remote else None
+    if wants_remote and remote is None:
+        return {}
+    base_url = remote.base if remote else configured_base_url(db).strip()
+    if remote is None and _base_url_reason(base_url):
         return {}
     key = active_feed_key(db)
     allowed = enabled_feed_kinds(db, KIND_SWITCHES)
@@ -160,7 +170,7 @@ def desired_urls(db, rows: list[dict] | None = None) -> dict[str, dict]:
             continue
         source = row.get('source_url') or ''
         upstream = source if feed_type == 'subscribed' and source.startswith(('http://', 'https://')) else None
-        desired[modified_feed_url(base_url, row['slug'], key)] = {
+        desired[modified_feed_url(base_url, row['slug'], key, remote.slug_key if remote else None)] = {
             'slug': row['slug'], 'feed_type': feed_type, 'upstream': upstream}
     return desired
 
@@ -250,6 +260,10 @@ def _run(db) -> dict:
     if blocked or not registry_bool(db, 'gpodder_enabled'):
         return {'ran': False, 'ok': False, 'detail': blocked or 'disabled', 'devices': {}}
     seq = db.get_setting_int('gpodder_change_seq')
+    if culvert_warning(db, 'gpodder_address'):
+        # Keep what was pushed: no adds, no removes, and no fall back to local addresses.
+        set_text(db, 'gpodder_synced_seq', seq)
+        return {'ran': False, 'ok': False, 'detail': CULVERT_INACTIVE, 'devices': {}}
     creds = credentials(db)
     if creds is None:
         set_text(db, 'gpodder_synced_seq', seq)

@@ -11,6 +11,9 @@ import pytest
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
+# New installs default Authenticated feeds on; the suite's fresh databases keep the old open default.
+os.environ.setdefault('FEED_AUTH_ENABLED', 'false')
+
 from tests import credential_scrub  # noqa: F401  (scrubs provider credentials on import)
 from database import Database
 import secrets_crypto

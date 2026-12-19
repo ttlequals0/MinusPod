@@ -75,7 +75,7 @@ from database.patterns import PATTERN_CATALOG_VERSION_SQL, _parse_bounds
 from database.podcasts import normalize_network_id
 from database.community_stats import COMMUNITY_ACTIVITY_GATE
 
-from database.settings import ENABLE_AD_REVIEW_GATE, HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
+from database.settings import ENABLE_AD_REVIEW_GATE, FEED_AUTH_DEFAULT_GATE, HOLD_FOR_REVIEW_UPGRADE_MARKER, migration_recorded as _migration_done, registry_default
 from database.search import (
     SEARCH_CHANGE_JOURNAL_DDL,
     SEARCH_CHANGE_TRIGGERS_SQL,
@@ -85,7 +85,7 @@ from brand_matchers import find_foreign_sponsors, declared_sponsor_names_lower
 from pattern_cleanup_hash import review_hash
 from config import (
     CORRECTION_ORIGIN_AUTO_PASS2, CORRECTION_ORIGIN_USER, HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
-    PASS2_AUTOAPPROVE_SNIPPET_PREFIX, count_pending_review,
+    PASS2_AUTOAPPROVE_SNIPPET_PREFIX, count_pending_review, env_backed_value_set,
     RSS_REFRESH_MINUTES_DEFAULT, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
     SEGMENT_CATEGORIES, SEGMENT_ACTIONS, resolve_segment_category_actions_map,
 )
@@ -2021,6 +2021,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             logger.error(f"Community scope normalize failed: {e}")
 
+        self._run_feed_auth_default(conn)
+
         # ENV_BACKED_SETTINGS registry sync (2.5.23+), idempotent, every boot. See
         # src/config.py for the contract. The corrective pass never overwrites a value;
         # it only flips is_default in the protective direction.
@@ -3054,6 +3056,22 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Ad reviewer default step failed, retrying on the next start: {e}")
+
+    def _run_feed_auth_default(self, conn, gate=FEED_AUTH_DEFAULT_GATE):
+        """One-shot: Authenticated feeds default on for a new install; an existing install keeps its stored value, pinned as a chosen one; never raises."""
+        try:
+            if _migration_done(conn, gate):
+                return
+            if not getattr(self, '_fresh_schema', False) and not env_backed_value_set('feed_auth_enabled'):
+                # Without this the env resync would move a default row to the new default.
+                conn.execute(
+                    "INSERT INTO settings (key, value, is_default) VALUES ('feed_auth_enabled', 'false', 0) "
+                    "ON CONFLICT(key) DO UPDATE SET is_default = 0")
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Feed auth default step failed, retrying on the next start: {e}")
 
     def _run_fetch_tracking_baseline(self, conn, gate='fetch_tracking_baseline_v1'):
         """One-shot: stamp existing feeds as requested now and mark already-downloaded episodes fetched; never raises."""

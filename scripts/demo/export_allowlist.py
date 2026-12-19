@@ -308,10 +308,10 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     # gPodder sync settings and run state; the demo never syncs
     'gpodder_enabled', 'gpodder_server_url', 'gpodder_username', 'gpodder_device_id',
     'gpodder_target_devices', 'gpodder_sync_subscribed', 'gpodder_sync_youtube', 'gpodder_sync_local',
-    'gpodder_sync_recents', 'gpodder_replace_originals', 'gpodder_settle_seconds', 'gpodder_full_check_hours',
+    'gpodder_sync_recents', 'gpodder_replace_originals', 'gpodder_address', 'gpodder_settle_seconds', 'gpodder_full_check_hours',
     # Audiobookshelf sync settings and run state; the demo never syncs
     'abs_enabled', 'abs_server_url', 'abs_library_id', 'abs_folder_id', 'abs_sync_subscribed', 'abs_sync_youtube',
-    'abs_sync_local', 'abs_max_episodes_to_keep', 'abs_remove_on_delete',
+    'abs_sync_local', 'abs_max_episodes_to_keep', 'abs_remove_on_delete', 'abs_address',
     # Models and failover wiring
     'claude_model', 'verification_model', 'chapters_model', 'detection_provider',
     'verification_provider', 'chapters_provider', 'secondary_provider_enabled',

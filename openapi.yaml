@@ -786,6 +786,9 @@ paths:
                     type: string
                   feedUrl:
                     type: string
+                  remoteFeedUrl:
+                    type: [string, 'null']
+                    description: The same feed through Culvert; null while Culvert is not active.
                   message:
                     type: string
         '400':
@@ -901,6 +904,15 @@ paths:
             type: string
             enum: [original, modified]
             default: original
+        - name: address
+          in: query
+          description: >-
+            Which address the feed URLs carry: "local" (default) or "remote", the Culvert address. "remote" needs
+            mode=modified and an active Culvert, and names each show by its hashed slug.
+          schema:
+            type: string
+            enum: [local, remote]
+            default: local
         - name: slugs
           in: query
           description: 'Optional comma-separated feed slugs to include (in the usual feed order). Unknown slugs are skipped. Omit to export every feed.'
@@ -923,7 +935,13 @@ paths:
                 type: string
                 format: binary
         '400':
-          description: Invalid mode parameter, or slugs matched no feeds
+          description: Invalid mode or address parameter, address remote without mode modified, or slugs matched no feeds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: address is remote but Culvert is not active (code culvert_not_active)
           content:
             application/json:
               schema:
@@ -942,6 +960,15 @@ paths:
             type: string
             enum: [original, modified]
             default: original
+        - name: address
+          in: query
+          description: >-
+            Which address the feed URLs carry: "local" (default) or "remote", the Culvert address. "remote" needs
+            mode=modified and an active Culvert, and names each show by its hashed slug.
+          schema:
+            type: string
+            enum: [local, remote]
+            default: local
       requestBody:
         required: true
         content:
@@ -968,7 +995,13 @@ paths:
                 type: string
                 format: binary
         '400':
-          description: Invalid mode or slug list, or slugs matched no feeds
+          description: Invalid mode, address or slug list, address remote without mode modified, or slugs matched no feeds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: address is remote but Culvert is not active (code culvert_not_active)
           content:
             application/json:
               schema:
@@ -9678,7 +9711,7 @@ paths:
                     chain are logged either way.
                 feedAuthEnabled:
                   type: boolean
-                  description: Require the global feed auth key on all public feed and episode URLs. Enabling generates the key if absent.
+                  description: Require the global feed auth key on all public feed and episode URLs. Enabling generates the key if absent. New installs start with it on. Turning it off while Culvert is on is a 409 with code feed_auth_required_by_culvert.
                 allowPublicProcessing:
                   type: boolean
                   description: Let a request without a feed key start processing an episode that is not processed yet, as a podcast app does when it plays one. Has no effect while feedAuthEnabled is true, because keyed requests can always start processing. The MINUSPOD_ALLOW_PUBLIC_PROCESSING environment variable supplies the default; a value saved here wins.
@@ -10466,6 +10499,12 @@ paths:
             Invalid payload, or an unknown affectedRunsAction. A reviewProvider, reviewModel, failoverLlmReviewModel or provider
             change that routes the review stage to System One or TypeSafe returns
             "System One cannot be used for the reviewer. Choose an LLM provider."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: feedAuthEnabled false while Culvert is on (code feed_auth_required_by_culvert)
           content:
             application/json:
               schema:
@@ -14718,6 +14757,177 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /settings/culvert:
+    get:
+      tags: [Settings]
+      summary: Get Culvert (feed relay) settings
+      description: >-
+        Whether Culvert is on, the relay server, and the state of the instance's relay address. The route token,
+        instance secret and slug key are never returned; remote URLs on feed objects carry the route token by design.
+      operationId: getCulvertSettings
+      responses:
+        '200':
+          description: Culvert state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CulvertSettings' }
+
+  /settings/culvert/enable:
+    post:
+      tags: [Settings]
+      summary: Turn Culvert on
+      description: >-
+        Creates the relay address when none exists and turns Authenticated feeds on (minting the feed key) when it is off, so local feed URLs change once in that case; feedAuthTurnedOn says whether that happened. Idempotent: an enabled Culvert is returned unchanged. Answers 409 with code crypto_unavailable when secret encryption is not set up, and with code identity_partial or identity_unreadable when the stored address is incomplete or cannot be read; nothing is generated then and the address must be reset. Session only: an API token gets 403. Limited to 10/hour.
+      operationId: enableCulvert
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Culvert is on; the state, plus feedAuthTurnedOn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CulvertSettings' }
+        '409':
+          description: crypto_unavailable, identity_partial or identity_unreadable (see the code field)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /settings/culvert/disable:
+    post:
+      tags: [Settings]
+      summary: Turn Culvert off
+      description: >-
+        Closes the relay connection and keeps the address, so turning Culvert back on restores the same remote URLs. Authenticated feeds stay on. Sync targets set to the remote address keep what they pushed. Session only: an API token gets 403. Limited to 10/hour.
+      operationId: disableCulvert
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Culvert is off; the state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CulvertSettings' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /settings/culvert/server-url:
+    put:
+      tags: [Settings]
+      summary: Set the Culvert relay server
+      description: >-
+        Validated like the AdSieve server URL: https, or http on a loopback host, with no credentials, query or fragment. Moving to a different server (a different scheme, host or port) creates a new address, so every remote URL changes; when an address exists this needs confirm true, else the answer is 409 with code reset_required and nothing changes. With no address yet, or the same server, the URL is simply saved. Session only: an API token gets 403. Limited to 10/hour.
+      operationId: setCulvertServerUrl
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serverUrl]
+              properties:
+                serverUrl: { type: string, example: 'https://culvert.example.com' }
+                confirm: { type: boolean, description: Must be true to move an existing address to a different server. }
+      responses:
+        '200':
+          description: Saved; the state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CulvertSettings' }
+        '400':
+          description: serverUrl missing or not a valid server URL (code invalid_server_url or invalid_request)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: reset_required, or crypto_unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /settings/culvert/reset-address:
+    post:
+      tags: [Settings]
+      summary: Create a new Culvert address
+      description: >-
+        Replaces the route token, instance secret and slug key, so every remote URL changes. Works whether Culvert is on or off and whatever state the stored address is in. Sync targets set to the remote address push the new addresses on their next run and remove the old ones. Session only: an API token gets 403. Limited to 5/hour.
+      operationId: resetCulvertAddress
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, description: Must be true. }
+      responses:
+        '200':
+          description: The new address is in place; the state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CulvertSettings' }
+        '400':
+          description: confirm is missing or not true (code confirm_required)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Secret encryption is not set up (code crypto_unavailable)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /settings/replacement-audio:
     get:
       summary: Read the replacement audio currently in use
@@ -16748,11 +16958,12 @@ components:
         syncLocal: { type: boolean }
         syncRecents: { type: boolean }
         replaceOriginals: { type: boolean, description: Best effort. The original feed is removed only when the server holds exactly the same URL. }
+        address: { type: string, enum: [local, remote], description: 'Which feed addresses are pushed. remote pushes the Culvert addresses; while Culvert is not active nothing new is pushed, nothing is removed and status.warning is culvert_inactive.' }
         settleSeconds: { type: integer, minimum: 0, maximum: 600 }
         fullCheckHours: { type: integer, minimum: 0, maximum: 168, description: '0 turns the periodic full check off.' }
     GpodderSettings:
       type: object
-      required: [enabled, serverUrl, username, passwordConfigured, deviceId, targetDevices, syncSubscribed, syncYoutube, syncLocal, syncRecents, replaceOriginals, settleSeconds, fullCheckHours, feedAuthEnabled, status, defaults]
+      required: [enabled, serverUrl, username, passwordConfigured, deviceId, targetDevices, syncSubscribed, syncYoutube, syncLocal, syncRecents, replaceOriginals, address, settleSeconds, fullCheckHours, feedAuthEnabled, status, defaults]
       properties:
         enabled: { type: boolean }
         serverUrl: { type: string }
@@ -16765,6 +16976,7 @@ components:
         syncLocal: { type: boolean }
         syncRecents: { type: boolean }
         replaceOriginals: { type: boolean }
+        address: { type: string, enum: [local, remote] }
         settleSeconds: { type: integer }
         fullCheckHours: { type: integer }
         feedAuthEnabled:
@@ -16779,6 +16991,10 @@ components:
             blockedReason:
               type: [string, 'null']
               description: One of not_configured, password_unreadable, invalid_server_url, base_url_unset or base_url_loopback.
+            warning:
+              type: [string, 'null']
+              enum: [culvert_inactive, null]
+              description: culvert_inactive when address is remote and Culvert cannot supply addresses. The addresses already pushed stay in place.
             lastSuccessAt: { type: [string, 'null'] }
             lastError: { type: [string, 'null'] }
             nextAttemptAt: { type: [string, 'null'] }
@@ -16800,6 +17016,7 @@ components:
             syncLocal: { type: boolean }
             syncRecents: { type: boolean }
             replaceOriginals: { type: boolean }
+            address: { type: string }
             settleSeconds: { type: integer }
             fullCheckHours: { type: integer }
     AudiobookshelfSettingsUpdate:
@@ -16820,9 +17037,10 @@ components:
         syncLocal: { type: boolean }
         maxEpisodesToKeep: { type: integer, minimum: 0, maximum: 1000, description: '0 keeps every episode. Passed to Audiobookshelf when a podcast is created.' }
         removeOnDelete: { type: boolean, description: Remove the library item (never its files) when its feed is deleted in MinusPod. }
+        address: { type: string, enum: [local, remote], description: 'Which feed addresses are pushed. remote pushes the Culvert addresses; while Culvert is not active nothing is created, fixed or removed and status.warning is culvert_inactive.' }
     AudiobookshelfSettings:
       type: object
-      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, removeOnDelete, feedAuthEnabled, status, defaults]
+      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, removeOnDelete, address, feedAuthEnabled, status, defaults]
       properties:
         enabled: { type: boolean }
         serverUrl: { type: string }
@@ -16834,6 +17052,7 @@ components:
         syncLocal: { type: boolean }
         maxEpisodesToKeep: { type: integer }
         removeOnDelete: { type: boolean }
+        address: { type: string, enum: [local, remote] }
         feedAuthEnabled:
           type: boolean
           readOnly: true
@@ -16846,6 +17065,10 @@ components:
             blockedReason:
               type: [string, 'null']
               description: One of not_configured, invalid_server_url, base_url_unset or token_unreadable.
+            warning:
+              type: [string, 'null']
+              enum: [culvert_inactive, null]
+              description: culvert_inactive when address is remote and Culvert cannot supply addresses. The addresses already pushed stay in place.
             enabledAt: { type: [string, 'null'], description: When sync was last turned on; only episodes finished after it are handed over. }
             lastSuccessAt: { type: [string, 'null'] }
             lastError: { type: [string, 'null'] }
@@ -16869,6 +17092,23 @@ components:
             syncLocal: { type: boolean }
             maxEpisodesToKeep: { type: integer }
             removeOnDelete: { type: boolean }
+            address: { type: string }
+    CulvertSettings:
+      type: object
+      required: [enabled, serverUrl, defaultServerUrl, identityExists, identityState, cryptoReady, active, feedAuthEnabled]
+      properties:
+        enabled: { type: boolean, description: The switch. Turning it off keeps the address. }
+        serverUrl: { type: string }
+        defaultServerUrl: { type: string }
+        identityExists: { type: boolean, description: Whether any part of the relay address is stored. }
+        identityState:
+          type: string
+          enum: [ok, missing, partial, unreadable]
+          description: partial and unreadable need a reset of the address; nothing is regenerated silently.
+        cryptoReady: { type: boolean, description: Whether secret encryption is set up, which Culvert needs to store its address. }
+        active: { type: boolean, description: True when Culvert is on and the address is usable, so remote URLs are served. }
+        feedAuthEnabled: { type: boolean, readOnly: true }
+        feedAuthTurnedOn: { type: boolean, description: Present on the enable response only; true when enabling turned Authenticated feeds on. }
     YoutubeSettings:
       type: object
       properties:
@@ -18659,6 +18899,12 @@ components:
           type: string
           format: uri
           description: Modified RSS feed URL served by this server
+        remoteFeedUrl:
+          type: [string, 'null']
+          format: uri
+          description: >-
+            The same feed through Culvert (relay base, hashed slug, same key); null while Culvert is not active.
+            Contains the route token, so treat it like feedUrl.
         artworkUrl:
           type:
             - string
@@ -22838,6 +23084,9 @@ components:
         opmlOriginalUrl:
           type: [string, 'null']
           description: Copyable public URL for importing original (upstream) feeds by URL; null when feed auth is disabled.
+        remoteOpmlModifiedUrl:
+          type: [string, 'null']
+          description: The modified-feeds OPML import URL through Culvert; null unless Culvert is active and feed auth is on.
         minCutConfidence:
           type: object
           properties:
@@ -25549,6 +25798,7 @@ components:
         label: { type: string }
         created_at: { type: string, format: date-time }
         feedUrl: { type: string, format: uri }
+        remoteFeedUrl: { type: [string, 'null'], format: uri, description: The same URL through Culvert; null while Culvert is not active. }
 
     ProviderBudgetFxRate:
       type: object

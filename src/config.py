@@ -3304,7 +3304,8 @@ ENV_BACKED_SETTINGS = (
     # deploy is fully configurable from compose; the UI wins after the
     # first edit like every other env-backed setting.
     ('auto_process_enabled', 'AUTO_PROCESS_ENABLED', 'true', _validate_bool_string),
-    ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'false', _validate_bool_string),
+    # On for a new install; the schema step pins an existing install's value before this default applies.
+    ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'true', _validate_bool_string),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
     ('allow_public_processing', 'MINUSPOD_ALLOW_PUBLIC_PROCESSING', 'true', _validate_bool_string),
     ('artwork_badge_position', 'ARTWORK_BADGE_POSITION', 'bottom-right', _validate_badge_position),
@@ -3344,6 +3345,15 @@ ENV_BACKED_SETTINGS = (
 
 
 _warned_invalid_env: set = set()
+
+
+def env_backed_value_set(key: str) -> bool:
+    """True when the registered key's env var is set to a valid value, so the env and not the fallback decides."""
+    for db_key, env_var, _fallback, validator in ENV_BACKED_SETTINGS:
+        if db_key == key:
+            raw = os.environ.get(env_var)
+            return raw is not None and (validator is None or bool(validator(raw)))
+    return False
 
 
 def resolve_env_backed_default(key: str) -> str | None:

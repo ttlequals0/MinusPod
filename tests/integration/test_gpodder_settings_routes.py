@@ -13,7 +13,7 @@ URL = '/api/v1/settings/gpodder'
 FULL = {
     'enabled': True, 'serverUrl': 'https://sync.example.com', 'username': 'alice', 'deviceId': 'minuspod',
     'targetDevices': ['phone'], 'syncSubscribed': False, 'syncYoutube': False, 'syncLocal': True,
-    'syncRecents': True, 'replaceOriginals': True, 'settleSeconds': 5, 'fullCheckHours': 12,
+    'syncRecents': True, 'replaceOriginals': True, 'address': 'remote', 'settleSeconds': 5, 'fullCheckHours': 12,
 }
 
 
@@ -269,3 +269,24 @@ def test_sync_route_real_response_shape_conforms(app_client, db, monkeypatch):
     assert off.get_json() == {'ran': False, 'ok': False, 'detail': 'disabled', 'devices': {}}
     assert_response_conforms('post', '/settings/gpodder/sync', off)
     assert gpodder_sync.status(db)['state'] == 'off'
+
+
+def test_address_defaults_to_local_and_accepts_only_known_values(app_client, db):
+    body = app_client.get(URL).get_json()
+    assert body['address'] == 'local' and body['defaults']['address'] == 'local'
+    assert body['status']['warning'] is None
+    assert _put(app_client, {'address': 'sideways'}).status_code == 400
+    assert _put(app_client, {'address': True}).status_code == 400
+    resp = _put(app_client, {'address': 'remote'})
+    assert resp.status_code == 200 and resp.get_json()['address'] == 'remote'
+    assert get_database().get_setting_int('gpodder_change_seq') > 0  # a save makes the next run re-push
+    assert _put(app_client, {'address': 'local'}).get_json()['address'] == 'local'
+
+
+def test_a_remote_address_without_culvert_shows_the_warning_when_enabled(app_client, db):
+    _put(app_client, {'address': 'remote'})
+    assert app_client.get(URL).get_json()['status']['warning'] is None  # off: nothing to warn about
+    db.set_setting('gpodder_enabled', 'true', is_default=False)
+    status = app_client.get(URL).get_json()['status']
+    assert status['warning'] == 'culvert_inactive'
+    assert_response_conforms('get', '/settings/gpodder', app_client.get(URL))

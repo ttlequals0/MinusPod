@@ -21,6 +21,7 @@ from werkzeug.utils import safe_join
 
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
+from culvert_urls import remote_address, rewrite_feed_links, to_remote
 from api import apply_url_prefix, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, live_token_expiry
 import pairing_tokens
@@ -84,7 +85,9 @@ def _conditional_feed_response(body, mimetype):
     response = Response(data, mimetype=mimetype)
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['Cache-Control'] = 'private, no-cache'
-    response.set_etag(hashlib.sha256(data).hexdigest())
+    # Salted for relayed requests so a shared cache never confuses them with the local copy of the same feed.
+    salt = _CULVERT_ETAG_SALT if is_culvert_request() else b''
+    response.set_etag(hashlib.sha256(salt + data).hexdigest())
     return response.make_conditional(request)
 
 
@@ -102,6 +105,7 @@ from main_app.feed_auth import (
     KEY_RE, SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
     feed_auth_enabled, require_feed_key,
 )
+from utils.feed_listener import is_culvert_request
 from utils.http import client_ip, redact_feed_credentials
 from utils.opml import build_opml_xml
 
@@ -109,6 +113,7 @@ from utils.opml import build_opml_xml
 STATIC_DIR = None
 
 AWAITING_APPROVAL_RETRY_SECONDS = 1800
+_CULVERT_ETAG_SALT = b'culvert\n'
 
 
 def _awaiting_approval_response(slug, episode_id):
@@ -126,6 +131,19 @@ def _on_served_address(rss: str, cached_base: str | None) -> str:
     if served == cached_base:
         return rss
     return rss.replace(cached_base + '/', served + '/')
+
+
+def _remote_address_or_503():
+    """The Culvert address for a relayed request; 503 while Culvert is off or its identity is unusable."""
+    address = remote_address(db)
+    if address is None:
+        abort(503)
+    return address
+
+
+def _on_remote_address(rss: str, cached_base: str | None) -> str:
+    """Re-point the served feed's links to this instance at the Culvert address; the cache is not touched."""
+    return rewrite_feed_links(rss, cached_base or get_base_url(), _remote_address_or_503())
 
 
 def _personalize_rss_for_subscriber(cached_rss: str) -> str:
@@ -748,10 +766,10 @@ def register_routes(app):
 
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
-            return _conditional_feed_response(
-                _on_served_address(_personalize_rss_for_subscriber(cached_rss),
-                                   cached_base),
-                'application/rss+xml')
+            personalized = _personalize_rss_for_subscriber(cached_rss)
+            served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
+                      else _on_served_address(personalized, cached_base))
+            return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
             abort(503)
@@ -1021,13 +1039,15 @@ def register_routes(app):
         # is intentional. No credentials travel with the request.
         entries = public_chapters(chapters.get('chapters'))
         image_prefix = f'/episodes/{slug}/{episode_id}/chapter-images/'
-        supplied_key = request.args.get('key') if feed_auth_enabled(db) else None
+        remote = _remote_address_or_503() if is_culvert_request() else None
+        supplied_key = request.args.get('key') if (remote or feed_auth_enabled(db)) else None
         for chapter in entries:
             image = chapter.get('img')
             if (isinstance(image, str)
                     and image.startswith(image_prefix)
                     and is_chapter_image_filename(image[len(image_prefix):])):
-                chapter['img'] = served_base_url().rstrip('/') + image
+                chapter['img'] = (to_remote(image, get_base_url(), remote) if remote
+                                  else served_base_url().rstrip('/') + image)
                 if supplied_key:
                     chapter['img'] += '?' + urlencode({'key': supplied_key})
         body = {key: value for key, value in chapters.items() if key != ID3_CHAPTER_SOURCE_KEY}
@@ -1098,8 +1118,9 @@ def register_routes(app):
                 f"no auth key provided or is invalid "
                 f"[{client_ip()}]")
             abort(401)
-        base_url = served_base_url()
-        xml = build_opml_xml(db.get_all_podcast_rows(), mode, base_url, key)
+        remote = _remote_address_or_503() if is_culvert_request() else None
+        xml = build_opml_xml(db.get_all_podcast_rows(), mode, remote.base if remote else served_base_url(), key,
+                             slug_key=remote.slug_key if remote else None)
         feed_logger.info(f"Served OPML via URL (mode={mode})")
         # mimetype (not content_type): Werkzeug appends charset=utf-8 for
         # text/*; passing the charset here too would double it.

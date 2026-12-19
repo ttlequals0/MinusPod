@@ -863,6 +863,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('gpodder_sync_local', 'false', _one_of('true', 'false')),
            ('gpodder_sync_recents', 'false', _one_of('true', 'false')),
            ('gpodder_replace_originals', 'false', _one_of('true', 'false')),
+           ('gpodder_address', 'local', _one_of('local', 'remote')),
            ('gpodder_settle_seconds', '30', None),
            ('gpodder_full_check_hours', '24', None))},
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
@@ -880,7 +881,8 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('abs_sync_youtube', 'true', _one_of('true', 'false')),
            ('abs_sync_local', 'false', _one_of('true', 'false')),
            ('abs_max_episodes_to_keep', '0', None),
-           ('abs_remove_on_delete', 'false', _one_of('true', 'false')))},
+           ('abs_remove_on_delete', 'false', _one_of('true', 'false')),
+           ('abs_address', 'local', _one_of('local', 'remote')))},
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
         'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts')},
     'parakeet_cpu_workers': SettingSpec(
@@ -1476,6 +1478,7 @@ def iter_refreshable_defaults():
 
 HOLD_FOR_REVIEW_UPGRADE_MARKER = 'hold_for_review_default_upgrade'
 ENABLE_AD_REVIEW_GATE = 'enable_ad_review_default_on_v1'
+FEED_AUTH_DEFAULT_GATE = 'feed_auth_default_on_v1'
 
 
 def migration_recorded(conn, name: str) -> bool:

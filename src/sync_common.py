@@ -4,7 +4,8 @@ import os
 from datetime import datetime, timezone
 
 from community_hold import backoff_delay
-from database.settings import registry_bool
+from culvert_urls import remote_address
+from database.settings import registry_bool, registry_current_value
 from utils.constants import DEFAULT_FEED_KIND
 from utils.paths import resolve_data_dir
 from utils.time import iso_after, parse_iso_utc
@@ -114,3 +115,18 @@ class SettingsSnapshot:
     def elapsed(self, key: str, seconds: float) -> bool:
         stamp = parse_iso_utc(self.rows.get(key) or None)
         return stamp is None or (datetime.now(timezone.utc) - stamp).total_seconds() >= seconds
+
+
+ADDRESS_LOCAL = 'local'
+ADDRESS_REMOTE = 'remote'
+CULVERT_INACTIVE = 'culvert_inactive'
+
+
+def pushes_remote(db, key: str) -> bool:
+    """True when the integration's address setting asks for Culvert addresses."""
+    return registry_current_value(db, key) == ADDRESS_REMOTE
+
+
+def culvert_warning(db, key: str) -> str | None:
+    """CULVERT_INACTIVE when the integration wants remote addresses and Culvert cannot supply them."""
+    return CULVERT_INACTIVE if pushes_remote(db, key) and remote_address(db) is None else None

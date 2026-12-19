@@ -10,12 +10,14 @@ from flask import Response, request
 from tests.app_bootstrap import bootstrap
 from utils.episode_paths import episode_relative_path
 
-_test_data_dir = bootstrap('culvert_dispatch_test_', reset_storage=True)
+_test_data_dir = bootstrap('culvert_dispatch_test_', reset_storage=True, passphrase='culvert-dispatch-pass')
 
 import config  # noqa: E402
 import culvert_dispatch as cd  # noqa: E402
 from api import limiter  # noqa: E402
 from culvert_slug import slug_hash  # noqa: E402
+import secrets_crypto  # noqa: E402
+from culvert_identity import IDENTITY_KEYS  # noqa: E402
 from main_app import app, db, storage  # noqa: E402
 from main_app.routes import FEED_LISTENER_ENDPOINTS  # noqa: E402
 from utils.feed_listener import is_culvert_request, is_feed_listener_request  # noqa: E402
@@ -54,6 +56,12 @@ def assert_bare_404(resp):
 
 @pytest.fixture(autouse=True)
 def world(tmp_path):
+    secrets_crypto.reset_cache()
+    # The served documents are rewritten from the stored address, so it carries the slug key the calls use.
+    db.set_secret(IDENTITY_KEYS[0], 'ee' * 32)
+    db.set_secret(IDENTITY_KEYS[1], 'dd' * 32)
+    db.set_secret(IDENTITY_KEYS[2], SLUG_KEY)
+    db.set_setting('culvert_enabled', 'true', is_default=False)
     db.set_setting('feed_auth_enabled', 'true', is_default=False)
     db.set_setting('feed_auth_key', KEY, is_default=False)
     db.set_setting('allow_public_processing', 'true', is_default=False)
@@ -77,6 +85,10 @@ def world(tmp_path):
         db.delete_podcast(slug)
     db.set_setting('feed_auth_enabled', 'false', is_default=False)
     db.set_setting('allow_public_processing', 'true', is_default=False)
+    db.set_setting('culvert_enabled', 'false', is_default=False)
+    for key in IDENTITY_KEYS:
+        db.clear_setting(key)
+    secrets_crypto.reset_cache()
 
 
 # ---- path translation -------------------------------------------------------

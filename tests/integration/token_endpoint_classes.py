@@ -91,6 +91,7 @@ TOKEN_ALLOWED = frozenset({
     'api.get_changelog',
     'api.get_cleanup_stats',
     'api.get_community_sync_settings',
+    'api.get_culvert_settings',
     'api.get_contaminated_patterns',
     'api.get_cue_detections_advisory',
     'api.get_cue_detections_aggregate',

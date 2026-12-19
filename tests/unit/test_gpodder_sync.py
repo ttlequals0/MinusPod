@@ -7,6 +7,10 @@ import pytest
 
 import gpodder_client
 import gpodder_sync
+from culvert_identity import ensure_identity, reset_identity
+from culvert_slug import slug_hash
+from culvert_urls import remote_address
+from database.settings import registry_current_value
 from gpodder_client import Result
 from tests.sync_helpers import RecordingFake, sync_db
 from utils.time import utc_now_iso
@@ -504,7 +508,7 @@ def test_status_shape(db, client):
     st = gpodder_sync.status(db)
     assert st['state'] == 'idle' and st['blockedReason'] is None
     assert st['pushed'] == {'minuspod': 1} and st['lastSuccessAt']
-    assert set(st) == {'state', 'blockedReason', 'lastSuccessAt', 'lastError', 'nextAttemptAt', 'pushed'}
+    assert set(st) == {'state', 'blockedReason', 'warning', 'lastSuccessAt', 'lastError', 'nextAttemptAt', 'pushed'}
 
 
 def test_logs_contain_no_urls(db, client, caplog):
@@ -514,3 +518,113 @@ def test_logs_contain_no_urls(db, client, caplog):
     caplog.set_level('DEBUG')
     gpodder_sync.reconcile(db)
     assert 'SECRETKEY' not in caplog.text and 'pods.example.com' not in caplog.text
+
+
+# ---- address: local or remote (Culvert) ----
+
+KEY = 'k' * 64
+
+
+def culvert_on(db):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', KEY, is_default=False)
+    ensure_identity(db)
+    db.set_setting('culvert_enabled', 'true', is_default=False)
+    return remote_address(db)
+
+
+def remote_url(address, slug):
+    return f'{address.base}/{slug_hash(address.slug_key, slug)}?key={KEY}'
+
+
+def test_the_address_setting_defaults_to_local(db):
+    assert registry_current_value(db, 'gpodder_address') == 'local'
+    assert gpodder_sync.status(db)['warning'] is None
+
+
+def test_a_remote_target_pushes_hashed_remote_urls(db, client):
+    address = culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    feed(db, 'a')
+    out = gpodder_sync.reconcile(db)
+    assert out['ok']
+    assert client.sent()[0] == [remote_url(address, 'a')]
+    assert gpodder_sync.status(db)['warning'] is None
+
+
+def test_a_remote_target_needs_no_public_local_address(db, client, monkeypatch):
+    address = culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    monkeypatch.delenv('BASE_URL')
+    feed(db, 'a')
+    assert gpodder_sync.status(db)['blockedReason'] is None
+    assert gpodder_sync.reconcile(db)['ok']
+    assert client.sent()[0] == [remote_url(address, 'a')]
+
+
+def test_changing_the_address_setting_re_pushes_on_the_next_run(db, client):
+    address = culvert_on(db)
+    feed(db, 'a')
+    gpodder_sync.reconcile(db)
+    local = f'{BASE}/a?key={KEY}'
+    assert client.sent()[0] == [local]
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    gpodder_sync.reconcile(db)
+    assert client.uploads[-1] == {'device': 'minuspod', 'add': [remote_url(address, 'a')], 'remove': [local]}
+    db.set_setting('gpodder_address', 'local', is_default=False)
+    gpodder_sync.reconcile(db)
+    assert client.uploads[-1] == {'device': 'minuspod', 'add': [local], 'remove': [remote_url(address, 'a')]}
+
+
+def test_a_remote_target_keeps_what_it_pushed_when_culvert_goes_off(db, client):
+    address = culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    feed(db, 'a')
+    gpodder_sync.reconcile(db)
+    pushed = db.gpodder_pushed_rows('minuspod')
+    db.set_setting('culvert_enabled', 'false', is_default=False)
+    feed(db, 'b')
+    db.delete_podcast('a')
+    n = len(client.uploads)
+    out = gpodder_sync.reconcile(db)
+    assert not out['ran'] and out['detail'] == 'culvert_inactive'
+    assert len(client.uploads) == n  # no adds, no removes, no fall back to local
+    assert db.gpodder_pushed_rows('minuspod') == pushed
+    status = gpodder_sync.status(db)
+    assert status['warning'] == 'culvert_inactive' and status['blockedReason'] is None
+    assert gpodder_sync.desired_urls(db) == {}
+    db.set_setting('culvert_enabled', 'true', is_default=False)
+    assert gpodder_sync.status(db)['warning'] is None
+    gpodder_sync.reconcile(db)
+    assert client.uploads[-1] == {'device': 'minuspod', 'add': [remote_url(address, 'b')],
+                                  'remove': [remote_url(address, 'a')]}
+
+
+def test_the_warning_shows_only_while_the_integration_is_on(db):
+    culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    db.set_setting('culvert_enabled', 'false', is_default=False)
+    assert gpodder_sync.status(db)['warning'] == 'culvert_inactive'
+    db.set_setting('gpodder_enabled', 'false', is_default=False)
+    assert gpodder_sync.status(db)['warning'] is None
+
+
+def test_resetting_the_address_replaces_the_pushed_urls(db, client):
+    old = culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    feed(db, 'a')
+    gpodder_sync.reconcile(db)
+    reset_identity(db)
+    new = remote_address(db)
+    assert new.base != old.base
+    gpodder_sync.reconcile(db)
+    assert client.uploads[-1] == {'device': 'minuspod', 'add': [remote_url(new, 'a')], 'remove': [remote_url(old, 'a')]}
+
+
+def test_the_recents_feed_keeps_its_fixed_remote_path(db, client):
+    address = culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    db.set_setting('gpodder_sync_recents', 'true', is_default=False)
+    feed(db, 'recents', 'recents')
+    gpodder_sync.reconcile(db)
+    assert client.sent()[0] == [f'{address.base}/recents?key={KEY}']
