@@ -137,7 +137,7 @@ class TestMalformedFeedIsAttributable:
 
     def test_parse_warning_names_its_source_and_size(self, caplog):
         parser = RSSParser()
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.INFO):
             parser.parse_feed('<rss><channel><title>x</title>',
                               source='example-podcast')
 
@@ -149,12 +149,22 @@ class TestMalformedFeedIsAttributable:
 
     def test_an_unattributed_parse_still_logs(self, caplog):
         parser = RSSParser()
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.INFO):
             parser.parse_feed('<rss><channel><title>x</title>')
 
         warnings = [r.getMessage() for r in caplog.records
                     if 'RSS parse warning' in r.getMessage()]
         assert warnings and 'source=unknown' in warnings[0]
+
+    def test_truncation_parse_warning_is_info_and_other_bozo_stays_warning(self, caplog):
+        parser = RSSParser()
+        with caplog.at_level(logging.INFO):
+            parser.parse_feed('<rss><channel><title>x</title>', source='example-podcast')
+            parser.parse_feed('<rss><channel><title>x &nbsp; y</title></channel></rss>',
+                              source='example-podcast')
+
+        levels = [r.levelno for r in caplog.records if 'RSS parse warning' in r.getMessage()]
+        assert levels == [logging.INFO, logging.WARNING]
 
 
 @pytest.mark.parametrize('body', ['http://127.0.0.1:9/x.rss', 'file:///etc/hostname', 'TMPFILE'])

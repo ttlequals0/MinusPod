@@ -19,6 +19,7 @@ release notes.
 ### Changed
 
 - The README has a "Ways to run it" table near the top that lists every setup: the Mac app, the GPU and CPU images, Docker Desktop, Docker on Apple silicon, and Intel or AMD GPUs. Most of these were notes under the quick start before.
+- A feed whose body arrives cut short but is recovered from its complete episodes now logs one warning instead of an error plus several warnings. Its feed error says the body was cut short and how many episodes were used, not that the URL may be returning an error page.
 
 ### Fixed
 

@@ -1,4 +1,5 @@
 """A cut-off feed document discovers new episodes from its complete leading items and does nothing else."""
+import logging
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from unittest.mock import DEFAULT, patch
@@ -256,3 +257,48 @@ def test_refresh_oldest_first_truncated_feed_changes_nothing(refresh):
     assert outcome.status == 'parse_failed'
     assert outcome.new_episodes == 0
     assert queued == []
+
+
+def _refresh_logs(caplog, slug):
+    return [r for r in caplog.records
+            if r.name == 'podcast.refresh' and r.levelno >= logging.WARNING and slug in r.getMessage()]
+
+
+def test_salvaged_truncation_logs_one_warning_and_no_error(refresh, caplog):
+    cut = _HEAD + _item(1) + _item(2) + '<item><title>Episode 3</title><desc'
+    with caplog.at_level('INFO'):
+        slug, outcome, _, _, _ = refresh([cut, cut])
+    noisy = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.levelname for r in noisy] == ['WARNING']
+    assert noisy[0].name == 'podcast.refresh'
+    expected = (f'Feed body was cut short ({len(cut)} bytes); used 2 complete item(s), '
+                f'holding forced full fetches after a 304 for 30 min')
+    assert noisy[0].getMessage() == f'[{slug}] {expected}'
+    stored = feeds.db.get_podcast_row(slug)
+    assert stored['last_refresh_error'] == expected
+    assert 'error page' not in stored['last_refresh_error']
+    assert outcome.error == expected
+    assert outcome.status == 'parse_failed'
+    assert stored['parse_failure_count'] == 1
+    assert stored['refresh_failure_count'] == 1
+
+
+def test_truncation_with_no_complete_items_logs_error(refresh, caplog):
+    cut = _HEAD + '<item><title>Epi'
+    with caplog.at_level('INFO'):
+        slug, outcome, _, _, _ = refresh([cut, cut])
+    assert any(r.levelname == 'ERROR' and 'could not be parsed as RSS' in r.getMessage()
+               for r in _refresh_logs(caplog, slug))
+    assert 'error page' in outcome.error
+    assert 'cut short' not in outcome.error
+    assert 'error page' in feeds.db.get_podcast_row(slug)['last_refresh_error']
+
+
+def test_untruncated_unparseable_body_keeps_error_log(refresh, caplog):
+    junk = 'Service temporarily unavailable'
+    with caplog.at_level('INFO'):
+        slug, outcome, _, _, _ = refresh([junk, junk])
+    assert any(r.levelname == 'ERROR' and 'could not be parsed as RSS' in r.getMessage()
+               for r in _refresh_logs(caplog, slug))
+    assert 'error page' in outcome.error
+    assert 'error page' in feeds.db.get_podcast_row(slug)['last_refresh_error']

@@ -3,6 +3,8 @@
 A body cut mid-element parses to the entries before the cut, silently dropping the rest. Only
 truncation signatures are rejected: feedparser sets bozo for benign reasons too."""
 
+import logging
+
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('feed_truncation_test_')
@@ -89,9 +91,10 @@ def test_cdata_cut_is_truncation():
 
 
 def test_feed_cut_inside_cdata_is_rejected(caplog):
-    with caplog.at_level('WARNING', logger='rss_parser'):
+    with caplog.at_level('INFO', logger='rss_parser'):
         assert _parser.parse_feed(_CDATA_HEAD, source='example-podcast') is None
     assert 'feed_document_truncated' in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_feed_with_cdata_intact_parses_all_entries():
@@ -102,6 +105,6 @@ def test_feed_with_cdata_intact_parses_all_entries():
 
 def test_feed_cut_inside_comment_is_rejected(caplog):
     cut = _CDATA_HEAD.rsplit('<description>', 1)[0] + '<!-- cut here'
-    with caplog.at_level('WARNING', logger='rss_parser'):
+    with caplog.at_level('INFO', logger='rss_parser'):
         assert _parser.parse_feed(cut, source='example-podcast') is None
     assert 'feed_document_truncated' in caplog.text
