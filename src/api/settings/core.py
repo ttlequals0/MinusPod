@@ -179,6 +179,9 @@ def _build_settings_payload():
         registry_default('artwork_watermark_enabled'))
     artwork_watermark_enabled = (
         artwork_watermark_value.lower() in ('true', '1', 'yes'))
+    allow_public_processing = coerce_bool_setting(common._setting_value(
+        settings, 'allow_public_processing',
+        registry_default('allow_public_processing')))
     artwork_badge_position = common._setting_value(
         settings, 'artwork_badge_position',
         registry_default('artwork_badge_position'))
@@ -696,6 +699,8 @@ def _build_settings_payload():
             'process_new_episodes_first', process_new_episodes_first),
         'artworkWatermarkEnabled': _sv(
             'artwork_watermark_enabled', artwork_watermark_enabled),
+        'allowPublicProcessing': _sv(
+            'allow_public_processing', allow_public_processing),
         'artworkBadgePosition': _sv(
             'artwork_badge_position', artwork_badge_position),
         'lowAdYieldAction': _sv('low_ad_yield_action', low_ad_yield_action),

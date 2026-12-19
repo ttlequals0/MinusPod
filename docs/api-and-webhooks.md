@@ -512,6 +512,7 @@ Key endpoints:
   - `reviewerNeedsLlm` is true when the reviewer is on but its route resolves to System One, so it does not run.
   - `llmEnabled` is false when `llmProvider` is `none`.
   - `reviewLinksInNotes` reports whether served episode descriptions carry the review and rate links. `feedItunesBlock` reports whether every served feed carries `itunes:block` (default on). Set both with `PUT /api/v1/settings/ad-detection`.
+  - `allowPublicProcessing` reports whether a podcast app request without a feed key can start processing an episode that is not processed yet. `MINUSPOD_ALLOW_PUBLIC_PROCESSING` supplies the default, and a value saved with `PUT /api/v1/settings/ad-detection` wins. It has no effect while `feedAuthEnabled` is true, because a keyed request can always start processing.
   - `processingSummaryInNotes` reports whether served episode descriptions end with a processing summary: a cut line such as `3 ads removed (4:12)` and a `Mode: Standard` line. Set it with `PUT /api/v1/settings/ad-detection`.
   - `usePublisherAssets` reports whether Skip ad detection feeds use the publisher's transcript and chapters instead of Whisper and the chapter model (default off). Set it with `PUT /api/v1/settings/ad-detection`; it does not rebuild served feeds. Processing stats on an episode's runs add `transcriptSource`, `upstreamTranscript` and `chaptersSource`.
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.

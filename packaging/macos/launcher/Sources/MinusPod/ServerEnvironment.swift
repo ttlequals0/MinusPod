@@ -30,6 +30,8 @@ enum ServerEnvironment {
             "MINUSPOD_REQUIRE_AUTH": "true",
             // Playing an unprocessed episode in a podcast app starts processing.
             "MINUSPOD_ALLOW_PUBLIC_PROCESSING": "true",
+            // Default only; Settings can turn the cover badge off.
+            "ARTWORK_WATERMARK_ENABLED": "true",
             // The console log does not rotate; minuspod.log already records requests.
             "GUNICORN_ACCESS_LOG": "",
             // Before a password exists, only this Mac may set one without the setup token.

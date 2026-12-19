@@ -30,6 +30,10 @@ def feed_auth_enabled(db) -> bool:
     return db.get_setting_bool('feed_auth_enabled', False)
 
 
+def allow_public_processing(db) -> bool:
+    return db.get_setting_bool('allow_public_processing', True)
+
+
 def active_feed_key(db):
     """The enforced key, or None when auth is disabled or no key is stored.
 

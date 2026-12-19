@@ -20,6 +20,7 @@ release notes.
 - API: `GET /api/v1/settings` includes `whisperLocalAvailable`, `whisperParakeetAvailable` and `whisperMlxAvailable`. `GET /api/v1/auth/status` includes `setupLogLocation` (`container`, `file` or `console`).
 - A native macOS app for Apple silicon Macs on macOS 14 or later. Drag MinusPod to Applications and double-click it. It bundles Python, ffmpeg and the transcription runtime, so it needs no Docker, environment variables or terminal. It shows in the Dock and the menu bar, serves feeds to other devices on the network by default, and downloads the speech model in the background on first run.
 - `MINUSPOD_APP_BASE_URL` lets an app launcher supply the feed address when none is saved. First-time setup then skips the Feed address step, and the address stays editable in Settings. API: `baseUrl.source` can be `app`.
+- Settings has a "Start processing when an episode is played" switch (`allowPublicProcessing` in the settings API). It controls whether a podcast app can start processing by requesting an episode that is not processed yet. `MINUSPOD_ALLOW_PUBLIC_PROCESSING` now supplies the default, and a value saved in Settings wins. With feed authentication on, signed feed URLs can always start processing.
 
 ### Changed
 

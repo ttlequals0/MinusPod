@@ -97,8 +97,8 @@ from main_app.shared_state import episode_lookup_cache, episode_lookup_key, look
 # safe. Replaces the positional tuple from _get_components().
 from main_app import db, storage, rss_parser, status_service
 from main_app.feed_auth import (
-    KEY_RE, SUBSCRIBER_KEY_RE, active_feed_key, feed_auth_enabled,
-    require_feed_key,
+    KEY_RE, SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
+    feed_auth_enabled, require_feed_key,
 )
 from utils.http import client_ip, redact_feed_credentials
 from utils.opml import build_opml_xml
@@ -845,10 +845,7 @@ def register_routes(app):
             return Response('YouTube feeds are disabled in Settings', status=503)
 
         # Need to process - find original URL from RSS
-        if (not feed_auth_enabled(db)
-                and os.environ.get(
-                    'MINUSPOD_ALLOW_PUBLIC_PROCESSING', 'true'
-                ).lower() != 'true'):
+        if not feed_auth_enabled(db) and not allow_public_processing(db):
             return Response(
                 'Public requests cannot start episode processing',
                 status=503,

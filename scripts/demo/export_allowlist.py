@@ -236,7 +236,7 @@ _ALLOW_VAD = (
 _ALLOW_LLM_PROVIDER = (
     'auto_process_enabled', 'auto_process_max_age_hours', 'feed_add_backfill_count',
     'download_history_enabled', 'download_geo_lookup_enabled',
-    'download_history_retention_days', 'artwork_watermark_enabled',
+    'download_history_retention_days', 'artwork_watermark_enabled', 'allow_public_processing',
     'artwork_badge_position', 'audio_bitrate', 'audio_encoder_compression_level',
     'skip_flac_compression', 'transcribe_raw_api_chunks', 'ad_detection_max_failed_window_ratio',
     'low_ad_yield_action', 'episode_log_retention_days', 'episode_log_level',

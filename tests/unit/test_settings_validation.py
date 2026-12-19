@@ -2228,7 +2228,8 @@ class TestUsePublisherAssets:
 
 class TestFeedFlagsRejectNonBooleans:
     @pytest.mark.parametrize('key', ['onlyExposeProcessedDefault', 'chaptersInNotes', 'reviewLinksInNotes',
-                                     'processingSummaryInNotes', 'feedItunesBlock', 'usePublisherAssets'])
+                                     'processingSummaryInNotes', 'feedItunesBlock', 'usePublisherAssets',
+                                     'allowPublicProcessing'])
     def test_string_value_is_rejected(self, client, key):
         resp = client.put('/api/v1/settings/ad-detection',
                           data=json.dumps({key: 'false'}),

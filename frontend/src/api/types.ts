@@ -1048,6 +1048,7 @@ export interface Settings {
   seedSponsorsReviewer: SettingValueBoolean;
   seedSponsorsResurrect: SettingValueBoolean;
   artworkWatermarkEnabled: SettingValueBoolean;
+  allowPublicProcessing: SettingValueBoolean;
   artworkBadgePosition: SettingValue;
   lowAdYieldAction: SettingValue;
   episodeLogRetentionDays: SettingValueNumber;
@@ -1287,6 +1288,7 @@ export interface Settings {
     seedSponsorsReviewer: boolean;
     seedSponsorsResurrect: boolean;
     artworkWatermarkEnabled: boolean;
+    allowPublicProcessing: boolean;
     artworkBadgePosition: string;
     lowAdYieldAction: string;
     feedAuthEnabled: boolean;
@@ -1475,6 +1477,7 @@ export interface UpdateSettingsPayload {
   seedSponsorsReviewer?: boolean;
   seedSponsorsResurrect?: boolean;
   artworkWatermarkEnabled?: boolean;
+  allowPublicProcessing?: boolean;
   artworkBadgePosition?: string;
   lowAdYieldAction?: LowAdYieldAction;
   episodeLogRetentionDays?: number;

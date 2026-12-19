@@ -31,6 +31,7 @@ function AuthenticatedFeedsSection() {
   });
 
   const enabled = settings?.feedAuthEnabled?.value ?? false;
+  const allowPublicProcessing = settings?.allowPublicProcessing?.value ?? true;
   const feedAuthKey = settings?.feedAuthKey ?? null;
 
   // ['episode'] is invalidated too: cached episode detail carries keyed
@@ -44,6 +45,11 @@ function AuthenticatedFeedsSection() {
   const toggleMutation = useMutation({
     mutationFn: (checked: boolean) => updateSettings({ feedAuthEnabled: checked }),
     onSuccess: invalidateKeyedUrls,
+  });
+
+  const publicProcessingMutation = useMutation({
+    mutationFn: (checked: boolean) => updateSettings({ allowPublicProcessing: checked }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
   });
 
   const regenerateKeyMutation = useMutation({
@@ -162,6 +168,31 @@ function AuthenticatedFeedsSection() {
             </p>
           </div>
         )}
+
+        <div className="pt-4 border-t border-border">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <DemoDisabled>
+              <ToggleSwitch
+                checked={allowPublicProcessing}
+                onChange={(checked) => publicProcessingMutation.mutate(checked)}
+                disabled={publicProcessingMutation.isPending}
+                ariaLabel="Start processing when an episode is played"
+              />
+            </DemoDisabled>
+            <span className="text-sm font-medium text-foreground">
+              Start processing when an episode is played
+            </span>
+          </label>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Lets a podcast app start processing by requesting an episode that is not processed yet.
+            {enabled && ' No effect while a key is required in feed URLs. A request that carries the key can always start processing.'}
+          </p>
+          {publicProcessingMutation.isError && (
+            <p className="mt-2 text-sm text-destructive">
+              {getErrorMessage(publicProcessingMutation.error, 'Could not update setting.')}
+            </p>
+          )}
+        </div>
 
         <div className="pt-4 border-t border-border">
           <h3 className={`${subHeading} mb-1`}>Subscriber feed URLs</h3>

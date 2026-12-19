@@ -14,6 +14,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 - The demo export allowlist carries the `youtube_ceiling_llm_fallback` setting, next to `youtube_llm_fallback`.
 - The demo export allowlist carries the `reasoning_fallback_level` setting, next to the other ad-detection tunables.
 - The demo export allowlist carries the `audio_cue_block_reach_seconds` setting, next to the other audio cue tunables.
+- The demo export allowlist carries the `allow_public_processing` setting, next to `artwork_watermark_enabled`.
 - The demo answers the new pattern audio routes (`/patterns/{id}/audio` and `/patterns/{id}/audio/matches`) and `/stats/audio-matching`, so the Audio section, Recent matches and the Audio matching stats tiles render in the hosted demo. A route with no recorded fixture gets empty data. Audio playback is disabled in the demo.
 - The demo answers `/stats/adsieve` with the not-chosen state, so the Stats page AdSieve section renders its explanation.
 

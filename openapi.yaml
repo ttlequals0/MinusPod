@@ -9679,6 +9679,9 @@ paths:
                 feedAuthEnabled:
                   type: boolean
                   description: Require the global feed auth key on all public feed and episode URLs. Enabling generates the key if absent.
+                allowPublicProcessing:
+                  type: boolean
+                  description: Let a request without a feed key start processing an episode that is not processed yet, as a podcast app does when it plays one. Has no effect while feedAuthEnabled is true, because keyed requests can always start processing. The MINUSPOD_ALLOW_PUBLIC_PROCESSING environment variable supplies the default; a value saved here wins.
                 downloadHistoryEnabled:
                   type: boolean
                   description: Record episode downloads for the History Downloads tab.
@@ -22642,6 +22645,14 @@ components:
               description: Whether the global feed auth key is required on all public feed and episode URLs. Off by default.
             isDefault:
               type: boolean
+        allowPublicProcessing:
+          type: object
+          properties:
+            value:
+              type: boolean
+              description: Whether a request without a feed key can start processing an episode that is not processed yet. Defaults to MINUSPOD_ALLOW_PUBLIC_PROCESSING, or true when that is unset.
+            isDefault:
+              type: boolean
         downloadHistoryEnabled:
           type: object
           properties:
@@ -23652,6 +23663,8 @@ components:
             logDownloadQuery:
               type: boolean
             feedAuthEnabled:
+              type: boolean
+            allowPublicProcessing:
               type: boolean
             downloadHistoryEnabled:
               type: boolean
