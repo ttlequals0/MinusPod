@@ -700,6 +700,9 @@ def _run_maintenance_tick(registry):
         'offline_queue_tick')
 
     db.clear_completed_queue_items(older_than_hours=24)
+    expired_failed = db.clear_expired_failed_queue_items()
+    if expired_failed > 0:
+        refresh_logger.info(f"Removed {expired_failed} failed queue items past the retry window")
 
     _start_geo_lookup()
 

@@ -844,6 +844,85 @@ def _book_usage(temp_db, model_id, input_tokens, output_tokens):
         output_tokens=output_tokens)
 
 
+class TestClearExpiredFailedQueueItems:
+    """Failed rows past the retry window are purged; everything else is kept."""
+
+    def _row(self, db, pid, episode_id, status, hours_ago):
+        conn = db.get_connection()
+        conn.execute(
+            """INSERT INTO auto_process_queue
+               (podcast_id, episode_id, original_url, title, status, attempts, updated_at)
+               VALUES (?, ?, ?, 'Test', ?, 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))""",
+            (pid, episode_id, f'https://example.com/{episode_id}.mp3', status, f'-{hours_ago} hours'),
+        )
+        conn.commit()
+
+    def _setup(self, db, episode_status='failed'):
+        db.create_podcast('pod', 'https://example.com/pod.xml', 'pod')
+        db.upsert_episode('pod', 'ep', original_url='https://example.com/ep.mp3',
+                          status=episode_status, retry_count=0, error_message='boom')
+        return db.get_podcast_by_slug('pod')['id']
+
+    def _statuses(self, db):
+        rows = db.get_connection().execute(
+            'SELECT episode_id, status FROM auto_process_queue').fetchall()
+        return {r['episode_id']: r['status'] for r in rows}
+
+    def test_deletes_only_expired_failed_rows(self, temp_db):
+        pid = self._setup(temp_db)
+        self._row(temp_db, pid, 'old-failed', 'failed', 72)
+        self._row(temp_db, pid, 'new-failed', 'failed', 47)
+        self._row(temp_db, pid, 'old-pending', 'pending', 72)
+        self._row(temp_db, pid, 'old-processing', 'processing', 72)
+        self._row(temp_db, pid, 'old-completed', 'completed', 72)
+
+        assert temp_db.clear_expired_failed_queue_items() == 1
+
+        assert self._statuses(temp_db) == {
+            'new-failed': 'failed', 'old-pending': 'pending',
+            'old-processing': 'processing', 'old-completed': 'completed',
+        }
+
+    def test_row_inside_window_is_still_retried_and_not_deleted(self, temp_db):
+        pid = self._setup(temp_db)
+        self._row(temp_db, pid, 'ep', 'failed', 47)
+
+        assert temp_db.clear_expired_failed_queue_items() == 0
+        assert temp_db.reset_failed_queue_items(max_retries=4) == 1
+        assert self._statuses(temp_db) == {'ep': 'pending'}
+
+    def test_row_past_window_is_not_retried(self, temp_db):
+        pid = self._setup(temp_db)
+        self._row(temp_db, pid, 'ep', 'failed', 49)
+
+        assert temp_db.reset_failed_queue_items(max_retries=4) == 0
+        assert temp_db.clear_expired_failed_queue_items() == 1
+
+    def test_episode_row_is_untouched(self, temp_db):
+        pid = self._setup(temp_db, 'permanently_failed')
+        self._row(temp_db, pid, 'ep', 'failed', 72)
+
+        temp_db.clear_expired_failed_queue_items()
+
+        episode = temp_db.get_episode('pod', 'ep')
+        assert episode['status'] == 'permanently_failed'
+        assert episode['error_message'] == 'boom'
+
+    def test_failed_count_drops_and_completed_purge_unchanged(self, temp_db):
+        pid = self._setup(temp_db)
+        self._row(temp_db, pid, 'old-failed', 'failed', 72)
+        self._row(temp_db, pid, 'new-failed', 'failed', 1)
+        self._row(temp_db, pid, 'old-completed', 'completed', 30)
+        self._row(temp_db, pid, 'new-completed', 'completed', 1)
+        assert temp_db.get_queue_status()['failed'] == 2
+
+        temp_db.clear_expired_failed_queue_items()
+        assert temp_db.get_queue_status()['failed'] == 1
+
+        assert temp_db.clear_completed_queue_items(older_than_hours=24) == 1
+        assert self._statuses(temp_db) == {'new-failed': 'failed', 'new-completed': 'completed'}
+
+
 class TestTokenUsage:
     """Tests for LLM token usage tracking and cost calculation."""
 
