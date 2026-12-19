@@ -2,6 +2,7 @@
 from flask import has_request_context, request
 
 FEED_LISTENER_KEY = 'minuspod.feed_listener'
+CULVERT_KEY = 'minuspod.culvert'
 
 
 class FeedListenerMiddleware:
@@ -28,10 +29,17 @@ class FeedListenerMiddleware:
             return None
 
     def __call__(self, environ, start_response):
-        environ[FEED_LISTENER_KEY] = self._local_port(environ) == self.feed_port
+        # A Culvert dispatch is always a feed-listener request, whatever port the process has.
+        environ[FEED_LISTENER_KEY] = (
+            environ.get(CULVERT_KEY) is True or self._local_port(environ) == self.feed_port)
         return self.wsgi_app(environ, start_response)
 
 
 def is_feed_listener_request():
     """True when the current Flask request arrived on the feed-only port."""
     return has_request_context() and bool(request.environ.get(FEED_LISTENER_KEY))
+
+
+def is_culvert_request():
+    """True when the current Flask request arrived through the Culvert relay."""
+    return has_request_context() and request.environ.get(CULVERT_KEY) is True

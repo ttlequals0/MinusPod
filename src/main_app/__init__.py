@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from base_url import close_scope, get_base_url, open_scope
-from utils.feed_listener import FeedListenerMiddleware, is_feed_listener_request
+from utils.feed_listener import FeedListenerMiddleware, is_culvert_request, is_feed_listener_request
 from utils.feed_port import configured_feed_port
 from utils.session_defaults import _default_session_cookie_secure
 from utils.paths import resolve_data_dir
@@ -640,6 +640,13 @@ def _check_session():
         check=request.endpoint not in SESSIONLESS_ENDPOINTS and not is_feed_listener_request())
 
 
+@app.before_request
+def _require_culvert_feed_key():
+    """A request through Culvert needs a valid feed key on every feed route, before any handler runs."""
+    if is_culvert_request() and request.endpoint in FEED_LISTENER_ENDPOINTS:
+        refuse_unkeyed_feed_request(db, request.view_args or {})
+
+
 init_limiter(app)
 
 
@@ -732,6 +739,7 @@ def _apply_security_headers(response):
     return response
 
 # Register routes from routes module
+from main_app.feed_auth import refuse_unkeyed_feed_request
 from main_app.routes import FEED_LISTENER_ENDPOINTS, SESSIONLESS_ENDPOINTS, register_routes
 register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])

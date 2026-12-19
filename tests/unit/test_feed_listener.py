@@ -12,7 +12,7 @@ bootstrap('feed_listener_test_')
 from api.auth_state import session_cookie_secure  # noqa: E402
 from main_app import app  # noqa: E402
 from main_app.routes import FEED_LISTENER_ENDPOINTS, PUBLIC_FEED_ENDPOINTS  # noqa: E402
-from utils.feed_listener import FEED_LISTENER_KEY, FeedListenerMiddleware  # noqa: E402
+from utils.feed_listener import CULVERT_KEY, FEED_LISTENER_KEY, FeedListenerMiddleware  # noqa: E402
 from utils.feed_port import parse_feed_port  # noqa: E402
 from utils.session_defaults import _default_session_cookie_secure  # noqa: E402
 
@@ -56,6 +56,8 @@ def test_parse_rejects_main_port():
     ({}, False),
     ({FEED_LISTENER_KEY: True, 'SERVER_PORT': str(MAIN_PORT)}, False),
     ({FEED_LISTENER_KEY: False, 'SERVER_PORT': str(FEED_PORT)}, True),
+    ({CULVERT_KEY: True, 'SERVER_PORT': str(MAIN_PORT)}, True),
+    ({CULVERT_KEY: 'yes', 'SERVER_PORT': str(MAIN_PORT)}, False),
 ])
 def test_feed_listener_flag_from_port_source(environ, expected):
     assert _probe(environ) is expected
