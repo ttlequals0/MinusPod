@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appMenu.addItem(.separator())
         appMenu.addItem(makeItem("Open MinusPod", #selector(openUI), key: "o"))
         appMenu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
+        appMenu.addItem(makeItem("Restart Server", #selector(restartServer)))
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "Hide MinusPod", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(makeItem("Quit MinusPod", #selector(quit), key: "q"))
@@ -265,8 +266,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func restartServer() { server.restart() }
 
     @objc private func showAbout() {
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .paragraphStyle: centered,
+        ]
+        if let site = URL(string: "https://minuspod.app") { attributes[.link] = site }
+        let credits = NSAttributedString(string: "minuspod.app", attributes: attributes)
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(nil)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
