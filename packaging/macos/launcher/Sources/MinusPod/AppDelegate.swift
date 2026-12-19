@@ -5,6 +5,7 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = ServerController()
     private let prefetch = ModelPrefetch()
+    private let mainWindow = MainWindowController()
     private var statusItem: NSStatusItem?
     private var addressItem = NSMenuItem()
     private let statusLine = NSMenuItem(title: "Starting...", action: nil, keyEquivalent: "")
@@ -26,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         server.start()
     }
+
+    // Closing the window leaves the server running in the Dock and menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     // A click on the Dock icon opens the web UI.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -71,14 +75,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appMenu.addItem(makeItem("About MinusPod", #selector(showAbout)))
         appMenu.addItem(.separator())
         appMenu.addItem(makeItem("Open MinusPod", #selector(openUI), key: "o"))
+        appMenu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "Hide MinusPod", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(makeItem("Quit MinusPod", #selector(quit), key: "q"))
-        let root = NSMenuItem()
-        root.submenu = appMenu
+
+        // Standard responder-chain items so text fields in the web view can edit.
+        let editMenu = NSMenu(title: "Edit")
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(redo)
+        editMenu.addItem(.separator())
+        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(makeItem("Reload", #selector(reloadUI), key: "r"))
+
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+
         let main = NSMenu()
-        main.addItem(root)
+        for submenu in [appMenu, editMenu, viewMenu, windowMenu] {
+            let root = NSMenuItem()
+            root.submenu = submenu
+            main.addItem(root)
+        }
         NSApp.mainMenu = main
+        NSApp.windowsMenu = windowMenu
     }
 
     private func buildStatusItem() {
@@ -97,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusLine.isEnabled = false
         menu.addItem(statusLine)
         menu.addItem(makeItem("Open MinusPod", #selector(openUI)))
+        menu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
         addressItem = makeItem("Copy Address for Other Devices", #selector(copyAddress))
         menu.addItem(addressItem)
         menu.addItem(.separator())
@@ -155,8 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func serverBecameReady() {
         if openWhenReady || (!openedUI && !launchedAtLogin) {
-            NSWorkspace.shared.open(Settings.uiURL)
+            mainWindow.show()
         }
+        if mainWindow.hasLoadedOnce { mainWindow.reload() }
         openedUI = true
         openWhenReady = false
         if !Settings.didPrefetchModel && !prefetch.isRunning { prefetch.start() }
@@ -170,16 +200,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: actions
 
-    // The browser opens once the server answers; a stopped server is started first.
+    // The window shows once the server answers; a stopped server is started first.
     @objc private func openUI() {
         switch server.state {
-        case .running: NSWorkspace.shared.open(Settings.uiURL)
+        case .running: mainWindow.show()
         case .starting: openWhenReady = true
         case .stopped:
             openWhenReady = true
             server.start()
         }
     }
+
+    @objc private func openInBrowser() {
+        guard server.state == .running else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.open(Settings.uiURL)
+    }
+
+    @objc private func reloadUI() { mainWindow.reload() }
 
     @objc private func copyAddress() {
         NSPasteboard.general.clearContents()

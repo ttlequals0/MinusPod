@@ -1,6 +1,6 @@
 # macOS app packaging
 
-Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` and a DMG. The app (`launcher/`) shows in the Dock and the menu bar and starts the bundled Python server on port 8000. The server binds all interfaces by default, and only `127.0.0.1` when "Allow Other Devices on My Network" is off. Clicking the Dock icon opens the web UI.
+Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` and a DMG. The app (`launcher/`) shows in the Dock and the menu bar and starts the bundled Python server on port 8000. The server binds all interfaces by default, and only `127.0.0.1` when "Allow Other Devices on My Network" is off. The web UI shows in the app's own window; clicking the Dock icon reopens it, and closing it leaves the server running. "Open in Browser" in the menu uses the default browser instead.
 
 ## Scripts
 

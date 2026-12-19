@@ -34,15 +34,16 @@ A fresh install without an LLM usually finishes a regular podcast episode with z
 A native app for Apple silicon Macs on macOS 14 or later. It bundles Python, ffmpeg and the transcription runtime (MLX Whisper and Parakeet), so it needs no Docker, environment variables or terminal.
 
 1. Open the DMG and drag MinusPod to Applications.
-2. Double-click MinusPod. It shows a Dock icon and a menu bar item, and the browser opens on first-time setup.
+2. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
 3. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
 4. Choose an AI provider under Settings > AI and transcription, or finish later.
 
-The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the web UI.
+The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it.
 
 | Menu item | What it does |
 |---|---|
-| Open MinusPod | Opens the web UI in the browser |
+| Open MinusPod | Shows the MinusPod window |
+| Open in Browser | Opens the web UI in the default browser instead |
 | Copy Address for Other Devices | Copies the address podcast apps on other devices use |
 | Allow Other Devices on My Network | On by default. Turn it off to make the server reachable from this Mac only |
 | Open at Login | Starts the app when you log in |
