@@ -172,4 +172,5 @@ def test_errors_carry_no_etag(client):
          patch.object(feeds_mod, 'refresh_rss_feed'):
         r = client.get(f'/{SLUG}')
     assert r.status_code == 503
+    assert r.headers['Retry-After'] == '30'
     assert 'ETag' not in r.headers

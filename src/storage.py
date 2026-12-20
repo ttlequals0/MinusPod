@@ -97,6 +97,7 @@ _THUMB_STEM_SUFFIX = ".thumb"
 COVER_THUMB_MAX_SIDE = 256
 _COVER_LOCK_STRIPES = 16
 _RSS_LOCK_FILE = ".rss-build.lock"
+_RSS_LOCK_POLL_S = 0.05
 _EPISODE_ARTWORK_TOUCH_SECONDS = 86400
 # Eviction scans a directory at most this often; the cap may be exceeded briefly between scans.
 _EVICT_SCAN_INTERVAL_SECONDS = 60
@@ -177,6 +178,10 @@ def _max_artwork_bytes() -> int:
                               ceiling=MAX_ARTWORK_BYTES_MAX)
 
 logger = logging.getLogger(__name__)
+
+
+class RssBuildLockTimeout(Exception):
+    """The per-feed RSS build lock was not free within the wait given."""
 
 
 class PathContainmentError(ValueError):
@@ -875,17 +880,34 @@ class Storage:
         return self._cover_file(slug, episode_id, touch=touch)
 
     @contextmanager
-    def rss_build_lock(self, slug: str):
-        """Serialise one feed's render-and-save across threads and processes, so a stale render cannot overwrite a fresher one."""
+    def rss_build_lock(self, slug: str, timeout: float | None = None):
+        """Serialise one feed's render-and-save across threads and processes, so a stale render cannot overwrite a fresher one.
+
+        With ``timeout`` seconds, raises RssBuildLockTimeout instead of waiting longer for the lock."""
+        deadline = None if timeout is None else time.monotonic() + timeout
         with self._rss_locks_guard:
             thread_lock = self._rss_locks.setdefault(slug, threading.Lock())
-        with thread_lock:
+        if not thread_lock.acquire(timeout=-1 if deadline is None else timeout):
+            raise RssBuildLockTimeout(slug)
+        try:
             fd = os.open(self.get_podcast_dir(slug) / _RSS_LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                if deadline is None:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                else:
+                    while True:
+                        try:
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            if time.monotonic() >= deadline:
+                                raise RssBuildLockTimeout(slug) from None
+                            time.sleep(_RSS_LOCK_POLL_S)
                 yield
             finally:
                 os.close(fd)
+        finally:
+            thread_lock.release()
 
     def _cover_lock(self, stem: str) -> threading.Lock:
         return self._cover_locks[hash(stem) % _COVER_LOCK_STRIPES]

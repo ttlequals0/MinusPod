@@ -438,3 +438,14 @@ def test_a_relative_redirect_with_spaces_or_a_later_backslash_is_followed(locati
 def test_an_ambiguous_redirect_authority_is_refused(location):
     with pytest.raises(SSRFError):
         _redirect(location, 'https://127.0.0.1/')
+
+
+def test_safe_head_stops_at_its_total_deadline():
+    release = threading.Event()
+    with patch('utils.safe_http._RevalidatingSession') as session:
+        session.return_value.head.side_effect = lambda *a, **k: release.wait(5) and None
+        start = time.monotonic()
+        with pytest.raises(ResponseDeadlineError):
+            safe_http.safe_head('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)
+        assert time.monotonic() - start < 2.0
+        release.set()

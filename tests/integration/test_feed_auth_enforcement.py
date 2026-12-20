@@ -409,7 +409,7 @@ def test_serve_rss_self_heals_keyless_cache(client, db):
     slug = 'heal-feed'
     _seed_feed(db, slug, key=None)  # stale keyless cache
 
-    def fake_refresh(s, url, force=False):
+    def fake_refresh(s, url, force=False, lock_timeout=None):
         routes_mod.storage.save_rss(s, _cached_rss(s, KEY))
         return True
 

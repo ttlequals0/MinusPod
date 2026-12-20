@@ -39,9 +39,11 @@ from utils.url import SSRFError
 from user_agent import feed_user_agent
 from utils.http import log_ssrf_failure, redact_exc_urls, safe_url_for_log
 from utils.safe_http import (
-    IncompleteResponseError, ResponseTooLargeError, feed_trust,
+    IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, feed_trust,
     read_response_capped, safe_get,
 )
+
+FEED_FETCH_DEADLINE_S = 60  # total time for one feed fetch, connect through last body byte
 
 
 _FEED_CONTENT_TYPES = frozenset({
@@ -60,12 +62,12 @@ def _max_rss_bytes() -> int:
     return get_env_backed_int('max_rss_bytes', floor=MAX_RSS_BYTES_MIN)
 
 
-def _read_capped_feed_body(response, url, breaker, probe_token) -> bytes | None:
+def _read_capped_feed_body(response, url, breaker, probe_token, deadline=None) -> bytes | None:
     """Read a feed body under the size cap and close the response. On an
     oversize or truncated body, record a breaker failure and return None."""
     max_bytes = _max_rss_bytes()
     try:
-        return read_response_capped(response, max_bytes)
+        return read_response_capped(response, max_bytes, deadline=deadline)
     except ResponseTooLargeError:
         logger.warning("feed_size_cap_exceeded: url=%s max=%d",
                        safe_url_for_log(url), max_bytes)
@@ -500,6 +502,7 @@ class RSSParser:
             logger.debug(f"RSS fetch skipped: {redact_exc_urls(e)}")
             return None
 
+        deadline = time.monotonic() + FEED_FETCH_DEADLINE_S
         try:
             logger.info(f"Fetching RSS feed from: {safe_url_for_log(url)}")
             # Some feed hosts (e.g. feeds.podcastindex.org) 403 the default python-requests UA.
@@ -510,6 +513,7 @@ class RSSParser:
                 max_redirects=HTTP_MAX_REDIRECTS_FEED,
                 stream=True,
                 headers=_identity_headers(url, {'User-Agent': feed_user_agent(podcast)}),
+                deadline=deadline,
             )
             try:
                 response.raise_for_status()
@@ -520,7 +524,7 @@ class RSSParser:
                     )
                     breaker.record_failure(token=probe_token)
                     return None
-                body = _read_capped_feed_body(response, url, breaker, probe_token)
+                body = _read_capped_feed_body(response, url, breaker, probe_token, deadline)
                 if body is None:
                     return None
                 logger.info(f"Successfully fetched RSS feed, size: {len(body)} bytes")
@@ -550,9 +554,10 @@ class RSSParser:
                         'Accept-Encoding': 'identity',
                         'User-Agent': feed_user_agent(podcast),
                     },
+                    deadline=deadline,
                 )
                 response.raise_for_status()
-                body = _read_capped_feed_body(response, url, breaker, probe_token)
+                body = _read_capped_feed_body(response, url, breaker, probe_token, deadline)
                 if body is None:
                     return None
                 logger.info(
@@ -564,12 +569,12 @@ class RSSParser:
                     response.headers.get('Content-Encoding') or 'none')
                 breaker.record_success(token=probe_token)
                 return body.decode('utf-8', errors='replace')
-            except (requests.RequestException, SSRFError) as retry_e:
+            except (requests.RequestException, ResponseDeadlineError, SSRFError) as retry_e:
                 logger.warning(
                     f"Failed to fetch RSS feed from {safe_url_for_log(url)} (retry): {redact_exc_urls(retry_e)}")
                 breaker.record_failure(token=probe_token)
                 return None
-        except requests.RequestException as e:
+        except (requests.RequestException, ResponseDeadlineError) as e:
             logger.warning(f"Failed to fetch RSS feed from {safe_url_for_log(url)}: {redact_exc_urls(e)}")
             breaker.record_failure(token=probe_token)
             return None
@@ -605,6 +610,7 @@ class RSSParser:
             meta.update(kind='connection', detail='Paused after repeated failures')
             return None, None, None
 
+        deadline = time.monotonic() + FEED_FETCH_DEADLINE_S
         try:
             response = safe_get(
                 url,
@@ -613,6 +619,7 @@ class RSSParser:
                 max_redirects=HTTP_MAX_REDIRECTS_FEED,
                 stream=True,
                 headers=headers,
+                deadline=deadline,
             )
 
             _note_response_meta(response, meta, url)
@@ -636,7 +643,7 @@ class RSSParser:
             new_etag = response.headers.get('ETag')
             new_last_modified = response.headers.get('Last-Modified')
 
-            body = _read_capped_feed_body(response, url, breaker, probe_token)
+            body = _read_capped_feed_body(response, url, breaker, probe_token, deadline)
             if body is None:
                 meta.update(kind='not_feed', detail='Response too large')
                 return None, None, None
@@ -665,6 +672,7 @@ class RSSParser:
                     max_redirects=HTTP_MAX_REDIRECTS_FEED,
                     stream=True,
                     headers={**headers, 'Accept-Encoding': 'identity'},
+                    deadline=deadline,
                 )
                 _note_response_meta(response, meta, url)
                 if response.status_code == 304:
@@ -674,7 +682,7 @@ class RSSParser:
                 response.raise_for_status()
                 new_etag = response.headers.get('ETag')
                 new_last_modified = response.headers.get('Last-Modified')
-                body = _read_capped_feed_body(response, url, breaker, probe_token)
+                body = _read_capped_feed_body(response, url, breaker, probe_token, deadline)
                 if body is None:
                     return None, None, None
                 logger.info(
@@ -690,14 +698,14 @@ class RSSParser:
                     new_etag,
                     new_last_modified,
                 )
-            except (SSRFError, requests.RequestException) as retry_e:
+            except (SSRFError, requests.RequestException, ResponseDeadlineError) as retry_e:
                 _note_exception_meta(retry_e, meta)
                 logger.warning(
                     f"Conditional fetch failed from {safe_url_for_log(url)} (retry): {redact_exc_urls(retry_e)}")
                 breaker.record_failure(token=probe_token)
                 return None, None, None
 
-        except requests.RequestException as e:
+        except (requests.RequestException, ResponseDeadlineError) as e:
             _note_exception_meta(e, meta)
             logger.warning(f"Conditional fetch failed from {safe_url_for_log(url)}: {redact_exc_urls(e)}")
             breaker.record_failure(token=probe_token)

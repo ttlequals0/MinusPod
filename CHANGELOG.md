@@ -49,6 +49,7 @@ release notes.
 - Culvert caps the numbers a relay sends when it connects: idle expiry at 3650 days, the flow-control window at 16 MiB and the chunk size at 1 MiB and never above the window. A response stream whose window stays closed for 60 seconds is ended. A stored out-of-range idle expiry is clamped when read, so the Culvert settings and System status no longer fail with a server error.
 - Config import rejects a feed website link that is not an http or https URL.
 - A feed key can no longer fetch the feed list. The OPML web address held every feed's upstream source URL behind the same key that plays episodes, so one leaked key exposed them all.
+- Upstream fetches that run while a request waits now have a total time limit. A HEAD check of an episode's audio stops after 15 seconds, a feed download after 60 seconds and a chapters file after 30 seconds, including a body that arrives slowly. A feed request that cannot get the feed's build lock within 30 seconds serves the cached feed, or answers 503 with `Retry-After` when there is none.
 
 
 ## [2.104.31] - 2026-12-19

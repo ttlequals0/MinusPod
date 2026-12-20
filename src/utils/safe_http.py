@@ -429,14 +429,13 @@ def safe_head(
     max_redirects: int = HTTP_MAX_REDIRECTS_API,
     timeout: float = HTTP_TIMEOUT_API,
     headers: dict | None = None,
+    deadline: float | None = None,
 ) -> requests.Response:
-    """HEAD ``url`` via a session that revalidates every redirect hop."""
+    """HEAD ``url`` via a session that revalidates every redirect hop; ``deadline`` as in ``safe_get``."""
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
-    try:
-        return session.head(url, timeout=timeout, headers=headers, allow_redirects=True)
-    finally:
-        session.close()
+    return _send(session, True, False, timeout, deadline,
+                 lambda t: session.head(url, timeout=t, headers=headers, allow_redirects=True))
 
 
 def safe_request(

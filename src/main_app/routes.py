@@ -50,7 +50,7 @@ from youtube import settings as yt_settings
 from youtube.feed import source_link as youtube_source_link
 from utils.constants import EpisodeStatus, REPROCESS_SOURCE_JIT
 from utils.episode_paths import published_episode_version
-from utils.safe_http import URLTrust, safe_head
+from utils.safe_http import ResponseDeadlineError, URLTrust, safe_head
 from utils.time import parse_iso_datetime, parse_iso_utc, utc_now_iso
 from utils.url import SSRFError
 from utils.validation import (
@@ -111,6 +111,9 @@ from utils.http import client_ip, redact_feed_credentials
 STATIC_DIR = None
 
 AWAITING_APPROVAL_RETRY_SECONDS = 1800
+RSS_BUILD_LOCK_WAIT_S = 30  # longest a feed request waits for another build before serving the cache or a 503
+RSS_BUSY_RETRY_AFTER_S = 30
+HEAD_UPSTREAM_DEADLINE_S = 15
 _CULVERT_ETAG_SALT = b'culvert\n'
 
 
@@ -360,11 +363,12 @@ def _head_upstream(slug, episode_id, original_url):
             # chain 6-8 redirects per asset request.
             max_redirects=HTTP_MAX_REDIRECTS_FEED,
             headers={'User-Agent': download_user_agent(db.get_podcast_by_slug(slug))},
+            deadline=time.monotonic() + HEAD_UPSTREAM_DEADLINE_S,
         )
     except SSRFError as e:
         feed_logger.warning(f"[{slug}:{episode_id}] SSRF blocked in HEAD upstream: {e}")
         abort(502)
-    except requests.exceptions.RequestException as e:
+    except (requests.exceptions.RequestException, ResponseDeadlineError) as e:
         feed_logger.warning(f"[{slug}:{episode_id}] HEAD upstream failed: {e}")
         abort(503)
 
@@ -750,7 +754,8 @@ def register_routes(app):
             if force_refresh or not cached_rss:
                 # No serveable cache (missing, BASE_URL mismatch, or feed-key
                 # mismatch): the client must wait for the synchronous refresh.
-                refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh)
+                refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh,
+                                 lock_timeout=RSS_BUILD_LOCK_WAIT_S)
                 cached_rss = storage.get_rss(slug)
                 cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
             else:
@@ -769,7 +774,9 @@ def register_routes(app):
             return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
-            abort(503)
+            busy = Response('', status=503)
+            busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
+            return busy
 
     @app.route('/episodes/<slug>/<episode_id>.mp3')
     @app.route('/episodes/<slug>/<episode_id>-v<int:requested_version>.mp3')

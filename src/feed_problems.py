@@ -5,6 +5,7 @@ import requests
 
 from database.error_text import redact_error
 from utils.http import safe_url_for_log
+from utils.safe_http import ResponseDeadlineError
 from utils.url import SSRFError, classify_ssrf
 
 KIND_MESSAGES = {
@@ -50,7 +51,7 @@ def classify_exception(exc) -> tuple[str, str]:
         return kind_for_status(status), f'HTTP {status}'
     if isinstance(exc, requests.exceptions.SSLError):
         return 'tls', 'TLS certificate error'
-    if isinstance(exc, requests.exceptions.Timeout):
+    if isinstance(exc, (requests.exceptions.Timeout, ResponseDeadlineError)):
         return 'timeout', 'Timed out'
     if isinstance(exc, requests.exceptions.ConnectionError):
         text = str(exc).lower()
