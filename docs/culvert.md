@@ -10,7 +10,7 @@ Culvert is in Beta.
 
 - [What it is](#what-it-is)
 - [What it does not do](#what-it-does-not-do)
-- [Privacy and acceptable use](#privacy-and-acceptable-use)
+- [What using Culvert exposes](#what-using-culvert-exposes)
 - [Requirements](#requirements)
 - [Turn it on](#turn-it-on)
 - [The remote address](#the-remote-address)
@@ -44,14 +44,73 @@ Culvert adds a second address next to the one MinusPod already has, so turning i
 - It does not hide traffic from the relay operator (see below).
 - It is not available in the hosted demo.
 
-## Privacy and acceptable use
+## What using Culvert exposes
 
-- The relay operator and Cloudflare, which hosts the official relay, can see relayed traffic as it passes through. That includes the feed, the audio, the feed key in the address, and the listener's IP address and user agent. It is encrypted on both hops, not end to end.
-- Show names are kept out of remote addresses. Each show's name is replaced by a hash made with a key that never leaves your server. That keeps names out of the address and anything that records addresses. The feed itself still passes through the relay, so the names are visible to it in the traffic.
-- With review links in episode notes turned on, relayed feeds include those links, which show your local address and the real feed names. Turning the setting off removes them.
-- The relay stores no content and caches nothing. Its logs carry no server or listener identifiers. It keeps request and byte totals for each server, under a hash, to enforce limits.
-- Your server receives the listener's IP address and user agent, and uses them for rate limits, [Download History](download-history.md) and the blocked user agent list.
-- Do not share a remote address publicly. It is for your own listening and for people you have deliberately given a feed key.
+### Short version
+
+A relay operator could learn what you listen to. They cannot get into your MinusPod, your accounts or your network. For public podcasts that is a small exposure.
+
+### What a relay can never reach
+
+- The MinusPod web interface, the API and your password. Culvert only carries what a podcast app fetches: feeds, audio, artwork, transcripts and chapters.
+- Your LLM and transcription API keys. They never travel through the relay.
+- Anything else on your network.
+
+### What passes through
+
+Culvert is a reverse proxy run by someone else. Your traffic is encrypted between the podcast app and the relay, and again between the relay and MinusPod. In between, the relay's code handles it unencrypted.
+
+| Passes through | Who could see it | What it means for you |
+|---|---|---|
+| Feeds, audio, artwork, transcripts | The relay operator, Cloudflare | For a public podcast, anyone can already download this |
+| Which episodes are fetched and when | The relay operator, Cloudflare | A record of listening habits |
+| The address and app name of the device that is listening | The relay operator, Cloudflare | Rough location and which podcast app you use |
+| Your feed key | The relay operator, Cloudflare | Whoever holds it can fetch your feeds until you regenerate it |
+
+Show names are kept out of remote addresses. Each one is replaced by a hash made with a key that never leaves your server. The feed itself still passes through, so the names are visible in the traffic.
+
+With review links in episode notes turned on, relayed feeds include those links, which show your local address and the real feed names. Turning the setting off removes them.
+
+### What is kept
+
+- The relay keeps no audio, feed, artwork or transcript. It keeps no record of what you fetched.
+- The relay keeps daily totals for each server for 30 days: requests, bytes and connected time. It needs them to enforce limits.
+- The relay keeps a salted hash of the network address your server connects from, so it can enforce bans.
+- Cloudflare keeps a sample of request details for the relay's address, for up to 31 days. The sample can include the listener's address, the app name and the request path, which holds your address token. Treat the feed key as visible there too. The relay operator can view the sample.
+- Your own server receives the listener's address and app name, and uses them for rate limits, [Download History](download-history.md) and the blocked user agent list.
+
+### Other users
+
+Another Culvert user cannot see or guess your feeds.
+
+- Your address contains a random 64-character token.
+- Each show's address is scrambled with a key that never leaves your MinusPod.
+- The feed key is required on every request.
+- The relay has no public list or search of servers.
+
+### Where a feed address is more likely to leak
+
+Your podcast app is the more likely place. This is true with any public address, including a tunnel or reverse proxy.
+
+- Some podcast apps send your feed address to their own servers, which fetch the feed for you. That company then holds the full address, key included.
+- Some of those services list feeds that users add. MinusPod marks its feeds as not for listing by default. A service can ignore that.
+- Sharing an episode from a podcast app can share the audio address, key included.
+
+If a feed address gets out, regenerate the feed key under Settings > Data and security > Authenticated feeds. Give each person their own subscriber feed URL there, so one leaked address can be cut off without changing the others.
+
+### When to choose something else
+
+Run your own relay, or use a tunnel or VPN you control to reach the feed port, in these cases:
+
+- You relay paid or private podcasts.
+- You use local feeds made from your own audio files.
+- You do not want anyone outside your home to have a record of what you listen to.
+
+A relay you run yourself removes the operator from the list above. Cloudflare still carries the traffic.
+
+### Rules for the official relay
+
+Do not share a remote address publicly. It is for your own listening and for people you have deliberately given a feed key.
 
 The relay's own pages are the authority on these points: [privacy and retention](https://github.com/ttlequals0/Culvert/blob/main/docs/privacy.md) and [acceptable use](https://github.com/ttlequals0/Culvert/blob/main/docs/acceptable-use.md). Read both before turning Culvert on.
 
