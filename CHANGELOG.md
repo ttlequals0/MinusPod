@@ -38,6 +38,7 @@ release notes.
 
 ### Fixed
 
+- Copy buttons work on an iPhone or iPad when the web UI is opened over plain `http://` on the local network.
 - Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
 
 ### Removed
