@@ -35,6 +35,10 @@ release notes.
 - Turning Culvert on turns Authenticated feeds on if it was off, which changes local feed URLs once. The prompt says so first, and an OPML export lets you re-add the feeds. Authenticated feeds cannot be turned off while Culvert is on.
 - Every request through Culvert needs a feed key, whatever the Authenticated feeds or public processing setting says.
 
+### Security
+
+- First-run setup without a token now needs a direct connection: no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP` or `Via`) and a `Host` of `localhost` or a loopback IP. A request that reaches MinusPod through a same-host proxy or Docker bridge under a public or LAN name needs the setup token.
+
 ## [2.104.31] - 2026-12-19
 
 ### Added

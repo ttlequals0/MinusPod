@@ -4,6 +4,7 @@ import logging
 import math
 import os
 import secrets
+import ipaddress
 import time
 from dataclasses import dataclass, replace
 
@@ -218,16 +219,40 @@ class SetupDecision:
     source: str | None
 
 
+_PROXY_MARKER_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Forwarded-Proto', 'X-Forwarded-Host',
+                         'X-Forwarded-Port', 'X-Real-IP', 'Via')
+
+
+def _host_is_local(host: str) -> bool:
+    """True when the Host header names localhost or a loopback IP literal (port stripped, IPv6 brackets handled)."""
+    host = host.strip()
+    if host.startswith('['):
+        end = host.find(']')
+        if end < 0:
+            return False
+        name = host[1:end]
+    else:
+        name = host.rsplit(':', 1)[0] if host.count(':') == 1 else host
+    name = name.rstrip('.').lower()
+    if name == 'localhost':
+        return True
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return (ip.ipv4_mapped or ip).is_loopback if ip.version == 6 else ip.is_loopback
+
+
 def setup_decision(db=None) -> SetupDecision:
     """The one decision behind /auth/status and the password route; access is none, token or unavailable."""
     token, source = effective_setup_token(db)
     # Setting an env token opts in to the gate even when required auth is off.
     if not _auth_forced() and not token:
         return SetupDecision(SETUP_NONE, token, source)
-    forwarded = 'X-Forwarded-For' in request.headers or 'Forwarded' in request.headers
+    direct = not any(h in request.headers for h in _PROXY_MARKER_HEADERS) and _host_is_local(request.headers.get('Host', ''))
     peer = direct_peer(request.environ)
     parsed = parse_peer(peer)
-    if not forwarded and parsed is not None:
+    if direct and parsed is not None:
         if parsed.is_loopback:
             return SetupDecision(SETUP_NONE, token, source)
         # Only generated-token installs: an env token or the opt-out keeps every non-loopback caller gated.
