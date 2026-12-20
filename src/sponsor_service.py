@@ -6,6 +6,7 @@ import unicodedata
 
 from rapidfuzz import fuzz
 
+from utils.text import is_plausible_sponsor_name
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
     INVALID_SPONSOR_CAPTURE_WORDS,
@@ -79,9 +80,10 @@ _SEED_SPELLINGS = {unicodedata.normalize('NFKC', name): name
 
 def prompt_sponsor_name(name, origin):
     """The sponsor name an LLM prompt may carry, or None for a name only a sync created."""
-    if origin != 'sync':
-        return name
-    return _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
+    seed = _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
+    if origin == 'sync':
+        return seed
+    return name if seed or is_plausible_sponsor_name(name) else None
 
 
 SEED_BRAND_NAMES = frozenset(

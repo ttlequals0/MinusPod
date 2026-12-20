@@ -53,6 +53,7 @@ release notes.
 - A server that never finishes sending response headers can no longer make fetches to every other host fail. Stalled requests are counted per host (2 at most, 32 overall), and a refresh skipped for that reason is not counted as a feed failure.
 - A publisher description made of very long runs of spaces or blank lines can no longer stall the app while it looks for chapter timestamps. Stored episode descriptions are capped at 64 KiB, and runs of whitespace and blank lines are shortened before chapter parsing.
 - A malformed Podping event, such as a non-text address or an unparseable one, is skipped. It no longer stops the rest of that block from being processed.
+- A sponsor name the model reports must look like a brand before it is learned: at most 6 words and 60 characters, with only letters, digits, spaces and `& . ' - + !`. Longer or odder text is not stored as a sponsor, and a stored name that fails the check is no longer sent to the model in a prompt.
 
 
 ## [2.104.31] - 2026-12-19

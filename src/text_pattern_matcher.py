@@ -29,7 +29,7 @@ from brand_matchers import (
     declared_sponsor_names_lower, first_brand_occurrence, get_sponsor_row_or_stub)
 from utils.json_fields import decode_json_list
 from utils.text import (
-    extract_text_from_segments, timed_spans_from_segments, transcript_gaps, word_boundary_re,
+    extract_text_from_segments, is_plausible_sponsor_name, timed_spans_from_segments, transcript_gaps, word_boundary_re,
 )
 from sponsor_normalize import get_or_create_known_sponsor, segment_category_for
 from sponsor_context import COMMERCIAL_CONTEXT_RE, domain_labels
@@ -2469,6 +2469,9 @@ class TextPatternMatcher:
         else:
             sponsor = self._clean_sponsor(sponsor, podcast_id)
             if sponsor is None:
+                return None
+            if not sponsor_from_reviewer and not is_plausible_sponsor_name(sponsor):
+                logger.warning(f"Rejecting pattern: '{sponsor}' does not look like a brand name")
                 return None
 
         # Reject contaminated multi-ad spans (upper) and short spans (lower): real

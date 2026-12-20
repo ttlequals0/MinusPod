@@ -18,7 +18,7 @@ from utils.prompt import (
     finalize_prompt, format_prompt_code_block,
     format_sponsor_block, render_prompt, strip_comments_from_prompt
 )
-from utils.text import truncate
+from utils.text import is_plausible_sponsor_name, truncate
 from utils.time import parse_timestamp
 from utils.llm_response import extract_json_ads_array
 from utils.log_format import log_chunked
@@ -314,6 +314,9 @@ def _get_valid_sponsor_value(value):
     if str_value.lower() in INVALID_SPONSOR_VALUES:
         return None
     if len(str_value) > SPONSOR_MAX_NAME_CHARS:
+        return None
+    # A list of sponsors is joined with commas; each name must look like a brand.
+    if not all(is_plausible_sponsor_name(part.strip()) for part in str_value.split(',')):
         return None
     if is_sponsor_reasoning_rationale(str_value) or AUDIO_ECHO_RE.search(str_value):
         return None

@@ -104,6 +104,17 @@ def most_mentioned(offsets: dict[str, list[int]]) -> tuple[str | None, int]:
     return name, len(offsets[name])
 
 
+_SPONSOR_NAME_RE = re.compile(r"(?:[^\W_]|[ &.'\u2019+!-])+")
+SPONSOR_NAME_MAX_WORDS = 6
+SPONSOR_NAME_MAX_CHARS = 60
+
+
+def is_plausible_sponsor_name(name) -> bool:
+    """Whether a model-reported sponsor looks like a brand: short, and only letters, digits, spaces and & . ' - + !."""
+    return (isinstance(name, str) and 0 < len(name) <= SPONSOR_NAME_MAX_CHARS
+            and len(name.split()) <= SPONSOR_NAME_MAX_WORDS and _SPONSOR_NAME_RE.fullmatch(name) is not None)
+
+
 def truncate(text: str, limit: int) -> str:
     """Cut text to limit characters, ellipsis included in the count."""
     if not text or len(text) <= limit:
