@@ -54,6 +54,13 @@ release notes.
 - A publisher description made of very long runs of spaces or blank lines can no longer stall the app while it looks for chapter timestamps. Stored episode descriptions are capped at 64 KiB, and runs of whitespace and blank lines are shortened before chapter parsing.
 - A malformed Podping event, such as a non-text address or an unparseable one, is skipped. It no longer stops the rest of that block from being processed.
 - A sponsor name the model reports must look like a brand before it is learned: at most 6 words and 60 characters, with only letters, digits, spaces and `& . ' - + !`. Longer or odder text is not stored as a sponsor, and a stored name that fails the check is no longer sent to the model in a prompt.
+- A redirect `Location` with a relative path, such as one whose first segment holds a space, is followed again. Only a value that has an authority is checked for backslashes, whitespace and control characters.
+- The detections list returns the signed-in audio path for the processed episode and no longer puts the feed key in `processedUrl`.
+- The history CSV export prefixes a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a single quote, so a spreadsheet does not run it as a formula.
+- Slug and episode id checks reject a trailing newline. Creating a cue with a non-finite start or end is refused with 400. Pricing sources with a non-finite or negative price are skipped.
+- Mac app: `server-console.log` is created readable by the owner only, and an existing file is tightened at the next start.
+- Culvert limits what a relay may ask the app to hold: at most 16 concurrent streams and an 8 MiB window each, so queued response bytes stay under 128 MiB.
+- First-run setup is documented as trust on first use, with the cases where a reverse proxy makes a remote visitor look local.
 
 
 ## [2.104.31] - 2026-12-19
