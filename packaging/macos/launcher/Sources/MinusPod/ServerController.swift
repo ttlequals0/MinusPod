@@ -185,9 +185,10 @@ final class ServerController {
             try? FileManager.default.removeItem(atPath: console + ".1")
             try? FileManager.default.moveItem(atPath: console, toPath: console + ".1")
         }
+        chmod(console, 0o600)  // a log created by an earlier version is world-readable
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, console, O_WRONLY | O_CREAT | O_APPEND, 0o644)
-        posix_spawn_file_actions_addopen(&actions, 2, console, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        posix_spawn_file_actions_addopen(&actions, 1, console, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+        posix_spawn_file_actions_addopen(&actions, 2, console, O_WRONLY | O_CREAT | O_APPEND, 0o600)
 
         let argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
         let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup($0) } + [nil]
