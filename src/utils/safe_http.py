@@ -27,6 +27,7 @@ import contextvars
 import enum
 import logging
 import os
+import re
 import threading
 import time
 from typing import Protocol
@@ -158,8 +159,34 @@ def stream_to_file_capped(response, fh, max_bytes, *, already=0, chunk_size=8192
     return total
 
 
+_SCHEME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9+.\-]*:')
+_AUTHORITY_BAD_RE = re.compile(r'[\\\s\x00-\x1f\x7f-\x9f]')
+
+
+def _reject_ambiguous_authority(url: str) -> None:
+    """Refuse a backslash, whitespace or control character in the authority: parsers disagree on where it ends."""
+    rest = _SCHEME_RE.sub('', url.strip(), count=1)
+    if rest.startswith('\\'):
+        raise SSRFError("URL contains a backslash in its host")
+    authority = re.split(r'[/?#]', rest.lstrip('/'), maxsplit=1)[0]
+    if _AUTHORITY_BAD_RE.search(authority):
+        raise SSRFError("URL contains a backslash, whitespace or control character in its host")
+
+
+def _sent_url(url: str) -> str:
+    """The URL requests will send, normalised by the parser it uses, so the validator and the sender agree."""
+    _reject_ambiguous_authority(url)
+    prepared = requests.PreparedRequest()
+    try:
+        prepared.prepare_url(url, None)
+    except requests.exceptions.RequestException:
+        raise SSRFError("URL contains an invalid host or port") from None
+    return prepared.url
+
+
 def _validate_for_tier(url: str, trust: URLTrust, private_hosts=None) -> None:
-    """Run the tier-appropriate SSRF validator. Raises ``SSRFError`` on reject."""
+    """Run the tier-appropriate SSRF validator on the URL as sent. Raises ``SSRFError`` on reject."""
+    url = _sent_url(url)
     if trust is URLTrust.OPERATOR_CONFIGURED:
         validate_base_url(url)
     elif trust is URLTrust.FEED_SOURCE_LISTED:
@@ -214,6 +241,9 @@ class _RevalidatingSession(requests.Session):
     def rebuild_auth(self, prepared_request, response):
         original_host = urlparse(response.request.url).hostname if response.request else None
         super().rebuild_auth(prepared_request, response)
+        location = response.headers.get('location')
+        if isinstance(location, str):
+            _reject_ambiguous_authority(location)
         target = prepared_request.url
         _reject_https_downgrade(response.url, target)
         _validate_for_tier(target, self._trust, self._private_hosts)

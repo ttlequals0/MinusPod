@@ -352,3 +352,60 @@ def test_an_abandoned_worker_is_counted_until_it_returns():
                 break
             time.sleep(0.01)
         assert safe_http._stalled_workers == before
+
+
+AMBIGUOUS_URLS = [
+    'http://127.0.0.1\\@8.8.8.8/',
+    'http://127.0.0.1:80\\@8.8.8.8:80/',
+    'http://127.0.0.1\\@8.8.8.8',
+    'http://127.0.0.1 @8.8.8.8/',
+    'http://127.0.0.1\t@8.8.8.8/',
+    'http://127.0.0.1\x00@8.8.8.8/',
+]
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    sent = []
+    monkeypatch.setattr(safe_http.requests.Session, 'send', lambda self, *a, **k: sent.append(a) or None)
+    return sent
+
+
+@pytest.mark.parametrize('url', AMBIGUOUS_URLS)
+@pytest.mark.parametrize('mode', ['pinned', 'unpinned', 'proxied'])
+@pytest.mark.parametrize('trust', [URLTrust.FEED_CONTENT, URLTrust.OPERATOR_CONFIGURED])
+def test_ambiguous_authority_is_refused_before_sending(monkeypatch, no_network, url, mode, trust):
+    monkeypatch.setenv('SSRF_IP_PINNING', 'false' if mode == 'unpinned' else 'true')
+    proxies = {'http': 'http://proxy.invalid:3128'} if mode == 'proxied' else None
+    with pytest.raises(SSRFError):
+        safe_get(url, trust, proxies=proxies, timeout=2)
+    assert no_network == []
+
+
+def test_the_validator_sees_the_url_the_sender_uses(monkeypatch):
+    seen = []
+    monkeypatch.setattr(safe_http, 'validate_url', lambda url, private_hosts=None: seen.append(url) or url)
+    _validate_for_tier('HTTP://bücher.de:8080/a b?x=1', URLTrust.FEED_CONTENT)
+    assert seen == ['http://xn--bcher-kva.de:8080/a%20b?x=1']
+
+
+def test_a_redirect_location_with_a_backslash_authority_is_refused(monkeypatch):
+    session = safe_http._RevalidatingSession(URLTrust.FEED_CONTENT, 3)
+    response = MagicMock()
+    response.url = 'https://example.com/'
+    response.request.url = 'https://example.com/'
+    response.headers = {'location': 'https://127.0.0.1\\@8.8.8.8/'}
+    prepared = MagicMock()
+    prepared.url = 'https://127.0.0.1/%5C@8.8.8.8/'
+    prepared.headers = {}
+    with pytest.raises(SSRFError):
+        session.rebuild_auth(prepared, response)
+
+
+@pytest.mark.parametrize('url', [
+    'https://user:pw@example.com:8443/feed.xml', 'https://bücher.de/feed', 'http://[2606:4700::1111]:8080/x',
+    'https://example.com/a\\b',
+])
+def test_ordinary_urls_pass_the_raw_check(monkeypatch, url):
+    monkeypatch.setattr(safe_http, 'validate_url', lambda u, private_hosts=None: u)
+    _validate_for_tier(url, URLTrust.FEED_CONTENT)

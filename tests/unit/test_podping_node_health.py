@@ -317,7 +317,7 @@ class TestNodeHealthSummary:
                 listener.node_index = index
                 listener._default_rpc('some_method', [])
         listener.close()
-        assert ('validate', 'http://node-b.example') in seen
+        assert ('validate', 'http://node-b.example/') in seen
         assert ('send', 'http://node-b.example/') in seen
 
     def test_default_rpc_uses_operator_tier_safe_post(self):
