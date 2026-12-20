@@ -8,12 +8,6 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
-
-### Fixed
-
-- Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
-## [2.104.32] - 2026-12-19
 ## [2.105.1] - 2026-12-20
 
 ### Added
@@ -38,6 +32,10 @@ release notes.
 - While review links in episode notes are on, the Culvert prompt says relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.
 - Culvert no longer sends a response whose head would pass the relay's 64 KiB text frame limit, which made the relay drop the connection. That request gets a 502 and the connection stays up.
 - Culvert reconnects with backoff when the relay closes the connection with an internal error (close code 1011). The status shows `relay_error` while it retries.
+
+### Fixed
+
+- Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
 
 ### Removed
 
