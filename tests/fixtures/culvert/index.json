@@ -157,6 +157,11 @@
       "description": "A banned or over-limit instance: 429 limited with Retry-After."
     },
     {
+      "name": "listener_unavailable",
+      "file": "listener_unavailable.json",
+      "description": "The token lookup in the database failed: 503 with Retry-After 30 and no X-Culvert."
+    },
+    {
       "name": "listener_timeout",
       "file": "listener_timeout.json",
       "description": "No res within 30 seconds: the relay sends err timeout for the id and the listener gets 504 with X-Culvert timeout."

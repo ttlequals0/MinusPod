@@ -2,14 +2,16 @@ import { Check, Copy } from 'lucide-react';
 import DropdownMenu from './DropdownMenu';
 import { copyText } from '../utils/clipboard';
 import { useTransientState } from '../hooks/useTransientState';
-import { btnGhost, btnSecondary } from './buttonStyles';
+import { btnGhost, btnPrimary, btnSecondary } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 
 interface CopyButtonProps {
   text: string;
   label?: string;
   copiedLabel?: string;
-  variant?: 'ghost' | 'secondary';
+  variant?: 'ghost' | 'secondary' | 'primary';
+  // Dialog primary buttons carry no icon.
+  hideIcon?: boolean;
   className?: string;
   copiedClassName?: string;
   labelClassName?: string;
@@ -25,6 +27,7 @@ function CopyButton({
   label = 'Copy URL',
   copiedLabel = 'Copied',
   variant = 'ghost',
+  hideIcon = false,
   className = '',
   copiedClassName = 'text-success',
   labelClassName = 'text-xs',
@@ -56,13 +59,13 @@ function CopyButton({
 
   const buttonClass = `${baseClass} transition-colors ${
     copied
-      ? `${variant === 'secondary' ? 'bg-secondary ' : ''}${copiedClassName}`
-      : variant === 'secondary' ? btnSecondary : btnGhost
+      ? `${variant === 'ghost' ? '' : 'bg-secondary '}${copiedClassName}`
+      : variant === 'primary' ? btnPrimary : variant === 'secondary' ? btnSecondary : btnGhost
   } ${className}`;
   const shownLabel = failed ? 'Copy failed. Try again.' : copied ? copiedLabel : label;
   const content = (
     <>
-      {copied ? <Check className="w-4 h-4 animate-scale-in" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
+      {hideIcon ? null : copied ? <Check className="w-4 h-4 animate-scale-in" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
       <span className={failed ? labelClassName : labelClass}>{failed ? 'Copy failed' : copied ? copiedLabel : label}</span>
     </>
   );

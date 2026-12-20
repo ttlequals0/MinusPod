@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/ttlequals0/Culvert",
-  "commit": "da4822d0f955db7af37015ba218be83e31678a86",
+  "commit": "0dfef0b27e856d5e2e6458ec288c372f1f05f5a9",
   "contract_version": "0.1.0",
   "fixtures": [
     "README.md",
@@ -32,6 +32,7 @@
     "listener_method.json",
     "listener_offline.json",
     "listener_timeout.json",
+    "listener_unavailable.json",
     "listener_unknown_token.json",
     "origin_error.json",
     "rotate_failed.json",

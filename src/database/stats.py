@@ -107,6 +107,12 @@ _LEDGER_BILLABLE_SQL = (
 )
 
 
+# unary + on state keeps the state index out, so the created_at index serves the order and ends the scan
+_LAST_LLM_CALL_SQL = (
+    "SELECT finalized_at, state, provider_key, configured_model, error_class FROM llm_call_usage "
+    "WHERE finalized_at IS NOT NULL AND +state IN ('success', 'failure') AND phase_key != 'probe' "
+    "ORDER BY created_at DESC LIMIT 1"
+)
 _BARE_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 
@@ -931,12 +937,7 @@ class StatsMixin:
 
     def get_last_llm_call(self) -> dict | None:
         """The latest finished real call (success or failure; probes and cancellations excluded), or None."""
-        # unary + keeps the state index out so the created_at index serves the order and ends the scan
-        row = self.get_connection().execute(
-            "SELECT finalized_at, state, provider_key, configured_model, error_class FROM llm_call_usage "
-            "WHERE finalized_at IS NOT NULL AND +state IN ('success', 'failure') AND phase_key != 'probe' "
-            "ORDER BY created_at DESC LIMIT 1"
-        ).fetchone()
+        row = self.get_connection().execute(_LAST_LLM_CALL_SQL).fetchone()
         return dict(row) if row else None
 
     def get_run_usage_totals(self, run_id: str) -> dict:

@@ -271,7 +271,7 @@ def test_each_close_code_maps_to_a_state_and_policy(code, state, error, terminal
             assert waiter.delays == [3600 if code == 4002 else 0.75]
 
 
-def test_limited_close_reuses_the_retry_after_from_a_handshake():
+def test_limited_close_does_not_reuse_a_wait_from_before_the_connection():
     waiter = Waiter(instant_calls=1)
     with FakeRelay([(429, {'X-Culvert': 'limited', 'Retry-After': '7200'}), None]) as relay, \
             running_client(relay.url, waiter=waiter):
@@ -279,7 +279,39 @@ def test_limited_close_reuses_the_retry_after_from_a_handshake():
         conn.send_ready()
         conn.close(4002)
         wait_for(lambda: len(waiter.delays) >= 2, what='the second wait')
-        assert waiter.delays == [7200, 7200]
+        assert waiter.delays == [7200, 3600]
+
+
+@pytest.mark.parametrize('retry_after, expected', [('30', 30), ('0', 0.75), ('999999', 86400), ('soon', 0.75), (None, 0.75)])
+def test_connect_503_retries_with_backoff_and_honours_retry_after(retry_after, expected):
+    waiter = Waiter(instant_calls=0)
+    with FakeRelay([(503, {'Retry-After': retry_after} if retry_after else {})]) as relay, \
+            running_client(relay.url, waiter=waiter) as client:
+        wait_for(lambda: waiter.delays, what='the retry wait')
+        assert waiter.delays == [expected]
+        assert client.status.snapshot().state is State.RECONNECTING and not client.terminal
+
+
+@pytest.mark.parametrize('seconds', [900, 86399])
+def test_connect_429_waits_the_full_kill_switch_or_midnight_value(seconds):
+    waiter = Waiter(instant_calls=0)
+    with FakeRelay([(429, {'X-Culvert': 'limited', 'Retry-After': str(seconds)})]) as relay, \
+            running_client(relay.url, waiter=waiter):
+        wait_for(lambda: waiter.delays, what='the limited wait')
+        time.sleep(0.2)
+        assert waiter.delays == [seconds] and len(relay.attempts) == 1
+
+
+def test_a_long_limited_wait_ends_at_once_on_stop():
+    identity = Identity(TOKEN, SECRET, SLUG_KEY)
+    with FakeRelay([(429, {'X-Culvert': 'limited', 'Retry-After': '86399'})]) as relay:
+        client = CulvertClient(relay.url, identity, lambda *a: StubResponse(), rng=lambda: 0.5)
+        client.start()
+        wait_state(client, State.LIMITED)
+        started = time.monotonic()
+        client.stop()
+        assert time.monotonic() - started < 3 and not client._thread.is_alive()
+        assert len(relay.attempts) == 1
 
 
 # ready frame

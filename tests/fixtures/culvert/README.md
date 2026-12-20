@@ -34,6 +34,6 @@ One JSON transcript per scenario, written by hand from [protocol.md](../protocol
 
 - `conn` names the socket, a string. It defaults to one socket when absent. Use it when a transcript has more than one connection.
 - `stream` is the relay-assigned id of the stream that carries a listener request. It is set on `http_request`, `http_response` and `listener_disconnect` whenever a `req` frame exists for the request, and absent for requests the Worker answers alone.
-- For a relayed request, `req.path`, `req.query` and `req.clientIp` follow from the `http_request`, `req.headers` is its headers cut to the forwarded allowlist, and `http_response.headers` equals the headers of the `res` frame. `http_response.body_b64` is the concatenation of that stream's binary payloads. A relay-generated failure (502, 504) has an empty body and one `X-Culvert` header.
+- For a relayed request, `req.path`, `req.query` and `req.clientIp` follow from the `http_request`, `req.headers` is its headers cut to the forwarded allowlist, and `http_response.headers` equals the headers of the `res` frame. `http_response.body_b64` is the concatenation of that stream's binary payloads. A relay-generated failure (502, 504) has an empty body and one `X-Culvert` header. The security headers the relay adds to every listener response (see protocol.md) are not listed in transcripts.
 - `body_b64` is empty for a response with no body.
 - Tokens, secrets and keys are generated placeholders. The token never appears in `req.path`.

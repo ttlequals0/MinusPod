@@ -41,4 +41,24 @@ describe('CopyButton', () => {
     await user.click(screen.getByRole('menuitem', { name: /Copy local feed/ }));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith('https://local.example.com/feed'));
   });
+
+  it('renders the primary variant with the brand fill, no icon, and still reports copied and failed', async () => {
+    const user = userEvent.setup();
+    render(<CopyButton text="abc" label="Copy link" variant="primary" hideIcon />);
+    const button = screen.getByRole('button', { name: 'Copy link' });
+    expect(button.className).toContain('bg-primary');
+    expect(button.className).not.toContain('bg-secondary');
+    expect(button.querySelector('svg')).toBeNull();
+    await user.click(button);
+    expect((await screen.findAllByText('Copied')).length).toBeGreaterThan(0);
+    expect(button.querySelector('svg')).toBeNull();
+    vi.mocked(copyText).mockResolvedValueOnce(false);
+    await user.click(button);
+    expect((await screen.findAllByText('Copy failed. Try again.')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the icon on the primary variant unless it is hidden', () => {
+    render(<CopyButton text="abc" label="Copy link" variant="primary" />);
+    expect(screen.getByRole('button', { name: 'Copy link' }).querySelector('svg')).not.toBeNull();
+  });
 });

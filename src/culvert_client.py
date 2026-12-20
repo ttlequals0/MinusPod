@@ -701,7 +701,9 @@ class CulvertClient:
             self._retry_after_hint = None if hint is None else min(max(hint, LIMITED_MIN_SECONDS), LIMITED_MAX_SECONDS)
             self._set(State.LIMITED, 'limited')
             return self._retry_after_hint or LIMITED_DEFAULT_SECONDS
-        return self._backoff('bad_request' if code == 400 else f'http_{code}')
+        delay = self._backoff('bad_request' if code == 400 else f'http_{code}')
+        hint = _retry_after(response.headers) if code == 503 else None
+        return delay if hint is None else max(delay, min(hint, LIMITED_MAX_SECONDS))
 
     def _read_ready(self, ws):
         """(limits, None) from the relay's first frame, or (None, error code)."""
@@ -736,6 +738,7 @@ class CulvertClient:
             session.abort()
             return None
         self._ever_connected = True
+        self._retry_after_hint = None  # a wait from an earlier 429 must not outlive the connection
         self.status.connected(limits.idle_expiry_days)
         logger.info('Culvert connected')
         started = self._clock()

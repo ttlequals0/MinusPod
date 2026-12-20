@@ -38,5 +38,6 @@ SKIPPED = {
 }
 
 RELAY_ONLY = (
-    'listener_expired', 'listener_limited', 'listener_method', 'listener_offline', 'listener_unknown_token',
+    'listener_expired', 'listener_limited', 'listener_method', 'listener_offline', 'listener_unavailable',
+    'listener_unknown_token',
 )

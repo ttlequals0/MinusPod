@@ -169,6 +169,13 @@ The relay is open source. To use your own, put its address in the **Relay server
 
 The Mac app's first-run setup shows the **Feed access** step with two choices: **Culvert relay (suggested)** and **Local network only**. Culvert is preselected when secret encryption is set up. **Local network only** keeps the address the app supplies. See [macOS app](installation.md#macos-app).
 
+The menu bar item adds these. The Swift code for them has not been compiled or run yet, so treat this as the intended behavior.
+
+- **Status line.** While Culvert is on, the menu bar status line ends with the connection state, for example "Culvert connected".
+- **Keep Mac Awake for Culvert.** On by default. While Culvert is on, the app stops the Mac from going to sleep on its own, so remote feeds keep loading. The display can still sleep. Turn it off in the menu to let the Mac sleep.
+- **Reconnect.** After the Mac wakes, or its network changes, the app asks the server to reconnect to the relay at once. A healthy connection is kept.
+- **Add to My Phone...** While Culvert is on, the page it opens gives remote addresses. With **Allow Other Devices on My Network** off, the item opens the Feeds page instead, where each feed has a QR code.
+
 ## Known limitations
 
 - The relay operator and Cloudflare can see relayed traffic in transit.

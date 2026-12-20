@@ -91,7 +91,7 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
               >
                 Switch to {other.label}
               </button>
-              <CopyButton text={remoteUrl} label="Copy link" variant="secondary" className={`${dialogFooterBtn} sm:flex-1`} labelClassName="text-sm" />
+              <CopyButton text={remoteUrl} label="Copy link" variant="primary" hideIcon className={`${dialogFooterBtn} sm:flex-1`} labelClassName="text-sm" />
             </div>
           </>
         )}
