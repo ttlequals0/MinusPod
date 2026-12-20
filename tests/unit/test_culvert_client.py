@@ -956,3 +956,18 @@ def test_status_starts_disabled_and_is_a_snapshot():
 def test_the_client_has_no_identity_writers():
     for name in ('ensure_identity', 'reset_identity', 'begin_rotation', 'commit_rotation', 'abort_rotation'):
         assert not hasattr(culvert_client, name)
+
+
+def test_a_drop_logs_the_close_code_and_reason_but_no_secret(caplog):
+    caplog.set_level(logging.INFO, logger='podcast.culvert.client')
+    waiter = Waiter(instant_calls=0)
+    with FakeRelay() as relay, running_client(relay.url, waiter=waiter) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready()
+        wait_state(client, State.CONNECTED)
+        conn.close(1011, 'relay busy')
+        wait_state(client, State.RECONNECTING)
+    assert "Culvert connection closed (code 1011, reason 'relay busy')" in caplog.text
+    for value in (SECRET, TOKEN, relay.url):
+        assert value not in caplog.text
+

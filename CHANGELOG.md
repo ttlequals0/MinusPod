@@ -33,6 +33,7 @@ release notes.
 - While review links in episode notes are on, the Culvert prompt says relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.
 - Culvert no longer sends a response whose head would pass the relay's 64 KiB text frame limit, which made the relay drop the connection. That request gets a 502 and the connection stays up.
 - Culvert reconnects with backoff when the relay closes the connection with an internal error (close code 1011). The status shows `relay_error` while it retries.
+- Culvert logs the close code and reason when the relay connection drops, and logs the outcome of a secret rotation: one INFO line when the relay confirms it and one WARNING when it fails or times out. Neither log line carries a secret, a token or an address. The Mac app's log notes when it starts and stops holding off idle sleep.
 
 ### Fixed
 

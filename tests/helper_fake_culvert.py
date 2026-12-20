@@ -108,8 +108,8 @@ class RelayConn:
     def send_ready(self, **overrides):
         self.send({**READY, **overrides})
 
-    def close(self, code=1000):
-        self.ws.close(code)
+    def close(self, code=1000, reason=''):
+        self.ws.close(code, reason)
 
     def recv(self, timeout=5.0):
         """The next app frame: ('text', dict) or ('binary', (id, payload))."""

@@ -54,6 +54,7 @@ LIMITED_MIN_SECONDS = 60
 LIMITED_MAX_SECONDS = 86400
 VERSION_RECHECK_SECONDS = 3600
 STOP_JOIN_SECONDS = 5.0
+CLOSE_REASON_LOG_CHARS = 120
 ROTATE_TIMEOUT_SECONDS = 15.0  # how long a rotate waits for rotated before the outcome counts as unknown
 CLOSE_STEP_SECONDS = 1.5
 MAX_ID = 4294967295
@@ -137,6 +138,11 @@ def _positive_int(value, ceiling=None):
 def _close_code(exc):
     frame = exc.rcvd or exc.sent
     return frame.code if frame else None
+
+
+def _close_reason(exc):
+    frame = exc.rcvd or exc.sent
+    return (frame.reason or '')[:CLOSE_REASON_LOG_CHARS] if frame else ''
 
 
 def _secret_rejected(response):
@@ -253,14 +259,14 @@ class _Session:
         self._threads[0].start()
 
     def run_reader(self):
-        """Dispatch frames until the socket closes; returns the close code or None."""
+        """Dispatch frames until the socket closes; returns (close code or None, close reason)."""
         try:
             while True:
                 message = self._ws.recv()
                 if isinstance(message, str):
                     self._on_text(message)
         except ConnectionClosed as exc:
-            return _close_code(exc)
+            return _close_code(exc), _close_reason(exc)
 
     def abort(self, join_seconds=2.0):
         """Cancel every stream, stop the writer and workers, and wait briefly for them."""
@@ -602,8 +608,11 @@ class CulvertClient:
         outcome, reason = rotation.result
         if outcome is RotationOutcome.ROTATED:
             if self._adopt(candidate):
+                logger.info('Culvert secret rotated')
                 return RotationResult(outcome)
+            logger.warning('Culvert secret rotation unconfirmed (store_failed)')
             return RotationResult(RotationOutcome.UNKNOWN, 'store_failed')
+        logger.warning('Culvert secret rotation %s (%s)', outcome.value, reason)
         if outcome is RotationOutcome.FAILED:
             self._clear_pending()
         return RotationResult(outcome, reason)
@@ -754,7 +763,7 @@ class CulvertClient:
         try:
             limits, error = self._read_ready(ws)
         except ConnectionClosed as exc:
-            return self._on_closed(_close_code(exc), 0.0)
+            return self._on_closed(_close_code(exc), 0.0, _close_reason(exc))
         if limits is None:
             _close_normally(ws)
             if error == 'version_not_supported':
@@ -773,14 +782,15 @@ class CulvertClient:
         logger.info('Culvert connected')
         started = self._clock()
         try:
-            code = session.run_reader()
+            code, reason = session.run_reader()
         finally:
             session.abort()
-        return self._on_closed(code, self._clock() - started)
+        return self._on_closed(code, self._clock() - started, reason)
 
-    def _on_closed(self, code, lived_seconds):
+    def _on_closed(self, code, lived_seconds, reason=''):
         if self._stop.is_set():
             return None
+        logger.info('Culvert connection closed (code %s, reason %r)', code, reason)
         if lived_seconds >= STABLE_SECONDS:
             self._failures = 0
         if code == 4001:

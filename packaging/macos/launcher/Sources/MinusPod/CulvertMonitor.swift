@@ -72,10 +72,12 @@ final class CulvertMonitor {
             if activity == nil {
                 activity = ProcessInfo.processInfo.beginActivity(
                     options: .idleSystemSleepDisabled, reason: "Serving podcast feeds through Culvert")
+                NSLog("MinusPod: idle sleep held off for Culvert")
             }
         } else if let held = activity {
             ProcessInfo.processInfo.endActivity(held)
             activity = nil
+            NSLog("MinusPod: idle sleep no longer held off")
         }
     }
 

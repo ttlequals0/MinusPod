@@ -368,3 +368,31 @@ def test_no_secret_reaches_a_log_during_a_rotation_at_debug(db, caplog):
         assert value not in caplog.text
     snapshot = repr(client.status.snapshot())
     assert SECRET not in snapshot and frame not in snapshot
+
+
+def test_a_confirmed_rotation_logs_one_info_line_without_the_secret(db, caplog):
+    caplog.set_level(logging.INFO, logger='podcast.culvert.client')
+    with FakeRelay() as relay, open_client(relay, db) as client:
+        conn = connect(relay, client)
+        rotation, candidate = begin(relay, client, db)
+        conn.send({'type': 'rotated'})
+        assert rotation.wait().outcome is RotationOutcome.ROTATED
+    lines = [r for r in caplog.records if 'rotat' in r.getMessage()]
+    assert [(r.levelno, r.getMessage()) for r in lines] == [(logging.INFO, 'Culvert secret rotated')]
+    assert candidate not in caplog.text and SECRET not in caplog.text
+
+
+def test_a_rejected_or_timed_out_rotation_logs_a_warning_without_the_secret(db, caplog):
+    caplog.set_level(logging.INFO, logger='podcast.culvert.client')
+    with FakeRelay([None, None]) as relay, open_client(relay, db, rotate_timeout=FAST, waiter=Waiter(instant_calls=1)) as client:
+        conn = connect(relay, client)
+        rotation, candidate = begin(relay, client, db)
+        conn.send({'type': 'err', 'code': 'rotate_failed'})
+        assert rotation.wait().outcome is RotationOutcome.FAILED
+        second = Rotation(client)
+        frame = conn.recv_text('rotate')['secret']
+        assert second.wait().reason == 'timeout'
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == ['Culvert secret rotation failed (relay_rejected)', 'Culvert secret rotation unknown (timeout)']
+    for value in (candidate, frame, SECRET):
+        assert value not in caplog.text
