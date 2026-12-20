@@ -1192,3 +1192,35 @@ class TestOpenRouterCacheRate:
         rows = self._fetch()
         for model in ('acme/plain', 'acme/negative', 'acme/junk'):
             assert rows[model]['cache_read_cost_per_mtok'] is None
+
+
+class TestNonFinitePricesAreRejected:
+    def test_openrouter_skips_non_finite_and_negative_prices(self):
+        import pricing_fetcher
+        body = json.dumps({'data': [
+            {'id': 'a/ok', 'pricing': {'prompt': '0.000001', 'completion': '0.000002'}},
+            {'id': 'a/nan', 'pricing': {'prompt': 'nan', 'completion': '0.000002'}},
+            {'id': 'a/inf', 'pricing': {'prompt': '0.000001', 'completion': 'inf'}},
+            {'id': 'a/neg', 'pricing': {'prompt': '-1', 'completion': '-1'}},
+        ]}).encode()
+        with patch.object(pricing_fetcher, '_fetch_capped_body', return_value=body):
+            rows = pricing_fetcher.fetch_openrouter_pricing()
+        assert [r['raw_model_id'] for r in rows] == ['a/ok']
+
+    def test_litellm_skips_non_finite_and_negative_prices(self):
+        import pricing_fetcher
+        body = json.dumps({
+            'ok': {'input_cost_per_token': 1e-6, 'output_cost_per_token': 2e-6},
+            'nan': {'input_cost_per_token': 'nan', 'output_cost_per_token': 2e-6},
+            'inf': {'input_cost_per_token': 1e-6, 'output_cost_per_token': 'Infinity'},
+            'neg': {'input_cost_per_token': -1e-6, 'output_cost_per_token': 2e-6},
+        }).encode()
+        with patch.object(pricing_fetcher, '_fetch_capped_body', return_value=body):
+            rows = pricing_fetcher.fetch_litellm_pricing()
+        assert [r['raw_model_id'] for r in rows] == ['ok']
+
+
+def test_scraped_prices_that_are_not_finite_are_dropped():
+    from pricing_fetcher import _parse_price
+    assert _parse_price('$3.000') == 3.0
+    assert _parse_price('nan') is None and _parse_price('inf') is None and _parse_price('-Infinity') is None

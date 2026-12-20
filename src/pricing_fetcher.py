@@ -67,6 +67,10 @@ _last_fetch: float = 0.0
 _fetch_lock = threading.Lock()
 
 
+def _valid_price(*prices: float) -> bool:
+    return all(math.isfinite(p) and p >= 0 for p in prices)
+
+
 def _cache_rate_per_mtok(per_token) -> float | None:
     """Convert a per-token cache read cost to USD per Mtok; None if absent or invalid."""
     if per_token is None:
@@ -100,6 +104,8 @@ def fetch_openrouter_pricing(url: str = OPENROUTER_MODELS_URL) -> list[dict]:
         try:
             input_per_mtok = float(pricing.get('prompt', '0')) * 1_000_000
             output_per_mtok = float(pricing.get('completion', '0')) * 1_000_000
+            if not _valid_price(input_per_mtok, output_per_mtok):
+                raise ValueError('price is not a finite non-negative number')
         except (ValueError, TypeError):
             logger.debug(f"Skipping model with unparseable pricing: {model.get('id')}")
             continue
@@ -133,9 +139,10 @@ def _parse_price(text: str) -> float | None:
     if text.lower() == 'free':
         return 0.0
     try:
-        return float(text)
+        value = float(text)
     except ValueError:
         return None
+    return value if math.isfinite(value) else None
 
 
 def fetch_pricepertoken_pricing(url: str) -> list[dict]:
@@ -268,6 +275,8 @@ def fetch_litellm_pricing(provider_filter: str | None = None) -> list[dict]:
                 continue
             input_per_mtok = float(input_cost) * 1_000_000
             output_per_mtok = float(output_cost) * 1_000_000
+            if not _valid_price(input_per_mtok, output_per_mtok):
+                raise ValueError('price is not a finite non-negative number')
         except (ValueError, TypeError):
             logger.debug(f"Skipping LiteLLM entry with unparseable pricing: {raw_id}")
             continue
