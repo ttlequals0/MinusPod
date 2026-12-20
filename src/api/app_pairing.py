@@ -119,6 +119,7 @@ def app_pairing_feeds(token):
         'ipBase': remote.base if remote else served_base_url(db, allow_loopback=False),
         'nameBase': None if remote else local_name_base_url(),
         'healthPath': '/api/v1/health',
+        'addPage': culvert_status_store.add_page(db, remote is not None),
         'expiresAt': expires_at,
         'feeds': feeds,
     }))

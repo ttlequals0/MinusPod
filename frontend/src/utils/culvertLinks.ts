@@ -11,6 +11,17 @@ export function isManualFollow(platform: PhonePlatform, remoteFeedUrl: string): 
   return platform === 'ios' && /^https:\/\//i.test(remoteFeedUrl);
 }
 
+// The relay's add page reads the address from the fragment, which no server receives; https only.
+// Keep in step with addPageHref() in src/main_app/pair_page/pair.js.
+export function addPageLink(remoteFeedUrl: string): string | null {
+  if (!/^https:\/\//i.test(remoteFeedUrl)) return null;
+  try {
+    return `${new URL(remoteFeedUrl).origin}/add#${remoteFeedUrl}`;
+  } catch {
+    return null;
+  }
+}
+
 // pcast://https://host keeps https on Android; a bare pcast://host is fetched over http.
 export function subscribeLink(platform: PhonePlatform, remoteFeedUrl: string): string {
   if (isManualFollow(platform, remoteFeedUrl)) return remoteFeedUrl;

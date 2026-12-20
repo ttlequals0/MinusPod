@@ -389,6 +389,32 @@ test.describe('QR code for the remote feed', () => {
     expect(requests.slice(before).filter((u) => !u.startsWith('http://127.0.0.1:') || /key=example|0123456789abcdef|podcast:|pcast:/.test(u))).toEqual([]);
   });
 
+  test('with the relay add page the dialog has no platform step and one code', async ({ page }) => {
+    const width = page.viewportSize()!.width;
+    await mockApi(page, { remoteFeed: true, culvert: connectedBody('connected', { addPage: true }) });
+    await page.goto('');
+    const trigger = page.getByRole('button', { name: 'Show QR code for the remote feed' }).first();
+    await expect(trigger).toBeVisible({ timeout: 15_000 });
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Add to your phone' });
+    const code = dialog.getByRole('img', { name: /QR code to add The Daily Tech Show/ });
+    await expect(code).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'iPhone or iPad' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^Switch to/ })).toHaveCount(0);
+    await expect(dialog.getByText("Scan with your phone's camera, then pick your podcast app.")).toBeVisible();
+    await expect(dialog.getByText('The code and link contain the feed key. Share them only with people who may listen.')).toBeVisible();
+    const view = page.viewportSize()!;
+    const copy = dialog.getByRole('button', { name: 'Copy link' });
+    for (const el of [code, copy]) {
+      const b = (await el.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width).toBeLessThanOrEqual(view.width);
+      expect(b.y + b.height).toBeLessThanOrEqual(view.height);
+    }
+    await sizes(page, 'qr-add-page', ['Copy link', copy]);
+    await shoot(page, `qr-add-page-${width}`, 'add-page');
+  });
+
   test('dark theme keeps the code dark on white', async ({ page }) => {
     const width = page.viewportSize()!.width;
     await page.addInitScript(() => localStorage.setItem('theme', 'dark'));

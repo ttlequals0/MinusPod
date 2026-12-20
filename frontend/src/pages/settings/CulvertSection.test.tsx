@@ -37,7 +37,7 @@ vi.mock('../../demo/flag', () => ({ get IS_DEMO() { return demoFlag.on; } }));
 
 const status = (over: Partial<CulvertStatus> = {}): CulvertStatus => ({
   state: 'disabled', lastError: null, lastConnectedAt: null, idleExpiryDays: null,
-  rotationPending: false, expiresAt: null, rotation: null, ...over,
+  rotationPending: false, addPage: false, expiresAt: null, rotation: null, ...over,
 });
 
 const settings = (over: Partial<CulvertSettings> = {}, st: Partial<CulvertStatus> = {}): CulvertSettings => ({

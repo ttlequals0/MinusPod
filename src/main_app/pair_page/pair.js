@@ -72,9 +72,18 @@
     return (isIos ? 'podcast://' : 'pcast://') + url.replace(/^http:\/\//i, '');
   }
 
-  function feedRow(feed, base) {
+  // Keep in step with addPageLink() in frontend/src/utils/culvertLinks.ts.
+  function addPageHref(url) {
+    try { return new URL(url).origin + '/add#' + url; } catch (e) { return null; }
+  }
+
+  function useAddPage(data, base) {
+    return data.addPage === true && /^https:\/\//i.test(base);
+  }
+
+  function feedRow(feed, base, addPage) {
     var url = join(base, feed.path);
-    var manual = manualFollow(base);
+    var manual = !addPage && manualFollow(base);
     var item = document.createElement('li');
     item.className = 'feed';
     var title = document.createElement('p');
@@ -96,13 +105,14 @@
         if (ok) setTimeout(function () { copy.textContent = 'Copy'; }, 2000);
       });
     });
+    var addHref = addPage ? addPageHref(url) : null;
     if (manual) {
       actions.append(copy);
     } else {
       var subscribe = document.createElement('a');
       subscribe.className = 'btn btn-primary';
       subscribe.textContent = 'Subscribe';
-      subscribe.href = subscribeHref(url);
+      subscribe.href = addHref || subscribeHref(url);
       actions.append(subscribe, copy);
     }
     item.append(head, actions);
@@ -116,11 +126,12 @@
       return;
     }
     statusEl.hidden = true;
-    if (manualFollow(base)) {
+    var addPage = useAddPage(data, base);
+    if (!addPage && manualFollow(base)) {
       helpEl.textContent = 'Tap Copy. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste the address.';
     }
     helpEl.hidden = false;
-    data.feeds.forEach(function (feed) { listEl.append(feedRow(feed, base)); });
+    data.feeds.forEach(function (feed) { listEl.append(feedRow(feed, base, addPage)); });
   }
 
   function failed(err) {

@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RemoteFeedQrButton from './RemoteFeedQrButton';
 
-const mocks = vi.hoisted(() => ({ copyText: vi.fn(), qr: vi.fn() }));
+const mocks = vi.hoisted(() => ({ copyText: vi.fn(), qr: vi.fn(), addPage: false }));
+vi.mock('../hooks/useCulvertSettings', () => ({
+  useCulvertSettings: () => ({ data: { status: { addPage: mocks.addPage } } }),
+}));
 vi.mock('../utils/clipboard', () => ({ copyText: mocks.copyText }));
 vi.mock('qrcode.react', () => ({
   QRCodeSVG: (props: { value: string; title: string }) => {
@@ -22,6 +25,7 @@ describe('RemoteFeedQrButton', () => {
   beforeEach(() => {
     mocks.copyText.mockReset().mockResolvedValue(true);
     mocks.qr.mockReset();
+    mocks.addPage = false;
   });
 
   it.each([null, undefined, ''])('renders no control without a remote address (%s)', (remote) => {
@@ -94,5 +98,47 @@ describe('RemoteFeedQrButton', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(open);
     expect(screen.getByRole('button', { name: 'iPhone or iPad' })).toBeTruthy();
+  });
+
+  describe('with the relay add page', () => {
+    const ADD = 'https://relay.example.com/add#' + REMOTE;
+
+    it('skips the platform step and shows one code holding the add-page link', async () => {
+      mocks.addPage = true;
+      const user = userEvent.setup();
+      renderButton(REMOTE);
+      await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
+      const dialog = screen.getByRole('dialog', { name: 'Add to your phone' });
+      expect(within(dialog).queryByRole('button', { name: 'iPhone or iPad' })).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: /^Switch to/ })).toBeNull();
+      expect(within(dialog).getByRole('img').getAttribute('data-value')).toBe(ADD);
+      expect(within(dialog).getByText("Scan with your phone's camera, then pick your podcast app.")).toBeTruthy();
+      expect(within(dialog).getByText(/contain the feed key/)).toBeTruthy();
+    });
+
+    it('still copies the plain remote feed address', async () => {
+      mocks.addPage = true;
+      const user = userEvent.setup();
+      renderButton(REMOTE);
+      await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
+      await user.click(screen.getByRole('button', { name: 'Copy link' }));
+      expect(mocks.copyText).toHaveBeenCalledWith(REMOTE);
+    });
+
+    it('never uses the add page for an http address', async () => {
+      mocks.addPage = true;
+      const user = userEvent.setup();
+      renderButton('http://relay.example.com/f?key=abc123');
+      await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
+      expect(screen.getByRole('button', { name: 'iPhone or iPad' })).toBeTruthy();
+      expect(mocks.qr).not.toHaveBeenCalled();
+    });
+
+    it('keeps the platform step when the relay has no add page', async () => {
+      const user = userEvent.setup();
+      renderButton(REMOTE);
+      await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
+      expect(screen.getByRole('button', { name: 'Android' })).toBeTruthy();
+    });
   });
 });

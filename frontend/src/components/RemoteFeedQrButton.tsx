@@ -8,7 +8,8 @@ import { AndroidMark, AppleMark } from './PlatformMarks';
 import CopyButton from './CopyButton';
 import { feedDisplayTitle } from '../utils/feedTitle';
 import type { Feed } from '../api/types';
-import { isManualFollow, subscribeLink, type PhonePlatform } from '../utils/culvertLinks';
+import { useCulvertSettings } from '../hooks/useCulvertSettings';
+import { addPageLink, isManualFollow, subscribeLink, type PhonePlatform } from '../utils/culvertLinks';
 
 const PLATFORMS: { id: PhonePlatform; label: string; Mark: typeof AppleMark }[] = [
   { id: 'ios', label: 'iPhone or iPad', Mark: AppleMark },
@@ -20,16 +21,18 @@ const TITLE_ID = 'remote-feed-qr-title';
 interface DialogProps {
   feedTitle: string;
   remoteUrl: string;
+  addPage?: boolean;
   onClose: () => void;
 }
 
 // The feed key is in the link, so the code is drawn in the browser and the link goes nowhere else.
-export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProps) {
+export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onClose }: DialogProps) {
   const [platform, setPlatform] = useState<PhonePlatform | null>(null);
   const current = PLATFORMS.find((p) => p.id === platform);
   const other = PLATFORMS[current === PLATFORMS[0] ? 1 : 0];
   const link = useMemo(() => (current ? subscribeLink(current.id, remoteUrl) : ''), [current, remoteUrl]);
   const manual = current ? isManualFollow(current.id, remoteUrl) : false;
+  const addLink = addPage ? addPageLink(remoteUrl) : null;
 
   return (
     <Modal
@@ -45,7 +48,30 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
       )}
     >
       <div className="p-4 space-y-4">
-        {!current ? (
+        {addLink ? (
+          <>
+            <div className="mx-auto w-full max-w-64 rounded-lg bg-white">
+              <QRCodeSVG
+                value={addLink}
+                size={256}
+                level="M"
+                marginSize={4}
+                bgColor="#ffffff"
+                fgColor="#000000"
+                title={`QR code to add ${feedTitle} on your phone`}
+                role="img"
+                className="block h-auto w-full"
+              />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Scan with your phone&apos;s camera, then pick your podcast app.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              The code and link contain the feed key. Share them only with people who may listen.
+            </p>
+            <CopyButton text={remoteUrl} label="Copy link" variant="primary" hideIcon className={`${dialogFooterBtn} w-full`} labelClassName="text-sm" />
+          </>
+        ) : !current ? (
           <>
             <p className="text-sm text-muted-foreground">Which phone are you adding this feed to?</p>
             <div className="grid gap-3">
@@ -112,11 +138,9 @@ interface ButtonProps {
   className?: string;
 }
 
-// Renders nothing without a remote address, so Culvert off and demo mode show no QR control.
-function RemoteFeedQrButton({ feed, variant = 'ghost', className = '' }: ButtonProps) {
+function RemoteFeedQrControl({ feed, remoteUrl, variant, className }: Required<Pick<ButtonProps, 'variant' | 'className'>> & { feed: ButtonProps['feed']; remoteUrl: string }) {
   const [open, setOpen] = useState(false);
-  const remoteUrl = feed.remoteFeedUrl;
-  if (!remoteUrl) return null;
+  const addPage = useCulvertSettings().data?.status?.addPage === true;
   const label = 'Show QR code for the remote feed';
   return (
     <>
@@ -129,9 +153,16 @@ function RemoteFeedQrButton({ feed, variant = 'ghost', className = '' }: ButtonP
       >
         <QrCode className="w-4 h-4" aria-hidden="true" />
       </button>
-      {open && <RemoteFeedQrDialog feedTitle={feedDisplayTitle(feed)} remoteUrl={remoteUrl} onClose={() => setOpen(false)} />}
+      {open && <RemoteFeedQrDialog feedTitle={feedDisplayTitle(feed)} remoteUrl={remoteUrl} addPage={addPage} onClose={() => setOpen(false)} />}
     </>
   );
+}
+
+// Renders nothing without a remote address, so Culvert off and demo mode show no QR control.
+function RemoteFeedQrButton({ feed, variant = 'ghost', className = '' }: ButtonProps) {
+  const remoteUrl = feed.remoteFeedUrl;
+  if (!remoteUrl) return null;
+  return <RemoteFeedQrControl feed={feed} remoteUrl={remoteUrl} variant={variant} className={className} />;
 }
 
 export default RemoteFeedQrButton;

@@ -29,6 +29,7 @@ export interface CulvertStatus {
   lastConnectedAt: string | null;
   idleExpiryDays: number | null;
   rotationPending: boolean;
+  addPage: boolean;
   expiresAt: string | null;
   rotation: CulvertRotation | null;
 }

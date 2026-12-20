@@ -34,6 +34,7 @@ class Snapshot(NamedTuple):
     last_connected_at: str | None
     idle_expiry_days: int | None  # from the last ready frame
     rotation_pending: bool = False  # a secret rotation whose outcome is not settled
+    relay_contract: str | None = None  # contract version from the last ready frame
 
 
 class CulvertStatus:
@@ -46,6 +47,7 @@ class CulvertStatus:
         self._last_connected_at = None
         self._idle_expiry_days = None
         self._rotation_pending = False
+        self._relay_contract = None
 
     def set(self, state: State, error: str | None = None) -> None:
         with self._lock:
@@ -53,31 +55,35 @@ class CulvertStatus:
             if error is not None:
                 self._last_error = error
 
-    def connected(self, idle_expiry_days: int | None) -> None:
+    def connected(self, idle_expiry_days: int | None, relay_contract: str | None = None) -> None:
         with self._lock:
             self._state = State.CONNECTED
             self._last_connected_at = utc_now_iso()
             self._idle_expiry_days = idle_expiry_days
+            self._relay_contract = relay_contract
 
     def set_rotation_pending(self, pending: bool) -> None:
         with self._lock:
             self._rotation_pending = pending
 
-    def restore(self, last_connected_at: str | None, idle_expiry_days: int | None) -> None:
+    def restore(self, last_connected_at: str | None, idle_expiry_days: int | None,
+                relay_contract: str | None = None) -> None:
         """Seed the connection history persisted by an earlier process; live values are kept."""
         with self._lock:
             if self._last_connected_at is None:
                 self._last_connected_at = last_connected_at
                 self._idle_expiry_days = idle_expiry_days
+                self._relay_contract = relay_contract
 
     def forget_connection(self) -> None:
         """Drop the history of an address that no longer exists."""
         with self._lock:
             self._last_connected_at = None
             self._idle_expiry_days = None
+            self._relay_contract = None
             self._last_error = None
 
     def snapshot(self) -> Snapshot:
         with self._lock:
             return Snapshot(self._state, self._last_error, self._last_connected_at, self._idle_expiry_days,
-                            self._rotation_pending)
+                            self._rotation_pending, self._relay_contract)

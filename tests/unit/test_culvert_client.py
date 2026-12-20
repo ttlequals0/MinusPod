@@ -971,3 +971,9 @@ def test_a_drop_logs_the_close_code_and_reason_but_no_secret(caplog):
     for value in (SECRET, TOKEN, relay.url):
         assert value not in caplog.text
 
+
+def test_the_ready_contract_reaches_the_status():
+    with FakeRelay() as relay, running_client(relay.url) as client:
+        relay.wait_conn(0).send_ready(contract='0.2.0')
+        wait_state(client, State.CONNECTED)
+        assert client.status.snapshot().relay_contract == '0.2.0'

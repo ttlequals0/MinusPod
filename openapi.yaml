@@ -12099,13 +12099,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ipBase, nameBase, healthPath, expiresAt, feeds]
+                required: [ipBase, nameBase, healthPath, addPage, expiresAt, feeds]
                 properties:
                   ipBase: { type: string, description: 'Address this request used, or the canonical address' }
                   nameBase:
                     type: [string, 'null']
                     description: The Mac's `.local` name address, null when the app set no name
                   healthPath: { type: string, description: Path to probe on `nameBase` }
+                  addPage:
+                    type: boolean
+                    description: True when Culvert is on and usable and the relay reports a contract of 0.2.0 or newer, so its `/add` page can be linked from `ipBase`.
                   expiresAt: { type: string, format: date-time }
                   feeds:
                     type: array
@@ -17192,7 +17195,7 @@ components:
       description: >-
         The relay connection as the background leader last reported it, the same from every worker. No secret, token or
         digest is included.
-      required: [state, lastError, lastConnectedAt, idleExpiryDays, rotationPending, expiresAt, rotation]
+      required: [state, lastError, lastConnectedAt, idleExpiryDays, rotationPending, expiresAt, rotation, addPage]
       properties:
         state:
           type: string
@@ -17206,6 +17209,9 @@ components:
           type: [string, 'null']
           format: date-time
           description: While Culvert is off with a stored address, lastConnectedAt plus idleExpiryDays. Null when unknown.
+        addPage:
+          type: boolean
+          description: True while Culvert is on and the relay last reported a contract of 0.2.0 or newer (same major), so it serves an `/add` page that offers a phone link. False for an older or unknown contract.
         rotation:
           type: [object, 'null']
           description: The latest secret rotation request; null when none was made.

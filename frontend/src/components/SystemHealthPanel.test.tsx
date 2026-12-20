@@ -723,7 +723,7 @@ describe('LLM provider row', () => {
 describe('Culvert row', () => {
   const culvert = (enabled: boolean, state: CulvertState) => ({
     enabled,
-    status: { state, lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, expiresAt: null, rotation: null },
+    status: { state, lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, addPage: false, expiresAt: null, rotation: null },
   });
   const open = (c: ReturnType<typeof culvert> | undefined) => {
     getSettings.mockResolvedValue({});

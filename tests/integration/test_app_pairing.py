@@ -12,8 +12,10 @@ import base_url
 import database
 import pairing_tokens
 import secrets_crypto
+import culvert_status_store
 from culvert_identity import IDENTITY_KEYS, ensure_identity, load_identity
 from culvert_slug import slug_hash
+from culvert_status import CulvertStatus
 from culvert_urls import RemoteAddress
 from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
 from main_app import app, db as app_db
@@ -309,3 +311,22 @@ def test_routes_need_no_session_or_csrf_when_a_password_is_set(client):
 def test_exempt_endpoints_are_real_routes():
     from api.auth_state import APP_PAIRING_ENDPOINTS
     assert APP_PAIRING_ENDPOINTS <= {rule.endpoint for rule in app.url_map.iter_rules()}
+
+
+def _publish_contract(contract):
+    status = CulvertStatus()
+    status.connected(30, contract)
+    culvert_status_store.StatusPublisher(app_db).publish(status.snapshot(), 'abc')
+
+
+def test_pairing_reports_add_page_only_for_a_remote_address_on_a_new_enough_relay(client, culvert):
+    app_db.clear_setting(culvert_status_store.STATUS_SETTING)
+    _, local = _pairing_feeds(client)
+    assert local['addPage'] is False
+    _culvert_on()
+    for contract, expected in (('0.1.0', False), ('0.2.0', True), ('0.3.1', True), ('1.0.0', False), (None, False)):
+        _publish_contract(contract)
+        assert _pairing_feeds(client)[1]['addPage'] is expected
+    app_db.set_setting('culvert_enabled', 'false', is_default=False)
+    assert _pairing_feeds(client)[1]['addPage'] is False
+    app_db.clear_setting(culvert_status_store.STATUS_SETTING)

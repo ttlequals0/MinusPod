@@ -224,10 +224,15 @@ class _Limits(NamedTuple):
     window_bytes: int
     chunk_bytes: int
     idle_expiry_days: int | None
+    contract: str | None = None
 
     @property
     def piece_bytes(self):
         return min(self.chunk_bytes, self.window_bytes)
+
+
+def _contract_text(value):
+    return value if isinstance(value, str) and len(value) <= 32 else None
 
 
 def _limits_from_ready(frame, worker_limit=None):
@@ -238,7 +243,8 @@ def _limits_from_ready(frame, worker_limit=None):
         return None
     if worker_limit is not None:
         max_streams = min(max_streams, max(0, worker_limit))
-    return _Limits(max_streams, window, min(chunk, window), clamp_idle_expiry_days(frame.get('idleExpiryDays')))
+    return _Limits(max_streams, window, min(chunk, window), clamp_idle_expiry_days(frame.get('idleExpiryDays')),
+                   _contract_text(frame.get('contract')))
 
 
 class _Session:
@@ -778,7 +784,7 @@ class CulvertClient:
             return None
         self._ever_connected = True
         self._retry_after_hint = None  # a wait from an earlier 429 must not outlive the connection
-        self.status.connected(limits.idle_expiry_days)
+        self.status.connected(limits.idle_expiry_days, limits.contract)
         logger.info('Culvert connected')
         started = self._clock()
         try:

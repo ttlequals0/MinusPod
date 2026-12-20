@@ -37,7 +37,7 @@ export interface SetupApiOptions {
 export const culvertOff = {
   enabled: false, serverUrl: 'https://culvert.example.com', defaultServerUrl: 'https://culvert.example.com', identityExists: false,
   identityState: 'missing', cryptoReady: true, active: false, feedAuthEnabled: true,
-  status: { state: 'disabled', lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, expiresAt: null, rotation: null },
+  status: { state: 'disabled', lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, addPage: false, expiresAt: null, rotation: null },
 };
 
 // Mocked /api/v1 for the setup flow and the Settings rows it adds; returns the recorded calls.

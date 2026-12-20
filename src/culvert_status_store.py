@@ -6,6 +6,7 @@ import uuid
 from datetime import timedelta
 
 from culvert_status import State, clamp_idle_expiry_days
+from utils.contract_version import version_compatible
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger('podcast.culvert')
@@ -16,6 +17,7 @@ HEARTBEAT_SECONDS = 30
 STALE_SECONDS = 90
 REQUEST_EXPIRY_SECONDS = 60
 RECONNECT_SETTING = 'culvert_reconnect_request'
+ADD_PAGE_CONTRACT = '0.2.0'  # first relay contract that serves the /add page
 UNKNOWN = 'unknown'  # the leader is not reporting; never a client state
 
 
@@ -39,12 +41,17 @@ def _load(db, key) -> dict:
     return _parse(db.get_setting(key))
 
 
-def load_history(db, current_fingerprint) -> tuple[str | None, int | None]:
-    """Last connected time and idle expiry of the stored address, or Nones when they belong to another."""
+def add_page_supported(contract) -> bool:
+    """True when the relay's reported contract version serves the /add page; unknown or older is False."""
+    return version_compatible(contract, ADD_PAGE_CONTRACT) is True
+
+
+def load_history(db, current_fingerprint) -> tuple[str | None, int | None, str | None]:
+    """Last connected time, idle expiry and relay contract of the stored address, or Nones when they belong to another."""
     row = _load(db, STATUS_SETTING)
     if current_fingerprint is None or row.get('identity') != current_fingerprint:
-        return None, None
-    return row.get('lastConnectedAt'), clamp_idle_expiry_days(row.get('idleExpiryDays'))
+        return None, None, None
+    return row.get('lastConnectedAt'), clamp_idle_expiry_days(row.get('idleExpiryDays')), row.get('relayContract')
 
 
 class StatusPublisher:
@@ -62,6 +69,7 @@ class StatusPublisher:
             'lastConnectedAt': snapshot.last_connected_at,
             'idleExpiryDays': snapshot.idle_expiry_days,
             'rotationPending': snapshot.rotation_pending,
+            'relayContract': snapshot.relay_contract,
             'identity': identity_fingerprint,
         }
         now = utc_now()
@@ -134,7 +142,13 @@ def status_view(db, enabled, identity_exists) -> dict:
         'rotationPending': bool(row.get('rotationPending')) and enabled,
         'expiresAt': _expires_at(last_connected, days) if identity_exists and not enabled else None,
         'rotation': rotation_view(db),
+        'addPage': enabled and add_page_supported(row.get('relayContract')),
     }
+
+
+def add_page(db, enabled) -> bool:
+    """Just the addPage flag of status_view."""
+    return enabled and add_page_supported(_load(db, STATUS_SETTING).get('relayContract'))
 
 
 def request_rotation(db) -> str:

@@ -62,7 +62,7 @@ def test_out_of_range_stored_idle_expiry_is_clamped_on_load_and_view(pair, days)
     leader.set_setting(store.STATUS_SETTING, json.dumps({
         'state': 'disabled', 'lastConnectedAt': '2026-03-01T12:00:00Z', 'idleExpiryDays': days,
         'identity': 'abc', 'observedAt': '2026-03-02T00:00:00Z'}))
-    assert store.load_history(worker, 'abc') == ('2026-03-01T12:00:00Z', 3650)
+    assert store.load_history(worker, 'abc') == ('2026-03-01T12:00:00Z', 3650, None)
     view = store.status_view(worker, False, True)
     assert view['idleExpiryDays'] == 3650 and view['expiresAt']
 
@@ -218,3 +218,27 @@ def test_leader_tick_wakes_the_client_for_a_reconnect_request(pair, monkeypatch)
     service.tick()
     service.tick()
     assert ReconnectingClient.reconnects == 1
+
+
+@pytest.mark.parametrize('contract, expected', [
+    ('0.1.0', False), ('0.2.0', True), ('0.10.0', True), ('1.0.0', False), ('junk', False), (None, False)])
+def test_add_page_needs_a_reported_contract_of_0_2_0_or_newer_in_the_same_major(pair, contract, expected):
+    leader, worker = pair
+    status = CulvertStatus()
+    status.connected(21, contract)
+    publish(leader, status)
+    assert store.status_view(worker, True, True)['addPage'] is expected
+    assert store.add_page(worker, True) is expected
+    assert store.status_view(worker, False, True)['addPage'] is False
+    assert store.load_history(worker, 'abc')[2] == contract
+
+
+def test_add_page_is_false_before_the_leader_reports_anything(pair):
+    assert store.status_view(pair[1], True, True)['addPage'] is False
+
+
+def test_forgetting_the_connection_forgets_the_relay_contract():
+    status = CulvertStatus()
+    status.connected(21, '0.2.0')
+    status.forget_connection()
+    assert status.snapshot().relay_contract is None
