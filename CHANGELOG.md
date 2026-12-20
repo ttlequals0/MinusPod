@@ -14,6 +14,7 @@ release notes.
 
 - Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
 ## [2.104.32] - 2026-12-19
+## [2.105.1] - 2026-12-20
 
 ### Added
 
