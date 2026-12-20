@@ -27,7 +27,6 @@ from feedparser.sanitizer import _sanitize_html as sanitize_html
 from defusedxml.ElementTree import fromstring as defused_fromstring
 
 import feed_schedule
-from description_chapters import collapse_description_whitespace
 from base_url import get_base_url, scoped
 import feed_problems
 from utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
@@ -58,8 +57,7 @@ _FEED_CONTENT_TYPES = frozenset({
 
 
 def _bound_description(description: str) -> str:
-    """Collapse whitespace runs, then cut to MAX_DESCRIPTION_BYTES on a character boundary."""
-    description = collapse_description_whitespace(description)
+    """Cut to MAX_DESCRIPTION_BYTES on a character boundary; whitespace is kept as published."""
     if not description or len(description) * 4 <= MAX_DESCRIPTION_BYTES:
         return description
     return description.encode('utf-8')[:MAX_DESCRIPTION_BYTES].decode('utf-8', errors='ignore')

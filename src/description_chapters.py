@@ -25,11 +25,31 @@ _TOKEN = re.compile(
     r'((?:^|[\n>])[^\S\n]{0,32}[(\[]?)(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])(?!' + CLOCK_TIME_SUFFIX + ')')
 
 
+_BLANK_RUNS = re.compile(_LONG_BLANK_RUN.pattern + '|' + _BLANK_LINES.pattern)
+
+
+def _collapse_with_offsets(text):
+    """Return (collapsed, spans); each span is (collapsed_start, original_start, length) of unchanged text."""
+    out, spans, pos, size = [], [], 0, 0
+    for match in _BLANK_RUNS.finditer(text):
+        if match.start() > pos:
+            spans.append((size, pos, match.start() - pos))
+            out.append(text[pos:match.start()])
+            size += match.start() - pos
+        repl = '\n\n' if '\n' in match.group(0) else ' '
+        out.append(repl)
+        size += len(repl)
+        pos = match.end()
+    spans.append((size, pos, len(text) - pos))
+    out.append(text[pos:])
+    return ''.join(out), spans
+
+
 def collapse_description_whitespace(text):
     """Shrink long whitespace runs and blank-line runs so the timestamp regexes stay linear on hostile text."""
     if not text:
         return text
-    return _BLANK_LINES.sub('\n\n', _LONG_BLANK_RUN.sub(' ', text))
+    return _collapse_with_offsets(text)[0]
 
 
 def has_chapter_timestamp(description) -> bool:
@@ -112,18 +132,29 @@ def remap_description_timestamps(description, cuts, *, replacement_duration):
     """Shift every timestamp token in a description onto the post-cut timeline."""
     if not description or not cuts:
         return description
-    description = collapse_description_whitespace(description)
+    collapsed, spans = _collapse_with_offsets(description)
     merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
 
-    def _sub(match):
+    def _original_index(index):
+        for collapsed_start, original_start, length in spans:
+            if collapsed_start <= index < collapsed_start + length:
+                return original_start + index - collapsed_start
+        raise ValueError('timestamp digits fall inside collapsed whitespace')
+
+    pieces, last = [], 0
+    for match in _TOKEN.finditer(collapsed):
         prefix, first, second, third = match.groups()
         if int(second) >= 60 or (third is not None and int(third) >= 60):
-            return match.group(0)
+            continue
         if third is None:
             original = int(first) * 60 + int(second)
         else:
             original = int(first) * 3600 + int(second) * 60 + int(third)
         shifted = shift_for_merged_cuts(original, merged)
-        return prefix + _format_like(shifted, first, second, third)
-
-    return _TOKEN.sub(_sub, description)
+        start = _original_index(match.start(2))
+        end = _original_index(match.end() - 1) + 1
+        pieces.append(description[last:start])
+        pieces.append(_format_like(shifted, first, second, third))
+        last = end
+    pieces.append(description[last:])
+    return ''.join(pieces)

@@ -195,7 +195,7 @@ def test_parse_feed_still_parses_normal_document():
     assert len(feed.entries) == 1
 
 
-def test_a_huge_description_is_capped_and_collapsed_at_ingest():
+def test_a_huge_description_is_capped_at_ingest():
     import time
     from rss_parser import MAX_DESCRIPTION_BYTES, RSSParser
     body = '00:00 Intro ' + 'eé' * 100_000 + ' ' * 300_000 + '\n' * 300_000 + 'tail'
@@ -209,3 +209,13 @@ def test_a_huge_description_is_capped_and_collapsed_at_ingest():
     assert len(description.encode('utf-8')) <= MAX_DESCRIPTION_BYTES
     assert description.startswith('00:00 Intro')
     description.encode('utf-8')
+
+
+def test_a_stored_description_keeps_its_blank_lines_and_indentation():
+    from rss_parser import RSSParser
+    body = 'Intro\n\n\n\nNotes:\n    - one\n    - two'
+    feed = (
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>E</title>'
+        '<guid>g1</guid><enclosure url="https://example.com/a.mp3" type="audio/mpeg"/>'
+        f'<description>{body}</description></item></channel></rss>')
+    assert RSSParser().extract_episodes(feed)[0]['description'] == body

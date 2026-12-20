@@ -253,3 +253,16 @@ class TestWhitespaceRunsAreLinear:
     def test_collapse_bounds_runs_and_keeps_text(self):
         out = collapse_description_whitespace('a' + ' ' * 50 + 'b\n\n\n\n\nc')
         assert out == 'a b\n\nc'
+
+
+def test_remap_keeps_original_whitespace_and_lands_on_the_right_lines():
+    text = 'Intro\n\n\n\n\n   00:30 Start\n' + ' ' * 40 + '\n\n\n\n\n  - item\n    03:00 After cut\n'
+    out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
+    assert out == text.replace('03:00', '02:00')
+    assert out.count('\n\n\n\n\n') == 2
+
+
+def test_remap_offsets_with_long_runs_before_each_token():
+    text = '00:10 a' + ' ' * 50 + '\n' + '\n' * 9 + '    05:00 b'
+    out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
+    assert out == text.replace('05:00', '04:00')
