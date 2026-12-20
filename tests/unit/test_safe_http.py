@@ -409,3 +409,32 @@ def test_a_redirect_location_with_a_backslash_authority_is_refused(monkeypatch):
 def test_ordinary_urls_pass_the_raw_check(monkeypatch, url):
     monkeypatch.setattr(safe_http, 'validate_url', lambda u, private_hosts=None: u)
     _validate_for_tier(url, URLTrust.FEED_CONTENT)
+
+
+def _redirect(location, next_url):
+    session = safe_http._RevalidatingSession(URLTrust.FEED_CONTENT, 3)
+    response = MagicMock()
+    response.url = 'https://example.com/start'
+    response.request.url = 'https://example.com/start'
+    response.headers = {'location': location}
+    prepared = MagicMock()
+    prepared.url = next_url
+    prepared.headers = {}
+    with patch('utils.safe_http._validate_for_tier'):
+        session.rebuild_auth(prepared, response)
+
+
+@pytest.mark.parametrize('location', [
+    '/media/My Show.mp3', 'episodes/a b.mp3', '/My Show/a\\b.mp3', 'My Show/ep 1.mp3?x=a b',
+])
+def test_a_relative_redirect_with_spaces_or_a_later_backslash_is_followed(location):
+    _redirect(location, 'https://example.com/media/x.mp3')
+
+
+@pytest.mark.parametrize('location', [
+    '//127.0.0.1\\@8.8.8.8/', '/\\127.0.0.1/', '\\\\127.0.0.1/', '\\/127.0.0.1/',
+    'http://127.0.0.1\\@8.8.8.8/',
+])
+def test_an_ambiguous_redirect_authority_is_refused(location):
+    with pytest.raises(SSRFError):
+        _redirect(location, 'https://127.0.0.1/')

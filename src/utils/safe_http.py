@@ -165,9 +165,14 @@ _AUTHORITY_BAD_RE = re.compile(r'[\\\s\x00-\x1f\x7f-\x9f]')
 
 def _reject_ambiguous_authority(url: str) -> None:
     """Refuse a backslash, whitespace or control character in the authority: parsers disagree on where it ends."""
-    rest = _SCHEME_RE.sub('', url.strip(), count=1)
-    if rest.startswith('\\'):
+    stripped = url.strip()
+    rest = _SCHEME_RE.sub('', stripped, count=1)
+    if rest.startswith('\\') or rest.startswith('/\\'):
         raise SSRFError("URL contains a backslash in its host")
+    if rest == stripped:
+        # No scheme: only a scheme-relative value has an authority; a path is checked as the next hop's URL.
+        if not rest.startswith('//'):
+            return
     authority = re.split(r'[/?#]', rest.lstrip('/'), maxsplit=1)[0]
     if _AUTHORITY_BAD_RE.search(authority):
         raise SSRFError("URL contains a backslash, whitespace or control character in its host")
