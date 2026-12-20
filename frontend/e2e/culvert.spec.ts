@@ -365,6 +365,7 @@ test.describe('QR code for the remote feed', () => {
       const code = dialog.getByRole('img', { name: /QR code to add The Daily Tech Show/ });
       await expect(code).toBeVisible();
       await expect(dialog.getByText(/Scan with your phone's camera/)).toBeVisible();
+      await expect(dialog.getByText(/Follow a Show by URL/)).toHaveCount(label === 'ios' ? 1 : 0);
       const helper = dialog.getByText('The code and link contain the feed key. Share them only with people who may listen.');
       await expect(helper).toBeVisible();
       const view = page.viewportSize()!;

@@ -39,20 +39,29 @@ describe('RemoteFeedQrButton', () => {
     expect(mocks.qr).not.toHaveBeenCalled();
   });
 
-  it('encodes the podcast:// link for iPhone or iPad and the pcast:// link for Android', async () => {
+  it('encodes the plain https address for iPhone or iPad and the nested pcast link for Android', async () => {
     const user = userEvent.setup();
     renderButton(REMOTE);
     await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
     await user.click(screen.getByRole('button', { name: 'iPhone or iPad' }));
-    expect(screen.getByRole('img').getAttribute('data-value'))
-      .toBe('podcast://relay.example.com/t/example-podcast/feed.xml?key=abc123');
-    expect(screen.getByText(/Scan with your phone's camera/)).toBeTruthy();
+    expect(screen.getByRole('img').getAttribute('data-value')).toBe(REMOTE);
+    expect(screen.getByText(/Follow a Show by URL/)).toBeTruthy();
     expect(screen.getByText(/contain the feed key/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Switch to Android' }));
-    expect(screen.getByRole('img').getAttribute('data-value'))
-      .toBe('pcast://relay.example.com/t/example-podcast/feed.xml?key=abc123');
+    expect(screen.getByRole('img').getAttribute('data-value')).toBe(`pcast://${REMOTE}`);
+    expect(screen.getByText(/Scan with your phone's camera, then open the link/)).toBeTruthy();
+    expect(screen.queryByText(/Follow a Show by URL/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Switch to iPhone or iPad' })).toBeTruthy();
+  });
+
+  it('keeps the podcast:// link for iPhone or iPad on an http address', async () => {
+    const user = userEvent.setup();
+    renderButton('http://relay.example.com/f?key=abc123');
+    await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
+    await user.click(screen.getByRole('button', { name: 'iPhone or iPad' }));
+    expect(screen.getByRole('img').getAttribute('data-value')).toBe('podcast://relay.example.com/f?key=abc123');
+    expect(screen.queryByText(/Follow a Show by URL/)).toBeNull();
   });
 
   it('copies the remote link as a fallback and confirms it', async () => {

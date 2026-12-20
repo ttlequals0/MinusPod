@@ -23,7 +23,7 @@ const FEEDS = [
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 const NO_ART = 'daily-example';
 
-type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean };
+type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean; httpsBase?: string };
 
 async function mount(page: Page, mode: Mode = {}) {
   const posts: unknown[] = [];
@@ -38,7 +38,7 @@ async function mount(page: Page, mode: Mode = {}) {
     if (url.pathname === `/api/v1/app/pairing/${TOKEN}`) {
       if (mode.expired) return route.fulfill({ status: 404, json: { error: 'Not found', status: 404 } });
       return route.fulfill({ json: {
-        ipBase: IP_BASE, nameBase: NAME_BASE, healthPath: '/api/v1/health', expiresAt: '2026-12-19T12:10:00Z',
+        ipBase: mode.httpsBase ?? IP_BASE, nameBase: mode.httpsBase ? null : NAME_BASE, healthPath: '/api/v1/health', expiresAt: '2026-12-19T12:10:00Z',
         feeds: mode.feeds ?? FEEDS,
       } });
     }
@@ -63,6 +63,10 @@ async function mount(page: Page, mode: Mode = {}) {
 }
 
 const subscribeHrefs = (page: Page) => page.locator('a:has-text("Subscribe")').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute('href')));
+
+const HTTPS_BASE = 'https://relay.example.com/t/abc123';
+const IOS_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const INSTRUCTION = 'Tap Copy. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste the address.';
 
 const SCHEME = process.env.PAIR_SHOTS_DARK ? 'dark' : 'light';
 
@@ -155,5 +159,42 @@ test.describe('pairing page', () => {
       expect(b.width).toBeGreaterThanOrEqual(44);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test.describe('https addresses', () => {
+    test('Android nests the https address after pcast://', async ({ page }) => {
+      await mount(page, { httpsBase: HTTPS_BASE });
+      await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+      expect((await subscribeHrefs(page))[0]).toBe(`pcast://${HTTPS_BASE}/example-podcast?key=${KEY}`);
+      await expect(page.getByText(INSTRUCTION)).toHaveCount(0);
+      await shoot(page, `android-https-${page.viewportSize()!.width}`, 'https-links');
+    });
+
+    test.describe('on iOS', () => {
+      test.use({ userAgent: IOS_UA });
+
+      test('has no Subscribe link, Copy is primary and the steps show once', async ({ page }) => {
+        await mount(page, { httpsBase: HTTPS_BASE });
+        await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+        await expect(page.locator('a:has-text("Subscribe")')).toHaveCount(0);
+        await expect(page.locator('.feed .btn')).toHaveCount(FEEDS.length);
+        await expect(page.locator('.feed .btn-primary')).toHaveCount(FEEDS.length);
+        await expect(page.locator('.feed').first().getByRole('button', { name: 'Copy' })).toHaveClass(/btn-primary/);
+        await expect(page.getByText(INSTRUCTION)).toBeVisible();
+        for (const el of await page.locator('.feed .btn').all()) {
+          expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        const cp = (await page.locator('.feed .btn').first().boundingBox())!;
+        console.log(`TARGETS ios-https ${page.viewportSize()!.width} copy ${cp.width}x${cp.height}`);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await shoot(page, `ios-https-${page.viewportSize()!.width}`, 'https-links');
+      });
+
+      test('keeps podcast:// on an http address', async ({ page }) => {
+        await mount(page);
+        await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+        expect((await subscribeHrefs(page))[0]).toBe(`podcast://192.0.2.10:8000/example-podcast?key=${KEY}`);
+      });
+    });
   });
 });

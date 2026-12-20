@@ -8,7 +8,7 @@ import { AndroidMark, AppleMark } from './PlatformMarks';
 import CopyButton from './CopyButton';
 import { feedDisplayTitle } from '../utils/feedTitle';
 import type { Feed } from '../api/types';
-import { subscribeLink, type PhonePlatform } from '../utils/culvertLinks';
+import { isManualFollow, subscribeLink, type PhonePlatform } from '../utils/culvertLinks';
 
 const PLATFORMS: { id: PhonePlatform; label: string; Mark: typeof AppleMark }[] = [
   { id: 'ios', label: 'iPhone or iPad', Mark: AppleMark },
@@ -29,6 +29,7 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
   const current = PLATFORMS.find((p) => p.id === platform);
   const other = PLATFORMS[current === PLATFORMS[0] ? 1 : 0];
   const link = useMemo(() => (current ? subscribeLink(current.id, remoteUrl) : ''), [current, remoteUrl]);
+  const manual = current ? isManualFollow(current.id, remoteUrl) : false;
 
   return (
     <Modal
@@ -81,7 +82,9 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
               />
             </div>
             <p className="text-sm text-muted-foreground">
-              Scan with your phone&apos;s camera, then open the link in your podcast app.
+              {manual
+                ? 'Scan with your phone\'s camera and copy the address. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste it.'
+                : 'Scan with your phone\'s camera, then open the link in your podcast app.'}
             </p>
             <p className="text-xs text-muted-foreground">
               The code and link contain the feed key. Share them only with people who may listen.

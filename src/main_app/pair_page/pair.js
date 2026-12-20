@@ -62,8 +62,19 @@
     return img;
   }
 
+  function manualFollow(base) {
+    return isIos && /^https:\/\//i.test(base);
+  }
+
+  // Keep in step with subscribeLink() in frontend/src/utils/culvertLinks.ts.
+  function subscribeHref(url) {
+    if (/^https:\/\//i.test(url)) return 'pcast://' + url;
+    return (isIos ? 'podcast://' : 'pcast://') + url.replace(/^http:\/\//i, '');
+  }
+
   function feedRow(feed, base) {
     var url = join(base, feed.path);
+    var manual = manualFollow(base);
     var item = document.createElement('li');
     item.className = 'feed';
     var title = document.createElement('p');
@@ -75,13 +86,9 @@
     head.append(cover(feed.slug), title);
     var actions = document.createElement('div');
     actions.className = 'actions';
-    var subscribe = document.createElement('a');
-    subscribe.className = 'btn btn-primary';
-    subscribe.textContent = 'Subscribe';
-    subscribe.href = (isIos ? 'podcast://' : 'pcast://') + url.replace(/^https?:\/\//, '');
     var copy = document.createElement('button');
     copy.type = 'button';
-    copy.className = 'btn btn-secondary';
+    copy.className = manual ? 'btn btn-primary' : 'btn btn-secondary';
     copy.textContent = 'Copy';
     copy.addEventListener('click', function () {
       copyText(url, actions).then(function (ok) {
@@ -89,7 +96,15 @@
         if (ok) setTimeout(function () { copy.textContent = 'Copy'; }, 2000);
       });
     });
-    actions.append(subscribe, copy);
+    if (manual) {
+      actions.append(copy);
+    } else {
+      var subscribe = document.createElement('a');
+      subscribe.className = 'btn btn-primary';
+      subscribe.textContent = 'Subscribe';
+      subscribe.href = subscribeHref(url);
+      actions.append(subscribe, copy);
+    }
     item.append(head, actions);
     return item;
   }
@@ -101,6 +116,9 @@
       return;
     }
     statusEl.hidden = true;
+    if (manualFollow(base)) {
+      helpEl.textContent = 'Tap Copy. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste the address.';
+    }
     helpEl.hidden = false;
     data.feeds.forEach(function (feed) { listEl.append(feedRow(feed, base)); });
   }
