@@ -38,6 +38,7 @@ from utils.http import redact_exc_urls, safe_url_for_log
 from utils.source_guid import resolve_source_guid
 from utils.retry import calculate_backoff
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
+from utils.validation import is_http_url
 from youtube import settings as yt_settings
 from youtube.feed import rebuild_youtube_feed
 
@@ -743,7 +744,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
             # Channel-level <link> is the show's website (#521); only keep
             # real http(s) URLs. Refreshed with the rest of the metadata.
             website_url = fields['link'].strip()
-            if not website_url.startswith(('http://', 'https://')):
+            if not is_http_url(website_url):
                 website_url = None
 
             # Upstream <podcast:podping> declaration (#579): who may podping

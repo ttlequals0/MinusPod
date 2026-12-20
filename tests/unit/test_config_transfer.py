@@ -716,6 +716,17 @@ def test_preview_validates_nullable_feed_overrides_and_effective_processing_mode
         config_transfer.build_preview(temp_db, invalid_range, 'everything')
 
 
+@pytest.mark.parametrize('url', ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/', 'example.com'])
+def test_preview_rejects_a_non_http_website_url(temp_db, url):
+    with pytest.raises(ConfigTransferError, match='website_url'):
+        config_transfer.build_preview(temp_db, _document(feeds=[_feed(website_url=url)]), 'everything')
+
+
+@pytest.mark.parametrize('url', ['https://example.com/show', 'http://example.com/', None])
+def test_preview_accepts_http_or_null_website_url(temp_db, url):
+    config_transfer.build_preview(temp_db, _document(feeds=[_feed(website_url=url)]), 'everything')
+
+
 @pytest.mark.parametrize('settings,ok', [
     ({'description_trim_pattern': '*Donations*'}, True),
     ({'description_trim_pattern': '*Donations*', 'detection_mode': 'keep_content'}, True),

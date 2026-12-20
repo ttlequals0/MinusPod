@@ -49,6 +49,11 @@ RESERVED_SLUGS: Final = frozenset(
 _DANGEROUS_SLUG_RE: Final = re.compile(r"(?:\.\.|[/\\]|\x00|%2f|%5c|%00)", re.IGNORECASE)
 
 
+def is_http_url(value: str) -> bool:
+    """True for text that starts with http:// or https://."""
+    return value.startswith(('http://', 'https://'))
+
+
 def is_valid_slug(value: str) -> bool:
     if not isinstance(value, str):
         return False

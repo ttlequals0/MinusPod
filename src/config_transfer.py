@@ -58,7 +58,7 @@ from utils.safe_http import validate_feed_source_url
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from utils.url import SSRFError, ssrf_reject_text, URL_SPACE_OR_CONTROL_RE, reject_url_whitespace
 from utils.time import utc_now_iso
-from utils.validation import is_dangerous_slug, is_valid_slug
+from utils.validation import is_dangerous_slug, is_http_url, is_valid_slug
 from utils.feed_guid import compute_feed_guid
 
 GPODDER_PASSWORD_REMOVED = (
@@ -1339,6 +1339,10 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             if (key == 'network_id_override' and value is not None and len(value.strip()) > MAX_NETWORK_ID_CHARS
                     and normalize_network_id(value) != normalize_network_id((podcast or {}).get(key))):
                 raise ConfigTransferError(f'network_id_override must be at most {MAX_NETWORK_ID_CHARS} characters')
+            if key == 'website_url' and value is not None:
+                value = value.strip()
+                if not is_http_url(value):
+                    raise ConfigTransferError('website_url must be an http or https URL or null')
             if key == 'auto_process_override' and value not in (None, 'true', 'false', '1', '0'):
                 raise ConfigTransferError('auto_process_override is invalid')
         if key in float_columns:
