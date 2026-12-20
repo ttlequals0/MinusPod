@@ -37,7 +37,7 @@ release notes.
 
 ### Removed
 
-- The OPML web address (`/opml/modified.opml` and `/opml/original.opml`) and the **Copy URL** action next to it are gone, along with the OPML link on the Mac app's Add to My Phone page. Both OPML lists now need a signed-in session. **Download file** (Settings > Data and security > Data management, and Export OPML on the dashboard) stays, with its local or remote address choice. The settings payload no longer carries `opmlModifiedUrl`, `opmlOriginalUrl` or `remoteOpmlModifiedUrl`, and the pairing response no longer carries `opmlPath`.
+- The OPML web address (`/opml/modified.opml` and `/opml/original.opml`) and the **Copy URL** action next to it are gone, along with the OPML link on the Mac app's Add to My Phone page. Both OPML lists now need a signed-in session. **Download file** (Settings > Data and security > Data management, and Export OPML on the dashboard) stays, with its local or remote address choice. The settings payload no longer has `opmlModifiedUrl`, `opmlOriginalUrl` or `remoteOpmlModifiedUrl`. The pairing response no longer has `opmlPath`.
 
 ### Security
 
@@ -46,21 +46,18 @@ release notes.
 - Config import removes a saved key when the file moves its server to a different host without supplying a new key, and returns a warning. This covers the OpenAI-compatible and Ollama, secondary, failover, Whisper and System One providers, SMTP (host or port), and the AdSieve server (instance ID and contribute consent). The import preview marks these settings with "stored key will be cleared".
 - Config import leaves a provider, Whisper or System One server unchanged when its key is set by an environment variable and the file does not supply one, with a warning and a "not changed, key is set by the environment" mark in the preview. Servers that come from an environment variable are compared as they are in use.
 - Outbound requests are validated as the URL that is sent. A URL with a backslash, whitespace or control character in its host, such as `http://127.0.0.1\@8.8.8.8/`, is refused, on direct, unpinned and proxied requests and on redirects.
-- Culvert caps the numbers a relay sends when it connects: idle expiry at 3650 days, the flow-control window at 16 MiB and the chunk size at 1 MiB and never above the window. A response stream whose window stays closed for 60 seconds is ended. A stored out-of-range idle expiry is clamped when read, so the Culvert settings and System status no longer fail with a server error.
+- Culvert caps the numbers a relay sends when it connects: idle expiry at 3650 days, the flow-control window at 8 MiB, the chunk size at 1 MiB and never above the window, and concurrent streams at 16. Queued response bytes stay under 128 MiB. A response stream whose window stays closed for 60 seconds is ended. A stored out-of-range idle expiry is clamped when read, so the Culvert settings and System status no longer fail with a server error.
 - Config import rejects a feed website link that is not an http or https URL.
 - A feed key can no longer fetch the feed list. The OPML web address held every feed's upstream source URL behind the same key that plays episodes, so one leaked key exposed them all.
 - Upstream fetches that run while a request waits now have a total time limit. A HEAD check of an episode's audio stops after 15 seconds, a feed download after 60 seconds and a chapters file after 30 seconds, including a body that arrives slowly. A feed request that cannot get the feed's build lock within 30 seconds serves the cached feed, or answers 503 with `Retry-After` when there is none.
 - A server that never finishes sending response headers can no longer make fetches to every other host fail. Stalled requests are counted per host (2 at most, 32 overall), and a refresh skipped for that reason is not counted as a feed failure.
 - A publisher description made of very long runs of spaces or blank lines can no longer stall the app while it looks for chapter timestamps. Stored episode descriptions are capped at 64 KiB, and runs of whitespace and blank lines are shortened before chapter parsing.
 - A malformed Podping event, such as a non-text address or an unparseable one, is skipped. It no longer stops the rest of that block from being processed.
-- A sponsor name the model reports must look like a brand before it is learned: at most 6 words and 60 characters, with only letters, digits, spaces and `& . ' - + !`. Longer or odder text is not stored as a sponsor, and a stored name that fails the check is no longer sent to the model in a prompt.
-- A redirect `Location` with a relative path, such as one whose first segment holds a space, is followed again. Only a value that has an authority is checked for backslashes, whitespace and control characters.
+- A sponsor name the model reports must look like a brand before it is learned: at most 6 words and 60 characters, with only letters, digits, spaces and `& . ' - + !`. A name that fails is not stored as a sponsor, and a stored name that fails the check is no longer sent to the model in a prompt.
 - The detections list returns the signed-in audio path for the processed episode and no longer puts the feed key in `processedUrl`.
 - The history CSV export prefixes a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a single quote, so a spreadsheet does not run it as a formula.
 - Slug and episode id checks reject a trailing newline. Creating a cue with a non-finite start or end is refused with 400. Pricing sources with a non-finite or negative price are skipped.
 - Mac app: `server-console.log` is created readable by the owner only, and an existing file is tightened at the next start.
-- Culvert limits what a relay may ask the app to hold: at most 16 concurrent streams and an 8 MiB window each, so queued response bytes stay under 128 MiB.
-- First-run setup is documented as trust on first use, with the cases where a reverse proxy makes a remote visitor look local.
 
 
 ## [2.104.31] - 2026-12-19
