@@ -3,7 +3,7 @@ import logging
 
 from config import SYSTEMONE_PROVIDERS
 from database.settings import registry_default
-from llm_client import PROVIDER_NONE, circuit_breaker_view, get_effective_provider, llm_disabled
+from llm_client import circuit_breaker_view, get_effective_provider, llm_disabled
 from llm_route import ModelNotConfiguredError, resolve_route, review_route_is_systemone
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ def _reviewer_block(db, provider: str, configured: bool) -> dict:
 def llm_status_block(db) -> dict:
     """Provider and model for detection, breaker state in this worker, the last real call and the reviewer."""
     provider = get_effective_provider()
-    configured = not llm_disabled(provider) and provider != PROVIDER_NONE
+    configured = not llm_disabled(provider)
     block = {
         'configured': configured, 'provider': provider if configured else None, 'model': None,
         'breaker': None, 'lastCall': None, 'reviewer': _reviewer_block(db, provider, configured),
