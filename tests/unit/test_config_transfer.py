@@ -1595,3 +1595,9 @@ def test_smtp_has_no_env_source_so_a_db_key_is_cleared_and_a_supplied_key_kept(e
     _import(endpoint_db, {'email_smtp_host': 'smtp.other.example.com', 'email_smtp_password': 'imported-secret'})
     assert endpoint_db.get_setting('email_smtp_host') == 'smtp.other.example.com'
     assert endpoint_db.get_secret('email_smtp_password') == 'imported-secret'
+
+
+@pytest.mark.parametrize('value', ['', '   ', None])
+def test_blank_website_url_clears_the_field(temp_db, value):
+    updates = config_transfer._validated_feed_updates(temp_db, None, {'website_url': value}, 'subscribed')
+    assert updates['website_url'] is None

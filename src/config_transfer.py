@@ -1419,8 +1419,8 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                     and normalize_network_id(value) != normalize_network_id((podcast or {}).get(key))):
                 raise ConfigTransferError(f'network_id_override must be at most {MAX_NETWORK_ID_CHARS} characters')
             if key == 'website_url' and value is not None:
-                value = value.strip()
-                if not is_http_url(value):
+                value = value.strip() or None
+                if value is not None and not is_http_url(value):
                     raise ConfigTransferError('website_url must be an http or https URL or null')
             if key == 'auto_process_override' and value not in (None, 'true', 'false', '1', '0'):
                 raise ConfigTransferError('auto_process_override is invalid')
