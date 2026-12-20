@@ -635,6 +635,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn, 'llm_call_usage', 'dispatch_latency_ms', 'INTEGER', ledger_cols)
         self._add_column_if_missing(
             conn, 'llm_call_usage', 'call_latency_ms', 'INTEGER', ledger_cols)
+        self._add_column_if_missing(
+            conn, 'llm_call_usage', 'error_class', 'TEXT', ledger_cols)
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_llm_call_usage_logical "
             "ON llm_call_usage(logical_call_id)")

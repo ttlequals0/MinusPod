@@ -1,9 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PodpingCheck, SystemStatus } from '../api/types';
-import { getSettings, getSystemStatus, requestPodpingCheck } from '../api/settings';
-import { shouldRecommendReviewer } from '../hooks/reviewerRecommended';
-import { formatDateTime, plural } from '../utils/format';
+import { LLM_PROVIDER_LABELS, type LlmProvider, type LlmStatus, type PodpingCheck, type SystemStatus } from '../api/types';
+import { getSystemStatus, requestPodpingCheck } from '../api/settings';
+import { formatDateTime, formatElapsed, formatTimeAgo, plural } from '../utils/format';
 import ChevronCaret from './ChevronCaret';
 import { FAILOVER_TARGETS, FAILOVER_TARGET_LABELS, type FailoverTargetName } from '../api/failover';
 import { btnBase, btnSecondary, touchTarget } from './buttonStyles';
@@ -66,6 +65,14 @@ function failedOver(status: SystemStatus): FailoverTargetName[] {
   return targets ? FAILOVER_TARGETS.filter((name) => targets[name]?.active) : [];
 }
 
+// An open breaker blocks every call, and a failed last call is the newest word on the provider.
+function llmHealth(llm: LlmStatus | undefined): Health | 'neutral' {
+  if (!llm?.configured) return 'neutral';
+  if (llm.breaker && llm.breaker.state !== 'closed') return 'warning';
+  if (!llm.lastCall) return 'neutral';
+  return llm.lastCall.outcome === 'failure' ? 'warning' : 'healthy';
+}
+
 const CULVERT_TONE: Partial<Record<StateText['tone'], Health>> = {
   success: 'healthy',
   warning: 'warning',
@@ -84,8 +91,8 @@ function culvertProblem(c: SystemStatus['culvert']): boolean {
 
 // Single rollup across the health signals: transcriber down or every Podping
 // node down is critical; a degraded refresh, a partial Podping outage, a
-// failed last transcription, any target on failover, or a Culvert problem that
-// is not a passing reconnect is a warning (remote feeds fail, the instance works).
+// failed last transcription, an open LLM breaker or failed last LLM call, any
+// target on failover, or a Culvert problem that is not a passing reconnect is a warning (remote feeds fail, the instance works).
 export function rollupHealth(status: SystemStatus): Health {
   const t = status.transcriber;
   const p = status.podping;
@@ -94,6 +101,7 @@ export function rollupHealth(status: SystemStatus): Health {
   if (t?.available === false || podping === 'critical') return 'critical';
   if (f?.outageDegraded || podping === 'warning' || t?.lastOutcome?.status === 'failed'
       || failedOver(status).length > 0
+      || llmHealth(status.llm) === 'warning'
       || culvertProblem(status.culvert)) {
     return 'warning';
   }
@@ -144,6 +152,35 @@ function CulvertRow({ c }: { c: NonNullable<SystemStatus['culvert']> }) {
     <>
       <Row tone={culvertHealth(c)} label="Culvert" detail={text.label} />
       <p className="pl-4 text-xs text-muted-foreground break-words">{text.message}</p>
+    </>
+  );
+}
+
+function LlmRow({ llm }: { llm: LlmStatus }) {
+  const tone = llmHealth(llm);
+  let detail: string;
+  if (!llm.configured) {
+    detail = 'not configured';
+  } else {
+    const name = LLM_PROVIDER_LABELS[llm.provider as LlmProvider] ?? llm.provider ?? 'Unknown provider';
+    const parts = [llm.model ? `${name}, ${llm.model}` : name];
+    const call = llm.lastCall;
+    if (!call) parts.push('no calls yet');
+    else if (call.outcome === 'success') parts.push(`last call succeeded ${formatTimeAgo(call.at)}`);
+    else parts.push(`last call failed ${formatTimeAgo(call.at)}${call.errorClass ? ` (${call.errorClass})` : ''}`);
+    if (llm.breaker && llm.breaker.state !== 'closed') {
+      const retry = llm.breaker.retryAfterSeconds;
+      parts.push(`circuit breaker ${llm.breaker.state === 'open' ? 'open' : 'testing'}${retry != null ? `, retry in ${formatElapsed(retry)}` : ''}`);
+    }
+    detail = parts.join(', ');
+  }
+  const reviewer = llm.reviewer.enabled
+    ? 'Ad reviewer: on'
+    : llm.reviewer.recommended ? 'Ad reviewer: off. Turning it on is recommended.' : 'Ad reviewer: off';
+  return (
+    <>
+      <Row tone={tone} label="LLM provider" detail={detail} />
+      {llm.configured && <p className="pl-4 text-xs text-muted-foreground">{reviewer}</p>}
     </>
   );
 }
@@ -357,10 +394,8 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
     enabled: open && sectionVisible && !!status.patternServer,
     refetchInterval: PROBE_REFETCH_MS,
   });
-  const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: open });
-  const reviewerOff = shouldRecommendReviewer(settings.data);
   const patternServer = (open && sectionVisible ? probe.data?.patternServer : null) ?? status.patternServer;
-  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer) return null;
+  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer && !status.llm) return null;
   const overall = rollupHealth(status);
   return (
     <div className={`${subCard} mt-4`}>
@@ -392,7 +427,7 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
           {status.failover && <FailoverRow status={status} />}
           {patternServer && <PatternServerRow p={patternServer} />}
           {status.culvert && <CulvertRow c={status.culvert} />}
-          {reviewerOff && <Row tone="neutral" label="Ad reviewer" detail="off (recommended)" />}
+          {status.llm && <LlmRow llm={status.llm} />}
           <FeedProblems />
         </div>
       )}

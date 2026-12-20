@@ -179,7 +179,7 @@ def finish_rotation(db, request_id, outcome, reason) -> None:
 
 
 def request_reconnect(db) -> None:
-    """Ask the leader to drop its backoff and reconnect; repeated requests collapse into one."""
+    """Ask the leader to reconnect (a healthy connection is kept); repeated requests collapse into one."""
     db.set_setting(RECONNECT_SETTING, json.dumps({'requestId': uuid.uuid4().hex, 'requestedAt': utc_now_iso()}))
 
 

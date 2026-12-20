@@ -61,6 +61,7 @@ function AddressForm({ state, onNext, help }: { state: SetupState; onNext: () =>
 
 function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; onNext: () => void }) {
   const queryClient = useQueryClient();
+  const { data: culvert } = useCulvertSettings();
   const enable = useMutation({
     mutationFn: enableCulvert,
     onSuccess: (data) => {
@@ -71,7 +72,11 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
   return (
     <div className="space-y-6">
       <div className="space-y-3 text-sm text-foreground">
-        <CulvertDisclosure feedAuthWillTurnOn={!feedAuthEnabled} mentionOpml={false} />
+        <CulvertDisclosure
+          feedAuthWillTurnOn={!feedAuthEnabled}
+          mentionOpml={false}
+          officialRelay={culvert !== undefined && culvert.serverUrl === culvert.defaultServerUrl}
+        />
         <p className="text-muted-foreground">
           Culvert is in beta. <DocLink href={CULVERT_DOCS_URL}>How Culvert works</DocLink>
         </p>

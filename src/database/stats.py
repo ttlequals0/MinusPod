@@ -74,6 +74,14 @@ def _anthropic_cache_read_multiplier(model_id: str | None) -> Decimal:
     return Decimal('0.1')
 
 
+_ERROR_CLASS_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}')
+
+
+def _safe_error_class(value) -> str | None:
+    """An exception class name or None; anything else (a message, a URL) is dropped."""
+    return value if isinstance(value, str) and _ERROR_CLASS_RE.fullmatch(value) else None
+
+
 def _ledger_row_is_billable(state: str, input_tokens, output_tokens, cost: float) -> bool:
     """Whether a finalized ledger row contributes to usage totals."""
     tokens_known = input_tokens is not None and output_tokens is not None
@@ -746,7 +754,8 @@ class StatsMixin:
                              cache_write_tokens=None, reasoning_tokens=None,
                              provider_reported_cost_usd=None,
                              dispatch_latency_ms=None,
-                             call_latency_ms=None, actual_dispatch_count=None) -> float:
+                             call_latency_ms=None, actual_dispatch_count=None,
+                             error_class=None) -> float:
         """Finalize one ledger attempt and derive counters when billable.
 
         Cost/cost_source: provider_reported_cost_usd wins ('provider_reported'); else a
@@ -846,12 +855,14 @@ class StatsMixin:
                    cache_write_tokens = ?, reasoning_tokens = ?, cost_usd = ?,
                    cost_source = ?, rate_snapshot = ?, pricing_revision = ?,
                    dispatch_latency_ms = ?, call_latency_ms = ?,
-                   dispatch_count = COALESCE(?, dispatch_count)
+                   dispatch_count = COALESCE(?, dispatch_count),
+                   error_class = ?
                WHERE attempt_id = ? AND finalized_at IS NULL""",
             (state, returned_model, input_tokens, output_tokens,
              cache_read_tokens, cache_write_tokens, reasoning_tokens,
              cost_usd, cost_source, rate_snapshot, pricing_revision,
-             dispatch_latency_ms, call_latency_ms, actual_dispatch_count, attempt_id)
+             dispatch_latency_ms, call_latency_ms, actual_dispatch_count,
+             _safe_error_class(error_class), attempt_id)
         )
         if cursor.rowcount == 0:
             conn.commit()
@@ -884,7 +895,7 @@ class StatsMixin:
 
     def finalize_llm_attempt_from_response(self, attempt_id: str, state: str,
                                            response, *, dispatch_latency_ms=None,
-                                           call_latency_ms=None) -> float:
+                                           call_latency_ms=None, error_class=None) -> float:
         """finalize_llm_attempt fed from a provider response object.
 
         Guards every field a client may leave unset or mistype, so the dispatch
@@ -915,7 +926,17 @@ class StatsMixin:
             dispatch_latency_ms=dispatch_latency_ms,
             call_latency_ms=call_latency_ms,
             actual_dispatch_count=actual_dispatch_count,
+            error_class=error_class,
         )
+
+    def get_last_llm_call(self) -> dict | None:
+        """The latest finished real call (success or failure; probes and cancellations excluded), or None."""
+        row = self.get_connection().execute(
+            "SELECT finalized_at, state, provider_key, configured_model, error_class FROM llm_call_usage "
+            "WHERE finalized_at IS NOT NULL AND state IN ('success', 'failure') AND phase_key != 'probe' "
+            "ORDER BY finalized_at DESC, created_at DESC LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
 
     def get_run_usage_totals(self, run_id: str) -> dict:
         """Sum one run's finalized billable ledger rows.

@@ -21,6 +21,7 @@ from api import (
 )
 from api.auth_state import current_auth
 from api.failover import probes_view, targets_view
+from llm_status import llm_status_block
 from api.settings.culvert import culvert_status_block
 import community_status
 import transcriber
@@ -237,6 +238,7 @@ def get_system_status():
         # when transcription runs on a remote API.
         'transcriber': transcriber.remote.get_transcriber_health(),
         'failover': {'targets': targets_view(), 'probes': probes_view()},
+        'llm': llm_status_block(db),
         'patternServer': community_status.status_block(db),
         'culvert': culvert_status_block(db),
     })

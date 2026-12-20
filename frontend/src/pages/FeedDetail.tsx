@@ -18,6 +18,7 @@ import PrevNextLink from '../components/PrevNextLink';
 import Artwork from '../components/Artwork';
 import { feedArtworkSrc } from '../utils/artworkUrl';
 import CopyButton from '../components/CopyButton';
+import RemoteFeedQrButton from '../components/RemoteFeedQrButton';
 import DropdownMenu from '../components/DropdownMenu';
 import EpisodeList from '../components/EpisodeList';
 import EpisodeRowActions from '../components/EpisodeRowActions';
@@ -736,6 +737,12 @@ function FeedDetail() {
               className={`shrink-0 max-sm:w-full justify-center px-2.5 py-2 sm:px-0 sm:py-0 sm:p-1.5 gap-1.5 sm:gap-2 ${btnSecondary} sm:bg-transparent sm:text-muted-foreground sm:hover:bg-accent`}
               copiedClassName="text-success bg-success/10 sm:bg-transparent"
               labelClassName="text-xs sm:text-sm whitespace-nowrap"
+            />
+            <RemoteFeedQrButton
+              feedTitle={feedDisplayTitle(feed)}
+              remoteUrl={feed.remoteFeedUrl}
+              variant="secondary"
+              className="sm:bg-transparent sm:text-muted-foreground sm:hover:bg-accent sm:h-auto sm:w-auto sm:p-1.5"
             />
           </div>
           {/* Below sm: a 2-column grid, Copy feed URL spans both when Refresh feed is present; from sm it wraps. */}

@@ -154,8 +154,20 @@ test('enable prompt', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText(/Authenticated feeds will be turned on/)).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'acceptable use policy' })).toBeVisible();
+  await expect(dialog.getByText(/The official relay keeps no copy/)).toBeVisible();
   await measure(page, dialog, 'enable-prompt');
   await shoot(page, `enable-prompt-${page.viewportSize()!.width}`, 'culvert-ui');
+});
+
+test('enable prompt for a relay run by someone else', async ({ page }) => {
+  await mockApi(page, { culvert: culvert({ feedAuthEnabled: false, serverUrl: 'https://relay.example.org' }) });
+  const section = await openCulvert(page);
+  await section.getByRole('switch', { name: 'Use Culvert' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/This relay is run by someone else, and its operator decides what it keeps\./)).toBeVisible();
+  await expect(dialog.getByText(/official relay/)).toHaveCount(0);
+  await measure(page, dialog, 'enable-prompt-other-relay');
+  await shoot(page, `enable-prompt-other-relay-${page.viewportSize()!.width}`, 'culvert-ui');
 });
 
 test('reset warning and relay server change warning', async ({ page }) => {
@@ -200,6 +212,31 @@ for (const [name, body, label] of SYSTEM_STATES) {
     await expect(section.getByText(label, { exact: true })).toBeVisible();
     await measure(page, section, `sysstatus-${name}`);
     await capture(page, `sysstatus-${name}`, section.getByRole('button', { name: 'System health' }));
+  });
+}
+
+const llmStatus = (over: Json = {}) => ({
+  configured: true, provider: 'anthropic', model: 'claude-sonnet-5', breaker: { state: 'closed', retryAfterSeconds: null },
+  lastCall: { at: new Date(Date.now() - 2 * 3600_000).toISOString(), outcome: 'success', provider: 'anthropic', model: 'claude-sonnet-5', errorClass: null },
+  reviewer: { enabled: true, canRun: true, recommended: false }, ...over,
+});
+
+const LLM_STATES: [string, Json, RegExp, string | null][] = [
+  ['healthy', llmStatus(), /last call succeeded 2h ago/, 'Ad reviewer: on'],
+  ['breaker-open', llmStatus({ breaker: { state: 'open', retryAfterSeconds: 45 } }), /circuit breaker open, retry in 45s/, 'Ad reviewer: on'],
+  ['last-call-failed', llmStatus({ lastCall: { at: new Date(Date.now() - 300_000).toISOString(), outcome: 'failure', provider: 'anthropic', model: 'claude-sonnet-5', errorClass: 'RateLimitError' } }), /last call failed 5m ago \(RateLimitError\)/, 'Ad reviewer: on'],
+  ['reviewer-recommended', llmStatus({ reviewer: { enabled: false, canRun: true, recommended: true } }), /last call succeeded 2h ago/, 'Ad reviewer: off. Turning it on is recommended.'],
+];
+
+for (const [name, llm, text, reviewer] of LLM_STATES) {
+  test(`system status LLM provider row ${name}`, async ({ page }) => {
+    await mockApi(page, { system: { llm } });
+    const section = await openSystemStatus(page);
+    await expect(section.getByText('LLM provider', { exact: true })).toBeVisible();
+    await expect(section.getByText(text)).toBeVisible();
+    if (reviewer) await expect(section.getByText(reviewer, { exact: true })).toBeVisible();
+    await measure(page, section, `llm-status-${name}`);
+    await capture(page, `llm-status-${name}`, section.getByRole('button', { name: 'System health' }));
   });
 }
 
@@ -281,6 +318,94 @@ test('feed card copy button is a plain button without a remote address and a men
   await shoot(remote, `copy-dropdown-${remote.viewportSize()!.width}`, 'culvert-ui');
 });
 
+test.describe('QR code for the remote feed', () => {
+  const sizes = async (page: Page, label: string, ...boxes: [string, Locator][]) => {
+    const coarse = Boolean(test.info().project.use.hasTouch);
+    for (const [name, el] of boxes) {
+      const box = (await el.boundingBox())!;
+      if (SHOTS) appendFileSync(path.join(SHOTS, 'culvert-measurements.txt'), `${test.info().project.name} ${label} | ${name} | ${box.width.toFixed(1)} x ${box.height.toFixed(1)}\n`);
+      if (coarse) {
+        expect(box.height, `${name} height`).toBeGreaterThanOrEqual(43.5);
+        expect(box.width, `${name} width`).toBeGreaterThanOrEqual(43.5);
+      }
+    }
+    await expectNoHorizontalScroll(page);
+  };
+
+  test('no QR control without a remote address', async ({ page }) => {
+    await mockApi(page, { remoteFeed: false });
+    await page.goto('');
+    await expect(page.getByRole('button', { name: 'Copy URL' }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /QR code/ })).toHaveCount(0);
+  });
+
+  test('feed card button, platform choice and a code for each platform in both themes', async ({ page }) => {
+    const width = page.viewportSize()!.width;
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(r.url()));
+    await mockApi(page, { remoteFeed: true });
+    await page.goto('');
+    const trigger = page.getByRole('button', { name: 'Show QR code for the remote feed' }).first();
+    await expect(trigger).toBeVisible({ timeout: 15_000 });
+    await sizes(page, 'qr-button', ['QR button', trigger]);
+    await shoot(page, `qr-card-${width}`, 'culvert-ui');
+
+    await trigger.click();
+    const dialog = page.getByRole('dialog', { name: 'Add to your phone' });
+    const ios = dialog.getByRole('button', { name: 'iPhone or iPad' });
+    const android = dialog.getByRole('button', { name: 'Android' });
+    await sizes(page, 'qr-choice', ['iPhone or iPad', ios], ['Android', android]);
+    await shoot(page, `qr-choice-${width}`, 'culvert-ui');
+
+    const before = requests.length;
+    await ios.click();
+    for (const [label, other] of [['ios', 'Android'], ['android', 'iPhone or iPad']] as const) {
+      const code = dialog.getByRole('img', { name: /QR code to add The Daily Tech Show/ });
+      await expect(code).toBeVisible();
+      await expect(dialog.getByText(/Scan with your phone's camera/)).toBeVisible();
+      const box = (await code.boundingBox())!;
+      expect(box.width).toBeLessThanOrEqual(width);
+      expect(Math.abs(box.width - box.height)).toBeLessThan(1);
+      await expect(code.locator('path').first()).toHaveAttribute('fill', '#ffffff');
+      await sizes(page, `qr-${label}`, ['Switch', dialog.getByRole('button', { name: `Switch to ${other}` })], ['Copy link', dialog.getByRole('button', { name: 'Copy link' })]);
+      await shoot(page, `qr-${label}-light-${width}`, 'culvert-ui');
+      if (SHOTS) await code.screenshot({ path: path.join(SHOTS, 'culvert-ui', `qr-code-${label}-light-${width}.png`) });
+      await dialog.getByRole('button', { name: `Switch to ${other}` }).click();
+    }
+    // Background app polling continues; none of it may leave the origin or carry the feed key.
+    expect(requests.slice(before).filter((u) => !u.startsWith('http://127.0.0.1:') || /key=example|0123456789abcdef|podcast:|pcast:/.test(u))).toEqual([]);
+  });
+
+  test('dark theme keeps the code dark on white', async ({ page }) => {
+    const width = page.viewportSize()!.width;
+    await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+    await mockApi(page, { remoteFeed: true });
+    await page.goto('');
+    await page.getByRole('button', { name: 'Show QR code for the remote feed' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add to your phone' });
+    await shoot(page, `qr-choice-dark-${width}`, 'culvert-ui');
+    await dialog.getByRole('button', { name: 'iPhone or iPad' }).click();
+    for (const [label, other] of [['ios', 'Android'], ['android', 'iPhone or iPad']] as const) {
+      const code = dialog.getByRole('img', { name: /QR code to add/ });
+      await expect(code).toBeVisible();
+      await expect(code.locator('path').first()).toHaveAttribute('fill', '#ffffff');
+      await expectNoHorizontalScroll(page);
+      await shoot(page, `qr-${label}-dark-${width}`, 'culvert-ui');
+      if (SHOTS) await code.screenshot({ path: path.join(SHOTS, 'culvert-ui', `qr-code-${label}-dark-${width}.png`) });
+      await dialog.getByRole('button', { name: `Switch to ${other}` }).click();
+    }
+  });
+
+  test('feed detail has the button beside the copy control', async ({ page }) => {
+    await mockApi(page, { remoteFeed: true });
+    await page.goto(`feeds/${SLUG}`);
+    const trigger = page.getByRole('button', { name: 'Show QR code for the remote feed' });
+    await expect(trigger).toBeVisible({ timeout: 15_000 });
+    await sizes(page, 'qr-detail-button', ['QR button', trigger]);
+    await shoot(page, `qr-detail-${page.viewportSize()!.width}`, 'culvert-ui');
+  });
+});
+
 test('feed detail copy dropdown', async ({ page }) => {
   await mockApi(page, { remoteFeed: true });
   await page.goto(`feeds/${SLUG}`);
@@ -335,7 +460,7 @@ test.describe('first-run Feed access step', () => {
     await measure(page, page.locator('main, body').first(), 'setup-standard');
     await shoot(page, `setup-standard-${page.viewportSize()!.width}`, 'culvert-ui');
     await page.getByRole('radio', { name: /Culvert relay/ }).check({ force: true });
-    await expect(page.getByText('The relay operator can see traffic as it passes through.')).toBeVisible();
+    await expect(page.getByText(/The official relay keeps no copy and no record of what you listen to\./)).toBeVisible();
     await measure(page, page.locator('body'), 'setup-standard-culvert');
     await shoot(page, `setup-standard-culvert-${page.viewportSize()!.width}`, 'culvert-ui');
   });

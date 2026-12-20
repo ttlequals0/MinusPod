@@ -64,7 +64,7 @@ The relay's own pages are the authority on these points: [privacy and retention]
 In Settings > Data and security, open **Culvert (feed relay)**.
 
 1. Switch **Use Culvert** on.
-2. Read the prompt, **Turn on Culvert?** It says that your feed address becomes public through the relay, that the relay operator can see traffic as it passes through, that the server must stay on, and, when Authenticated feeds is off, that it will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
+2. Read the prompt, **Turn on Culvert?** It says that your feed address becomes public through the relay, that your feeds and audio pass through the relay, that the official relay keeps no copy and no record of what you listen to while another relay's operator decides what it keeps, that the server must stay on, and, when Authenticated feeds is off, that it will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
 3. Select **Turn on Culvert**. MinusPod creates the address, connects and shows the connection state. See [Connection states](#connection-states).
 
 The first-run setup has the same choice in its **Feed access** step. See [Quick Start](installation.md#quick-start).
@@ -82,6 +82,7 @@ https://culvert.minuspod.app/r/<address token>/<hashed show name>?key=<feed key>
 The address token is the same for every feed on this server and is created on first use. Treat a remote address like a password: the token and the key are both in it.
 
 - **Copy menu.** While Culvert is on, a feed's copy button opens a menu with **Copy local feed** (for apps on your network) and **Copy remote feed** (works anywhere through Culvert). With Culvert off, the button copies the local address as before.
+- **QR code.** A feed with a remote address has a QR button beside the copy button, on the feed list, the feed cards and the feed page. It asks whether the phone is an iPhone or iPad or an Android phone, then shows a code for the subscribe link, with **Copy link** as a fallback. The code is drawn in your browser and the link is not sent anywhere.
 - **Both addresses work.** A request that arrives directly gets the local address in its links. A request that arrives through Culvert gets the remote address in its links, so the audio and artwork follow the address the feed was fetched through.
 - **Moving a subscription means re-adding it.** A podcast app subscription is one URL. To move a show between local and remote, add it again in the app. The OPML export is the bulk path: in the dashboard's Export OPML dialog, and under Settings > Data and security > Data management, choose **Remote addresses (Culvert)**. The file is named `minuspod-feeds-remote.opml`. The choice appears only while Culvert is on and applies to modified feeds. Original feeds always use the upstream source URLs. **Copy URL** in Data management then copies the remote OPML link, for apps that import from a URL.
 - **Recents.** The Recents feed works through Culvert. Its path names no show, so it is not hashed. The episodes inside it use hashed names like any other feed.

@@ -61,7 +61,7 @@ Mac app pairing routes (404 unless the server was started by the macOS app). Non
 - `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `expiresAt`, `feeds` (`slug`, `title`, `path`) and `opmlPath` (null while feed auth is off). Paths are relative to a base and carry `?key=` while feed auth is on. 404 for an unknown or expired token.
 - `POST /api/v1/app/pairing/{token}/address` - Body `{"address": "ip"}` or `{"address": "name"}`. Returns 204. `ip` sets the flag that `ipPaired` reports; `name` never clears it. 400 for another body.
 - `GET /api/v1/app/culvert` - Same launcher guard. Returns `enabled` and the Culvert connection `state` (`disabled` while off, `unknown` when no worker reports).
-- `POST /api/v1/app/culvert/reconnect` - Same guard. Asks the Culvert client to drop its backoff and reconnect now. Returns 202 `{"requested": true}`, or 200 `{"requested": false}` while Culvert is off. A relay-imposed wait (limited, version not supported) is kept.
+- `POST /api/v1/app/culvert/reconnect` - Same guard. Asks the Culvert client to reconnect. A client in a reconnect wait skips the rest of it. A live connection is pinged and kept, with its streams, when the relay answers within 5 s; otherwise it is replaced at once. Returns 202 `{"requested": true}`, or 200 `{"requested": false}` while Culvert is off. A relay-imposed wait (limited, version not supported) is kept.
 
 The phone page itself is `GET /pair/<token>` (not under `/api/v1`), served only while the token is live.
 
@@ -683,7 +683,7 @@ Both frames also carry two more blocks:
 - `patternServer`: `{"holdUntil": "...", "holdSince": "..."}` while the AdSieve pattern server rate limit is active, null otherwise. It is separate from `hold` and never pauses the queue.
 - `failover`: `{"active": ["llm-a"], "targets": {"llm-a": {"active": true, "source": "auto", "since": "2026-01-01T12:00:00Z"}, "llm-b": {...}, "transcriber": {...}}}`. `active` lists the targets currently on their failover configuration. `targets` gives every target's state regardless. See [Failover](failover.md) for what drives a switch.
 
-`GET /api/v1/system/status` additionally carries `failover.targets` (with the `configured` flag) and `failover.probes` (the health-probe results behind auto-trigger and auto-recovery).
+`GET /api/v1/system/status` carries an `llm` block built from recorded state only, with no LLM call: `configured`, the detection `provider` and `model`, `breaker` (`state` and `retryAfterSeconds`), `lastCall` (`at`, `outcome`, `provider`, `model` and the exception class `errorClass` of a failure) and `reviewer` (`enabled`, `canRun`, `recommended`). The last call comes from the shared call ledger, so every worker agrees. The circuit breaker is per worker process, so `breaker` is what the answering worker knows. It additionally carries `failover.targets` (with the `configured` flag) and `failover.probes` (the health-probe results behind auto-trigger and auto-recovery).
 
 ### API tokens
 

@@ -63,6 +63,15 @@ describe('CulvertSection', () => {
     expect((await screen.findByRole('link', { name: 'Culvert docs' })).getAttribute('href')).toBe('https://minuspod.app/docs/culvert/');
   });
 
+  it('says another relay is run by someone else when the server is not the default', async () => {
+    const user = userEvent.setup();
+    renderSection(settings({ serverUrl: 'https://other.example.org' }));
+    await user.click(await screen.findByRole('switch', { name: 'Use Culvert' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Your feeds and audio pass through the relay to reach your podcast app. This relay is run by someone else, and its operator decides what it keeps.')).toBeDefined();
+    expect(within(dialog).queryByText(/official relay/)).toBeNull();
+  });
+
   it('asks before turning Culvert on, naming the exposure, and links the policies', async () => {
     const user = userEvent.setup();
     api.enable.mockResolvedValue(on('connecting'));
@@ -70,7 +79,7 @@ describe('CulvertSection', () => {
     await user.click(await screen.findByRole('switch', { name: 'Use Culvert' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Your feed address becomes public through the Culvert relay.')).toBeDefined();
-    expect(within(dialog).getByText('The relay operator can see traffic as it passes through.')).toBeDefined();
+    expect(within(dialog).getByText('Your feeds and audio pass through the relay to reach your podcast app. The official relay keeps no copy and no record of what you listen to.')).toBeDefined();
     expect(within(dialog).getByText(/This server must stay on/)).toBeDefined();
     expect(within(dialog).getByText(/Authenticated feeds will be turned on/).textContent).toContain('OPML');
     expect(within(dialog).getByRole('link', { name: 'acceptable use policy' }).getAttribute('href'))

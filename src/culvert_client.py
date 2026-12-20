@@ -35,6 +35,7 @@ PING_TIMEOUT_SECONDS = 20
 OPEN_TIMEOUT_SECONDS = 10
 CLOSE_TIMEOUT_SECONDS = 2
 READY_TIMEOUT_SECONDS = 10
+PROBE_TIMEOUT_SECONDS = 5.0  # a reconnect request on a live socket waits this long for a pong
 MAX_FRAME_BYTES = 262144  # incoming frames are small JSON; a req carries at most a few KiB of headers
 MAX_STREAMS_CAP = 64
 BACKOFF_BASE_SECONDS = 1.0
@@ -502,14 +503,29 @@ class CulvertClient:
         return self._stop.is_set()
 
     def reconnect_now(self):
-        """Drop the backoff and any live socket so the next attempt starts at once; a relay-imposed wait is kept."""
+        """Wake a backoff wait at once; a live socket is probed with a ping and replaced only if no pong comes."""
         if self._stop.is_set() or self.status.snapshot().state in (State.LIMITED, State.VERSION_NOT_SUPPORTED):
             return
-        self._failures = 0
         with self._lock:
             ws = self._ws
-        if ws is not None:
-            _force_close(ws)
+        if ws is None:
+            self._failures = 0
+            self._wake.set()
+            return
+        threading.Thread(target=self._probe, args=(ws,), name='culvert-probe', daemon=True).start()
+
+    def _probe(self, ws):
+        """Ping the socket from this short-lived thread; no pong in time means it is dead, so close it."""
+        try:
+            alive = ws.ping().wait(PROBE_TIMEOUT_SECONDS)
+        except (ConnectionClosed, OSError):
+            alive = False
+        with self._lock:
+            current = self._ws is ws
+        if alive or not current or self._stop.is_set():
+            return
+        self._failures = 0
+        _force_close(ws)
         self._wake.set()
 
     def stop(self):

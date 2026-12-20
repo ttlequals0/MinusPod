@@ -12081,8 +12081,10 @@ paths:
       tags: [Setup]
       summary: Reconnect Culvert now (Mac app launcher)
       description: >-
-        Same guard as `/app/pairing`. Asks the background leader to drop the reconnect backoff and open a new relay
-        connection, for a wake from sleep or a network change. A wait the relay imposed is kept.
+        Same guard as `/app/pairing`. Asks the background leader to reconnect, for a wake from sleep or a network change. A client in a
+        reconnect wait skips the rest of it. A live connection is probed with a WebSocket ping and kept, with its
+        streams, when the relay answers within 5 seconds; otherwise it is closed and replaced at once. A wait the relay
+        imposed is kept.
       operationId: reconnectAppCulvert
       security: []
       parameters:
@@ -24508,6 +24510,57 @@ components:
               additionalProperties:
                 $ref: '#/components/schemas/FailoverProbe'
               description: Keyed by probe name (llm-a, llm-b, llm-failover, transcriber, transcriber-failover).
+        llm:
+          type: object
+          description: >-
+            LLM provider state, read from what the app already recorded; this read makes no LLM call. The provider,
+            model and last call come from the shared call ledger, so every worker reports the same. The circuit
+            breaker lives in each worker process, so breaker is what the answering worker knows and is closed in a
+            worker that has not called the provider yet. An open breaker follows failed calls, which show in
+            lastCall. Informational only and never gates readiness.
+          required: [configured, provider, model, breaker, lastCall, reviewer]
+          properties:
+            configured:
+              type: boolean
+              description: False when the LLM provider is set to none.
+            provider:
+              type: [string, 'null']
+              description: Provider of the detection route; null when not configured.
+            model:
+              type: [string, 'null']
+              description: Model of the detection route; null when not configured or no model is set.
+            breaker:
+              type: [object, 'null']
+              description: Circuit breaker of the detection route in the answering worker; null when not configured or no route resolves.
+              properties:
+                state: { type: string, enum: [closed, open, half_open] }
+                retryAfterSeconds:
+                  type: [integer, 'null']
+                  description: Seconds until the next attempt while open or half open; null when closed.
+            lastCall:
+              type: [object, 'null']
+              description: >-
+                Latest finished real call on any route, whatever the worker. Probes and cancelled calls are
+                skipped. Null before the first call.
+              properties:
+                at: { type: string, format: date-time }
+                outcome: { type: string, enum: [success, failure] }
+                provider: { type: string }
+                model: { type: string }
+                errorClass:
+                  type: [string, 'null']
+                  description: Exception class name of a failed call, never its message; null on success.
+            reviewer:
+              type: object
+              description: Ad reviewer state.
+              properties:
+                enabled: { type: boolean }
+                canRun:
+                  type: boolean
+                  description: An LLM is configured and the detection route is not System One.
+                recommended:
+                  type: boolean
+                  description: The reviewer can run and is off, so turning it on is recommended.
         patternServer:
           oneOf:
             - $ref: '#/components/schemas/PatternServerStatus'

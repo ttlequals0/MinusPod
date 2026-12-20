@@ -54,7 +54,7 @@ beforeEach(() => {
   mocks.getEncryptionKey.mockResolvedValue('placeholder-key-0123456789');
   mocks.acknowledgeEncryptionKey.mockResolvedValue({ backupAcknowledged: true });
   mocks.completeSetup.mockResolvedValue({ complete: true });
-  mocks.getCulvertSettings.mockResolvedValue({ cryptoReady: true, feedAuthEnabled: true, enabled: false, active: false });
+  mocks.getCulvertSettings.mockResolvedValue({ cryptoReady: true, feedAuthEnabled: true, enabled: false, active: false, serverUrl: 'https://relay.example.com', defaultServerUrl: 'https://relay.example.com' });
   mocks.enableCulvert.mockResolvedValue({ enabled: true, active: true });
 });
 
@@ -86,12 +86,19 @@ describe('SetupSteps', () => {
   it('discloses the relay before it turns Culvert on, then continues', async () => {
     const user = userEvent.setup();
     renderSteps(macState({ encryptionKey: { source: 'generated', backupAcknowledged: false } }));
-    expect(await screen.findByText('The relay operator can see traffic as it passes through.')).toBeTruthy();
+    expect(await screen.findByText('Your feeds and audio pass through the relay to reach your podcast app. The official relay keeps no copy and no record of what you listen to.')).toBeTruthy();
     expect(screen.getByText(/This server must stay on/)).toBeTruthy();
     expect(mocks.enableCulvert).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Turn on Culvert and continue' }));
     await waitFor(() => expect(mocks.enableCulvert).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
+  });
+
+  it('says another relay is run by someone else when the server is not the default', async () => {
+    mocks.getCulvertSettings.mockResolvedValue({ cryptoReady: true, feedAuthEnabled: true, enabled: false, active: false, serverUrl: 'https://other.example.org', defaultServerUrl: 'https://relay.example.com' });
+    renderSteps(macState({ encryptionKey: { source: 'generated', backupAcknowledged: false } }));
+    expect(await screen.findByText('Your feeds and audio pass through the relay to reach your podcast app. This relay is run by someone else, and its operator decides what it keeps.')).toBeTruthy();
+    expect(screen.queryByText(/official relay/)).toBeNull();
   });
 
   it('stays on the step and shows the error when Culvert cannot be turned on', async () => {

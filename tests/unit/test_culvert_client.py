@@ -6,6 +6,7 @@ import threading
 import time
 
 import pytest
+from websockets.frames import Opcode
 from websockets.sync.client import connect as ws_connect
 
 import culvert_client
@@ -712,6 +713,55 @@ def test_reconnect_now_resets_the_backoff_count():
     client._failures = 6
     client.reconnect_now()
     assert client._failures == 0 and client._wake.is_set()
+
+
+def _mute_pongs(conn):
+    protocol = conn.ws.protocol
+    send_frame = protocol.send_frame
+    protocol.send_frame = lambda frame: None if frame.opcode is Opcode.PONG else send_frame(frame)
+
+
+def test_reconnect_now_keeps_a_healthy_socket_and_its_streams(monkeypatch):
+    stub = StubResponse(200, {}, [bytes(8)], block_after=True)
+    seen = []
+    real_ping = culvert_client.ws_connect
+
+    class SpyWs(_SpyWs):
+        def ping(self, *a, **k):
+            event = self._ws.ping(*a, **k)
+            seen.append(event)
+            return event
+
+    with FakeRelay() as relay, running_client(
+            relay.url, lambda *a: stub, release=[stub.closed],
+            connect_fn=lambda uri, **kw: SpyWs(real_ping(uri, **kw), set())) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready()
+        wait_state(client, State.CONNECTED)
+        conn.send(req(1))
+        conn.recv_text('res')
+        client.reconnect_now()
+        wait_for(lambda: seen and seen[0].is_set(), what='the pong')
+        time.sleep(0.2)
+        assert not conn.closed.is_set() and not stub.closed.is_set()
+        assert len(relay.attempts) == 1 and client.status.snapshot().state is State.CONNECTED
+        stub.closed.set()
+        assert frames_until_end(conn, [1])[1]['end']
+
+
+def test_reconnect_now_replaces_a_socket_that_stops_answering_pings(monkeypatch):
+    monkeypatch.setattr(culvert_client, 'PROBE_TIMEOUT_SECONDS', 0.3)
+    with FakeRelay() as relay, running_client(relay.url, waiter=Waiter(instant_calls=5)) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready()
+        wait_state(client, State.CONNECTED)
+        _mute_pongs(conn)
+        started = time.monotonic()
+        client.reconnect_now()
+        conn.wait_closed(3.0)
+        relay.wait_conn(1, 3.0).send_ready()
+        wait_state(client, State.CONNECTED)
+        assert time.monotonic() - started < 3.0
 
 
 # secrets

@@ -8,15 +8,24 @@ interface Props {
   feedAuthWillTurnOn?: boolean;
   // Name the OPML export as the way to re-add feeds whose local URL gains a key.
   mentionOpml?: boolean;
+  // The configured relay server is the default one; any other relay is run by someone else.
+  officialRelay: boolean;
 }
 
+const PASS_THROUGH = 'Your feeds and audio pass through the relay to reach your podcast app.';
+
 // What a person agrees to before Culvert is turned on; shared by the Settings prompt and first-run setup.
-function CulvertDisclosure({ feedAuthWillTurnOn = false, mentionOpml = true }: Props) {
+function CulvertDisclosure({ feedAuthWillTurnOn = false, mentionOpml = true, officialRelay }: Props) {
   return (
     <div className="space-y-3">
       <ul className="list-disc space-y-1.5 pl-5">
         <li>Your feed address becomes public through the Culvert relay.</li>
-        <li>The relay operator can see traffic as it passes through.</li>
+        <li>
+          {PASS_THROUGH}{' '}
+          {officialRelay
+            ? 'The official relay keeps no copy and no record of what you listen to.'
+            : 'This relay is run by someone else, and its operator decides what it keeps.'}
+        </li>
         <li>This server must stay on. While it is off, remote feeds do not load.</li>
         {feedAuthWillTurnOn && (
           <li>

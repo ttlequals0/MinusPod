@@ -10,7 +10,3 @@ export function reviewerCanRun(settings: Settings | undefined): settings is Sett
   if (provider === LLM_PROVIDERS.NONE || isSystemOneRoute(provider, '')) return false;
   return !settings.reviewerNeedsLlm;
 }
-
-export function shouldRecommendReviewer(settings: Settings | undefined): boolean {
-  return reviewerCanRun(settings) && settings.enableAdReview?.value === false;
-}

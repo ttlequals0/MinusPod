@@ -7,6 +7,7 @@ import Artwork from './Artwork';
 import FeedArtworkLink from './FeedArtworkLink';
 import { feedArtworkSrc } from '../utils/artworkUrl';
 import CopyButton from './CopyButton';
+import RemoteFeedQrButton from './RemoteFeedQrButton';
 import FeedStatusSummary from './FeedStatusSummary';
 import FeedTypeBadge from './FeedTypeBadge';
 import PodpingBadge from './PodpingBadge';
@@ -72,6 +73,7 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
       </div>
       <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} hideLabelOnMobile />
+        <RemoteFeedQrButton feedTitle={feedDisplayTitle(feed)} remoteUrl={feed.remoteFeedUrl} className="h-8 w-8" />
         {hasUpstream && (
           <>
             <div>

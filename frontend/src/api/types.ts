@@ -1765,6 +1765,16 @@ interface PatternServerStatus {
   writesPaused: boolean;
 }
 
+// GET /system/status `llm`: recorded state only. The breaker is the answering worker's; lastCall is shared.
+export interface LlmStatus {
+  configured: boolean;
+  provider: string | null;
+  model: string | null;
+  breaker: { state: 'closed' | 'open' | 'half_open'; retryAfterSeconds: number | null } | null;
+  lastCall: { at: string; outcome: 'success' | 'failure'; provider: string; model: string; errorClass: string | null } | null;
+  reviewer: { enabled: boolean; canRun: boolean; recommended: boolean };
+}
+
 export interface SystemStatus {
   status: string;
   version: string;
@@ -1835,6 +1845,7 @@ export interface SystemStatus {
     nextRetryAt: string | null;
   };
   failover?: Pick<FailoverOverview, 'targets' | 'probes'>;
+  llm?: LlmStatus;
   security?: {
     cryptoReady: boolean;
     plaintextSecretsCount: number;

@@ -2254,6 +2254,17 @@ def _get_circuit_breaker_for_provider(provider_key: str,
             _circuit_breakers[key] = cb
         return cb
 
+def circuit_breaker_view(provider_key: str, credential_slot: str = 'primary',
+                         base_url: str | None = None) -> tuple[str, float | None]:
+    """(state, seconds until retry) of this process's breaker for a route; closed when it has none yet."""
+    key = _resolve_cache_key(provider_key, base_url, credential_slot)
+    with _circuit_breaker_lock:
+        cb = _circuit_breakers.get(key)
+    if cb is None:
+        return CircuitBreaker.CLOSED, None
+    return cb.state, cb.seconds_until_retry()
+
+
 # Per-run token accumulator, keyed by run_context (one per thread's run):
 # pool workers (ad-detection windows, reviewer batches) are bound to their
 # submitting thread's run, so totals aggregate per run, not per process.

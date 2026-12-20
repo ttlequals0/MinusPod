@@ -263,7 +263,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
           onCancel={() => setConfirmEnable(false)}
           onConfirm={() => enable.mutate()}
         >
-          <CulvertDisclosure feedAuthWillTurnOn={!data.feedAuthEnabled} />
+          <CulvertDisclosure feedAuthWillTurnOn={!data.feedAuthEnabled} officialRelay={data.serverUrl === data.defaultServerUrl} />
         </ConfirmModal>
       )}
       {confirmReset && (
