@@ -673,6 +673,12 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                     **breaker_opts
                 )
 
+        if not feed_content and meta.get('capacity_skip'):
+            refresh_logger.info(f"[{slug}] Feed refresh skipped: earlier requests to its host are still stalled")
+            status_service.complete_feed_refresh(slug, 0)
+            _refresh_coalesce.invalidate(slug)
+            return RefreshOutcome(False, 'failed', error='Skipped while the feed host is stalled')
+
         if not feed_content:
             refresh_logger.info(f"[{slug}] Feed refresh failed; will retry next refresh")
             fetch_error = feed_problems.fetch_failure_detail(meta)

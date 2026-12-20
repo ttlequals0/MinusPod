@@ -40,7 +40,7 @@ from utils.url import SSRFError
 from user_agent import feed_user_agent
 from utils.http import log_ssrf_failure, redact_exc_urls, safe_url_for_log
 from utils.safe_http import (
-    IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, feed_trust,
+    IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, StallBudgetExceeded, feed_trust,
     read_response_capped, safe_get,
 )
 
@@ -502,6 +502,15 @@ class RSSParser:
             return self._explicit_base_url
         return get_base_url()
 
+    @staticmethod
+    def _skip_for_capacity(url, exc, breaker, probe_token, meta=None):
+        """A local stall budget refusal: no breaker failure, and meta flags it so the refresh counts no feed failure."""
+        breaker.release_probe(probe_token)
+        logger.info(f"Feed fetch skipped, host has stalled requests: {safe_url_for_log(url)}: {exc}")
+        if meta is not None:
+            meta.update(kind='connection', detail='Skipped while earlier requests to this host are stalled', capacity_skip=True)
+        return None
+
     def fetch_feed(self, url: str, timeout: int = 30, podcast=None) -> str | None:
         """Fetch RSS feed from URL. Pass podcast to honor its feed UA override."""
         breaker = _get_rss_circuit_breaker(url)
@@ -579,11 +588,17 @@ class RSSParser:
                     response.headers.get('Content-Encoding') or 'none')
                 breaker.record_success(token=probe_token)
                 return body.decode('utf-8', errors='replace')
+            except StallBudgetExceeded as retry_e:
+                self._skip_for_capacity(url, retry_e, breaker, probe_token)
+                return None
             except (requests.RequestException, ResponseDeadlineError, SSRFError) as retry_e:
                 logger.warning(
                     f"Failed to fetch RSS feed from {safe_url_for_log(url)} (retry): {redact_exc_urls(retry_e)}")
                 breaker.record_failure(token=probe_token)
                 return None
+        except StallBudgetExceeded as e:
+            self._skip_for_capacity(url, e, breaker, probe_token)
+            return None
         except (requests.RequestException, ResponseDeadlineError) as e:
             logger.warning(f"Failed to fetch RSS feed from {safe_url_for_log(url)}: {redact_exc_urls(e)}")
             breaker.record_failure(token=probe_token)
@@ -708,6 +723,9 @@ class RSSParser:
                     new_etag,
                     new_last_modified,
                 )
+            except StallBudgetExceeded as retry_e:
+                self._skip_for_capacity(url, retry_e, breaker, probe_token, meta)
+                return None, None, None
             except (SSRFError, requests.RequestException, ResponseDeadlineError) as retry_e:
                 _note_exception_meta(retry_e, meta)
                 logger.warning(
@@ -715,6 +733,9 @@ class RSSParser:
                 breaker.record_failure(token=probe_token)
                 return None, None, None
 
+        except StallBudgetExceeded as e:
+            self._skip_for_capacity(url, e, breaker, probe_token, meta)
+            return None, None, None
         except (requests.RequestException, ResponseDeadlineError) as e:
             _note_exception_meta(e, meta)
             logger.warning(f"Conditional fetch failed from {safe_url_for_log(url)}: {redact_exc_urls(e)}")
