@@ -31,7 +31,7 @@ from utils.json_fields import decode_json_list
 from utils.text import (
     extract_text_from_segments, is_plausible_sponsor_name, timed_spans_from_segments, transcript_gaps, word_boundary_re,
 )
-from sponsor_normalize import get_or_create_known_sponsor, segment_category_for
+from sponsor_normalize import get_or_create_known_sponsor, is_known_sponsor_name, segment_category_for
 from sponsor_context import COMMERCIAL_CONTEXT_RE, domain_labels
 from sponsor_service import (
     SponsorService, has_brand_evidence, is_known_single_word_sponsor,
@@ -2470,7 +2470,8 @@ class TextPatternMatcher:
             sponsor = self._clean_sponsor(sponsor, podcast_id)
             if sponsor is None:
                 return None
-            if not sponsor_from_reviewer and not is_plausible_sponsor_name(sponsor):
+            if (not sponsor_from_reviewer and not is_plausible_sponsor_name(sponsor)
+                    and not is_known_sponsor_name(self.db, sponsor)):
                 logger.warning(f"Rejecting pattern: '{sponsor}' does not look like a brand name")
                 return None
 

@@ -6,6 +6,7 @@ import unicodedata
 
 from rapidfuzz import fuzz
 
+from sponsor_normalize import is_known_sponsor_name
 from utils.text import is_plausible_sponsor_name
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
@@ -315,6 +316,10 @@ class SponsorService:
         # Display corrections are normalizations whose replacement has an uppercase
         # char ("Wegovy"); lowercase-only ones ("ag1") are matcher canonicalizations.
         self._cache_transcript_corrections = []
+
+    def is_known_sponsor_name(self, name):
+        """Whether `name` is already an active known sponsor, so the brand-shape check does not apply."""
+        return is_known_sponsor_name(self.db, name)
 
     def _refresh_cache_if_needed(self):
         """Cache for 5 minutes to avoid constant DB hits.

@@ -301,7 +301,8 @@ def _as_text(value) -> str:
     return _strip_continuation_prefix(_flatten(value))
 
 
-def _get_valid_sponsor_value(value):
+def _get_valid_sponsor_value(value, is_known=None):
+    """The sponsor text if it can name one; `is_known(name)` exempts an existing known sponsor from the shape check."""
     if not value:
         return None
     str_value = _flatten(value)
@@ -316,9 +317,10 @@ def _get_valid_sponsor_value(value):
     if len(str_value) > SPONSOR_MAX_NAME_CHARS:
         return None
     # A list of sponsors is joined with commas; each name must look like a brand.
-    if not (seed_spelling(str_value) or all(
-            seed_spelling(part.strip()) or is_plausible_sponsor_name(part.strip())
-            for part in str_value.split(','))):
+    def _name_ok(name):
+        return seed_spelling(name) or is_plausible_sponsor_name(name) or bool(is_known and is_known(name))
+
+    if not (_name_ok(str_value) or all(_name_ok(part.strip()) for part in str_value.split(','))):
         return None
     if is_sponsor_reasoning_rationale(str_value) or AUDIO_ECHO_RE.search(str_value):
         return None
@@ -348,13 +350,13 @@ def _text_is_duplicate(a: str, b: str) -> bool:
     return overlap / smaller > 0.8 if smaller > 0 else False
 
 
-def _extract_sponsor_name(ad: dict) -> str:
+def _extract_sponsor_name(ad: dict, is_known=None) -> str:
     """Extract sponsor/advertiser name using priority fields, keywords, and dynamic scanning."""
     # Local alias for the SponsorService method - keeps call sites below short.
     extract_sponsor_from_text = SponsorService.extract_sponsor_from_reason
 
     for field in SPONSOR_PRIORITY_FIELDS:
-        value = _get_valid_sponsor_value(ad.get(field))
+        value = _get_valid_sponsor_value(ad.get(field), is_known)
         if value:
             return value
 
@@ -362,7 +364,7 @@ def _extract_sponsor_name(ad: dict) -> str:
         key_lower = key.lower()
         for keyword in SPONSOR_PATTERN_KEYWORDS:
             if keyword in key_lower:
-                value = _get_valid_sponsor_value(ad.get(key))
+                value = _get_valid_sponsor_value(ad.get(key), is_known)
                 if value:
                     return value
 
@@ -374,12 +376,12 @@ def _extract_sponsor_name(ad: dict) -> str:
         if key_lower in ('reason', 'description'):
             # Prose about the span names a sponsor only through a credit ("brought to you by Acme").
             framed = framed_sponsor_names(val) if isinstance(val, str) else []
-            value = _get_valid_sponsor_value(framed[0]) if framed else None
+            value = _get_valid_sponsor_value(framed[0], is_known) if framed else None
             if value:
                 return value
             continue
         if isinstance(val, str) and len(val) < 80:
-            value = _get_valid_sponsor_value(val)
+            value = _get_valid_sponsor_value(val, is_known)
             if value:
                 return value
 
@@ -482,7 +484,8 @@ def _normalize_ad(ad: dict, start: float, end: float, slug: str = None,
     # Extract sponsor/advertiser name using priority fields + pattern matching
     # Try extract_sponsor_name first for a real sponsor name.
     # If it returns the default, fall back to Claude's raw reason.
-    sponsor_name = _extract_sponsor_name(ad)
+    is_known = sponsor_service.is_known_sponsor_name if sponsor_service else None
+    sponsor_name = _extract_sponsor_name(ad, is_known)
     reason = sponsor_name
     existing_reason = ad.get('reason')
     if reason == 'Advertisement detected':
@@ -539,7 +542,7 @@ def _normalize_ad(ad: dict, start: float, end: float, slug: str = None,
     duration = end - start
     has_sponsor_field = any(
         _singular(key) in _SPONSOR_FIELD_STEMS
-        and _get_valid_sponsor_value(val)
+        and _get_valid_sponsor_value(val, is_known)
         for key, val in ad.items()
     )
     has_ad_language = mentions_advertising(reason)
