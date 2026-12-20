@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
+
 ## [2.104.31] - 2026-12-19
 
 ### Added

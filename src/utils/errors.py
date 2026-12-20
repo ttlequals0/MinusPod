@@ -25,6 +25,10 @@ class TranscriptionRejectedError(Exception):
         self.status = status
 
 
+class NoSpeechDetectedError(Exception):
+    """The entire episode was transcribed successfully but yielded no speech."""
+
+
 class LocalTranscriptionUnavailableError(RuntimeError):
     """The local Whisper backend is selected but its packages are not installed."""
 

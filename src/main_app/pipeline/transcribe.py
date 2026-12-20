@@ -12,7 +12,7 @@ from database.podcasts import has_upstream_audio
 from transcriber import CDN_REFUSED_PREFIX
 from user_agent import download_user_agent, feed_user_agent
 from utils.episode_paths import published_episode_version
-from utils.errors import AudioNotReadyError
+from utils.errors import AudioNotReadyError, NoSpeechDetectedError
 
 from utils.http import safe_url_for_log
 from utils.log_format import KEEP_URL_QUERY
@@ -375,8 +375,10 @@ def _download_and_transcribe(slug, episode_id, episode_url,
                     segments = transcriber.transcribe_chunked(
                         audio_path, language_override=language_override,
                     )
-                if not segments:
+                if segments is None:
                     raise Exception("Failed to transcribe audio")
+                if not segments:
+                    raise NoSpeechDetectedError("No speech detected in audio")
 
                 _apply_transcript_corrections(slug, episode_id, segments)
 

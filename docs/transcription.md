@@ -341,6 +341,8 @@ GPU: two extraction workers prepare upcoming chunks while the current one
 transcribes. If a chunk hits GPU out-of-memory or an extraction timeout, the
 chunk size is halved and the queued extractions are redone at the new size.
 
+If transcription finishes without detecting speech anywhere in the episode, MinusPod marks it permanently failed with "No speech detected in audio" and skips automatic retries. This can happen with a music-only episode. If any chunk still failed and the others produced no segments, the episode follows the usual failure and retry rules.
+
 ## Failover transcriber
 
 An optional standby transcriber takes over when the active backend is unreachable, times out, or an API backend rejects the request with 401, 402, 403, or 404. The standby transcriber is set under Settings > AI and transcription > Failover. On the API backend, `whisperMaxAttempts` (Settings > Transcription, 1-10, Default: 2) sets how many attempts a chunk gets before it counts as failed and the switch is considered. See [Failover](failover.md#what-happens-mid-run) for how a switch affects a chunk already in progress, and [Failover > Configuration reference](failover.md#configuration-reference) for every failover transcriber setting.

@@ -173,13 +173,26 @@ class TestTranscribeViaApi:
                     caplog.at_level(logging.DEBUG):
                 transcriber = Transcriber()
                 transcriber.preprocess_audio = MagicMock(return_value=None)
-                transcriber._transcribe_via_api(
-                    temp_path, self._make_settings(), vad_filter=vad_filter)
+                assert transcriber._transcribe_via_api(
+                    temp_path, self._make_settings(), vad_filter=vad_filter) == []
         finally:
             os.unlink(temp_path)
         records = [r for r in caplog.records if '0 usable segments' in r.getMessage()
                    or '0 segments for repair span' in r.getMessage()]
         assert [r.levelno for r in records] == [level]
+
+    @pytest.mark.parametrize('body', [
+        {}, {'segments': {}}, {'segments': [], 'error': 'decode failed'},
+        {'segments': [], 'text': 'Hi'}, {'segments': [], 'words': [{'word': 'Hi'}]},
+    ])
+    def test_invalid_response_is_not_silence(self, body, tmp_path):
+        audio = tmp_path / 'audio.flac'
+        audio.write_bytes(b'fake audio data' * 200)
+        response = MagicMock(status_code=200)
+        response.json.return_value = body
+        with patch('transcriber.remote.safe_post', return_value=response):
+            assert Transcriber()._transcribe_via_api(
+                str(audio), self._make_settings(), preprocessed=True) is None
 
     def test_sends_no_prompt_field(self):
         with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as f:
