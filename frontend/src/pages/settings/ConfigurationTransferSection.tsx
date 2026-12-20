@@ -211,10 +211,11 @@ function ConfigurationTransferSection() {
           <div className="mt-3 rounded-md border border-border bg-secondary/30 p-3 text-sm text-foreground">
             <p>Preview: {preview.changedSettings.length} changed settings, {preview.addedFeeds.length} new feeds, {preview.updatedFeeds.length} updated feeds.</p>
             <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-all">
-              {preview.changedSettings.map(({ key, secret, clearsCredential }) => (
+              {preview.changedSettings.map(({ key, secret, clearsCredential, blockedByEnvCredential }) => (
                 <li key={`setting-${key}`}>
                   Setting: {key}{secret ? ' (credential)' : ''}
                   {clearsCredential && <span className="ml-2 text-xs text-warning">stored key will be cleared</span>}
+                  {blockedByEnvCredential && <span className="ml-2 text-xs text-warning">not changed, key is set by the environment</span>}
                 </li>
               ))}
               {preview.addedFeeds.map((slug) => <li key={`new-${slug}`}>New feed: {slug}</li>)}

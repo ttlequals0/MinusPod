@@ -17915,6 +17915,9 @@ components:
               clearsCredential:
                 type: boolean
                 description: True when applying the import removes a stored credential that belongs to the server this setting names.
+              blockedByEnvCredential:
+                type: boolean
+                description: True when the import would move this server while a key for it is set by the environment, so the setting is not changed on apply.
         addedFeeds:
           type: array
           items: {type: string}

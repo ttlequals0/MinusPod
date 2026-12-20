@@ -1052,8 +1052,23 @@ ENDPOINT_KEY_REMOVED = 'The {label} server changed without a new key, so the sav
 SMTP_DEFAULT_PORT = 587
 
 
+# Secrets the runtime falls back to from the environment when no stored one exists.
+ENV_FALLBACK_SECRETS = {key: SECRET_ENV[key] for key in (
+    'openai_api_key', 'ollama_api_key', 'systemone_api_key', 'whisper_api_key')}
+ENDPOINT_HELD_BY_ENV = (
+    'The {label} server was not changed because its key is set by the environment. '
+    'Change the key there, or import the key with the server.')
+
+
+class CredentialClear(NamedTuple):
+    credential: EndpointCredential
+    moved: list  # endpoint keys whose effective server changes
+    stale: list  # stored secrets to drop
+    env_blocked: bool  # an environment key would follow the move, so the endpoint is held back
+
+
 def _endpoint_identity(key, value):
-    """Comparable form of an endpoint value: scheme, lowercase host and port; a path-only change is equal."""
+    """Comparable form of an endpoint value, falling back to the environment then the default as the runtime does."""
     text = '' if value is None else str(value).strip()
     if key == 'email_smtp_port':
         try:
@@ -1062,23 +1077,30 @@ def _endpoint_identity(key, value):
             return text
     if key == 'email_smtp_host':
         return text.lower()
-    text = text or registry_default(key) or ''
+    spec = SETTINGS_REGISTRY.get(key)
+    text = text or (os.environ.get(spec.env, '').strip() if spec and spec.env else '') or registry_default(key) or ''
     try:
         return server_origin(text) if text else ''
     except ValueError:
         return text.lower()
 
 
+def _env_secret_set(key):
+    value = os.environ.get(ENV_FALLBACK_SECRETS.get(key, ''), '').strip()
+    return bool(value) and not (key == 'openai_api_key' and value == 'not-needed')
+
+
 def _credential_clears(db, settings):
-    """(credential, changed endpoint keys, stored secrets to drop) for each import that moves an endpoint without a new secret."""
+    """One CredentialClear per import that moves an endpoint without a new secret for it."""
     clears = []
     for credential in ENDPOINT_CREDENTIALS:
         moved = [key for key in credential.url_keys if key in settings
                  and _endpoint_identity(key, settings[key]) != _endpoint_identity(key, db.get_setting(key))]
-        stale = [key for key in credential.secret_keys
-                 if db.get_setting(key) and not str(settings.get(key) or '').strip()]
-        if moved and stale:
-            clears.append((credential, moved, stale))
+        unsupplied = [key for key in credential.secret_keys if not str(settings.get(key) or '').strip()]
+        stale = [key for key in unsupplied if db.get_setting(key)]
+        env_blocked = any(_env_secret_set(key) for key in unsupplied)
+        if moved and (stale or env_blocked):
+            clears.append(CredentialClear(credential, moved, [] if env_blocked else stale, env_blocked))
     return clears
 
 
@@ -1147,7 +1169,9 @@ def build_preview(db, document, scope, selected_feeds=None):
         db, settings, [feed['slug'] for feed in feeds])
     changes = []
     warnings = []
-    clearing_keys = {key for _, moved, _ in _credential_clears(db, settings) for key in moved}
+    credential_clears = _credential_clears(db, settings)
+    clearing_keys = {key for c in credential_clears if not c.env_blocked for key in c.moved}
+    blocked_keys = {key for c in credential_clears if c.env_blocked for key in c.moved}
     for key, value in settings.items():
         current = _current_setting_value(db, key, setting_snapshot)
         clears_row = (value is None or value == '' and key in (
@@ -1156,7 +1180,8 @@ def build_preview(db, document, scope, selected_feeds=None):
         desired = None if clears_row else _setting_for_key(key, value)
         if current != desired:
             changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS,
-                            'clearsCredential': key in clearing_keys})
+                            'clearsCredential': key in clearing_keys,
+                            'blockedByEnvCredential': key in blocked_keys})
     added, updated = [], []
     confirmed_ceiling = settings.get(
         'max_ad_duration_confirmed_seconds', resolve_max_ad_duration_confirmed(db))
@@ -1542,6 +1567,9 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     reset_profiles = {key for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()
                       if key in settings and settings[key] is None}
     settings = _normalize_import_settings(settings, db)
+    held = [c for c in _credential_clears(db, settings) if c.env_blocked]
+    held_keys = {key for c in held for key in c.moved}
+    settings = {key: value for key, value in settings.items() if key not in held_keys}
     _validate_import_feed_urls(feeds)
     payload = _setting_payload({key: None if key in reset_profiles else value
                                 for key, value in settings.items()})
@@ -1566,7 +1594,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     priority_changes = []
     refresh_slugs = set()
     mode_before = {}
-    sync_warnings = []
+    sync_warnings = [ENDPOINT_HELD_BY_ENV.format(label=c.credential.label) for c in held]
     rss_fields = {
         'max_episodes', 'only_expose_processed_episodes', 'title_override',
         'description_override',
@@ -1639,10 +1667,10 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     if integration.prefix in sync_before:
                         _apply_sync_side_effects(
                             integration, db, conn, settings, sync_before[integration.prefix], sync_warnings)
-                for credential, _moved, stale in credential_clears:
-                    for key in stale:
+                for clear in credential_clears:
+                    for key in clear.stale:
                         db.clear_secret(key)
-                    sync_warnings.append(ENDPOINT_KEY_REMOVED.format(label=credential.label))
+                    sync_warnings.append(ENDPOINT_KEY_REMOVED.format(label=clear.credential.label))
                 if credential_clears:
                     common.after_commit(provider_phases.invalidate_provider_cache)
                 if fx_rate is not None:

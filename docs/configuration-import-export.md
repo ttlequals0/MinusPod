@@ -19,6 +19,8 @@ gPodder sync and Audiobookshelf sync always arrive turned off, and a warning say
 
 An import that moves a provider, Whisper, System One or SMTP server, or the AdSieve server, to a different host (scheme, host name or port; a path-only change does not count) without a new key for it removes the saved key and returns a warning. The preview marks each such setting with `clearsCredential: true` and the UI shows "stored key will be cleared". For the AdSieve server the saved instance ID is removed and contribute consent drops to receive only.
 
+A key that comes from an environment variable cannot be removed. When such a key would follow the move (`OPENAI_API_KEY`, `OLLAMA_API_KEY`, `SYSTEMONE_API_KEY` or `WHISPER_API_KEY`) and the file does not supply its own, the server setting is left as it was and a warning says so. The preview marks it with `blockedByEnvCredential: true`. A server that comes from an environment variable is compared as it is in use, so an import of the same host changes nothing.
+
 The file format is versioned independently of the MinusPod application version. Newer unsupported file formats are rejected. Unknown setting names are shown in preview and skipped, including the retired `community_sync_cron`.
 
 Missing settings leave the destination unchanged. Null clears credentials or resets a supported nullable override; it is invalid for other non-nullable settings. Nullable overrides are:
