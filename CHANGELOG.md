@@ -34,7 +34,7 @@ release notes.
 - Authenticated feeds is on by default for a new install. An existing install keeps the setting it had, and an upgrade does not change it.
 - Turning Culvert on turns Authenticated feeds on if it was off, which changes local feed URLs once. The prompt says so first, and an OPML export lets you re-add the feeds. Authenticated feeds cannot be turned off while Culvert is on.
 - Every request through Culvert needs a feed key, whatever the Authenticated feeds or public processing setting says.
-- The Culvert prompt says, while review links in episode notes are on, that relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.
+- While review links in episode notes are on, the Culvert prompt says relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.
 
 ### Removed
 
