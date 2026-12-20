@@ -78,9 +78,14 @@ _SEED_SPELLINGS = {unicodedata.normalize('NFKC', name): name
                                 *(s['name'] for s in sponsor_seed())]}
 
 
+def seed_spelling(name):
+    """The seed sponsor's own spelling when `name` matches one exactly (NFKC), else None."""
+    return _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
+
+
 def prompt_sponsor_name(name, origin):
     """The sponsor name an LLM prompt may carry, or None for a name only a sync created."""
-    seed = _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
+    seed = seed_spelling(name)
     if origin == 'sync':
         return seed
     return name if seed or is_plausible_sponsor_name(name) else None

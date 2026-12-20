@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from sponsor_context import (SPONSOR_MIN_MENTIONS, framed_sponsor_names, registry_sponsor,
                              text_has_commercial_context)
-from sponsor_service import SponsorService
+from sponsor_service import SponsorService, seed_spelling
 from text_pattern_matcher import bounded_segment_texts
 from utils.prompt import (
     finalize_prompt, format_prompt_code_block,
@@ -316,7 +316,9 @@ def _get_valid_sponsor_value(value):
     if len(str_value) > SPONSOR_MAX_NAME_CHARS:
         return None
     # A list of sponsors is joined with commas; each name must look like a brand.
-    if not all(is_plausible_sponsor_name(part.strip()) for part in str_value.split(',')):
+    if not (seed_spelling(str_value) or all(
+            seed_spelling(part.strip()) or is_plausible_sponsor_name(part.strip())
+            for part in str_value.split(','))):
         return None
     if is_sponsor_reasoning_rationale(str_value) or AUDIO_ECHO_RE.search(str_value):
         return None
