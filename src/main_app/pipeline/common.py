@@ -23,7 +23,7 @@ import run_context
 from transcriber import CDN_REFUSED_PREFIX
 from utils.errors import (
     AudioNotReadyError, AudioTooLargeError, HelperCrashedError,
-    LocalTranscriptionUnavailableError, ModelLoadError, ServiceUnavailableError,
+    LocalTranscriptionUnavailableError, ModelLoadError, NoSpeechDetectedError, ServiceUnavailableError,
     TranscriptionRejectedError, YouTubeAccessBlockedError, YouTubeVideoUnavailableError,
 )
 
@@ -157,6 +157,9 @@ def is_transient_error(error: Exception) -> bool:
     # Typed before any message pattern: their text may mention words the patterns read as permanent.
     if isinstance(error, (ProcessingHardTimeout, HelperCrashedError)):
         return True
+
+    if isinstance(error, NoSpeechDetectedError):
+        return False
 
     # Unconfigured model is operator-fixable but never self-resolves on retry.
     if isinstance(error, ModelNotConfiguredError):

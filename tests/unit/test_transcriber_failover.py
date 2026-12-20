@@ -51,6 +51,47 @@ def test_active_failover_uses_failover_settings_up_front(t):
     assert api.call_args.args[2]['api_base_url'] == 'http://b.example.com/v1'
 
 
+@pytest.mark.parametrize('backend', ['local', 'parakeet', 'mlx-whisper'])
+def test_short_silent_audio_does_not_fall_back_to_chunks(t, backend, caplog):
+    with patch.object(transcriber.local, '_require_local_transcription'), \
+            patch.object(transcriber.local, 'WhisperModelSingleton') as model, \
+            patch.object(transcriber.parakeet_transcriber, 'decode', return_value=[]), \
+            patch.object(transcriber.mlx_whisper_transcriber, 'decode', return_value=([], None)), \
+            patch.object(transcriber.chunking, 'calculate_optimal_chunk_duration', return_value=(100, 'test')), \
+            patch.object(transcriber, '_ChunkPrefetcher') as prefetch, \
+            patch.object(t, 'get_audio_duration', return_value=43.1), \
+            patch.object(t, 'preprocess_audio', return_value=None), \
+            patch.object(t, '_record_local_stats'), caplog.at_level(logging.INFO):
+        model.get_batched_pipeline.return_value.transcribe.return_value = (
+            iter([]), MagicMock(language='en', language_probability=1.0))
+        assert t.transcribe_chunked('/tmp/a.mp3', whisper_settings={'backend': backend}) == []
+    prefetch.assert_not_called()
+    assert 'Detected primary language' not in caplog.text
+    if backend == 'parakeet':
+        assert 'Parakeet' in caplog.text and '0 segments' in caplog.text
+
+
+@pytest.mark.parametrize('api', [False, True])
+@pytest.mark.parametrize('first, second, expected', [
+    ([], [], []),
+    ([], None, None),
+    (_seg(0, 1), None, _seg(0, 1)),
+])
+def test_empty_chunk_merge_requires_successful_decodes(t, api, first, second, expected):
+    with patch.object(failover, 'is_configured', return_value=False), \
+            patch.object(transcriber.settings, '_get_chunk_settings', return_value=_CHUNK_SETTINGS), \
+            patch.object(transcriber, 'CHUNK_DEFAULT_DURATION_SECONDS', 100), \
+            patch.object(transcriber.ParakeetModelSingleton, 'get_instance'), \
+            patch.object(transcriber.chunking, 'extract_audio_chunk', return_value='/tmp/c.flac'), \
+            patch.object(transcriber.common, 'unlink_quiet'), \
+            patch.object(t, '_transcribe_via_api' if api else 'transcribe', side_effect=[first, second]):
+        if api:
+            result = t._transcribe_chunked_parallel_api('/tmp/a.mp3', 180.0, ACTIVE)
+        else:
+            result = t._transcribe_chunked_local_body('/tmp/a.mp3', 180.0, {'backend': 'parakeet'})
+    assert result == expected
+
+
 def test_chunk_outage_reruns_failed_chunks_on_failover(t):
     calls = []
 
@@ -78,7 +119,12 @@ def test_chunk_outage_reruns_failed_chunks_on_failover(t):
     assert any(u.startswith('http://b.') for u in calls)
 
 
-def test_same_backend_switch_keeps_already_finished_chunk_results(t):
+@pytest.mark.parametrize('first, retried, expected', [
+    (_seg(0, 1), _seg(0, 1), _seg(0, 1) + _seg(100, 101)),
+    ([], [], []),
+    ([], None, None),
+])
+def test_same_backend_switch_keeps_already_finished_chunk_results(t, first, retried, expected):
     """Chunk 0 succeeds on the primary before chunk 1's outage is seen;
     its result must not be re-fetched on the failover pass."""
     calls = []
@@ -87,9 +133,9 @@ def test_same_backend_switch_keeps_already_finished_chunk_results(t):
         calls.append((path, settings['api_base_url']))
         if settings['api_base_url'].startswith('http://a.'):
             if path == _chunk_path_for(0.0):
-                return _seg(0, 1)
+                return first
             raise ServiceUnavailableError('whisper', 'down')
-        return _seg(0, 1)
+        return retried
 
     with patch.object(failover, 'is_active', return_value=False), \
             patch.object(failover, 'is_configured', return_value=True), \
@@ -101,8 +147,8 @@ def test_same_backend_switch_keeps_already_finished_chunk_results(t):
             patch.object(transcriber.common, 'unlink_quiet'), \
             patch.object(t, '_transcribe_via_api', side_effect=fake_via_api), \
             patch('transcriber.segments.filter_hallucinations', side_effect=lambda s: s):
-        segs = t._transcribe_chunked_parallel_api('/tmp/a.mp3', 300.0, ACTIVE)
-    assert segs
+        segs = t._transcribe_chunked_parallel_api('/tmp/a.mp3', 180.0, ACTIVE)
+    assert segs == expected
     assert [c for c in calls if c[0] == _chunk_path_for(0.0)] == [
         (_chunk_path_for(0.0), 'http://a.example.com/v1')]
 

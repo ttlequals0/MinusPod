@@ -354,7 +354,10 @@ class Transcriber:
 
             # Parse verbose_json response
             resp_json = response.json()
-            api_segments = resp_json.get('segments', [])
+            api_segments = resp_json.get('segments') if isinstance(resp_json, dict) else None
+            if not isinstance(api_segments, list) or resp_json.get('error'):
+                logger.error("Whisper API returned an invalid transcription response")
+                return None
             result = []
             if detection is not None:
                 # Some servers return a full name ('french') instead of a code; those are unusable here.
@@ -388,6 +391,9 @@ class Transcriber:
 
             # response is a 200 here; non-200/None returned above
             if not result:
+                if (resp_json.get('text') or '').strip() or resp_json.get('words'):
+                    logger.error("Whisper API returned speech without usable segments")
+                    return None
                 if not vad_filter:
                     logger.debug("Whisper API returned 0 segments for repair span (no speech)")
                 else:
@@ -951,6 +957,8 @@ class Transcriber:
                 result = segments.filter_hallucinations(parakeet_transcriber.decode(
                     preprocessed_path or audio_path, language_setting or 'en',
                     settings.parakeet_cpu_workers()))
+                if not result:
+                    logger.info("Parakeet returned 0 segments after filtering (no speech detected)")
                 self._record_local_stats('success', None, 0, device, current_model,
                                          backend=WHISPER_BACKEND_PARAKEET)
                 return result
@@ -1046,10 +1054,7 @@ class Transcriber:
                             else chunking._full_span_clips(audio_duration)),
                     )
 
-                    # Log detected language
                     detected_lang = info.language if hasattr(info, 'language') else 'unknown'
-                    lang_prob = info.language_probability if hasattr(info, 'language_probability') else 0
-                    logger.info(f"Detected primary language: {detected_lang} (probability: {lang_prob:.2f})")
 
                     should_detect_foreign = segments.should_detect_foreign_language(
                         transcribe_language, detected_lang
@@ -1117,6 +1122,10 @@ class Transcriber:
                     result = segments.filter_hallucinations(result)
                     if len(result) < original_count:
                         logger.info(f"Filtered {original_count - len(result)} hallucination segments")
+
+                    if result:
+                        lang_prob = getattr(info, 'language_probability', 0)
+                        logger.info(f"Detected primary language: {detected_lang} (probability: {lang_prob:.2f})")
 
                     # Log non-English segments (potential DAI ads)
                     if non_english_count > 0:
@@ -1449,9 +1458,6 @@ class Transcriber:
                     all_segments, chunk_segs, c_start, overlap
                 )
 
-        # Both passes above already abort (return None) once their failure
-        # budget is blown, so by here failures are within budget; the
-        # surviving failed_chunks only feed the gap-summary log below.
         original_count = len(all_segments)
         all_segments = segments.filter_hallucinations(all_segments)
         if len(all_segments) < original_count:
@@ -1462,6 +1468,8 @@ class Transcriber:
 
         duration_min = all_segments[-1]['end'] / 60 if all_segments else 0
         if failed_chunks:
+            if not all_segments:
+                return None
             gap_summary = ", ".join(
                 f"{s/60:.1f}-{e/60:.1f}min" for s, e in failed_chunks
             )
@@ -1485,7 +1493,7 @@ class Transcriber:
         language_override: str | None = None,
         whisper_settings: dict[str, str] | None = None,
     ) -> list[dict] | None:
-        """Choose API or local chunking using explicit settings, otherwise the active configuration."""
+        """Return segments, [] for a complete decode without speech, or None on failure."""
         duration = self.get_audio_duration(audio_path)
         if duration is None:
             logger.error("Cannot determine audio duration for chunked transcription")
@@ -1767,6 +1775,8 @@ class Transcriber:
 
         duration_min = all_segments[-1]['end'] / 60 if all_segments else 0
         if failed_chunks:
+            if not all_segments:
+                return None
             gap_summary = ", ".join(
                 f"{s/60:.1f}-{e/60:.1f}min" for s, e in failed_chunks
             )
