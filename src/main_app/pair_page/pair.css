@@ -92,7 +92,6 @@ p { margin: 0 0 1rem; color: var(--muted-foreground); }
 }
 .btn-primary { background: var(--primary); color: var(--primary-foreground); }
 .btn-secondary { background: var(--secondary); color: var(--secondary-foreground); }
-#opml-row .btn { width: 100%; }
 .btn:focus-visible, .fallback:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .fallback {
   display: block;

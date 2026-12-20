@@ -1068,9 +1068,6 @@ export interface Settings {
   jitBlockedUserAgents: { value: string[]; isDefault: boolean };
   sessionLifetimeHours: SettingValueRange;
   sessionRememberDays: SettingValueRange;
-  opmlModifiedUrl: string | null;
-  remoteOpmlModifiedUrl?: string | null;
-  opmlOriginalUrl: string | null;
   audioBitrate: SettingValue;
   audioEncoderCompressionLevel: SettingValue;
   audioReplacementSoundEnabled: SettingValueBoolean;

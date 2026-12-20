@@ -7,8 +7,6 @@ from api import (
     api, log_request, json_response, error_response,
     get_database, coded_error_response, limiter,
 )
-from base_url import served_base_url
-from culvert_urls import remote_address
 from utils import preview_cache
 import community_consent
 import community_sync_engine
@@ -53,7 +51,6 @@ from database.settings import (
 from llm_client import (
     get_effective_provider, llm_disabled, get_effective_base_url, get_api_key, get_effective_openrouter_api_key,
 )
-from utils.opml import modified_feed_url
 from api.settings import common, operations
 from youtube import settings as yt_settings
 
@@ -215,19 +212,6 @@ def _build_settings_payload():
     # Bearer key for authenticated feeds; intentionally readable (the UI/API
     # must display it so the operator can subscribe apps with it).
     feed_auth_key = common._setting_value(settings, 'feed_auth_key', '') or None
-    # Copyable OPML import-by-URL links, non-null only when feed auth is on
-    # (the /opml route is key-gated and 404s otherwise). Server-built because
-    # the frontend cannot know the public feed BASE_URL.
-    opml_modified_url = opml_original_url = None
-    if feed_auth_enabled and feed_auth_key:
-        # Reuse the keyed-URL shaper so the ?key= convention lives in one place.
-        _opml_base = served_base_url(db, allow_loopback=False)
-        opml_modified_url = modified_feed_url(_opml_base, 'opml/modified.opml', feed_auth_key)
-        opml_original_url = modified_feed_url(_opml_base, 'opml/original.opml', feed_auth_key)
-    remote = remote_address(db)
-    remote_opml_modified_url = (modified_feed_url(remote.base, 'opml/modified.opml', feed_auth_key)
-                                if remote and feed_auth_enabled and feed_auth_key else None)
-
     try:
         max_feed_episodes = int(common._setting_value(
             settings, 'max_feed_episodes', registry_default('max_feed_episodes')))
@@ -722,9 +706,6 @@ def _build_settings_payload():
         'downloadHistoryRetentionDays': _sv(
             'download_history_retention_days', download_history_retention_days),
         'feedAuthKey': feed_auth_key,
-        'opmlModifiedUrl': opml_modified_url,
-        'remoteOpmlModifiedUrl': remote_opml_modified_url,
-        'opmlOriginalUrl': opml_original_url,
         'vttTranscriptsEnabled': _sv('vtt_transcripts_enabled', vtt_enabled),
         'chaptersEnabled': _sv('chapters_enabled', chapters_enabled),
         'chaptersMode': _sv('chapters_mode', chapters_mode),

@@ -30,8 +30,6 @@ RESPONSE_HEADERS = frozenset({
     'last-modified', 'cache-control', 'retry-after', 'location', 'content-disposition', 'referrer-policy',
 })
 SLUG_ARGUMENT = 'slug'
-# Feed endpoints whose URL names no show, so the remote path is the local path.
-UNHASHED_ENDPOINTS = frozenset({'serve_opml'})
 # The Recents feed has a fixed path; it and its cover are the only places the literal slug is accepted.
 RECENTS_ENDPOINTS = frozenset({'serve_rss', 'serve_minuspod_cover'})
 # Never a real host: no link is derived from a relay-supplied value.
@@ -51,15 +49,15 @@ def allowed_endpoints():
 
 
 def check_route_shapes(app, endpoints=None):
-    """Raise RouteShapeError unless every feed-listener endpoint is slug-bearing or declared unhashed."""
+    """Raise RouteShapeError unless every feed-listener endpoint is slug-bearing."""
     endpoints = allowed_endpoints() if endpoints is None else endpoints
     seen = set()
     for rule in app.url_map.iter_rules():
         if rule.endpoint not in endpoints:
             continue
         seen.add(rule.endpoint)
-        if SLUG_ARGUMENT not in rule.arguments and rule.endpoint not in UNHASHED_ENDPOINTS:
-            raise RouteShapeError(f'{rule.endpoint} ({rule.rule}) has no slug and is not declared unhashed')
+        if SLUG_ARGUMENT not in rule.arguments:
+            raise RouteShapeError(f'{rule.endpoint} ({rule.rule}) has no slug')
     missing = set(endpoints) - seen
     if missing:
         raise RouteShapeError(f'no route for feed-listener endpoints {sorted(missing)}')
@@ -77,7 +75,7 @@ def translate_path(app, db, slug_key, path):
     if rule.endpoint not in allowed_endpoints():
         return None
     if SLUG_ARGUMENT not in rule.arguments:
-        return decoded if rule.endpoint in UNHASHED_ENDPOINTS else None
+        return None
     remote = args[SLUG_ARGUMENT]
     if remote == RECENTS_PATH and rule.endpoint in RECENTS_ENDPOINTS:
         return decoded

@@ -190,9 +190,9 @@ def test_settings_section_masks_unknown_public_host_as_private_host():
 
 
 def test_settings_section_still_redacts_instance_host_to_domain():
-    doc = {'settings': {'opmlModifiedUrl': 'https://feeds.example.com/opml/modified.opml?key=abc'}}
+    doc = {'settings': {'llmApiUrl': 'https://feeds.example.com'}}
     result = redact_config(doc, instance_hosts=frozenset({'feeds.example.com'}))
-    assert result == {'settings': {'opmlModifiedUrl': 'https://<domain>'}}
+    assert result == {'settings': {'llmApiUrl': 'https://<domain>'}}
 
 
 def test_feeds_section_third_party_host_unaffected_by_provider_allowlist():

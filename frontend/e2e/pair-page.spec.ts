@@ -39,7 +39,7 @@ async function mount(page: Page, mode: Mode = {}) {
       if (mode.expired) return route.fulfill({ status: 404, json: { error: 'Not found', status: 404 } });
       return route.fulfill({ json: {
         ipBase: IP_BASE, nameBase: NAME_BASE, healthPath: '/api/v1/health', expiresAt: '2026-12-19T12:10:00Z',
-        feeds: mode.feeds ?? FEEDS, opmlPath: mode.opml === false ? null : `/opml/modified.opml?key=${KEY}`,
+        feeds: mode.feeds ?? FEEDS,
       } });
     }
     const art = url.pathname.match(/^\/api\/v1\/feeds\/([^/]+)\/artwork$/);
@@ -75,7 +75,6 @@ test.describe('pairing page', () => {
     await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
     for (const href of await subscribeHrefs(page)) expect(href).toContain('192.0.2.10:8000/');
     for (const href of await subscribeHrefs(page)) expect(href).not.toContain('example-mac.local');
-    await expect(page.getByRole('link', { name: 'All feeds as one file (OPML)' })).toHaveAttribute('href', `${IP_BASE}/opml/modified.opml?key=${KEY}`);
     expect(nameHits).toEqual(['/api/v1/health']);
     await expect.poll(() => posts).toEqual([{ address: 'ip' }]);
     await shoot(page, `feeds-${SCHEME}-${page.viewportSize()!.width}`, 'pair');
@@ -85,7 +84,6 @@ test.describe('pairing page', () => {
     const { posts } = await mount(page, { nameOk: true });
     await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
     for (const href of await subscribeHrefs(page)) expect(href).toContain('example-mac.local:8000/');
-    await expect(page.getByRole('link', { name: 'All feeds as one file (OPML)' })).toHaveAttribute('href', `${NAME_BASE}/opml/modified.opml?key=${KEY}`);
     await expect.poll(() => posts).toEqual([{ address: 'name' }]);
   });
 
@@ -99,9 +97,8 @@ test.describe('pairing page', () => {
   });
 
   test('empty state', async ({ page }) => {
-    await mount(page, { feeds: [], opml: false });
+    await mount(page, { feeds: [] });
     await expect(page.getByText('No feeds yet. Add a podcast in MinusPod on your Mac first.')).toBeVisible();
-    await expect(page.getByRole('link', { name: /OPML/ })).toBeHidden();
     await shoot(page, `empty-${SCHEME}-${page.viewportSize()!.width}`, 'pair');
   });
 
@@ -116,7 +113,7 @@ test.describe('pairing page', () => {
     await mount(page);
     await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
     const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-    for (const el of await page.locator('.feed .btn, #opml').all()) {
+    for (const el of await page.locator('.feed .btn').all()) {
       const box = (await el.boundingBox())!;
       if (coarse) { expect(box.height).toBeGreaterThanOrEqual(44); expect(box.width).toBeGreaterThanOrEqual(44); }
     }

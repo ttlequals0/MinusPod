@@ -5,7 +5,6 @@
   var statusEl = document.getElementById('status');
   var helpEl = document.getElementById('help');
   var listEl = document.getElementById('feeds');
-  var opmlRow = document.getElementById('opml-row');
   var apiRoot = new URL('../api/v1/app/pairing/' + encodeURIComponent(token), location.href).href;
   var isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -104,10 +103,6 @@
     statusEl.hidden = true;
     helpEl.hidden = false;
     data.feeds.forEach(function (feed) { listEl.append(feedRow(feed, base)); });
-    if (data.opmlPath) {
-      document.getElementById('opml').href = join(base, data.opmlPath);
-      opmlRow.hidden = false;
-    }
   }
 
   function failed(err) {

@@ -48,7 +48,6 @@ def test_remote_feed_url_hashes_the_slug_and_keeps_recents_fixed():
     (f'{LOCAL}/a/cover-minuspod-1a2b3c4d.jpg?key={KEY}', f'/{h("a")}/cover-minuspod-1a2b3c4d.jpg?key={KEY}'),
     (f'{LOCAL}/recents/cover-minuspod.jpg', '/recents/cover-minuspod.jpg'),
     (f'{LOCAL}/recents', '/recents'),
-    (f'{LOCAL}/opml/modified.opml?key={KEY}', f'/opml/modified.opml?key={KEY}'),
     (f'/episodes/a/{EP}/chapter-images/{"0" * 64}.jpg', f'/episodes/{h("a")}/{EP}/chapter-images/{"0" * 64}.jpg'),
 ])
 def test_feed_links_map_to_the_remote_form(local, remote):

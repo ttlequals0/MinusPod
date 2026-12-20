@@ -103,7 +103,7 @@ def _assert_bare_404(resp):
 def test_allowlist_is_exactly_the_feed_endpoints():
     assert FEED_LISTENER_ENDPOINTS == {
         'serve_rss', 'serve_episode', 'serve_transcript_vtt', 'serve_chapters_json',
-        'serve_chapter_image', 'serve_episode_artwork', 'serve_opml', 'serve_minuspod_cover',
+        'serve_chapter_image', 'serve_episode_artwork', 'serve_minuspod_cover',
         'api.get_artwork',
     }
     assert FEED_LISTENER_ENDPOINTS <= set(app.view_functions)
@@ -127,6 +127,7 @@ def test_every_rule_is_blocked_unless_allowlisted_get_head(feed_client):
 @pytest.mark.parametrize('method,path', [
     ('GET', '/ui/'), ('GET', '/ui'), ('GET', '/'), ('POST', '/api/v1/auth/login'),
     ('GET', '/api/v1/health'), ('GET', '/health'), ('POST', '/api/v1/feeds/x/artwork'),
+    ('GET', '/opml/modified.opml'), ('GET', '/opml/original.opml?key=' + 'e' * 64),
     ('GET', '/static/ui/index.html'), ('GET', '/no/such/path'), ('GET', '/favicon.ico'),
     ('GET', '/api/v1/feeds/x/episodes/not-a-valid-id'),
     ('GET', '/api/v1/feeds/BAD SLUG!/episodes'),

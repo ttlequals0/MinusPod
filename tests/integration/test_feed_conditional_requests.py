@@ -173,27 +173,3 @@ def test_errors_carry_no_etag(client):
         r = client.get(f'/{SLUG}')
     assert r.status_code == 503
     assert 'ETag' not in r.headers
-
-
-def test_opml_etag_and_304(client):
-    _set_auth(True)
-    for gzip in (False, True):
-        enc = {'Accept-Encoding': 'gzip'} if gzip else {}
-        r = client.get(f'/opml/modified.opml?key={KEY}', headers=enc)
-        assert r.status_code == 200
-        etag = r.headers['ETag']
-        assert re.match(r'^"[0-9a-f]{64}(:gzip)?"$', etag)
-        again = client.get(f'/opml/modified.opml?key={KEY}',
-                           headers={'If-None-Match': etag, **enc})
-        assert again.status_code == 304
-        assert again.get_data() == b''
-        assert again.headers['Cache-Control'] == 'private, no-cache'
-
-
-def test_opml_errors_carry_no_etag(client):
-    _set_auth(True)
-    r = client.get('/opml/modified.opml', headers={'If-None-Match': '"x"'})
-    assert r.status_code == 401
-    assert 'ETag' not in r.headers
-    _set_auth(False)
-    assert client.get('/opml/modified.opml').status_code == 404

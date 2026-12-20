@@ -45,7 +45,7 @@ async function mockApi(page: Page, opts: Mock = {}) {
     let body: unknown;
     if (p === '/settings/culvert' && method === 'PUT') return opts.put?.(route);
     if (p === '/settings/culvert/server-url' && opts.put) return opts.put(route);
-    if (p === '/settings') body = { ...settingsFixture(), opmlModifiedUrl: 'https://your-server:8000/opml?key=example', opmlOriginalUrl: null, remoteOpmlModifiedUrl: opts.culvert?.active ? 'https://culvert.example.com/r/0123456789abcdef/opml?key=example' : null, ...opts.settings };
+    if (p === '/settings') body = { ...settingsFixture(), ...opts.settings };
     else if (p === '/settings/culvert') body = opts.culvert ?? culvertOff;
     else if (p === '/settings/gpodder') body = opts.gpodder ?? gpodderSettings;
     else if (p === '/settings/whisper-models') body = { models: [] };

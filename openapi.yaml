@@ -1061,50 +1061,6 @@ paths:
         '404':
           description: Missing, invalid or unsupported chapter image
 
-  /opml/{mode}.opml:
-    servers:
-      - url: /
-        description: Host root on the public feed domain (not under /api/v1)
-    get:
-      tags:
-        - Feeds
-      summary: OPML feed list for podcast apps' import-from-URL
-      description: |
-        App-level, key-gated OPML export served from the public feed domain so
-        podcast apps can import feeds directly by URL. Requires authenticated
-        feeds to be enabled and a valid feed key; returns 404 when feed auth is
-        disabled (the modified list is a bundle of keyed feed URLs and is never
-        served unauthenticated). The copyable URLs are surfaced by GET /settings
-        as opmlModifiedUrl / opmlOriginalUrl.
-      operationId: exportOpmlByUrl
-      parameters:
-        - name: mode
-          in: path
-          required: true
-          description: 'modified = MinusPod ad-free feed URLs; original = upstream source URLs'
-          schema:
-            type: string
-            enum: [modified, original]
-        - name: key
-          in: query
-          required: true
-          description: The global feed auth key
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OPML document, with an ETag
-          content:
-            text/xml:
-              schema:
-                type: string
-        '304':
-          description: The If-None-Match value matches the current ETag; no body
-        '401':
-          description: Missing or invalid feed key
-        '404':
-          description: Feed auth disabled, or unknown mode
-
   /feeds/{slug}:
     get:
       tags:
@@ -12143,7 +12099,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ipBase, nameBase, healthPath, expiresAt, feeds, opmlPath]
+                required: [ipBase, nameBase, healthPath, expiresAt, feeds]
                 properties:
                   ipBase: { type: string, description: 'Address this request used, or the canonical address' }
                   nameBase:
@@ -12160,9 +12116,6 @@ paths:
                         slug: { type: string }
                         title: { type: string }
                         path: { type: string, description: 'Path and query, relative to a base address' }
-                  opmlPath:
-                    type: [string, 'null']
-                    description: Modified-feeds OPML path with key, null while feed auth is off
         '404':
           description: Unknown or expired token, or not running under the Mac app
           content:
@@ -23237,15 +23190,6 @@ components:
         feedAuthKey:
           type: [string, 'null']
           description: Global feed auth key (64 hex chars) carried as ?key= on feed/episode URLs and embedded in the badged cover path token; null until first enable.
-        opmlModifiedUrl:
-          type: [string, 'null']
-          description: Copyable public URL for importing modified (ad-free) feeds by URL; null when feed auth is disabled.
-        opmlOriginalUrl:
-          type: [string, 'null']
-          description: Copyable public URL for importing original (upstream) feeds by URL; null when feed auth is disabled.
-        remoteOpmlModifiedUrl:
-          type: [string, 'null']
-          description: The modified-feeds OPML import URL through Culvert; null unless Culvert is active and feed auth is on.
         minCutConfidence:
           type: object
           properties:

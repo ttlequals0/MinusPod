@@ -121,7 +121,6 @@ def app_pairing_feeds(token):
         'healthPath': '/api/v1/health',
         'expiresAt': expires_at,
         'feeds': feeds,
-        'opmlPath': modified_feed_url('', 'opml/modified.opml', key) if key else None,
     }))
 
 

@@ -43,12 +43,3 @@ def test_unknown_feed_episode_probe_logs_info(client, caplog):
         resp = client.get('/episodes/no-such-feed/a1b2c3d4e5f6.mp3')
     assert resp.status_code == 404
     assert _levels(caplog, 'Feed not found for episode') == ['INFO']
-
-
-def test_opml_bad_key_logs_info(client, caplog):
-    db.set_setting('feed_auth_enabled', 'true', is_default=False)
-    db.set_setting('feed_auth_key', KEY, is_default=False)
-    with caplog.at_level('DEBUG', logger='podcast.feed'):
-        resp = client.get(f'/opml/modified.opml?key={WRONG_KEY}')
-    assert resp.status_code == 401
-    assert _levels(caplog, 'no auth key provided or is invalid') == ['INFO']

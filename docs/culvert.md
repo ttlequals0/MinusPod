@@ -37,7 +37,7 @@ Culvert adds a second address next to the one MinusPod already has, so turning i
 
 ## What it does not do
 
-- It gives no access to the web interface or the REST API. A relayed request can reach only what the [feed-only port](security-and-storage.md#feed-only-port) serves: the feed, episode audio, transcripts, chapters, artwork and the OPML export, and only with GET and HEAD.
+- It gives no access to the web interface or the REST API. A relayed request can reach only what the [feed-only port](security-and-storage.md#feed-only-port) serves: the feed, episode audio, transcripts, chapters and artwork, and only with GET and HEAD.
 - It serves nothing while your server is off. The relay keeps no copy of a feed or an episode.
 - It has no accounts and no sign-up.
 - It does not hide traffic from the relay operator (see below).

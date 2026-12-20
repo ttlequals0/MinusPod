@@ -9,7 +9,7 @@ from werkzeug.exceptions import HTTPException
 
 from config import valid_server_url
 from culvert_dispatch import (
-    RECENTS_ENDPOINTS, SLUG_ARGUMENT, UNHASHED_ENDPOINTS, allowed_endpoints,
+    RECENTS_ENDPOINTS, SLUG_ARGUMENT, allowed_endpoints,
 )
 from culvert_identity import IdentityResult, IdentityState, load_identity
 from culvert_slug import RECENTS_PATH, slug_hash
@@ -125,14 +125,13 @@ def to_remote(url: str, local_base: str, address: RemoteAddress, adapter=None) -
         return url
     if rule.endpoint not in allowed_endpoints():
         return url
-    if SLUG_ARGUMENT in rule.arguments:
-        hashed = remote_slug(address.slug_key, args[SLUG_ARGUMENT], rule.endpoint)
-        built = rule.build({**args, SLUG_ARGUMENT: hashed}, append_unknown=False)
-        if not built:
-            return url
-        path = built[1]
-    elif rule.endpoint not in UNHASHED_ENDPOINTS:
+    if SLUG_ARGUMENT not in rule.arguments:
         return url
+    hashed = remote_slug(address.slug_key, args[SLUG_ARGUMENT], rule.endpoint)
+    built = rule.build({**args, SLUG_ARGUMENT: hashed}, append_unknown=False)
+    if not built:
+        return url
+    path = built[1]
     return f'{address.base}{path}{sep}{query}'
 
 

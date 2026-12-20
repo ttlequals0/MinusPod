@@ -58,7 +58,7 @@ Mac app pairing routes (404 unless the server was started by the macOS app). Non
 
 - `POST /api/v1/app/pairing` - Mint a 10-minute pairing token. Launcher only: the TCP peer must be loopback and `X-MinusPod-Launcher-Secret` must match, else 403. Returns 201 with `token`, `expiresAt` and `path` (`/pair/<token>`). Only a hash of the token is stored.
 - `GET /api/v1/app/pairing` - Same guard. Returns `ipPaired`, true once any phone reported that it uses the Mac's IP address.
-- `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `expiresAt`, `feeds` (`slug`, `title`, `path`) and `opmlPath` (null while feed auth is off). Paths are relative to a base and carry `?key=` while feed auth is on. While Culvert is on and usable, `ipBase` is the remote address, `nameBase` is null and the paths are the remote ones. 404 for an unknown or expired token.
+- `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `expiresAt`, and `feeds` (`slug`, `title`, `path`). Paths are relative to a base and carry `?key=` while feed auth is on. While Culvert is on and usable, `ipBase` is the remote address, `nameBase` is null and the paths are the remote ones. 404 for an unknown or expired token.
 - `POST /api/v1/app/pairing/{token}/address` - Body `{"address": "ip"}` or `{"address": "name"}`. Returns 204. `ip` sets the flag that `ipPaired` reports; `name` never clears it. 400 for another body.
 - `GET /api/v1/app/culvert` - Same launcher guard. Returns `enabled` and the Culvert connection `state` (`disabled` while off, `unknown` when no worker reports).
 - `POST /api/v1/app/culvert/reconnect` - Same guard. Asks the Culvert client to reconnect. A client in a reconnect wait skips the rest of it. A live connection is pinged and kept, with its streams, when the relay answers within 5 s; otherwise it is replaced at once. Returns 202 `{"requested": true}`, or 200 `{"requested": false}` while Culvert is off. A relay-imposed wait (limited, version not supported) is kept.
@@ -706,7 +706,7 @@ curl -H "Authorization: Bearer mp_your-token-here" \
 - `GET /api/v1/auth/tokens` lists active tokens (id, name, prefix, `createdAt`, `lastUsedAt`). `DELETE /api/v1/auth/tokens/{id}` revokes one and `DELETE /api/v1/auth/tokens` revokes all of them (session only). `lastUsedAt` updates at most every 5 minutes.
 - Changing the password revokes tokens unless the request sends `"revokeApiTokens": false` (`PUT /api/v1/auth/password`); the response reports `apiTokensRevoked`. Removing the password always revokes all of them. `DELETE /api/v1/auth/tokens` revokes them without a password change.
 
-Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-key responses) carry `feedUrl`, the local address, and `remoteFeedUrl`, the Culvert address, which is `null` while Culvert is not active. `GET /api/v1/settings` adds `remoteOpmlModifiedUrl` next to `opmlModifiedUrl`.
+Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-key responses) carry `feedUrl`, the local address, and `remoteFeedUrl`, the Culvert address, which is `null` while Culvert is not active.
 
 ### Public feed-domain routes
 
@@ -715,7 +715,7 @@ A handful of routes live on the feed domain itself, outside `/api/v1`, and are n
 - `GET /episodes/{slug}/{episodeId}/artwork` - Serve a cached per-episode cover. Sends an `ETag` and `Cache-Control: no-cache`. This is the URL a local feed's per-item `<itunes:image>` points at.
   - Local-feed episodes get one whenever an upload, import or embedded-artwork extraction cached one. It never fetches on demand: 404 if nothing is cached.
 
-A request that arrives through Culvert gets the same documents with every link to this instance rewritten to the remote form: the Culvert base replaces the local base and each show slug becomes its 16-character hash. This covers the RSS feed (enclosures, covers, transcript, chapters and episode artwork links), `chapters.json` chapter images and the OPML routes. The cached feed is not changed, and the local response is the same as before. Responses served through Culvert carry their own `ETag`, so a shared cache never confuses them with the local copy. Links to the admin UI, such as the review links some feeds put in episode notes, stay local.
+A request that arrives through Culvert gets the same documents with every link to this instance rewritten to the remote form: the Culvert base replaces the local base and each show slug becomes its 16-character hash. This covers the RSS feed (enclosures, covers, transcript, chapters and episode artwork links), and `chapters.json` chapter images. The cached feed is not changed, and the local response is the same as before. Responses served through Culvert carry their own `ETag`, so a shared cache never confuses them with the local copy. Links to the admin UI, such as the review links some feeds put in episode notes, stay local.
 
 All of these are gated by the feed auth key the same way as the RSS feed itself when Authenticated feeds is on; see [Security > Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
 

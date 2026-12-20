@@ -84,7 +84,7 @@ MINUSPOD_TRUSTED_PROXY_COUNT=1
 
 Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over the Compose network, so no host port needs publishing for that. To reach it from the host, uncomment the feed-port mapping in the compose file.
 
-- Served on it, GET and HEAD only: the feed (`/<slug>`), episode audio, `.vtt` transcripts, `/chapters.json` and chapter images. Also served, GET and HEAD only: episode artwork, the MinusPod cover image, the OPML export (`/opml/<mode>.opml`, which still needs a feed key as before) and `/api/v1/feeds/<slug>/artwork`.
+- Served on it, GET and HEAD only: the feed (`/<slug>`), episode audio, `.vtt` transcripts, `/chapters.json` and chapter images. Also served, GET and HEAD only: episode artwork, the MinusPod cover image and `/api/v1/feeds/<slug>/artwork`.
 - Everything else on it returns an empty 404: `/ui`, the rest of `/api`, `/health`, `/api/v1/health`, the favicon, static files, unknown paths and every method other than GET and HEAD. No session or CSRF cookie is set there.
 - The port is read from the connection's socket, so a `Host` or `X-Forwarded-Host` header cannot make a request count as arriving on the main port.
 - Off when unset. With `GUNICORN_BIND` unset, the app binds `0.0.0.0:$MINUSPOD_PORT` and `0.0.0.0:$MINUSPOD_FEED_PORT`. With `GUNICORN_BIND` set, it is used as written, so list an address on the feed port there too; startup logs a warning if none is. An invalid value, one equal to `MINUSPOD_PORT`, or a `GUNICORN_BIND` with no address on another port stops startup. Unix sockets are not supported.
@@ -275,16 +275,9 @@ Compose deployments disable unauthenticated just-in-time processing (`MINUSPOD_A
 
 ### Getting the feeds into an app
 
-The OPML Export controls (Settings > Data and security > Data management) give two ways to move your subscriptions:
-
-- **Download file** saves an `.opml` you import from your device.
-- **Copy URL** copies a link the app can pull directly, for apps that support "import from URL." The link points at a key-gated route on the feed domain (`/opml/modified.opml?key=...`). The button only appears when authenticated feeds is on. A request without the key 404s.
-
-Both are offered for modified feeds (MinusPod ad-free URLs) and original feeds (upstream source URLs).
+The OPML export controls (Settings > Data and security > Data management) save an `.opml` file you import from your device, for modified feeds (MinusPod ad-free URLs) or original feeds (upstream source URLs). Both need a signed-in session. The feed domain serves no OPML address, so a feed key cannot fetch your feed list.
 
 With the Cloudflare WAF rule above, key-gated fetching is unaffected: the cover URL still ends in `.jpg` and query strings are not part of the matched path.
-
-Caveat for Copy URL: the `/opml/` path lives on the feed domain behind that rule, so an app fetching it must get past your UA/path filter. If an app's import-from-URL is blocked, allow the `/opml/` path (or that app's user agent) in the rule.
 
 ## Data storage
 

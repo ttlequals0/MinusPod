@@ -5,7 +5,6 @@ import logging
 import mimetypes
 import os
 import re
-import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -102,12 +101,11 @@ from main_app.shared_state import episode_lookup_cache, episode_lookup_key, look
 # safe. Replaces the positional tuple from _get_components().
 from main_app import db, storage, rss_parser, status_service
 from main_app.feed_auth import (
-    KEY_RE, SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
+    SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
     feed_auth_enabled, require_feed_key,
 )
 from utils.feed_listener import is_culvert_request
 from utils.http import client_ip, redact_feed_credentials
-from utils.opml import build_opml_xml
 
 # Resolved once at registration time
 STATIC_DIR = None
@@ -191,7 +189,6 @@ PUBLIC_FEED_ENDPOINTS = frozenset({
     'serve_chapters_json',
     'serve_chapter_image',
     'serve_episode_artwork',
-    'serve_opml',
     'serve_minuspod_cover',
     'favicon',
     'apple_touch_icon',
@@ -1090,41 +1087,6 @@ def register_routes(app):
         response = image_response(*result)
         response.headers['Access-Control-Allow-Origin'] = '*'
         return response
-
-    @app.route('/opml/<mode>.opml')
-    @log_request_detailed
-    def serve_opml(mode):
-        """Serve the feed list as OPML for podcast apps' import-from-URL.
-
-        App-level (public feed domain). Auth is inlined, not the shared
-        @require_feed_key, because this route must 404 when feed auth is off
-        instead of serving keyless like the RSS routes. active_feed_key is read
-        once and drives everything, so a mid-request toggle cannot let a keyless
-        caller reach the keyed feed list.
-        """
-        if mode not in ('modified', 'original'):
-            abort(404)
-        key = active_feed_key(db)  # None when feed auth off or no key stored
-        if not key:
-            abort(404)
-        supplied = request.args.get('key') or ''
-        # KEY_RE prefilter: compare_digest raises on non-ASCII input.
-        if not (KEY_RE.fullmatch(supplied)
-                and secrets.compare_digest(supplied, key)):
-            # INFO for the same reason as require_feed_key: an unauthenticated
-            # OPML fetch is expected traffic, not an operator problem.
-            feed_logger.info(
-                f"GET {redact_feed_credentials(request.path)} 401 "
-                f"no auth key provided or is invalid "
-                f"[{client_ip()}]")
-            abort(401)
-        remote = _remote_address_or_503() if is_culvert_request() else None
-        xml = build_opml_xml(db.get_all_podcast_rows(), mode, remote.base if remote else served_base_url(), key,
-                             slug_key=remote.slug_key if remote else None)
-        feed_logger.info(f"Served OPML via URL (mode={mode})")
-        # mimetype (not content_type): Werkzeug appends charset=utf-8 for
-        # text/*; passing the charset here too would double it.
-        return _conditional_feed_response(xml, 'text/xml')
 
     @app.route('/<slug>/cover-minuspod.jpg')
     @app.route('/<slug>/cover-minuspod-<token>.jpg')

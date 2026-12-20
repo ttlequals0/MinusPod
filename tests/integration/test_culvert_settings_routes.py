@@ -271,13 +271,10 @@ def test_feed_objects_carry_both_addresses(client, db):
     assert client.get(f'/api/v1/feeds/{SLUG}').get_json()['remoteFeedUrl'] is None
 
 
-def test_the_settings_payload_carries_the_remote_opml_url(client, db):
-    assert client.get('/api/v1/settings').get_json()['remoteOpmlModifiedUrl'] is None
+def test_the_settings_payload_carries_no_opml_address(client, db):
     post(client, '/enable')
-    address = ident(db).identity
-    key = db.get_setting('feed_auth_key')
-    assert client.get('/api/v1/settings').get_json()['remoteOpmlModifiedUrl'] == (
-        f'https://culvert.minuspod.app/r/{address.route_token}/opml/modified.opml?key={key}')
+    payload = client.get('/api/v1/settings').get_json()
+    assert not {k for k in payload if 'opml' in k.lower()}
 
 
 def test_opml_export_defaults_to_local_and_remote_needs_an_active_culvert(client, db):

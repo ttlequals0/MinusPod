@@ -335,25 +335,11 @@ def test_remote_serving_answers_503_when_culvert_is_off(world):
     assert resp.status == 503
 
 
-def test_opml_through_culvert_has_remote_hashed_feed_urls(world):
-    resp = remote_get('/opml/modified.opml')
-    assert resp.status == 200
-    xml = body(resp).decode()
-    urls = re.findall(r'xmlUrl="([^"]+)"', xml)
-    assert len(urls) >= len(SLUGS)
-    assert all(u.startswith(_identity().base + '/') and BASE not in u for u in urls)
-    assert f'{_identity().base}/{h(SLUG)}?key={KEY}' in urls
-    for slug in SLUGS:
-        assert SLUG not in ''.join(u for u in urls if h(slug) in u)
-    original = remote_get('/opml/original.opml')
-    assert original.status == 200
-    assert BASE not in body(original).decode()
-
-
-def test_local_opml_is_unchanged(world):
-    resp = local_get('/opml/modified.opml')
-    assert resp.status_code == 200
-    assert f'xmlUrl="{BASE}/{SLUG}?key={KEY}"' in resp.get_data(as_text=True)
+@pytest.mark.parametrize('mode', ['modified', 'original'])
+def test_the_opml_address_is_gone_locally_and_through_culvert(world, mode):
+    assert remote_get(f'/opml/{mode}.opml').status == 404
+    assert local_get(f'/opml/{mode}.opml').status_code == 404
+    assert local_get(f'/opml/{mode}.opml?key={KEY}').status_code == 404
 
 
 def test_non_empty_url_prefix(world):

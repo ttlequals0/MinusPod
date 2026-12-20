@@ -149,7 +149,7 @@ def test_feed_list_with_feed_auth_on(client):
     assert body['healthPath'] == '/api/v1/health'
     assert body['expiresAt'] == '2026-12-19T12:10:00Z'
     assert {'slug': SLUG, 'title': 'Example Podcast', 'path': f'/{SLUG}?key={KEY}'} in body['feeds']
-    assert body['opmlPath'] == f'/opml/modified.opml?key={KEY}'
+    assert 'opmlPath' not in body
 
 
 def test_feed_list_with_feed_auth_off(client):
@@ -157,7 +157,7 @@ def test_feed_list_with_feed_auth_off(client):
     token = _mint(client)['token']
     body = client.get(f'/api/v1/app/pairing/{token}').get_json()
     assert {'slug': SLUG, 'title': 'Example Podcast', 'path': f'/{SLUG}'} in body['feeds']
-    assert body['opmlPath'] is None
+    assert 'opmlPath' not in body
     assert body['ipBase'] == CANONICAL
 
 
@@ -191,7 +191,7 @@ def test_feed_list_hands_out_remote_addresses_while_culvert_is_usable(client, cu
     assert body['ipBase'] == address.base and body['nameBase'] is None
     assert {'slug': SLUG, 'title': 'Example Podcast',
             'path': f'/{slug_hash(identity.slug_key, SLUG)}?key={KEY}'} in body['feeds']
-    assert body['opmlPath'] == f'/opml/modified.opml?key={KEY}'
+    assert 'opmlPath' not in body
 
 
 def test_feed_list_stays_local_while_culvert_is_off_or_unusable(client, culvert):

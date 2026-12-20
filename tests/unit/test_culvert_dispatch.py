@@ -100,7 +100,6 @@ EXPECTED_SHAPES = {
     'serve_chapters_json': ['/episodes/<slug>/<episode_id>/chapters.json'],
     'serve_chapter_image': ['/episodes/<slug>/<episode_id>/chapter-images/<filename>'],
     'serve_episode_artwork': ['/episodes/<slug>/<episode_id>/artwork'],
-    'serve_opml': ['/opml/<mode>.opml'],
     'serve_minuspod_cover': [
         '/<slug>/cover-minuspod.jpg', '/<slug>/cover-minuspod-<token>.jpg',
         '/episodes/<slug>/cover-minuspod.jpg', '/episodes/<slug>/cover-minuspod-<token>.jpg'],
@@ -137,8 +136,6 @@ def test_new_allowlisted_endpoint_without_a_slug_fails_loudly():
     (f'/episodes/{h(SLUG)}/cover-minuspod.jpg', f'/episodes/{SLUG}/cover-minuspod.jpg'),
     (f'/episodes/{h(SLUG)}/cover-minuspod-{"d" * 8}.jpg', f'/episodes/{SLUG}/cover-minuspod-{"d" * 8}.jpg'),
     (f'/api/v1/feeds/{h(SLUG)}/artwork', f'/api/v1/feeds/{SLUG}/artwork'),
-    ('/opml/modified.opml', '/opml/modified.opml'),
-    ('/opml/original.opml', '/opml/original.opml'),
     ('/recents', '/recents'),
     ('/recents/cover-minuspod.jpg', '/recents/cover-minuspod.jpg'),
     ('/episodes/recents/cover-minuspod-' + 'e' * 8 + '.jpg', '/episodes/recents/cover-minuspod-' + 'e' * 8 + '.jpg'),
@@ -201,8 +198,6 @@ def test_transcript_chapters_artwork_and_opml():
     assert art.status == 200 and art.headers['content-type'] == 'image/jpeg'
     cover = call(f'/{h(SLUG)}/cover-minuspod.jpg')
     assert cover.status == 200 and cover.headers['content-type'] == 'image/jpeg'
-    opml = call('/opml/modified.opml')
-    assert opml.status == 200 and b'<opml' in body(opml)
 
 
 def test_gzip_passes_through_once():
@@ -221,7 +216,7 @@ def test_only_get_and_head(method):
 
 def test_response_headers_are_allowlisted_and_never_set_cookies():
     storage.save_transcript_vtt(SLUG, EP, 'WEBVTT\n\n')
-    for path in (f'/{h(SLUG)}', f'/episodes/{h(SLUG)}/{EP}.mp3', f'/episodes/{h(SLUG)}/{EP}.vtt', '/opml/modified.opml'):
+    for path in (f'/{h(SLUG)}', f'/episodes/{h(SLUG)}/{EP}.mp3', f'/episodes/{h(SLUG)}/{EP}.vtt',):
         resp = call(path)
         assert set(resp.headers) <= cd.RESPONSE_HEADERS
         assert 'set-cookie' not in resp.headers and 'vary' not in resp.headers
@@ -429,7 +424,6 @@ ROUTE_URLS = {
     'episode_art': lambda: f'/episodes/{h(SLUG)}/{EP}/artwork',
     'cover': lambda: f'/{h(SLUG)}/cover-minuspod.jpg',
     'artwork': lambda: f'/api/v1/feeds/{h(SLUG)}/artwork',
-    'opml': lambda: '/opml/modified.opml',
 }
 
 
@@ -476,8 +470,6 @@ def test_valid_global_and_scoped_keys_work_through_culvert(public):
         assert call(f'/{h(SLUG)}', query=f'key={token}').status == 200
         assert call(f'/episodes/{h(SLUG)}/{EP}.mp3', query=f'key={token}', headers={'Range': 'bytes=0-1'}).status == 206
     assert call(f'/{h(OTHER)}', query=f'key={scoped}').status == 401
-    assert call('/opml/modified.opml', query=f'key={KEY}').status == 200
-    assert call('/opml/modified.opml', query=f'key={scoped}').status == 401
 
 
 def test_culvert_with_feed_auth_off_still_needs_a_stored_valid_key():
