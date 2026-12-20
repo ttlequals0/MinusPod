@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 
 import culvert_identity
+import secrets_crypto
 import culvert_status_store as store
 from culvert_client import RotationOutcome, RotationResult
 from culvert_lifecycle import CulvertService
@@ -19,6 +20,12 @@ def pair(temp_db, temp_dir):
     """Two handles on one database file, standing in for the leader and another worker."""
     other = _new_isolated_database(temp_dir)
     yield temp_db, other
+
+
+def _identity_fingerprint(db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert-status')
+    secrets_crypto.reset_cache()
+    return store.fingerprint(culvert_identity.ensure_identity(db).identity)
 
 
 def publish(db, status):
@@ -222,15 +229,27 @@ def test_leader_tick_wakes_the_client_for_a_reconnect_request(pair, monkeypatch)
 
 @pytest.mark.parametrize('contract, expected', [
     ('0.1.0', False), ('0.2.0', True), ('0.10.0', True), ('1.0.0', False), ('junk', False), (None, False)])
-def test_add_page_needs_a_reported_contract_of_0_2_0_or_newer_in_the_same_major(pair, contract, expected):
+def test_add_page_needs_a_reported_contract_of_0_2_0_or_newer_in_the_same_major(pair, contract, expected, monkeypatch):
     leader, worker = pair
+    address = _identity_fingerprint(leader, monkeypatch)
     status = CulvertStatus()
     status.connected(21, contract)
-    publish(leader, status)
+    store.StatusPublisher(leader).publish(status.snapshot(), address)
     assert store.status_view(worker, True, True)['addPage'] is expected
     assert store.add_page(worker, True) is expected
     assert store.status_view(worker, False, True)['addPage'] is False
-    assert store.load_history(worker, 'abc')[2] == contract
+    assert store.load_history(worker, address)[2] == contract
+
+
+def test_add_page_is_false_once_the_address_changes_until_the_leader_republishes(pair, monkeypatch):
+    leader, worker = pair
+    status = CulvertStatus()
+    status.connected(21, '0.2.0')
+    store.StatusPublisher(leader).publish(status.snapshot(), _identity_fingerprint(leader, monkeypatch))
+    assert store.add_page(worker, True) is True
+    culvert_identity.reset_identity(leader)
+    assert store.add_page(worker, True) is False
+    assert store.status_view(worker, True, True)['addPage'] is False
 
 
 def test_add_page_is_false_before_the_leader_reports_anything(pair):

@@ -5,6 +5,7 @@ import logging
 import uuid
 from datetime import timedelta
 
+from culvert_identity import load_identity
 from culvert_status import State, clamp_idle_expiry_days
 from utils.contract_version import version_compatible
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
@@ -44,6 +45,13 @@ def _load(db, key) -> dict:
 def add_page_supported(contract) -> bool:
     """True when the relay's reported contract version serves the /add page; unknown or older is False."""
     return version_compatible(contract, ADD_PAGE_CONTRACT) is True
+
+
+def _serves_add_page(db, row) -> bool:
+    """add_page_supported for the stored contract, only while it was observed on the current address."""
+    if not add_page_supported(row.get('relayContract')):
+        return False
+    return row.get('identity') == fingerprint(load_identity(db).identity)
 
 
 def load_history(db, current_fingerprint) -> tuple[str | None, int | None, str | None]:
@@ -142,13 +150,13 @@ def status_view(db, enabled, identity_exists) -> dict:
         'rotationPending': bool(row.get('rotationPending')) and enabled,
         'expiresAt': _expires_at(last_connected, days) if identity_exists and not enabled else None,
         'rotation': rotation_view(db),
-        'addPage': enabled and add_page_supported(row.get('relayContract')),
+        'addPage': enabled and _serves_add_page(db, row),
     }
 
 
 def add_page(db, enabled) -> bool:
     """Just the addPage flag of status_view."""
-    return enabled and add_page_supported(_load(db, STATUS_SETTING).get('relayContract'))
+    return enabled and _serves_add_page(db, _load(db, STATUS_SETTING))
 
 
 def request_rotation(db) -> str:

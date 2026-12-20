@@ -316,7 +316,8 @@ def test_exempt_endpoints_are_real_routes():
 def _publish_contract(contract):
     status = CulvertStatus()
     status.connected(30, contract)
-    culvert_status_store.StatusPublisher(app_db).publish(status.snapshot(), 'abc')
+    culvert_status_store.StatusPublisher(app_db).publish(
+        status.snapshot(), culvert_status_store.fingerprint(load_identity(app_db).identity))
 
 
 def test_pairing_reports_add_page_only_for_a_remote_address_on_a_new_enough_relay(client, culvert):
