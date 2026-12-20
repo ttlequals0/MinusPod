@@ -38,6 +38,7 @@ release notes.
 ### Security
 
 - First-run setup without a token now needs a direct connection: no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP` or `Via`) and a `Host` of `localhost` or a loopback IP. A request that reaches MinusPod through a same-host proxy or Docker bridge under a public or LAN name needs the setup token.
+- Changing the AdSieve server to a different host clears the instance ID and drops Receive and contribute to Receive only, so nothing is submitted to the new server under the old identity. Unsent votes and submissions were already discarded on a host change. Choosing Receive and contribute again makes a new ID. A path-only change keeps both.
 
 ## [2.104.31] - 2026-12-19
 

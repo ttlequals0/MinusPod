@@ -283,3 +283,14 @@ def test_settings_hides_the_pause_unless_contributing(app_client, db, consent):
     assert app_client.get(URL).get_json()['writesPaused'] is not None
     db.set_setting('community_consent', consent, is_default=False)
     assert app_client.get(URL).get_json()['writesPaused'] is None
+
+
+def test_host_change_drops_contribute_and_clears_the_id_unless_the_same_request_opts_in(app_client, db):
+    assert _put(app_client, {'consent': 'contribute'}).status_code == 200
+    old_id = db.get_secret('community_instance_id')
+    assert old_id
+    assert _put(app_client, {'serverUrl': 'https://other.example.com'}).get_json()['consent'] == 'receive'
+    assert db.get_secret('community_instance_id') is None
+    resp = _put(app_client, {'serverUrl': 'https://third.example.com', 'consent': 'contribute'})
+    assert resp.get_json()['consent'] == 'contribute'
+    assert db.get_secret('community_instance_id') not in (None, old_id)
