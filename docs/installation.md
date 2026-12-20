@@ -38,7 +38,7 @@ The app suits on-demand use: open it when you want episodes processed and quit i
 1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
 2. Open the DMG and drag MinusPod to Applications.
 3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
-4. Choose an application password and save the encryption key. In the **Feed access** step, choose **Culvert relay (suggested)** for a public address that works on every phone, or **Local network only**. Culvert is preselected when secret encryption is set up. **Local network only** keeps the address the app supplies from the Mac's `.local` network name, for example `http://your-mac.local:8000`. See [Culvert](culvert.md).
+4. Choose an application password and save the encryption key. In the **Feed access** step, choose **Culvert relay (suggested)** for a public address, or **Local network only**. Culvert is preselected when secret encryption is set up. **Local network only** keeps the address the app supplies from the Mac's `.local` network name, for example `http://your-mac.local:8000`. See [Culvert](culvert.md).
 5. Choose an AI provider under Settings > AI and transcription, or finish later.
 6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For a phone, choose **Add to My Phone...** in the menu bar item and scan the QR code with the phone. The phone opens a page with a Subscribe link and a Copy button for every feed. The code works for 10 minutes, and the phone must be on the same network as the Mac.
 

@@ -64,7 +64,7 @@ The relay's own pages are the authority on these points: [privacy and retention]
 In Settings > Data and security, open **Culvert (feed relay)**.
 
 1. Switch **Use Culvert** on.
-2. Read the prompt, **Turn on Culvert?** It says that your feed address becomes public through the relay, that your feeds and audio pass through the relay, that the official relay keeps no copy and no record of what you listen to while another relay's operator decides what it keeps, that the server must stay on, and, when Authenticated feeds is off, that it will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
+2. Read the prompt, **Turn on Culvert?** It says the feed address becomes public through the relay, and that feeds and audio pass through it. The official relay keeps no copy and no record of what you listen to, while another relay's operator decides what it keeps. It also says the server must stay on and, when Authenticated feeds is off, that it will be turned on and local feed URLs will change once. It links to the acceptable use policy and the privacy statement.
 3. Select **Turn on Culvert**. MinusPod creates the address, connects and shows the connection state. See [Connection states](#connection-states).
 
 The first-run setup has the same choice in its **Feed access** step. See [Quick Start](installation.md#quick-start).
@@ -91,7 +91,7 @@ The address token is the same for every feed on this server and is created on fi
 
 ## Connection states
 
-The state shows in the Culvert section while Culvert is on. While it is off, no state is shown. While Culvert is on, the same state also shows under System status, in the System health list.
+The state shows in the Culvert section while Culvert is on, and not while it is off. It also shows under System status, in the System health list.
 
 | State | What it means | What to do |
 |---|---|---|
@@ -132,7 +132,7 @@ Rotate secret needs the Connected state. A note under the buttons reports the re
 
 ## Change the relay server
 
-The **Relay server** field holds the relay's address. The default is the official relay. Changing it to a different server is a reset: the address values are replaced, so nothing registered with one relay is ever presented to another, and every remote URL changes. MinusPod asks you to confirm first. The old relay forgets the old address on its own. With no address yet, or for the same server, the new value is only saved. **Reset to default** puts the relay server back to the default relay, with the same confirmation as any other server change.
+The **Relay server** field holds the relay's address. The default is the official relay. Changing it to a different server is a reset: the address values are replaced, so nothing registered with one relay is ever presented to another. Every remote URL changes. MinusPod asks you to confirm first. The old relay forgets the old address on its own. With no address yet, or for the same server, the new value is only saved. **Reset to default** puts the relay server back to the default relay, with the same confirmation as any other server change.
 
 The URL must use `https`. Plain `http` is accepted only for a loopback host.
 
@@ -176,7 +176,7 @@ The Mac app's first-run setup shows the **Feed access** step with two choices: *
 - Your server must be online. Nothing is served while it is off.
 - Resetting the address, or changing the relay server, breaks every remote subscription.
 - A subscription moved between local and remote must be re-added in the podcast app.
-- Culvert addresses have not been tested against each podcast app. [Local access](security-and-storage.md#local-access) describes which apps fetch from their own servers and so need a public address.
+- Culvert has not been tested against any podcast app. [Local access](security-and-storage.md#local-access) describes which apps fetch from their own servers and so need a public address.
 
 ## Troubleshooting
 

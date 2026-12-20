@@ -95,7 +95,7 @@ Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over t
 
 ### Culvert (feed relay)
 
-Culvert (Beta) is a third way to give podcast apps a public feed address, next to the [Cloudflare tunnel](#cloudflare-tunnel) and the [feed-only port](#feed-only-port). MinusPod connects out to a relay, so no port is opened and no tunnel or proxy is needed. It is off by default (Default: off). The full guide is [Culvert](culvert.md).
+Culvert (Beta) is a third way to give podcast apps a public feed address, next to the [Cloudflare tunnel](#cloudflare-tunnel) and the [feed-only port](#feed-only-port). MinusPod connects out to a relay, so no port is opened and no tunnel or proxy is needed. It starts disabled (Default: off). The full guide is [Culvert](culvert.md).
 
 - A relayed request can reach only the endpoints the feed-only port serves, GET and HEAD only. The web UI and API are not reachable through it.
 - A feed key is always required on a relayed request, whatever the Authenticated feeds setting says, and a request without one is refused before any processing starts.

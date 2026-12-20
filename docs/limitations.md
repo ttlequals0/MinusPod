@@ -52,11 +52,11 @@ A cut can miss part of an ad, or take a few seconds of the show beside one. Safe
 ## Access
 
 - A source run with no password is open to anyone on the network, backup download included. Compose sets `MINUSPOD_REQUIRE_AUTH=true`, which refuses the API until a password is set. See [Security recommendations](security-and-storage.md#security-recommendations).
-- Feed URLs are open while Authenticated feeds is off (a new install starts with it on, and an existing install keeps its setting): anyone who learns one can read the RSS and download processed episodes. A new install starts with Authenticated feeds on. Compose sets `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, so a request without a feed key cannot start processing, a podcast app's included. [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional) locks the URLs and lets a keyed request start processing.
+- Feed URLs are open while Authenticated feeds is off: anyone who learns one can read the RSS and download processed episodes. A new install starts with it on, and an existing install keeps its setting. Compose sets `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`, so a request without a feed key cannot start processing, a podcast app's included. [Authenticated feeds](security-and-storage.md#authenticated-feeds-optional) locks the URLs and lets a keyed request start processing.
 
 ## Beta and experimental features
 
-- [Culvert](culvert.md) is in Beta. The relay operator and Cloudflare can see relayed traffic, the server must stay on, and the official relay's daily limits are shared by every user. Resetting the address or changing the relay server breaks every remote subscription. Culvert addresses have not been tested against each podcast app.
+- [Culvert](culvert.md) is in Beta. The relay operator and Cloudflare can see relayed traffic, the server must stay on, and the official relay's daily limits are shared by every user. Resetting the address or changing the relay server breaks every remote subscription. Culvert has not been tested against any podcast app.
 - [AdSieve](adsieve.md) is in Beta. Report problems as described in [Feedback](adsieve.md#feedback).
 - [Keep content only](how-it-works.md#keep-content-only) and [Cue-only mode](how-it-works.md#cue-only-mode) are experimental. So are Ad addressing mode, Create ads from cue pairs and Text recurrence hints.
 
