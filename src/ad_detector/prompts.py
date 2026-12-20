@@ -321,8 +321,15 @@ def _get_valid_sponsor_value(value, is_known=None):
     if len(str_value) > SPONSOR_MAX_NAME_CHARS:
         return None
     # A list of sponsors is joined with commas; each name must look like a brand.
-    if not (_name_ok(str_value, is_known) or all(_name_ok(part.strip(), is_known) for part in str_value.split(','))):
+    raw_parts = [part.strip() for part in str_value.split(',')]
+    parts = [part for part in raw_parts if part]
+    if not parts:
         return None
+    if not (_name_ok(str_value, is_known) or all(_name_ok(part, is_known) for part in parts)):
+        return None
+    # Stray commas leave empty parts; store the label without them.
+    if len(parts) != len(raw_parts) and not _name_ok(str_value, is_known):
+        str_value = ', '.join(parts)
     if is_sponsor_reasoning_rationale(str_value) or AUDIO_ECHO_RE.search(str_value):
         return None
     return str_value

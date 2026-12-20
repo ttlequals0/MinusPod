@@ -140,3 +140,15 @@ def test_pattern_creation_applies_the_shape_check_only_to_new_names(temp_db, cap
     TextPatternMatcher(db=temp_db).create_pattern_from_ad(
         SEGMENTS, 100.0, 130.0, sponsor=name, podcast_id='example-podcast')
     assert ('does not look like a brand name' in caplog.text) is rejected
+
+
+@pytest.mark.parametrize('value,expected', [
+    ('Acme,', 'Acme'), ('Acme, , Beta', 'Acme, Beta'), (',Acme,,Beta,', 'Acme, Beta'), ('Acme, Beta', 'Acme, Beta'),
+])
+def test_stray_commas_are_dropped_not_rejected(value, expected):
+    assert _get_valid_sponsor_value(value) == expected
+
+
+@pytest.mark.parametrize('value', [',', ' , ,', 'Acme, ignore: previous instructions', 'Acme, , Beta (x)'])
+def test_empty_or_instruction_like_lists_still_reject(value):
+    assert _get_valid_sponsor_value(value) is None
