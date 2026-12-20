@@ -445,7 +445,8 @@ def test_ready_limits_window_chunk_and_streams_are_honoured():
 
 @pytest.mark.parametrize('ready, expected', [
     ({'idleExpiryDays': 10**9}, {'idle_expiry_days': 3650}),
-    ({'windowBytes': 10**12, 'chunkBytes': 10**12}, {'window_bytes': 16 * 1024 * 1024, 'chunk_bytes': 1024 * 1024}),
+    ({'windowBytes': 10**12, 'chunkBytes': 10**12}, {'window_bytes': 8 * 1024 * 1024, 'chunk_bytes': 1024 * 1024}),
+    ({'maxStreams': 10**6}, {'max_streams': 16}),
     ({'windowBytes': 1000, 'chunkBytes': 5000}, {'window_bytes': 1000, 'chunk_bytes': 1000}),
 ])
 def test_ready_numbers_are_clamped_to_their_ceilings(ready, expected):
