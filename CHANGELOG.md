@@ -43,6 +43,7 @@ release notes.
 
 ### Security
 
+- The phone subscribe links for remote feeds no longer send the feed key over plain `http://`. On iPhone and iPad the QR code and the Add to My Phone page use the `https://` address as it is, with steps for Follow a Show by URL in Apple Podcasts, because Apple Podcasts turns every subscribe link into `http://`. On Android the link is `pcast://https://` and stays on https. Local `http://` addresses work as before.
 - First-run setup without a token now needs a direct connection: no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP` or `Via`) and a `Host` of `localhost` or a loopback IP. A request that reaches MinusPod through a same-host proxy or Docker bridge under a public or LAN name needs the setup token.
 - Changing the AdSieve server to a different host clears the instance ID and drops Receive and contribute to Receive only, so nothing is submitted to the new server under the old identity. Unsent votes and submissions were already discarded on a host change. Choosing Receive and contribute again makes a new ID. A path-only change keeps both.
 - Config import removes a saved key when the file moves its server to a different host without supplying a new key, and returns a warning. This covers the OpenAI-compatible and Ollama, secondary, failover, Whisper and System One providers, SMTP (host or port), and the AdSieve server (instance ID and contribute consent). The import preview marks these settings with "stored key will be cleared".
