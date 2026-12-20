@@ -1,4 +1,5 @@
 """ipwho.is client and the background geo step."""
+import pytest
 from unittest.mock import MagicMock, patch
 
 import geo_lookup
@@ -142,3 +143,15 @@ def test_disabled_setting_does_nothing(temp_db, monkeypatch):
     run_geo_lookup(temp_db)
     assert calls == []
     assert _statuses(temp_db) == {'203.0.113.5': None}
+
+
+@pytest.mark.parametrize('env, expected', [('true', True), (None, False)])
+def test_gate_follows_the_env_default_without_a_stored_row(temp_db, monkeypatch, env, expected):
+    if env is None:
+        monkeypatch.delenv('DOWNLOAD_GEO_LOOKUP_ENABLED', raising=False)
+    else:
+        monkeypatch.setenv('DOWNLOAD_GEO_LOOKUP_ENABLED', env)
+    temp_db.clear_setting('download_geo_lookup_enabled')
+    _seed(temp_db, '192.168.1.9')
+    run_geo_lookup(temp_db)
+    assert bool(_statuses(temp_db)['192.168.1.9']) is expected

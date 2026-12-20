@@ -890,7 +890,8 @@ def _apply_processing_flags(db, data):
             ('downloadHistoryEnabled', 'download_history_enabled'),
             ('downloadGeoLookupEnabled', 'download_geo_lookup_enabled')):
         if payload_key in data:
-            was_geo_on = db.get_setting_bool('download_geo_lookup_enabled', False)
+            was_geo_on = db.get_setting_bool(
+                'download_geo_lookup_enabled', coerce_bool_setting(registry_default('download_geo_lookup_enabled')))
             db.set_setting(setting_key, 'true' if data[payload_key] else 'false',
                            is_default=False)
             logger.info(f"Updated {setting_key} to: {data[payload_key]}")
