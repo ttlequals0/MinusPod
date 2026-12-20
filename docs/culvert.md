@@ -233,7 +233,7 @@ The Mac app's first-run setup shows the **Feed access** step with two choices: *
 The menu bar item adds these. The Swift code for them has not been compiled or run yet, so treat this as the intended behavior.
 
 - **Status line.** While Culvert is on, the menu bar status line ends with the connection state, for example "Culvert connected".
-- **Keep Mac Awake for Culvert.** On by default. While Culvert is on, the app stops the Mac from going to sleep on its own, so remote feeds keep loading. The display can still sleep. Turn it off in the menu to let the Mac sleep.
+- **Keep Mac Awake for Culvert.** On by default. While Culvert is on, the app stops the Mac from going to sleep on its own, so remote feeds keep loading. The display can still sleep. Turn it off in the menu to let the Mac sleep. This stops idle sleep only. A closed lid still sleeps the Mac unless it is on power with an external display attached, and remote feeds stop until it wakes.
 - **Reconnect.** After the Mac wakes, or its network changes, the app asks the server to reconnect to the relay at once. A healthy connection is kept.
 - **Add to My Phone...** While Culvert is on, the page it opens gives remote addresses. On an iPhone or iPad that page shows a Copy button for each feed, with the Apple Podcasts steps above the list, instead of a Subscribe link. With **Allow Other Devices on My Network** off, the item opens the Feeds page instead, where each feed has a QR code.
 
