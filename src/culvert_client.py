@@ -40,6 +40,7 @@ CLOSE_TIMEOUT_SECONDS = 2
 READY_TIMEOUT_SECONDS = 10
 PROBE_TIMEOUT_SECONDS = 5.0  # a reconnect request on a live socket waits this long for a pong
 MAX_FRAME_BYTES = 262144  # incoming frames are small JSON; a req carries at most a few KiB of headers
+MAX_TEXT_FRAME_BYTES = 60000  # the relay closes 4003 on a text frame over 65536 bytes
 MAX_STREAMS_CAP = 16
 MAX_WINDOW_BYTES = 8 * 1024 * 1024  # with the stream cap, bounds queued response bytes at 128 MiB
 MAX_CHUNK_BYTES = 1024 * 1024
@@ -421,7 +422,12 @@ class _Session:
                 return
             if not stream.attach(response):
                 return
-            self._out.put((stream, self._frame('res', sid, status=response.status, headers=dict(response.headers))))
+            head = self._frame('res', sid, status=response.status, headers=dict(response.headers))
+            if len(head.encode()) > MAX_TEXT_FRAME_BYTES:
+                logger.warning('Culvert response head too large: method=%s bytes=%d', _log_token(method), len(head.encode()))
+                self._out.put((stream, self._frame('err', sid, code='origin_error')))
+                return
+            self._out.put((stream, head))
             self._send_body(stream, response, method)
         finally:
             if response is not None:
@@ -452,6 +458,11 @@ class _Session:
             self._out.put((stream, self._frame('err', sid, code='internal')))
         else:
             self._out.put((stream, self._frame('end', sid)))
+
+
+def _log_token(value):
+    """A request method shortened and stripped to printable ASCII for one log line."""
+    return re.sub(r'[^A-Za-z]', '?', value)[:16]
 
 
 def _force_close(ws):

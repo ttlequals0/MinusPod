@@ -866,6 +866,35 @@ def test_reconnect_now_replaces_a_socket_that_stops_answering_pings(monkeypatch)
         assert time.monotonic() - started < 3.0
 
 
+# response head size
+
+def test_an_oversized_response_head_answers_origin_error_and_logs_only_the_size(caplog):
+    caplog.set_level(logging.INFO, logger='podcast.culvert.client')
+    secret_value = 'x' * (culvert_client.MAX_TEXT_FRAME_BYTES + 1)
+    big = StubResponse(200, {'Location': secret_value}, [b'body'])
+    with FakeRelay() as relay, running_client(relay.url, lambda *a: big) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready()
+        wait_state(client, State.CONNECTED)
+        conn.send(req(1))
+        conn.send(req(2, method='HEAD'))
+        seen = frames_until_end(conn, [1, 2])
+        assert seen[1]['err'] == 'origin_error' and seen[1]['res'] is None and not seen[1]['chunks']
+        assert seen[2]['err'] == 'origin_error'
+    assert 'response head too large' in caplog.text and 'GET' in caplog.text
+    assert secret_value not in caplog.text
+
+
+def test_a_response_head_under_the_bound_is_still_sent():
+    ok = StubResponse(200, {'Location': 'y' * 1000}, [b'body'])
+    with FakeRelay() as relay, running_client(relay.url, lambda *a: ok) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready()
+        wait_state(client, State.CONNECTED)
+        conn.send(req(1))
+        assert frames_until_end(conn, [1])[1]['res']['status'] == 200
+
+
 # secrets
 
 def test_token_and_secret_never_reach_a_log_at_any_level(caplog):

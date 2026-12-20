@@ -35,6 +35,7 @@ release notes.
 - Turning Culvert on turns Authenticated feeds on if it was off, which changes local feed URLs once. The prompt says so first, and an OPML export lets you re-add the feeds. Authenticated feeds cannot be turned off while Culvert is on.
 - Every request through Culvert needs a feed key, whatever the Authenticated feeds or public processing setting says.
 - While review links in episode notes are on, the Culvert prompt says relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.
+- Culvert no longer sends a response whose head would pass the relay's 64 KiB text frame limit, which made the relay drop the connection. That request gets a 502 and the connection stays up.
 
 ### Removed
 
