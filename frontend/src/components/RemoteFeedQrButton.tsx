@@ -25,6 +25,24 @@ interface DialogProps {
   onClose: () => void;
 }
 
+function QrImage({ value, title }: { value: string; title: string }) {
+  return (
+    <div className="mx-auto w-full max-w-64 rounded-lg bg-white">
+      <QRCodeSVG
+        value={value}
+        size={256}
+        level="M"
+        marginSize={4}
+        bgColor="#ffffff"
+        fgColor="#000000"
+        title={title}
+        role="img"
+        className="block h-auto w-full"
+      />
+    </div>
+  );
+}
+
 // The feed key is in the link, so the code is drawn in the browser and the link goes nowhere else.
 export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onClose }: DialogProps) {
   const [platform, setPlatform] = useState<PhonePlatform | null>(null);
@@ -50,19 +68,7 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onCl
       <div className="p-4 space-y-4">
         {addLink ? (
           <>
-            <div className="mx-auto w-full max-w-64 rounded-lg bg-white">
-              <QRCodeSVG
-                value={addLink}
-                size={256}
-                level="M"
-                marginSize={4}
-                bgColor="#ffffff"
-                fgColor="#000000"
-                title={`QR code to add ${feedTitle} on your phone`}
-                role="img"
-                className="block h-auto w-full"
-              />
-            </div>
+            <QrImage value={addLink} title={`QR code to add ${feedTitle} on your phone`} />
             <p className="text-sm text-muted-foreground">
               Scan with your phone&apos;s camera, then pick your podcast app.
             </p>
@@ -94,19 +100,7 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onCl
               <current.Mark className="h-5 w-5 shrink-0" />
               {current.label}
             </p>
-            <div className="mx-auto w-full max-w-64 rounded-lg bg-white">
-              <QRCodeSVG
-                value={link}
-                size={256}
-                level="M"
-                marginSize={4}
-                bgColor="#ffffff"
-                fgColor="#000000"
-                title={`QR code to add ${feedTitle} on ${current.label}`}
-                role="img"
-                className="block h-auto w-full"
-              />
-            </div>
+            <QrImage value={link} title={`QR code to add ${feedTitle} on ${current.label}`} />
             <p className="text-sm text-muted-foreground">
               {manual
                 ? 'Scan with your phone\'s camera and copy the address. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste it.'
