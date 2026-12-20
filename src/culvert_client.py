@@ -22,7 +22,7 @@ from websockets.sync.client import connect as ws_connect
 import culvert_identity
 from config import valid_server_url
 from culvert_identity import Identity
-from culvert_status import CulvertStatus, State
+from culvert_status import CulvertStatus, State, clamp_idle_expiry_days
 from utils.app_version import app_user_agent
 from utils.contract_version import version_compatible
 
@@ -41,6 +41,9 @@ READY_TIMEOUT_SECONDS = 10
 PROBE_TIMEOUT_SECONDS = 5.0  # a reconnect request on a live socket waits this long for a pong
 MAX_FRAME_BYTES = 262144  # incoming frames are small JSON; a req carries at most a few KiB of headers
 MAX_STREAMS_CAP = 64
+MAX_WINDOW_BYTES = 16 * 1024 * 1024
+MAX_CHUNK_BYTES = 1024 * 1024
+WINDOW_WAIT_SECONDS = 60  # a relay that never acks must not pin queued response bytes
 BACKOFF_BASE_SECONDS = 1.0
 BACKOFF_CAP_SECONDS = 300.0
 STABLE_SECONDS = 60.0  # a connection this old resets the backoff
@@ -172,9 +175,14 @@ class _Stream:
 
     def reserve(self, nbytes):
         """Block until nbytes fit in the window; False when the stream was cancelled meanwhile."""
+        deadline = time.monotonic() + WINDOW_WAIT_SECONDS
         with self._cond:
             while not self._cancelled and self._unacked + nbytes > self._window:
-                self._cond.wait()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self.cancel()
+                    break
+                self._cond.wait(remaining)
             if self._cancelled:
                 return False
             self._unacked += nbytes
@@ -217,14 +225,13 @@ class _Limits(NamedTuple):
 
 def _limits_from_ready(frame, worker_limit=None):
     max_streams = _positive_int(frame.get('maxStreams'), MAX_STREAMS_CAP)
-    window = _positive_int(frame.get('windowBytes'))
-    chunk = _positive_int(frame.get('chunkBytes'))
+    window = _positive_int(frame.get('windowBytes'), MAX_WINDOW_BYTES)
+    chunk = _positive_int(frame.get('chunkBytes'), MAX_CHUNK_BYTES)
     if None in (max_streams, window, chunk):
         return None
     if worker_limit is not None:
         max_streams = min(max_streams, max(0, worker_limit))
-    days = frame.get('idleExpiryDays')
-    return _Limits(max_streams, window, chunk, days if _positive_int(days) else None)
+    return _Limits(max_streams, window, min(chunk, window), clamp_idle_expiry_days(frame.get('idleExpiryDays')))
 
 
 class _Session:

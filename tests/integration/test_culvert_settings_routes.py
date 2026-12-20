@@ -347,6 +347,19 @@ def test_disabled_status_reports_when_the_address_expires(client, db):
     assert status['expiresAt'] == '2026-01-31T00:00:00Z'
 
 
+@pytest.mark.parametrize('days', [10**9, 10**18, 2**70])
+def test_stored_huge_idle_expiry_does_not_break_the_status_routes(client, db, days):
+    post(client, '/enable')
+    publish(db, state='disabled', idleExpiryDays=days)
+    post(client, '/disable')
+    for path in (URL, '/api/v1/system/status'):
+        resp = client.get(path)
+        assert resp.status_code == 200
+    status = client.get(URL).get_json()['status']
+    assert status['idleExpiryDays'] == 3650
+    assert status['expiresAt'] is not None
+
+
 def test_rotate_secret_needs_a_connected_leader(client, db):
     post(client, '/enable')
     resp = post(client, '/rotate-secret')

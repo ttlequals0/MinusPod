@@ -5,7 +5,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from culvert_status import State
+from culvert_status import State, clamp_idle_expiry_days
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger('podcast.culvert')
@@ -44,7 +44,7 @@ def load_history(db, current_fingerprint) -> tuple[str | None, int | None]:
     row = _load(db, STATUS_SETTING)
     if current_fingerprint is None or row.get('identity') != current_fingerprint:
         return None, None
-    return row.get('lastConnectedAt'), row.get('idleExpiryDays')
+    return row.get('lastConnectedAt'), clamp_idle_expiry_days(row.get('idleExpiryDays'))
 
 
 class StatusPublisher:
@@ -79,9 +79,13 @@ def _fresh(stamp, seconds) -> bool:
 
 def _expires_at(last_connected_at, idle_expiry_days):
     parsed = parse_iso_utc(last_connected_at)
-    if parsed is None or not isinstance(idle_expiry_days, int) or idle_expiry_days <= 0:
+    days = clamp_idle_expiry_days(idle_expiry_days)
+    if parsed is None or days is None:
         return None
-    return (parsed + timedelta(days=idle_expiry_days)).strftime(ISO_FORMAT)
+    try:
+        return (parsed + timedelta(days=days)).strftime(ISO_FORMAT)
+    except OverflowError:
+        return None
 
 
 def rotation_view(db) -> dict | None:
@@ -121,7 +125,7 @@ def status_view(db, enabled, identity_exists) -> dict:
     """The connection status any worker reports; no secret, token or digest leaves here."""
     row = _load(db, STATUS_SETTING)
     last_connected = row.get('lastConnectedAt')
-    days = row.get('idleExpiryDays')
+    days = clamp_idle_expiry_days(row.get('idleExpiryDays'))
     return {
         'state': _state(row, enabled),
         'lastError': row.get('lastError') if enabled else None,

@@ -5,6 +5,15 @@ from typing import NamedTuple
 
 from utils.time import utc_now_iso
 
+MAX_IDLE_EXPIRY_DAYS = 3650
+
+
+def clamp_idle_expiry_days(value) -> int | None:
+    """A positive int capped at MAX_IDLE_EXPIRY_DAYS; None for anything else, so stored or relayed junk cannot reach date math."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return min(value, MAX_IDLE_EXPIRY_DAYS)
+
 
 class State(str, Enum):
     DISABLED = 'disabled'

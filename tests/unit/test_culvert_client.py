@@ -443,6 +443,33 @@ def test_ready_limits_window_chunk_and_streams_are_honoured():
             response.closed.set()
 
 
+@pytest.mark.parametrize('ready, expected', [
+    ({'idleExpiryDays': 10**9}, {'idle_expiry_days': 3650}),
+    ({'windowBytes': 10**12, 'chunkBytes': 10**12}, {'window_bytes': 16 * 1024 * 1024, 'chunk_bytes': 1024 * 1024}),
+    ({'windowBytes': 1000, 'chunkBytes': 5000}, {'window_bytes': 1000, 'chunk_bytes': 1000}),
+])
+def test_ready_numbers_are_clamped_to_their_ceilings(ready, expected):
+    frame = {'maxStreams': 4, 'windowBytes': 4096, 'chunkBytes': 512, 'idleExpiryDays': 30, **ready}
+    limits = culvert_client._limits_from_ready(frame)
+    assert all(getattr(limits, name) == value for name, value in expected.items())
+
+
+def test_a_window_that_never_opens_ends_the_stream(monkeypatch):
+    monkeypatch.setattr(culvert_client, 'WINDOW_WAIT_SECONDS', 0.3)
+    stub = StubResponse(200, {}, [bytes(64)])
+    with FakeRelay() as relay, running_client(relay.url, lambda *a: stub) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready(windowBytes=8, chunkBytes=4)
+        wait_state(client, State.CONNECTED)
+        conn.send(req(1))
+        conn.recv_text('res')
+        assert len(drain(conn, 0.1)) == 2
+        wait_for(lambda: stub.closed.is_set(), what='the stalled response to close')
+        rest = drain(conn, 0.3)
+        assert not [d for k, d in rest if k == 'binary']
+        assert [d for k, d in rest if k == 'text' and d.get('id') == 1 and d['type'] == 'end'] == []
+
+
 def test_window_wait_wakes_on_cancel_and_leaves_other_streams_alone():
     responses = {}
 

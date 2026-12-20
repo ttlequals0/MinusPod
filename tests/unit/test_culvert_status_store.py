@@ -56,6 +56,21 @@ def test_disabled_expiry_is_last_connect_plus_idle_days(pair):
     assert store.status_view(worker, True, True)['expiresAt'] is None
 
 
+@pytest.mark.parametrize('days', [10**9, 2**70, 3651])
+def test_out_of_range_stored_idle_expiry_is_clamped_on_load_and_view(pair, days):
+    leader, worker = pair
+    leader.set_setting(store.STATUS_SETTING, json.dumps({
+        'state': 'disabled', 'lastConnectedAt': '2026-03-01T12:00:00Z', 'idleExpiryDays': days,
+        'identity': 'abc', 'observedAt': '2026-03-02T00:00:00Z'}))
+    assert store.load_history(worker, 'abc') == ('2026-03-01T12:00:00Z', 3650)
+    view = store.status_view(worker, False, True)
+    assert view['idleExpiryDays'] == 3650 and view['expiresAt']
+
+
+def test_expiry_past_the_last_representable_date_is_none_not_an_error():
+    assert store._expires_at('9999-12-31T00:00:00Z', 3650) is None
+
+
 def test_publisher_skips_unchanged_status_until_the_heartbeat(temp_db):
     status = CulvertStatus(State.CONNECTING)
     publisher = store.StatusPublisher(temp_db)
