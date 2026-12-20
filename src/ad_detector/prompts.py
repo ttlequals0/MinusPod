@@ -301,6 +301,10 @@ def _as_text(value) -> str:
     return _strip_continuation_prefix(_flatten(value))
 
 
+def _name_ok(name, is_known):
+    return bool(seed_spelling(name) or is_plausible_sponsor_name(name) or (is_known and is_known(name)))
+
+
 def _get_valid_sponsor_value(value, is_known=None):
     """The sponsor text if it can name one; `is_known(name)` exempts an existing known sponsor from the shape check."""
     if not value:
@@ -317,10 +321,7 @@ def _get_valid_sponsor_value(value, is_known=None):
     if len(str_value) > SPONSOR_MAX_NAME_CHARS:
         return None
     # A list of sponsors is joined with commas; each name must look like a brand.
-    def _name_ok(name):
-        return seed_spelling(name) or is_plausible_sponsor_name(name) or bool(is_known and is_known(name))
-
-    if not (_name_ok(str_value) or all(_name_ok(part.strip()) for part in str_value.split(','))):
+    if not (_name_ok(str_value, is_known) or all(_name_ok(part.strip(), is_known) for part in str_value.split(','))):
         return None
     if is_sponsor_reasoning_rationale(str_value) or AUDIO_ECHO_RE.search(str_value):
         return None

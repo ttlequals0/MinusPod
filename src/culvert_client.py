@@ -423,8 +423,9 @@ class _Session:
             if not stream.attach(response):
                 return
             head = self._frame('res', sid, status=response.status, headers=dict(response.headers))
-            if len(head.encode()) > MAX_TEXT_FRAME_BYTES:
-                logger.warning('Culvert response head too large: method=%s bytes=%d', _log_token(method), len(head.encode()))
+            head_bytes = len(head.encode())
+            if head_bytes > MAX_TEXT_FRAME_BYTES:
+                logger.warning('Culvert response head too large: method=%s bytes=%d', _log_token(method), head_bytes)
                 self._out.put((stream, self._frame('err', sid, code='origin_error')))
                 return
             self._out.put((stream, head))
