@@ -197,7 +197,8 @@ def test_parse_feed_still_parses_normal_document():
 
 def test_a_huge_description_is_capped_at_ingest():
     import time
-    from rss_parser import MAX_DESCRIPTION_BYTES, RSSParser
+    from rss_parser import RSSParser
+    from utils.text import MAX_DESCRIPTION_BYTES
     body = '00:00 Intro ' + 'eé' * 100_000 + ' ' * 300_000 + '\n' * 300_000 + 'tail'
     feed = (
         '<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>E</title>'

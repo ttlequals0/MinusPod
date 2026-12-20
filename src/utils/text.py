@@ -7,6 +7,15 @@ from functools import lru_cache
 
 from utils.time import parse_timestamp
 
+MAX_DESCRIPTION_BYTES = 64 * 1024  # stored episode description cap, UTF-8 bytes
+
+
+def bound_description(description):
+    """Cut to MAX_DESCRIPTION_BYTES on a character boundary; whitespace is kept as published."""
+    if not description or len(description) * 4 <= MAX_DESCRIPTION_BYTES:
+        return description
+    return description.encode('utf-8')[:MAX_DESCRIPTION_BYTES].decode('utf-8', errors='ignore')
+
 
 def collapse_whitespace(text) -> str:
     """Collapse runs of whitespace to single spaces and strip the ends; None becomes ''."""

@@ -1,5 +1,6 @@
 """Tests for chapters_generator topic-boundary prompt construction."""
 import logging
+import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -1205,3 +1206,11 @@ class TestChapterLanguage:
         assert gen._language_instruction == ''
         gen.generate_chapters(segments=[], podcast_name='p', episode_title='e', language='fr')
         assert "'fr'" in gen._language_instruction
+
+
+@pytest.mark.parametrize('title', [' ', '\u00a0', ' \n', 'a-', '1', '.', '9 '])
+def test_show_notes_entries_are_linear_on_a_hostile_title(title):
+    text = '00:00 x' + title * (60_000 // len(title)) + 'y'
+    start = time.perf_counter()
+    _pattern_show_notes_entries(text)
+    assert time.perf_counter() - start < 1.0

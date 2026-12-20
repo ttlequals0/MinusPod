@@ -33,7 +33,7 @@ from utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from utils.episode_paths import episode_public_url
 from utils.feed_guid import compute_feed_guid
 from utils.source_guid import permanent_redirect_target
-from utils.text import collapse_whitespace, is_timezone_drift, normalize_title_for_match
+from utils.text import bound_description, collapse_whitespace, is_timezone_drift, normalize_title_for_match
 from utils.time import parse_iso_datetime, parse_iso_utc, parse_timestamp
 from utils.url import SSRFError
 from user_agent import feed_user_agent
@@ -43,7 +43,6 @@ from utils.safe_http import (
     read_response_capped, safe_get,
 )
 
-MAX_DESCRIPTION_BYTES = 64 * 1024  # stored episode description cap, UTF-8 bytes
 FEED_FETCH_DEADLINE_S = 60  # total time for one feed fetch, connect through last body byte
 
 
@@ -54,13 +53,6 @@ _FEED_CONTENT_TYPES = frozenset({
     'text/xml',
     'application/octet-stream',  # common fallback from static hosts
 })
-
-
-def _bound_description(description: str) -> str:
-    """Cut to MAX_DESCRIPTION_BYTES on a character boundary; whitespace is kept as published."""
-    if not description or len(description) * 4 <= MAX_DESCRIPTION_BYTES:
-        return description
-    return description.encode('utf-8')[:MAX_DESCRIPTION_BYTES].decode('utf-8', errors='ignore')
 
 
 def _max_rss_bytes() -> int:
@@ -2144,7 +2136,7 @@ class RSSParser:
                         upstream_transcript_url, upstream_transcript_type = best
 
                 description, itunes_summary = self._resolve_item_text(entry, raw_item)
-                description = _bound_description(description)
+                description = bound_description(description)
                 content_encoded = self._resolve_item_content(entry, raw_item, description)
                 episodes.append({
                     'id': self.generate_episode_id(episode_url, entry.get('id', '')),

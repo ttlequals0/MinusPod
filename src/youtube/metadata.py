@@ -7,6 +7,7 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
 from database.episodes import PodcastNotFoundError
+from utils.text import bound_description
 from utils.time import epoch_to_iso, utc_now, utc_now_iso
 from utils.youtube_fields import MIDNIGHT_ONLY, PLACEHOLDER_TITLES
 from youtube import download, ytdlp
@@ -35,7 +36,7 @@ def fill_fields(episode_row, info, replace_title: bool = False) -> dict:
     fields = {}
     description = (info or {}).get('description')
     if description and not (episode_row or {}).get('description'):
-        fields['description'] = description
+        fields['description'] = bound_description(description)
     info = info or {}
     title = (episode_row or {}).get('title')
     if info.get('title') and (title in PLACEHOLDER_TITLES.values() or (replace_title and info['title'] != title)):

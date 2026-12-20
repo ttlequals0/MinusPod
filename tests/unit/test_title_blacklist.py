@@ -2,6 +2,7 @@
 serve, worker claim) and the served-RSS hide-mode filter.
 """
 import json
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -657,3 +658,11 @@ def test_jit_duration_filter_uses_rss_metadata_before_processing(duration):
             start.assert_not_called()
         else:
             start.assert_called_once()
+
+
+@pytest.mark.parametrize('filler', [' ', '\n', '\u00a0', ' \n', '<'])
+def test_description_skip_match_is_linear_on_hostile_input(filler):
+    text = 'x' + filler * (60_000 // len(filler)) + 'y'
+    start = time.perf_counter()
+    description_matches_skip_patterns(text, json.dumps(['*sponsor*']))
+    assert time.perf_counter() - start < 1.0

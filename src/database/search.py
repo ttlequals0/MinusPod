@@ -31,7 +31,8 @@ def strip_html(text):
     """Plain text for indexing: tags out, entities decoded, whitespace collapsed."""
     if not text:
         return ''
-    return _WS_RE.sub(' ', html.unescape(_TAG_RE.sub(' ', text))).strip()
+    end = text.rfind('>') + 1  # the tail after the last '>' cannot hold a tag
+    return _WS_RE.sub(' ', html.unescape(_TAG_RE.sub(' ', text[:end]) + text[end:])).strip()
 
 
 _PODCAST_SQL = "SELECT slug, title, description FROM podcasts"

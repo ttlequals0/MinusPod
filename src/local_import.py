@@ -32,6 +32,7 @@ from utils.atomic_json import write_json_atomic
 from utils.audio import extract_embedded_artwork, get_audio_duration
 from utils.episode_paths import peaks_file_path, remove_peaks_artifacts
 from utils.http import redact_exc
+from utils.text import bound_description
 from utils.time import utc_now_iso
 from utils.validation import is_dangerous_slug, is_valid_episode_id
 
@@ -107,7 +108,7 @@ def validate_sidecar(data: object) -> tuple[dict | None, str | None]:
         description = data['description']
         if not isinstance(description, str):
             return None, 'description must be a string'
-        clean['description'] = description
+        clean['description'] = bound_description(description)
 
     if 'published_at' in data:
         raw = data['published_at']
@@ -918,8 +919,8 @@ def _commit_entry(slug: str, entry: dict, db, storage,
         description_path = Path(description_path_str)
         if description_path.exists():
             try:
-                description = description_path.read_text(
-                    encoding='utf-8', errors='replace')
+                description = bound_description(description_path.read_text(
+                    encoding='utf-8', errors='replace'))
             except OSError:
                 description = None
 

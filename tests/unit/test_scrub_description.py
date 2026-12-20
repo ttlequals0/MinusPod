@@ -1,5 +1,9 @@
 """Tests for prompt text normalization helpers."""
-from utils.prompt import scrub_description
+import time
+
+import pytest
+
+from utils.prompt import format_detection_notes_block, scrub_description, strip_html
 
 
 def test_scrub_description_strips_html_and_normalizes_content():
@@ -44,3 +48,36 @@ def test_scrub_description_edge_cases():
     assert scrub_description("fooo", max_length=3) == "..."
     assert scrub_description("fooo", max_length=4) == "fooo"
     assert scrub_description("foooo", max_length=4) == "f..."
+
+
+HOSTILE_FILLERS = [' ', '\n', '\u00a0', ' \n', '\t \n', '<', '1', 'a-', '1:1:']
+
+
+@pytest.mark.parametrize('filler', HOSTILE_FILLERS)
+@pytest.mark.parametrize('call', [scrub_description, strip_html, format_detection_notes_block])
+def test_prompt_text_helpers_are_linear_on_hostile_input(call, filler):
+    text = 'x' + filler * (60_000 // len(filler)) + 'y'
+    start = time.perf_counter()
+    call(text)
+    assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('a  \n \n\n b', 'a\n b'),
+    ('a\n  b', 'a\n b'),
+    ('a \u00a0\n\u00a0 \n\n  b', 'a\n b'),
+    ('a\n\u00a0\u00a0b', 'a\n\u00a0\u00a0b'),
+    ('a \u00a0\u00a0 b', 'a \u00a0\u00a0 b'),
+])
+def test_blank_line_collapse_keeps_trailing_spaces_after_the_last_break(text, expected):
+    assert scrub_description(text) == expected
+
+
+def test_strip_html_keeps_text_after_an_unclosed_angle_bracket():
+    assert strip_html('<b>x</b> 1 < 2 <i') == 'x 1 < 2 <i'
+    assert strip_html('a<b<c>d') == 'ad'
+    assert strip_html('a<>b') == 'a<>b'
+
+
+def test_timestamp_scrub_keeps_prefixed_and_mid_run_matches():
+    assert scrub_description('1:02:03 and 1234:56 and 12:34:567') == 'XX:XX and 12XX:XX and XX:XX7'

@@ -106,11 +106,15 @@ _PROMO_TITLE = re.compile(
     r'|\bcode\s+(?:[A-Z0-9]{3,}\b|\w*\d\w*)')
 
 
+# The promo patterns backtrack on long word and digit runs, so only a title's head is scanned.
+_PROMO_SCAN_CHARS = 1000
+
+
 def _pattern_show_notes_entries(description: str | None) -> list[tuple[float, str]]:
     """(seconds, title) lines that start with a time, without clock or sponsor titles."""
     return [(seconds, title) for seconds, title in parse_description_timestamps(description or '')
             if len(title) >= 2 and not title.isdigit()
-            and not _CLOCK_TITLE.match(title) and not _PROMO_TITLE.search(title)]
+            and not _CLOCK_TITLE.match(title) and not _PROMO_TITLE.search(title[:_PROMO_SCAN_CHARS])]
 
 
 def _show_notes_anchors(entries: list[tuple[float, str]], cuts: list[dict] | None,

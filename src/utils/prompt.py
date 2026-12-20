@@ -75,6 +75,21 @@ def apply_override(prompt: str, override: str) -> str:
         return prompt.replace('{override}', override)
     return prompt + OVERRIDE_HEADER + override
 
+def _strip_tags(text: str) -> str:
+    """Drop <...> tags; the tail after the last '>' cannot match, so unclosed '<' runs stay linear."""
+    end = text.rfind('>') + 1
+    return re.sub(r'<[^>]+>', '', text[:end]) + text[end:]
+
+
+def _collapse_blank_lines(text: str) -> str:
+    """Replace each whitespace run holding a newline with one newline plus the blanks after its last one."""
+    def repl(match):
+        run = match.group()
+        last = run.rfind('\n')
+        return run if last < 0 else '\n' + run[last + 1:]
+    return re.sub(r'\s+', repl, text)
+
+
 def strip_html(text: str|None) -> str:
     """Convert simple HTML to plain text for show-note timestamp parsing.
 
@@ -86,7 +101,7 @@ def strip_html(text: str|None) -> str:
         return ""
     text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
     text = re.sub(r'</(p|li|div)>', '\n', text, flags=re.IGNORECASE)
-    text = re.sub(r'<[^>]+>', '', text)
+    text = _strip_tags(text)
     for entity, char in (('&amp;', '&'), ('&lt;', '<'), ('&gt;', '>'),
                          ('&quot;', '"'), ('&#39;', "'"), ('&nbsp;', ' ')):
         text = text.replace(entity, char)
@@ -106,11 +121,11 @@ def scrub_description(description: str|None, max_length: int|None = None, split_
         max_length = 1 << 30 # effectively no limit
     description = strip_html(description)
     # replace timestamps with 'XX:XX' to avoid hallucinations
-    description = re.sub(r'(?:\d+:)?\d{1,2}:\d{2}', 'XX:XX', description)
+    description = re.sub(r'(?:(?<!\d)\d+:)?\d{1,2}:\d{2}', 'XX:XX', description)
     # shorten urls (keep scheme and domain)
     description = re.sub(r'(https?://[^/\s]+)/\S+', r'\1/...', description)
     # remove trailing whitespace and empty lines
-    description = re.sub(r'(?:\s*\n)+', '\n', description)
+    description = _collapse_blank_lines(description)
     if len(description) > max_length:
         # truncate to max_length at the specified split location
         if max_length <= 3:
@@ -132,7 +147,7 @@ def scrub_description(description: str|None, max_length: int|None = None, split_
 def format_detection_notes_block(notes: str|None) -> str:
     """Prompt block for per-feed operator notes, or "" when there are none."""
     # Operator text is trusted: strip HTML only, so a cited time like 1:30 survives.
-    notes = re.sub(r'(?:\s*\n)+', '\n', strip_html(notes or '')).strip()[:DETECTION_NOTES_MAX_CHARS]
+    notes = _collapse_blank_lines(strip_html(notes or '')).strip()[:DETECTION_NOTES_MAX_CHARS]
     if not notes:
         return ""
     return (
