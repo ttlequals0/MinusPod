@@ -50,6 +50,7 @@ release notes.
 - Config import rejects a feed website link that is not an http or https URL.
 - A feed key can no longer fetch the feed list. The OPML web address held every feed's upstream source URL behind the same key that plays episodes, so one leaked key exposed them all.
 - Upstream fetches that run while a request waits now have a total time limit. A HEAD check of an episode's audio stops after 15 seconds, a feed download after 60 seconds and a chapters file after 30 seconds, including a body that arrives slowly. A feed request that cannot get the feed's build lock within 30 seconds serves the cached feed, or answers 503 with `Retry-After` when there is none.
+- A publisher description made of very long runs of spaces or blank lines can no longer stall the app while it looks for chapter timestamps. Stored episode descriptions are capped at 64 KiB, and runs of whitespace and blank lines are shortened before chapter parsing.
 
 
 ## [2.104.31] - 2026-12-19

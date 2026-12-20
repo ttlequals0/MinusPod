@@ -27,6 +27,7 @@ from feedparser.sanitizer import _sanitize_html as sanitize_html
 from defusedxml.ElementTree import fromstring as defused_fromstring
 
 import feed_schedule
+from description_chapters import collapse_description_whitespace
 from base_url import get_base_url, scoped
 import feed_problems
 from utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
@@ -43,6 +44,7 @@ from utils.safe_http import (
     read_response_capped, safe_get,
 )
 
+MAX_DESCRIPTION_BYTES = 64 * 1024  # stored episode description cap, UTF-8 bytes
 FEED_FETCH_DEADLINE_S = 60  # total time for one feed fetch, connect through last body byte
 
 
@@ -53,6 +55,14 @@ _FEED_CONTENT_TYPES = frozenset({
     'text/xml',
     'application/octet-stream',  # common fallback from static hosts
 })
+
+
+def _bound_description(description: str) -> str:
+    """Collapse whitespace runs, then cut to MAX_DESCRIPTION_BYTES on a character boundary."""
+    description = collapse_description_whitespace(description)
+    if not description or len(description) * 4 <= MAX_DESCRIPTION_BYTES:
+        return description
+    return description.encode('utf-8')[:MAX_DESCRIPTION_BYTES].decode('utf-8', errors='ignore')
 
 
 def _max_rss_bytes() -> int:
@@ -2115,6 +2125,7 @@ class RSSParser:
                         upstream_transcript_url, upstream_transcript_type = best
 
                 description, itunes_summary = self._resolve_item_text(entry, raw_item)
+                description = _bound_description(description)
                 content_encoded = self._resolve_item_content(entry, raw_item, description)
                 episodes.append({
                     'id': self.generate_episode_id(episode_url, entry.get('id', '')),

@@ -1,6 +1,10 @@
+import time
+
 import pytest
 
-from description_chapters import description_trim_spans, parse_description_timestamps
+from description_chapters import (
+    collapse_description_whitespace, description_trim_spans, has_chapter_timestamp, parse_description_timestamps,
+)
 
 DESC = (
     "<p>(00:00) - Weekly Show</p>"
@@ -213,3 +217,39 @@ def test_has_chapter_timestamp():
     assert has_chapter_timestamp('<p>05:00 Topic</p>')
     assert not has_chapter_timestamp('John 3:16')
     assert not has_chapter_timestamp(None)
+
+
+class TestWhitespaceRunsAreLinear:
+    N = 200_000
+    LIMIT_S = 1.0
+
+    def _timed(self, call):
+        start = time.perf_counter()
+        call()
+        return time.perf_counter() - start
+
+    @pytest.mark.parametrize('space', [' ', ' ', ' '])
+    def test_a_long_run_inside_a_timestamp_line(self, space):
+        text = '00:00 a' + space * self.N + 'b'
+        assert self._timed(lambda: parse_description_timestamps(text)) < self.LIMIT_S
+        assert self._timed(lambda: has_chapter_timestamp(text)) < self.LIMIT_S
+        assert self._timed(lambda: remap_description_timestamps(text, CUT, replacement_duration=0.0)) < self.LIMIT_S
+
+    def test_a_long_run_after_a_timestamp_with_no_title(self):
+        text = '00:00' + ' ' * self.N
+        assert self._timed(lambda: parse_description_timestamps(text)) < self.LIMIT_S
+
+    @pytest.mark.parametrize('filler', ['\n', ' \n', ' \n', '>'])
+    def test_a_long_run_of_line_breaks(self, filler):
+        text = 'x' + filler * self.N + 'y'
+        assert self._timed(lambda: has_chapter_timestamp(text)) < self.LIMIT_S
+        assert self._timed(lambda: remap_description_timestamps(text, CUT, replacement_duration=0.0)) < self.LIMIT_S
+        assert self._timed(lambda: parse_description_timestamps(text)) < self.LIMIT_S
+
+    def test_chapters_after_a_long_run_still_parse(self):
+        text = '00:00 Intro\n' + '\n' * 5000 + '10:00 Topic'
+        assert parse_description_timestamps(text) == [(0, 'Intro'), (600, 'Topic')]
+
+    def test_collapse_bounds_runs_and_keeps_text(self):
+        out = collapse_description_whitespace('a' + ' ' * 50 + 'b\n\n\n\n\nc')
+        assert out == 'a b\n\nc'

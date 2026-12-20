@@ -11,25 +11,36 @@ TO_NEXT = 'to_next'
 TRIM_MODES = (TO_END, TO_NEXT)
 END_SNAP_SECONDS = 1.0
 
-_LINE = re.compile(r'^\s*[(\[]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*[-:\u2013\u2014]*\s*(.+?)\s*$')
+# Applied to one line; the title is stripped by the caller so no trailing-space backtracking is needed.
+_LINE = re.compile(r'^\s*[(\[]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*(?:[-:\u2013\u2014]+\s*)?(\S.*)$')
+
+_LONG_BLANK_RUN = re.compile(r'[^\S\n]{9,}')
+_BLANK_LINES = re.compile(r'(?:[^\S\n]{0,8}\n){3,}')
 
 # What follows a "10:00 AM" clock time, which is not an episode offset.
 CLOCK_TIME_SUFFIX = r'\s*[AaPp]\.?[Mm]\b'
 
 # Chapter-line position only (as _LINE); clock times are left alone.
 _TOKEN = re.compile(
-    r'((?:^|[\n>])\s*[(\[]?)(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])(?!' + CLOCK_TIME_SUFFIX + ')')
+    r'((?:^|[\n>])[^\S\n]{0,32}[(\[]?)(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])(?!' + CLOCK_TIME_SUFFIX + ')')
+
+
+def collapse_description_whitespace(text):
+    """Shrink long whitespace runs and blank-line runs so the timestamp regexes stay linear on hostile text."""
+    if not text:
+        return text
+    return _BLANK_LINES.sub('\n\n', _LONG_BLANK_RUN.sub(' ', text))
 
 
 def has_chapter_timestamp(description) -> bool:
     """True when the description has a token remap_description_timestamps may rewrite."""
-    return bool(description) and _TOKEN.search(description) is not None
+    return bool(description) and _TOKEN.search(collapse_description_whitespace(description)) is not None
 
 
 def parse_description_timestamps(description_html):
     """Return sorted (seconds, title) pairs from timestamp lines at line start."""
     anchors = {}
-    for line in html.unescape(strip_html(description_html)).splitlines():
+    for line in collapse_description_whitespace(html.unescape(strip_html(description_html))).splitlines():
         match = _LINE.match(line)
         if not match:
             continue
@@ -101,6 +112,7 @@ def remap_description_timestamps(description, cuts, *, replacement_duration):
     """Shift every timestamp token in a description onto the post-cut timeline."""
     if not description or not cuts:
         return description
+    description = collapse_description_whitespace(description)
     merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
 
     def _sub(match):
