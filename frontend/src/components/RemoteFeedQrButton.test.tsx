@@ -47,6 +47,7 @@ describe('RemoteFeedQrButton', () => {
     expect(screen.getByRole('img').getAttribute('data-value'))
       .toBe('podcast://relay.example.com/t/example-podcast/feed.xml?key=abc123');
     expect(screen.getByText(/Scan with your phone's camera/)).toBeTruthy();
+    expect(screen.getByText(/contain the feed key/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Switch to Android' }));
     expect(screen.getByRole('img').getAttribute('data-value'))

@@ -83,6 +83,9 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
             <p className="text-sm text-muted-foreground">
               Scan with your phone&apos;s camera, then open the link in your podcast app.
             </p>
+            <p className="text-xs text-muted-foreground">
+              The code and link contain the feed key. Share them only with people who may listen.
+            </p>
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
