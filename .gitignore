@@ -170,6 +170,7 @@ static/
 !src/utils/secret_writes.py
 !tests/unit/test_secrets_crypto.py
 !tests/unit/test_secrets_migration.py
+!tests/fixtures/culvert/connect_bad_secret.json
 *password*
 !frontend/src/utils/passwordRules.ts
 cookies.txt
