@@ -3307,6 +3307,8 @@ ENV_BACKED_SETTINGS = (
     # On for a new install; the schema step pins an existing install's value before this default applies.
     ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'true', _validate_bool_string),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
+    # Off unless the Mac app's server.env turns it on; sends listener IPs to an outside lookup service.
+    ('download_geo_lookup_enabled', 'DOWNLOAD_GEO_LOOKUP_ENABLED', 'false', _validate_bool_string),
     ('allow_public_processing', 'MINUSPOD_ALLOW_PUBLIC_PROCESSING', 'true', _validate_bool_string),
     ('artwork_badge_position', 'ARTWORK_BADGE_POSITION', 'bottom-right', _validate_badge_position),
     # Gates the reviewer calibration self-test auto-run on review_model change.

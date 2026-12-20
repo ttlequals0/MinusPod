@@ -27,6 +27,7 @@ release notes.
 
 - System health has an **LLM provider** row in place of the neutral Ad reviewer row. It shows the provider and model, when the last call ran and whether it worked, and the circuit breaker, with the reviewer state under it. A failed last call or an open breaker turns the badge to Warning. It uses recorded state and makes no LLM call. `GET /api/v1/system/status` has a new `llm` block.
 - Authenticated feeds is on by default for a new install. An existing install keeps the setting it had, and an upgrade does not change it.
+- Mac app: the download IP location lookup is on by default. It sends listener IP addresses to a lookup service. A choice you already made in Settings is kept, and installs outside the Mac app stay off.
 - Turning Culvert on turns Authenticated feeds on if it was off, which changes local feed URLs once. The prompt says so first, and an OPML export lets you re-add the feeds. Authenticated feeds cannot be turned off while Culvert is on.
 - Every request through Culvert needs a feed key, whatever the Authenticated feeds or public processing setting says.
 - While review links in episode notes are on, the Culvert prompt says relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.

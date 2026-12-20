@@ -49,7 +49,7 @@ Each row has an Actions menu:
 - Expired rows are pruned once every 24 hours, so rows can outlive the retention period by up to a day. Cached locations for IPs that no longer appear in any row are deleted in the same cleanup.
 - Deleting a podcast removes its download rows. Revoking a subscriber key keeps the rows and their label; deleting the key record clears the label.
 
-Geo lookup is off by default. When on:
+Geo lookup is off by default, except in the Mac app, which turns it on by default and so sends listener IP addresses to the lookup service until you turn it off in Settings. When on:
 
 - Public IPs are sent over HTTPS to the free ipwho.is service, a third party, one request per IP and at most 25 IPs per run.
 - Lookups run within about five minutes of a download, and immediately when the setting is turned on.

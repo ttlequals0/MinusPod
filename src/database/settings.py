@@ -1016,8 +1016,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='true',
         payload_key='downloadHistoryEnabled', payload_kind='bool'),
     'download_geo_lookup_enabled': SettingSpec(
-        default='false',
-        payload_key='downloadGeoLookupEnabled', payload_kind='bool'),
+        env_backed=True,
+        payload_key='downloadGeoLookupEnabled',
+        payload_factory=lambda: coerce_bool_setting(
+            resolve_env_backed_default('download_geo_lookup_enabled'))),
     # Unfetched-episode retention, edited through /settings/retention.
     'unfetched_retention_days': SettingSpec(
         default='0', seeded=True, resettable=False, payload_kind='int'),
