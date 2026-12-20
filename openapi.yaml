@@ -21530,7 +21530,7 @@ components:
         hasOriginalAudio: { type: boolean }
         processedUrl:
           type: string
-          description: Same-origin processed-audio URL (carries the feed auth key when enabled)
+          description: Session-authenticated path of the processed audio (/feeds/{slug}/episodes/{episode_id}/processed.mp3). Never carries the feed key.
         start: { type: number }
         end: { type: number }
         confidence: {type: [number, 'null']}

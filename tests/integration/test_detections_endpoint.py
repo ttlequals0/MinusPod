@@ -51,7 +51,7 @@ def test_default_returns_needs_review_only(app_client, seeded_detections):
     assert body['page'] == 1
     assert body['totalPages'] == 1
     for d in body['detections']:
-        assert d['processedUrl'].startswith('/episodes/')
+        assert d['processedUrl'] == f"/api/v1/feeds/{d['feedSlug']}/episodes/{d['episodeId']}/processed.mp3"
         assert 'processedVersion' not in d
     assert body['counts'] == {
         'total': 3, 'needsReview': 1, 'pending': 1, 'rejected': 1,
@@ -320,3 +320,19 @@ def test_action_applied_refreshes_against_the_feed_s_current_override(app_client
         assert by_start == {10.0: 'keep', 100.0: None}
     finally:
         db.delete_podcast(slug)
+
+
+def test_processed_url_never_carries_the_feed_key(app_client, seeded_detections):
+    from main_app import db as app_db
+    key = 'd' * 64
+    app_db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    app_db.set_setting('feed_auth_key', key, is_default=False)
+    try:
+        _csrf(app_client)
+        body = app_client.get('/api/v1/detections?status=all').get_json()
+        assert body['detections']
+        for d in body['detections']:
+            assert key not in d['processedUrl'] and '?key=' not in d['processedUrl']
+    finally:
+        app_db.set_setting('feed_auth_enabled', 'false', is_default=False)
+        app_db.set_setting('feed_auth_key', '', is_default=False)

@@ -6,16 +6,14 @@ from flask import request
 
 from api import (
     api, limiter, log_request, json_response, error_response,
-    get_database, get_feed_auth_key,
+    get_database, public_path,
 )
 from api.audio_state import add_pattern_audio_state
-import config
 from config import ALL_HOLD_REASONS, SEGMENT_CATEGORIES, count_pending_review, resolve_hold_for_review
 from detection_review import (
     UNSET_CATEGORY, filter_detections, flatten_detections, paginate,
     sort_detections, summarize_cut_detections, summarize_detections,
 )
-from utils.episode_paths import episode_public_url
 from utils.markers import close_holds, parse_ad_markers
 
 logger = logging.getLogger('podcast.api')
@@ -85,15 +83,11 @@ def list_detections():
 
     add_pattern_audio_state(db, page_items, 'patternId')
 
-    # Same-origin processed-audio URL, carrying the feed auth key when
-    # enabled so the waveform editor does not 401 (mirrors the episode
-    # detail endpoint's processedUrl). Built only for the returned page.
-    feed_auth_key = get_feed_auth_key(db)
+    # Session-authenticated processed-audio route, so the response never carries the feed key.
     for item in page_items:
-        version = item.pop('processedVersion', 0)
-        item['processedUrl'] = episode_public_url(
-            config.URL_PREFIX, item['feedSlug'], item['episodeId'], version,
-            key=feed_auth_key)
+        item.pop('processedVersion', None)
+        item['processedUrl'] = public_path(
+            f"/api/v1/feeds/{item['feedSlug']}/episodes/{item['episodeId']}/processed.mp3")
 
     return json_response({
         'detections': page_items,

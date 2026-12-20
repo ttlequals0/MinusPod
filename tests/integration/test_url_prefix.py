@@ -111,7 +111,7 @@ def test_processed_url_carries_prefix(prefixed):
     try:
         body = prefixed.get('/minuspod/api/v1/detections').get_json()
         urls = [d['processedUrl'] for d in body['detections'] if d['feedSlug'] == slug]
-        assert urls and all(u.startswith('/minuspod/episodes/') for u in urls)
+        assert urls and all(u.startswith('/minuspod/api/v1/feeds/') for u in urls)
     finally:
         db.delete_podcast(slug)
 
