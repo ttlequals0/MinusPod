@@ -52,6 +52,7 @@ release notes.
 - Upstream fetches that run while a request waits now have a total time limit. A HEAD check of an episode's audio stops after 15 seconds, a feed download after 60 seconds and a chapters file after 30 seconds, including a body that arrives slowly. A feed request that cannot get the feed's build lock within 30 seconds serves the cached feed, or answers 503 with `Retry-After` when there is none.
 - A server that never finishes sending response headers can no longer make fetches to every other host fail. Stalled requests are counted per host (2 at most, 32 overall), and a refresh skipped for that reason is not counted as a feed failure.
 - A publisher description made of very long runs of spaces or blank lines can no longer stall the app while it looks for chapter timestamps. Stored episode descriptions are capped at 64 KiB, and runs of whitespace and blank lines are shortened before chapter parsing.
+- A malformed Podping event, such as a non-text address or an unparseable one, is skipped. It no longer stops the rest of that block from being processed.
 
 
 ## [2.104.31] - 2026-12-19
