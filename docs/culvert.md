@@ -24,6 +24,7 @@ Culvert is in Beta.
 - [The Mac app](#the-mac-app)
 - [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
+  - [Remote feeds are slow after moving the server](#remote-feeds-are-slow-after-moving-the-server)
 
 ## What it is
 
@@ -184,6 +185,7 @@ The menu bar item adds these. The Swift code for them has not been compiled or r
 - Your server must be online. Nothing is served while it is off.
 - Resetting the address, or changing the relay server, breaks every remote subscription.
 - A subscription moved between local and remote must be re-added in the podcast app.
+- The relay stays where it was first placed. See [Remote feeds are slow after moving the server](#remote-feeds-are-slow-after-moving-the-server).
 - Culvert has not been tested against any podcast app. [Local access](security-and-storage.md#local-access) describes which apps fetch from their own servers and so need a public address.
 
 ## Troubleshooting
@@ -199,6 +201,12 @@ Check the state in Settings first. See [Connection states](#connection-states).
 | 429 | The relay is limiting this instance. | Wait. The state shows Limited. |
 | 502 or 504 | MinusPod did not answer in time or could not produce a response. | Check the server log and its load. |
 | Artwork or audio does not load | The feed was added through the local address, so its links point there. Or the key is missing, or the state is not Connected. | Add the feed with **Copy remote feed**. Check the state. |
+
+### Remote feeds are slow after moving the server
+
+Culvert places your relay near where MinusPod first connected, and it stays there. If the server has since moved a long way, or the first connection went through a VPN, traffic takes a detour.
+
+Resetting the Culvert address creates a new relay near the server's current location. A reset changes every remote feed address, so each subscription in your podcast app has to be added again. Only reset if the slowdown is worth that.
 
 More: [Troubleshooting by symptom](troubleshooting.md).
 
