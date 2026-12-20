@@ -23,7 +23,7 @@ const FEEDS = [
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 const NO_ART = 'daily-example';
 
-type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean; opml?: boolean };
+type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean };
 
 async function mount(page: Page, mode: Mode = {}) {
   const posts: unknown[] = [];
@@ -77,7 +77,9 @@ test.describe('pairing page', () => {
     for (const href of await subscribeHrefs(page)) expect(href).not.toContain('example-mac.local');
     expect(nameHits).toEqual(['/api/v1/health']);
     await expect.poll(() => posts).toEqual([{ address: 'ip' }]);
+    await expect(page.getByText(/opml/i)).toHaveCount(0);
     await shoot(page, `feeds-${SCHEME}-${page.viewportSize()!.width}`, 'pair');
+    await shoot(page, `pair-${page.viewportSize()!.width}`);
   });
 
   test('links use the name when it answers', async ({ page }) => {

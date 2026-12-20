@@ -36,6 +36,7 @@ interface Mock {
   remoteFeed?: boolean;
   system?: Json;
   put?: (route: Route) => Promise<void> | void;
+  preview?: Json;
 }
 
 async function mockApi(page: Page, opts: Mock = {}) {
@@ -45,7 +46,8 @@ async function mockApi(page: Page, opts: Mock = {}) {
     let body: unknown;
     if (p === '/settings/culvert' && method === 'PUT') return opts.put?.(route);
     if (p === '/settings/culvert/server-url' && opts.put) return opts.put(route);
-    if (p === '/settings') body = { ...settingsFixture(), ...opts.settings };
+    if (p === '/system/config-import/preview' && method === 'POST') body = opts.preview;
+    else if (p === '/settings') body = { ...settingsFixture(), ...opts.settings };
     else if (p === '/settings/culvert') body = opts.culvert ?? culvertOff;
     else if (p === '/settings/gpodder') body = opts.gpodder ?? gpodderSettings;
     else if (p === '/settings/whisper-models') body = { models: [] };
@@ -363,6 +365,16 @@ test.describe('QR code for the remote feed', () => {
       const code = dialog.getByRole('img', { name: /QR code to add The Daily Tech Show/ });
       await expect(code).toBeVisible();
       await expect(dialog.getByText(/Scan with your phone's camera/)).toBeVisible();
+      const helper = dialog.getByText('The code and link contain the feed key. Share them only with people who may listen.');
+      await expect(helper).toBeVisible();
+      const view = page.viewportSize()!;
+      for (const el of [code, helper, dialog.getByRole('button', { name: 'Copy link' }), dialog.getByRole('button', { name: `Switch to ${other}` })]) {
+        const b = (await el.boundingBox())!;
+        expect(b.x).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width).toBeLessThanOrEqual(view.width);
+        expect(b.y + b.height).toBeLessThanOrEqual(view.height);
+      }
+      if (label === 'ios') await shoot(page, `qr-dialog-${width}`);
       const box = (await code.boundingBox())!;
       expect(box.width).toBeLessThanOrEqual(width);
       expect(Math.abs(box.width - box.height)).toBeLessThan(1);
@@ -417,12 +429,72 @@ test('feed detail copy dropdown', async ({ page }) => {
   await shoot(page, `copy-dropdown-detail-${page.viewportSize()!.width}`, 'culvert-ui');
 });
 
-test('OPML export address option', async ({ page }) => {
+// Viewport capture named <surface>-<width> in the shots directory itself.
+async function surfaceShot(page: Page, surface: string, target: Locator) {
+  await target.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 80, behavior: 'instant' }));
+  await page.waitForTimeout(250);
+  await shoot(page, `${surface}-${page.viewportSize()!.width}`);
+}
+
+test('OPML export has two download buttons and the address choice with Culvert on', async ({ page }) => {
   await mockApi(page, { culvert: connectedBody('connected') });
   const section = await openSettings(page, 'authenticated-feeds', '[data-search-key="settings-section-data-management"]', (s) => s.getByLabel('Modified feeds use'), ['settings-section-data-management']);
-  await section.evaluate((el) => { if (!el.querySelector('select')) throw new Error('missing select'); });
+  await expect(section.locator('select#opml-address')).toBeVisible();
+  const buttons = [section.getByRole('button', { name: 'Modified feeds', exact: true }), section.getByRole('button', { name: 'Original feeds', exact: true })];
+  for (const button of buttons) {
+    await expect(button).toBeVisible();
+    const box = (await button.boundingBox())!;
+    if (SHOTS) appendFileSync(path.join(SHOTS, 'culvert-measurements.txt'), `${test.info().project.name} opml-button | ${await button.innerText()} | ${box.width.toFixed(1)} x ${box.height.toFixed(1)}\n`);
+    if (test.info().project.use.hasTouch) expect(box.height).toBeGreaterThanOrEqual(43.5);
+  }
+  await expect(section.getByText('Copy URL')).toHaveCount(0);
   await measure(page, section, 'opml-option');
-  await capture(page, 'opml-option', section);
+  await surfaceShot(page, 'opml', section.getByRole('heading', { name: 'OPML export' }));
+});
+
+test('OPML export hides the address choice while Culvert is off', async ({ page }) => {
+  await mockApi(page, {});
+  const section = await openSettings(page, 'authenticated-feeds', '[data-search-key="settings-section-data-management"]', (s) => s.getByRole('button', { name: 'Original feeds' }), ['settings-section-data-management']);
+  await expect(section.getByLabel('Modified feeds use')).toHaveCount(0);
+  await expect(section.getByText('Copy URL')).toHaveCount(0);
+});
+
+test('configuration import preview words a cleared key and a key held by the environment', async ({ page }) => {
+  const preview = {
+    previewToken: 'tok', scope: 'everything', settings: ['exampleApiKey', 'otherApiKey', 'exampleSetting'],
+    changedSettings: [
+      { kind: 'setting', key: 'exampleApiKey', secret: true, clearsCredential: true, blockedByEnvCredential: false },
+      { kind: 'setting', key: 'otherApiKey', secret: true, clearsCredential: false, blockedByEnvCredential: true },
+      { kind: 'setting', key: 'exampleSetting', secret: false, clearsCredential: false, blockedByEnvCredential: false },
+    ],
+    addedFeeds: [], updatedFeeds: [], skippedUnknownSettings: [], preservesTargetOnlyFeeds: true, warning: '', warnings: [], selectedFeedSlugs: [],
+  };
+  await mockApi(page, { preview });
+  const section = await openSettings(page, 'authenticated-feeds', '[data-search-key="settings-section-data-management"]', (s) => s.getByLabel('Modified feeds use').or(s.getByRole('button', { name: 'Original feeds' })), ['settings-section-data-management']);
+  const doc = { format: 'minuspod-runtime-config', formatVersion: 1, appVersion: '0.0.0', exportedAt: '2026-12-01T10:00:00Z', containsSecrets: true, settings: {}, feeds: [] };
+  await section.locator('#config-import-file').setInputFiles({ name: 'example-config.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) });
+  await expect(section.getByText('Selected: example-config.json')).toBeVisible();
+  await section.getByRole('button', { name: 'Preview import' }).click();
+  await expect(section.getByText('stored key will be cleared')).toBeVisible();
+  await expect(section.getByText('not changed, key is set by the environment')).toBeVisible();
+  await expect(section.getByText('Setting: exampleSetting', { exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await surfaceShot(page, 'config-import', section.getByText(/^Preview: \d+ changed settings/));
+});
+
+test('Culvert enable prompt names review links only while they are on', async ({ page }) => {
+  const width = page.viewportSize()!.width;
+  for (const on of [true, false]) {
+    await mockApi(page, { culvert: culvert({ feedAuthEnabled: false }), settings: { reviewLinksInNotes: { value: on, isDefault: !on } } });
+    const section = await openCulvert(page);
+    await section.getByRole('switch', { name: 'Use Culvert' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText(/Authenticated feeds will be turned on/)).toBeVisible();
+    await expect(dialog.getByText(/Review links in episode notes are on/)).toHaveCount(on ? 1 : 0);
+    await measure(page, dialog, `disclosure-review-${on ? 'on' : 'off'}`);
+    await shoot(page, `culvert-disclosure-${on ? 'on' : 'off'}-${width}`);
+    await page.reload();
+  }
 });
 
 test('gPodder with remote addresses while Culvert is off', async ({ page }) => {

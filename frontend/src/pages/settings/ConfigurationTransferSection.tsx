@@ -210,7 +210,7 @@ function ConfigurationTransferSection() {
         {preview && (
           <div className="mt-3 rounded-md border border-border bg-secondary/30 p-3 text-sm text-foreground">
             <p>Preview: {preview.changedSettings.length} changed settings, {preview.addedFeeds.length} new feeds, {preview.updatedFeeds.length} updated feeds.</p>
-            <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-all">
+            <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-words">
               {preview.changedSettings.map(({ key, secret, clearsCredential, blockedByEnvCredential }) => (
                 <li key={`setting-${key}`}>
                   Setting: {key}{secret ? ' (credential)' : ''}
