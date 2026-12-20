@@ -17,6 +17,8 @@ Import offers three scopes: global settings and feeds, global settings only, or 
 
 gPodder sync and Audiobookshelf sync always arrive turned off, and a warning says so when the file had one on. If the imported gPodder server or username differs from the destination and the file holds no password, the saved gPodder password is removed, with a warning. The same applies to the Audiobookshelf server and API key. Audiobookshelf's per-feed exclude switch is part of each feed's configuration.
 
+An import that moves a provider, Whisper, System One or SMTP server, or the AdSieve server, to a different host (scheme, host name or port; a path-only change does not count) without a new key for it removes the saved key and returns a warning. The preview marks each such setting with `clearsCredential: true` and the UI shows "stored key will be cleared". For the AdSieve server the saved instance ID is removed and contribute consent drops to receive only.
+
 The file format is versioned independently of the MinusPod application version. Newer unsupported file formats are rejected. Unknown setting names are shown in preview and skipped, including the retired `community_sync_cron`.
 
 Missing settings leave the destination unchanged. Null clears credentials or resets a supported nullable override; it is invalid for other non-nullable settings. Nullable overrides are:

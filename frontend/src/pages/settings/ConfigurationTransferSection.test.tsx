@@ -39,7 +39,10 @@ const document = {
 
 const preview = {
   previewToken: 'digest', scope: 'everything', settings: [],
-  changedSettings: [{ kind: 'setting', key: 'openai_api_key', secret: true }],
+  changedSettings: [
+    { kind: 'setting', key: 'openai_api_key', secret: true, clearsCredential: false },
+    { kind: 'setting', key: 'openai_base_url', secret: false, clearsCredential: true },
+  ],
   addedFeeds: ['example-feed'], updatedFeeds: [], skippedUnknownSettings: [],
   preservesTargetOnlyFeeds: true, warning: 'Contains credentials.',
   warnings: [], selectedFeedSlugs: ['example-feed'],
@@ -68,8 +71,10 @@ describe('ConfigurationTransferSection', () => {
     await userEvent.upload(upload, file);
     await userEvent.click(screen.getByRole('button', { name: 'Preview import' }));
 
-    expect(await screen.findByText(/1 changed settings, 1 new feeds/)).toBeDefined();
+    expect(await screen.findByText(/2 changed settings, 1 new feeds/)).toBeDefined();
     expect(screen.getByText('Setting: openai_api_key (credential)')).toBeDefined();
+    expect(screen.getByText('Setting: openai_base_url')).toBeDefined();
+    expect(screen.getAllByText('stored key will be cleared')).toHaveLength(1);
     expect(screen.getByText('New feed: example-feed')).toBeDefined();
     expect(screen.queryByText(/secret-value|api-key-value/)).toBeNull();
     expect(mocks.preview).toHaveBeenCalledWith({ document, scope: 'everything' });

@@ -59,6 +59,7 @@ from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from utils.url import SSRFError, ssrf_reject_text, URL_SPACE_OR_CONTROL_RE, reject_url_whitespace
 from utils.time import utc_now_iso
 from utils.validation import is_dangerous_slug, is_http_url, is_valid_slug
+from utils.community_tags import server_origin
 from utils.feed_guid import compute_feed_guid
 
 GPODDER_PASSWORD_REMOVED = (
@@ -1030,6 +1031,57 @@ def _apply_sync_side_effects(integration, db, conn, settings, before, warnings):
     integration.wake(db, conn)
 
 
+class EndpointCredential(NamedTuple):
+    """Endpoint settings and the stored secrets that belong to the server they name."""
+    url_keys: tuple
+    secret_keys: tuple
+    label: str
+
+
+ENDPOINT_CREDENTIALS = (
+    EndpointCredential(('openai_base_url',), ('openai_api_key', 'ollama_api_key'), 'OpenAI-compatible and Ollama provider'),
+    EndpointCredential(('secondary_provider_base_url',), ('secondary_provider_api_key',), 'secondary provider'),
+    EndpointCredential(('failover_llm_base_url',), ('failover_llm_api_key',), 'failover provider'),
+    EndpointCredential(('whisper_api_base_url',), ('whisper_api_key',), 'Whisper API'),
+    EndpointCredential(('failover_whisper_api_base_url',), ('failover_whisper_api_key',), 'failover Whisper API'),
+    EndpointCredential(('systemone_base_url',), ('systemone_api_key',), 'System One'),
+    EndpointCredential(('email_smtp_host', 'email_smtp_port'), ('email_smtp_password',), 'SMTP'),
+    EndpointCredential(('community_server_url',), ('community_instance_id',), 'AdSieve instance ID'),
+)
+ENDPOINT_KEY_REMOVED = 'The {label} server changed without a new key, so the saved key was removed. Enter it again in Settings.'
+SMTP_DEFAULT_PORT = 587
+
+
+def _endpoint_identity(key, value):
+    """Comparable form of an endpoint value: scheme, lowercase host and port; a path-only change is equal."""
+    text = '' if value is None else str(value).strip()
+    if key == 'email_smtp_port':
+        try:
+            return int(text or SMTP_DEFAULT_PORT)
+        except ValueError:
+            return text
+    if key == 'email_smtp_host':
+        return text.lower()
+    text = text or registry_default(key) or ''
+    try:
+        return server_origin(text) if text else ''
+    except ValueError:
+        return text.lower()
+
+
+def _credential_clears(db, settings):
+    """(credential, changed endpoint keys, stored secrets to drop) for each import that moves an endpoint without a new secret."""
+    clears = []
+    for credential in ENDPOINT_CREDENTIALS:
+        moved = [key for key in credential.url_keys if key in settings
+                 and _endpoint_identity(key, settings[key]) != _endpoint_identity(key, db.get_setting(key))]
+        stale = [key for key in credential.secret_keys
+                 if db.get_setting(key) and not str(settings.get(key) or '').strip()]
+        if moved and stale:
+            clears.append((credential, moved, stale))
+    return clears
+
+
 def _stored_source(row):
     """The destination row's source URL in the form an imported one takes."""
     return _import_source_url(row['source_url']) if row['feed_type'] == 'subscribed' else row['source_url']
@@ -1095,6 +1147,7 @@ def build_preview(db, document, scope, selected_feeds=None):
         db, settings, [feed['slug'] for feed in feeds])
     changes = []
     warnings = []
+    clearing_keys = {key for _, moved, _ in _credential_clears(db, settings) for key in moved}
     for key, value in settings.items():
         current = _current_setting_value(db, key, setting_snapshot)
         clears_row = (value is None or value == '' and key in (
@@ -1102,7 +1155,8 @@ def build_preview(db, document, scope, selected_feeds=None):
                                    'failover_llm_provider'}))
         desired = None if clears_row else _setting_for_key(key, value)
         if current != desired:
-            changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS})
+            changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS,
+                            'clearsCredential': key in clearing_keys})
     added, updated = [], []
     confirmed_ceiling = settings.get(
         'max_ad_duration_confirmed_seconds', resolve_max_ad_duration_confirmed(db))
@@ -1530,6 +1584,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                 current = build_preview(db, document, scope, selected_feeds)
                 if current['previewToken'] != preview_token:
                     raise ConfigTransferError('Destination changed since preview; preview again', 409)
+                credential_clears = _credential_clears(db, settings)
                 previous_identities = ad_detection._model_identity_snapshot(db)
                 model_settings = {
                     'detection': 'claude_model', 'review': 'review_model',
@@ -1584,6 +1639,12 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     if integration.prefix in sync_before:
                         _apply_sync_side_effects(
                             integration, db, conn, settings, sync_before[integration.prefix], sync_warnings)
+                for credential, _moved, stale in credential_clears:
+                    for key in stale:
+                        db.clear_secret(key)
+                    sync_warnings.append(ENDPOINT_KEY_REMOVED.format(label=credential.label))
+                if credential_clears:
+                    common.after_commit(provider_phases.invalidate_provider_cache)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,

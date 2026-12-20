@@ -315,7 +315,7 @@ def test_preview_reports_missing_cleanup_model_changing_to_inheritance(temp_db):
     document = _document({'pattern_cleanup_model': None})
     preview = config_transfer.build_preview(temp_db, document, 'global')
     assert preview['changedSettings'] == [
-        {'key': 'pattern_cleanup_model', 'kind': 'setting', 'secret': False}]
+        {'key': 'pattern_cleanup_model', 'kind': 'setting', 'secret': False, 'clearsCredential': False}]
     temp_db.clear_setting('pattern_cleanup_model')
     preview = config_transfer.build_preview(temp_db, document, 'global')
     assert preview['changedSettings'] == []
@@ -360,7 +360,7 @@ def test_preview_masks_secret_values_and_skips_unknown_settings(temp_db):
     document = _document({'retention_days': 45, 'future_setting': 'ignored'})
     preview = config_transfer.build_preview(temp_db, document, 'global')
 
-    assert preview['changedSettings'] == [{'kind': 'setting', 'key': 'retention_days', 'secret': False}]
+    assert preview['changedSettings'] == [{'kind': 'setting', 'key': 'retention_days', 'secret': False, 'clearsCredential': False}]
     assert preview['skippedUnknownSettings'] == ['future_setting']
     assert preview['preservesTargetOnlyFeeds'] is True
 
@@ -1447,3 +1447,74 @@ def test_run_state_settings_are_declared_once_in_the_registry():
     expected |= {'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request'}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS
+
+
+ENDPOINT_PAIRS = [
+    ('openai_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'openai_api_key'),
+    ('openai_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'ollama_api_key'),
+    ('secondary_provider_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'secondary_provider_api_key'),
+    ('failover_llm_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'failover_llm_api_key'),
+    ('whisper_api_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'whisper_api_key'),
+    ('failover_whisper_api_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'failover_whisper_api_key'),
+    ('systemone_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'systemone_api_key'),
+    ('email_smtp_host', 'smtp.old.example.com', 'smtp.new.example.com', 'email_smtp_password'),
+    ('email_smtp_port', '587', 2525, 'email_smtp_password'),
+]
+
+
+@pytest.fixture
+def endpoint_db(temp_db, monkeypatch, master_passphrase):
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    return temp_db
+
+
+def _store(db, url_key, old_url, secret_key):
+    db.set_setting(url_key, old_url, is_default=False)
+    set_or_clear_secret(db, secret_key, 'stored-secret')
+
+
+@pytest.mark.parametrize('url_key, old_url, new_url, secret_key', ENDPOINT_PAIRS)
+def test_import_that_moves_an_endpoint_clears_the_stored_secret(endpoint_db, url_key, old_url, new_url, secret_key):
+    _store(endpoint_db, url_key, old_url, secret_key)
+    preview = config_transfer.build_preview(endpoint_db, _document({url_key: new_url}), 'global')
+    flagged = {c['key']: c['clearsCredential'] for c in preview['changedSettings']}
+    assert flagged[url_key] is True
+    result = _import(endpoint_db, {url_key: new_url})
+    assert endpoint_db.get_secret(secret_key) is None
+    assert any('saved key was removed' in w for w in result['warnings'])
+
+
+@pytest.mark.parametrize('url_key, old_url, new_url, secret_key', ENDPOINT_PAIRS)
+def test_import_that_supplies_the_secret_keeps_it(endpoint_db, url_key, old_url, new_url, secret_key):
+    _store(endpoint_db, url_key, old_url, secret_key)
+    result = _import(endpoint_db, {url_key: new_url, secret_key: 'imported-secret'})
+    assert endpoint_db.get_secret(secret_key) == 'imported-secret'
+    assert not any('saved key was removed' in w for w in result['warnings'])
+
+
+def test_import_with_a_path_or_case_only_change_keeps_the_secret(endpoint_db):
+    _store(endpoint_db, 'openai_base_url', 'https://old.example.com/v1', 'openai_api_key')
+    preview = config_transfer.build_preview(endpoint_db, _document({'openai_base_url': 'https://OLD.example.com/v2'}), 'global')
+    assert all(not c['clearsCredential'] for c in preview['changedSettings'])
+    result = _import(endpoint_db, {'openai_base_url': 'https://OLD.example.com/v2'})
+    assert endpoint_db.get_secret('openai_api_key') == 'stored-secret'
+    assert not any('saved key was removed' in w for w in result['warnings'])
+
+
+def test_import_with_a_blank_secret_does_not_count_as_supplied(endpoint_db):
+    _store(endpoint_db, 'whisper_api_base_url', 'https://old.example.com/v1', 'whisper_api_key')
+    _import(endpoint_db, {'whisper_api_base_url': 'https://new.example.com/v1', 'whisper_api_key': '  '})
+    assert endpoint_db.get_secret('whisper_api_key') is None
+
+
+def test_import_that_moves_the_pattern_server_clears_the_instance_id_and_consent(endpoint_db):
+    import community_consent
+    community_consent.apply_consent(endpoint_db, 'contribute')
+    assert endpoint_db.get_secret('community_instance_id')
+    preview = config_transfer.build_preview(
+        endpoint_db, _document({'community_server_url': 'https://patterns.example.com'}), 'global')
+    assert [c['clearsCredential'] for c in preview['changedSettings']] == [True]
+    result = _import(endpoint_db, {'community_server_url': 'https://patterns.example.com'})
+    assert endpoint_db.get_secret('community_instance_id') is None
+    assert community_consent.get_consent(endpoint_db) == 'receive'
+    assert any('saved key was removed' in w for w in result['warnings'])

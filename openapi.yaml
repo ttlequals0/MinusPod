@@ -17912,6 +17912,9 @@ components:
                 type: string
               secret:
                 type: boolean
+              clearsCredential:
+                type: boolean
+                description: True when applying the import removes a stored credential that belongs to the server this setting names.
         addedFeeds:
           type: array
           items: {type: string}
