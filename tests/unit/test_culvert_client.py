@@ -855,9 +855,10 @@ def test_token_and_secret_never_reach_a_log_at_any_level(caplog):
 
 def test_the_websockets_logger_is_filtered_and_masks_hex_values(caplog):
     caplog.set_level(logging.DEBUG, logger='podcast.culvert.ws')
-    culvert_client.ws_logger.debug('> X-Culvert-Secret: %s', SECRET)
-    culvert_client.ws_logger.warning('handshake failed for %s', TOKEN)
-    assert SECRET not in caplog.text and TOKEN not in caplog.text
+    header_value, path_value = 'c' * 64, 'd' * 64  # placeholders shaped like a secret and a token
+    culvert_client.ws_logger.debug('> X-Culvert-Secret: %s', header_value)
+    culvert_client.ws_logger.warning('handshake failed for %s', path_value)
+    assert header_value not in caplog.text and path_value not in caplog.text
     assert 'handshake failed for [redacted]' in caplog.text
 
 

@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import time
 from unittest.mock import patch
 
 import pytest
@@ -376,3 +377,18 @@ def test_a_reset_address_changes_every_remote_link(world):
     reset_identity(db)
     new = set(instance_links(feed_xml(SLUG)))
     assert old and new and not old & new
+
+
+@pytest.mark.parametrize('rss', [
+    '', 'plain', '<![CDATA[a]]>', 'x<!--c-->y<![CDATA[d]]>z', '<![CDATA[open<!--c-->', '<!--open<![CDATA[d]]>',
+    '<![CDATA[<!--]]>-->', ']]><![CDATA[a]]>-->',
+])
+def test_inert_sections_split_like_a_lazy_match(rss):
+    lazy = re.compile(r'(<!\[CDATA\[.*?\]\]>|<!--.*?-->)', re.DOTALL)
+    assert culvert_urls._split_inert(rss) == lazy.split(rss)
+
+
+def test_unclosed_sections_are_scanned_once():
+    started = time.monotonic()
+    assert culvert_urls._split_inert('<![CDATA[' * 200000) == ['<![CDATA[' * 200000]
+    assert time.monotonic() - started < 1

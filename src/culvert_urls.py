@@ -18,7 +18,7 @@ from utils.culvert_defaults import culvert_enabled, culvert_server_url
 _MEMO = 'culvert_remote_address'
 _HOST = 'culvert.invalid'
 # The text of a feed that is not markup to rewrite: CDATA sections and comments.
-_INERT = re.compile(r'(<!\[CDATA\[.*?\]\]>|<!--.*?-->)', re.DOTALL)
+_INERT_MARKS = (('<![CDATA[', ']]>'), ('<!--', '-->'))
 # The only places a feed carries a link to this instance.
 _ATTRIBUTE_LINK = re.compile(
     r'(<(?:enclosure|podcast:transcript|podcast:chapters) url="|<itunes:image href=")([^"]*)(")')
@@ -136,6 +136,27 @@ def to_remote(url: str, local_base: str, address: RemoteAddress, adapter=None) -
     return f'{address.base}{path}{sep}{query}'
 
 
+def _split_inert(rss: str) -> list[str]:
+    """Markup and inert sections in turn, markup first; one pass, so a hostile feed cannot make it quadratic."""
+    parts, start, pos = [], 0, 0
+    closable = {opener: True for opener, _ in _INERT_MARKS}
+    while True:
+        found = [(at, opener, closer) for opener, closer in _INERT_MARKS
+                 if closable[opener] and (at := rss.find(opener, pos)) != -1]
+        if not found:
+            break
+        at, opener, closer = min(found)
+        end = rss.find(closer, at + len(opener))
+        if end == -1:  # no closer from here on, so none for any later opener of this kind
+            closable[opener] = False
+            continue
+        end += len(closer)
+        parts += [rss[start:at], rss[at:end]]
+        start = pos = end
+    parts.append(rss[start:])
+    return parts
+
+
 def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_map=None) -> str:
     """Point a served feed's links to this instance at the remote address; the cached copy is never touched."""
     adapter = functools.cache(lambda: (url_map or current_app.url_map).bind(_HOST))  # bound once, and only if a link needs it
@@ -143,7 +164,7 @@ def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_ma
     def link(match):
         return match.group(1) + to_remote(match.group(2), local_base, address, adapter()) + match.group(3)
 
-    parts = _INERT.split(rss)
+    parts = _split_inert(rss)
     for index in range(0, len(parts), 2):  # odd entries are the inert sections
         parts[index] = _ELEMENT_LINK.sub(link, _ATTRIBUTE_LINK.sub(link, parts[index]))
     return ''.join(parts)
