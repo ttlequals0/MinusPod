@@ -299,7 +299,7 @@ def _many_runs_description(units):
 
 
 def test_remap_matches_linear_reference_on_a_small_input():
-    text = _many_runs_description(40) + '\n\n\n\n\n05:00 end' + ' ' * 12 + '1:02:03 x'
+    text = _many_runs_description(40) + '\n\n\n\n\n05:00 end' + '\u00a0' * 12 + '1:02:03 x'
     assert remap_description_timestamps(text, CUT, replacement_duration=0.0) == \
         _remap_linear_reference(text, CUT, 0.0)
 
