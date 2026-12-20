@@ -10,11 +10,7 @@ from culvert_urls import remote_slug
 
 
 def modified_feed_url(base_url: str, slug: str, key: str | None, slug_key: str | None = None) -> str:
-    """MinusPod-served feed URL, carrying ?key= while feed auth is enabled.
-
-    api.feeds._public_feed_url delegates here so the export and the UI feedUrl never drift.
-    slug_key swaps the slug for its Culvert hash; base_url is then the remote base.
-    """
+    """MinusPod-served feed URL, carrying ?key= while feed auth is enabled; slug_key swaps in the Culvert slug hash."""
     if slug_key:
         slug = remote_slug(slug_key, slug, 'serve_rss')
     url = f"{base_url.rstrip('/')}/{slug}"

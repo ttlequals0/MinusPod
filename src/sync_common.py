@@ -133,10 +133,7 @@ def culvert_warning(db, key: str) -> str | None:
 
 
 def wanted_remote(db, reader, key: str):
-    """(missing, address): the Culvert address when the setting asks for one; missing when it does and none is usable.
-
-    reader is db or a SettingsSnapshot read for this pass.
-    """
+    """(missing, address): the Culvert address when the setting asks for one; missing when none is usable."""
     if not pushes_remote(reader, key):
         return False, None
     address = remote_address(db)

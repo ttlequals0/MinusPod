@@ -1,6 +1,7 @@
-"""Culvert slug hashes: known answer, round trip and collision refusal."""
-import logging
+"""Culvert slug hashes: known answer, feed lookup and collision refusal."""
 from unittest.mock import MagicMock
+
+import pytest
 
 import culvert_slug as cs
 
@@ -23,28 +24,6 @@ def test_hash_depends_on_key_and_slug():
     assert cs.slug_hash(KEY, 'a') != cs.slug_hash('f' * 64, 'a')
 
 
-def test_round_trip():
-    for slug in SLUGS:
-        assert cs.resolve_slug(KEY, cs.slug_hash(KEY, slug), SLUGS) == slug
-
-
-def test_unknown_or_malformed_hash_returns_none():
-    assert cs.resolve_slug(KEY, '0' * 16, SLUGS) is None
-    assert cs.resolve_slug(KEY, '', SLUGS) is None
-    assert cs.resolve_slug(KEY, 'café' * 4, SLUGS) is None
-    assert cs.resolve_slug(KEY, None, SLUGS) is None
-    assert cs.resolve_slug(KEY, cs.slug_hash('f' * 64, 'example-podcast'), SLUGS) is None
-
-
-def test_collision_refuses_both_and_logs_no_hash_or_slug(monkeypatch, caplog):
-    monkeypatch.setattr(cs, 'slug_hash', lambda key, slug: 'abcdef0123456789' if slug in SLUGS[:2] else '1' * 16)
-    with caplog.at_level(logging.WARNING, logger='culvert_slug'):
-        assert cs.resolve_slug(KEY, 'abcdef0123456789', SLUGS) is None
-    assert 'collision' in caplog.text
-    assert 'abcdef0123456789' not in caplog.text and not any(s in caplog.text for s in SLUGS)
-    assert cs.resolve_slug(KEY, '1' * 16, SLUGS) == SLUGS[2]
-
-
 def test_recents_path_is_fixed_and_unhashed():
     assert cs.RECENTS_PATH == 'recents'
 
@@ -53,6 +32,17 @@ def _db(*slugs):
     db = MagicMock()
     db.get_podcast_slugs.side_effect = lambda: list(slugs)
     return db
+
+
+@pytest.mark.parametrize('candidate', ['', 'abc', '0' * 15, '0' * 17, 'A' * 16, 'g' * 16, 'café' * 4, None, 5])
+def test_malformed_candidate_never_reaches_the_cache(candidate):
+    db = _db('example-podcast')
+    assert cs.resolve_feed_slug(db, KEY, candidate) is None
+    db.get_podcast_slugs.assert_not_called()
+
+
+def test_unknown_hash_returns_none():
+    assert cs.resolve_feed_slug(_db('example-podcast'), KEY, '0' * 16) is None
 
 
 def test_feed_lookup_reads_current_slugs_and_skips_recents():

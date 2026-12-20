@@ -96,6 +96,23 @@ def test_rotate_failed_persists_nothing_and_the_socket_serves_on(db):
         assert len(relay.conns) == 1 and not conn.closed.is_set()
 
 
+def test_rotate_failed_with_a_stream_id_fails_the_rotation_and_spares_the_stream(db):
+    gate = threading.Event()
+
+    def dispatch(method, path, query, headers, ip, chunk_bytes):
+        return StubResponse(200, {}, [b'a' * 10], block_after=True)
+
+    with FakeRelay() as relay, running_client(relay.url, dispatch, db=db, release=[gate], rotate_timeout=5.0) as client:
+        conn = connect(relay, client)
+        conn.send(req(5))
+        wait_for(lambda: 5 in client._session._streams, what='stream 5')
+        rotation, _ = begin(relay, client, db)
+        conn.send({'type': 'err', 'code': 'rotate_failed', 'id': 5})
+        result = rotation.wait(timeout=2.0)
+        assert result.outcome is RotationOutcome.FAILED and result.reason == 'relay_rejected'
+        assert not client._session._streams[5].cancelled
+
+
 def test_a_rotation_does_not_restart_the_client_under_the_lifecycle(db):
     db.set_setting('culvert_enabled', 'true', is_default=False)
     waiter = Waiter(instant_calls=0)

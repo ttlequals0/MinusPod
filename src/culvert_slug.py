@@ -2,7 +2,7 @@
 import hashlib
 import hmac
 import logging
-from collections.abc import Iterable
+import re
 from functools import lru_cache
 
 logger = logging.getLogger(__name__)
@@ -25,15 +25,7 @@ def _only(matches: list[str]) -> str | None:
     return matches[0] if matches else None
 
 
-def _ascii(candidate) -> bool:
-    return isinstance(candidate, str) and candidate.isascii()
-
-
-def resolve_slug(slug_key: str, candidate: str, slugs: Iterable[str]) -> str | None:
-    """The one slug whose hash equals candidate, or None for no match or a collision."""
-    if not _ascii(candidate):
-        return None
-    return _only([slug for slug in slugs if hmac.compare_digest(slug_hash(slug_key, slug), candidate)])
+_HASH_RE = re.compile(r'[0-9a-f]{16}')
 
 
 # (slug key, slugs, {hash: slugs}) for the one key in use; rebuilt when the key or the slug set differs.
@@ -41,9 +33,9 @@ _by_hash: tuple[str, frozenset, dict[str, list[str]]] | None = None
 
 
 def resolve_feed_slug(db, slug_key: str, candidate: str) -> str | None:
-    """resolve_slug over the instance's current feeds; the slug list is read per call, the hashes only when it changes."""
+    """The one current feed slug whose hash equals candidate; the slug list is read per call, the hashes only when it changes."""
     global _by_hash
-    if not _ascii(candidate):
+    if not isinstance(candidate, str) or not _HASH_RE.fullmatch(candidate):
         return None
     slugs = frozenset(db.get_podcast_slugs()) - {RECENTS_PATH}
     cached = _by_hash
@@ -52,4 +44,5 @@ def resolve_feed_slug(db, slug_key: str, candidate: str) -> str | None:
         for slug in slugs:
             table.setdefault(slug_hash(slug_key, slug), []).append(slug)
         cached = _by_hash = (slug_key, slugs, table)
+    # Plain lookup is fine: full-length candidate, and the values are keyed HMACs of our own slugs.
     return _only(list(cached[2].get(candidate, ())))

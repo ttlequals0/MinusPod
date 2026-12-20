@@ -15,7 +15,7 @@ from culvert_identity import Identity
 from culvert_status import CulvertStatus, State
 from processing_queue import ProcessingQueue
 from tests.helper_fake_culvert import (
-    SECRET, SLUG_KEY, TOKEN, FakeRelay, StubResponse, Waiter, _no_proxy, running_client, wait_for, wait_state,  # noqa: F401
+    READY, SECRET, SLUG_KEY, TOKEN, FakeRelay, StubResponse, Waiter, _no_proxy, running_client, wait_for, wait_state,  # noqa: F401
 )
 from utils.app_version import app_user_agent
 
@@ -343,11 +343,36 @@ def test_contract_mismatch_pauses_and_rechecks_on_a_slow_timer(ready):
         wait_state(client, State.CONNECTED)
 
 
-@pytest.mark.parametrize('contract', ['0.1.0', '0.2.0', '0.1.9', 'not-a-version', None])
-def test_compatible_or_unknown_contract_connects(contract):
+@pytest.mark.parametrize('contract', ['0.1.0', '0.2.0', '0.1.9'])
+def test_compatible_contract_connects(contract):
     with FakeRelay() as relay, running_client(relay.url) as client:
         relay.wait_conn(0).send_ready(contract=contract)
         wait_state(client, State.CONNECTED)
+
+
+@pytest.mark.parametrize('contract', [None, '', 'v1', 'not-a-version', 1, ['0.1.0']])
+def test_missing_or_unparseable_contract_is_not_supported(contract):
+    with FakeRelay() as relay, running_client(relay.url) as client:
+        relay.wait_conn(0).send_ready(contract=contract)
+        wait_state(client, State.VERSION_NOT_SUPPORTED)
+
+
+def test_ready_without_a_contract_key_is_not_supported():
+    with FakeRelay() as relay, running_client(relay.url) as client:
+        conn = relay.wait_conn(0)
+        conn.send({k: v for k, v in READY.items() if k != 'contract'})
+        wait_state(client, State.VERSION_NOT_SUPPORTED)
+
+
+@pytest.mark.parametrize('value, expected', [
+    ('120', 120), (None, None), ('garbage', None), ('Wed, 99 Foo 2026 xx:yy:zz GMT', None),
+    ('Thu, 01 Jan 2026 00:02:00 GMT', 120), ('Thu, 01 Jan 2026 00:02:00 +0000', 120), ('Wed, 31 Dec 2025 23:00:00 GMT', 0),
+])
+def test_retry_after_parses_seconds_and_http_dates(value, expected):
+    from datetime import datetime, timezone
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    headers = {} if value is None else {'Retry-After': value}
+    assert culvert_client._retry_after(headers, now) == expected
 
 
 def test_a_malformed_ready_backs_off_and_does_not_connect():

@@ -83,10 +83,7 @@ def extract_key_from_cover_token(token):
 
 
 def feed_key_matches(db, args, kwargs) -> bool:
-    """True when the request carries the global key or a valid subscriber key; notes the subscriber on g.
-
-    Memoised per request, so the relay's before_request check and the route's decorator cost one evaluation.
-    """
+    """True when the request carries the global or a valid subscriber key; memoised per request."""
     signature = (tuple(args), tuple(sorted(kwargs.items())))
     memo = getattr(g, '_feed_key_match', None)
     if memo is not None and memo[0] == signature:

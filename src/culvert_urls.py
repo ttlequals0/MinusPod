@@ -69,10 +69,7 @@ class CulvertState(NamedTuple):
 
 
 def culvert_state(db, rows=None, *, identity_when_off=False) -> CulvertState:
-    """Read the on switch, server URL and identity; rows is a SettingRows read in one query, else db is read.
-
-    The identity is decrypted only when Culvert is on or identity_when_off is set.
-    """
+    """Read the on switch, server URL and identity (decrypted only when on or identity_when_off); rows is a SettingRows."""
     source = rows or db
     enabled = culvert_enabled(source)
     url = culvert_server_url(source)
@@ -112,10 +109,7 @@ def remote_feed_url_for(db, slug: str, key: str | None = None) -> str | None:
 
 
 def to_remote(url: str, local_base: str, address: RemoteAddress, adapter=None) -> str:
-    """The remote form of a local feed link or root-relative path; anything else is returned unchanged.
-
-    The path is matched against the feed routes, so only a real route is rewritten.
-    """
+    """The remote form of a local feed link or root-relative path matching a feed route; anything else is unchanged."""
     base = local_base.rstrip('/')
     if url.startswith(base + '/'):
         rest = url[len(base):]

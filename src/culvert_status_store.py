@@ -1,8 +1,4 @@
-"""Culvert status shared across workers: the background leader publishes it, every worker reads it.
-
-The relay client runs only in the leader process, so its in-memory state is stored as one settings
-row. A rotation or reconnect request is a further row the leader picks up on its poll.
-"""
+"""Culvert status shared across workers: the leader publishes one settings row, rotate and reconnect requests are further rows."""
 import hashlib
 import json
 import logging

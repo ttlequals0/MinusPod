@@ -1,7 +1,4 @@
-"""Culvert instance identity: route token, instance secret and slug key, kept as encrypted secrets.
-
-A secret rotation in progress is a fourth encrypted value, the pending secret, kept until its outcome is known.
-"""
+"""Culvert instance identity (route token, instance secret, slug key, pending secret), kept as encrypted secrets."""
 import re
 import secrets
 from enum import Enum
@@ -91,10 +88,7 @@ def identity_exists(db) -> bool:
 
 
 def load_identity(db, rows=None) -> IdentityResult:
-    """Read the three values and any pending secret, each row once; never creates or repairs anything.
-
-    rows is a SettingRows already read in one query; None reads each row from db.
-    """
+    """Read the identity values and any pending secret, each row once; never creates or repairs. rows is a SettingRows."""
     source = rows or db
     pending, pending_state = _load_pending(db, source)
     raws = [source.get_setting(key) for key in IDENTITY_KEYS]

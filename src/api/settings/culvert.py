@@ -89,10 +89,10 @@ def enable_culvert():
     if result.state is not IdentityState.OK:
         return _identity_error(result.state)
     was_enabled = culvert_enabled(db)
-    feed_auth_turned_on = False
+    feed_auth_turned_on = not db.get_setting_bool('feed_auth_enabled', False)
     with common.post_commit_scope() as pending:
         with db.settings_transaction():
-            feed_auth_turned_on = common.apply_feed_auth_enabled(db, True)
+            common.apply_feed_auth_enabled(db, True)
             if not was_enabled:
                 db.set_setting(CULVERT_ENABLED_KEY, 'true', is_default=False)
                 logger.info('Culvert enabled')

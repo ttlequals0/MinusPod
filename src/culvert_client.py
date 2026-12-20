@@ -9,6 +9,8 @@ import ssl
 import struct
 import threading
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from enum import Enum
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -137,11 +139,20 @@ def _secret_rejected(response):
     return response.status_code == 401 and response.headers.get('X-Culvert') == 'secret_rejected'
 
 
-def _retry_after(headers):
+def _retry_after(headers, now=None):
+    """Seconds from a Retry-After header in delta-seconds or HTTP-date form; None when absent or unparseable."""
+    value = headers.get('Retry-After', '')
     try:
-        return int(headers.get('Retry-After', ''))
+        return int(value)
+    except (TypeError, ValueError):
+        pass
+    try:
+        when = parsedate_to_datetime(value)
     except (TypeError, ValueError):
         return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0, int((when - (now or datetime.now(timezone.utc))).total_seconds()))
 
 
 class _Stream:
@@ -294,14 +305,14 @@ class _Session:
             nbytes = frame.get('bytes')
             if stream and isinstance(nbytes, int) and not isinstance(nbytes, bool) and nbytes > 0:
                 stream.ack(nbytes)
+        elif kind == 'err' and frame.get('code') == 'rotate_failed':
+            self._on_rotation_answer(RotationOutcome.FAILED, 'relay_rejected')
         elif kind in ('cancel', 'err') and valid_id:
             stream = self._stream(stream_id)
             if stream:
                 self._cancel(stream)
         elif kind == 'rotated':
             self._on_rotation_answer(RotationOutcome.ROTATED)
-        elif kind == 'err' and frame.get('code') == 'rotate_failed':
-            self._on_rotation_answer(RotationOutcome.FAILED, 'relay_rejected')
         elif kind == 'err':
             code = frame.get('code')
             logger.warning('Culvert relay reported error %s', code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else 'unknown')
@@ -715,7 +726,7 @@ class CulvertClient:
             return None, 'bad_ready'
         if not isinstance(frame, dict) or frame.get('type') != 'ready':
             return None, 'bad_ready'
-        if frame.get('protocol') != PROTOCOL_VERSION or version_compatible(frame.get('contract'), PINNED_CONTRACT_VERSION) is False:
+        if frame.get('protocol') != PROTOCOL_VERSION or not version_compatible(frame.get('contract'), PINNED_CONTRACT_VERSION):
             return None, 'version_not_supported'
         limits = _limits_from_ready(frame, self._worker_limit)
         return (limits, None) if limits else (None, 'bad_ready')

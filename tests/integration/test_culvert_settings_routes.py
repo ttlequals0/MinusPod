@@ -113,6 +113,14 @@ def test_enable_is_idempotent_and_keeps_an_existing_key(client, db):
     assert db.get_setting('feed_auth_key') == 'b' * 64
 
 
+def test_enable_mints_a_missing_key_without_reporting_feed_auth_turned_on(client, db):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', '', is_default=False)
+    body = post(client, '/enable').get_json()
+    assert body['feedAuthTurnedOn'] is False
+    assert len(db.get_setting('feed_auth_key')) == 64
+
+
 def test_enable_needs_secret_encryption(client, db, monkeypatch):
     monkeypatch.delenv('MINUSPOD_MASTER_PASSPHRASE')
     secrets_crypto.reset_cache()
