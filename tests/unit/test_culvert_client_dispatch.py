@@ -46,7 +46,7 @@ def world():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(AUDIO)
     with patch('main_app.routes.get_feed_map', return_value={SLUG: {'in': f'local://{SLUG}', 'out': f'/{SLUG}'}}), \
-         patch('main_app.feeds.refresh_rss_feed', side_effect=lambda slug, url, force=False: storage.save_rss(slug, RSS)), \
+         patch('main_app.feeds.refresh_rss_feed', side_effect=lambda slug, url, force=False, lock_timeout=None: storage.save_rss(slug, RSS)), \
          patch.object(config, 'URL_PREFIX', ''):
         yield
     db.delete_podcast(SLUG)

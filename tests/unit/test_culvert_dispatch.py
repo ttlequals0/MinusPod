@@ -74,7 +74,7 @@ def world(tmp_path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(AUDIO)
 
-    def refresh(slug, url, force=False):
+    def refresh(slug, url, force=False, lock_timeout=None):
         storage.save_rss(slug, RSS)
 
     with patch('main_app.routes.get_feed_map', side_effect=feed_map), \
@@ -444,7 +444,7 @@ def test_culvert_request_without_a_valid_key_is_refused(route, auth, public):
     for name in ('none', 'bad'):
         query = f'key={_keys()[name]}' if name == 'bad' else ''
         resp = call(ROUTE_URLS[route](), query=query)
-        assert resp.status in (401, 404) and (resp.status == 401 or route == 'opml')
+        assert resp.status == 401
         body(resp)
 
 
