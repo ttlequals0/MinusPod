@@ -482,9 +482,9 @@ test('configuration import preview words a cleared key and a key held by the env
   await surfaceShot(page, 'config-import', section.getByText(/^Preview: \d+ changed settings/));
 });
 
-test('Culvert enable prompt names review links only while they are on', async ({ page }) => {
-  const width = page.viewportSize()!.width;
-  for (const on of [true, false]) {
+for (const on of [true, false]) {
+  test(`Culvert enable prompt ${on ? 'names' : 'omits'} review links while they are ${on ? 'on' : 'off'}`, async ({ page }) => {
+    const width = page.viewportSize()!.width;
     await mockApi(page, { culvert: culvert({ feedAuthEnabled: false }), settings: { reviewLinksInNotes: { value: on, isDefault: !on } } });
     const section = await openCulvert(page);
     await section.getByRole('switch', { name: 'Use Culvert' }).click();
@@ -493,9 +493,8 @@ test('Culvert enable prompt names review links only while they are on', async ({
     await expect(dialog.getByText(/Review links in episode notes are on/)).toHaveCount(on ? 1 : 0);
     await measure(page, dialog, `disclosure-review-${on ? 'on' : 'off'}`);
     await shoot(page, `culvert-disclosure-${on ? 'on' : 'off'}-${width}`);
-    await page.reload();
-  }
-});
+  });
+}
 
 test('gPodder with remote addresses while Culvert is off', async ({ page }) => {
   const idle = { ...gpodderSettings.status, state: 'idle', lastSuccessAt: '2026-12-01T10:00:00Z', pushed: { phone: 3 }, warning: 'culvert_inactive' };
