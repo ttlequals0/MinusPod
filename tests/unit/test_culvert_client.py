@@ -455,6 +455,10 @@ def test_ready_numbers_are_clamped_to_their_ceilings(ready, expected):
     assert all(getattr(limits, name) == value for name, value in expected.items())
 
 
+def test_the_window_wait_outlasts_the_relay_stall_timer():
+    assert culvert_client.WINDOW_WAIT_SECONDS > 60
+
+
 def test_a_window_that_never_opens_ends_the_stream(monkeypatch):
     monkeypatch.setattr(culvert_client, 'WINDOW_WAIT_SECONDS', 0.3)
     stub = StubResponse(200, {}, [bytes(64)])
