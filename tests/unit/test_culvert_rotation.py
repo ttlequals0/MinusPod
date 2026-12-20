@@ -168,20 +168,23 @@ def test_the_lifecycle_rotates_the_running_client(db):
 
 # unknown outcome
 
-def drop_after_rotate(relay, client, db):
+def drop_after_rotate(relay, client, db, waiter):
+    """Drop mid-rotation, assert the unsettled state, then open the reconnect gate."""
     rotation, candidate = begin(relay, client, db)
     relay.wait_conn(0).close(1011)
     result = rotation.wait()
     assert result.outcome is RotationOutcome.UNKNOWN
     after = stored(db)
     assert after.identity == OLD and after.pending == candidate and client.identity == OLD
+    waiter.release()
     return candidate
 
 
 def test_a_drop_keeps_the_candidate_and_the_relay_accepting_the_old_secret_clears_it(db):
-    with FakeRelay([None, None]) as relay, open_client(relay, db, waiter=Waiter(instant_calls=1)) as client:
+    waiter = Waiter(instant_calls=0)  # holds the reconnect until the test releases it
+    with FakeRelay([None, None]) as relay, open_client(relay, db, waiter=waiter) as client:
         connect(relay, client)
-        drop_after_rotate(relay, client, db)
+        drop_after_rotate(relay, client, db, waiter)
         relay.wait_attempts(2)
         assert relay.attempts[1]['x-culvert-secret'] == SECRET
         connect(relay, client, 1)
@@ -190,9 +193,10 @@ def test_a_drop_keeps_the_candidate_and_the_relay_accepting_the_old_secret_clear
 
 
 def test_a_drop_then_old_rejected_and_pending_accepted_promotes_it(db):
-    with FakeRelay([None, REJECTED, None]) as relay, open_client(relay, db, waiter=Waiter(instant_calls=1)) as client:
+    waiter = Waiter(instant_calls=0)
+    with FakeRelay([None, REJECTED, None]) as relay, open_client(relay, db, waiter=waiter) as client:
         connect(relay, client)
-        candidate = drop_after_rotate(relay, client, db)
+        candidate = drop_after_rotate(relay, client, db, waiter)
         relay.wait_attempts(3)
         assert [a['x-culvert-secret'] for a in relay.attempts[1:]] == [SECRET, candidate]
         connect(relay, client, 1)
@@ -203,9 +207,10 @@ def test_a_drop_then_old_rejected_and_pending_accepted_promotes_it(db):
 
 
 def test_a_drop_then_both_secrets_rejected_is_secret_rejected_and_keeps_both(db):
-    with FakeRelay([None, REJECTED, REJECTED]) as relay, open_client(relay, db, waiter=Waiter(instant_calls=1)) as client:
+    waiter = Waiter(instant_calls=0)
+    with FakeRelay([None, REJECTED, REJECTED]) as relay, open_client(relay, db, waiter=waiter) as client:
         connect(relay, client)
-        candidate = drop_after_rotate(relay, client, db)
+        candidate = drop_after_rotate(relay, client, db, waiter)
         wait_state(client, State.SECRET_REJECTED)
         wait_for(lambda: client.terminal, what='the client to stop retrying')
         after = stored(db)
@@ -214,13 +219,15 @@ def test_a_drop_then_both_secrets_rejected_is_secret_rejected_and_keeps_both(db)
 
 
 def test_a_timeout_is_unknown_and_reconnecting_settles_it(db):
-    with FakeRelay([None, None]) as relay, open_client(relay, db, waiter=Waiter(instant_calls=1), rotate_timeout=FAST) as client:
+    waiter = Waiter(instant_calls=0)
+    with FakeRelay([None, None]) as relay, open_client(relay, db, waiter=waiter, rotate_timeout=FAST) as client:
         conn = connect(relay, client)
         rotation, candidate = begin(relay, client, db)
         result = rotation.wait()
         assert result.outcome is RotationOutcome.UNKNOWN and result.reason == 'timeout'
         assert stored(db).pending == candidate
         conn.wait_closed()
+        waiter.release()
         relay.wait_attempts(2)
         connect(relay, client, 1)
         wait_for(lambda: stored(db).pending_state is PendingState.NONE, what='the pending secret to clear')
