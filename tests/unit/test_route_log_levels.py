@@ -1,5 +1,5 @@
 """Expected traffic on the public feed routes logs at INFO, not WARNING/ERROR:
-bot probes of unknown slugs (RSS and episode) and unauthenticated OPML fetches."""
+bot probes of unknown slugs (RSS and episode) and a rejected feed key."""
 
 import pytest
 
@@ -43,3 +43,14 @@ def test_unknown_feed_episode_probe_logs_info(client, caplog):
         resp = client.get('/episodes/no-such-feed/a1b2c3d4e5f6.mp3')
     assert resp.status_code == 404
     assert _levels(caplog, 'Feed not found for episode') == ['INFO']
+
+
+def test_feed_key_rejection_log_does_not_carry_a_key_from_the_path(client, caplog):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', KEY, is_default=False)
+    path = f'/episodes/{WRONG_KEY}/a1b2c3d4e5f6.mp3'
+    with caplog.at_level('DEBUG', logger='podcast.feed'):
+        resp = client.get(path)
+    assert resp.status_code == 401
+    messages = [r.getMessage() for r in caplog.records if 'no auth key provided or is invalid' in r.getMessage()]
+    assert messages and all(WRONG_KEY not in m for m in messages)

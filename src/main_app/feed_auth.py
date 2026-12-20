@@ -140,7 +140,7 @@ def require_feed_key(f):
             # INFO, not WARNING: directory crawlers and cold clients
             # without the key hit this, so it is expected traffic.
             logger.info(
-                f"{request.method} {request.path} 401 no auth key "
+                f"{request.method} {redact_feed_credentials(request.path)} 401 no auth key "
                 f"provided or is invalid [{client_ip()}]")
             abort(401)
         return f(*args, **kwargs)
