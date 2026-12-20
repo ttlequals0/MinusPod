@@ -169,7 +169,7 @@ The state shows in the Culvert section while Culvert is on, and not while it is 
 
 While the state is not Connected, a **Last error** line gives the short reason from the last attempt, and **Last connected** shows when it last worked.
 
-While connected, MinusPod tells the relay every few seconds that it is still there. When the server sleeps, podcast apps get an immediate "offline" answer instead of waiting 30 seconds, and MinusPod notices a dead connection soon after it wakes and reconnects.
+While connected, MinusPod regularly tells the relay that it is still there. When the server sleeps, podcast apps get an immediate "offline" answer instead of waiting 30 seconds, and MinusPod notices a dead connection soon after it wakes and reconnects.
 
 MinusPod never creates a new address by itself. When the stored address is missing, unreadable or rejected, it shows one of the states above and waits for you.
 
