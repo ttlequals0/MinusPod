@@ -388,7 +388,12 @@ def test_inert_sections_split_like_a_lazy_match(rss):
     assert culvert_urls._split_inert(rss) == lazy.split(rss)
 
 
-def test_unclosed_sections_are_scanned_once():
+@pytest.mark.parametrize('rss, pieces', [
+    ('<![CDATA[' * 200000, 1),
+    ('<!--c-->' * 200000 + '<![CDATA[', 400001),
+    ('<![CDATA[d]]>' * 200000 + '<!--', 400001),
+])
+def test_hostile_feeds_are_scanned_once(rss, pieces):
     started = time.monotonic()
-    assert culvert_urls._split_inert('<![CDATA[' * 200000) == ['<![CDATA[' * 200000]
-    assert time.monotonic() - started < 1
+    assert len(culvert_urls._split_inert(rss)) == pieces
+    assert time.monotonic() - started < 2

@@ -139,16 +139,18 @@ def to_remote(url: str, local_base: str, address: RemoteAddress, adapter=None) -
 def _split_inert(rss: str) -> list[str]:
     """Markup and inert sections in turn, markup first; one pass, so a hostile feed cannot make it quadratic."""
     parts, start, pos = [], 0, 0
-    closable = {opener: True for opener, _ in _INERT_MARKS}
+    nearest = {opener: rss.find(opener) for opener, _ in _INERT_MARKS}  # -1 once an opener can no longer match
     while True:
-        found = [(at, opener, closer) for opener, closer in _INERT_MARKS
-                 if closable[opener] and (at := rss.find(opener, pos)) != -1]
+        for opener in nearest:  # search again only when the known position fell inside a consumed section
+            if -1 < nearest[opener] < pos:
+                nearest[opener] = rss.find(opener, pos)
+        found = [(nearest[opener], opener, closer) for opener, closer in _INERT_MARKS if nearest[opener] != -1]
         if not found:
             break
         at, opener, closer = min(found)
         end = rss.find(closer, at + len(opener))
         if end == -1:  # no closer from here on, so none for any later opener of this kind
-            closable[opener] = False
+            nearest[opener] = -1
             continue
         end += len(closer)
         parts += [rss[start:at], rss[at:end]]
