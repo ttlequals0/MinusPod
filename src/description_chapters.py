@@ -1,6 +1,7 @@
 import html
 import json
 import re
+from bisect import bisect_right
 
 from config import title_matches_skip_patterns
 from utils.prompt import strip_html
@@ -135,10 +136,12 @@ def remap_description_timestamps(description, cuts, *, replacement_duration):
     collapsed, spans = _collapse_with_offsets(description)
     merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
 
+    starts = [span[0] for span in spans]
+
     def _original_index(index):
-        for collapsed_start, original_start, length in spans:
-            if collapsed_start <= index < collapsed_start + length:
-                return original_start + index - collapsed_start
+        collapsed_start, original_start, length = spans[max(bisect_right(starts, index) - 1, 0)]
+        if collapsed_start <= index < collapsed_start + length:
+            return original_start + index - collapsed_start
         raise ValueError('timestamp digits fall inside collapsed whitespace')
 
     pieces, last = [], 0

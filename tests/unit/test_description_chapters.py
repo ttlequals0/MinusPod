@@ -266,3 +266,48 @@ def test_remap_offsets_with_long_runs_before_each_token():
     text = '00:10 a' + ' ' * 50 + '\n' + '\n' * 9 + '    05:00 b'
     out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
     assert out == text.replace('05:00', '04:00')
+
+
+def _remap_linear_reference(description, cuts, replacement_duration):
+    """The pre-bisect algorithm: scan every span for each match."""
+    import description_chapters as dc
+    from utils.time import merge_cut_spans, shift_for_merged_cuts
+    collapsed, spans = dc._collapse_with_offsets(description)
+    merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
+
+    def original_index(index):
+        for collapsed_start, original_start, length in spans:
+            if collapsed_start <= index < collapsed_start + length:
+                return original_start + index - collapsed_start
+        raise ValueError
+
+    pieces, last = [], 0
+    for match in dc._TOKEN.finditer(collapsed):
+        prefix, first, second, third = match.groups()
+        if int(second) >= 60 or (third is not None and int(third) >= 60):
+            continue
+        seconds = int(first) * 60 + int(second) if third is None else int(first) * 3600 + int(second) * 60 + int(third)
+        start, end = original_index(match.start(2)), original_index(match.end() - 1) + 1
+        pieces += [description[last:start],
+                   dc._format_like(shift_for_merged_cuts(seconds, merged), first, second, third)]
+        last = end
+    return ''.join(pieces + [description[last:]])
+
+
+def _many_runs_description(units):
+    return ''.join(('\n12:34 t' if i % 4 == 0 else 'w') + ' ' * 9 for i in range(units))
+
+
+def test_remap_matches_linear_reference_on_a_small_input():
+    text = _many_runs_description(40) + '\n\n\n\n\n05:00 end' + ' ' * 12 + '1:02:03 x'
+    assert remap_description_timestamps(text, CUT, replacement_duration=0.0) == \
+        _remap_linear_reference(text, CUT, 0.0)
+
+
+def test_remap_with_many_runs_and_tokens_is_fast():
+    text = _many_runs_description(20_000)
+    assert text.count('12:34') == 5_000
+    start = time.perf_counter()
+    out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
+    assert time.perf_counter() - start < 1.0
+    assert out.count('11:34') == 5_000
