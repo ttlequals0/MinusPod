@@ -230,6 +230,8 @@ def create_cue_template(slug):
         end_s = float(payload['endS'])
     except (KeyError, TypeError, ValueError):
         return error_response('startS and endS are required numbers', 400)
+    if not (math.isfinite(start_s) and math.isfinite(end_s)):
+        return error_response('startS and endS must be finite numbers', 400)
     if not episode_id or not is_valid_episode_id(episode_id):
         return error_response('episodeId is required and must be valid', 400)
     if cue_type not in AUDIO_CUE_TYPES:
@@ -443,6 +445,8 @@ def update_cue_template_route(template_id):
             new_duration = float(payload.get('durationS', row['duration_s']))
         except (TypeError, ValueError):
             return error_response('sourceOffsetS and durationS must be numbers', 400)
+        if not (math.isfinite(new_offset) and math.isfinite(new_duration)):
+            return error_response('sourceOffsetS and durationS must be finite numbers', 400)
         if new_offset < 0:
             return error_response('sourceOffsetS must not be negative', 400)
         cap_min = db.get_setting_float(

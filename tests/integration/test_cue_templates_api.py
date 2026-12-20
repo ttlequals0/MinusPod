@@ -546,3 +546,13 @@ def test_cut_matches_export_import_roundtrip(app_client, seeded):
                           headers=hdr, content_type='multipart/form-data')
     assert imp.status_code == 201
     assert imp.get_json()['template']['cutMatches'] is True
+
+
+@pytest.mark.parametrize('start, end', [('NaN', '1.1'), ('0.6', 'Infinity'), ('-Infinity', '1.1'), ('"nan"', '"inf"')])
+def test_create_rejects_non_finite_bounds(app_client, seeded, start, end):
+    hdr = _csrf(app_client)
+    body = f'{{"episodeId": "{seeded["episode_id"]}", "startS": {start}, "endS": {end}, "cueType": "ad_break_start"}}'
+    r = app_client.post(f"/api/v1/feeds/{seeded['slug']}/cue-templates", data=body,
+                        content_type='application/json', headers=hdr)
+    assert r.status_code == 400
+    assert 'finite' in r.get_json()['error']
