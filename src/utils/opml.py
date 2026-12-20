@@ -1,8 +1,6 @@
-"""Shared OPML 2.0 builder for feed export.
+"""OPML 2.0 builder and feed-URL shaper for the signed-in export (`api/feeds.py`).
 
-Shared by the admin download (`api/feeds.py`) and the public import-by-URL route
-(`main_app/routes.py`) so their output stays identical. defusedxml has no
-SubElement/tostring, so stdlib ET builds only; untrusted OPML is never parsed here.
+defusedxml has no SubElement/tostring, so stdlib ET builds only; untrusted OPML is never parsed here.
 """
 import xml.etree.ElementTree as ET
 

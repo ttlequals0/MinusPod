@@ -1,10 +1,10 @@
 """Shared authentication state and session revocation checks."""
 
 import logging
+import ipaddress
 import math
 import os
 import secrets
-import ipaddress
 import time
 from dataclasses import dataclass, replace
 

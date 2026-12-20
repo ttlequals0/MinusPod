@@ -292,7 +292,7 @@ def _host_key(url: str) -> str:
         return _SHARED_HOST
 
 
-def _stalled(change: int, host: str = _SHARED_HOST) -> int:
+def _stalled(change: int, host: str = _SHARED_HOST) -> None:
     global _stalled_workers
     with _stalled_lock:
         _stalled_workers += change
@@ -301,7 +301,6 @@ def _stalled(change: int, host: str = _SHARED_HOST) -> int:
             _stalled_by_host[host] = count
         else:
             _stalled_by_host.pop(host, None)
-        return _stalled_workers
 
 
 def _stall_budget_spent(host: str) -> bool:
