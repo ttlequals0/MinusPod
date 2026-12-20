@@ -245,6 +245,7 @@ def test_a_short_connection_does_not_reset_the_backoff():
 
 CLOSES = [
     (1001, State.RECONNECTING, 'relay_restart', False),
+    (1011, State.RECONNECTING, 'relay_error', False),
     (1000, State.RECONNECTING, 'closed_1000', False),
     (4003, State.RECONNECTING, 'protocol_error', False),
     (4001, State.IN_USE_ELSEWHERE, 'replaced', True),
@@ -269,6 +270,23 @@ def test_each_close_code_maps_to_a_state_and_policy(code, state, error, terminal
         else:
             wait_for(lambda: waiter.delays, what='a scheduled retry')
             assert waiter.delays == [3600 if code == 4002 else 0.75]
+
+
+def test_a_1011_close_reconnects_with_backoff_and_keeps_the_identity():
+    waiter = Waiter(instant_calls=2)
+    with FakeRelay() as relay, running_client(relay.url, waiter=waiter) as client:
+        identity = client.identity
+        for index in range(2):
+            conn = relay.wait_conn(index)
+            conn.send_ready()
+            wait_state(client, State.CONNECTED)
+            conn.close(1011)
+            wait_for(lambda: len(waiter.delays) > index, what='a retry')
+        assert waiter.delays[:2] == [0.75, 1.5]
+        relay.wait_conn(2).send_ready()
+        wait_state(client, State.CONNECTED)
+        assert client.identity is identity and not client.terminal
+        assert client.status.snapshot().state is State.CONNECTED
 
 
 def test_limited_close_does_not_reuse_a_wait_from_before_the_connection():

@@ -795,4 +795,6 @@ class CulvertClient:
             return self._backoff('protocol_error')
         if code == 1001:
             return self._backoff('relay_restart')
+        if code == 1011:
+            return self._backoff('relay_error')
         return self._backoff(f'closed_{code}' if code else 'connection_lost')
