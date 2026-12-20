@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen } from 'lucide-react';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import CulvertDisclosure from '../../components/CulvertDisclosure';
@@ -21,6 +21,7 @@ import {
   setCulvertServerUrl,
   type CulvertSettings,
 } from '../../api/culvert';
+import { getSettings } from '../../api/settings';
 import { GPODDER_QUERY_KEY } from '../../api/gpodder';
 import { AUDIOBOOKSHELF_QUERY_KEY } from '../../api/audiobookshelf';
 import { btnBase, btnDestructiveOutline, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
@@ -99,6 +100,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
   const urlId = useId();
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const [confirmEnable, setConfirmEnable] = useState(false);
+  const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: getSettings });
   const [confirmReset, setConfirmReset] = useState(false);
   const [serverChange, setServerChange] = useState<string | null>(null);
   const [urlSaved, setUrlSaved] = useState(false);
@@ -265,7 +267,11 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
           onCancel={() => setConfirmEnable(false)}
           onConfirm={() => enable.mutate()}
         >
-          <CulvertDisclosure feedAuthWillTurnOn={!data.feedAuthEnabled} officialRelay={data.serverUrl === data.defaultServerUrl} />
+          <CulvertDisclosure
+            feedAuthWillTurnOn={!data.feedAuthEnabled}
+            officialRelay={data.serverUrl === data.defaultServerUrl}
+            reviewLinksOn={!!appSettings?.reviewLinksInNotes?.value}
+          />
         </ConfirmModal>
       )}
       {confirmReset && (

@@ -8,12 +8,14 @@ interface Props {
   mentionOpml?: boolean;
   // The configured relay server is the default one; any other relay is run by someone else.
   officialRelay: boolean;
+  // Review links in episode notes are on; relayed feeds carry them with the local address and show names.
+  reviewLinksOn?: boolean;
 }
 
 const PASS_THROUGH = 'Your feeds and audio pass through the relay to reach your podcast app.';
 
 // What a person agrees to before Culvert is turned on; shared by the Settings prompt and first-run setup.
-function CulvertDisclosure({ feedAuthWillTurnOn = false, mentionOpml = true, officialRelay }: Props) {
+function CulvertDisclosure({ feedAuthWillTurnOn = false, mentionOpml = true, officialRelay, reviewLinksOn = false }: Props) {
   return (
     <div className="space-y-3">
       <ul className="list-disc space-y-1.5 pl-5">
@@ -30,6 +32,9 @@ function CulvertDisclosure({ feedAuthWillTurnOn = false, mentionOpml = true, off
             Authenticated feeds will be turned on. Local feed URLs gain a key and change once.
             {mentionOpml && ' Export an OPML file from Data management afterwards to re-add them in your apps.'}
           </li>
+        )}
+        {reviewLinksOn && (
+          <li>Review links in episode notes are on, so relayed feeds also show your local address and feed names.</li>
         )}
       </ul>
       <p className="text-muted-foreground">

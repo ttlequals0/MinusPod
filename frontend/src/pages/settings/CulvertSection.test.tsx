@@ -26,6 +26,12 @@ vi.mock('../../api/culvert', async (orig) => ({
   rotateCulvertSecret: () => api.rotate(),
 }));
 
+const appSettingsApi = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('../../api/settings', async (orig) => ({
+  ...(await orig<typeof import('../../api/settings')>()),
+  getSettings: () => appSettingsApi.get(),
+}));
+
 const demoFlag = vi.hoisted(() => ({ on: false }));
 vi.mock('../../demo/flag', () => ({ get IS_DEMO() { return demoFlag.on; } }));
 
@@ -51,6 +57,7 @@ function renderSection(data: CulvertSettings) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  appSettingsApi.get.mockResolvedValue({ reviewLinksInNotes: { value: false } });
   demoFlag.on = false;
   localStorage.setItem('settings-section-culvert-(feed-relay)', 'true');
 });
@@ -88,6 +95,22 @@ describe('CulvertSection', () => {
     expect(api.enable).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Turn on Culvert' }));
     await waitFor(() => expect(api.enable).toHaveBeenCalledTimes(1));
+  });
+
+  it('mentions review links only while that setting is on', async () => {
+    const user = userEvent.setup();
+    appSettingsApi.get.mockResolvedValue({ reviewLinksInNotes: { value: true } });
+    renderSection(settings());
+    await user.click(await screen.findByRole('switch', { name: 'Use Culvert' }));
+    expect(await within(screen.getByRole('dialog')).findByText(/Review links in episode notes are on/)).toBeDefined();
+  });
+
+  it('leaves out the review links line while that setting is off', async () => {
+    const user = userEvent.setup();
+    renderSection(settings());
+    await user.click(await screen.findByRole('switch', { name: 'Use Culvert' }));
+    await waitFor(() => expect(appSettingsApi.get).toHaveBeenCalled());
+    expect(screen.queryByText(/Review links in episode notes/)).toBeNull();
   });
 
   it('leaves out the Authenticated feeds note when they are already on', async () => {

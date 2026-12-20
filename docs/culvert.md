@@ -47,6 +47,7 @@ Culvert adds a second address next to the one MinusPod already has, so turning i
 
 - The relay operator and Cloudflare, which hosts the official relay, can see relayed traffic as it passes through. That includes the feed, the audio, the feed key in the address, and the listener's IP address and user agent. It is encrypted on both hops, not end to end.
 - Show names are kept out of remote addresses. Each show's name is replaced by a hash made with a key that never leaves your server. That keeps names out of the address and anything that records addresses. The feed itself still passes through the relay, so the names are visible to it in the traffic.
+- With review links in episode notes turned on, relayed feeds include those links, which show your local address and the real feed names. Turning the setting off removes them.
 - The relay stores no content and caches nothing. Its logs carry no server or listener identifiers. It keeps request and byte totals for each server, under a hash, to enforce limits.
 - Your server receives the listener's IP address and user agent, and uses them for rate limits, [Download History](download-history.md) and the blocked user agent list.
 - Do not share a remote address publicly. It is for your own listening and for people you have deliberately given a feed key.
