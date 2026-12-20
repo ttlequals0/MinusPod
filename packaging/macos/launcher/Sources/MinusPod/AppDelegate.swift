@@ -209,7 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         networkItem.state = Settings.allowNetwork ? .on : .off
-        phoneItem.isHidden = !Settings.allowNetwork
+        // On loopback the item stays while Culvert is on, because it then opens the feeds' QR buttons.
+        phoneItem.isHidden = !Settings.allowNetwork && culvert.state == nil
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         awakeItem.state = Settings.keepAwakeForCulvert ? .on : .off
     }
@@ -238,6 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadUI() { mainWindow.reload() }
 
     @objc private func addToPhone() {
+        // No phone can load the pairing page on loopback, so the web UI's feeds, each with a QR button, open instead.
+        if !Settings.allowNetwork && culvert.state != nil {
+            openInBrowser()
+            return
+        }
         guard let ip = ServerEnvironment.primaryIPv4() else {
             showMessage("MinusPod could not find this Mac's network address.")
             return

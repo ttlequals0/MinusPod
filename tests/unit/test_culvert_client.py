@@ -284,6 +284,19 @@ def test_limited_close_reuses_the_retry_after_from_a_handshake():
 
 # ready frame
 
+def test_pinned_contract_version():
+    assert culvert_client.PINNED_CONTRACT_VERSION == '0.1.0'
+
+
+@pytest.mark.parametrize('relay, expected', [
+    ('0.1.0', True), ('0.1.9', True), ('0.2.0', True), ('0.20.1', True), ('0.001.0', True),
+    ('0.0.9', False), ('1.1.0', False), ('1.0.0', False),
+    (None, None), ('', None), ('0.1', None), ('v0.1.0', None), ('0.1.0-rc1', None), ('abc', None), (1, None),
+])
+def test_contract_truth_table(relay, expected):
+    assert culvert_client.version_compatible(relay, culvert_client.PINNED_CONTRACT_VERSION) is expected
+
+
 @pytest.mark.parametrize('ready', [{'contract': '1.0.0'}, {'contract': '0.0.9'}, {'protocol': 2}])
 def test_contract_mismatch_pauses_and_rechecks_on_a_slow_timer(ready):
     waiter = Waiter(instant_calls=0)

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import audiobookshelf_client
 from base_url import configured_base_url
-from culvert_urls import RemoteAddress, remote_address, remote_slug
+from culvert_urls import RemoteAddress, remote_slug
 from config import episode_matches_feed_filters
 from database.error_text import redact_error
 from database.settings import registry_bool, registry_current_value, registry_int
@@ -15,7 +15,8 @@ from feed_build_support import active_feed_key, storage
 from local_feed_builder import _channel_artwork_url
 from sync_common import (
     CULVERT_INACTIVE, FEED_KINDS, SettingsSnapshot, UrlReasonError, clear_if_set, culvert_warning, enabled_feed_kinds,
-    pushes_remote, reset_retry, retry_gate, run_exclusive, schedule_retry, set_text, sync_state, text_setting,
+    pushes_remote, reset_retry, retry_gate, run_exclusive, schedule_retry, set_text, slug_key_of, sync_state,
+    text_setting, wanted_remote,
 )
 from utils.episode_paths import episode_public_url, published_episode_version
 from utils.opml import modified_feed_url
@@ -168,7 +169,7 @@ class _Pass:
         self._folder_path: str | None = None
 
     def feed_url(self, slug: str) -> str:
-        return modified_feed_url(self.base_url, slug, self.key, self.remote.slug_key if self.remote else None)
+        return modified_feed_url(self.base_url, slug, self.key, slug_key_of(self.remote))
 
     def url_slug(self, slug: str, endpoint: str) -> str:
         """The slug as it appears in a pushed URL."""
@@ -349,11 +350,10 @@ def _plan(db, snap) -> '_Plan | dict':
         return _outcome(True, True, 'ok')
     rows = db.abs_podcast_rows()
     eligible = _eligible_by_feed(db, enabled_at, enabled_feed_kinds(snap, KIND_SWITCHES))
-    base_url, key, remote = '', None, None
+    base_url, key = '', None
     live = [r for r in rows if not r['gone']]
-    wants_remote = pushes_remote(snap, 'abs_address')
-    remote = remote_address(db) if wants_remote else None
-    if wants_remote and remote is None:
+    missing, remote = wanted_remote(db, snap, 'abs_address')
+    if missing:
         # Keep what was pushed: nothing is added, fixed or removed, and there is no fall back to local addresses.
         return _outcome(False, False, CULVERT_INACTIVE)
     if eligible or live:
@@ -361,8 +361,7 @@ def _plan(db, snap) -> '_Plan | dict':
         if not base_url:
             return _outcome(False, False, 'base_url_unset')
         key = active_feed_key(db)
-    slug_key = remote.slug_key if remote else None
-    drift = any(r['feed_url'] != modified_feed_url(base_url, r['slug'], key, slug_key) for r in live)
+    drift = any(r['feed_url'] != modified_feed_url(base_url, r['slug'], key, slug_key_of(remote)) for r in live)
     identity = _identity(snap)
     work = bool(eligible or drift or len(live) != len(rows) or snap.rows.get('abs_identity') != identity)
     return _Plan(rows, eligible, enabled_at, base_url, remote, key, identity, work)

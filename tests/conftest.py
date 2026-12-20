@@ -106,6 +106,15 @@ def _no_generated_encryption_key():
     yield
 
 
+@pytest.fixture
+def encrypted_db(temp_db, monkeypatch):
+    """temp_db with a master passphrase set, so secrets can be stored and read."""
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-encrypted-db')
+    secrets_crypto.reset_cache()
+    yield temp_db
+    secrets_crypto.reset_cache()
+
+
 @pytest.fixture(autouse=True)
 def _no_leaked_threads():
     """Fail a test that leaves a thread it started running, naming the thread."""

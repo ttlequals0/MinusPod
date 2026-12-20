@@ -130,3 +130,19 @@ def pushes_remote(db, key: str) -> bool:
 def culvert_warning(db, key: str) -> str | None:
     """CULVERT_INACTIVE when the integration wants remote addresses and Culvert cannot supply them."""
     return CULVERT_INACTIVE if pushes_remote(db, key) and remote_address(db) is None else None
+
+
+def wanted_remote(db, reader, key: str):
+    """(missing, address): the Culvert address when the setting asks for one; missing when it does and none is usable.
+
+    reader is db or a SettingsSnapshot read for this pass.
+    """
+    if not pushes_remote(reader, key):
+        return False, None
+    address = remote_address(db)
+    return address is None, address
+
+
+def slug_key_of(address) -> str | None:
+    """The Culvert slug key of an address, None for a local one."""
+    return address.slug_key if address else None

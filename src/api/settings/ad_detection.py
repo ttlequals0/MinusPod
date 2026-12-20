@@ -67,6 +67,7 @@ from llm_route import (
     SLOT_PRIMARY, SLOT_SECONDARY, resolved_stage_slot,
 )
 from tools.reviewer_calibration import calibration_revision, trigger_reviewer_calibration
+from utils.culvert_defaults import culvert_enabled
 from utils.gpu import cuda_available
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from api.auth_state import recheck_auth
@@ -878,7 +879,7 @@ def _apply_processing_flags(db, data):
         # subscribed app. Too much blast radius for lenient coercion.
         if not isinstance(enabled, bool):
             return error_response('feedAuthEnabled must be a boolean', 400)
-        if (not enabled and db.get_setting_bool('culvert_enabled', False)
+        if (not enabled and culvert_enabled(db)
                 and db.get_setting_bool('feed_auth_enabled', False)):
             return coded_error_response(
                 'Authenticated feeds cannot be turned off while Culvert is on. Turn Culvert off first.',

@@ -10,3 +10,7 @@ export function useCulvertSettings() {
     refetchInterval: (query) => culvertRefetchInterval(query.state.data),
   });
 }
+
+export function useCulvertActive(): boolean {
+  return useCulvertSettings().data?.active === true;
+}

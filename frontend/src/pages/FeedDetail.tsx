@@ -739,8 +739,7 @@ function FeedDetail() {
               labelClassName="text-xs sm:text-sm whitespace-nowrap"
             />
             <RemoteFeedQrButton
-              feedTitle={feedDisplayTitle(feed)}
-              remoteUrl={feed.remoteFeedUrl}
+              feed={feed}
               variant="secondary"
               className="sm:bg-transparent sm:text-muted-foreground sm:hover:bg-accent sm:h-auto sm:w-auto sm:p-1.5"
             />

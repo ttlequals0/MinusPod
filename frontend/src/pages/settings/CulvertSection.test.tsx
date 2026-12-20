@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CulvertSection from './CulvertSection';
 import { ApiError } from '../../api/client';
 import type { CulvertSettings, CulvertState, CulvertStatus } from '../../api/culvert';
-import { STATE_TEXT } from './culvertStatusText';
+import { STATE_TEXT } from '../../utils/culvertStatusText';
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),

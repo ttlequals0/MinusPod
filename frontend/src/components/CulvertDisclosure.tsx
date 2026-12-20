@@ -1,7 +1,5 @@
-import { focusRing } from './fieldStyles';
+import ExternalLink from './ExternalLink';
 import { CULVERT_ACCEPTABLE_USE_URL, CULVERT_PRIVACY_URL } from '../utils/culvertLinks';
-
-const link = `text-primary underline hover:no-underline ${focusRing}`;
 
 interface Props {
   // Authenticated feeds are off and turning Culvert on switches them on.
@@ -36,9 +34,9 @@ function CulvertDisclosure({ feedAuthWillTurnOn = false, mentionOpml = true, off
       </ul>
       <p className="text-muted-foreground">
         Read the{' '}
-        <a href={CULVERT_ACCEPTABLE_USE_URL} target="_blank" rel="noopener noreferrer" className={link}>acceptable use policy</a>
+        <ExternalLink href={CULVERT_ACCEPTABLE_USE_URL}>acceptable use policy</ExternalLink>
         {' '}and the{' '}
-        <a href={CULVERT_PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={link}>privacy statement</a>
+        <ExternalLink href={CULVERT_PRIVACY_URL}>privacy statement</ExternalLink>
         {' '}first.
       </p>
     </div>

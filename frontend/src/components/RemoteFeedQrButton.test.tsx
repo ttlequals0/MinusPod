@@ -15,7 +15,7 @@ vi.mock('qrcode.react', () => ({
 const REMOTE = 'https://relay.example.com/t/example-podcast/feed.xml?key=abc123';
 
 function renderButton(remoteUrl: string | null | undefined) {
-  return render(<RemoteFeedQrButton feedTitle="The Daily Tech Show" remoteUrl={remoteUrl} />);
+  return render(<RemoteFeedQrButton feed={{ title: 'The Daily Tech Show', remoteFeedUrl: remoteUrl }} />);
 }
 
 describe('RemoteFeedQrButton', () => {
@@ -71,7 +71,7 @@ describe('RemoteFeedQrButton', () => {
     await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
     await user.click(screen.getByRole('button', { name: 'Android' }));
     await user.click(screen.getByRole('button', { name: 'Copy link' }));
-    expect(await screen.findByRole('button', { name: 'Copy failed' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Copy failed/ })).toBeTruthy();
   });
 
   it('closes and starts at the platform choice next time', async () => {

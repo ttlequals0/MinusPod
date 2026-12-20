@@ -11,6 +11,11 @@ _test_data_dir = bootstrap('app_pairing_test_', secret_key='app-pairing-test-sec
 import base_url
 import database
 import pairing_tokens
+import secrets_crypto
+from culvert_identity import IDENTITY_KEYS, ensure_identity, load_identity
+from culvert_slug import slug_hash
+from culvert_urls import RemoteAddress
+from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
 from main_app import app, db as app_db
 from tests.integration.openapi_conformance import assert_response_conforms
 from werkzeug.security import generate_password_hash
@@ -154,6 +159,60 @@ def test_feed_list_with_feed_auth_off(client):
     assert {'slug': SLUG, 'title': 'Example Podcast', 'path': f'/{SLUG}'} in body['feeds']
     assert body['opmlPath'] is None
     assert body['ipBase'] == CANONICAL
+
+
+@pytest.fixture
+def culvert(monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-app-pairing')
+    secrets_crypto.reset_cache()
+    yield
+    for key in (*IDENTITY_KEYS, 'culvert_enabled'):
+        app_db.clear_setting(key)
+    secrets_crypto.reset_cache()
+
+
+def _culvert_on(identity=True):
+    if identity:
+        ensure_identity(app_db)
+    app_db.set_setting('culvert_enabled', 'true', is_default=False)
+
+
+def _pairing_feeds(client):
+    token = _mint(client)['token']
+    return token, client.get(f'/api/v1/app/pairing/{token}').get_json()
+
+
+def test_feed_list_hands_out_remote_addresses_while_culvert_is_usable(client, culvert):
+    _feed_auth(True)
+    _culvert_on()
+    identity = load_identity(app_db).identity
+    address = RemoteAddress(CULVERT_DEFAULT_SERVER_URL, identity.route_token, identity.slug_key)
+    _, body = _pairing_feeds(client)
+    assert body['ipBase'] == address.base and body['nameBase'] is None
+    assert {'slug': SLUG, 'title': 'Example Podcast',
+            'path': f'/{slug_hash(identity.slug_key, SLUG)}?key={KEY}'} in body['feeds']
+    assert body['opmlPath'] == f'/opml/modified.opml?key={KEY}'
+
+
+def test_feed_list_stays_local_while_culvert_is_off_or_unusable(client, culvert):
+    _feed_auth(True)
+    app_db.set_setting('culvert_enabled', 'false', is_default=False)
+    ensure_identity(app_db)
+    _, off = _pairing_feeds(client)
+    assert off['nameBase'] == CANONICAL and {'slug': SLUG, 'title': 'Example Podcast', 'path': f'/{SLUG}?key={KEY}'} in off['feeds']
+    for key in IDENTITY_KEYS:
+        app_db.clear_setting(key)
+    _culvert_on(identity=False)
+    _, no_identity = _pairing_feeds(client)
+    assert no_identity['nameBase'] == CANONICAL and no_identity['ipBase'] == CANONICAL
+    assert {'slug': SLUG, 'title': 'Example Podcast', 'path': f'/{SLUG}?key={KEY}'} in no_identity['feeds']
+
+
+def test_a_remote_address_choice_does_not_mark_the_phone_ip_paired(client, culvert):
+    _culvert_on()
+    token = _mint(client)['token']
+    assert client.post(f'/api/v1/app/pairing/{token}/address', json={'address': 'ip'}).status_code == 204
+    assert client.get('/api/v1/app/pairing', headers=HEADER).get_json() == {'ipPaired': False}
 
 
 def test_loopback_request_never_yields_a_loopback_ip_base(client):

@@ -7,7 +7,7 @@ import SystemHealthPanel, { rollupHealth } from './SystemHealthPanel';
 import { btnBase } from './buttonStyles';
 import { badgeBase } from './badgeStyles';
 import type { LlmStatus } from '../api/types';
-import { STATE_TEXT } from '../pages/settings/culvertStatusText';
+import { STATE_TEXT } from '../utils/culvertStatusText';
 import type { CulvertState } from '../api/culvert';
 import { makeFailoverProbe, makeFailoverTarget } from '../test/failover';
 

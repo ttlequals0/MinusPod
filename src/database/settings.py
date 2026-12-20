@@ -837,6 +837,8 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'culvert_server_url': SettingSpec(
         default=CULVERT_DEFAULT_SERVER_URL, resettable=False,
         constraint=SETTING_CONSTRAINTS['culvert_server_url']),
+    **{key: SettingSpec(resettable=False, run_state=True) for key in (
+        'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request')},
     'community_sync_frequency': SettingSpec(
         default='daily', seeded=True, resettable=False,
         constraint=SETTING_CONSTRAINTS['community_sync_frequency']),
@@ -1864,7 +1866,10 @@ class SettingsMixin:
 
         Legacy plaintext rows (no envelope prefix) still work until re-saved.
         """
-        raw = self.get_setting(key)
+        return self.decode_secret(self.get_setting(key))
+
+    def decode_secret(self, raw: str | None) -> str | None:
+        """The plaintext of a stored secret value already read, or None when unset or unreadable."""
         if not raw:
             return None
         if not is_ciphertext(raw):

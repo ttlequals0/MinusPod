@@ -11,7 +11,7 @@ import { badgeBase, countPill, tint } from './badgeStyles';
 import { subCard } from './pageStyles';
 import { RetryHoldButton } from './AdSieveWriteNotice';
 import FeedProblems, { useFeedProblems } from './FeedProblems';
-import { STATE_TEXT, type StateText } from '../pages/settings/culvertStatusText';
+import { STATE_TEXT, type StateText } from '../utils/culvertStatusText';
 
 const NODE_STALE_MS = 10 * 60 * 1000;
 

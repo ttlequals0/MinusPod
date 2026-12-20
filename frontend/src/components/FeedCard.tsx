@@ -100,7 +100,7 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
       <div className="px-4 py-3 bg-secondary/50 border-t border-border rounded-b-lg flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center gap-2">
           <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} className="h-8 px-2" />
-          <RemoteFeedQrButton feedTitle={feedDisplayTitle(feed)} remoteUrl={feed.remoteFeedUrl} className="h-8 w-8" />
+          <RemoteFeedQrButton feed={feed} className="h-8 w-8" />
         </div>
         <div className="flex gap-2">
           {hasUpstream && (

@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Modal, dialogFooterBtn } from './Modal';
-import { btnGhost, btnOutline, btnPrimary, btnSecondary, touchTarget } from './buttonStyles';
+import { btnGhost, btnOutline, btnSecondary, touchTarget } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 import { AndroidMark, AppleMark } from './PlatformMarks';
-import { copyText } from '../utils/clipboard';
+import CopyButton from './CopyButton';
+import { feedDisplayTitle } from '../utils/feedTitle';
+import type { Feed } from '../api/types';
 import { subscribeLink, type PhonePlatform } from '../utils/culvertLinks';
-import { useTransientState } from '../hooks/useTransientState';
 
 const PLATFORMS: { id: PhonePlatform; label: string; Mark: typeof AppleMark }[] = [
   { id: 'ios', label: 'iPhone or iPad', Mark: AppleMark },
@@ -25,16 +26,9 @@ interface DialogProps {
 // The feed key is in the link, so the code is drawn in the browser and the link goes nowhere else.
 export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProps) {
   const [platform, setPlatform] = useState<PhonePlatform | null>(null);
-  const [copied, setCopied] = useTransientState(false, 2000);
-  const [failed, setFailed] = useTransientState(false, 4000);
-  const current = PLATFORMS.find((p) => p.id === platform) ?? null;
-  const other = PLATFORMS.find((p) => p.id !== platform);
-
-  const copy = async () => {
-    setFailed(false);
-    if (await copyText(remoteUrl)) setCopied(true);
-    else setFailed(true);
-  };
+  const current = PLATFORMS.find((p) => p.id === platform);
+  const other = PLATFORMS[current === PLATFORMS[0] ? 1 : 0];
+  const link = useMemo(() => (current ? subscribeLink(current.id, remoteUrl) : ''), [current, remoteUrl]);
 
   return (
     <Modal
@@ -50,7 +44,7 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
       )}
     >
       <div className="p-4 space-y-4">
-        {current === null || platform === null ? (
+        {!current ? (
           <>
             <p className="text-sm text-muted-foreground">Which phone are you adding this feed to?</p>
             <div className="grid gap-3">
@@ -75,7 +69,7 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
             </p>
             <div className="mx-auto w-full max-w-64 rounded-lg bg-white">
               <QRCodeSVG
-                value={subscribeLink(platform, remoteUrl)}
+                value={link}
                 size={256}
                 level="M"
                 marginSize={4}
@@ -92,16 +86,13 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
-                onClick={() => setPlatform(other?.id ?? null)}
+                onClick={() => setPlatform(other.id)}
                 className={`${dialogFooterBtn} ${btnOutline} sm:flex-1`}
               >
-                Switch to {other?.label}
+                Switch to {other.label}
               </button>
-              <button type="button" onClick={() => void copy()} className={`${dialogFooterBtn} ${btnPrimary} sm:flex-1`}>
-                {failed ? 'Copy failed' : copied ? 'Copied' : 'Copy link'}
-              </button>
+              <CopyButton text={remoteUrl} label="Copy link" variant="secondary" className={`${dialogFooterBtn} sm:flex-1`} labelClassName="text-sm" />
             </div>
-            <span role="status" className="sr-only">{failed ? 'Copy failed. Try again.' : copied ? 'Copied' : ''}</span>
           </>
         )}
       </div>
@@ -110,15 +101,15 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, onClose }: DialogProp
 }
 
 interface ButtonProps {
-  feedTitle: string;
-  remoteUrl: string | null | undefined;
+  feed: Pick<Feed, 'title' | 'titleOverride' | 'remoteFeedUrl'>;
   variant?: 'ghost' | 'secondary';
   className?: string;
 }
 
 // Renders nothing without a remote address, so Culvert off and demo mode show no QR control.
-function RemoteFeedQrButton({ feedTitle, remoteUrl, variant = 'ghost', className = '' }: ButtonProps) {
+function RemoteFeedQrButton({ feed, variant = 'ghost', className = '' }: ButtonProps) {
   const [open, setOpen] = useState(false);
+  const remoteUrl = feed.remoteFeedUrl;
   if (!remoteUrl) return null;
   const label = 'Show QR code for the remote feed';
   return (
@@ -132,7 +123,7 @@ function RemoteFeedQrButton({ feedTitle, remoteUrl, variant = 'ghost', className
       >
         <QrCode className="w-4 h-4" aria-hidden="true" />
       </button>
-      {open && <RemoteFeedQrDialog feedTitle={feedTitle} remoteUrl={remoteUrl} onClose={() => setOpen(false)} />}
+      {open && <RemoteFeedQrDialog feedTitle={feedDisplayTitle(feed)} remoteUrl={remoteUrl} onClose={() => setOpen(false)} />}
     </>
   );
 }

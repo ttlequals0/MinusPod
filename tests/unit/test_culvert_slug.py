@@ -49,8 +49,49 @@ def test_recents_path_is_fixed_and_unhashed():
     assert cs.RECENTS_PATH == 'recents'
 
 
-def test_feed_lookup_reads_current_slugs_and_skips_recents():
+def _db(*slugs):
     db = MagicMock()
-    db.get_all_podcast_rows.return_value = [{'slug': 'example-podcast'}, {'slug': 'recents'}]
+    db.get_podcast_slugs.side_effect = lambda: list(slugs)
+    return db
+
+
+def test_feed_lookup_reads_current_slugs_and_skips_recents():
+    db = _db('example-podcast', 'recents')
     assert cs.resolve_feed_slug(db, KEY, cs.slug_hash(KEY, 'example-podcast')) == 'example-podcast'
     assert cs.resolve_feed_slug(db, KEY, cs.slug_hash(KEY, 'recents')) is None
+
+
+def test_feed_lookup_follows_added_removed_and_renamed_feeds():
+    first = cs.slug_hash(KEY, 'example-podcast')
+    second = cs.slug_hash(KEY, 'another-show')
+    assert cs.resolve_feed_slug(_db('example-podcast'), KEY, second) is None
+    assert cs.resolve_feed_slug(_db('example-podcast', 'another-show'), KEY, second) == 'another-show'
+    assert cs.resolve_feed_slug(_db('another-show'), KEY, first) is None
+    assert cs.resolve_feed_slug(_db('renamed-show'), KEY, second) is None
+    assert cs.resolve_feed_slug(_db('renamed-show'), KEY, cs.slug_hash(KEY, 'renamed-show')) == 'renamed-show'
+
+
+def test_feed_lookup_follows_a_rotated_slug_key():
+    other = 'f' * 64
+    db = _db('example-podcast')
+    old = cs.slug_hash(KEY, 'example-podcast')
+    assert cs.resolve_feed_slug(db, KEY, old) == 'example-podcast'
+    assert cs.resolve_feed_slug(db, other, old) is None
+    assert cs.resolve_feed_slug(db, other, cs.slug_hash(other, 'example-podcast')) == 'example-podcast'
+
+
+def test_feed_lookup_hashes_only_when_the_slug_set_changes(monkeypatch):
+    calls = []
+    real = cs.slug_hash
+    monkeypatch.setattr(cs, 'slug_hash', lambda key, slug: calls.append(slug) or real(key, slug))
+    db = _db('cache-one', 'cache-two')
+    target = real(KEY, 'cache-two')
+    cs.resolve_feed_slug(db, KEY, target)
+    built = len(calls)
+    cs.resolve_feed_slug(db, KEY, target)
+    assert built == 2 and len(calls) == built
+
+
+def test_feed_lookup_refuses_a_collision(monkeypatch):
+    monkeypatch.setattr(cs, 'slug_hash', lambda key, slug: 'abcdef0123456789')
+    assert cs.resolve_feed_slug(_db('collide-a', 'collide-b'), KEY, 'abcdef0123456789') is None

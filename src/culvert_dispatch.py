@@ -44,14 +44,15 @@ class RouteShapeError(RuntimeError):
     """A feed-listener endpoint has a URL shape the dispatcher cannot translate."""
 
 
-def _allowed_endpoints():
+def allowed_endpoints():
+    """The feed-listener endpoints a relayed request may reach."""
     from main_app.routes import FEED_LISTENER_ENDPOINTS  # deferred: importing main_app builds the app
     return FEED_LISTENER_ENDPOINTS
 
 
 def check_route_shapes(app, endpoints=None):
     """Raise RouteShapeError unless every feed-listener endpoint is slug-bearing or declared unhashed."""
-    endpoints = _allowed_endpoints() if endpoints is None else endpoints
+    endpoints = allowed_endpoints() if endpoints is None else endpoints
     seen = set()
     for rule in app.url_map.iter_rules():
         if rule.endpoint not in endpoints:
@@ -73,7 +74,7 @@ def translate_path(app, db, slug_key, path):
         rule, args = app.url_map.bind(_SERVER_NAME).match(decoded, method='GET', return_rule=True)
     except HTTPException:
         return None
-    if rule.endpoint not in _allowed_endpoints():
+    if rule.endpoint not in allowed_endpoints():
         return None
     if SLUG_ARGUMENT not in rule.arguments:
         return decoded if rule.endpoint in UNHASHED_ENDPOINTS else None
@@ -181,8 +182,15 @@ class DispatchResponse:
                     return
                 if piece is None:
                     return
-                for start in range(0, len(piece), self._chunk_bytes):
-                    chunk = bytes(piece[start:start + self._chunk_bytes])
+                if not piece:
+                    continue
+                if len(piece) <= self._chunk_bytes:
+                    self._sent += len(piece)
+                    yield piece
+                    continue
+                view = memoryview(piece)
+                for start in range(0, len(view), self._chunk_bytes):
+                    chunk = view[start:start + self._chunk_bytes]
                     self._sent += len(chunk)
                     yield chunk
         finally:
@@ -211,10 +219,6 @@ class DispatchResponse:
             self._sent or '-', _log_text(user_agent, 200))
 
 
-def _bare(status, **log):
-    return DispatchResponse(status, **log)
-
-
 def dispatch(app, db, slug_key, method, path, query, headers, client_ip, chunk_bytes=DEFAULT_CHUNK_BYTES):
     """Call the Flask app in process for one relayed request; never raises."""
     chunk_bytes = max(1, int(chunk_bytes))
@@ -224,16 +228,16 @@ def dispatch(app, db, slug_key, method, path, query, headers, client_ip, chunk_b
     ip = _listener_ip(client_ip)
     log['log_ip'] = ip or '-'
     if method not in ALLOWED_METHODS:
-        return _bare(405, **{**log, 'method': str(method)[:16]})
+        return DispatchResponse(405, **{**log, 'method': str(method)[:16]})
     if ip is None:
-        return _bare(400, **log)
+        return DispatchResponse(400, **log)
     try:
         local = translate_path(app, db, slug_key, path) if isinstance(path, str) else None
     except Exception as exc:
         logger.error('Culvert path translation failed: %s', redact_exc(exc, 200))
-        return _bare(500, **log)
+        return DispatchResponse(500, **log)
     if local is None:
-        return _bare(404, **log)
+        return DispatchResponse(404, **log)
     path_info = config.URL_PREFIX + local
     log['log_path'] = path_info
     return _call_app(app, _build_environ(method, path_info, query, forwarded, ip, chunk_bytes), log)
@@ -263,11 +267,8 @@ def _call_app(app, environ, log):
                 close()
             except Exception:
                 logger.debug('Culvert close after failure failed', exc_info=True)
-        return _bare(500, **log)
-    headers = {}
-    for name, value in captured['headers']:
-        if name.lower() in RESPONSE_HEADERS:
-            headers[name.lower()] = value
+        return DispatchResponse(500, **log)
+    headers = {name.lower(): value for name, value in captured['headers'] if name.lower() in RESPONSE_HEADERS}
     return DispatchResponse(captured['status'], headers, source, iterable, **log)
 
 

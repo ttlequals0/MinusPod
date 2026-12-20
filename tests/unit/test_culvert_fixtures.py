@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-import culvert_contract
+import culvert_client
 from tests.culvert_replay_table import PLAYED, RELAY_ONLY, SKIPPED
 
 FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures' / 'culvert'
@@ -26,12 +26,12 @@ def test_source_json_lists_every_vendored_file():
 
 
 def test_vendored_contract_version_is_the_pinned_one():
-    assert _load('source.json')['contract_version'] == _load('index.json')['contract'] == culvert_contract.PINNED_CONTRACT_VERSION
+    assert _load('source.json')['contract_version'] == _load('index.json')['contract'] == culvert_client.PINNED_CONTRACT_VERSION
 
 
 def test_every_transcript_matches_the_pinned_contract():
     for name in _transcripts():
-        assert _load(f'{name}.json')['contract'] == culvert_contract.PINNED_CONTRACT_VERSION, name
+        assert _load(f'{name}.json')['contract'] == culvert_client.PINNED_CONTRACT_VERSION, name
 
 
 def test_index_lists_every_transcript():

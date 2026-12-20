@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 
 import gpodder_client
 from base_url import configured_base_url
-from culvert_urls import remote_address
 from database.settings import (
     GPODDER_MAX_TARGET_DEVICES, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_default,
     registry_int,
@@ -14,8 +13,8 @@ from database.settings import (
 from feed_build_support import active_feed_key
 from sync_common import (
     CULVERT_INACTIVE, FEED_KINDS, SettingsSnapshot, UrlReasonError, clear_if_set, culvert_warning,
-    enabled_feed_kinds, feed_kind, pushes_remote, reset_retry, retry_gate, run_exclusive, schedule_retry,
-    set_text, sync_state, text_setting,
+    enabled_feed_kinds, feed_kind, pushes_remote, reset_retry, retry_gate, run_exclusive, schedule_retry, set_text,
+    slug_key_of, sync_state, text_setting, wanted_remote,
 )
 from utils.opml import modified_feed_url
 from utils.sync_http import normalize_server_url
@@ -150,13 +149,9 @@ def status(db) -> dict:
 
 
 def desired_urls(db, rows: list[dict] | None = None) -> dict[str, dict]:
-    """Served URL to {slug, feed_type, upstream} for every feed the kind switches allow.
-
-    The URLs are the Culvert ones when the address setting is remote, and none while Culvert cannot supply them.
-    """
-    wants_remote = pushes_remote(db, 'gpodder_address')
-    remote = remote_address(db) if wants_remote else None
-    if wants_remote and remote is None:
+    """Served URL to {slug, feed_type, upstream} per allowed feed: Culvert URLs when remote, none while Culvert is inactive."""
+    missing, remote = wanted_remote(db, db, 'gpodder_address')
+    if missing:
         return {}
     base_url = remote.base if remote else configured_base_url(db).strip()
     if remote is None and _base_url_reason(base_url):
@@ -170,7 +165,7 @@ def desired_urls(db, rows: list[dict] | None = None) -> dict[str, dict]:
             continue
         source = row.get('source_url') or ''
         upstream = source if feed_type == 'subscribed' and source.startswith(('http://', 'https://')) else None
-        desired[modified_feed_url(base_url, row['slug'], key, remote.slug_key if remote else None)] = {
+        desired[modified_feed_url(base_url, row['slug'], key, slug_key_of(remote))] = {
             'slug': row['slug'], 'feed_type': feed_type, 'upstream': upstream}
     return desired
 

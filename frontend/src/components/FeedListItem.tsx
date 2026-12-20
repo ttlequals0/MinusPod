@@ -73,7 +73,7 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
       </div>
       <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} hideLabelOnMobile />
-        <RemoteFeedQrButton feedTitle={feedDisplayTitle(feed)} remoteUrl={feed.remoteFeedUrl} className="h-8 w-8" />
+        <RemoteFeedQrButton feed={feed} className="h-8 w-8" />
         {hasUpstream && (
           <>
             <div>

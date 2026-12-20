@@ -17,16 +17,17 @@ import certifi
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
 from websockets.sync.client import connect as ws_connect
 
-import culvert_contract
 import culvert_identity
 from config import valid_server_url
 from culvert_identity import Identity
 from culvert_status import CulvertStatus, State
 from utils.app_version import app_user_agent
+from utils.contract_version import version_compatible
 
 logger = logging.getLogger('podcast.culvert.client')
 
 PROTOCOL_VERSION = 1
+PINNED_CONTRACT_VERSION = '0.1.0'
 CONNECT_PATH = '/v1/connect'
 # Control-frame ping every 30 s: well under the ~100 s idle limit of the relay's edge, and a dead peer is
 # noticed within PING_INTERVAL + PING_TIMEOUT. The relay answers pings from hibernation, so idle stays cheap.
@@ -51,7 +52,6 @@ ROTATE_TIMEOUT_SECONDS = 15.0  # how long a rotate waits for rotated before the 
 CLOSE_STEP_SECONDS = 1.5
 MAX_ID = 4294967295
 _ID_HEADER = struct.Struct('>I')
-_HEX64 = re.compile(r'[0-9a-f]{64}')
 _ERROR_CODE = re.compile(r'[a-z_]{1,32}')
 
 
@@ -99,7 +99,7 @@ class _RedactingFilter(logging.Filter):
     def filter(self, record):
         if record.levelno < logging.WARNING:
             return False
-        record.msg = _HEX64.sub('[redacted]', record.getMessage())
+        record.msg = culvert_identity.HEX64.sub('[redacted]', record.getMessage())
         record.args = None
         record.exc_info = record.exc_text = None
         return True
@@ -193,13 +193,15 @@ class _Stream:
             return response
 
 
-class _Limits:
-    def __init__(self, max_streams, window_bytes, chunk_bytes, idle_expiry_days):
-        self.max_streams = max_streams
-        self.window_bytes = window_bytes
-        self.chunk_bytes = chunk_bytes
-        self.idle_expiry_days = idle_expiry_days
-        self.piece_bytes = min(chunk_bytes, window_bytes)
+class _Limits(NamedTuple):
+    max_streams: int
+    window_bytes: int
+    chunk_bytes: int
+    idle_expiry_days: int | None
+
+    @property
+    def piece_bytes(self):
+        return min(self.chunk_bytes, self.window_bytes)
 
 
 def _limits_from_ready(frame, worker_limit=None):
@@ -228,11 +230,8 @@ class _Session:
         self._closers = []
         self._rotation = None
         self._threads = [threading.Thread(target=self._write_loop, name='culvert-writer', daemon=True)]
-        for index in range(limits.max_streams):
-            self._threads.append(threading.Thread(target=self._work_loop, name=f'culvert-stream-{index}', daemon=True))
         self._dead = False
-        for thread in self._threads:
-            thread.start()
+        self._threads[0].start()
 
     def run_reader(self):
         """Dispatch frames until the socket closes; returns the close code or None."""
@@ -258,9 +257,9 @@ class _Session:
         for _ in range(self._limits.max_streams):
             self._tasks.put(None)
         deadline = time.monotonic() + join_seconds
-        with self._lock:
-            closers = list(self._closers)
-        for thread in self._threads + closers:
+        with self._lock:  # no worker starts once _dead is set
+            threads = self._threads + self._closers
+        for thread in threads:
             thread.join(max(0.0, deadline - time.monotonic()))
 
     def start_rotation(self, secret):
@@ -319,10 +318,18 @@ class _Session:
             stream = None if full else _Stream(stream_id, self._limits.window_bytes)
             if stream:
                 self._streams[stream_id] = stream
+                self._ensure_worker()
         if stream is None:
-            self._enqueue(None, self._frame('err', stream_id, code='too_many_streams'))
+            self._out.put((None, self._frame('err', stream_id, code='too_many_streams')))
         else:
             self._tasks.put((stream, frame))
+
+    def _ensure_worker(self):
+        """Start a stream worker when every existing one may be busy; the caller holds the lock."""
+        if len(self._streams) > len(self._threads) - 1:
+            thread = threading.Thread(target=self._work_loop, name=f'culvert-stream-{len(self._threads)}', daemon=True)
+            self._threads.append(thread)
+            thread.start()
 
     def _cancel(self, stream):
         response = stream.cancel()
@@ -346,11 +353,8 @@ class _Session:
     def _frame(kind, stream_id, **fields):
         return json.dumps({'type': kind, 'id': stream_id, **fields}, separators=(',', ':'))
 
-    def _enqueue(self, stream, data):
-        """Queue a frame for the writer; frames of a cancelled stream are dropped there."""
-        self._out.put((stream, data))
-
     def _write_loop(self):
+        """Send queued (stream, frame) pairs; frames of a cancelled stream are dropped."""
         while True:
             item = self._out.get()
             if item is None:
@@ -375,7 +379,7 @@ class _Session:
                 self._serve(stream, request)
             except Exception as exc:
                 logger.error('Culvert stream failed: %s', type(exc).__name__)
-                self._enqueue(stream, self._frame('err', stream.id, code='internal'))
+                self._out.put((stream, self._frame('err', stream.id, code='internal')))
             finally:
                 with self._lock:
                     self._streams.pop(stream.id, None)
@@ -386,7 +390,7 @@ class _Session:
         headers, client_ip = request.get('headers'), request.get('clientIp')
         if (not isinstance(method, str) or not isinstance(path, str) or not isinstance(query, str)
                 or not isinstance(headers, dict) or not isinstance(client_ip, str)):
-            self._enqueue(stream, self._frame('err', sid, code='origin_error'))
+            self._out.put((stream, self._frame('err', sid, code='origin_error')))
             return
         try:
             response = self._dispatcher(method, path, query, headers, client_ip, self._limits.chunk_bytes)
@@ -395,11 +399,11 @@ class _Session:
             response = None
         try:
             if response is None or getattr(response, 'failed', False):
-                self._enqueue(stream, self._frame('err', sid, code='origin_error'))
+                self._out.put((stream, self._frame('err', sid, code='origin_error')))
                 return
             if not stream.attach(response):
                 return
-            self._enqueue(stream, self._frame('res', sid, status=response.status, headers=dict(response.headers)))
+            self._out.put((stream, self._frame('res', sid, status=response.status, headers=dict(response.headers))))
             self._send_body(stream, response, method)
         finally:
             if response is not None:
@@ -410,25 +414,26 @@ class _Session:
         piece_bytes = self._limits.piece_bytes
         try:
             if method != 'HEAD':
+                header = _ID_HEADER.pack(sid)
                 for chunk in response.body:
                     view = memoryview(chunk)
                     for start in range(0, len(view), piece_bytes):
                         piece = view[start:start + piece_bytes]
                         if not stream.reserve(len(piece)):
                             return
-                        self._enqueue(stream, _ID_HEADER.pack(sid) + bytes(piece))
+                        self._out.put((stream, b''.join((header, piece))))
                     if stream.cancelled:
                         return
         except Exception as exc:
             logger.error('Culvert response body failed: %s', type(exc).__name__)
-            self._enqueue(stream, self._frame('err', sid, code='internal'))
+            self._out.put((stream, self._frame('err', sid, code='internal')))
             return
         if stream.cancelled:
             return
         if getattr(response, 'failed', False):
-            self._enqueue(stream, self._frame('err', sid, code='internal'))
+            self._out.put((stream, self._frame('err', sid, code='internal')))
         else:
-            self._enqueue(stream, self._frame('end', sid))
+            self._out.put((stream, self._frame('end', sid)))
 
 
 def _force_close(ws):
@@ -699,7 +704,7 @@ class CulvertClient:
         return self._backoff('bad_request' if code == 400 else f'http_{code}')
 
     def _read_ready(self, ws):
-        """The limits from the relay's first frame, or an (error, delay) failure tuple."""
+        """(limits, None) from the relay's first frame, or (None, error code)."""
         try:
             frame = json.loads(ws.recv(timeout=READY_TIMEOUT_SECONDS))
         except TimeoutError:
@@ -708,7 +713,7 @@ class CulvertClient:
             return None, 'bad_ready'
         if not isinstance(frame, dict) or frame.get('type') != 'ready':
             return None, 'bad_ready'
-        if frame.get('protocol') != PROTOCOL_VERSION or culvert_contract.paused_reason(frame.get('contract')):
+        if frame.get('protocol') != PROTOCOL_VERSION or version_compatible(frame.get('contract'), PINNED_CONTRACT_VERSION) is False:
             return None, 'version_not_supported'
         limits = _limits_from_ready(frame, self._worker_limit)
         return (limits, None) if limits else (None, 'bad_ready')

@@ -18,9 +18,8 @@ STATUS_SETTING = 'culvert_status'
 ROTATE_SETTING = 'culvert_rotate_request'
 HEARTBEAT_SECONDS = 30
 STALE_SECONDS = 90
-ROTATE_EXPIRY_SECONDS = 60
+REQUEST_EXPIRY_SECONDS = 60
 RECONNECT_SETTING = 'culvert_reconnect_request'
-RECONNECT_EXPIRY_SECONDS = 60
 UNKNOWN = 'unknown'  # the leader is not reporting; never a client state
 
 
@@ -31,12 +30,17 @@ def fingerprint(identity) -> str | None:
     return hashlib.sha256(identity.route_token.encode()).hexdigest()[:16]
 
 
-def _load(db, key) -> dict:
+def _parse(raw) -> dict:
+    """The stored JSON object, or {} when the value is missing or malformed."""
     try:
-        value = json.loads(db.get_setting(key) or '{}')
+        value = json.loads(raw or '{}')
     except (TypeError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _load(db, key) -> dict:
+    return _parse(db.get_setting(key))
 
 
 def load_history(db, current_fingerprint) -> tuple[str | None, int | None]:
@@ -66,7 +70,7 @@ class StatusPublisher:
         }
         now = utc_now()
         due = self._last_at is None or (now - self._last_at).total_seconds() >= HEARTBEAT_SECONDS
-        if body == self._last and not due:
+        if body == self._last and not (due and snapshot.state is not State.DISABLED):  # nothing reads a disabled heartbeat
             return
         self._db.set_setting(STATUS_SETTING, json.dumps({**body, 'observedAt': now.strftime(ISO_FORMAT)}))
         self._last, self._last_at = body, now
@@ -90,7 +94,7 @@ def rotation_view(db) -> dict | None:
     if not row:
         return None
     status = row.get('status')
-    if status in ('pending', 'running') and not _fresh(row.get('requestedAt'), ROTATE_EXPIRY_SECONDS):
+    if status in ('pending', 'running') and not _fresh(row.get('requestedAt'), REQUEST_EXPIRY_SECONDS):
         status = 'done'
         row = {**row, 'outcome': 'failed', 'reason': 'expired'}
     return {
@@ -102,22 +106,28 @@ def rotation_view(db) -> dict | None:
     }
 
 
+def _state(row, enabled) -> str:
+    if not enabled:
+        return State.DISABLED.value
+    if not _fresh(row.get('observedAt'), STALE_SECONDS):
+        return UNKNOWN
+    if row.get('state') == State.DISABLED.value:
+        return State.CONNECTING.value  # enabled, leader has not reconciled yet
+    return row.get('state', UNKNOWN)
+
+
+def current_state(db, enabled) -> str:
+    """Just the connection state of status_view."""
+    return _state(_load(db, STATUS_SETTING), enabled)
+
+
 def status_view(db, enabled, identity_exists) -> dict:
     """The connection status any worker reports; no secret, token or digest leaves here."""
     row = _load(db, STATUS_SETTING)
-    live = _fresh(row.get('observedAt'), STALE_SECONDS)
     last_connected = row.get('lastConnectedAt')
     days = row.get('idleExpiryDays')
-    if not enabled:
-        state = State.DISABLED.value
-    elif not live:
-        state = UNKNOWN
-    elif row.get('state') == State.DISABLED.value:
-        state = State.CONNECTING.value  # enabled, leader has not reconciled yet
-    else:
-        state = row.get('state', UNKNOWN)
     return {
-        'state': state,
+        'state': _state(row, enabled),
         'lastError': row.get('lastError') if enabled else None,
         'lastConnectedAt': last_connected,
         'idleExpiryDays': days,
@@ -136,12 +146,8 @@ def request_rotation(db) -> str:
 
     def create_or_reuse(raw):
         nonlocal outcome
-        try:
-            current = json.loads(raw) if raw else {}
-        except (TypeError, ValueError):
-            current = {}
-        if (isinstance(current, dict) and current.get('status') in ('pending', 'running')
-                and _fresh(current.get('requestedAt'), ROTATE_EXPIRY_SECONDS)):
+        current = _parse(raw)
+        if current.get('status') in ('pending', 'running') and _fresh(current.get('requestedAt'), REQUEST_EXPIRY_SECONDS):
             outcome = 'busy'
             return raw
         return json.dumps({'requestId': uuid.uuid4().hex, 'status': 'pending', 'requestedAt': utc_now_iso()})
@@ -150,14 +156,16 @@ def request_rotation(db) -> str:
     return outcome
 
 
+def rotation_requested(raw) -> bool:
+    """True when the stored rotation row is a request waiting for the leader."""
+    return _parse(raw).get('status') == 'pending'
+
+
 def claim_rotation(db) -> str | None:
     """Leader side: move a pending request to running and return its id, or None."""
     raw = db.get_setting(ROTATE_SETTING)
-    try:
-        row = json.loads(raw) if raw else {}
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(row, dict) or row.get('status') != 'pending':
+    row = _parse(raw)
+    if row.get('status') != 'pending':
         return None
     claimed = json.dumps({**row, 'status': 'running'})
     return row.get('requestId') if db.replace_setting_if_equal(ROTATE_SETTING, raw, claimed) == claimed else None
@@ -166,11 +174,8 @@ def claim_rotation(db) -> str | None:
 def finish_rotation(db, request_id, outcome, reason) -> None:
     """Leader side: record the result of the request it claimed."""
     def done(raw):
-        try:
-            row = json.loads(raw) if raw else {}
-        except (TypeError, ValueError):
-            row = {}
-        if not isinstance(row, dict) or row.get('requestId') != request_id:
+        row = _parse(raw)
+        if row.get('requestId') != request_id:
             return raw or ''
         return json.dumps({**row, 'status': 'done', 'outcome': outcome, 'reason': reason,
                            'finishedAt': utc_now_iso()})
@@ -188,9 +193,6 @@ def claim_reconnect(db) -> bool:
     raw = db.get_setting(RECONNECT_SETTING)
     if not raw:
         return False
-    try:
-        row = json.loads(raw)
-    except (TypeError, ValueError):
-        row = None
+    row = _parse(raw)
     claimed = db.clear_setting_if_equal(RECONNECT_SETTING, raw)
-    return claimed and isinstance(row, dict) and _fresh(row.get('requestedAt'), RECONNECT_EXPIRY_SECONDS)
+    return claimed and _fresh(row.get('requestedAt'), REQUEST_EXPIRY_SECONDS)

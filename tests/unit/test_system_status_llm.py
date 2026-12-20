@@ -9,6 +9,7 @@ import llm_client  # noqa: E402
 from api import get_database  # noqa: E402
 from utils.circuit_breaker import CircuitBreaker  # noqa: E402
 
+_calls = [0]
 KEYS = ('llm_provider', 'claude_model', 'enable_ad_review')
 
 
@@ -35,6 +36,10 @@ def _call(db, state, error_class=None, provider='anthropic', model='claude-test'
         run_id='r1', podcast_id=None, episode_id=None, phase_key=phase, invoking_pass=1,
         provider_key=provider, configured_model=model)
     db.finalize_llm_attempt(attempt, state=state, error_class=error_class)
+    _calls[0] += 1  # created_at has one-second resolution, so each call gets its own second
+    with db.get_connection() as conn:
+        conn.execute('UPDATE llm_call_usage SET created_at = ? WHERE attempt_id = ?',
+                     (f'2026-12-19T12:00:{_calls[0]:02d}Z', attempt))
 
 
 def _configure(db, provider='anthropic', model='claude-test'):
@@ -110,3 +115,12 @@ def test_reviewer_cannot_run_on_a_system_one_provider(app_client, db):
     _configure(db, provider='typesafe')
     db.set_setting('enable_ad_review', 'false')
     assert _llm(app_client)['reviewer'] == {'enabled': False, 'canRun': False, 'recommended': False}
+
+
+def test_last_call_query_walks_the_created_index(db):
+    plan = db.get_connection().execute(
+        "EXPLAIN QUERY PLAN SELECT finalized_at FROM llm_call_usage "
+        "WHERE finalized_at IS NOT NULL AND +state IN ('success', 'failure') AND phase_key != 'probe' "
+        "ORDER BY created_at DESC LIMIT 1").fetchall()
+    detail = ' '.join(row['detail'] for row in plan)
+    assert 'idx_llm_call_usage_created' in detail and 'TEMP B-TREE' not in detail

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BookOpen } from 'lucide-react';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import CulvertDisclosure from '../../components/CulvertDisclosure';
+import ExternalLink from '../../components/ExternalLink';
 import QueryError from '../../components/QueryError';
 import { SkeletonRows } from '../../components/Skeleton';
 import ToggleSwitch from '../../components/ToggleSwitch';
@@ -14,6 +15,7 @@ import {
   CULVERT_QUERY_KEY,
   disableCulvert,
   enableCulvert,
+  isRotating,
   resetCulvertAddress,
   rotateCulvertSecret,
   setCulvertServerUrl,
@@ -31,7 +33,7 @@ import { formatDateTime } from '../../utils/format';
 import { CULVERT_DOCS_URL } from '../../utils/culvertLinks';
 import SavedBadge from './SavedBadge';
 import { callout } from './syncFormParts';
-import { STATE_TEXT, lastErrorText, rotationReasonText } from './culvertStatusText';
+import { STATE_TEXT, lastErrorText, rotationReasonText } from '../../utils/culvertStatusText';
 
 const docsLink = `${touchTarget} gap-1 text-sm text-primary hover:underline whitespace-nowrap ${focusRing}`;
 
@@ -50,7 +52,7 @@ function CryptoMissing() {
     <p role="note" className={callout}>
       Culvert needs secret encryption to store its address. Set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in
       the container environment and restart MinusPod, then come back here.{' '}
-      <a href={CULVERT_DOCS_URL} target="_blank" rel="noopener noreferrer" className={`underline hover:no-underline ${focusRing}`}>How to set it up</a>
+      <ExternalLink href={CULVERT_DOCS_URL} className={`underline hover:no-underline ${focusRing}`}>How to set it up</ExternalLink>
     </p>
   );
 }
@@ -126,7 +128,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
     },
   });
 
-  const rotating = rotate.isPending || data.status.rotation?.status === 'pending' || data.status.rotation?.status === 'running';
+  const rotating = rotate.isPending || isRotating(data.status.rotation);
   const blockedByCrypto = !data.cryptoReady && !data.enabled;
   const toggleError = enable.isError ? actionError(enable.error, 'Could not turn on Culvert.')
     : disable.isError ? actionError(disable.error, 'Could not turn off Culvert.') : null;
@@ -141,10 +143,10 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
         <p className="text-sm text-muted-foreground max-w-prose">
           Culvert gives each feed a public address that podcast apps can use from anywhere. It goes through a relay, so this server needs no open port.
         </p>
-        <a href={CULVERT_DOCS_URL} target="_blank" rel="noopener noreferrer" className={docsLink}>
+        <ExternalLink href={CULVERT_DOCS_URL} className={docsLink}>
           <BookOpen className="w-4 h-4" aria-hidden="true" />
           Culvert docs
-        </a>
+        </ExternalLink>
       </div>
 
       {IS_DEMO ? (

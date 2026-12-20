@@ -17,19 +17,29 @@ HEX = {key: char * 64 for key, char in zip(culvert_identity.IDENTITY_KEYS, 'abc'
 
 class FakeDb:
     def __init__(self, enabled=True, url='https://relay.example.com', values=None):
-        self.settings = {'culvert_enabled': 'true' if enabled else 'false', 'culvert_server_url': url}
-        self.secrets = dict(HEX if values is None else values)
-        for key in self.secrets:
-            self.settings[key] = 'x'
+        self.settings = {'culvert_enabled': 'true' if enabled else 'false'}
+        if url is not None:
+            self.settings['culvert_server_url'] = url
+        self.settings.update(HEX if values is None else values)
+        self.reads = 0
+        self.rows_reads = 0
 
     def get_setting(self, key):
+        self.reads += 1
         return self.settings.get(key)
 
-    def get_setting_bool(self, key, default=False):
-        return self.settings.get(key, str(default).lower()) == 'true'
+    def set_setting(self, key, value, is_default=False):
+        self.settings[key] = value
 
-    def get_secret(self, key):
-        return self.secrets.get(key)
+    def settings_with_prefix(self, prefix):
+        self.rows_reads += 1
+        return {key: value for key, value in self.settings.items() if key.startswith(prefix)}
+
+    def decode_secret(self, raw):
+        return raw or None
+
+    def clear_leaked_transaction(self, log, where):
+        pass
 
 
 class FakeClient:
@@ -89,7 +99,7 @@ def test_a_changed_identity_restarts_the_client():
     db = FakeDb()
     svc = service(db)
     svc.reconcile()
-    db.secrets[culvert_identity.INSTANCE_SECRET_KEY] = 'd' * 64
+    db.settings[culvert_identity.INSTANCE_SECRET_KEY] = 'd' * 64
     svc.reconcile()
     assert len(FakeClient.instances) == 2 and FakeClient.instances[0].stopped == 1
 
@@ -100,7 +110,7 @@ def test_a_rotation_committed_by_the_client_does_not_restart_it():
     svc.reconcile()
     client = FakeClient.instances[0]
     with client.identity_guard:
-        db.secrets[culvert_identity.INSTANCE_SECRET_KEY] = 'd' * 64
+        db.settings[culvert_identity.INSTANCE_SECRET_KEY] = 'd' * 64
         client.identity = client.identity._replace(instance_secret='d' * 64)
     svc.reconcile()
     assert len(FakeClient.instances) == 1 and client.stopped == 0
@@ -120,15 +130,6 @@ def test_rotating_without_a_client_is_not_connected():
     assert svc.rotate_secret() == RotationResult(RotationOutcome.ROTATED)
 
 
-def test_the_module_rotate_goes_to_the_active_service(monkeypatch):
-    monkeypatch.setattr(culvert_lifecycle, '_active', None)
-    assert culvert_lifecycle.rotate_secret().outcome is RotationOutcome.NOT_CONNECTED
-    svc = service(FakeDb())
-    svc.reconcile()
-    monkeypatch.setattr(culvert_lifecycle, '_active', svc)
-    assert culvert_lifecycle.rotate_secret().outcome is RotationOutcome.ROTATED
-
-
 def test_an_unset_url_uses_the_default():
     svc = service(FakeDb(url=None))
     svc.reconcile()
@@ -143,6 +144,37 @@ def test_an_invalid_url_shows_offline_and_starts_nothing():
     svc = CulvertService(object(), FakeDb(), status=CulvertStatus(), client_factory=Rejecting)
     svc.reconcile()
     assert svc._status.snapshot().state is State.OFFLINE and svc._status.snapshot().last_error == 'bad_url'
+
+
+def test_an_invalid_url_the_url_builder_rejects_starts_no_client():
+    svc = service(FakeDb(url='http://relay.example.com'))
+    svc.reconcile()
+    snapshot = svc._status.snapshot()
+    assert not FakeClient.instances and snapshot.state is State.OFFLINE and snapshot.last_error == 'bad_url'
+
+
+def test_a_tick_reads_the_culvert_rows_once_and_skips_idle_requests():
+    db = FakeDb()
+    svc = service(db)
+    svc.tick()
+    svc.tick()
+    assert db.rows_reads == 2 and db.reads == 0
+
+
+def test_a_disabled_tick_does_not_decrypt_the_identity_again(monkeypatch):
+    db = FakeDb(enabled=False)
+    svc = service(db)
+    svc.restore_history()
+    svc.tick()
+    loads = []
+    real = culvert_lifecycle.load_identity
+    monkeypatch.setattr(culvert_lifecycle, 'load_identity', lambda *a, **k: loads.append(1) or real(*a, **k))
+    svc.tick()
+    svc.tick()
+    assert not loads
+    db.settings[culvert_identity.ROUTE_TOKEN_KEY] = 'd' * 64
+    svc.tick()
+    assert len(loads) == 1
 
 
 @pytest.mark.parametrize('values, error', [
@@ -170,7 +202,8 @@ def test_losing_the_identity_stops_a_running_client():
     db = FakeDb()
     svc = service(db)
     svc.reconcile()
-    db.secrets.clear()
+    for key in culvert_identity.IDENTITY_KEYS:
+        del db.settings[key]
     svc.reconcile()
     assert FakeClient.instances[0].stopped == 1 and svc._status.snapshot().state is State.ADDRESS_LOST
 
@@ -210,10 +243,6 @@ def test_stop_active_closes_the_running_service():
     finally:
         shutdown.set()
         thread.join(5)
-
-
-def test_status_snapshot_reads_the_shared_status():
-    assert culvert_lifecycle.status_snapshot() == culvert_lifecycle.STATUS.snapshot()
 
 
 def test_the_dispatcher_is_bound_to_the_app_db_and_slug_key():

@@ -8,18 +8,18 @@ from api.settings import common
 from community_consent import same_server
 from config import SETTING_CONSTRAINTS
 from culvert_identity import (
-    CryptoUnavailableError, IdentityState, ensure_identity, load_identity, reset_identity,
+    CryptoUnavailableError, IdentityState, ensure_identity, identity_exists, reset_identity,
 )
 import culvert_status_store
-from culvert_urls import culvert_active, forget_remote_address
+from culvert_urls import culvert_state, forget_remote_address
 from feed_build_support import feed_auth_enabled
 from secrets_crypto import is_available as crypto_available
-from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
+from utils.culvert_defaults import (
+    CULVERT_DEFAULT_SERVER_URL, CULVERT_ENABLED_KEY, CULVERT_SERVER_URL_KEY, culvert_enabled, culvert_server_url,
+)
 
 logger = logging.getLogger('podcast.api')
 
-ENABLED_KEY = 'culvert_enabled'
-SERVER_URL_KEY = 'culvert_server_url'
 _CRYPTO_MESSAGE = 'Secret encryption must be set up before Culvert can store its address.'
 _IDENTITY_MESSAGES = {
     IdentityState.PARTIAL: 'The stored Culvert address is incomplete. Reset the address to create a new one.',
@@ -29,25 +29,25 @@ _IDENTITY_MESSAGES = {
 
 def culvert_status_block(db) -> dict:
     """The enabled flag and connection status shared by the settings route and GET /system/status."""
-    exists = load_identity(db).state is not IdentityState.MISSING
-    enabled = db.get_setting_bool(ENABLED_KEY, False)
-    return {'enabled': enabled, 'status': culvert_status_store.status_view(db, enabled, exists)}
+    enabled = culvert_enabled(db)
+    return {'enabled': enabled, 'status': culvert_status_store.status_view(db, enabled, identity_exists(db))}
 
 
 def culvert_payload(db) -> dict:
     """Culvert state for the UI; the route token, instance secret and slug key are never included."""
-    state = load_identity(db).state
-    enabled = db.get_setting_bool(ENABLED_KEY, False)
+    state = culvert_state(db, identity_when_off=True)
+    identity_state = state.identity.state
+    exists = identity_state is not IdentityState.MISSING
     return {
-        'enabled': enabled,
-        'serverUrl': db.get_setting(SERVER_URL_KEY) or CULVERT_DEFAULT_SERVER_URL,
+        'enabled': state.enabled,
+        'serverUrl': state.server_url,
         'defaultServerUrl': CULVERT_DEFAULT_SERVER_URL,
-        'identityExists': state is not IdentityState.MISSING,
-        'identityState': state.value,
+        'identityExists': exists,
+        'identityState': identity_state.value,
         'cryptoReady': crypto_available(),
-        'active': culvert_active(db),
+        'active': state.address is not None,
         'feedAuthEnabled': feed_auth_enabled(db),
-        'status': culvert_status_store.status_view(db, enabled, state is not IdentityState.MISSING),
+        'status': culvert_status_store.status_view(db, state.enabled, exists),
     }
 
 
@@ -88,13 +88,13 @@ def enable_culvert():
         return _crypto_error()
     if result.state is not IdentityState.OK:
         return _identity_error(result.state)
-    was_enabled = db.get_setting_bool(ENABLED_KEY, False)
+    was_enabled = culvert_enabled(db)
     feed_auth_turned_on = False
     with common.post_commit_scope() as pending:
         with db.settings_transaction():
             feed_auth_turned_on = common.apply_feed_auth_enabled(db, True)
             if not was_enabled:
-                db.set_setting(ENABLED_KEY, 'true', is_default=False)
+                db.set_setting(CULVERT_ENABLED_KEY, 'true', is_default=False)
                 logger.info('Culvert enabled')
     common.run_post_commit(pending)
     _changed(db)
@@ -107,8 +107,8 @@ def enable_culvert():
 def disable_culvert():
     """Turn Culvert off; the address is kept and works again, unchanged, when it is turned back on."""
     db = get_database()
-    if db.get_setting_bool(ENABLED_KEY, False):
-        db.set_setting(ENABLED_KEY, 'false', is_default=False)
+    if culvert_enabled(db):
+        db.set_setting(CULVERT_ENABLED_KEY, 'false', is_default=False)
         logger.info('Culvert disabled')
         _changed(db)
     return json_response(culvert_payload(db))
@@ -123,11 +123,11 @@ def set_culvert_server_url():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or 'serverUrl' not in data:
         return coded_error_response('serverUrl is required', 400, 'invalid_request')
-    url, problem = SETTING_CONSTRAINTS[SERVER_URL_KEY].payload_issue('serverUrl', data['serverUrl'])
+    url, problem = SETTING_CONSTRAINTS[CULVERT_SERVER_URL_KEY].payload_issue('serverUrl', data['serverUrl'])
     if problem is not None:
         return coded_error_response(problem, 400, 'invalid_server_url')
-    old = db.get_setting(SERVER_URL_KEY) or CULVERT_DEFAULT_SERVER_URL
-    rotates = (not same_server(url, old)) and load_identity(db).state is not IdentityState.MISSING
+    old = culvert_server_url(db)
+    rotates = (not same_server(url, old)) and identity_exists(db)
     if rotates and not _confirmed(data):
         return coded_error_response(
             'A different relay server needs a new address, so every remote URL changes. Send confirm: true to continue.',
@@ -136,7 +136,7 @@ def set_culvert_server_url():
         with db.settings_transaction():
             if rotates:
                 reset_identity(db)
-            db.set_setting(SERVER_URL_KEY, url, is_default=False)
+            db.set_setting(CULVERT_SERVER_URL_KEY, url, is_default=False)
     except CryptoUnavailableError:
         return _crypto_error()
     logger.info('Culvert relay server changed%s', ' and the address was reset' if rotates else '')

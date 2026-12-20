@@ -14,7 +14,7 @@ INSTANCE_SECRET_KEY = 'culvert_instance_secret'
 SLUG_KEY_KEY = 'culvert_slug_key'
 PENDING_SECRET_KEY = 'culvert_pending_secret'
 IDENTITY_KEYS = (ROUTE_TOKEN_KEY, INSTANCE_SECRET_KEY, SLUG_KEY_KEY)
-_HEX64 = re.compile(r'[0-9a-f]{64}')
+HEX64 = re.compile(r'[0-9a-f]{64}')
 
 
 class IdentityState(str, Enum):
@@ -75,25 +75,36 @@ def _new_value() -> str:
     return secrets.token_hex(32)
 
 
-def _load_pending(db) -> tuple[str | None, PendingState]:
-    if not db.get_setting(PENDING_SECRET_KEY):
+def _load_pending(db, source) -> tuple[str | None, PendingState]:
+    raw = source.get_setting(PENDING_SECRET_KEY)
+    if not raw:
         return None, PendingState.NONE
-    value = db.get_secret(PENDING_SECRET_KEY)
-    if isinstance(value, str) and _HEX64.fullmatch(value):
+    value = db.decode_secret(raw)
+    if isinstance(value, str) and HEX64.fullmatch(value):
         return value, PendingState.PRESENT
     return None, PendingState.UNREADABLE
 
 
-def load_identity(db) -> IdentityResult:
-    """Read the three values and any pending secret; never creates or repairs anything."""
-    pending, pending_state = _load_pending(db)
-    present = [bool(db.get_setting(key)) for key in IDENTITY_KEYS]
+def identity_exists(db) -> bool:
+    """True when any of the three values is stored; nothing is decrypted."""
+    return any(db.get_setting(key) for key in IDENTITY_KEYS)
+
+
+def load_identity(db, rows=None) -> IdentityResult:
+    """Read the three values and any pending secret, each row once; never creates or repairs anything.
+
+    rows is a SettingRows already read in one query; None reads each row from db.
+    """
+    source = rows or db
+    pending, pending_state = _load_pending(db, source)
+    raws = [source.get_setting(key) for key in IDENTITY_KEYS]
+    present = [bool(raw) for raw in raws]
     if not any(present):
         return IdentityResult(IdentityState.MISSING, None, pending, pending_state)
     if not all(present):
         return IdentityResult(IdentityState.PARTIAL, None, pending, pending_state)
-    values = [db.get_secret(key) for key in IDENTITY_KEYS]
-    if not all(isinstance(v, str) and _HEX64.fullmatch(v) for v in values):
+    values = [db.decode_secret(raw) for raw in raws]
+    if not all(isinstance(v, str) and HEX64.fullmatch(v) for v in values):
         return IdentityResult(IdentityState.UNREADABLE, None, pending, pending_state)
     return IdentityResult(IdentityState.OK, Identity(*values), pending, pending_state)
 

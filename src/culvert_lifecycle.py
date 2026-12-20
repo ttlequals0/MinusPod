@@ -6,42 +6,20 @@ import threading
 
 from culvert_client import CulvertClient, RotationOutcome, RotationResult
 from culvert_dispatch import dispatch
-from culvert_identity import IdentityState, load_identity
-from culvert_status import CulvertStatus, Snapshot, State
+from culvert_identity import ROUTE_TOKEN_KEY, IdentityState, load_identity
+from culvert_status import CulvertStatus, State
 import culvert_status_store as store
-from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
+from culvert_urls import culvert_state
+from utils.culvert_defaults import SettingRows
 
 logger = logging.getLogger('podcast.culvert')
 
 POLL_SECONDS = 5
-ENABLED_SETTING = 'culvert_enabled'
-SERVER_URL_SETTING = 'culvert_server_url'
+SETTINGS_PREFIX = 'culvert_'
 
 STATUS = CulvertStatus()
 _active_lock = threading.Lock()
 _active = None
-
-
-def status_snapshot() -> Snapshot:
-    """The connection state for the status API."""
-    return STATUS.snapshot()
-
-
-def rotate_secret() -> RotationResult:
-    """Rotate the instance secret on the running client; not_connected when none is running."""
-    with _active_lock:
-        service = _active
-    if service is None:
-        return RotationResult(RotationOutcome.NOT_CONNECTED, 'not_running')
-    return service.rotate_secret()
-
-
-def reconnect_now() -> None:
-    """Ask the running client to reconnect at once; a no-op when none is running."""
-    with _active_lock:
-        service = _active
-    if service is not None:
-        service.reconnect_now()
 
 
 class CulvertService:
@@ -58,19 +36,22 @@ class CulvertService:
         self._closed = False
         self._publisher = store.StatusPublisher(db)
         self._fingerprint = None
+        self._seen_token = None
         self._rotation_thread = None
 
     def reconcile(self):
+        """Follow the settings; returns the culvert_ rows it read, or None once stopped."""
         with self._lock:
             if not self._closed:
-                self._reconcile()
+                return self._reconcile()
+        return None
 
     def tick(self):
-        """One leader iteration: follow the settings, publish the status, serve a queued rotation or reconnect."""
-        self.reconcile()
+        """One leader iteration, on one read of the culvert_ rows: follow the settings, publish, serve requests."""
+        rows = self.reconcile() or SettingRows(self._db.settings_with_prefix(SETTINGS_PREFIX))
         self._publisher.publish(self._status.snapshot(), self._fingerprint)
-        self._serve_rotation_request()
-        if store.claim_reconnect(self._db):
+        self._serve_rotation_request(rows.get_setting(store.ROTATE_SETTING))
+        if rows.get_setting(store.RECONNECT_SETTING) and store.claim_reconnect(self._db):
             self.reconnect_now()
 
     def reconnect_now(self):
@@ -95,8 +76,9 @@ class CulvertService:
         if replaced:
             self._fingerprint = current
 
-    def _serve_rotation_request(self):
-        if self._rotation_thread is not None and self._rotation_thread.is_alive():
+    def _serve_rotation_request(self, raw):
+        if (self._rotation_thread is not None and self._rotation_thread.is_alive()
+                or not store.rotation_requested(raw)):
             return
         request_id = store.claim_rotation(self._db)
         if request_id is None:
@@ -114,29 +96,48 @@ class CulvertService:
             outcome, reason = RotationOutcome.FAILED.value, 'internal_error'
         store.finish_rotation(self._db, request_id, outcome, reason)
 
-    def _reconcile(self):
-        if not self._db.get_setting_bool(ENABLED_SETTING, False):
-            self._track_identity(load_identity(self._db))
-            self._stop_client()
-            self._status.set(State.DISABLED)
-            return
-        client = self._client
+    def _read(self, client):
+        """The culvert_ rows and the running client's identity, read together under its guard."""
         # a rotation updates the stored and the client's identity under this guard, so they are compared as one
         with client.identity_guard if client is not None else contextlib.nullcontext():
-            result = load_identity(self._db)
+            rows = SettingRows(self._db.settings_with_prefix(SETTINGS_PREFIX))
             running = client.identity if client is not None else None
+        return rows, running
+
+    def _track_while_off(self, rows):
+        """While off, decrypt the identity only when the stored route token changed."""
+        token = rows.get_setting(ROUTE_TOKEN_KEY)
+        if token and self._fingerprint is not None and token == self._seen_token:
+            return
+        self._track_identity(load_identity(self._db, rows))
+        self._seen_token = token
+
+    def _reconcile(self):
+        client = self._client
+        rows, running = self._read(client)
+        state = culvert_state(self._db, rows)
+        if not state.enabled:
+            self._track_while_off(rows)
+            self._stop_client()
+            self._status.set(State.DISABLED)
+            return rows
+        result = state.identity
         self._track_identity(result)
         if result.state is not IdentityState.OK:
             self._stop_client()
             self._status.set(State.ADDRESS_LOST, f'identity_{result.state.value}')
-            return
-        url = self._db.get_setting(SERVER_URL_SETTING) or CULVERT_DEFAULT_SERVER_URL
-        if client is not None and url == self._url and result.identity == running:
-            return
+        elif not state.url_valid:
+            self._stop_client()
+            self._status.set(State.OFFLINE, 'bad_url')
+        elif client is None or state.server_url != self._url or result.identity != running:
+            self._start_client(state.server_url, result.identity)
+        return rows
+
+    def _start_client(self, url, identity):
         self._stop_client()
-        dispatcher = functools.partial(dispatch, self._app, self._db, result.identity.slug_key)
+        dispatcher = functools.partial(dispatch, self._app, self._db, identity.slug_key)
         try:
-            client = self._factory(url, result.identity, dispatcher, status=self._status, db=self._db)
+            client = self._factory(url, identity, dispatcher, status=self._status, db=self._db)
         except ValueError:
             self._status.set(State.OFFLINE, 'bad_url')
             return
@@ -174,6 +175,7 @@ def culvert_loop(app, db, shutdown_event, service=None):
     except Exception:
         logger.exception('Culvert status history restore failed')
     while not shutdown_event.is_set():
+        db.clear_leaked_transaction(logger, 'culvert lifecycle')  # a swallowed write failure can leave one open (#566)
         try:
             service.tick()
         except Exception:

@@ -68,6 +68,32 @@ def test_publisher_skips_unchanged_status_until_the_heartbeat(temp_db):
     assert json.loads(temp_db.get_setting(store.STATUS_SETTING))['state'] == 'connected'
 
 
+def test_publisher_writes_the_heartbeat_only_while_enabled(temp_db, monkeypatch):
+    now = [utc_now()]
+    monkeypatch.setattr(store, 'utc_now', lambda: now[0])
+    status = CulvertStatus(State.DISABLED)
+    publisher = store.StatusPublisher(temp_db)
+    publisher.publish(status.snapshot(), None)
+    first = temp_db.get_setting(store.STATUS_SETTING)
+    now[0] += timedelta(seconds=store.HEARTBEAT_SECONDS + 1)
+    publisher.publish(status.snapshot(), None)
+    assert temp_db.get_setting(store.STATUS_SETTING) == first
+    status.set(State.CONNECTING)
+    publisher.publish(status.snapshot(), None)
+    second = temp_db.get_setting(store.STATUS_SETTING)
+    assert second != first
+    now[0] += timedelta(seconds=store.HEARTBEAT_SECONDS + 1)
+    publisher.publish(status.snapshot(), None)
+    assert temp_db.get_setting(store.STATUS_SETTING) != second
+
+
+def test_current_state_matches_the_status_view(pair):
+    leader, worker = pair
+    publish(leader, CulvertStatus(State.CONNECTED))
+    for enabled in (True, False):
+        assert store.current_state(worker, enabled) == store.status_view(worker, enabled, True)['state']
+
+
 def test_rotation_request_needs_a_connected_leader_and_is_single_flight(pair):
     leader, worker = pair
     assert store.request_rotation(worker) == 'not_connected'
@@ -85,7 +111,7 @@ def test_rotation_request_needs_a_connected_leader_and_is_single_flight(pair):
 
 def test_an_abandoned_request_expires(pair):
     leader, worker = pair
-    old = (utc_now() - timedelta(seconds=store.ROTATE_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
+    old = (utc_now() - timedelta(seconds=store.REQUEST_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
     leader.set_setting(store.ROTATE_SETTING, json.dumps({'requestId': 'x', 'status': 'running', 'requestedAt': old}))
     view = store.rotation_view(worker)
     assert view['status'] == 'done' and view['outcome'] == 'failed' and view['reason'] == 'expired'
@@ -97,7 +123,7 @@ def test_reconnect_request_is_served_once_and_a_stale_one_is_dropped(pair):
     store.request_reconnect(worker)
     assert store.claim_reconnect(leader) is True
     assert store.claim_reconnect(leader) is False
-    old = (utc_now() - timedelta(seconds=store.RECONNECT_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
+    old = (utc_now() - timedelta(seconds=store.REQUEST_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
     leader.set_setting(store.RECONNECT_SETTING, json.dumps({'requestId': 'x', 'requestedAt': old}))
     assert store.claim_reconnect(leader) is False
     assert leader.get_setting(store.RECONNECT_SETTING) in (None, '')

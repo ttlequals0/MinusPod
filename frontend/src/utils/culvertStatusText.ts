@@ -1,5 +1,5 @@
-import type { CulvertState } from '../../api/culvert';
-import type { tint } from '../../components/badgeStyles';
+import type { CulvertState } from '../api/culvert';
+import type { tint } from '../components/badgeStyles';
 
 export interface StateText {
   label: string;

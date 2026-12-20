@@ -8,25 +8,20 @@ import { CULVERT_QUERY_KEY, enableCulvert } from '../api/culvert';
 import CulvertDisclosure from '../components/CulvertDisclosure';
 import RadioCardGroup, { type RadioCardOption } from '../components/RadioCardGroup';
 import { useCulvertSettings } from '../hooks/useCulvertSettings';
-import { CULVERT_DOCS_URL } from '../utils/culvertLinks';
+import { CULVERT_DOCS_URL, DOCS_URL } from '../utils/culvertLinks';
+import ExternalLink from '../components/ExternalLink';
 import { btnCardGhost, btnCardPrimary } from '../components/buttonStyles';
 import Checkbox from '../components/Checkbox';
 import { EncryptionKeyDisplay, useEncryptionKey } from '../components/EncryptionKeyField';
 import { FeedAddressInput, defaultFeedAddress } from '../components/FeedAddress';
-import { focusRing, formErrorBox } from '../components/fieldStyles';
+import { formErrorBox } from '../components/fieldStyles';
 import SetupShell from '../components/SetupShell';
 import { useFeedAddress } from '../hooks/useFeedAddress';
 
 type StepName = 'access' | 'key' | 'finish';
 type AccessChoice = 'culvert' | 'own' | 'local';
 
-const DOCS = 'https://minuspod.app/docs';
-const linkClass = `text-primary underline hover:no-underline ${focusRing}`;
 const CULVERT_CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
-
-function DocLink({ href, children }: { href: string; children: string }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>{children}</a>;
-}
 
 function AddressForm({ state, onNext, help }: { state: SetupState; onNext: () => void; help: ReactNode }) {
   const address = useFeedAddress({ baseUrl: state.baseUrl, start: defaultFeedAddress(state.baseUrl), saveDefault: true });
@@ -78,7 +73,7 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
           officialRelay={culvert !== undefined && culvert.serverUrl === culvert.defaultServerUrl}
         />
         <p className="text-muted-foreground">
-          Culvert is in beta. <DocLink href={CULVERT_DOCS_URL}>How Culvert works</DocLink>
+          Culvert is in beta. <ExternalLink href={CULVERT_DOCS_URL}>How Culvert works</ExternalLink>
         </p>
       </div>
       {enable.isError && (
@@ -134,7 +129,7 @@ function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }
           key="own"
           state={state}
           onNext={onNext}
-          help={<>Use the public address of your reverse proxy or tunnel. <DocLink href={`${DOCS}/security-and-storage/#cloudflare-tunnel`}>Cloudflare tunnel</DocLink> and <DocLink href={`${DOCS}/security-and-storage/#feed-only-port`}>Feed-only port</DocLink> explain two ways to set one up.</>}
+          help={<>Use the public address of your reverse proxy or tunnel. <ExternalLink href={`${DOCS_URL}/security-and-storage/#cloudflare-tunnel`}>Cloudflare tunnel</ExternalLink> and <ExternalLink href={`${DOCS_URL}/security-and-storage/#feed-only-port`}>Feed-only port</ExternalLink> explain two ways to set one up.</>}
         />
       )}
       {choice === 'local' && !mac && (
@@ -142,14 +137,14 @@ function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }
           key="local"
           state={state}
           onNext={onNext}
-          help={<>Use an address your devices can reach on your network. <DocLink href={`${DOCS}/security-and-storage/#local-access`}>Local access</DocLink> has the details.</>}
+          help={<>Use an address your devices can reach on your network. <ExternalLink href={`${DOCS_URL}/security-and-storage/#local-access`}>Local access</ExternalLink> has the details.</>}
         />
       )}
       {choice === 'local' && mac && (
         <div className="space-y-6">
           <p className="text-sm text-muted-foreground">
             MinusPod keeps using the address the app supplies: <span className="break-all font-mono text-xs text-foreground">{state.baseUrl.value}</span>.{' '}
-            <DocLink href={`${DOCS}/security-and-storage/#local-access`}>Local access</DocLink>
+            <ExternalLink href={`${DOCS_URL}/security-and-storage/#local-access`}>Local access</ExternalLink>
           </p>
           <button type="button" onClick={onNext} className={btnCardPrimary}>Continue</button>
         </div>

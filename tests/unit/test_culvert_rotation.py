@@ -5,7 +5,6 @@ import threading
 import pytest
 
 import culvert_identity as ident
-import secrets_crypto
 from culvert_client import CulvertClient, RotationOutcome
 from culvert_identity import Identity, PendingState
 from culvert_lifecycle import CulvertService
@@ -21,13 +20,10 @@ FAST = 0.4  # rotate timeout for tests that expect it to pass
 
 
 @pytest.fixture
-def db(temp_db, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert')
-    secrets_crypto.reset_cache()
+def db(encrypted_db):
     for key, value in zip(ident.IDENTITY_KEYS, OLD, strict=True):
-        temp_db.set_secret(key, value)
-    yield temp_db
-    secrets_crypto.reset_cache()
+        encrypted_db.set_secret(key, value)
+    return encrypted_db
 
 
 class Rotation:
@@ -128,24 +124,21 @@ def test_a_rotation_does_not_restart_the_client_under_the_lifecycle(db):
             service.stop()
 
 
-def test_the_lifecycle_rotates_the_running_client(db, monkeypatch):
-    import culvert_lifecycle
-
+def test_the_lifecycle_rotates_the_running_client(db):
     db.set_setting('culvert_enabled', 'true', is_default=False)
     waiter = Waiter(instant_calls=0)
     with FakeRelay() as relay:
         db.set_setting('culvert_server_url', relay.url, is_default=False)
         service = CulvertService(object(), db, status=CulvertStatus(),
                                  client_factory=lambda *a, **k: CulvertClient(*a, wait=waiter, **k))
-        monkeypatch.setattr(culvert_lifecycle, '_active', service)
-        assert culvert_lifecycle.rotate_secret().outcome is RotationOutcome.NOT_CONNECTED
+        assert service.rotate_secret().outcome is RotationOutcome.NOT_CONNECTED
         try:
             service.reconcile()
             conn = relay.wait_conn(0)
             conn.send_ready()
             wait_for(lambda: service._status.snapshot().state is State.CONNECTED, what='connected')
             outcome = []
-            thread = threading.Thread(target=lambda: outcome.append(culvert_lifecycle.rotate_secret()), name='test-rotate')
+            thread = threading.Thread(target=lambda: outcome.append(service.rotate_secret()), name='test-rotate')
             thread.start()
             conn.recv_text('rotate')
             conn.send({'type': 'rotated'})

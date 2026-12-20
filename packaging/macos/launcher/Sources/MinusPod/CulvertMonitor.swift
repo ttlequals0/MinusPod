@@ -40,18 +40,8 @@ final class CulvertMonitor {
 
     // Short form for the menu bar status line; nil for a state with nothing useful to show.
     var statusText: String? {
-        switch state {
-        case "connected": return "connected"
-        case "connecting": return "connecting"
-        case "reconnecting": return "reconnecting"
-        case "offline": return "offline"
-        case "limited": return "limited"
-        case "address_lost": return "address lost"
-        case "secret_rejected": return "secret rejected"
-        case "in_use_elsewhere": return "in use elsewhere"
-        case "version_not_supported": return "update needed"
-        default: return nil
-        }
+        guard let current = state, current != "unknown", current != "disabled" else { return nil }
+        return current == "version_not_supported" ? "update needed" : current.replacingOccurrences(of: "_", with: " ")
     }
 
     func start() {

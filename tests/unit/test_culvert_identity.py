@@ -11,11 +11,8 @@ HEX64 = re.compile(r'[0-9a-f]{64}')
 
 
 @pytest.fixture
-def db(temp_db, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert')
-    secrets_crypto.reset_cache()
-    yield temp_db
-    secrets_crypto.reset_cache()
+def db(encrypted_db):
+    return encrypted_db
 
 
 def _values(result):

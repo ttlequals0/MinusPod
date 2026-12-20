@@ -1,4 +1,5 @@
 """Culvert remote addresses: the relay base, hashed slugs, and the mapping of local feed links to them."""
+import functools
 import re
 from typing import NamedTuple
 from urllib.parse import unquote
@@ -7,10 +8,12 @@ from flask import current_app, g, has_request_context
 from werkzeug.exceptions import HTTPException
 
 from config import valid_server_url
-from culvert_dispatch import RECENTS_ENDPOINTS, SLUG_ARGUMENT, UNHASHED_ENDPOINTS
-from culvert_identity import IdentityState, load_identity
+from culvert_dispatch import (
+    RECENTS_ENDPOINTS, SLUG_ARGUMENT, UNHASHED_ENDPOINTS, allowed_endpoints,
+)
+from culvert_identity import IdentityResult, IdentityState, load_identity
 from culvert_slug import RECENTS_PATH, slug_hash
-from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
+from utils.culvert_defaults import culvert_enabled, culvert_server_url
 
 _MEMO = 'culvert_remote_address'
 _HOST = 'culvert.invalid'
@@ -49,17 +52,37 @@ def remote_feed_url(address: RemoteAddress, slug: str, key: str | None = None) -
     return f'{url}?key={key}' if key else url
 
 
+class CulvertState(NamedTuple):
+    """Whether Culvert is on and usable, read once; every consumer derives its answer from this."""
+    enabled: bool
+    identity: IdentityResult | None  # None while off, unless the caller asked for it
+    server_url: str
+    url_valid: bool
+
+    @property
+    def address(self) -> RemoteAddress | None:
+        """The address when Culvert is on with a readable identity and a valid server URL."""
+        if not (self.enabled and self.url_valid and self.identity is not None
+                and self.identity.state is IdentityState.OK):
+            return None
+        return RemoteAddress(self.server_url, self.identity.identity.route_token, self.identity.identity.slug_key)
+
+
+def culvert_state(db, rows=None, *, identity_when_off=False) -> CulvertState:
+    """Read the on switch, server URL and identity; rows is a SettingRows read in one query, else db is read.
+
+    The identity is decrypted only when Culvert is on or identity_when_off is set.
+    """
+    source = rows or db
+    enabled = culvert_enabled(source)
+    url = culvert_server_url(source)
+    identity = load_identity(db, rows) if (enabled or identity_when_off) else None
+    return CulvertState(enabled, identity, url, valid_server_url(url))
+
+
 def build_remote_address(db) -> RemoteAddress | None:
     """The address when Culvert is on and its identity is complete and readable; None otherwise."""
-    if not db.get_setting_bool('culvert_enabled', False):
-        return None
-    result = load_identity(db)
-    if result.state is not IdentityState.OK:
-        return None
-    server_url = db.get_setting('culvert_server_url') or CULVERT_DEFAULT_SERVER_URL
-    if not valid_server_url(server_url):
-        return None
-    return RemoteAddress(server_url, result.identity.route_token, result.identity.slug_key)
+    return culvert_state(db).address
 
 
 def remote_address(db) -> RemoteAddress | None:
@@ -88,12 +111,7 @@ def remote_feed_url_for(db, slug: str, key: str | None = None) -> str | None:
     return remote_feed_url(address, slug, key) if address else None
 
 
-def _allowed_endpoints():
-    from main_app.routes import FEED_LISTENER_ENDPOINTS  # deferred: routes imports this module
-    return FEED_LISTENER_ENDPOINTS
-
-
-def to_remote(url: str, local_base: str, address: RemoteAddress, url_map=None) -> str:
+def to_remote(url: str, local_base: str, address: RemoteAddress, adapter=None) -> str:
     """The remote form of a local feed link or root-relative path; anything else is returned unchanged.
 
     The path is matched against the feed routes, so only a real route is rewritten.
@@ -106,12 +124,12 @@ def to_remote(url: str, local_base: str, address: RemoteAddress, url_map=None) -
     else:
         return url
     path, sep, query = rest.partition('?')
-    url_map = url_map or current_app.url_map
+    adapter = adapter or current_app.url_map.bind(_HOST)
     try:
-        rule, args = url_map.bind(_HOST).match(unquote(path), method='GET', return_rule=True)
+        rule, args = adapter.match(unquote(path), method='GET', return_rule=True)
     except HTTPException:
         return url
-    if rule.endpoint not in _allowed_endpoints():
+    if rule.endpoint not in allowed_endpoints():
         return url
     if SLUG_ARGUMENT in rule.arguments:
         hashed = remote_slug(address.slug_key, args[SLUG_ARGUMENT], rule.endpoint)
@@ -126,8 +144,10 @@ def to_remote(url: str, local_base: str, address: RemoteAddress, url_map=None) -
 
 def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_map=None) -> str:
     """Point a served feed's links to this instance at the remote address; the cached copy is never touched."""
+    adapter = functools.cache(lambda: (url_map or current_app.url_map).bind(_HOST))  # bound once, and only if a link needs it
+
     def link(match):
-        return match.group(1) + to_remote(match.group(2), local_base, address, url_map) + match.group(3)
+        return match.group(1) + to_remote(match.group(2), local_base, address, adapter()) + match.group(3)
 
     parts = _INERT.split(rss)
     for index in range(0, len(parts), 2):  # odd entries are the inert sections

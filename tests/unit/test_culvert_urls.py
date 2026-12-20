@@ -6,7 +6,6 @@ from tests.app_bootstrap import bootstrap
 _test_data_dir = bootstrap('culvert_urls_test_', passphrase='culvert-urls-pass')
 
 import culvert_urls as cu  # noqa: E402
-import secrets_crypto  # noqa: E402
 from culvert_identity import ensure_identity  # noqa: E402
 from culvert_slug import slug_hash  # noqa: E402
 from main_app import app  # noqa: E402
@@ -25,7 +24,7 @@ def h(slug):
 
 
 def rewrite(url):
-    return cu.to_remote(url, LOCAL, ADDRESS, app.url_map)
+    return cu.to_remote(url, LOCAL, ADDRESS, app.url_map.bind(cu._HOST))
 
 
 def test_remote_base_replaces_the_local_base():
@@ -115,11 +114,8 @@ def test_a_feed_with_no_links_is_returned_unchanged():
 
 
 @pytest.fixture
-def identity_db(temp_db, monkeypatch):
-    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-culvert-urls')
-    secrets_crypto.reset_cache()
-    yield temp_db
-    secrets_crypto.reset_cache()
+def identity_db(encrypted_db):
+    return encrypted_db
 
 
 def test_culvert_is_inactive_until_enabled_with_a_usable_identity(identity_db):

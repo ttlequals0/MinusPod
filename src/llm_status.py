@@ -2,7 +2,7 @@
 import logging
 
 from config import SYSTEMONE_PROVIDERS
-from database.settings import registry_default
+from database.settings import registry_bool
 from llm_client import circuit_breaker_view, get_effective_provider, llm_disabled
 from llm_route import ModelNotConfiguredError, resolve_route, review_route_is_systemone
 
@@ -10,8 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 def _reviewer_block(db, provider: str, configured: bool) -> dict:
-    raw = db.get_setting('enable_ad_review')
-    enabled = str(registry_default('enable_ad_review') if raw is None else raw).strip().lower() == 'true'
+    enabled = registry_bool(db, 'enable_ad_review')
     needs_llm = enabled and any(review_route_is_systemone(db, phase) for phase in ('detection', 'verification'))
     can_run = configured and provider not in SYSTEMONE_PROVIDERS and not needs_llm
     return {'enabled': enabled, 'canRun': can_run, 'recommended': can_run and not enabled}

@@ -12127,7 +12127,8 @@ paths:
       summary: Feed addresses for a pairing token
       description: >-
         The token is the credential, so no session is needed. Feed paths are relative to `ipBase` or `nameBase` and
-        carry `?key=` while feed auth is on. Sent with `Cache-Control: no-store`.
+        carry `?key=` while feed auth is on. While Culvert is on and usable, `ipBase` is the remote address, `nameBase`
+        is null and the paths are the remote ones. Sent with `Cache-Control: no-store`.
       operationId: getAppPairingFeeds
       security: []
       parameters:

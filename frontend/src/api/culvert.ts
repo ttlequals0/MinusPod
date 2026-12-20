@@ -51,10 +51,13 @@ export const CULVERT_QUERY_KEY = ['culvertSettings'] as const;
 // Statuses that change while a person watches; the rest of the state only changes on their own action.
 const BUSY_STATES: ReadonlySet<CulvertState> = new Set(['connecting', 'reconnecting']);
 
+export function isRotating(rotation: CulvertRotation | null | undefined): boolean {
+  return rotation?.status === 'pending' || rotation?.status === 'running';
+}
+
 export function culvertRefetchInterval(data: CulvertSettings | undefined): number | false {
   if (!data?.enabled) return false;
-  const rotating = data.status.rotation?.status === 'pending' || data.status.rotation?.status === 'running';
-  return rotating || BUSY_STATES.has(data.status.state) ? 2_000 : 15_000;
+  return isRotating(data.status.rotation) || BUSY_STATES.has(data.status.state) ? 2_000 : 15_000;
 }
 
 export const getCulvertSettings = () => apiRequest<CulvertSettings>('/settings/culvert');
