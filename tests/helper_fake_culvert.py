@@ -101,6 +101,8 @@ class RelayConn:
         self.inbox = queue.Queue()
         self.closed = threading.Event()
         self.close_code = None
+        self.pings = []  # monotonic arrival time of every text frame 'ping'
+        self.answer_pings = True
 
     def send(self, frame):
         self.ws.send(frame if isinstance(frame, str) else json.dumps(frame))
@@ -188,6 +190,11 @@ class FakeRelay:
         try:
             while True:
                 message = ws.recv()
+                if message == 'ping':
+                    conn.pings.append(time.monotonic())
+                    if conn.answer_pings:
+                        ws.send('pong')
+                    continue
                 conn.inbox.put(('binary', decode_binary(message)) if isinstance(message, bytes)
                                else ('text', json.loads(message)))
         except ConnectionClosed as exc:

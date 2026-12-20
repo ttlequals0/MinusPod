@@ -44,6 +44,9 @@ MAX_TEXT_FRAME_BYTES = 60000  # the relay closes 4003 on a text frame over 65536
 MAX_STREAMS_CAP = 16
 MAX_WINDOW_BYTES = 8 * 1024 * 1024  # with the stream cap, bounds queued response bytes at 128 MiB
 MAX_CHUNK_BYTES = 1024 * 1024
+HEARTBEAT_MIN_SECONDS = 10
+HEARTBEAT_MAX_SECONDS = 120
+HEARTBEAT_MISSED_INTERVALS = 2  # no pong within this many intervals of the first unanswered ping means a dead socket
 WINDOW_WAIT_SECONDS = 90  # backstop only: the relay cancels a stalled stream at 60 s first
 BACKOFF_BASE_SECONDS = 1.0
 BACKOFF_CAP_SECONDS = 300.0
@@ -225,6 +228,7 @@ class _Limits(NamedTuple):
     chunk_bytes: int
     idle_expiry_days: int | None
     contract: str | None = None
+    heartbeat_seconds: int | None = None
 
     @property
     def piece_bytes(self):
@@ -233,6 +237,13 @@ class _Limits(NamedTuple):
 
 def _contract_text(value):
     return value if isinstance(value, str) and len(value) <= 32 else None
+
+
+def _heartbeat_seconds(frame):
+    """The relay's advertised ping interval, clamped; None when absent or invalid."""
+    heartbeat = frame.get('heartbeat')
+    seconds = _positive_int(heartbeat.get('intervalSeconds')) if isinstance(heartbeat, dict) else None
+    return None if seconds is None else max(HEARTBEAT_MIN_SECONDS, min(seconds, HEARTBEAT_MAX_SECONDS))
 
 
 def _limits_from_ready(frame, worker_limit=None):
@@ -244,7 +255,7 @@ def _limits_from_ready(frame, worker_limit=None):
     if worker_limit is not None:
         max_streams = min(max_streams, max(0, worker_limit))
     return _Limits(max_streams, window, min(chunk, window), clamp_idle_expiry_days(frame.get('idleExpiryDays')),
-                   _contract_text(frame.get('contract')))
+                   _contract_text(frame.get('contract')), _heartbeat_seconds(frame))
 
 
 class _Session:
@@ -262,17 +273,43 @@ class _Session:
         self._rotation = None
         self._threads = [threading.Thread(target=self._write_loop, name='culvert-writer', daemon=True)]
         self._dead = False
+        self._last_pong = time.monotonic()
+        self._unanswered_since = None
         self._threads[0].start()
 
     def run_reader(self):
         """Dispatch frames until the socket closes; returns (close code or None, close reason)."""
+        interval = self._limits.heartbeat_seconds
+        next_ping = time.monotonic() + interval if interval else None
         try:
             while True:
-                message = self._ws.recv()
+                if interval is None:
+                    message = self._ws.recv()
+                else:
+                    now = time.monotonic()
+                    if now >= next_ping:
+                        if not self._heartbeat(now, interval):
+                            return None, ''
+                        next_ping = now + interval
+                    try:
+                        message = self._ws.recv(timeout=max(0.0, next_ping - time.monotonic()))
+                    except TimeoutError:
+                        continue
                 if isinstance(message, str):
                     self._on_text(message)
         except ConnectionClosed as exc:
             return _close_code(exc), _close_reason(exc)
+
+    def _heartbeat(self, now, interval):
+        """Queue a ping on the writer; False after closing the socket when pongs stopped arriving."""
+        if self._unanswered_since is not None and now - self._unanswered_since >= HEARTBEAT_MISSED_INTERVALS * interval:
+            logger.info('Culvert heartbeat unanswered for %.0f s, reconnecting', now - self._unanswered_since)
+            _force_close(self._ws)
+            return False
+        if self._unanswered_since is None:
+            self._unanswered_since = now
+        self._out.put((None, 'ping'))
+        return True
 
     def abort(self, join_seconds=2.0):
         """Cancel every stream, stop the writer and workers, and wait briefly for them."""
@@ -309,6 +346,10 @@ class _Session:
             rotation.resolve(outcome, reason)
 
     def _on_text(self, text):
+        if text == 'pong':
+            self._last_pong = time.monotonic()
+            self._unanswered_since = None
+            return
         try:
             frame = json.loads(text)
         except ValueError:
