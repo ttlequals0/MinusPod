@@ -504,7 +504,6 @@ def _live_passthrough_response(slug, episode_id, entry):
     entry.wait_decided(passthrough_stream.FIRST_BYTES_WAIT_SECONDS)
     reader = entry.claim(_is_client_fetch())
     if reader is None:
-        passthrough_stream.abandon(slug, episode_id, entry)
         return None
     feed_logger.info(f"[{slug}:{episode_id}] Streaming pass-through download live")
     _record_download(slug, episode_id)
@@ -970,22 +969,24 @@ def register_routes(app):
 
         # Start background processing (non-blocking)
         started = False
+        live_response = None
         try:
             started, reason = start_background_processing(
                 slug, episode_id, original_url, episode_title,
                 podcast_name, episode_description, episode_artwork_url,
                 published_at=ep_data.get('published')
             )
+            if started and live is not None:
+                live_response = _live_passthrough_response(slug, episode_id, live)
         finally:
-            if live is not None and not started:
+            # A no-op once the job has adopted the entry.
+            if live is not None:
                 passthrough_stream.abandon(slug, episode_id, live)
 
         if started:
             feed_logger.info(f"[{slug}:{episode_id}] Started background processing")
-            if live is not None:
-                live_response = _live_passthrough_response(slug, episode_id, live)
-                if live_response is not None:
-                    return live_response
+            if live_response is not None:
+                return live_response
             if serves_own_audio:
                 original_response = _routes._local_original_response(slug, episode_id, requested_version)
                 if original_response is not None:

@@ -733,7 +733,6 @@ class Transcriber:
             url: Audio file URL to check
             timeout: Request timeout in seconds
             user_agent: Sent instead of the download User-Agent when given
-            stream: Optional progress observer (begin/advance), see passthrough_stream
 
         Returns (available, error_message or None).
         """

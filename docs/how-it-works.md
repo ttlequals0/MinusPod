@@ -89,6 +89,8 @@ When you request an episode that needs processing (for which episodes a feed lis
 2. If the queue is busy and the episode gets queued behind another, it returns HTTP 503 with `Retry-After: 60`
 3. Once processed, subsequent requests serve the stored file directly from disk
 
+The exception is a pass-through episode: the first plain GET, when the upstream audio is an MP3 with a known length, is streamed while MinusPod downloads and saves it. A byte-range request, a second listener during the download, non-MP3 audio and feeds that require approval still get the 503 above. See [Workflows](workflows.md).
+
 HEAD requests (sent by podcast apps like Pocket Casts during feed refresh) proxy headers from the upstream audio source without triggering processing, so feed refreshes cannot flood the queue.
 
 Cancellation is stored in SQLite, so any gunicorn worker can request it. The owner checks it between steps and before publishing. The API returns HTTP 202 if the owner is still stopping after 2 seconds. Feed and episode deletion use the same ownership checks, and an older run cannot publish over a successor.
