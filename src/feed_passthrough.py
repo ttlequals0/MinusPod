@@ -2,6 +2,9 @@
 import hashlib
 import json
 import re
+from urllib.parse import urlsplit
+
+from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
@@ -22,21 +25,70 @@ _XML_NS = "http://www.w3.org/XML/1998/namespace"
 # Serialized passthrough block per item; a larger block is dropped whole.
 ITEM_EXTRAS_MAX_BYTES = 64 * 1024
 _MAX_DEPTH = 16
+_NCNAME = re.compile(r'^[A-Za-z_][\w.\-]*$')
+
+
+def fold_uri(uri) -> str:
+    """Namespace URI trimmed, lower-cased, https folded to http and the trailing slash or hash dropped."""
+    value = (uri or '').strip().lower().rstrip('/#')
+    return 'http://' + value[8:] if value.startswith('https://') else value
+
+
+# Folded URI -> (canonical URI, preferred prefix) for namespaces MinusPod knows; variants are re-emitted canonical.
+_KNOWN = {fold_uri(u): (u, p) for u, p in (
+    (ITUNES_NS, 'itunes'), (CONTENT_NS, 'content'),
+    (ATOM_NS, 'atom'), (MEDIA_NS, 'media'), (PSC_NS, 'psc'),
+    ('http://purl.org/dc/elements/1.1/', 'dc'),
+    ('http://purl.org/rss/1.0/modules/syndication/', 'sy'),
+    ('http://www.google.com/schemas/play-podcasts/1.0', 'googleplay'),
+)}
+_KNOWN.update({fold_uri(u): (PODCAST_NS_CANONICAL, 'podcast') for u in PODCAST_NS_URIS})
+
+# Namespaces whose elements or attributes can run script or load resources in a browser that opens the
+# feed (same origin as the web UI). They are dropped with their whole subtree, in any form of the URI.
+DENIED_NAMESPACES = frozenset(fold_uri(u) for u in (
+    'http://www.w3.org/1999/xhtml', 'http://www.w3.org/2000/svg', 'http://www.w3.org/1998/Math/MathML',
+    'http://www.w3.org/1999/xlink', 'http://www.w3.org/1999/XSL/Transform', 'http://www.w3.org/2001/XInclude',
+    'http://www.w3.org/2001/xml-events', 'http://www.w3.org/ns/xbl', 'http://www.mozilla.org/xbl',
+    'http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul', 'http://www.w3.org/2002/06/xhtml2',
+    'http://www.w3.org/ns/smil', 'http://www.w3.org/2001/SMIL20/Language',
+))
 
 # Declared on the served root; never re-declared per block.
-_ROOT_PREFIXES = {ITUNES_NS: 'itunes', CONTENT_NS: 'content', **{uri: 'podcast' for uri in PODCAST_NS_URIS}}
-_WELL_KNOWN_PREFIXES = {
-    ATOM_NS: 'atom', MEDIA_NS: 'media', PSC_NS: 'psc',
-    'http://purl.org/dc/elements/1.1/': 'dc',
-    'http://purl.org/rss/1.0/modules/syndication/': 'sy',
-    'http://www.google.com/schemas/play-podcasts/1.0': 'googleplay',
-}
-_RESERVED_PREFIXES = frozenset({'itunes', 'content', 'podcast', *_WELL_KNOWN_PREFIXES.values()})
+_ROOT_PREFIXES = {ITUNES_NS: 'itunes', CONTENT_NS: 'content', PODCAST_NS_CANONICAL: 'podcast'}
+_WELL_KNOWN_PREFIXES = {u: p for u, p in _KNOWN.values() if u not in _ROOT_PREFIXES and p != 'podcast'}
+_RESERVED_PREFIXES = frozenset({'itunes', 'content', 'podcast', 'xml', 'xmlns', *_WELL_KNOWN_PREFIXES.values()})
 _XMLNS_DECL = re.compile(r'xmlns:([A-Za-z_][\w.\-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
+
+
+def canonical_uri(uri) -> str:
+    """The canonical form of a well-known namespace URI, else the URI trimmed."""
+    uri = (uri or '').strip()
+    return _KNOWN.get(fold_uri(uri), (uri,))[0]
+
+
+def split_tag(tag) -> tuple[str, str]:
+    """(canonical namespace URI, local name); URI is '' when unnamespaced."""
+    if tag.startswith('{'):
+        uri, local = tag[1:].split('}', 1)
+        return canonical_uri(uri), local
+    return '', tag
+
+
+def key(uri: str, local: str) -> tuple[str, str]:
+    """Comparison key: well-known namespaces and `cloud` ignore local-name case, the rest of RSS does not."""
+    if fold_uri(uri) in _KNOWN:
+        return uri, local.lower()
+    return uri, ('cloud' if local.lower() == 'cloud' else local)
+
+
+def element_key(elem) -> tuple[str, str]:
+    return key(*split_tag(elem.tag))
+
 
 # Never passed through, at item or channel level: each points at the original (ad-carrying)
 # audio, or carries timestamps and hashes that are wrong after cuts. podcast:guid is minted here.
-STRIPPED_ELEMENTS = frozenset({
+STRIPPED_ELEMENTS = frozenset(key(u, l) for u, l in {
     (PODCAST_NS_CANONICAL, 'alternateEnclosure'), (PODCAST_NS_CANONICAL, 'soundbite'),
     (PODCAST_NS_CANONICAL, 'liveItem'), (PODCAST_NS_CANONICAL, 'source'),
     (PODCAST_NS_CANONICAL, 'integrity'), (PODCAST_NS_CANONICAL, 'podping'),
@@ -51,8 +103,9 @@ _ATOM_STRIP_RELS = {
     'item': frozenset({'enclosure'}),
     'channel': frozenset({'enclosure', 'self', 'hub', 'next', 'prev', 'previous', 'first', 'last', 'current'}),
 }
+_URL_ATTRS = frozenset({'src', 'href', 'url', 'uri'})
 
-ITEM_OWNED = frozenset({
+ITEM_OWNED = frozenset(key(u, l) for u, l in {
     ('', 'title'), ('', 'description'), ('', 'link'), ('', 'guid'), ('', 'pubDate'), ('', 'enclosure'),
     (CONTENT_NS, 'encoded'),
     (ITUNES_NS, 'summary'), (ITUNES_NS, 'duration'), (ITUNES_NS, 'episode'),
@@ -60,7 +113,7 @@ ITEM_OWNED = frozenset({
     (PODCAST_NS_CANONICAL, 'transcript'), (PODCAST_NS_CANONICAL, 'chapters'),
 })
 # Channel children MinusPod emits itself; itunes:block is added by the caller when it overrides.
-CHANNEL_OWNED = frozenset({
+CHANNEL_OWNED = frozenset(key(u, l) for u, l in {
     ('', 'title'), ('', 'link'), ('', 'description'), ('', 'language'), ('', 'image'),
     ('', 'lastBuildDate'), ('', 'generator'), ('', 'item'),
     (ITUNES_NS, 'image'), (PODCAST_NS_CANONICAL, 'locked'),
@@ -76,14 +129,6 @@ def escape_xml(text) -> str:
             .replace('"', '&quot;').replace("'", '&apos;'))
 
 
-def split_tag(tag) -> tuple[str, str]:
-    """(namespace URI with podcast variants folded to canonical, local name); URI is '' when unnamespaced."""
-    if tag.startswith('{'):
-        uri, local = tag[1:].split('}', 1)
-        return (PODCAST_NS_CANONICAL if uri in PODCAST_NS_URIS else uri), local
-    return '', tag
-
-
 class NamespaceRegistry:
     """Prefix assignment for passed-through namespaces; every non-root prefix used is declared on the root."""
 
@@ -93,7 +138,11 @@ class NamespaceRegistry:
         if isinstance(feed_content, bytes):
             feed_content = feed_content.decode('utf-8', 'ignore')
         for prefix, double, single in _XMLNS_DECL.findall(feed_content or ''):
-            self._hints.setdefault(double or single, prefix)
+            self.hint(prefix, double or single)
+
+    def hint(self, prefix: str, uri: str) -> None:
+        """Remember the prefix a source used for a URI; it is only a preference and is vetted at use."""
+        self._hints.setdefault(uri, prefix)
 
     def prefix(self, uri: str, seen: dict | None = None) -> str:
         if uri == _XML_NS:
@@ -108,52 +157,80 @@ class NamespaceRegistry:
 
     def _free_prefix(self, uri: str) -> str:
         hint = self._hints.get(uri)
-        if (hint and hint not in _RESERVED_PREFIXES and not hint.lower().startswith('xml')
-                and self.used.get(hint, uri) == uri):
+        if (hint and _NCNAME.match(hint) and hint not in _RESERVED_PREFIXES
+                and not hint.lower().startswith('xml') and self.used.get(hint, uri) == uri):
             return hint
-        return 'x' + hashlib.sha1(uri.encode('utf-8'), usedforsecurity=False).hexdigest()[:6]
-
-    def adopt(self, namespaces: dict) -> bool:
-        """Register a stored block's prefixes; False when one clashes with this feed's mapping."""
-        for prefix, uri in namespaces.items():
-            if prefix in ('itunes', 'content', 'podcast', 'xml', 'xmlns') or self.used.get(prefix, uri) != uri:
-                return False
-        self.used.update(namespaces)
-        return True
+        digest = hashlib.sha1(uri.encode('utf-8'), usedforsecurity=False).hexdigest()
+        for length in (6, 10, 16, 40):
+            candidate = 'x' + digest[:length]
+            if self.used.get(candidate, uri) == uri:
+                return candidate
+        return 'x' + digest
 
     def root_attrs(self) -> str:
         return ''.join(f' xmlns:{p}="{escape_xml(u)}"' for p, u in sorted(self.used.items()))
 
 
+def normalize_url(value) -> str:
+    """URL with whitespace, fragment and scheme and host case removed, for comparing against an enclosure."""
+    value = (value or '').strip()
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if not parts.scheme:
+        return value
+    netloc = parts.netloc.lower()
+    return f'{parts.scheme.lower()}://{netloc}{parts.path}' + (f'?{parts.query}' if parts.query else '')
+
+
 def _points_at(elem, urls) -> bool:
-    return any((elem.get(attr) or '').strip() in urls for attr in ('url', 'href'))
+    for name, value in elem.attrib.items():
+        if name.rsplit('}', 1)[-1].lower() in _URL_ATTRS and normalize_url(value) in urls:
+            return True
+    return bool(elem.text) and normalize_url(elem.text) in urls
+
+
+def is_denied_namespace(uri) -> bool:
+    return fold_uri(uri) in DENIED_NAMESPACES
 
 
 def is_stripped(elem, level: str, enclosure_urls=()) -> bool:
     uri, local = split_tag(elem.tag)
-    if (uri, local) in STRIPPED_ELEMENTS:
+    if element_key(elem) in STRIPPED_ELEMENTS:
         return True
-    if uri == PODCAST_NS_CANONICAL and local == 'txt' and elem.get('purpose') in TXT_STRIP_PURPOSES:
+    if uri == PODCAST_NS_CANONICAL and local.lower() == 'txt' \
+            and (elem.get('purpose') or '').strip().lower() in TXT_STRIP_PURPOSES:
         return True
-    if uri == ATOM_NS and local == 'link' and (elem.get('rel') or 'alternate') in _ATOM_STRIP_RELS[level]:
-        return True
+    if uri == ATOM_NS and local.lower() == 'link':
+        rels = set((elem.get('rel') or 'alternate').lower().split()) or {'alternate'}
+        if rels & _ATOM_STRIP_RELS[level]:
+            return True
     return bool(enclosure_urls) and _points_at(elem, enclosure_urls)
 
 
 def serialize_element(elem, registry: NamespaceRegistry, level: str, enclosure_urls=(),
                       seen: dict | None = None, _depth: int = 0) -> str:
-    """Re-serialize a parsed element with registry prefixes; comments and processing instructions are gone."""
+    """Re-serialize a parsed element with registry prefixes.
+
+    Comments, processing instructions, active-content namespaces and invalid names are dropped.
+    """
     if _depth > _MAX_DEPTH or not isinstance(elem.tag, str):
         return ""
-    if is_stripped(elem, level, enclosure_urls):
+    uri, local = split_tag(elem.tag)
+    if is_denied_namespace(uri) or not _NCNAME.match(local) or is_stripped(elem, level, enclosure_urls):
         return ""
 
-    def qname(tag):
-        uri, local = (tag[1:].split('}', 1) if tag.startswith('{') else ('', tag))
-        return f'{registry.prefix(uri, seen)}:{local}' if uri else local
-
-    name = qname(elem.tag)
-    attrs = ''.join(f' {qname(key)}="{escape_xml(value)}"' for key, value in elem.attrib.items())
+    name = f'{registry.prefix(uri, seen)}:{local}' if uri else local
+    attrs = []
+    for attr, value in elem.attrib.items():
+        attr_uri, attr_local = split_tag(attr)
+        if attr_uri and is_denied_namespace(attr_uri):
+            continue
+        if not _NCNAME.match(attr_local) or (not attr_uri and attr_local.lower() == 'xmlns'):
+            continue
+        qualified = f'{registry.prefix(attr_uri, seen)}:{attr_local}' if attr_uri else attr_local
+        attrs.append(f' {qualified}="{escape_xml(value)}"')
     inner = []
     for child in elem:
         inner.append(serialize_element(child, registry, level, enclosure_urls, seen, _depth + 1))
@@ -161,11 +238,12 @@ def serialize_element(elem, registry: NamespaceRegistry, level: str, enclosure_u
             inner.append(escape_xml(child.tail))
     text = escape_xml(elem.text) if (elem.text or '').strip() else ''
     body = text + ''.join(inner)
-    return f'<{name}{attrs}>{body}</{name}>' if body else f'<{name}{attrs} />'
+    attr_str = ''.join(attrs)
+    return f'<{name}{attr_str}>{body}</{name}>' if body else f'<{name}{attr_str} />'
 
 
 def is_owned(elem, owned) -> bool:
-    return isinstance(elem.tag, str) and split_tag(elem.tag) in owned
+    return isinstance(elem.tag, str) and element_key(elem) in owned
 
 
 class ItemExtras:
@@ -184,25 +262,40 @@ class ItemExtras:
         return json.dumps({'x': self.xml, 'ns': self.namespaces}, separators=(',', ':'))
 
 
+def _url_set(urls) -> set:
+    return {normalize_url(u) for u in urls if u and u.strip()}
+
+
 def render_item_extras(elements, registry: NamespaceRegistry, enclosure_urls=()) -> ItemExtras:
     """Serialize an item's unowned child elements, in upstream order."""
     seen: dict = {}
-    urls = {u.strip() for u in enclosure_urls if u}
+    urls = _url_set(enclosure_urls)
     xml = ''.join(serialize_element(e, registry, 'item', urls, seen) for e in elements or ())
     if len(xml.encode('utf-8')) > ITEM_EXTRAS_MAX_BYTES:
         return ItemExtras(oversized=True)
     return ItemExtras(xml, seen)
 
 
-def stored_item_extras(raw_json, registry: NamespaceRegistry) -> str:
-    """The stored block's XML, registering its prefixes; '' when absent, malformed or clashing."""
-    if not raw_json:
+def stored_item_extras(raw_json, registry: NamespaceRegistry, enclosure_urls=()) -> str:
+    """A stored block re-parsed and re-serialized under the current rules; '' when absent or malformed."""
+    if not raw_json or len(raw_json) > 2 * ITEM_EXTRAS_MAX_BYTES:
         return ''
     try:
         data = json.loads(raw_json)
         xml, namespaces = data['x'], data['ns']
-    except (TypeError, ValueError, KeyError):
+        if not isinstance(xml, str) or not isinstance(namespaces, dict):
+            return ''
+        declared = ''.join(
+            f' xmlns:{p}="{escape_xml(u)}"' for p, u in namespaces.items()
+            if isinstance(p, str) and isinstance(u, str) and _NCNAME.match(p)
+            and p not in ('itunes', 'content', 'podcast') and not p.lower().startswith('xml'))
+        wrapper = (f'<r xmlns:itunes="{ITUNES_NS}" xmlns:content="{CONTENT_NS}" '
+                   f'xmlns:podcast="{PODCAST_NS_CANONICAL}"{declared}>{xml}</r>')
+        root = _safe_fromstring(wrapper.encode('utf-8'))
+    except Exception:  # noqa: BLE001 - malformed or forbidden stored markup is just dropped
         return ''
-    if not isinstance(xml, str) or not isinstance(namespaces, dict) or not registry.adopt(namespaces):
-        return ''
-    return xml
+    for p, u in namespaces.items():
+        if isinstance(p, str) and isinstance(u, str):
+            registry.hint(p, u)
+    urls = _url_set(enclosure_urls)
+    return ''.join(serialize_element(child, registry, 'item', urls) for child in root)

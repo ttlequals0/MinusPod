@@ -283,7 +283,7 @@ def _is_podcast_element(elem) -> bool:
     end = tag.find("}")
     if end == -1:
         return False
-    return tag[1:end] in _PODCAST_NS_URIS
+    return fp.canonical_uri(tag[1:end]) == _PODCAST_NS_CANONICAL
 
 
 def _podcast_localname(elem) -> str:
@@ -1625,7 +1625,7 @@ class RSSParser:
             lines.append(f'  <itunes:image href="{self._escape_xml(ep["artwork_url"])}" />')
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))
-        extras_xml = fp.stored_item_extras(ep.get('item_extras'), registry)
+        extras_xml = fp.stored_item_extras(ep.get('item_extras'), registry, (ep.get('original_url'),))
         if extras_xml:
             lines.append(extras_xml)
         lines.append('</item>')
@@ -1843,7 +1843,7 @@ class RSSParser:
                     continue
                 if fp.is_owned(elem, fp.CHANNEL_OWNED):
                     continue
-                if itunes_block and fp.split_tag(elem.tag) == (_ITUNES_NS, 'block'):
+                if itunes_block and fp.element_key(elem) == fp.key(_ITUNES_NS, 'block'):
                     continue
                 xml = fp.serialize_element(elem, registry, 'channel')
                 if xml:

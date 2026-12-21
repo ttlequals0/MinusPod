@@ -253,11 +253,12 @@ def test_guid_change_backfills_on_processed_episode(temp_db):
     assert row['season_number'] == 3 and row['item_extras']
 
 
-def test_stored_block_with_clashing_prefix_is_skipped():
+def test_stored_block_with_clashing_prefix_is_reprefixed():
     registry = fp.NamespaceRegistry()
     registry.used['ex'] = 'https://example.com/other'
-    stored = '{"x":"<ex:a />","ns":{"ex":"https://example.com/ns"}}'
-    assert fp.stored_item_extras(stored, registry) == ''
+    stored = '{"x":"<ex:a>t</ex:a>","ns":{"ex":"https://example.com/ns"}}'
+    out = fp.stored_item_extras(stored, registry)
+    assert out.startswith('<x') and '>t</x' in out and 'ex:a' not in out
     assert fp.stored_item_extras('not json', registry) == ''
     assert fp.stored_item_extras(None, registry) == ''
 
