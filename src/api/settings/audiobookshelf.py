@@ -28,6 +28,7 @@ _FIELDS = {
     'syncYoutube': ('abs_sync_youtube', 'bool'),
     'syncLocal': ('abs_sync_local', 'bool'),
     'maxEpisodesToKeep': ('abs_max_episodes_to_keep', 'int'),
+    'updateMaxEpisodes': ('abs_update_max_episodes', 'bool'),
     'removeOnDelete': ('abs_remove_on_delete', 'bool'),
     'address': ('abs_address', 'address'),
 }

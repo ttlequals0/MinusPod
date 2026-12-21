@@ -1107,6 +1107,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(
             conn, 'ad_reviewer_log', 'addressing_mode', 'TEXT', rl_cols)
 
+        self._add_column_if_missing(
+            conn, 'abs_podcasts', 'max_episodes_to_keep', 'INTEGER', self._get_table_columns(conn, 'abs_podcasts'))
+
         # Ad patterns table columns
         ap_cols = self._get_table_columns(conn, 'ad_patterns')
         self._add_column_if_missing(conn, 'ad_patterns', 'avg_duration', 'REAL', ap_cols)

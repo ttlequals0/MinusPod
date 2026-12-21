@@ -225,6 +225,17 @@ describe('AudiobookshelfSyncSection', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ syncLocal: true, syncYoutube: false, removeOnDelete: true }));
   });
 
+  it('saves the limit update switch, off by default, and says it overwrites limits', async () => {
+    mockUpdate.mockResolvedValue({ ...base, updateMaxEpisodes: true });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Update the limit on existing podcasts' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText(/overwrites limits set in Audiobookshelf/)).toBeDefined();
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ updateMaxEpisodes: true }));
+  });
+
   it.each([
     ['not_configured', 'Enter the server URL and API key and choose a library.'],
     ['invalid_server_url', 'The server URL is not valid.'],

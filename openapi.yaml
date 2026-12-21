@@ -17115,12 +17115,13 @@ components:
         syncSubscribed: { type: boolean }
         syncYoutube: { type: boolean }
         syncLocal: { type: boolean }
-        maxEpisodesToKeep: { type: integer, minimum: 0, maximum: 1000, description: '0 keeps every episode. Passed to Audiobookshelf when a podcast is created.' }
+        maxEpisodesToKeep: { type: integer, minimum: 0, maximum: 1000, description: '0 keeps every episode. Passed to Audiobookshelf when a podcast is created, where Audiobookshelf 3.0.0 ignores it. updateMaxEpisodes sends it to existing podcasts.' }
+        updateMaxEpisodes: { type: boolean, description: 'Send maxEpisodesToKeep to every synced podcast that was last sent another number, or none. It overwrites a limit set in Audiobookshelf.' }
         removeOnDelete: { type: boolean, description: Remove the library item (never its files) when its feed is deleted in MinusPod. }
         address: { type: string, enum: [local, remote], description: 'Which feed addresses are pushed. remote pushes the Culvert addresses; while Culvert is not active nothing is created, fixed or removed and status.warning is culvert_inactive.' }
     AudiobookshelfSettings:
       type: object
-      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, removeOnDelete, address, feedAuthEnabled, status, defaults]
+      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, updateMaxEpisodes, removeOnDelete, address, feedAuthEnabled, status, defaults]
       properties:
         enabled: { type: boolean }
         serverUrl: { type: string }
@@ -17131,6 +17132,7 @@ components:
         syncYoutube: { type: boolean }
         syncLocal: { type: boolean }
         maxEpisodesToKeep: { type: integer }
+        updateMaxEpisodes: { type: boolean }
         removeOnDelete: { type: boolean }
         address: { type: string, enum: [local, remote] }
         feedAuthEnabled:
@@ -17171,6 +17173,7 @@ components:
             syncYoutube: { type: boolean }
             syncLocal: { type: boolean }
             maxEpisodesToKeep: { type: integer }
+            updateMaxEpisodes: { type: boolean }
             removeOnDelete: { type: boolean }
             address: { type: string }
     CulvertSettings:
