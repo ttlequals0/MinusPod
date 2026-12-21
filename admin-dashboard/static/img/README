@@ -1,0 +1,4 @@
+logo.svg, logo-dark.svg: copied unchanged from the MinusPod app (frontend/public). (The favicon one level up is no longer a copy, see below.)
+culvert.svg, culvert-dark.svg: copied unchanged from the Culvert project (assets/icon.svg, assets/icon-dark.svg), same author, MIT.
+The AdSieve mark is inline in js/ui.js, ported from frontend/src/components/AdSieveIcon.tsx.
+admin-logo.svg, admin-logo-192.png, admin-logo-512.png, ../apple-touch-icon.png: original admin dashboard icon (MinusPod waveform bars from logo.svg inside a gear on the app dark tile); PNGs rendered from the SVG. ../favicon.svg is a simplified variant (fewer, wider bars) for 16 px.
