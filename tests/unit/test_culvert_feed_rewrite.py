@@ -11,7 +11,7 @@ from PIL import Image
 from tests.app_bootstrap import bootstrap
 from utils.episode_paths import episode_relative_path
 
-_test_data_dir = bootstrap('culvert_rewrite_test_', reset_storage=True, passphrase='culvert-rewrite-pass')
+_test_data_dir = bootstrap('culvert_rewrite_test_', passphrase='culvert-rewrite-pass')
 
 import config  # noqa: E402
 import culvert_dispatch as cd  # noqa: E402

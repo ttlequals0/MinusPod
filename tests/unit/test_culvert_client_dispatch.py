@@ -6,7 +6,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('culvert_client_dispatch_test_', reset_storage=True, passphrase='culvert-client-dispatch-pass')
+_test_data_dir = bootstrap('culvert_client_dispatch_test_', passphrase='culvert-client-dispatch-pass')
 
 import config  # noqa: E402
 import culvert_dispatch as cd  # noqa: E402

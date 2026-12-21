@@ -7,7 +7,7 @@ from PIL import Image
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('watermark_test_', reset_storage=True)
+_test_data_dir = bootstrap('watermark_test_')
 
 import storage as storage_mod
 import artwork_watermark

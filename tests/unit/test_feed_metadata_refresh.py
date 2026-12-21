@@ -6,7 +6,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('feed_metadata_test_', reset_storage=True)
+_test_data_dir = bootstrap('feed_metadata_test_')
 
 import main_app.feeds as mf  # noqa: E402
 import storage as storage_mod  # noqa: E402

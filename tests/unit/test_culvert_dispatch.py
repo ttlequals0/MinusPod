@@ -10,7 +10,7 @@ from flask import Response, request
 from tests.app_bootstrap import bootstrap
 from utils.episode_paths import episode_relative_path
 
-_test_data_dir = bootstrap('culvert_dispatch_test_', reset_storage=True, passphrase='culvert-dispatch-pass')
+_test_data_dir = bootstrap('culvert_dispatch_test_', passphrase='culvert-dispatch-pass')
 
 import config  # noqa: E402
 import culvert_dispatch as cd  # noqa: E402

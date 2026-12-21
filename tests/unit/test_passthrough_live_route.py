@@ -9,7 +9,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('passthrough_live_test_', reset_storage=True, passphrase='passthrough-live-pass')
+_test_data_dir = bootstrap('passthrough_live_test_', passphrase='passthrough-live-pass')
 
 import culvert_dispatch as cd  # noqa: E402
 import passthrough_stream as ps  # noqa: E402

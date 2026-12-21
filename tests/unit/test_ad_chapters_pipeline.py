@@ -12,7 +12,7 @@ from tests.app_bootstrap import bootstrap
 from tests.unit.thread_fakes import SyncThread
 from tests.unit.test_id3_chapter_preservation import _long_fixture
 
-_test_data_dir = bootstrap('ad_chapters_pipeline_test_', reset_storage=True)
+_test_data_dir = bootstrap('ad_chapters_pipeline_test_')
 
 import chapters_generator
 import run_context
@@ -580,7 +580,7 @@ def test_stale_regen_stamp_is_taken_over(app_client, seeded):
     conn = seeded.get_connection()
     conn.execute(
         "UPDATE episodes SET chapters_regen_started_at = '2020-01-01T00:00:00Z' "
-        "WHERE episode_id = ?", (EPISODE_ID,))
+        "WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (EPISODE_ID, SLUG))
     conn.commit()
     detail = app_client.get(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE_ID}').get_json()
     assert detail['chaptersRegenerating'] is False
@@ -595,8 +595,8 @@ def test_stale_regen_stamp_is_taken_over(app_client, seeded):
 def test_regenerate_endpoint_refuses_an_episode_being_processed(app_client, seeded):
     """A run in the pipeline rewrites the transcript the regeneration would read."""
     conn = seeded.get_connection()
-    conn.execute("UPDATE episodes SET status = 'processing' WHERE episode_id = ?",
-                 (EPISODE_ID,))
+    conn.execute("UPDATE episodes SET status = 'processing' WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+                 (EPISODE_ID, SLUG))
     conn.commit()
     resp = app_client.post(
         f'/api/v1/feeds/{SLUG}/episodes/{EPISODE_ID}/regenerate-chapters',
@@ -621,8 +621,8 @@ def test_a_taken_over_run_leaves_the_new_owner_alone(seeded):
     """The old owner finishing late must not clear the run that replaced it."""
     stale = '2020-01-01T00:00:00Z'
     conn = seeded.get_connection()
-    conn.execute("UPDATE episodes SET chapters_regen_started_at = ? WHERE episode_id = ?",
-                 (stale, EPISODE_ID))
+    conn.execute("UPDATE episodes SET chapters_regen_started_at = ? WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+                 (stale, EPISODE_ID, SLUG))
     conn.commit()
 
     stamp = seeded.claim_chapters_regen(SLUG, EPISODE_ID)
@@ -643,8 +643,8 @@ def test_regenerate_aborts_when_the_episode_moves_underneath_it(app_client, seed
     def move_episode(*args, **kwargs):
         conn = seeded.get_connection()
         conn.execute(
-            "UPDATE episodes SET status = 'processing' WHERE episode_id = ?",
-            (EPISODE_ID,))
+            "UPDATE episodes SET status = 'processing' WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+            (EPISODE_ID, SLUG))
         conn.commit()
         return {
             'version': '1.2.0', 'chapters': [{'startTime': 1, 'title': 'Intro'}]}
@@ -662,10 +662,10 @@ NEWER_STAMP = '2099-01-01T00:00:00Z'
 
 
 @pytest.mark.parametrize('sql, params, stamp_after, reason', [
-    ("UPDATE episodes SET status = 'processing' WHERE episode_id = ?", (EPISODE_ID,), None,
+    ("UPDATE episodes SET status = 'processing' WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (EPISODE_ID, SLUG), None,
      'reprocessed during chapter regeneration'),
-    ("UPDATE episodes SET chapters_regen_started_at = ? WHERE episode_id = ?",
-     (NEWER_STAMP, EPISODE_ID), NEWER_STAMP, 'taken over by a newer run'),
+    ("UPDATE episodes SET chapters_regen_started_at = ? WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+     (NEWER_STAMP, EPISODE_ID, SLUG), NEWER_STAMP, 'taken over by a newer run'),
 ], ids=['reprocess', 'newer_run'])
 def test_superseded_regen_job_logs_no_error(seeded, caplog, sql, params, stamp_after, reason):
     def supersede():
@@ -725,7 +725,7 @@ def test_regenerate_does_not_save_once_its_stamp_was_taken_over(app_client, seed
     def take_the_stamp_over(*_args, **_kwargs):
         conn = seeded.get_connection()
         conn.execute("UPDATE episodes SET chapters_regen_started_at = ? "
-                     "WHERE episode_id = ?", (newer, EPISODE_ID))
+                     "WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (newer, EPISODE_ID, SLUG))
         conn.commit()
         return {'version': '1.2.0', 'chapters': [{'startTime': 1, 'title': 'Intro'}]}
 
