@@ -9,7 +9,7 @@
 faster-whisper>=1.1.0
 ctranslate2==4.9.2
 # Parakeet backend; onnxruntime comes via faster-whisper, GPU image swaps in onnxruntime-gpu
-onnx-asr>=0.12.0
+onnx-asr>=0.13.0
 
 # API and web
 anthropic>=2.17.0
