@@ -501,7 +501,8 @@ def test_per_address_connection_cap(make_dashboard):
             sock.close()
     assert _wait_for(lambda: not slots.counts)
     assert d.call("GET", "/healthz", headers={"X-Forwarded-For": "10.0.0.1"}).status == 200
-    assert not slots.counts
+    # The slot is released after the response is sent
+    assert _wait_for(lambda: not slots.counts)
 
 
 def _cookie(d, headers=None):
