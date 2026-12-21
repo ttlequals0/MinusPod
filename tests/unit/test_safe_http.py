@@ -311,7 +311,7 @@ def test_safe_get_with_deadline_returns_a_fast_response():
 def test_deadline_expiry_leaves_the_session_to_the_worker():
     release = threading.Event()
     with patch('utils.safe_http._RevalidatingSession') as session:
-        session.return_value.get.side_effect = lambda *a, **k: release.wait(5) and None
+        session.return_value.get.side_effect = lambda *a, **k: (release.wait(5), None)[1]
         with pytest.raises(ResponseDeadlineError):
             safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)
         session.return_value.close.assert_not_called()
@@ -342,7 +342,7 @@ def test_an_abandoned_worker_is_counted_until_it_returns():
     release = threading.Event()
     before = safe_http._stalled_workers
     with patch('utils.safe_http._RevalidatingSession') as session:
-        session.return_value.get.side_effect = lambda *a, **k: release.wait(5) and None
+        session.return_value.get.side_effect = lambda *a, **k: (release.wait(5), None)[1]
         with pytest.raises(ResponseDeadlineError):
             safe_get('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)
         assert safe_http._stalled_workers == before + 1
@@ -443,7 +443,7 @@ def test_an_ambiguous_redirect_authority_is_refused(location):
 def test_safe_head_stops_at_its_total_deadline():
     release = threading.Event()
     with patch('utils.safe_http._RevalidatingSession') as session:
-        session.return_value.head.side_effect = lambda *a, **k: release.wait(5) and None
+        session.return_value.head.side_effect = lambda *a, **k: (release.wait(5), None)[1]
         start = time.monotonic()
         with pytest.raises(ResponseDeadlineError):
             safe_http.safe_head('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)

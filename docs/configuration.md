@@ -898,13 +898,13 @@ On first load the app asks you to choose Receive patterns, Receive and contribut
 - **What to sync** - category changes take effect at the next sync. Unchecked categories are turned off without deleting their patterns; checking them again restores them.
 - **Instance ID** - shown on demand, copied to another instance, or replaced by pasting one. Only a signed-in session can read or set it.
 - **Per-pattern protection** - pin an AdSieve pattern with **Protect from sync** to block updates or deletion by a sync. Splitting an AdSieve pattern keeps the pieces as AdSieve patterns and protects them and the original from sync.
-- **Use AdSieve patterns to find ads** (Default: on) - a switch in the AdSieve (Beta) section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance, listed on the Patterns page with a "Not used" label. It takes effect on the next episode. A pattern you protected from sync is your own copy and keeps matching.
+- **Use AdSieve patterns to find ads** (Default: on) - a switch in the AdSieve section. Off keeps AdSieve patterns out of text matching, audio matching and the known-sponsor hint. They stay on this instance, listed on the Patterns page with a "Not used" label. It takes effect on the next episode. A pattern you protected from sync is your own copy and keeps matching.
 - **Sync history** - before a change to AdSieve patterns, MinusPod saves a copy. Under Sync history the newest copies are listed, each with a Restore button. A copy from a different AdSieve server than the configured one is refused on restore. **Copies to keep** sets how many are kept (1 to 3, Default: 3); lowering it deletes the extra oldest copies at once.
 - **Remove all at once** - "Remove all AdSieve patterns" in Settings wipes every AdSieve pattern (including any marked Protect from sync) and the saved sync history. A restore therefore cannot bring them back. While receiving is on, the patterns download again at the next sync.
 
 ### Settings and environment variables
 
-AdSieve has no environment variables. Every setting lives in the database and is changed in Settings, AdSieve (Beta) or through `PUT /api/v1/settings/community-sync`. A configuration export carries them but leaves out the consent, instance ID and sync state, which belong to this instance.
+AdSieve has no environment variables. Every setting lives in the database and is changed in Settings, AdSieve or through `PUT /api/v1/settings/community-sync`. A configuration export carries them but leaves out the consent, instance ID and sync state, which belong to this instance.
 
 | Setting | API field | Default |
 |---|---|---|

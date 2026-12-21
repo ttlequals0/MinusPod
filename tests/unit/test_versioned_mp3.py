@@ -2,6 +2,7 @@
 
 import pytest
 
+import feed_passthrough as fp
 from storage import Storage
 
 
@@ -125,7 +126,7 @@ class TestRssEnclosureUrl:
             "title": "T",
             "processed_version": 0,
         }
-        parser._append_db_episode_item(lines, "pod", ep, storage=None)
+        parser._append_db_episode_item(lines, "pod", ep, storage=None, registry=fp.NamespaceRegistry())
         joined = "\n".join(lines)
         assert 'url="https://example.com/episodes/pod/abc123def456.mp3"' in joined
 
@@ -138,7 +139,7 @@ class TestRssEnclosureUrl:
             "title": "T",
             "processed_version": 2,
         }
-        parser._append_db_episode_item(lines, "pod", ep, storage=None)
+        parser._append_db_episode_item(lines, "pod", ep, storage=None, registry=fp.NamespaceRegistry())
         joined = "\n".join(lines)
         assert 'url="https://example.com/episodes/pod/abc123def456-v2.mp3"' in joined
 
@@ -152,5 +153,5 @@ class TestRssDescriptionRemap:
         ep = {"episode_id": "abc123def456", "title": "T", "processed_version": 0,
               "description": "<p>05:00 Topic</p>"}
         cuts = {"abc123def456": '[{"start": 60.0, "end": 120.0, "replacement_duration": 0.0}]'}
-        parser._append_db_episode_item(lines, "pod", ep, storage=None, applied_cuts=cuts)
+        parser._append_db_episode_item(lines, "pod", ep, storage=None, applied_cuts=cuts, registry=fp.NamespaceRegistry())
         assert "<p>04:00 Topic</p>" in "\n".join(lines)

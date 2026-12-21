@@ -153,6 +153,10 @@ def desired_urls(db, rows: list[dict] | None = None) -> dict[str, dict]:
     missing, remote = wanted_remote(db, db, 'gpodder_address')
     if missing:
         return {}
+    return _desired_urls(db, rows, remote)
+
+
+def _desired_urls(db, rows, remote):
     base_url = remote.base if remote else configured_base_url(db).strip()
     if remote is None and _base_url_reason(base_url):
         return {}
@@ -255,7 +259,8 @@ def _run(db) -> dict:
     if blocked or not registry_bool(db, 'gpodder_enabled'):
         return {'ran': False, 'ok': False, 'detail': blocked or 'disabled', 'devices': {}}
     seq = db.get_setting_int('gpodder_change_seq')
-    if culvert_warning(db, 'gpodder_address'):
+    missing, remote = wanted_remote(db, db, 'gpodder_address')
+    if missing:
         # Keep what was pushed: no adds, no removes, and no fall back to local addresses.
         set_text(db, 'gpodder_synced_seq', seq)
         return {'ran': False, 'ok': False, 'detail': CULVERT_INACTIVE, 'devices': {}}
@@ -273,7 +278,7 @@ def _run(db) -> dict:
     devices = _target_devices(db)
     _register_once(db, server, username, password, devices[0], identity)
     rows = db.get_all_podcast_rows()
-    desired = desired_urls(db, rows)
+    desired = _desired_urls(db, rows, remote)
     live_slugs = {r['slug'] for r in rows if not r.get('deletion_requested_at')}
     replace = registry_bool(db, 'gpodder_replace_originals')
     report, errors, fatal = {}, [], None

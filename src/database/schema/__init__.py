@@ -450,6 +450,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('season_number', 'INTEGER'),
             # Upstream itunes:episodeType (full, bonus, trailer), #1158
             ('episode_type', 'TEXT'),
+            # Upstream item tags MinusPod does not own, as JSON, served for items that left the feed (#1257)
+            ('itunes_explicit', 'TEXT'),
+            ('item_extras', 'TEXT'),
             ('p20_item_json', 'TEXT'),
             # Review decisions recorded but not yet cut into the audio. Set
             # when an audio-affecting correction lands, cleared when a recut

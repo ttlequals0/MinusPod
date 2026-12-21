@@ -189,6 +189,8 @@ def claim_rotation(db) -> str | None:
     row = _parse(raw)
     if row.get('status') != 'pending':
         return None
+    if not _fresh(row.get('requestedAt'), REQUEST_EXPIRY_SECONDS):
+        return None
     claimed = json.dumps({**row, 'status': 'running'})
     return row.get('requestId') if db.replace_setting_if_equal(ROTATE_SETTING, raw, claimed) == claimed else None
 

@@ -116,8 +116,8 @@ final class AddressWatcher: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
         monitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor in
-                await self?.check()
                 self?.onPathChange?()
+                await self?.check()
             }
         }
         monitor.start(queue: DispatchQueue(label: "MinusPod.AddressWatcher"))

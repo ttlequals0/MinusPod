@@ -389,3 +389,45 @@ def test_system_status_carries_the_culvert_connection(client, db):
     assert culvert['enabled'] is True and culvert['status']['state'] == 'offline'
     assert culvert['status'] == client.get(URL).get_json()['status']
     assert 'f' * 16 not in resp.get_data(as_text=True)
+
+
+def test_concurrent_enable_before_server_transaction_requires_confirmation(client, db, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+
+    from culvert_identity import ensure_identity
+
+    entered = threading.Event()
+    enabled = threading.Event()
+    request_thread = threading.get_ident()
+    transaction = db.settings_transaction
+
+    @contextmanager
+    def gated_transaction():
+        if threading.get_ident() == request_thread:
+            entered.set()
+            assert enabled.wait(5)
+        with transaction() as connection:
+            yield connection
+
+    def enable_concurrently():
+        assert entered.wait(5)
+        try:
+            with transaction():
+                identity = ensure_identity(db).identity
+                db.set_setting('culvert_enabled', 'true', is_default=False)
+            return identity
+        finally:
+            enabled.set()
+            db.get_connection().close()
+
+    monkeypatch.setattr(db, 'settings_transaction', gated_transaction)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(enable_concurrently)
+        response = put(client, '/server-url', {'serverUrl': 'https://relay.example.com'})
+        identity = future.result(timeout=5)
+    assert response.status_code == 409
+    assert response.get_json()['code'] == 'reset_required'
+    assert ident(db).identity == identity
+    assert db.get_setting('culvert_server_url') in (None, 'https://culvert.minuspod.app')

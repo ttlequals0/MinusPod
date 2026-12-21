@@ -34,7 +34,7 @@ Culvert gives a MinusPod server with no inbound access a public feed address fro
 
 The official relay is `culvert.minuspod.app`. The relay is a separate open-source project, [Culvert](https://github.com/ttlequals0/Culvert).
 
-Culvert adds a second address next to the one MinusPod already has, so turning it on or off changes no existing subscription.
+Culvert adds a second address next to the one MinusPod already has, so existing subscriptions keep their address unless enabling Culvert also turns on Authenticated feeds.
 
 ## What it does not do
 
@@ -60,7 +60,7 @@ A relay operator could learn what you listen to. They cannot get into your Minus
 
 Culvert is a reverse proxy run by someone else. Your traffic is encrypted between the podcast app and the relay, and again between the relay and MinusPod. In between, the relay's code handles it unencrypted.
 
-| What | Who can see it | Kept by the relay | Kept by Cloudflare |
+| What | Who can see it | Kept by the relay | Kept in Cloudflare analytics |
 |---|---|---|---|
 | Feeds, audio, artwork, transcripts, chapters | Relay operator and Cloudflare, in transit | No | No |
 | Your feed key | Relay operator and Cloudflare, in transit | No | Not confirmed, so treat it as kept |
@@ -81,7 +81,7 @@ Your own server receives the listener's address and app name, and uses them for 
 
 ### Other users
 
-Another Culvert user cannot see or guess your feeds.
+Access to your feeds requires their address and a valid feed key.
 
 - Your address contains a random 64-character token.
 - Each show's address is scrambled with a key that never leaves your MinusPod.
@@ -143,7 +143,7 @@ https://culvert.minuspod.app/r/<address token>/<hashed show name>?key=<feed key>
 The address token is the same for every feed on this server and is created on first use. Treat a remote address like a password: the token and the key are both in it.
 
 - **Copy menu.** While Culvert is on, a feed's copy button opens a menu with **Copy local feed** (for apps on your network) and **Copy remote feed** (works anywhere through Culvert). With Culvert off, the button copies the local address as before.
-- **QR code.** A feed with a remote address has a QR button beside the copy button, on the feed list, the feed cards and the feed page. When the relay has an add page, the dialog shows one code for it. Scan it with the phone's camera, then pick your podcast app on that page. The feed address stays after the `#` in the link, so no server receives it. Otherwise it asks whether the phone is an iPhone or iPad or an Android phone, then shows a code for the subscribe link, with **Copy link** as a fallback. On Android the link keeps the secure `https://` address. Apple Podcasts turns any subscribe link into plain `http://` and would send the feed key in clear text, so on iPhone or iPad the code holds the `https://` address itself. Scan it, copy the address, then in Apple Podcasts open Library, the menu (three dots) and **Follow a Show by URL**, and paste it. The code is drawn in your browser and the link is not sent anywhere.
+- **QR code.** A feed with a remote address has a QR button beside the copy button, on the feed list, the feed cards and the feed page. When the relay has an add page, the dialog shows one code for it. Scan it with the phone's camera, then pick your podcast app on that page. The feed address stays after the `#` in the link, so the relay does not receive it in the page request. A subscription button can pass it to the selected app or service. Otherwise it asks whether the phone is an iPhone or iPad or an Android phone, then shows a code for the subscribe link, with **Copy link** as a fallback. On Android the link keeps the secure `https://` address. Apple Podcasts turns any subscribe link into plain `http://` and would send the feed key in clear text, so on iPhone or iPad the code holds the `https://` address itself. Scan it, copy the address, then in Apple Podcasts open Library, the menu (three dots) and **Follow a Show by URL**, and paste it. Drawing the code sends no network request.
 - **Both addresses work.** A request that arrives directly gets the local address in its links. A request that arrives through Culvert gets the remote address in its links, so the audio and artwork follow the address the feed was fetched through.
 - **Moving a subscription means re-adding it.** A podcast app subscription is one URL. To move a show between local and remote, add it again in the app. The OPML export is the bulk path: in the dashboard's Export OPML dialog, and under Settings > Data and security > Data management, choose **Remote addresses (Culvert)**. The file is named `minuspod-feeds-remote.opml`. The choice appears only while Culvert is on and applies to modified feeds. Original feeds always use the upstream source URLs. Use **Download file** and import the file in the app.
 - **Recents.** The Recents feed works through Culvert. Its path names no show, so it is not hashed. The episodes inside it use hashed names like any other feed.
@@ -169,7 +169,7 @@ The state shows in the Culvert section while Culvert is on, and not while it is 
 
 While the state is not Connected, a **Last error** line gives the short reason from the last attempt, and **Last connected** shows when it last worked.
 
-While connected, MinusPod regularly tells the relay that it is still there. When the server sleeps, podcast apps get an immediate "offline" answer instead of waiting 30 seconds, and MinusPod notices a dead connection soon after it wakes and reconnects.
+While connected, MinusPod regularly tells the relay that it is still there. Once the relay detects a stale heartbeat, podcast apps get an immediate "offline" answer instead of waiting 30 seconds. MinusPod detects a dead connection after waking and reconnects.
 
 MinusPod never creates a new address by itself. When the stored address is missing, unreadable or rejected, it shows one of the states above and waits for you.
 
@@ -210,7 +210,7 @@ The values are not part of a [configuration export](configuration-import-export.
 | The server is down for a while | Remote feeds fail meanwhile, then resume on the same URLs. | Nothing, as long as it returns before the relay's idle period ends. |
 | The database is restored from a backup, with the saved passphrase | Feeds resume on the same URLs. | Restore the backup with the saved encryption key. |
 | The address values are lost: no backup, or the encryption key is lost with the database intact | Address lost. Remote feeds stop refreshing. Old URLs answer 503, then 410 once the relay forgets the address. | Reset the address and re-add the feeds, for example from the remote OPML export. |
-| The database is restored from before a reset or a rotation | Secret rejected. | Reset the address and re-add the feeds. |
+| The database is restored from before a reset or a rotation | A rotated secret may be rejected. An old address may reconnect until the relay expires it. | Reset the address and re-add the feeds. |
 | The same backup runs on two machines | In use by another instance. Feeds flap, because each connection closes the other. | Turn Culvert off on one of them. |
 | The relay loses its own records | Nothing that needs action. | The relay holds nothing you need back. Your server is the source of truth for the address. |
 
@@ -232,7 +232,7 @@ The relay is open source. To use your own, put its address in the **Relay server
 
 The Mac app's first-run setup shows the **Feed access** step with two choices: **Culvert relay (suggested)** and **Local network only**. Culvert is preselected when secret encryption is set up. **Local network only** keeps the address the app supplies. See [macOS app](installation.md#macos-app).
 
-The menu bar item adds these. The Swift code for them has not been compiled or run yet, so treat this as the intended behavior.
+The menu bar item provides these controls.
 
 - **Status line.** While Culvert is on, the menu bar status line ends with the connection state, for example "Culvert connected".
 - **Keep Mac Awake for Culvert.** On by default. While Culvert is on, the app stops the Mac from going to sleep on its own, so remote feeds keep loading. The display can still sleep. Turn it off in the menu to let the Mac sleep. This stops idle sleep only. A closed lid still sleeps the Mac unless it is on power with an external display attached, and remote feeds stop until it wakes.
@@ -247,7 +247,7 @@ The menu bar item adds these. The Swift code for them has not been compiled or r
 - Resetting the address, or changing the relay server, breaks every remote subscription.
 - A subscription moved between local and remote must be re-added in the podcast app.
 - The relay stays where it was first placed. See [Remote feeds are slow after moving the server](#remote-feeds-are-slow-after-moving-the-server).
-- Culvert has not been tested against any podcast app. [Local access](security-and-storage.md#local-access) describes which apps fetch from their own servers and so need a public address.
+- The [relay status](https://github.com/ttlequals0/Culvert/blob/main/docs/status.md#checked-on-the-deployed-relay) records Apple Podcasts playback and a Pocket Casts feed fetch. [Local access](security-and-storage.md#local-access) describes which apps fetch from their own servers and so need a public address.
 
 ## Troubleshooting
 
@@ -257,7 +257,7 @@ Check the state in Settings first. See [Connection states](#connection-states).
 |---|---|---|
 | A remote feed returns 401 | The request has no valid feed key. Every request through Culvert needs one. | Copy the feed again with **Copy remote feed**, which includes the key, and re-add it. After Regenerate key, re-add the feed with the new URL. |
 | 503 | The server is off, Culvert is off, or MinusPod is not connected. A 503 with a retry delay can also mean an episode is still processing, as it does on the local address. | Check the state. Turn Culvert on or wait for Connected. |
-| 410 | The relay forgot the address after its idle period, or the address was reset. | Reset the address and add the feeds again. |
+| 410 | The relay expired or tombstoned the address. | Reset the address and add the feeds again. |
 | 404 | The relay does not know the address, or the path is not one the feed routes serve. | Check the URL. If the address was never connected, turn Culvert on and wait for Connected. |
 | 429 | The relay is limiting this instance. | Wait. The state shows Limited. |
 | 502 or 504 | MinusPod did not answer in time or could not produce a response. | Check the server log and its load. |

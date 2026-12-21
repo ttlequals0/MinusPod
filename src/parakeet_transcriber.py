@@ -21,7 +21,7 @@ import numpy as np
 import config
 from config import (
     PARAKEET_PACKAGES, WHISPER_BACKEND_PARAKEET, PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
-    PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
+    PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS, PARAKEET_MODEL_REVISION,
     PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
     whisper_device_is_auto,
@@ -34,6 +34,7 @@ from utils.helper_model import HelperModelSingleton
 logger = logging.getLogger('podcast.parakeet')
 
 _clock = time.time
+_sleep = time.sleep
 _last_failed_check = {}
 _rechecks_running = set()
 _updates_off = set()
@@ -112,15 +113,9 @@ def _model_files_complete(model_dir, quantization, record):
         return False
 
 
-def _checked_at(record):
-    """Epoch seconds of the last successful online check, or None when unrecorded or unusable."""
-    value = (record or {}).get('checked_at')
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def _recheck_due(record, now):
-    checked = _checked_at(record)
-    return checked is None or checked > now or now - checked >= PARAKEET_MODEL_RECHECK_SECONDS
+def _off_pin(record):
+    """True when the record is not for the pinned revision; a pinned install never calls the hub."""
+    return (record or {}).get('sha') != PARAKEET_MODEL_REVISION
 
 
 def _throttled(key, now):
@@ -159,8 +154,8 @@ def _write_record(model_dir, quantization, content):
         return False
 
 
-def _record_model_files(model_dir, quantization, sha, checked_at):
-    """Record the repo, commit, file sizes and last online check so a later load can skip the network."""
+def _record_model_files(model_dir, quantization, sha):
+    """Record the repo, commit and file sizes so a later load can skip the network."""
     required, optional = _model_patterns(quantization)
     if not _required_files_present(model_dir, quantization):
         return False
@@ -173,8 +168,6 @@ def _record_model_files(model_dir, quantization, sha, checked_at):
     content = {'repo': PARAKEET_MODEL_REPO, 'files': sizes}
     if sha:
         content['sha'] = sha
-    if checked_at is not None:
-        content['checked_at'] = checked_at
     return _write_record(model_dir, quantization, content)
 
 
@@ -278,7 +271,12 @@ def _swap_in(model_dir, staging):
 
 
 def _probe(hf_api):
-    return hf_api().model_info(PARAKEET_MODEL_REPO, timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
+    """Model info for the pinned revision; raises when the hub resolves it to another commit."""
+    info = hf_api().model_info(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION,
+                               timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
+    if getattr(info, 'sha', None) != PARAKEET_MODEL_REVISION:
+        raise ValueError('the hub did not resolve the pinned revision')
+    return info
 
 
 class IncompleteModelDownload(Exception):
@@ -323,8 +321,7 @@ def _fetch_model_files(model_dir, quantization):
     if _model_files_complete(model_dir, quantization, record):
         if _throttled(key, now) or _updates_blocked(model_dir):
             return True, False
-        leftovers = any(os.path.lexists(model_dir + s) for s in ('.staging', '.old'))
-        return True, leftovers or _recheck_due(record, now)
+        return True, any(os.path.lexists(model_dir + s) for s in ('.staging', '.old'))
     if _throttled(key, now) and _required_files_present(model_dir, quantization):
         return False, False
     required, optional = _model_patterns(quantization)
@@ -340,21 +337,21 @@ def _fetch_model_files(model_dir, quantization):
                 # Unverified but whole: record without sha so the background check verifies it by a staged download.
                 _last_failed_check[key] = now
                 logger.warning("Parakeet model check failed (%s), using the local files", type(e).__name__)
-                return _record_model_files(model_dir, quantization, None, None), False
-        sha = getattr(info, 'sha', None)
-        snapshot_download(PARAKEET_MODEL_REPO, revision=sha, local_dir=model_dir, allow_patterns=required + optional)
+                return _record_model_files(model_dir, quantization, None), False
+        snapshot_download(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, local_dir=model_dir,
+                          allow_patterns=required + optional)
     except Exception as e:
         if not _required_files_present(model_dir, quantization):
             raise
         _last_failed_check[key] = now
         logger.warning("Parakeet model download failed (%s), using the local files", type(e).__name__)
         return False, False
-    if not sha or not _expected_files_present(model_dir, quantization, info):
+    if info is None or not _expected_files_present(model_dir, quantization, info):
         _last_failed_check[key] = now
         logger.warning("Parakeet model download could not be verified complete; the files are not recorded")
         return False, False
     _last_failed_check.pop(key, None)
-    return _record_model_files(model_dir, quantization, sha, now), False
+    return _record_model_files(model_dir, quantization, PARAKEET_MODEL_REVISION), False
 
 
 def _default_model_dir():
@@ -365,7 +362,7 @@ def _expected_bytes(quantization):
     """Download size of the selected files from the hub listing, or None when it cannot be read."""
     try:
         from huggingface_hub import HfApi
-        info = HfApi().model_info(PARAKEET_MODEL_REPO, files_metadata=True,
+        info = HfApi().model_info(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, files_metadata=True,
                                   timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
         required, optional = _model_patterns(quantization)
         sizes = [s.size for s in (info.siblings or []) if any(fnmatch.fnmatchcase(s.rfilename, p) for p in required + optional)]
@@ -382,16 +379,49 @@ def prefetch_model(quantization='int8', on_progress=None, poll_seconds=1.0):
     model_dir = _default_model_dir()
     with download_progress.report_progress(model_dir, lambda: _expected_bytes(quantization), on_progress, poll_seconds):
         _restore_backup(model_dir)
+        _switch_before_load(model_dir, quantization)
         with _flock(model_dir, '.lock', fcntl.LOCK_SH):
-            recorded, _recheck_due = _fetch_model_files(model_dir, quantization)
+            recorded, _leftovers = _fetch_model_files(model_dir, quantization)
     return bool(recorded)
 
 
+def _other_quantization(quantization):
+    return 'int8' if quantization is None else None
+
+
+def _skip_for_space(key, now, free, needed):
+    _last_failed_check[key] = now
+    logger.warning("Parakeet model could not be switched to the pinned revision %s: %d MiB free, %d MiB needed; "
+                   "transcription continues on the existing model files", PARAKEET_MODEL_REVISION[:12],
+                   free // 2**20, needed // 2**20)
+    return False
+
+
+def _carry_files(model_dir, staging, quantization, record, key, now):
+    """Hard-link a quantization already on the pin into staging, copying what cannot be linked."""
+    to_copy = []
+    for name, size in record['files'].items():
+        dst = os.path.join(staging, name)
+        if os.path.lexists(dst):
+            continue
+        try:
+            os.link(os.path.join(model_dir, name), dst)
+        except OSError:
+            to_copy.append((name, size))
+    needed = sum(size for _, size in to_copy) + PARAKEET_MODEL_DISK_MARGIN_BYTES
+    free = _free_bytes(os.path.dirname(model_dir))
+    if to_copy and free < needed:
+        return _skip_for_space(key, now, free, needed)
+    for name, _ in to_copy:
+        shutil.copy2(os.path.join(model_dir, name), os.path.join(staging, name))
+    shutil.copy2(_record_path(model_dir, quantization), _record_path(staging, quantization))
+    return True
+
+
 def _recheck(model_dir, quantization):
-    """Clean leftovers, then probe and swap in a new commit when due; True on success, False when skipped."""
+    """Remove leftover staging and backup directories; False when one cannot be removed."""
     now = _clock()
     key = (model_dir, quantization)
-    staging = model_dir + '.staging'
     _restore_backup(model_dir)
     for suffix, role in (('.staging', 'staging'), ('.old', 'backup')):
         shutil.rmtree(model_dir + suffix, ignore_errors=True)
@@ -400,43 +430,93 @@ def _recheck(model_dir, quantization):
             logger.warning("Could not remove the leftover Parakeet %s directory %s; retrying in an hour",
                            role, os.path.basename(model_dir + suffix))
             return False
+    return True
+
+
+def _switch_locked(model_dir, quantization, key, now):
+    """Switch to the pinned revision under the re-check lock; True when swapped, False when not needed or refused."""
+    staging = model_dir + '.staging'
     # Re-read under the re-check lock: another worker may have just finished.
     record = _read_record(model_dir, quantization)
-    if (not _model_files_complete(model_dir, quantization, record) or not _recheck_due(record, now)
-            or _updates_blocked(model_dir)):
+    if not _model_files_complete(model_dir, quantization, record) or not _off_pin(record):
         return False
+    # The staged directory replaces the whole live one, so it must also hold the other quantization.
+    other = _other_quantization(quantization)
+    other_record = _read_record(model_dir, other)
+    other_whole = _model_files_complete(model_dir, other, other_record)
+    switching = [(quantization, record)]
+    if other_whole and _off_pin(other_record):
+        switching.append((other, other_record))
+    carried = other_record if other_whole and not _off_pin(other_record) else None
     # Imported here so a broken hub install cannot fail a load from a complete local copy.
     from huggingface_hub import HfApi, snapshot_download
     info = _probe(HfApi)
-    sha = info.sha
-    if not sha:
-        raise ValueError('model info carried no commit sha')
-    if record.get('sha') == sha:
-        if not _write_record(model_dir, quantization, {**record, 'checked_at': now}):
-            raise OSError('could not write the model record')
-        return True
-    needed = sum(record['files'].values()) + PARAKEET_MODEL_DISK_MARGIN_BYTES
+    needed = sum(size for _, rec in switching for size in rec['files'].values()) + PARAKEET_MODEL_DISK_MARGIN_BYTES
     free = _free_bytes(os.path.dirname(model_dir))
     if free < needed:
-        _last_failed_check[key] = now
-        logger.warning("Parakeet model update skipped: %d MiB free, %d MiB needed; using the local copy",
-                       free // 2**20, needed // 2**20)
-        return False
-    required, optional = _model_patterns(quantization)
+        return _skip_for_space(key, now, free, needed)
+    logger.info("Parakeet is switching to the pinned model revision before transcribing; downloading about %d MB",
+                (needed - PARAKEET_MODEL_DISK_MARGIN_BYTES) // 10**6)
+    patterns = [pat for q, _ in switching for group in _model_patterns(q) for pat in group]
     _downloads_started[key] = now
     try:
-        snapshot_download(PARAKEET_MODEL_REPO, revision=sha, local_dir=staging, allow_patterns=required + optional)
-        if not _expected_files_present(staging, quantization, info):
+        snapshot_download(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, local_dir=staging,
+                          allow_patterns=patterns)
+        if not all(_expected_files_present(staging, q, info) for q, _ in switching):
             raise IncompleteModelDownload()
-        if not _record_model_files(staging, quantization, sha, now):
+        if carried is not None and not _carry_files(model_dir, staging, other, carried, key, now):
+            return False
+        if not all(_record_model_files(staging, q, PARAKEET_MODEL_REVISION) for q, _ in switching):
             raise OSError('could not write the model record')
         if not _swap_in(model_dir, staging):
             return False
     finally:
         _downloads_started.pop(key, None)
         shutil.rmtree(staging, ignore_errors=True)
-    logger.info("Parakeet model updated to revision %s; the next load uses it", sha[:12])
+    logger.info("Parakeet model switched to revision %s in %d seconds", PARAKEET_MODEL_REVISION[:12], _clock() - now)
     return True
+
+
+def _fall_back(key, reason):
+    """One warning per failed switch; the throttle keeps later loads from retrying it for an hour."""
+    _last_failed_check[key] = _clock()
+    logger.warning("Parakeet model could not be switched to the pinned revision %s (%s); "
+                   "transcription continues on the existing model files", PARAKEET_MODEL_REVISION[:12], reason)
+    return False
+
+
+def _switch_before_load(model_dir, quantization):
+    """Move an install holding another revision to the pin before the model loads.
+
+    Waits for a concurrent worker's switch. Returns False, with one warning, when the existing files stay in use.
+    """
+    key = (model_dir, quantization)
+    now = _clock()
+    record = _read_record(model_dir, quantization)
+    if not _model_files_complete(model_dir, quantization, record) or not _off_pin(record) or _throttled(key, now):
+        return True
+    reason = 'model updates are off for this directory until the process restarts' if model_dir in _updates_off else _update_blocker(model_dir)
+    if reason:
+        return _fall_back(key, reason)
+    deadline = now + PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS
+    while True:
+        try:
+            with _flock(model_dir, '.recheck.lock', fcntl.LOCK_EX | fcntl.LOCK_NB) as held:
+                if held:
+                    if not _recheck(model_dir, quantization):
+                        return False
+                    return _switch_locked(model_dir, quantization, key, now) or not _off_pin(
+                        _read_record(model_dir, quantization))
+        except Exception as e:
+            return _fall_back(key, type(e).__name__)
+        if model_dir in _updates_off:
+            return _fall_back(key, 'the model volume does not support file locks')
+        if _clock() >= deadline:
+            return _fall_back(key, "another worker's switch did not finish within "
+                                   f"{PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS // 60} minutes")
+        _sleep(1)
+        if not _off_pin(_read_record(model_dir, quantization)):
+            return True
 
 
 def _run_recheck(model_dir, quantization):
@@ -472,12 +552,14 @@ def _start_recheck(model_dir, quantization):
 class ParakeetModelSingleton(HelperModelSingleton):
     """Parent-side handle on the Parakeet model held by the transcription helper."""
     BACKEND = WHISPER_BACKEND_PARAKEET
+    _loaded_sha = None  # Revision this process's helper last loaded
 
     @classmethod
     def get_instance(cls):
         with helper_model.hold_cancellable(cls._lock):
             client = helper_model.helper_client()
             device = resolve_whisper_device()
+            cls._mark_if_moved_to_pin(device)
             force = cls._take_reload()
             try:
                 return cls._load(client, device, force)
@@ -489,6 +571,16 @@ class ParakeetModelSingleton(HelperModelSingleton):
                 return cls._load(client, 'cpu', False)
 
     @classmethod
+    def _mark_if_moved_to_pin(cls, device):
+        """Another worker switched the directory to the pin after this one loaded: reload at this load decision."""
+        loaded = cls._loaded_sha
+        if loaded is None or loaded == PARAKEET_MODEL_REVISION:
+            return
+        record = _read_record(_default_model_dir(), None if device == 'cuda' else 'int8')
+        if not _off_pin(record):
+            cls._mark_reload()
+
+    @classmethod
     def _load(cls, client, device, force):
         """Fetch the files here, then have the helper load them; returns its LoadedInfo."""
         quantization = None if device == 'cuda' else 'int8'
@@ -498,9 +590,11 @@ class ParakeetModelSingleton(HelperModelSingleton):
         def prepare():
             try:
                 _restore_backup(model_dir)
+                _switch_before_load(model_dir, quantization)
                 # Shared lock: an update swaps the directory only while no process is reading it.
                 with _flock(model_dir, '.lock', fcntl.LOCK_SH):
                     fetched['recorded'], fetched['recheck'] = _fetch_model_files(model_dir, quantization)
+                    fetched['sha'] = (_read_record(model_dir, quantization) or {}).get('sha') or ''
             except Exception as e:
                 raise ModelLoadError(str(e)) from e
             return {'model_dir': model_dir, 'quantization': quantization}
@@ -511,6 +605,8 @@ class ParakeetModelSingleton(HelperModelSingleton):
             if fetched.get('recorded') and getattr(err, 'model_file_error', False):
                 _discard_record(model_dir, quantization)
             raise
+        if info.fresh:
+            cls._loaded_sha = fetched.get('sha', cls._loaded_sha)
         if info.fresh and fetched.get('recheck'):
             _start_recheck(model_dir, quantization)
         return info

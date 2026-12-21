@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import shutil
+import passthrough_stream
 from audio_processor import AudioProcessor
 from database.podcasts import is_youtube_feed
 from cancel import ProcessingCancelled, ProcessingHardTimeout, _check_cancel
@@ -309,6 +310,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
     settle_watch = is_youtube_feed(podcast) and preacquired_audio is None
     run_stats = {'mode': 'passthrough'}
     download_outcome = {}
+    live = passthrough_stream.register(slug, episode_id)
     try:
         audio_logger.info(f"[{slug}:{episode_id}] Pass-through: \"{episode_title}\"")
         common._publish_status('start_job', slug, episode_id, episode_title, podcast_name)
@@ -327,6 +329,12 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
         # episode being re-run under pass-through): the CDN URL may have
         # expired, and the local copy IS the untouched audio.
         original_path = storage.get_original_path(slug, episode_id)
+        # A live stream must never bypass the approval gate that finalize applies.
+        gated = (hold_for_approval
+                 and finalize._approval_stamp(slug, episode_id, True, podcast).get('approval_pending_at'))
+        reuses_original = bool(original_path and os.path.exists(original_path))
+        if audio_path or gated or reuses_original or is_youtube_feed(podcast):
+            live.ineligible()
         if audio_path:
             pass
         elif original_path and os.path.exists(original_path):
@@ -338,7 +346,8 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
                 slug, episode_id, episode_url, podcast, episode_data)
         else:
             audio_path = transcribe._download_episode_audio(
-                episode_url, podcast=podcast, outcome=download_outcome)
+                episode_url, podcast=podcast, outcome=download_outcome, stream=live)
+            live.finish()
         _check_cancel(cancel_event, slug, episode_id)
         common.record_file_size(run_stats, 'original_size_bytes', audio_path)
 
@@ -360,6 +369,10 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
             # promise; retry once before treating the codec as unknown.
             codec = get_audio_codec(audio_path)
         if codec != 'mp3':
+            if live.state == passthrough_stream.DONE:
+                # Accepted: the listener already has playable MP3 bytes, so only the stored copy differs.
+                audio_logger.warning(
+                    f"[{slug}:{episode_id}] Pass-through: streamed live but the stored copy is transcoded")
             audio_logger.info(
                 f"[{slug}:{episode_id}] Pass-through: converting {codec or 'unknown'} to mp3")
             bitrate, compression_level = common.resolve_audio_encode_settings()
@@ -397,16 +410,21 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
                            audio_cue_detections=0,
                            run_stats=run_stats,
                            hold_for_approval=hold_for_approval, podcast_row=podcast)
+        # Finalize resets the stamp, so a live listener's fetch is recorded after it.
+        if passthrough_stream.remove(slug, episode_id, live):
+            db.mark_episode_fetched(slug, episode_id)
         common._publish_status('complete_job', slug, episode_id)
 
     except (ProcessingCancelled, ProcessingHardTimeout):
         raise
     except Exception as e:
+        # A listener who got the whole body live leaves first_fetched_at NULL: nothing is stored and a retry re-downloads.
         failure._handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                                     episode_data, e, start_time,
                                     run_stats=run_stats)
         return False
     finally:
+        passthrough_stream.remove(slug, episode_id, live)
         if audio_path and os.path.exists(audio_path):
             try:
                 os.unlink(audio_path)

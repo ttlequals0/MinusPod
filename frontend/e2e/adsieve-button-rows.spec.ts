@@ -263,7 +263,7 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute', settingsPage: true });
       await page.goto('settings#adsieve');
-      const toggle = page.getByRole('button', { name: /^AdSieve \(Beta\)/ });
+      const toggle = page.getByRole('button', { name: /^AdSieve/ });
       if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
       const url = page.getByLabel('Server URL');
       await expect(url).toBeVisible();
@@ -283,7 +283,7 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute', settingsPage: true });
       await page.goto('settings#adsieve');
-      const toggle = page.getByRole('button', { name: /^AdSieve \(Beta\)/ });
+      const toggle = page.getByRole('button', { name: /^AdSieve/ });
       if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
       const card = page.locator('#adsieve');
       const saveCategories = card.getByRole('button', { name: 'Save categories' });

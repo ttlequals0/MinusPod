@@ -1,0 +1,8 @@
+# Build from source: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  admin-dashboard:
+    image: minuspod-admin-dashboard:local
+    build:
+      context: .
+      args:
+        DASHBOARD_VERSION: ${DASHBOARD_VERSION:-dev}

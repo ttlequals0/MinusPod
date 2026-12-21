@@ -47,7 +47,7 @@ for (const { width, scale } of CASES) {
         await mockApi(page, state);
         await page.goto('stats');
         const section = page.locator('#stats-adsieve');
-        await expect(section.getByRole('heading', { level: 2, name: 'AdSieve (Beta)' })).toBeVisible();
+        await expect(section.getByRole('heading', { level: 2, name: 'AdSieve', exact: true })).toBeVisible();
         if (state === 'error') await expect(section.getByRole('alert')).toContainText('Could not load AdSieve stats', { timeout: 20_000 });
         else if (state === 'neither') await expect(section.getByRole('link', { name: 'Open AdSieve settings' })).toBeVisible();
         else {
