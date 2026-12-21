@@ -36,6 +36,7 @@ release notes.
 - Culvert no longer sends a response whose head would pass the relay's 64 KiB text frame limit, which made the relay drop the connection. That request gets a 502 and the connection stays up.
 - Culvert reconnects with backoff when the relay closes the connection with an internal error (close code 1011). The status shows `relay_error` while it retries.
 - Culvert logs the close code and reason when the relay connection drops, and the outcome of a secret rotation. Neither line carries a secret, a token or an address. The Mac app's log notes when it starts and stops holding off idle sleep.
+- Dependencies: anthropic 2.22.0, onnx-asr 0.13.0, rapidfuzz 4.0.0, soupsieve 4.1.5, idna 3.22, wavesurfer.js 8.1.2, msw 3.0.11, lucide-react 1.94.0, @tanstack/react-query 5.108.8 and swagger-ui-dist 5.36.0.
 
 ### Fixed
 
