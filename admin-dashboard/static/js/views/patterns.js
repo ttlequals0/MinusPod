@@ -1,7 +1,7 @@
 import { adsieve, query } from '../api.js';
 import { currentState, navigate } from '../router.js';
 import {
-  append, badge, button, callout, clear, confirmDialog, dateTime, duration, facts, field, FormError,
+  append, badge, button, callout, checkbox, clear, confirmDialog, dateTime, duration, facts, field, FormError,
   h, hashChip, HEX64, input, modal, num, pagedTable, select, sentence, toast, UUID,
 } from '../ui.js';
 
@@ -170,12 +170,12 @@ function correctDialog(p, target, update) {
 function linkDialog(p, target, update) {
   const kind = select([['duplicate', 'Duplicate of'], ['variant', 'Variant of']], 'duplicate');
   const to = input({ placeholder: 'Pattern ID of the other pattern' });
-  const drop = h('input', { type: 'checkbox', id: 'ln-remove' });
+  const { box: drop, row: dropRow } = checkbox('ln-remove', 'Remove this pattern after linking (duplicates only)');
   return confirmDialog({
     title: 'Link this pattern?', lead: 'Marks this pattern as a duplicate or variant of another pattern with the same sponsor and language.', target, confirmLabel: 'Link pattern', success: 'Pattern linked.',
     body: h('div', { class: 'stack' },
       field('ln-kind', 'Relationship', kind), field('ln-target', 'Other pattern', to),
-      h('label', { class: 'check', for: 'ln-remove' }, drop, 'Remove this pattern after linking (duplicates only)')),
+      dropRow),
     run: async () => {
       const id = to.value.trim().toLowerCase();
       if (!UUID.test(id)) throw new FormError('Enter the other pattern ID as a UUID.');

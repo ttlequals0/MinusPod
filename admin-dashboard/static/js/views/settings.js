@@ -79,7 +79,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
   }) }) : null;
 
   const tokenState = state.tokenFromEnv
-    ? h('p', { class: 'muted', text: `Token set by the environment (${tokenVar}). Change it in the deployment.` })
+    ? h('p', { class: 'hint', text: `Token set by the environment (${tokenVar}). Change it in the deployment.` })
     : h('div', { class: 'stack' }, h('p', { class: 'row-line' }, badge(state.tokenSet ? 'Token saved' : 'No token', state.tokenSet ? 'success' : 'warning')),
       tokenBox, h('div', { class: 'button-row' }, replace, clearToken));
 
@@ -114,7 +114,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
   addressWarning,
   tokenState,
   formError,
-  h('div', { class: 'button-row' }, save, test),
+  h('div', { class: 'button-row' }, state.urlFromEnv && state.tokenFromEnv ? null : save, test),
   results);
 }
 

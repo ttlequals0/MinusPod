@@ -97,7 +97,7 @@ function refuseHost() {
   document.title = 'Address not accepted - MinusPod admin';
   app.replaceChildren(h('main', { class: 'login' }, h('div', { class: 'card login-card' },
     h('span', { class: 'brand brand-large' }, logo('MinusPod')),
-    h('h1', { class: 'login-title', text: 'This address is not accepted', tabindex: -1 }),
+    h('h1', { text: 'This address is not accepted', tabindex: -1 }),
     h('p', { text: 'The dashboard was opened under an address it does not accept.' }),
     h('p', { class: 'muted', text: 'Ask the operator to add this address to DASHBOARD_ALLOWED_HOSTS, then reload the page.' }))));
 }

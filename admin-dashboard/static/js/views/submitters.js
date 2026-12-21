@@ -1,7 +1,7 @@
 import { adsieve, query } from '../api.js';
 import { navigate } from '../router.js';
 import {
-  badge, button, callout, confirmDialog, dataTable, dateTime, emptyState, facts, field,
+  badge, button, callout, checkbox, confirmDialog, dataTable, dateTime, emptyState, facts, field,
   h, hashChip, loader, num, pagedTable, select, sentence, shortHash,
 } from '../ui.js';
 
@@ -93,8 +93,7 @@ function card(title, s, banned, reload) {
 function shadowDialog({ kind, id, banned, selectable = false }) {
   const noun = kind === 'network' ? 'network' : 'submitter';
   const mode = select([['ban', `Shadowban this ${noun}`], ['lift', `Lift the shadowban on this ${noun}`]], banned ? 'lift' : 'ban');
-  const option = h('input', { type: 'checkbox', id: 'sb-option' });
-  const optionLabel = h('label', { class: 'check', for: 'sb-option' }, option, h('span'));
+  const { box: option, row: optionLabel } = checkbox('sb-option', '');
   const sync = () => {
     optionLabel.lastChild.textContent = mode.value === 'ban' ? 'Also remove what they published' : 'Also publish what was held back';
     option.checked = false;

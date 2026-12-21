@@ -2,7 +2,7 @@ import { login, ApiError } from '../api.js';
 import { button, duration, errorLine, field, h, input, logo, whileBusy } from '../ui.js';
 
 export function mountLogin(root, onSuccess) {
-  const password = input({ type: 'password', autocomplete: 'current-password', required: true });
+  const password = input({ type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Password' });
   const error = errorLine();
   const submit = button('Sign in', { variant: 'primary', type: 'submit', large: true });
   let timer = null;
@@ -46,16 +46,22 @@ export function mountLogin(root, onSuccess) {
       }
     }
   } },
-  field('login-password', 'Password', password),
+  loginField(password),
   error,
   submit);
   root.replaceChildren(h('main', { class: 'login' },
     h('div', { class: 'card login-card' },
       h('span', { class: 'brand brand-large' }, logo('MinusPod')),
-      h('h1', { class: 'login-title', text: 'Sign in', tabindex: -1 }),
-      h('p', { class: 'muted', text: 'Monitor and control your AdSieve and Culvert servers.' }),
+      h('h1', { class: 'sr-only', text: 'Sign in', tabindex: -1 }),
+      h('p', { class: 'muted login-intro', text: 'Enter password to continue' }),
       form)));
   password.focus();
+}
+
+function loginField(password) {
+  const wrap = field('login-password', 'Password', password);
+  wrap.querySelector('label').classList.add('sr-only');
+  return wrap;
 }
 
 function failureText(err) {

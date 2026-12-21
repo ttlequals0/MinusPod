@@ -144,7 +144,6 @@ html[data-mode="dark"] .logo-dark { display: block; }
   button, summary, .btn, .tab, .nav-link, .tab-link, .brand { min-height: 44px; min-width: 44px; }
   .icon-btn { width: 2.75rem; height: 2.75rem; }
   input:not([type="checkbox"]):not([type="radio"]), select { min-height: 44px; height: 44px; }
-  .check input { width: 1.5rem; height: 1.5rem; }
   .check { min-height: 2.75rem; }
 }
 
@@ -157,8 +156,13 @@ html[data-mode="dark"] .logo-dark { display: block; }
 .textarea { height: auto; resize: vertical; }
 .select { appearance: none; padding-right: 2.25rem; background-image: linear-gradient(to top right, transparent calc(50% - 0.75px), hsl(var(--muted-foreground)) calc(50% - 0.75px), hsl(var(--muted-foreground)) calc(50% + 0.75px), transparent calc(50% + 0.75px)), linear-gradient(to top left, transparent calc(50% - 0.75px), hsl(var(--muted-foreground)) calc(50% - 0.75px), hsl(var(--muted-foreground)) calc(50% + 0.75px), transparent calc(50% + 0.75px)); background-position: calc(100% - 1.1rem) 50%, calc(100% - 0.75rem) 50%; background-size: 0.35rem 0.35rem; background-repeat: no-repeat; }
 .input[readonly] { color: hsl(var(--muted-foreground)); }
-.check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
-.check input { accent-color: hsl(var(--primary)); width: 1rem; height: 1rem; }
+.check { position: relative; display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; line-height: 1.25rem; cursor: pointer; }
+.check input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.check-box { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1rem; height: 1rem; border: 1px solid hsl(var(--muted-foreground) / 0.7); border-radius: 0.25rem; background: hsl(var(--background)); }
+.check-box .icon { width: 0.75rem; height: 0.75rem; stroke-width: 3; color: hsl(var(--primary-foreground)); opacity: 0; }
+.check input:checked ~ .check-box { background: hsl(var(--primary)); border-color: hsl(var(--primary)); }
+.check input:checked ~ .check-box .icon { opacity: 1; }
+.check input:focus-visible ~ .check-box { box-shadow: 0 0 0 2px hsl(var(--ring)); }
 .form-grid { display: grid; gap: 1rem; grid-template-columns: 1fr; }
 @media (min-width: 640px) { .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .form-error { padding: 0.75rem; border-radius: 0.5rem; background: hsl(var(--destructive) / 0.1); color: hsl(var(--destructive)); font-size: 0.875rem; line-height: 1.25rem; text-align: center; text-wrap: balance; }
@@ -279,10 +283,14 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 0.5); }
 .toast-success { border-color: hsl(var(--success)); color: hsl(var(--success-on-tint)); background: linear-gradient(hsl(var(--success) / 0.1), hsl(var(--success) / 0.1)), hsl(var(--card)); }
 .toast-error { border-color: hsl(var(--destructive)); color: hsl(var(--destructive)); background: linear-gradient(hsl(var(--destructive) / 0.1), hsl(var(--destructive) / 0.1)), hsl(var(--card)); }
 
-/* Login */
+/* Login: the app's SetupShell card */
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; }
-.login-card { width: min(24rem, 100%); }
-.login-title { font-size: 1.5rem; line-height: 2rem; font-weight: 700; outline: none; }
+.login-card { width: min(24rem, 100%); padding: 2rem; gap: 1.5rem; }
+.login-card .brand-large { align-self: center; min-height: 0; }
+.login-card p { text-align: center; }
+.login-card .login-intro { margin-top: -0.5rem; }
+.login-card .btn-lg { width: 100%; }
+.login-card h1:not(.sr-only) { font-size: 1.5rem; line-height: 2rem; font-weight: 700; text-align: center; }
 
 /* Service marks: the AdSieve glyph follows the text colour; the Culvert art is greyed in CSS */
 .brand-icon { display: inline-flex; flex: none; align-items: center; }

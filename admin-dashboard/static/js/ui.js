@@ -471,6 +471,12 @@ export function field(id, label, control, hint) {
     h('label', { for: id, text: label }), control, hint ? h('p', { class: 'hint', id: hintId, text: hint }) : null);
 }
 
+// A checkbox whose native input overlays the whole row, so the target is the row (44 px on coarse pointers).
+export function checkbox(id, text) {
+  const box = h('input', { type: 'checkbox', id });
+  return { box, row: h('label', { class: 'check', for: id }, box, h('span', { class: 'check-box', 'aria-hidden': 'true' }, icon('check')), h('span', { text })) };
+}
+
 export const input = (props = {}) => h('input', { class: 'input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...props });
 export const select = (options, value, props = {}) => h('select', { class: 'select', ...props },
   options.map(([v, text]) => h('option', { value: v, text, selected: v === value })));

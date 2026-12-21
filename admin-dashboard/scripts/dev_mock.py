@@ -27,7 +27,7 @@ STATE = {"mode": os.environ.get("MOCK_MODE", "normal"), "auth": os.environ.get("
 SESSIONS = set()
 SETTINGS = {
     "culvert": {"url": "https://relay.example.com", "tokenSet": True, "urlFromEnv": False, "tokenFromEnv": False},
-    "adsieve": {"url": "https://adsieve.example.com", "tokenSet": True, "urlFromEnv": True, "tokenFromEnv": False},
+    "adsieve": {"url": "https://adsieve.example.com", "tokenSet": True, "urlFromEnv": True, "tokenFromEnv": True},
 }
 
 
