@@ -8,6 +8,7 @@
 
 - [Remote access and security](#remote-access-and-security)
 - [Local access](#local-access)
+- [Culvert (feed relay)](#culvert-feed-relay)
 - [Authenticated feeds](#authenticated-feeds-optional)
 - [Provider admission controls](#provider-admission-controls)
 - [Data storage](#data-storage)
@@ -22,7 +23,7 @@
 
 MinusPod does not need a public address when your podcast app fetches feeds from the phone or computer it runs on. Set the feed address (under Settings, or with `BASE_URL`) to an address that device can reach, such as `http://192.168.1.50:8000`, a `.local` name or a VPN address. [Listen on your phone](docker-desktop.md#listen-on-your-phone) has the steps.
 
-An app that fetches feeds from its vendor's servers cannot reach a private address, even when the phone is on the same Wi-Fi as MinusPod. Those apps need a public URL, for example through the [Cloudflare tunnel](#cloudflare-tunnel).
+An app that fetches feeds from its vendor's servers cannot reach a private address, even when the phone is on the same Wi-Fi as MinusPod. Those apps need a public URL, for example through [Culvert](#culvert-feed-relay) or the [Cloudflare tunnel](#cloudflare-tunnel).
 
 These apps fetch from the device:
 
@@ -83,7 +84,7 @@ MINUSPOD_TRUSTED_PROXY_COUNT=1
 
 Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over the Compose network, so no host port needs publishing for that. To reach it from the host, uncomment the feed-port mapping in the compose file.
 
-- Served on it, GET and HEAD only: the feed (`/<slug>`), episode audio, `.vtt` transcripts, `/chapters.json` and chapter images. Also served, GET and HEAD only: episode artwork, the MinusPod cover image, the OPML export (`/opml/<mode>.opml`, which still needs a feed key as before) and `/api/v1/feeds/<slug>/artwork`.
+- Served on it, GET and HEAD only: the feed (`/<slug>`), episode audio, `.vtt` transcripts, `/chapters.json` and chapter images. Also served, GET and HEAD only: episode artwork, the MinusPod cover image and `/api/v1/feeds/<slug>/artwork`.
 - Everything else on it returns an empty 404: `/ui`, the rest of `/api`, `/health`, `/api/v1/health`, the favicon, static files, unknown paths and every method other than GET and HEAD. No session or CSRF cookie is set there.
 - The port is read from the connection's socket, so a `Host` or `X-Forwarded-Host` header cannot make a request count as arriving on the main port.
 - Off when unset. With `GUNICORN_BIND` unset, the app binds `0.0.0.0:$MINUSPOD_PORT` and `0.0.0.0:$MINUSPOD_FEED_PORT`. With `GUNICORN_BIND` set, it is used as written, so list an address on the feed port there too; startup logs a warning if none is. An invalid value, one equal to `MINUSPOD_PORT`, or a `GUNICORN_BIND` with no address on another port stops startup. Unix sockets are not supported.
@@ -91,6 +92,15 @@ Point the tunnel at `http://minuspod:8010`. The tunnel service reaches it over t
 - Cookies: with the feed port set and `SESSION_COOKIE_SECURE` unset or `auto`, the session and CSRF cookies are Secure only when the request itself is HTTPS. `BASE_URL` does not affect it. A public `https://` feed address plus the UI on plain LAN http can therefore sign in. An explicit `true` or `false` still wins. When the web UI is behind a TLS-terminating reverse proxy, set `MINUSPOD_TRUSTED_PROXY_COUNT` or `SESSION_COOKIE_SECURE=true`. The cookie is Secure only when MinusPod sees the request as HTTPS.
 - Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point at the feed host.
 - What stays needed: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port need the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example stays optional. Keep a password set, because the main port is still reachable on your LAN.
+
+### Culvert (feed relay)
+
+Culvert (Beta) is a third way to give podcast apps a public feed address, next to the [Cloudflare tunnel](#cloudflare-tunnel) and the [feed-only port](#feed-only-port). MinusPod connects out to a relay, so no port is opened and no tunnel or proxy is needed. It starts disabled (Default: off). The full guide is [Culvert](culvert.md).
+
+- A relayed request can reach only the endpoints the feed-only port serves, GET and HEAD only. The web UI and API are not reachable through it.
+- A feed key is always required on a relayed request, whatever the Authenticated feeds setting says, and a request without one is refused before any processing starts.
+- The relay operator and Cloudflare can see the traffic in transit. Show names are hashed in the address, but the feed itself passes through.
+- Culvert needs secret encryption and turns [Authenticated feeds](#authenticated-feeds-optional) on.
 
 ### Client IP for login lockout
 
@@ -145,10 +155,11 @@ MinusPod ships the rest by default: CSRF, login lockout, SSRF guards, artwork ma
 
 Compose requires a password before normal API use.
 
-- First-time setup: from a direct connection (no `X-Forwarded-For` or `Forwarded` header) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10`, the page needs no token. Open it and set a password. A setup token is needed when the page is reached through a reverse proxy or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
+- First-time setup: from a direct connection (no `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP` or `Via` header, and a `Host` of `localhost` or a loopback IP such as `127.0.0.1` or `[::1]`) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10`, the page needs no token. Open it and set a password. A setup token is needed when the page is reached through a reverse proxy, by a LAN or public host name, or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
   - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (macOS app: Show Log in the menu bar item; CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted when the password is set.
   - `MINUSPOD_SETUP_TOKEN` in the environment still works and wins over the generated one. When it is set, the token is required from every caller except a direct loopback connection, even if `MINUSPOD_REQUIRE_AUTH` is off. Remove it after setup.
   - Until a password is set, anyone who can reach the page on the local network can set it, so set one right after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
+  - First-run setup is trust on first use: whoever reaches a fresh instance first sets the password. A request counts as local only when its peer is a loopback address, it carries no proxy header and its `Host` is `localhost` or a loopback IP. A reverse proxy on the same host can make remote visitors look local when it adds no forwarding header and rewrites `Host`, as a bare nginx `proxy_pass` does. Set the password before you expose the instance. `MINUSPOD_SETUP_TOKEN_REQUIRED=true` removes the private-network exemption but not the loopback one. Only a proxy header or a non-local `Host` ends the loopback exemption.
   - If the token does not work, see [Cannot get past the setup screen](troubleshooting.md#cannot-get-past-the-setup-screen).
 - Later changes use the current password instead of CSRF.
 - A normal session lasts a number of hours from its last use (Default: 24). A sign-in that ticks "Remember me" lasts a number of days from its last use (Default: 30). Set both lengths in Settings > Data and security > Security. Leave "Remember me" unticked on a shared device.
@@ -169,7 +180,7 @@ Swap the User-Agent pattern for your app (`*Overcast*`, `*Castro*`, `*AntennaPod
 Cloudflare caches `.mp3` by default. Feed XML is not cached by default, but a "Cache Everything" rule caches it.
 
 - Feeds, chapters and transcripts are sent with `Cache-Control: private, no-cache`, so Cloudflare does not store them.
-- Feeds and the OPML export also send an `ETag` and answer a matching `If-None-Match` with 304. A proxy must pass `If-None-Match` and `ETag` through unchanged.
+- Feeds also send an `ETag` and answer a matching `If-None-Match` with 304. A proxy must pass `If-None-Match` and `ETag` through unchanged.
 - Episode audio is sent with `no-cache`, so Cloudflare may store a copy but checks with your server before each reuse.
 
 An Edge TTL override, or a rule that ignores cache-control, replaces the header and can serve a stale feed or old audio after a reprocess. Do not add one for the feed host. If a zone-wide rule of that kind already exists, add a Cache Rule that bypasses cache for the feed host (hostname equals `feed.example.com`, action Bypass cache).
@@ -226,9 +237,9 @@ Every response carries an `X-Request-ID` header. A value you supply on the reque
 
 ### Authenticated feeds (optional)
 
-With Authenticated feeds off (Default: off), the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
+Authenticated feeds is on for a new install (Default: on). An existing install keeps the setting it had, and an upgrade does not change it. With it off, the feed URLs are open: anyone who learns them can read your RSS and download episodes, and a request for an unprocessed episode starts transcription unless `MINUSPOD_ALLOW_PUBLIC_PROCESSING=false`. Compose sets that value and a source run does not. On an internet-reachable server, strangers can run up provider costs.
 
-Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them.
+Settings > Data and security > Authenticated feeds locks this down. Existing global keys remain valid until you rotate them. The setting cannot be turned off while [Culvert](#culvert-feed-relay) is on, because every request through Culvert needs a key. Turning Culvert on turns Authenticated feeds on if it was off, which changes the local feed URLs once.
 
 A feed's settings page has a Security section that creates a credential scoped to that feed and labels it for a device or subscriber. From the Security section you can also revoke a credential without changing any other subscription. The same section lists every subscriber feed across all podcasts with its label and feed. Who fetched what is shown in [Download History](download-history.md).
 
@@ -265,16 +276,9 @@ Compose deployments disable unauthenticated just-in-time processing (`MINUSPOD_A
 
 ### Getting the feeds into an app
 
-The OPML Export controls (Settings > Data and security > Data management) give two ways to move your subscriptions:
-
-- **Download file** saves an `.opml` you import from your device.
-- **Copy URL** copies a link the app can pull directly, for apps that support "import from URL." The link points at a key-gated route on the feed domain (`/opml/modified.opml?key=...`). The button only appears when authenticated feeds is on. A request without the key 404s.
-
-Both are offered for modified feeds (MinusPod ad-free URLs) and original feeds (upstream source URLs).
+The OPML export controls (Settings > Data and security > Data management) save an `.opml` file you import from your device, for modified feeds (MinusPod ad-free URLs) or original feeds (upstream source URLs). Both need a signed-in session. The feed domain serves no OPML address, so a feed key cannot fetch your feed list.
 
 With the Cloudflare WAF rule above, key-gated fetching is unaffected: the cover URL still ends in `.jpg` and query strings are not part of the matched path.
-
-Caveat for Copy URL: the `/opml/` path lives on the feed domain behind that rule, so an app fetching it must get past your UA/path filter. If an app's import-from-URL is blocked, allow the `/opml/` path (or that app's user agent) in the rule.
 
 ## Data storage
 
@@ -310,6 +314,7 @@ The SQLite backup files produced by `GET /api/v1/system/backup`, by the periodic
 - Flask session signing key
 - Webhook HMAC secrets
 - Password hash (scrypt)
+- The Culvert address values, if Culvert was ever turned on (encrypted like provider keys)
 - API token hashes (SHA-256)
 
 Treat the file like a credential. `GET /api/v1/system/backup` requests an encrypted download (Default: `encrypted=true`).

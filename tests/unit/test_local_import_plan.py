@@ -49,6 +49,13 @@ def test_validate_sidecar_unknown_key_rejected():
     assert 'bogus' in err
 
 
+def test_validate_sidecar_caps_a_huge_description():
+    from utils.text import MAX_DESCRIPTION_BYTES
+    clean, err = validate_sidecar({'title': 'X', 'description': 'a' * 200_000})
+    assert err is None
+    assert len(clean['description'].encode('utf-8')) == MAX_DESCRIPTION_BYTES
+
+
 def test_validate_sidecar_naive_datetime_rejected():
     clean, err = validate_sidecar({'published_at': '2024-01-01T00:00:00'})
     assert clean is None

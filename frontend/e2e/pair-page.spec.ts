@@ -23,7 +23,7 @@ const FEEDS = [
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 const NO_ART = 'daily-example';
 
-type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean; opml?: boolean };
+type Mode = { feeds?: typeof FEEDS; expired?: boolean; nameOk?: boolean; httpsBase?: string; addPage?: boolean };
 
 async function mount(page: Page, mode: Mode = {}) {
   const posts: unknown[] = [];
@@ -38,8 +38,8 @@ async function mount(page: Page, mode: Mode = {}) {
     if (url.pathname === `/api/v1/app/pairing/${TOKEN}`) {
       if (mode.expired) return route.fulfill({ status: 404, json: { error: 'Not found', status: 404 } });
       return route.fulfill({ json: {
-        ipBase: IP_BASE, nameBase: NAME_BASE, healthPath: '/api/v1/health', expiresAt: '2026-12-19T12:10:00Z',
-        feeds: mode.feeds ?? FEEDS, opmlPath: mode.opml === false ? null : `/opml/modified.opml?key=${KEY}`,
+        ipBase: mode.httpsBase ?? IP_BASE, nameBase: mode.httpsBase ? null : NAME_BASE, healthPath: '/api/v1/health', addPage: mode.addPage ?? false, expiresAt: '2026-12-19T12:10:00Z',
+        feeds: mode.feeds ?? FEEDS,
       } });
     }
     const art = url.pathname.match(/^\/api\/v1\/feeds\/([^/]+)\/artwork$/);
@@ -64,6 +64,10 @@ async function mount(page: Page, mode: Mode = {}) {
 
 const subscribeHrefs = (page: Page) => page.locator('a:has-text("Subscribe")').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute('href')));
 
+const HTTPS_BASE = 'https://relay.example.com/t/abc123';
+const IOS_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const INSTRUCTION = 'Tap Copy. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste the address.';
+
 const SCHEME = process.env.PAIR_SHOTS_DARK ? 'dark' : 'light';
 
 test.describe('pairing page', () => {
@@ -75,17 +79,17 @@ test.describe('pairing page', () => {
     await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
     for (const href of await subscribeHrefs(page)) expect(href).toContain('192.0.2.10:8000/');
     for (const href of await subscribeHrefs(page)) expect(href).not.toContain('example-mac.local');
-    await expect(page.getByRole('link', { name: 'All feeds as one file (OPML)' })).toHaveAttribute('href', `${IP_BASE}/opml/modified.opml?key=${KEY}`);
     expect(nameHits).toEqual(['/api/v1/health']);
     await expect.poll(() => posts).toEqual([{ address: 'ip' }]);
+    await expect(page.getByText(/opml/i)).toHaveCount(0);
     await shoot(page, `feeds-${SCHEME}-${page.viewportSize()!.width}`, 'pair');
+    await shoot(page, `pair-${page.viewportSize()!.width}`);
   });
 
   test('links use the name when it answers', async ({ page }) => {
     const { posts } = await mount(page, { nameOk: true });
     await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
     for (const href of await subscribeHrefs(page)) expect(href).toContain('example-mac.local:8000/');
-    await expect(page.getByRole('link', { name: 'All feeds as one file (OPML)' })).toHaveAttribute('href', `${NAME_BASE}/opml/modified.opml?key=${KEY}`);
     await expect.poll(() => posts).toEqual([{ address: 'name' }]);
   });
 
@@ -99,9 +103,8 @@ test.describe('pairing page', () => {
   });
 
   test('empty state', async ({ page }) => {
-    await mount(page, { feeds: [], opml: false });
+    await mount(page, { feeds: [] });
     await expect(page.getByText('No feeds yet. Add a podcast in MinusPod on your Mac first.')).toBeVisible();
-    await expect(page.getByRole('link', { name: /OPML/ })).toBeHidden();
     await shoot(page, `empty-${SCHEME}-${page.viewportSize()!.width}`, 'pair');
   });
 
@@ -116,7 +119,7 @@ test.describe('pairing page', () => {
     await mount(page);
     await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
     const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-    for (const el of await page.locator('.feed .btn, #opml').all()) {
+    for (const el of await page.locator('.feed .btn').all()) {
       const box = (await el.boundingBox())!;
       if (coarse) { expect(box.height).toBeGreaterThanOrEqual(44); expect(box.width).toBeGreaterThanOrEqual(44); }
     }
@@ -156,5 +159,83 @@ test.describe('pairing page', () => {
       expect(b.width).toBeGreaterThanOrEqual(44);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test.describe('https addresses', () => {
+    test('Android nests the https address after pcast://', async ({ page }) => {
+      await mount(page, { httpsBase: HTTPS_BASE });
+      await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+      expect((await subscribeHrefs(page))[0]).toBe(`pcast://${HTTPS_BASE}/example-podcast?key=${KEY}`);
+      await expect(page.getByText(INSTRUCTION)).toHaveCount(0);
+      await shoot(page, `android-https-${page.viewportSize()!.width}`, 'https-links');
+    });
+
+    test.describe('on iOS', () => {
+      test.use({ userAgent: IOS_UA });
+
+      test('has no Subscribe link, Copy is primary and the steps show once', async ({ page }) => {
+        await mount(page, { httpsBase: HTTPS_BASE });
+        await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+        await expect(page.locator('a:has-text("Subscribe")')).toHaveCount(0);
+        await expect(page.locator('.feed .btn')).toHaveCount(FEEDS.length);
+        await expect(page.locator('.feed .btn-primary')).toHaveCount(FEEDS.length);
+        await expect(page.locator('.feed').first().getByRole('button', { name: 'Copy' })).toHaveClass(/btn-primary/);
+        await expect(page.getByText(INSTRUCTION)).toBeVisible();
+        for (const el of await page.locator('.feed .btn').all()) {
+          expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        const cp = (await page.locator('.feed .btn').first().boundingBox())!;
+        console.log(`TARGETS ios-https ${page.viewportSize()!.width} copy ${cp.width}x${cp.height}`);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await shoot(page, `ios-https-${page.viewportSize()!.width}`, 'https-links');
+      });
+
+      test('keeps podcast:// on an http address', async ({ page }) => {
+        await mount(page);
+        await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+        expect((await subscribeHrefs(page))[0]).toBe(`podcast://192.0.2.10:8000/example-podcast?key=${KEY}`);
+      });
+    });
+
+    test.describe('with the relay add page', () => {
+      const addHref = (slug: string) => `https://relay.example.com/add#${HTTPS_BASE}/${slug}?key=${KEY}`;
+
+      const check = async (page: Page, shotName: string) => {
+        await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+        expect((await subscribeHrefs(page))[0]).toBe(addHref('example-podcast'));
+        await expect(page.locator('.feed .btn-primary')).toHaveCount(FEEDS.length);
+        await expect(page.locator('.feed').first().getByRole('button', { name: 'Copy' })).toHaveClass(/btn-secondary/);
+        await expect(page.getByText(INSTRUCTION)).toHaveCount(0);
+        const first = page.locator('.feed').first();
+        const sub = (await first.getByRole('link', { name: 'Subscribe' }).boundingBox())!;
+        const cp = (await first.getByRole('button', { name: 'Copy' }).boundingBox())!;
+        for (const el of await page.locator('.feed .btn').all()) {
+          expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        console.log(`TARGETS ${shotName} ${page.viewportSize()!.width} subscribe ${sub.width}x${sub.height} copy ${cp.width}x${cp.height}`);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        await shoot(page, `${shotName}-${page.viewportSize()!.width}`, 'add-page');
+      };
+
+      test('Subscribe opens the add page on Android and Copy stays secondary', async ({ page }) => {
+        await mount(page, { httpsBase: HTTPS_BASE, addPage: true });
+        await check(page, 'pair-android');
+      });
+
+      test.describe('on iOS', () => {
+        test.use({ userAgent: IOS_UA });
+
+        test('Subscribe opens the add page and the Apple Podcasts steps are gone', async ({ page }) => {
+          await mount(page, { httpsBase: HTTPS_BASE, addPage: true });
+          await check(page, 'pair-ios');
+        });
+      });
+
+      test('an http base never uses the add page', async ({ page }) => {
+        await mount(page, { addPage: true });
+        await expect(page.locator('.feed')).toHaveCount(FEEDS.length);
+        expect((await subscribeHrefs(page))[0]).toBe(`pcast://192.0.2.10:8000/example-podcast?key=${KEY}`);
+      });
+    });
   });
 });

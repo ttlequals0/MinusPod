@@ -142,10 +142,13 @@ point the instance at a self-hosted copy.
 - API tokens cannot change it.
 - Settings asks you to confirm before it saves a different server.
 - A redirect from the server is a failed request.
-- Changing it downloads the patterns again at the next sync. Changing the host
-  also discards votes and submissions that have not been sent. Patterns the
-  new server does not list are removed at the next sync, except ones you
-  protected or edited.
+- Changing it downloads the patterns again at the next sync. Patterns the
+  new server does not list are removed then, except ones you protected or
+  edited.
+- Changing the host also discards votes and submissions that have not been sent
+  and clears the instance ID. It drops Receive and contribute to Receive only,
+  so nothing is submitted to the new server under the old identity. Choosing
+  Receive and contribute again makes a new ID.
 
 ## Receiving patterns
 

@@ -58,8 +58,10 @@ Mac app pairing routes (404 unless the server was started by the macOS app). Non
 
 - `POST /api/v1/app/pairing` - Mint a 10-minute pairing token. Launcher only: the TCP peer must be loopback and `X-MinusPod-Launcher-Secret` must match, else 403. Returns 201 with `token`, `expiresAt` and `path` (`/pair/<token>`). Only a hash of the token is stored.
 - `GET /api/v1/app/pairing` - Same guard. Returns `ipPaired`, true once any phone reported that it uses the Mac's IP address.
-- `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `expiresAt`, `feeds` (`slug`, `title`, `path`) and `opmlPath` (null while feed auth is off). Paths are relative to a base and carry `?key=` while feed auth is on. 404 for an unknown or expired token.
+- `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `addPage`, `expiresAt`, and `feeds` (`slug`, `title`, `path`). `addPage` is true when Culvert is usable and the relay reports contract 0.2.0 or newer, so a phone can be sent to `https://<relay host>/add#<feed address>`. Paths are relative to a base and carry `?key=` while feed auth is on. While Culvert is on and usable, `ipBase` is the remote address, `nameBase` is null and the paths are the remote ones. 404 for an unknown or expired token.
 - `POST /api/v1/app/pairing/{token}/address` - Body `{"address": "ip"}` or `{"address": "name"}`. Returns 204. `ip` sets the flag that `ipPaired` reports; `name` never clears it. 400 for another body.
+- `GET /api/v1/app/culvert` - Same launcher guard. Returns `enabled` and the Culvert connection `state` (`disabled` while off, `unknown` when no worker reports).
+- `POST /api/v1/app/culvert/reconnect` - Same guard. Asks the Culvert client to reconnect. A client in a reconnect wait skips the rest of it. A live connection is pinged and kept, with its streams, when the relay answers within 5 s; otherwise it is replaced at once. Returns 202 `{"requested": true}`, or 200 `{"requested": false}` while Culvert is off. A relay-imposed wait (limited, version not supported) is kept.
 
 The phone page itself is `GET /pair/<token>` (not under `/api/v1`), served only while the token is live.
 
@@ -99,6 +101,7 @@ Key endpoints:
 - `POST /api/v1/feeds/import-opml` - Import feeds from OPML file. Leading and trailing whitespace is stripped from each feed URL; one still holding whitespace or a control character is listed under `failed`
 - `GET /api/v1/feeds/export-opml?mode=original|modified` - Export feeds as OPML (original or ad-free URLs). Optional `slugs=a,b` filters the export
 - `POST /api/v1/feeds/export-opml?mode=original|modified` - Export selected feeds; send `{"slugs":["a","b"]}` in the JSON body
+  - Both take `address=local|remote` (default `local`). `remote` writes the Culvert addresses and needs `mode=modified`: 400 otherwise, and 409 with code `culvert_not_active` while Culvert is not active.
 - `POST /api/v1/feeds/refresh-artwork` - Re-render every feed's cover art (used after toggling the cover-art badge or swapping the badge asset)
 - `GET /api/v1/feeds/problems` - Feeds with 3 or more refresh failures in a row, worst first. A token can read it.
   - Each entry has `slug`, `title`, `host` (scheme and host only), `consecutiveFailures`, `errorKind`, a plain `message`, a scrubbed `detail`, `failingSince`, `lastSuccessAt` and `nextRetryAt`.
@@ -116,7 +119,8 @@ Key endpoints:
   - The Data API key is write-only (`apiKeyConfigured` in responses).
   - A generated SponsorBlock ID cannot be cleared or replaced: `PUT` with `sbUserId` returns 409 `error: "generated"` while one is stored, and `sbUserIdGenerated` reports it.
   - `ceilingLlmFallback` (boolean, default true) decides what happens when the watch ceiling passes with no marks: true runs the LLM pipeline, false serves the episode as published. It has no effect while `llmFallback` is on, which the read-only `ceilingLlmFallbackApplies` reports.
-- `GET/PUT /api/v1/settings/gpodder` - Read or update the gPodder sync settings: `enabled`, `serverUrl`, `username`, `deviceId`, `targetDevices`, `syncSubscribed`, `syncYoutube`, `syncLocal`, `syncRecents`, `replaceOriginals`, `settleSeconds` (0-600), `fullCheckHours` (0-168).
+- `GET/PUT /api/v1/settings/gpodder` - Read or update the gPodder sync settings: `enabled`, `serverUrl`, `username`, `deviceId`, `targetDevices`, `syncSubscribed`, `syncYoutube`, `syncLocal`, `syncRecents`, `replaceOriginals`, `address` (`local` or `remote`), `settleSeconds` (0-600), `fullCheckHours` (0-168).
+  - `address` picks which feed addresses are pushed. Changing it re-pushes on the next run. With `remote` and Culvert not active, nothing new is pushed, nothing is removed, it does not fall back to local, and `status.warning` is `culvert_inactive`. A reset of the Culvert address replaces the pushed addresses on the next run.
   - The password is write-only (`passwordConfigured` in responses; an empty string clears it). Responses include `feedAuthEnabled`, `status` and `defaults`.
   - `PUT` makes the next sync run at once. It returns:
     - 400 with the field named.
@@ -127,7 +131,8 @@ Key endpoints:
 - `POST /api/v1/settings/gpodder/test` - Check the saved server credentials. Always 200; read `ok`. A redirect is reported, not followed (10 per minute)
 - `GET /api/v1/settings/gpodder/devices` - Devices on the sync server as `devices`. 400 when the connection is not saved, 502 when the server refuses, redirects or is unreachable (10 per minute)
 - `POST /api/v1/settings/gpodder/sync` - Sync now. Returns `ran`, `ok`, `detail` (`ok` or a reason code) and `devices` (an object keyed by device id with `added`, `removed`, `error`). It answers 200 with `ran: false` when sync is off or blocked, and 409 while a sync is already running (10 per minute)
-- `GET/PUT /api/v1/settings/audiobookshelf` - Read or update the Audiobookshelf sync settings (MinusPod to Audiobookshelf, off by default): `enabled`, `serverUrl`, `libraryId`, `folderId`, `syncSubscribed`, `syncYoutube`, `syncLocal`, `maxEpisodesToKeep` (0-1000, 0 keeps all), `removeOnDelete`.
+- `GET/PUT /api/v1/settings/audiobookshelf` - Read or update the Audiobookshelf sync settings (MinusPod to Audiobookshelf, off by default): `enabled`, `serverUrl`, `libraryId`, `folderId`, `syncSubscribed`, `syncYoutube`, `syncLocal`, `maxEpisodesToKeep` (0-1000, 0 keeps all), `removeOnDelete`, `address` (`local` or `remote`).
+  - `address` picks which feed and episode addresses are handed to Audiobookshelf; a change updates the feed URL of items already created. With `remote` and Culvert not active, nothing is created, fixed or removed and `status.warning` is `culvert_inactive`.
   - The API key is write-only (`apiKeyConfigured` in responses, true only while the key decrypts; `apiKey` null or an empty string clears it). Responses include `feedAuthEnabled`, `status` and `defaults`. The token must belong to an admin user.
   - Turning `enabled` on records the enable time; only episodes that finish processing after it are handed over. A feed's `audiobookshelfSyncExcluded` (feed GET and PATCH) opts it out.
   - `PUT` returns 400 with the field named, 400 when `serverUrl` changes without a non-empty `apiKey` in the same request, and 409 when the key cannot be stored. Plain `http://` is allowed for localhost, private or loopback IPs and host names that resolve only to private addresses.
@@ -495,6 +500,7 @@ Key endpoints:
 - `GET /api/v1/changelog` - Released changelog sections, newest first (`limit` 1 to 50, default 10, larger values clamp). Optional `since` X.Y.Z keeps only newer sections; 400 on a malformed `since` or `limit` below 1. Drives the What's new dialog
 - `GET /api/v1/system/status` - Active Podping node, per-node HTTP status, and manual check progress. Also includes worker-scoped SQLite WAL, checkpoint, transaction and busy diagnostics.
   - `patternServer`: null while AdSieve consent is unset or `neither`. Otherwise `mode`, `reachable`, `reachableDetail` (a fixed reason when `reachable` is false), `checkedAt`, `lastSuccessAt`, `lastChanged`, `holdUntil`, `holdSince` and `outboxCount`. It also holds `contractCompatible` (true, false, or null while the server's version is unknown) and `writesPaused` (true while a version mismatch pauses submitting and voting). Cached for 15 seconds.
+  - `culvert`: `enabled` and `status`, the same connection status as `GET /api/v1/settings/culvert` (no secret, token or digest). `status.state` is `disabled` while Culvert is off.
   - `?probe=1` lets the read check the AdSieve server. When the last check is over 5 minutes old, consent allows and no rate-limit hold is active, it sends one `GET /health/ready`. It sends at most one every 5 minutes per worker process and records the result.
     - The read waits at most 5 seconds. A slower check finishes in the background and shows on the next read.
     - The request times out after 4 seconds each for connecting, for the headers and for the body.
@@ -527,6 +533,15 @@ Key endpoints:
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
+- `GET /api/v1/settings/culvert` - The Culvert (feed relay) state: `enabled`, `serverUrl`, `defaultServerUrl`, `identityExists`, `identityState` (`ok`, `missing`, `partial`, `unreadable`), `cryptoReady`, `active` (on and usable), `feedAuthEnabled` and `status`. The route token, instance secret and slug key are never returned.
+  - `status` is the relay connection as the background leader last reported it, identical from every worker: `state` (`disabled`, `connecting`, `connected`, `reconnecting`, `offline`, `limited`, `address_lost`, `secret_rejected`, `in_use_elsewhere`, `version_not_supported`, or `unknown` when Culvert is on and the leader has not reported for 90 seconds), `lastError` (short code), `lastConnectedAt`, `idleExpiryDays`, `rotationPending`, `addPage` (true while Culvert is on and the relay last reported contract 0.2.0 or newer, so it serves the `/add` page; false for an older or unknown contract), `expiresAt` (while Culvert is off with a stored address: last connect plus idle expiry, `null` when unknown) and `rotation` (the latest secret rotation request: `status`, `outcome`, `reason`, `requestedAt`, `finishedAt`).
+- `POST /api/v1/settings/culvert/enable` - Turn Culvert on. It creates the address when none exists and turns Authenticated feeds on if they are off (`feedAuthTurnedOn` in the response; local feed URLs then gain a key). Idempotent. 409 with code `crypto_unavailable` when secret encryption is not set up, or `identity_partial` / `identity_unreadable` when the stored address cannot be used; nothing is generated then. Limited to 10/hour.
+- `POST /api/v1/settings/culvert/disable` - Turn Culvert off and keep the address. Limited to 10/hour.
+- `PUT /api/v1/settings/culvert/server-url` - Set the relay server with body `{"serverUrl": "https://culvert.example.com", "confirm": true}`. A different server creates a new address, so an existing address needs `confirm: true`; without it the answer is 409 with code `reset_required`. 400 for an invalid URL. Limited to 10/hour.
+- `POST /api/v1/settings/culvert/rotate-secret` - Replace the instance secret; the address and remote URLs do not change. Returns 202 at once and the leader does the work; read `status.rotation` for the outcome. 409 with code `not_connected` unless Culvert is connected, or `rotation_busy` while one is queued or running. Session only. Limited to 5/hour.
+- `POST /api/v1/settings/culvert/reset-address` - Create a new address with body `{"confirm": true}`; every remote URL changes. 400 with code `confirm_required` without it. Limited to 5/hour.
+  - Enable, disable, server-url, rotate-secret and reset-address are session only (an API token gets 403): they change what is exposed through a public relay or invalidate every remote URL. The read route is open to tokens because it holds no secret.
+  - Turning `feedAuthEnabled` off with `PUT /api/v1/settings/ad-detection` while Culvert is on is a 409 with code `feed_auth_required_by_culvert`. New installs start with Authenticated feeds on; an upgrade never changes the setting.
 - `PUT /api/v1/settings/base-url` - Save the public feed address with body `{"baseUrl": "http://your-server:8000"}`; it applies without a restart. It answers 400 for an invalid address and 409 while the `BASE_URL` environment variable is set, and is limited to 30/hour. Session only (an API token gets 403). Each change is logged with the old and new address. The effective value and its source (`baseUrlSource`: `env`, `saved`, `app` or `default`) are also in `settings` of `GET /api/v1/system/status`.
 - `GET/PUT /api/v1/settings/retention` - Get or update retention configuration. Omitted fields keep their value. See [Unfetched-episode retention](configuration.md#unfetched-episode-retention).
   - `retentionDays`: how long the processed audio survives.
@@ -668,7 +683,7 @@ Both frames also carry two more blocks:
 - `patternServer`: `{"holdUntil": "...", "holdSince": "..."}` while the AdSieve pattern server rate limit is active, null otherwise. It is separate from `hold` and never pauses the queue.
 - `failover`: `{"active": ["llm-a"], "targets": {"llm-a": {"active": true, "source": "auto", "since": "2026-01-01T12:00:00Z"}, "llm-b": {...}, "transcriber": {...}}}`. `active` lists the targets currently on their failover configuration. `targets` gives every target's state regardless. See [Failover](failover.md) for what drives a switch.
 
-`GET /api/v1/system/status` additionally carries `failover.targets` (with the `configured` flag) and `failover.probes` (the health-probe results behind auto-trigger and auto-recovery).
+`GET /api/v1/system/status` carries an `llm` block built from recorded state, with no LLM call: `configured`, the detection `provider` and `model`, `breaker` (`state` and `retryAfterSeconds`), `lastCall` (`at`, `outcome`, `provider`, `model` and the exception class `errorClass` of a failure) and `reviewer` (`enabled`, `canRun`, `recommended`). The last call comes from the shared call ledger, so every worker agrees. The circuit breaker is per worker process, so `breaker` is what the answering worker knows. The response also carries `failover.targets` (with the `configured` flag) and `failover.probes` (the health-probe results behind auto-trigger and auto-recovery).
 
 ### API tokens
 
@@ -691,12 +706,16 @@ curl -H "Authorization: Bearer mp_your-token-here" \
 - `GET /api/v1/auth/tokens` lists active tokens (id, name, prefix, `createdAt`, `lastUsedAt`). `DELETE /api/v1/auth/tokens/{id}` revokes one and `DELETE /api/v1/auth/tokens` revokes all of them (session only). `lastUsedAt` updates at most every 5 minutes.
 - Changing the password revokes tokens unless the request sends `"revokeApiTokens": false` (`PUT /api/v1/auth/password`); the response reports `apiTokensRevoked`. Removing the password always revokes all of them. `DELETE /api/v1/auth/tokens` revokes them without a password change.
 
+Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-key responses) carry `feedUrl`, the local address, and `remoteFeedUrl`, the Culvert address, which is `null` while Culvert is not active.
+
 ### Public feed-domain routes
 
 A handful of routes live on the feed domain itself, outside `/api/v1`, and are not part of the OpenAPI spec. They are the served RSS feed at `/{slug}`, episode audio at `/episodes/{slug}/{episodeId}.mp3`, transcripts and chapters (`.vtt`, `/chapters.json`), feed cover art at `/{slug}/cover-minuspod.jpg`, and:
 
 - `GET /episodes/{slug}/{episodeId}/artwork` - Serve a cached per-episode cover. Sends an `ETag` and `Cache-Control: no-cache`. This is the URL a local feed's per-item `<itunes:image>` points at.
   - Local-feed episodes get one whenever an upload, import or embedded-artwork extraction cached one. It never fetches on demand: 404 if nothing is cached.
+
+A request that arrives through Culvert gets the same documents with every link to this instance rewritten to the remote form: the Culvert base replaces the local base and each show slug becomes its 16-character hash. This covers the RSS feed (enclosures, covers, transcript, chapters and episode artwork links), and `chapters.json` chapter images. The cached feed is not changed, and the local response is the same as before. Responses served through Culvert carry their own `ETag`, so a shared cache never confuses them with the local copy. Links to the admin UI, such as the review links some feeds put in episode notes, stay local.
 
 All of these are gated by the feed auth key the same way as the RSS feed itself when Authenticated feeds is on; see [Security > Authenticated feeds](security-and-storage.md#authenticated-feeds-optional).
 

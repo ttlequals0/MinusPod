@@ -43,6 +43,9 @@ docs:
   security-and-storage:
     title: "MinusPod security, remote access and backups"
     description: "Local access by podcast app, remote access through an optional Cloudflare tunnel, login lockout, backups, storage and custom ad markers."
+  culvert:
+    title: "Culvert (Beta): a public feed address with no open port"
+    description: "A public MinusPod feed address through a relay, with no open port. What it does, privacy, remote addresses, connection states, backups and troubleshooting."
   audio-cues:
     title: "Audio cue detection: catching ad-break chimes"
     description: "Some shows play a chime or stinger around an ad break. Set up per-feed cue templates, run the find-audio-cues scan and tune the settings."

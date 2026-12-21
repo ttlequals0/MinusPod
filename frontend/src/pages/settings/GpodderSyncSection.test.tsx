@@ -23,7 +23,7 @@ vi.mock('../../api/gpodder', async (orig) => ({
 
 const defaults: GpodderWritable = {
   enabled: false, serverUrl: '', username: '', deviceId: 'minuspod', targetDevices: [],
-  syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false,
+  syncSubscribed: true, syncYoutube: true, syncLocal: false, syncRecents: false, replaceOriginals: false, address: 'local',
   settleSeconds: 30, fullCheckHours: 24,
 };
 

@@ -254,3 +254,9 @@ def test_give_up_stamp_skips_a_row_whose_feed_was_deleted():
         metadata._run_batch(db)
     db.upsert_episode.assert_called_once()
     err.assert_not_called()
+
+
+def test_fill_fields_caps_a_huge_description():
+    from utils.text import MAX_DESCRIPTION_BYTES
+    fields = metadata.fill_fields({'title': 'Mine'}, {'description': 'a' * 200_000})
+    assert len(fields['description'].encode('utf-8')) == MAX_DESCRIPTION_BYTES

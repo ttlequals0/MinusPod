@@ -8,11 +8,70 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.105.1] - 2026-12-20
+
+### Added
+
+- Culvert (feed relay), in Beta. Turn it on under Settings > Data and security > Culvert (feed relay) to give a server with no inbound access a public feed address. Podcast apps that fetch from their own servers, such as Pocket Casts, then need no tunnel, proxy or open port. MinusPod connects out to a relay and answers podcast app requests through that connection. It serves only what the feed-only port serves, GET and HEAD only, and never the web UI or API. Feeds and audio pass through the relay to reach the podcast app, and the prompt before turning it on says so. Nothing is served while the server is off. The official relay is `culvert.minuspod.app`, and the **Relay server** setting points MinusPod at your own. Culvert needs secret encryption. See [Culvert](https://minuspod.app/docs/culvert/).
+- Culvert settings show the connection state (connected, reconnecting, offline, limited, address lost, secret rejected, in use by another instance, relay version not supported), which shows under System status while Culvert is on, when the relay will forget an unused address, and the last error. **Reset to default** puts the relay server back to the default. **Reset address** creates a new address and changes every remote URL. **Rotate secret** replaces the secret and keeps every URL. Turning Culvert off keeps the address. MinusPod never creates a new address by itself.
+- Each feed has a remote feed address next to its local one. While Culvert is on, the copy button opens a menu with **Copy local feed** and **Copy remote feed**. The remote address replaces each show name with a hash. A QR button beside it opens a two-step dialog (iPhone or iPad, or Android) that shows a code for the remote address, drawn in the browser. Moving a subscription between the two addresses means adding it again in the podcast app.
+- OPML export can write remote addresses. The dashboard's Export OPML dialog and Settings > Data and security > Data management have a **Remote addresses (Culvert)** choice for modified feeds, and the file follows it.
+- First-run setup has a **Feed access** step with three choices: Culvert relay, My own address and Local network only. On the Mac app the step has two: Culvert relay (suggested) and Local network only.
+- Mac app: while Culvert is on, **Add to My Phone...** shows a page with remote addresses, so the feeds also work away from home. With **Allow Other Devices on My Network** off, the item opens the Feeds page, where each feed has a QR code.
+- Mac app: the menu bar status line shows the Culvert state while Culvert is on. The app keeps the Mac from idle sleep meanwhile (**Keep Mac Awake for Culvert**, on by default; the screen can still sleep, and a closed lid still sleeps the Mac unless it is on power with an external display) and asks Culvert to reconnect when the Mac wakes or its network changes.
+- gPodder sync and Audiobookshelf sync have a **Feed addresses** choice, local (Default) or remote. While Culvert is off, a target set to remote keeps what it pushed, sends nothing new and shows a warning.
+- API: `GET /api/v1/settings/culvert` (also the `culvert` field of `GET /api/v1/system/status`), and the session-only `POST /api/v1/settings/culvert/enable`, `POST /api/v1/settings/culvert/disable`, `PUT /api/v1/settings/culvert/server-url`, `POST /api/v1/settings/culvert/rotate-secret` and `POST /api/v1/settings/culvert/reset-address`. Feed objects, and the feed create and subscriber key responses, carry `remoteFeedUrl`. `GET` and `POST /api/v1/feeds/export-opml` take `address=local|remote`. `address` is a field of `/api/v1/settings/gpodder` and `/api/v1/settings/audiobookshelf`, whose `status` carries `warning`. `GET /api/v1/app/culvert` and `POST /api/v1/app/culvert/reconnect` are for the Mac app: they need the launcher secret and answer 404 unless the Mac app started the server. Turning `feedAuthEnabled` off while Culvert is on is a 409 with code `feed_auth_required_by_culvert`.
+- Culvert regularly tells the relay that MinusPod is still connected. When the server sleeps, podcast apps get an immediate "offline" answer instead of waiting 30 seconds, and MinusPod notices a dead connection after waking and reconnects. This needs a relay that supports it; with an older relay nothing changes.
+- New dependencies `websockets`, for the relay connection, and `qrcode.react` (ISC licence), which draws the QR code in the browser.
+
+### Changed
+
+- System health has an **LLM provider** row in place of the neutral Ad reviewer row. It shows the provider and model, when the last call ran and whether it worked, and the circuit breaker, with the reviewer state under it. A failed last call or an open breaker turns the badge to Warning. It uses recorded state and makes no LLM call. `GET /api/v1/system/status` has a new `llm` block.
+- Authenticated feeds is on by default for a new install. An existing install keeps the setting it had, and an upgrade does not change it.
+- Mac app: the download IP location lookup is on by default. It sends listener IP addresses to a lookup service. A choice you already made in Settings is kept, and installs outside the Mac app stay off.
+- When the relay has an add page, the phone links go through it. The QR dialog skips the phone choice and shows one code that opens `https://<relay host>/add` with the feed address after the `#`, where the page offers Copy link and a button for each podcast app. On the Mac app's Add to My Phone page, Subscribe opens that page on iPhone, iPad and Android, with Copy as the second button. Nothing after the `#` is sent to any server. `GET /api/v1/settings/culvert` and `GET /api/v1/system/status` report `status.addPage`, and the pairing response has `addPage`.
+- Turning Culvert on turns Authenticated feeds on if it was off, which changes local feed URLs once. The prompt says so first, and an OPML export lets you re-add the feeds. Authenticated feeds cannot be turned off while Culvert is on.
+- Every request through Culvert needs a feed key, whatever the Authenticated feeds or public processing setting says.
+- While review links in episode notes are on, the Culvert prompt says relayed feeds also show the local address and feed names. The Culvert guide lists this under what the relay operator can see.
+- Culvert no longer sends a response whose head would pass the relay's 64 KiB text frame limit, which made the relay drop the connection. That request gets a 502 and the connection stays up.
+- Culvert reconnects with backoff when the relay closes the connection with an internal error (close code 1011). The status shows `relay_error` while it retries.
+- Culvert logs the close code and reason when the relay connection drops, and the outcome of a secret rotation. Neither line carries a secret, a token or an address. The Mac app's log notes when it starts and stops holding off idle sleep.
+- Dependencies: anthropic 2.22.0, onnx-asr 0.13.0, rapidfuzz 4.0.0, soupsieve 4.1.5, idna 3.22, wavesurfer.js 8.1.2, msw 3.0.11, lucide-react 1.94.0, @tanstack/react-query 5.108.8 and swagger-ui-dist 5.36.0.
 
 ### Fixed
 
+- Copy buttons work on an iPhone or iPad when the web UI is opened over plain `http://` on the local network.
+- A transcript-differential gap is now released when detections from other stages cover at least half of it together, for example when the LLM reports one ad block as several back-to-back ads. Before, such a gap stayed held, and with hold for review off the ads were left in the episode (#1245).
 - Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
+- The YouTube section of Settings no longer takes several seconds to load the first time after the app starts. The bundled yt-dlp version is now read in the background at startup.
+
+### Removed
+
+- The OPML web address (`/opml/modified.opml` and `/opml/original.opml`) and the **Copy URL** action next to it are gone, along with the OPML link on the Mac app's Add to My Phone page. Both OPML lists now need a signed-in session. **Download file** (Settings > Data and security > Data management, and Export OPML on the dashboard) stays, with its local or remote address choice. The settings payload no longer has `opmlModifiedUrl`, `opmlOriginalUrl` or `remoteOpmlModifiedUrl`. The pairing response no longer has `opmlPath`.
+
+### Security
+
+- The phone subscribe links for remote feeds no longer send the feed key over plain `http://`. When the relay has no add page, on iPhone and iPad the QR code and the Add to My Phone page use the `https://` address as it is, with steps for Follow a Show by URL in Apple Podcasts, because Apple Podcasts turns every subscribe link into `http://`. On Android the link is `pcast://https://` and stays on https. Local `http://` addresses work as before.
+- First-run setup without a token now needs a direct connection: no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP` or `Via`) and a `Host` of `localhost` or a loopback IP. A request that reaches MinusPod through a same-host proxy or Docker bridge under a public or LAN name needs the setup token.
+- Changing the AdSieve server to a different host clears the instance ID and drops Receive and contribute to Receive only, so nothing is submitted to the new server under the old identity. Unsent votes and submissions were already discarded on a host change. Choosing Receive and contribute again makes a new ID. A path-only change keeps both.
+- Config import removes a saved key when the file moves its server to a different host without supplying a new key, and returns a warning. This covers the OpenAI-compatible and Ollama, secondary, failover, Whisper and System One providers, SMTP (host or port), and the AdSieve server (instance ID and contribute consent). The import preview marks these settings with "stored key will be cleared".
+- Config import leaves a provider, Whisper or System One server unchanged when its key is set by an environment variable and the file does not supply one, with a warning and a "not changed, key is set by the environment" mark in the preview. Servers that come from an environment variable are compared as they are in use.
+- Outbound requests are validated as the URL that is sent. A URL with a backslash, whitespace or control character in its host, such as `http://127.0.0.1\@203.0.113.7/`, is refused, on direct, unpinned and proxied requests and on redirects.
+- Culvert caps the numbers a relay sends when it connects: idle expiry at 3650 days, the flow-control window at 8 MiB, the chunk size at 1 MiB and never above the window, and concurrent streams at 16. Queued response bytes stay under 128 MiB. A response stream whose window stays closed is ended: the relay cancels it after 60 seconds and MinusPod gives up after 90 seconds if the relay has not. A stored out-of-range idle expiry is clamped when read, so the Culvert settings and System status no longer fail with a server error.
+- Config import rejects a feed website link that is not an http or https URL. A blank website link clears the field.
+- A feed key can no longer fetch the feed list. The OPML web address held every feed's upstream source URL behind the same key that plays episodes, so one leaked key exposed them all.
+- Upstream fetches that run while a request waits now have a total time limit. A HEAD check of an episode's audio stops after 15 seconds, a feed download after 60 seconds and a chapters file after 30 seconds, including a body that arrives slowly. A feed request that cannot get the feed's build lock within 30 seconds serves the cached feed, or answers 503 with `Retry-After` when there is none.
+- A server that never finishes sending response headers can no longer make fetches to every other host fail. Stalled requests are counted per host (2 at most, 32 overall), and a refresh skipped for that reason is not counted as a feed failure.
+- A publisher description made of very long runs of spaces or blank lines can no longer stall the app while it looks for chapter timestamps. Show notes keep their original spacing, and whitespace is collapsed only inside chapter parsing.
+- Episode descriptions are capped at 64 KiB on every path that stores one: feed refresh, YouTube feeds and local import.
+- Crafted input can no longer slow down description scrubbing, HTML stripping, search indexing or chapter title checks.
+- A malformed Podping event, such as a non-text address or an unparseable one, is skipped. It no longer stops the rest of that block from being processed.
+- A sponsor name the model reports must look like a brand before it is learned: at most 6 words and 60 characters, with only letters, digits, spaces and `& . ' - + !`. A name that fails is not stored as a sponsor, and a stored name that fails the check is no longer sent to the model in a prompt. Seed sponsors and already-known sponsors are not affected.
+- The detections list returns the signed-in audio path for the processed episode and no longer puts the feed key in `processedUrl`.
+- The history CSV export prefixes a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a single quote, so a spreadsheet does not run it as a formula.
+- Slug and episode id checks reject a trailing newline. Creating a cue with a non-finite start or end is refused with 400. Pricing sources with a non-finite or negative price are skipped.
+- Mac app: `server-console.log` is created readable by the owner only, and an existing file is tightened at the next start.
+
 
 ## [2.104.31] - 2026-12-19
 

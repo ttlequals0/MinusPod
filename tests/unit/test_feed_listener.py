@@ -12,7 +12,7 @@ bootstrap('feed_listener_test_')
 from api.auth_state import session_cookie_secure  # noqa: E402
 from main_app import app  # noqa: E402
 from main_app.routes import FEED_LISTENER_ENDPOINTS, PUBLIC_FEED_ENDPOINTS  # noqa: E402
-from utils.feed_listener import FEED_LISTENER_KEY, FeedListenerMiddleware  # noqa: E402
+from utils.feed_listener import CULVERT_KEY, FEED_LISTENER_KEY, FeedListenerMiddleware  # noqa: E402
 from utils.feed_port import parse_feed_port  # noqa: E402
 from utils.session_defaults import _default_session_cookie_secure  # noqa: E402
 
@@ -56,6 +56,8 @@ def test_parse_rejects_main_port():
     ({}, False),
     ({FEED_LISTENER_KEY: True, 'SERVER_PORT': str(MAIN_PORT)}, False),
     ({FEED_LISTENER_KEY: False, 'SERVER_PORT': str(FEED_PORT)}, True),
+    ({CULVERT_KEY: True, 'SERVER_PORT': str(MAIN_PORT)}, True),
+    ({CULVERT_KEY: 'yes', 'SERVER_PORT': str(MAIN_PORT)}, False),
 ])
 def test_feed_listener_flag_from_port_source(environ, expected):
     assert _probe(environ) is expected
@@ -101,7 +103,7 @@ def _assert_bare_404(resp):
 def test_allowlist_is_exactly_the_feed_endpoints():
     assert FEED_LISTENER_ENDPOINTS == {
         'serve_rss', 'serve_episode', 'serve_transcript_vtt', 'serve_chapters_json',
-        'serve_chapter_image', 'serve_episode_artwork', 'serve_opml', 'serve_minuspod_cover',
+        'serve_chapter_image', 'serve_episode_artwork', 'serve_minuspod_cover',
         'api.get_artwork',
     }
     assert FEED_LISTENER_ENDPOINTS <= set(app.view_functions)
@@ -125,6 +127,7 @@ def test_every_rule_is_blocked_unless_allowlisted_get_head(feed_client):
 @pytest.mark.parametrize('method,path', [
     ('GET', '/ui/'), ('GET', '/ui'), ('GET', '/'), ('POST', '/api/v1/auth/login'),
     ('GET', '/api/v1/health'), ('GET', '/health'), ('POST', '/api/v1/feeds/x/artwork'),
+    ('GET', '/opml/modified.opml'), ('GET', '/opml/original.opml?key=' + 'e' * 64),
     ('GET', '/static/ui/index.html'), ('GET', '/no/such/path'), ('GET', '/favicon.ico'),
     ('GET', '/api/v1/feeds/x/episodes/not-a-valid-id'),
     ('GET', '/api/v1/feeds/BAD SLUG!/episodes'),

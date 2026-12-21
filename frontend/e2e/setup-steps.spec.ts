@@ -28,7 +28,9 @@ async function assertContract(page: Page, label: string) {
     const box = (await el.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
-    if (coarse && (await el.getAttribute('role')) !== 'textbox') expect(box.height).toBeGreaterThanOrEqual(44);
+    // Inline links inside a sentence are exempt from the target rule.
+    const inlineLink = await el.evaluate((n) => n.tagName === 'A' && n.closest('p, li') !== null);
+    if (coarse && !inlineLink && (await el.getAttribute('role')) !== 'textbox') expect(box.height).toBeGreaterThanOrEqual(44);
     if (SHOTS) {
       const name = (await el.getAttribute('aria-label')) ?? (await el.innerText().catch(() => '')) ?? (await el.getAttribute('type'));
       appendFileSync(path.join(SHOTS, 'measurements.txt'), `${test.info().project.name} ${label} ${name || await el.getAttribute('type')}: ${box.width.toFixed(1)} x ${box.height.toFixed(1)}\n`);
@@ -48,7 +50,7 @@ test('generated token: help says to read the container log, then the steps follo
   await expect(page.locator('#setup-token-help')).not.toContainText('.env');
   await assertContract(page, 'password-generated');
   await submitPassword(page, 'generated-token');
-  await expect(page.getByRole('heading', { name: 'Feed address' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Feed access' })).toBeVisible();
   await expect(page.getByText('Password set.')).toHaveCount(0);
   expect(calls.some((c) => c.path === '/auth/password')).toBe(true);
 });
@@ -62,7 +64,7 @@ test('no token needed: only password fields, new password focused, no token word
   await expect(page.getByText(/token|docker compose|\.env/i)).toHaveCount(0);
   await assertContract(page, 'password-no-token');
   await submitPassword(page);
-  await expect(page.getByRole('heading', { name: 'Feed address' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Feed access' })).toBeVisible();
   expect(calls.find((c) => c.path === '/auth/password')).toBeTruthy();
 });
 
@@ -76,7 +78,7 @@ test('env token: the done screen asks for docker compose up -d', async ({ page }
   await expect(page.getByText(/restart MinusPod/)).toHaveCount(0);
   await assertContract(page, 'password-env-done');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Feed address' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Feed access' })).toBeVisible();
 });
 
 test('address step: prefilled with the page origin, saved, then the next step', async ({ page }) => {

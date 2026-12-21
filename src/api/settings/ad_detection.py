@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from flask import request
 from account_switch import attach_account_change, parse_choice, snapshot_account_identities
 from api import (
-    api, log_request, json_response, error_response,
+    api, log_request, json_response, error_response, coded_error_response,
     get_database,
 )
 from config import (
@@ -67,6 +67,7 @@ from llm_route import (
     SLOT_PRIMARY, SLOT_SECONDARY, resolved_stage_slot,
 )
 from tools.reviewer_calibration import calibration_revision, trigger_reviewer_calibration
+from utils.culvert_defaults import culvert_enabled
 from utils.gpu import cuda_available
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from api.auth_state import recheck_auth
@@ -878,28 +879,19 @@ def _apply_processing_flags(db, data):
         # subscribed app. Too much blast radius for lenient coercion.
         if not isinstance(enabled, bool):
             return error_response('feedAuthEnabled must be a boolean', 400)
-        # No-op guard: clearing every feed's etag is expensive enough that a
-        # repeated PUT with the current value must not trigger it.
-        if db.get_setting_bool('feed_auth_enabled', False) != enabled:
-            if enabled and not db.get_setting('feed_auth_key'):
-                # Lazy generation: first enable mints the key. Never logged.
-                from main_app.feed_auth import generate_feed_key
-                db.set_setting('feed_auth_key', generate_feed_key(),
-                               is_default=False)
-                logger.info("Generated feed auth key")
-            value = 'true' if enabled else 'false'
-            db.set_setting('feed_auth_enabled', value, is_default=False)
-            db.bump_gpodder_change()
-            # Clear conditional-GET validators so the scheduled refresher
-            # cannot 304-skip re-rendering served feeds with the new state.
-            common.after_commit(db.clear_all_podcast_etags)
-            logger.info(f"Updated feed auth to: {value}")
+        if (not enabled and culvert_enabled(db)
+                and db.get_setting_bool('feed_auth_enabled', False)):
+            return coded_error_response(
+                'Authenticated feeds cannot be turned off while Culvert is on. Turn Culvert off first.',
+                409, 'feed_auth_required_by_culvert')
+        common.apply_feed_auth_enabled(db, enabled)
 
     for payload_key, setting_key in (
             ('downloadHistoryEnabled', 'download_history_enabled'),
             ('downloadGeoLookupEnabled', 'download_geo_lookup_enabled')):
         if payload_key in data:
-            was_geo_on = db.get_setting_bool('download_geo_lookup_enabled', False)
+            was_geo_on = db.get_setting_bool(
+                'download_geo_lookup_enabled', coerce_bool_setting(registry_default('download_geo_lookup_enabled')))
             db.set_setting(setting_key, 'true' if data[payload_key] else 'false',
                            is_default=False)
             logger.info(f"Updated {setting_key} to: {data[payload_key]}")

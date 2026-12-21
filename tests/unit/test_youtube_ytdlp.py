@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -17,10 +18,12 @@ def _reset_module_state():
     ytdlp._baked_version = None
     ytdlp._booted = False
     ytdlp._fallback_for = None
+    ytdlp._warmup_thread = None
     yield
     ytdlp._baked_version = None
     ytdlp._booted = False
     ytdlp._fallback_for = None
+    ytdlp._warmup_thread = None
 
 
 class FakeStorage:
@@ -314,3 +317,65 @@ def test_baked_path_defaults_to_the_image_location():
 
 def test_baked_path_follows_minuspod_ytdlp_path():
     assert _baked_path_in_subprocess('/opt/example/yt-dlp') == '/opt/example/yt-dlp'
+
+
+def test_warmup_populates_the_cache_with_one_probe():
+    with patch.object(ytdlp, 'binary_version', return_value='2026.10.20') as probe:
+        ytdlp.start_baked_version_warmup().join(5)
+        assert ytdlp.baked_version() == '2026.10.20'
+    assert probe.call_count == 1
+
+
+def test_concurrent_callers_share_one_probe():
+    started, release = threading.Event(), threading.Event()
+
+    def slow(_path):
+        started.set()
+        release.wait(5)
+        return '2026.10.20'
+
+    results = []
+    with patch.object(ytdlp, 'binary_version', side_effect=slow) as probe:
+        warm = ytdlp.start_baked_version_warmup()
+        assert started.wait(5)
+        waiter = threading.Thread(target=lambda: results.append(ytdlp.baked_version()))
+        waiter.start()
+        release.set()
+        warm.join(5)
+        waiter.join(5)
+    assert results == ['2026.10.20']
+    assert probe.call_count == 1
+
+
+def test_warmup_swallows_a_raising_probe(caplog):
+    with patch.object(ytdlp, 'binary_version', side_effect=RuntimeError('boom')):
+        ytdlp.start_baked_version_warmup().join(5)
+    assert 'warm-up failed' in caplog.text
+
+
+def test_warmup_with_a_failed_probe_leaves_status_working():
+    db = MagicMock()
+    db.get_setting.return_value = None
+    with patch.object(ytdlp, 'binary_version', return_value=None) as probe:
+        ytdlp.start_baked_version_warmup().join(5)
+        assert ytdlp.status(db) == {'bakedVersion': None, 'version': None}
+    assert probe.call_count == 1
+
+
+def test_status_after_warmup_makes_no_subprocess_call():
+    db = MagicMock()
+    db.get_setting.return_value = None
+    with patch.object(ytdlp, 'binary_version', return_value='2026.10.20'):
+        ytdlp.warm_baked_version()
+    with patch.object(subprocess, 'run') as run:
+        assert ytdlp.status(db)['bakedVersion'] == '2026.10.20'
+    run.assert_not_called()
+
+
+def test_warmup_starts_one_thread_per_process():
+    with patch.object(ytdlp, 'binary_version', return_value='2026.10.20') as probe:
+        first = ytdlp.start_baked_version_warmup()
+        second = ytdlp.start_baked_version_warmup()
+        first.join(5)
+    assert second is first
+    assert probe.call_count == 1

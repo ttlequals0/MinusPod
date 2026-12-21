@@ -50,4 +50,18 @@ describe('exportOpml', () => {
     expect(options.method).toBe('GET');
     expect(options.body).toBeUndefined();
   });
+
+  it('adds address=remote to the request for Culvert addresses', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob(['<opml/>']),
+      headers: new Headers({ 'Content-Disposition': 'attachment; filename="minuspod-feeds-modified.opml"' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await exportOpml('modified', undefined, 'remote');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/feeds/export-opml?mode=modified&address=remote');
+  });
 });

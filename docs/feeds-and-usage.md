@@ -37,6 +37,8 @@ http://your-server:8000/your-feed-slug
 
 The web UI shows the feed URL and can copy it to the clipboard.
 
+With [Culvert](culvert.md) on, each feed also has a remote feed address that works from anywhere. The copy button then opens a menu with **Copy local feed** and **Copy remote feed**. A QR button beside the copy button shows a code for the subscribe link on an iPhone, iPad or Android phone. The OPML export has an address option to write remote addresses. A podcast app subscription is one URL, so moving a show between the two means adding it again in the app.
+
 ### Transcripts
 
 In **Settings > Transcripts and chapters**, enable **Generate VTT

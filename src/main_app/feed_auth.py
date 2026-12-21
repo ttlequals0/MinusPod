@@ -22,7 +22,7 @@ from feed_build_support import (  # noqa: F401
 )
 from flask import abort, g, request
 
-from utils.http import client_ip
+from utils.http import client_ip, redact_feed_credentials
 
 logger = logging.getLogger('podcast.feed')
 
@@ -82,6 +82,49 @@ def extract_key_from_cover_token(token):
     return candidate if KEY_RE.fullmatch(candidate) else None
 
 
+def feed_key_matches(db, args, kwargs) -> bool:
+    """True when the request carries the global or a valid subscriber key; memoised per request."""
+    signature = (tuple(args), tuple(sorted(kwargs.items())))
+    memo = getattr(g, '_feed_key_match', None)
+    if memo is not None and memo[0] == signature:
+        return memo[1]
+    matched = _feed_key_matches(db, args, kwargs)
+    g._feed_key_match = (signature, matched)
+    return matched
+
+
+def _feed_key_matches(db, args, kwargs) -> bool:
+    expected = db.get_setting('feed_auth_key')
+    supplied = (request.args.get('key')
+                or extract_key_from_cover_token(kwargs.get('token')))
+    # KEY_RE prefilter: compare_digest raises TypeError on non-ASCII input, which
+    # would turn a garbage ?key= into a 500 instead of the intended 401.
+    global_match = bool(
+        expected and supplied and KEY_RE.fullmatch(supplied)
+        and secrets.compare_digest(supplied, expected)
+    )
+    subscriber_key_id = (
+        supplied and SUBSCRIBER_KEY_RE.fullmatch(supplied)
+        and subscriber_key_id_for_asset(
+            db, kwargs.get('slug') or (args[0] if args else None),
+            kwargs.get('episode_id') or (args[1] if len(args) > 1 else None),
+            supplied,
+        )
+    ) or None
+    if subscriber_key_id:
+        g.subscriber_key_id = subscriber_key_id
+    return global_match or bool(subscriber_key_id)
+
+
+def refuse_unkeyed_feed_request(db, kwargs):
+    """401 unless the request carries a valid feed key; for requests that must be keyed whatever the settings say."""
+    if not feed_key_matches(db, (), kwargs):
+        logger.info(
+            f"{request.method} {redact_feed_credentials(request.path)} 401 no auth key "
+            f"provided or is invalid [{client_ip()}]")
+        abort(401)
+
+
 def require_feed_key(f):
     """Route decorator: 401 unless the request carries the active feed key.
 
@@ -93,34 +136,13 @@ def require_feed_key(f):
     def wrapper(*args, **kwargs):
         from main_app import db  # lazy: avoid import cycle at module load
 
-        if feed_auth_enabled(db):
-            expected = db.get_setting('feed_auth_key')
-            supplied = (request.args.get('key')
-                        or extract_key_from_cover_token(kwargs.get('token')))
-            # KEY_RE prefilter: compare_digest raises TypeError on non-ASCII
-            # input, which would turn a garbage ?key= into a 500 instead of
-            # the intended 401. Anything non-64-hex can never match anyway.
-            global_match = bool(
-                expected and supplied and KEY_RE.fullmatch(supplied)
-                and secrets.compare_digest(supplied, expected)
-            )
-            subscriber_key_id = (
-                supplied and SUBSCRIBER_KEY_RE.fullmatch(supplied)
-                and subscriber_key_id_for_asset(
-                    db, kwargs.get('slug') or (args[0] if args else None),
-                    kwargs.get('episode_id') or (args[1] if len(args) > 1 else None),
-                    supplied,
-                )
-            ) or None
-            if subscriber_key_id:
-                g.subscriber_key_id = subscriber_key_id
-            if not (global_match or subscriber_key_id):
-                # INFO, not WARNING: directory crawlers and cold clients
-                # without the key hit this, so it is expected traffic.
-                logger.info(
-                    f"{request.method} {request.path} 401 no auth key "
-                    f"provided or is invalid [{client_ip()}]")
-                abort(401)
+        if feed_auth_enabled(db) and not feed_key_matches(db, args, kwargs):
+            # INFO, not WARNING: directory crawlers and cold clients
+            # without the key hit this, so it is expected traffic.
+            logger.info(
+                f"{request.method} {redact_feed_credentials(request.path)} 401 no auth key "
+                f"provided or is invalid [{client_ip()}]")
+            abort(401)
         return f(*args, **kwargs)
 
     return wrapper

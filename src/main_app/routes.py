@@ -5,7 +5,6 @@ import logging
 import mimetypes
 import os
 import re
-import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -21,6 +20,7 @@ from werkzeug.utils import safe_join
 
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
+from culvert_urls import remote_address, rewrite_feed_links, to_remote
 from api import apply_url_prefix, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, live_token_expiry
 import pairing_tokens
@@ -50,7 +50,7 @@ from youtube import settings as yt_settings
 from youtube.feed import source_link as youtube_source_link
 from utils.constants import EpisodeStatus, REPROCESS_SOURCE_JIT
 from utils.episode_paths import published_episode_version
-from utils.safe_http import URLTrust, safe_head
+from utils.safe_http import ResponseDeadlineError, URLTrust, safe_head
 from utils.time import parse_iso_datetime, parse_iso_utc, utc_now_iso
 from utils.url import SSRFError
 from utils.validation import (
@@ -84,7 +84,9 @@ def _conditional_feed_response(body, mimetype):
     response = Response(data, mimetype=mimetype)
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['Cache-Control'] = 'private, no-cache'
-    response.set_etag(hashlib.sha256(data).hexdigest())
+    # Salted for relayed requests so a shared cache never confuses them with the local copy of the same feed.
+    salt = _CULVERT_ETAG_SALT if is_culvert_request() else b''
+    response.set_etag(hashlib.sha256(salt + data).hexdigest())
     return response.make_conditional(request)
 
 
@@ -99,16 +101,20 @@ from main_app.shared_state import episode_lookup_cache, episode_lookup_key, look
 # safe. Replaces the positional tuple from _get_components().
 from main_app import db, storage, rss_parser, status_service
 from main_app.feed_auth import (
-    KEY_RE, SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
+    SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
     feed_auth_enabled, require_feed_key,
 )
+from utils.feed_listener import is_culvert_request
 from utils.http import client_ip, redact_feed_credentials
-from utils.opml import build_opml_xml
 
 # Resolved once at registration time
 STATIC_DIR = None
 
 AWAITING_APPROVAL_RETRY_SECONDS = 1800
+RSS_BUILD_LOCK_WAIT_S = 30  # longest a feed request waits for another build before serving the cache or a 503
+RSS_BUSY_RETRY_AFTER_S = 30
+HEAD_UPSTREAM_DEADLINE_S = 15
+_CULVERT_ETAG_SALT = b'culvert\n'
 
 
 def _awaiting_approval_response(slug, episode_id):
@@ -126,6 +132,19 @@ def _on_served_address(rss: str, cached_base: str | None) -> str:
     if served == cached_base:
         return rss
     return rss.replace(cached_base + '/', served + '/')
+
+
+def _remote_address_or_503():
+    """The Culvert address for a relayed request; 503 while Culvert is off or its identity is unusable."""
+    address = remote_address(db)
+    if address is None:
+        abort(503)
+    return address
+
+
+def _on_remote_address(rss: str, cached_base: str | None) -> str:
+    """Re-point the served feed's links to this instance at the Culvert address; the cache is not touched."""
+    return rewrite_feed_links(rss, cached_base or get_base_url(), _remote_address_or_503())
 
 
 def _personalize_rss_for_subscriber(cached_rss: str) -> str:
@@ -173,7 +192,6 @@ PUBLIC_FEED_ENDPOINTS = frozenset({
     'serve_chapters_json',
     'serve_chapter_image',
     'serve_episode_artwork',
-    'serve_opml',
     'serve_minuspod_cover',
     'favicon',
     'apple_touch_icon',
@@ -345,11 +363,12 @@ def _head_upstream(slug, episode_id, original_url):
             # chain 6-8 redirects per asset request.
             max_redirects=HTTP_MAX_REDIRECTS_FEED,
             headers={'User-Agent': download_user_agent(db.get_podcast_by_slug(slug))},
+            deadline=time.monotonic() + HEAD_UPSTREAM_DEADLINE_S,
         )
     except SSRFError as e:
         feed_logger.warning(f"[{slug}:{episode_id}] SSRF blocked in HEAD upstream: {e}")
         abort(502)
-    except requests.exceptions.RequestException as e:
+    except (requests.exceptions.RequestException, ResponseDeadlineError) as e:
         feed_logger.warning(f"[{slug}:{episode_id}] HEAD upstream failed: {e}")
         abort(503)
 
@@ -735,7 +754,8 @@ def register_routes(app):
             if force_refresh or not cached_rss:
                 # No serveable cache (missing, BASE_URL mismatch, or feed-key
                 # mismatch): the client must wait for the synchronous refresh.
-                refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh)
+                refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh,
+                                 lock_timeout=RSS_BUILD_LOCK_WAIT_S)
                 cached_rss = storage.get_rss(slug)
                 cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
             else:
@@ -748,13 +768,15 @@ def register_routes(app):
 
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
-            return _conditional_feed_response(
-                _on_served_address(_personalize_rss_for_subscriber(cached_rss),
-                                   cached_base),
-                'application/rss+xml')
+            personalized = _personalize_rss_for_subscriber(cached_rss)
+            served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
+                      else _on_served_address(personalized, cached_base))
+            return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
-            abort(503)
+            busy = Response('', status=503)
+            busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
+            return busy
 
     @app.route('/episodes/<slug>/<episode_id>.mp3')
     @app.route('/episodes/<slug>/<episode_id>-v<int:requested_version>.mp3')
@@ -1021,13 +1043,15 @@ def register_routes(app):
         # is intentional. No credentials travel with the request.
         entries = public_chapters(chapters.get('chapters'))
         image_prefix = f'/episodes/{slug}/{episode_id}/chapter-images/'
-        supplied_key = request.args.get('key') if feed_auth_enabled(db) else None
+        remote = _remote_address_or_503() if is_culvert_request() else None
+        supplied_key = request.args.get('key') if (remote or feed_auth_enabled(db)) else None
         for chapter in entries:
             image = chapter.get('img')
             if (isinstance(image, str)
                     and image.startswith(image_prefix)
                     and is_chapter_image_filename(image[len(image_prefix):])):
-                chapter['img'] = served_base_url().rstrip('/') + image
+                chapter['img'] = (to_remote(image, get_base_url(), remote) if remote
+                                  else served_base_url().rstrip('/') + image)
                 if supplied_key:
                     chapter['img'] += '?' + urlencode({'key': supplied_key})
         body = {key: value for key, value in chapters.items() if key != ID3_CHAPTER_SOURCE_KEY}
@@ -1070,40 +1094,6 @@ def register_routes(app):
         response = image_response(*result)
         response.headers['Access-Control-Allow-Origin'] = '*'
         return response
-
-    @app.route('/opml/<mode>.opml')
-    @log_request_detailed
-    def serve_opml(mode):
-        """Serve the feed list as OPML for podcast apps' import-from-URL.
-
-        App-level (public feed domain). Auth is inlined, not the shared
-        @require_feed_key, because this route must 404 when feed auth is off
-        instead of serving keyless like the RSS routes. active_feed_key is read
-        once and drives everything, so a mid-request toggle cannot let a keyless
-        caller reach the keyed feed list.
-        """
-        if mode not in ('modified', 'original'):
-            abort(404)
-        key = active_feed_key(db)  # None when feed auth off or no key stored
-        if not key:
-            abort(404)
-        supplied = request.args.get('key') or ''
-        # KEY_RE prefilter: compare_digest raises on non-ASCII input.
-        if not (KEY_RE.fullmatch(supplied)
-                and secrets.compare_digest(supplied, key)):
-            # INFO for the same reason as require_feed_key: an unauthenticated
-            # OPML fetch is expected traffic, not an operator problem.
-            feed_logger.info(
-                f"GET {redact_feed_credentials(request.path)} 401 "
-                f"no auth key provided or is invalid "
-                f"[{client_ip()}]")
-            abort(401)
-        base_url = served_base_url()
-        xml = build_opml_xml(db.get_all_podcast_rows(), mode, base_url, key)
-        feed_logger.info(f"Served OPML via URL (mode={mode})")
-        # mimetype (not content_type): Werkzeug appends charset=utf-8 for
-        # text/*; passing the charset here too would double it.
-        return _conditional_feed_response(xml, 'text/xml')
 
     @app.route('/<slug>/cover-minuspod.jpg')
     @app.route('/<slug>/cover-minuspod-<token>.jpg')

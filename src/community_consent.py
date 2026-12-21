@@ -99,6 +99,10 @@ def save_server_url(db, url: str | None) -> None:
                 for key in (RETRY_AT_KEY, 'community_server_hold_until', 'community_server_hold_since',
                             'community_sync_failures', 'community_sync_rejected', 'community_sync_rejected_rules'):
                     db.clear_setting(key)
+                # The old identity must not follow a new host; the next opt-in mints a fresh ID.
+                db.clear_secret(INSTANCE_ID_KEY)
+                if get_consent(db) == CONSENT_CONTRIBUTE:
+                    apply_consent(db, CONSENT_RECEIVE)
             request_full_sync(db)
             for key in ('community_ad_scopes_version', CONTRACT_KEY, CONTRACT_CHECKED_KEY,
                         REACHABLE_KEY, REACHABLE_CHECKED_KEY, REACHABLE_DETAIL_KEY):

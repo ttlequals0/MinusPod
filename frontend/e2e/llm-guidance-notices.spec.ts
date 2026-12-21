@@ -44,7 +44,17 @@ async function mockApi(page: Page, s: Record<string, unknown>) {
     else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
-    else if (p === '/system/status') body = health;
+    else if (p === '/system/status') {
+      const configured = s.llmEnabled === true;
+      const enabled = (s.enableAdReview as { value: boolean }).value;
+      body = {
+        ...health,
+        llm: {
+          configured, provider: configured ? 'anthropic' : null, model: null, breaker: null, lastCall: null,
+          reviewer: { enabled, canRun: configured, recommended: configured && !enabled },
+        },
+      };
+    }
     else if (p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
     else if (p === '/feeds') body = { feeds: [feed], lastRefreshCompletedAt: null };
     else if (p === `/feeds/${SLUG}`) body = feed;
@@ -109,7 +119,7 @@ test('settings recommend the ad reviewer when an LLM is set and it is off', asyn
   const panel = page.getByRole('button', { name: /system health/i });
   await panel.scrollIntoViewIfNeeded();
   await panel.click();
-  await expect(page.getByText('off (recommended)')).toBeVisible();
+  await expect(page.getByText('Ad reviewer: off. Turning it on is recommended.')).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
   await shoot(page, `reviewer-health-row-${info.project.name}`);
 });

@@ -21,7 +21,7 @@ export interface ConfigImportPreview {
   previewToken: string;
   scope: 'everything' | 'global' | 'feeds';
   settings: string[];
-  changedSettings: { kind: 'setting'; key: string; secret: boolean }[];
+  changedSettings: { kind: 'setting'; key: string; secret: boolean; clearsCredential: boolean; blockedByEnvCredential: boolean }[];
   addedFeeds: string[];
   updatedFeeds: string[];
   skippedUnknownSettings: string[];

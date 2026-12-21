@@ -4,6 +4,8 @@ import os
 import threading
 from unittest.mock import MagicMock
 
+import pytest
+
 from tests.app_bootstrap import bootstrap
 
 bootstrap('rss_build_lock_test_')
@@ -152,3 +154,55 @@ def test_lock_file_is_not_feed_content():
         pass
     _, count = storage_mod._tree_stats(store.get_podcast_dir('feed-c'))
     assert count == 0
+
+
+def test_lock_wait_is_bounded_while_another_holder_has_it():
+    store = Storage()
+    with store.rss_build_lock('feed-bounded'):
+        outcome = []
+
+        def other():
+            try:
+                with store.rss_build_lock('feed-bounded', timeout=0.2):
+                    outcome.append('got')
+            except storage_mod.RssBuildLockTimeout:
+                outcome.append('timeout')
+
+        thread = threading.Thread(target=other)
+        thread.start()
+        thread.join(5)
+        assert outcome == ['timeout']
+    with store.rss_build_lock('feed-bounded', timeout=0.2):
+        pass
+
+
+def test_lock_wait_is_bounded_against_another_process():
+    store = Storage()
+    path = store.get_podcast_dir('feed-bounded-x') / '.rss-build.lock'
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        with pytest.raises(storage_mod.RssBuildLockTimeout):
+            with store.rss_build_lock('feed-bounded-x', timeout=0.2):
+                pass
+    finally:
+        os.close(fd)
+
+
+def test_a_refresh_that_cannot_get_the_lock_returns_busy_without_a_failure_record(monkeypatch):
+    monkeypatch.setattr(mf.db, 'get_podcast_row', lambda slug: {'slug': slug, 'title': 'T', 'source_url': 'https://example.com/f.xml'})
+    monkeypatch.setattr(mf.db, 'update_podcast', lambda *a, **k: None)
+    monkeypatch.setattr(mf, 'is_local_feed', lambda p: False)
+    monkeypatch.setattr(mf, 'is_recents_feed', lambda p: False)
+    monkeypatch.setattr(mf, 'is_youtube_feed', lambda p: False)
+    monkeypatch.setattr(mf, '_parse_backoff_remaining', lambda p: 0.0)
+    monkeypatch.setattr(mf.status_service, 'start_feed_refresh', lambda *a: None)
+    monkeypatch.setattr(mf.status_service, 'remove_feed_refresh', lambda *a: None)
+    fetch = MagicMock()
+    monkeypatch.setattr(mf.rss_parser, 'fetch_feed_conditional', fetch)
+    store = Storage()
+    monkeypatch.setattr(mf, 'storage', store)
+    with store.rss_build_lock('feed-busy'):
+        outcome = mf.refresh_rss_feed('feed-busy', 'https://example.com/f.xml', force=True, lock_timeout=0.2)
+    assert (outcome.success, outcome.status) == (False, 'failed')
+    fetch.assert_not_called()

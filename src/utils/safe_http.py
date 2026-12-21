@@ -27,6 +27,7 @@ import contextvars
 import enum
 import logging
 import os
+import re
 import threading
 import time
 from typing import Protocol
@@ -58,6 +59,10 @@ class IncompleteResponseError(Exception):
 
 class ResponseDeadlineError(Exception):
     """Raised when a streamed body is still arriving at the caller's deadline."""
+
+
+class StallBudgetExceeded(ResponseDeadlineError):
+    """Too many earlier requests to this host are still stalled; a local capacity skip, not a failure of the host."""
 
 
 class _WorkerAbandoned(ResponseDeadlineError):
@@ -158,8 +163,39 @@ def stream_to_file_capped(response, fh, max_bytes, *, already=0, chunk_size=8192
     return total
 
 
+_SCHEME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9+.\-]*:')
+_AUTHORITY_BAD_RE = re.compile(r'[\\\s\x00-\x1f\x7f-\x9f]')
+
+
+def _reject_ambiguous_authority(url: str) -> None:
+    """Refuse a backslash, whitespace or control character in the authority: parsers disagree on where it ends."""
+    stripped = url.strip()
+    rest = _SCHEME_RE.sub('', stripped, count=1)
+    if rest.startswith('\\') or rest.startswith('/\\'):
+        raise SSRFError("URL contains a backslash in its host")
+    if rest == stripped:
+        # No scheme: only a scheme-relative value has an authority; a path is checked as the next hop's URL.
+        if not rest.startswith('//'):
+            return
+    authority = re.split(r'[/?#]', rest.lstrip('/'), maxsplit=1)[0]
+    if _AUTHORITY_BAD_RE.search(authority):
+        raise SSRFError("URL contains a backslash, whitespace or control character in its host")
+
+
+def _sent_url(url: str) -> str:
+    """The URL requests will send, normalised by the parser it uses, so the validator and the sender agree."""
+    _reject_ambiguous_authority(url)
+    prepared = requests.PreparedRequest()
+    try:
+        prepared.prepare_url(url, None)
+    except requests.exceptions.RequestException:
+        raise SSRFError("URL contains an invalid host or port") from None
+    return prepared.url
+
+
 def _validate_for_tier(url: str, trust: URLTrust, private_hosts=None) -> None:
-    """Run the tier-appropriate SSRF validator. Raises ``SSRFError`` on reject."""
+    """Run the tier-appropriate SSRF validator on the URL as sent. Raises ``SSRFError`` on reject."""
+    url = _sent_url(url)
     if trust is URLTrust.OPERATOR_CONFIGURED:
         validate_base_url(url)
     elif trust is URLTrust.FEED_SOURCE_LISTED:
@@ -214,6 +250,9 @@ class _RevalidatingSession(requests.Session):
     def rebuild_auth(self, prepared_request, response):
         original_host = urlparse(response.request.url).hostname if response.request else None
         super().rebuild_auth(prepared_request, response)
+        location = response.headers.get('location')
+        if isinstance(location, str):
+            _reject_ambiguous_authority(location)
         target = prepared_request.url
         _reject_https_downgrade(response.url, target)
         _validate_for_tier(target, self._trust, self._private_hosts)
@@ -236,25 +275,46 @@ def new_revalidating_session(
 
 
 _DEADLINE_GRACE_S = 0.5
-# A server that drips headers keeps an abandoned worker alive; past this many, new deadline calls fail fast.
-_MAX_STALLED_WORKERS = 8
+# A server that drips headers keeps an abandoned worker alive. Stalls are counted per host so one slow
+# server cannot starve the rest; past its cap new deadline calls to that host fail fast, and a global cap backstops.
+_MAX_STALLED_PER_HOST = 2
+_MAX_STALLED_WORKERS = 32
+_SHARED_HOST = ''
 _stalled_workers = 0
+_stalled_by_host: dict[str, int] = {}
 _stalled_lock = threading.Lock()
 
 
-def _stalled(change: int) -> int:
+def _host_key(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or _SHARED_HOST).lower()
+    except ValueError:
+        return _SHARED_HOST
+
+
+def _stalled(change: int, host: str = _SHARED_HOST) -> None:
     global _stalled_workers
     with _stalled_lock:
         _stalled_workers += change
-        return _stalled_workers
+        count = _stalled_by_host.get(host, 0) + change
+        if count > 0:
+            _stalled_by_host[host] = count
+        else:
+            _stalled_by_host.pop(host, None)
 
 
-def _call_within_deadline(call, timeout: float, deadline: float | None, on_abandon=None):
+def _stall_budget_spent(host: str) -> bool:
+    with _stalled_lock:
+        return (_stalled_workers >= _MAX_STALLED_WORKERS
+                or _stalled_by_host.get(host, 0) >= _MAX_STALLED_PER_HOST)
+
+
+def _call_within_deadline(call, timeout: float, deadline: float | None, on_abandon=None, host: str = _SHARED_HOST):
     """Run call(socket_timeout) under a time.monotonic() deadline; an abandoned worker closes a late response, then on_abandon()."""
     if deadline is None:
         return call(timeout)
-    if _stalled(0) >= _MAX_STALLED_WORKERS:
-        raise ResponseDeadlineError("too many earlier requests are still stalled past their deadline")
+    if _stall_budget_spent(host):
+        raise StallBudgetExceeded("too many earlier requests to this host are still stalled past their deadline")
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ResponseDeadlineError("deadline passed before the request started")
@@ -271,7 +331,7 @@ def _call_within_deadline(call, timeout: float, deadline: float | None, on_aband
             outcome = {'error': exc}
         with lock:
             if box.get('abandoned'):
-                _stalled(-1)
+                _stalled(-1, host)
                 late = outcome.get('value')
                 if late is not None:
                     late.close()
@@ -287,17 +347,17 @@ def _call_within_deadline(call, timeout: float, deadline: float | None, on_aband
         with lock:
             if not box:
                 box['abandoned'] = True
-                _stalled(1)
+                _stalled(1, host)
                 raise _WorkerAbandoned("no response headers by the deadline")
     if 'error' in box:
         raise box['error']
     return box['value']
 
 
-def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call):
+def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call, url: str = ''):
     """Run the request; an owned session is closed here unless a stream succeeded, or by the worker when it was abandoned."""
     try:
-        response = _call_within_deadline(call, timeout, deadline, session.close if owned else None)
+        response = _call_within_deadline(call, timeout, deadline, session.close if owned else None, _host_key(url))
     except _WorkerAbandoned:
         raise
     except BaseException:
@@ -334,7 +394,7 @@ def safe_get(
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
     return _send(session, True, stream, timeout, deadline,
-                 lambda t: session.get(url, timeout=t, stream=stream, headers=headers, proxies=proxies))
+                 lambda t: session.get(url, timeout=t, stream=stream, headers=headers, proxies=proxies), url)
 
 
 def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
@@ -394,14 +454,13 @@ def safe_head(
     max_redirects: int = HTTP_MAX_REDIRECTS_API,
     timeout: float = HTTP_TIMEOUT_API,
     headers: dict | None = None,
+    deadline: float | None = None,
 ) -> requests.Response:
-    """HEAD ``url`` via a session that revalidates every redirect hop."""
+    """HEAD ``url`` via a session that revalidates every redirect hop; ``deadline`` as in ``safe_get``."""
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
-    try:
-        return session.head(url, timeout=timeout, headers=headers, allow_redirects=True)
-    finally:
-        session.close()
+    return _send(session, True, False, timeout, deadline,
+                 lambda t: session.head(url, timeout=t, headers=headers, allow_redirects=True), url)
 
 
 def safe_request(
@@ -430,7 +489,7 @@ def safe_request(
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
     return _send(session, owned, stream, timeout, deadline, lambda t: session.request(
-        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream))
+        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream), url)
 
 
 def safe_post(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,

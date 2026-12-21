@@ -170,3 +170,21 @@ def run_post_commit(buckets):
                 fn()
             except Exception:
                 logger.exception("Post-commit settings side effect failed")
+
+
+def apply_feed_auth_enabled(db, enabled: bool) -> bool:
+    """Turn Authenticated feeds on or off, minting the key when enabling without one; True when anything changed."""
+    needs_key = enabled and not db.get_setting('feed_auth_key')
+    if db.get_setting_bool('feed_auth_enabled', False) == enabled and not needs_key:
+        return False  # clearing every feed's etag is costly, so a repeat write is a no-op
+    if needs_key:
+        from main_app.feed_auth import generate_feed_key  # lazy: avoids an import cycle at load
+        db.set_setting('feed_auth_key', generate_feed_key(), is_default=False)
+        logger.info("Generated feed auth key")
+    value = 'true' if enabled else 'false'
+    db.set_setting('feed_auth_enabled', value, is_default=False)
+    db.bump_gpodder_change()
+    # Clear conditional-GET validators so the refresher re-renders served feeds with the new state.
+    after_commit(db.clear_all_podcast_etags)
+    logger.info(f"Updated feed auth to: {value}")
+    return True

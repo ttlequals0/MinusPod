@@ -6,6 +6,8 @@ import unicodedata
 
 from rapidfuzz import fuzz
 
+from sponsor_normalize import is_known_sponsor_name
+from utils.text import is_plausible_sponsor_name
 from utils.constants import (
     INVALID_SPONSOR_VALUES,
     INVALID_SPONSOR_CAPTURE_WORDS,
@@ -77,11 +79,17 @@ _SEED_SPELLINGS = {unicodedata.normalize('NFKC', name): name
                                 *(s['name'] for s in sponsor_seed())]}
 
 
+def seed_spelling(name):
+    """The seed sponsor's own spelling when `name` matches one exactly (NFKC), else None."""
+    return _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
+
+
 def prompt_sponsor_name(name, origin):
     """The sponsor name an LLM prompt may carry, or None for a name only a sync created."""
-    if origin != 'sync':
-        return name
-    return _SEED_SPELLINGS.get(unicodedata.normalize('NFKC', name or ''))
+    seed = seed_spelling(name)
+    if origin == 'sync':
+        return seed
+    return name if seed or is_plausible_sponsor_name(name) else None
 
 
 SEED_BRAND_NAMES = frozenset(
@@ -308,6 +316,10 @@ class SponsorService:
         # Display corrections are normalizations whose replacement has an uppercase
         # char ("Wegovy"); lowercase-only ones ("ag1") are matcher canonicalizations.
         self._cache_transcript_corrections = []
+
+    def is_known_sponsor_name(self, name):
+        """Whether `name` is already an active known sponsor, so the brand-shape check does not apply."""
+        return is_known_sponsor_name(self.db, name)
 
     def _refresh_cache_if_needed(self):
         """Cache for 5 minutes to avoid constant DB hits.

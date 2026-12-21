@@ -365,20 +365,20 @@ class TestCorrectivePassPerKey:
             # marker and the group snapshot covering it, then plant a legacy
             # customized row still flagged is_default=1.
             conn.execute(
-                "DELETE FROM schema_migrations WHERE name = 'env_backed_corrective:feed_auth_enabled'"
+                "DELETE FROM schema_migrations WHERE name = 'env_backed_corrective:artwork_watermark_enabled'"
             )
             conn.execute(
                 "DELETE FROM schema_migrations WHERE name = 'env_backed_settings_correct_flags_v2'"
             )
             conn.execute(
-                "UPDATE settings SET value = 'true', is_default = 1 WHERE key = 'feed_auth_enabled'"
+                "UPDATE settings SET value = 'true', is_default = 1 WHERE key = 'artwork_watermark_enabled'"
             )
             conn.commit()
 
-        with patch.dict(os.environ, {'FEED_AUTH_ENABLED': 'false'}, clear=False):
+        with patch.dict(os.environ, {'ARTWORK_WATERMARK_ENABLED': 'false'}, clear=False):
             _reload_db(fresh_db_dir)
 
-        row = _row(db_path, 'feed_auth_enabled')
+        row = _row(db_path, 'artwork_watermark_enabled')
         assert row['value'] == 'true', "Legacy customization must survive"
         assert row['is_default'] == 0
 
@@ -420,6 +420,61 @@ class TestCorrectiveSkipsSeededDefaults:
         row = _row(db_path, 'auto_process_enabled')
         assert row['value'] == 'false', "Env set at upgrade boot must apply"
         assert row['is_default'] == 1
+
+
+class TestDownloadGeoLookupMacDefault:
+    """The Mac app's server.env sets DOWNLOAD_GEO_LOOKUP_ENABLED=true; other installs leave it unset."""
+    KEY = 'download_geo_lookup_enabled'
+
+    def _boot(self, d, env_value):
+        env = {} if env_value is None else {'DOWNLOAD_GEO_LOOKUP_ENABLED': env_value}
+        with patch.dict(os.environ, env, clear=False):
+            if env_value is None:
+                os.environ.pop('DOWNLOAD_GEO_LOOKUP_ENABLED', None)
+            return _reload_db(d)
+
+    def test_fresh_mac_install_has_it_on(self, fresh_db_dir):
+        db = self._boot(fresh_db_dir, 'true')
+        assert db.get_setting_bool(self.KEY, False) is True
+        assert _row(os.path.join(fresh_db_dir, 'podcast.db'), self.KEY)['is_default'] == 1
+
+    def test_other_installs_stay_off(self, fresh_db_dir):
+        db = self._boot(fresh_db_dir, None)
+        assert db.get_setting_bool(self.KEY, False) is False
+
+    def test_explicit_choice_is_kept_on_a_mac_boot(self, fresh_db_dir):
+        self._boot(fresh_db_dir, None)
+        path = os.path.join(fresh_db_dir, 'podcast.db')
+        _set_row(path, self.KEY, 'false', False)
+        db = self._boot(fresh_db_dir, 'true')
+        assert db.get_setting_bool(self.KEY, True) is False
+        assert _row(path, self.KEY)['is_default'] == 0
+
+    def test_existing_mac_install_that_never_touched_it_gets_the_new_default(self, fresh_db_dir):
+        self._boot(fresh_db_dir, None)
+        path = os.path.join(fresh_db_dir, 'podcast.db')
+        with sqlite3.connect(path) as conn:
+            conn.execute("DELETE FROM schema_migrations WHERE name = ?", (f'env_backed_corrective:{self.KEY}',))
+            conn.commit()
+        _set_row(path, self.KEY, 'false', True)
+        db = self._boot(fresh_db_dir, 'true')
+        assert db.get_setting_bool(self.KEY, False) is True
+
+    def test_existing_explicit_on_survives_a_boot_without_the_env(self, fresh_db_dir):
+        self._boot(fresh_db_dir, None)
+        path = os.path.join(fresh_db_dir, 'podcast.db')
+        with sqlite3.connect(path) as conn:
+            conn.execute("DELETE FROM schema_migrations WHERE name = ?", (f'env_backed_corrective:{self.KEY}',))
+            conn.commit()
+        _set_row(path, self.KEY, 'true', True)
+        db = self._boot(fresh_db_dir, None)
+        assert db.get_setting_bool(self.KEY, False) is True
+        assert _row(path, self.KEY)['is_default'] == 0
+
+    def test_server_env_turns_it_on(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, 'packaging', 'macos', 'server.env')) as f:
+            assert 'DOWNLOAD_GEO_LOOKUP_ENABLED=true' in f.read().splitlines()
 
 
 class TestStageTunableAdoptEnv:

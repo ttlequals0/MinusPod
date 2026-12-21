@@ -74,9 +74,11 @@ location /minuspod/ {
     proxy_pass http://127.0.0.1:8000;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
 ```
 
+- A proxy must send `X-Forwarded-For`; without it a request that reaches MinusPod from the proxy's own host can look like a direct connection.
 - `BASE_URL` must include the prefix. Startup logs a warning when it does not, and feed URLs are wrong until it does.
 - Adding a prefix to an existing install changes feed GUIDs the same way any other `BASE_URL` change does, so subscribers may see the feed as new.
 - The container healthcheck keeps calling the unprefixed `/api/v1/health`, which the app still answers.

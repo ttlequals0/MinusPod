@@ -315,8 +315,13 @@ def extract_podping_events(block: dict) -> list[dict]:
                     if url and isinstance(url, str):
                         iris = [url]
 
-            if not iris or not isinstance(iris, list):
+            if not isinstance(iris, list):
                 continue
+            iris = [i for i in iris if isinstance(i, str) and i]
+            if not iris:
+                continue
+            if not isinstance(reason, str):
+                reason = None
 
             events.append({'iris': iris, 'reason': reason, 'auths': auth_strs})
 
@@ -328,7 +333,10 @@ def match_iris(iris: list[str], feed_map: dict[str, str]) -> list[str]:
     matched_slugs = set()
 
     for iri in iris:
-        normalized = normalize_feed_url(iri)
+        try:
+            normalized = normalize_feed_url(iri)
+        except ValueError:
+            continue
         if normalized in feed_map:
             matched_slugs.add(feed_map[normalized])
 
@@ -1073,16 +1081,10 @@ class PodpingListener:
             self.current_block = next_block_num
 
             for event in extract_podping_events(block):
-                iris = event.get('iris') or []
-                # Count the host whatever the reason, so coverage reflects all
-                # traffic and an unhandled reason cannot make a sender invisible.
-                self._buffer_hosts(iris)
-                reason = event.get('reason')
-                if reason is None or reason in ACTIONABLE_REASONS:
-                    auths = event.get('auths') or set()
-                    for slug in match_iris(iris, self.feed_map):
-                        if self._feed_accepts(slug, auths):
-                            self._handle_match(slug, reason)
+                try:
+                    self._process_event(event)
+                except Exception as exc:  # noqa: BLE001 - one bad event must not stall the cursor
+                    logger.debug("Skipping a podping event that could not be processed: %s", exc, exc_info=True)
 
         if time.time() - self.host_flushed_at >= HOST_FLUSH_SECONDS:
             # Block progress is delivery correctness and host counts are a
@@ -1090,6 +1092,18 @@ class PodpingListener:
             # cursor back: a podping is never resent, a count is re-flushed.
             self._flush_host_buffer()
             self._persist_block()
+
+    def _process_event(self, event):
+        iris = event.get('iris') or []
+        # Count the host whatever the reason, so coverage reflects all
+        # traffic and an unhandled reason cannot make a sender invisible.
+        self._buffer_hosts(iris)
+        reason = event.get('reason')
+        if reason is None or reason in ACTIONABLE_REASONS:
+            auths = event.get('auths') or set()
+            for slug in match_iris(iris, self.feed_map):
+                if self._feed_accepts(slug, auths):
+                    self._handle_match(slug, reason)
 
     def final_flush(self):
         """Write buffered counts and block progress on shutdown; without it

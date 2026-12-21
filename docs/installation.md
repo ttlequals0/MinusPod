@@ -38,9 +38,9 @@ The app suits on-demand use: open it when you want episodes processed and quit i
 1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
 2. Open the DMG and drag MinusPod to Applications.
 3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
-4. Choose an application password and save the encryption key. The feed address step is skipped: the app supplies it from the Mac's `.local` network name, for example `http://your-mac.local:8000`.
+4. Choose an application password and save the encryption key. In the **Feed access** step, choose **Culvert relay (suggested)** for a public address, or **Local network only**. Culvert is preselected when secret encryption is set up. **Local network only** keeps the address the app supplies from the Mac's `.local` network name, for example `http://your-mac.local:8000`. See [Culvert](culvert.md).
 5. Choose an AI provider under Settings > AI and transcription, or finish later.
-6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For a phone, choose **Add to My Phone...** in the menu bar item and scan the QR code with the phone. The phone opens a page with a Subscribe link and a Copy button for every feed. The code works for 10 minutes, and the phone must be on the same network as the Mac.
+6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For a phone, choose **Add to My Phone...** in the menu bar item and scan the QR code with the phone. The phone opens a page with a Subscribe link and a Copy button for every feed. With Culvert on, an iPhone or iPad gets Copy buttons and the steps for Follow a Show by URL in Apple Podcasts. The code works for 10 minutes, and the phone must be on the same network as the Mac.
 
 The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it. If the Mac's network address changes and a phone was added by IP address, the Mac posts a notification asking you to scan again.
 
@@ -143,7 +143,7 @@ docker compose -f docker-compose.cpu.yml up -d  # CPU image
 ```
 
 1. Open `http://localhost:8000/ui/` and choose an application password.
-2. Confirm the feed address podcast apps will use. This is the address written into every feed; change it later under Settings.
+2. In the **Feed access** step, choose how podcast apps reach MinusPod: **Culvert relay** (a public address with nothing to configure, see [Culvert](culvert.md)), **My own address** (a reverse proxy or tunnel you run) or **Local network only**. For the last two you confirm the address written into every feed. All three can be changed later under Settings.
 3. Save the encryption key shown. MinusPod generated it to encrypt provider API keys, and you need it to restore an encrypted database backup. It is stored in the data folder, and Settings > Data and security > Security can show it again.
 4. Choose an AI provider and model under Settings > AI and transcription, or finish later. Choosing None as the provider needs no model or key.
 

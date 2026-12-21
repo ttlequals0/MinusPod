@@ -8,11 +8,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let mainWindow = MainWindowController()
     private let pairingWindow = PairingWindowController()
     private let addressWatcher = AddressWatcher()
+    private let culvert = CulvertMonitor()
     private var statusItem: NSStatusItem?
     private var phoneItem = NSMenuItem()
     private let statusLine = NSMenuItem(title: "Starting...", action: nil, keyEquivalent: "")
     private let networkItem = NSMenuItem(title: "Allow Other Devices on My Network", action: #selector(toggleNetwork), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    private let awakeItem = NSMenuItem(title: "Keep Mac Awake for Culvert", action: #selector(toggleKeepAwake), keyEquivalent: "")
     private var prefetchPercent: Int?
     private var openWhenReady = false
     private var terminating = false
@@ -27,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         server.start()
         addressWatcher.start()
+        culvert.start()
     }
 
     // Closing the window leaves the server running in the Dock and menu bar.
@@ -46,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         terminating = true
         prefetch.cancel()
+        culvert.stop()
         guard server.isActive else { return .terminateNow }
         server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
         // Quit must finish even if the stop callback never runs.
@@ -64,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.onReady = { [weak self] in self?.serverBecameReady() }
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
         server.onGaveUp = { [weak self] message in self?.showServerFailure(message) }
+        culvert.onChange = { [weak self] in self?.refreshStatus() }
+        addressWatcher.onPathChange = { [weak self] in self?.culvert.reconnect() }
         prefetch.onProgress = { [weak self] pct in
             self?.prefetchPercent = pct
             self?.refreshStatus()
@@ -133,8 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         networkItem.target = self
         loginItem.target = self
+        awakeItem.target = self
         menu.addItem(networkItem)
         menu.addItem(loginItem)
+        menu.addItem(awakeItem)
         menu.addItem(.separator())
         menu.addItem(makeItem("Show Log", #selector(showLog)))
         menu.addItem(makeItem("Open Data Folder", #selector(openDataFolder)))
@@ -173,15 +181,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: state
 
     private func refreshStatus() {
+        culvert.serverRunning = server.state == .running
+        var title: String
         if server.state == .running, let pct = prefetchPercent {
-            statusLine.title = "Downloading speech model \(pct)%"
-            return
+            title = "Downloading speech model \(pct)%"
+        } else {
+            switch server.state {
+            case .starting: title = "Starting..."
+            case .running: title = "Running"
+            case .stopped: title = "Stopped"
+            }
         }
-        switch server.state {
-        case .starting: statusLine.title = "Starting..."
-        case .running: statusLine.title = "Running"
-        case .stopped: statusLine.title = "Stopped"
+        if server.state == .running, let culvertText = culvert.statusText {
+            title += " - Culvert \(culvertText)"
         }
+        statusLine.title = title
     }
 
     private func serverBecameReady() {
@@ -195,8 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         networkItem.state = Settings.allowNetwork ? .on : .off
-        phoneItem.isHidden = !Settings.allowNetwork
+        // On loopback the item stays while Culvert is on, because it then opens the feeds' QR buttons.
+        phoneItem.isHidden = !Settings.allowNetwork && culvert.state == nil
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        awakeItem.state = Settings.keepAwakeForCulvert ? .on : .off
     }
 
     // MARK: actions
@@ -223,6 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadUI() { mainWindow.reload() }
 
     @objc private func addToPhone() {
+        // No phone can load the pairing page on loopback, so the web UI's feeds, each with a QR button, open instead.
+        if !Settings.allowNetwork && culvert.state != nil {
+            openInBrowser()
+            return
+        }
         guard let ip = ServerEnvironment.primaryIPv4() else {
             showMessage("MinusPod could not find this Mac's network address.")
             return
@@ -255,6 +276,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.addButton(withTitle: "OK")
             present(alert)
         }
+    }
+
+    @objc private func toggleKeepAwake() {
+        Settings.keepAwakeForCulvert.toggle()
+        culvert.syncAwake()
     }
 
     @objc private func showLog() {

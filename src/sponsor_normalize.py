@@ -165,3 +165,13 @@ def get_or_create_known_sponsor(db, name, conn=None, origin=None):
     if s is None:
         return None
     return db.create_known_sponsor(name=s, origin=origin, conn=conn)
+
+
+def is_known_sponsor_name(db, name):
+    """Whether `name` is, as written, the name of an active known sponsor (case aside)."""
+    s = sanitize_sponsor_name(name)
+    if s is None or s != name:
+        return False
+    row = db.get_active_sponsor_by_name_or_alias(s)
+    row_name = row.get('name') if isinstance(row, dict) else None
+    return isinstance(row_name, str) and row_name.lower() == s.lower()

@@ -38,6 +38,7 @@ from utils.http import redact_exc_urls, safe_url_for_log
 from utils.source_guid import resolve_source_guid
 from utils.retry import calculate_backoff
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
+from utils.validation import is_http_url
 from youtube import settings as yt_settings
 from youtube.feed import rebuild_youtube_feed
 
@@ -48,6 +49,7 @@ from main_app.cache import TTLCache
 # (near its bottom), so a module-level import is safe despite the circular
 # shape. Replaces the positional tuple from _get_components().
 from main_app import db, rss_parser, storage, status_service, pattern_service
+from storage import RssBuildLockTimeout
 from main_app.feed_auth import active_feed_key
 from main_app.shared_state import invalidate_episode_lookup_cache
 
@@ -520,7 +522,7 @@ def _discover_partial(slug, podcast, refetch_body, first_body):
 
 def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
                       record_failure: bool = True, meta: dict | None = None,
-                      manual: bool = False):
+                      manual: bool = False, lock_timeout: float | None = None):
     """Refresh RSS feed for a podcast, then schedule its next refresh.
 
     Args:
@@ -535,10 +537,11 @@ def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
                whether the batch looks like a shared outage, and schedules too.
         meta: filled with the fetch's HTTP facts; refresh_all_feeds keeps it per feed.
         manual: an explicit user refresh; probes through an open host circuit breaker.
+        lock_timeout: seconds to wait for the feed's build lock; a refresh that cannot get it returns 'failed'.
     """
     meta = {} if meta is None else meta
     try:
-        outcome = _refresh_rss_feed(slug, feed_url, force, record_failure, meta, manual)
+        outcome = _refresh_rss_feed(slug, feed_url, force, record_failure, meta, manual, lock_timeout)
     except Exception:
         if record_failure:
             _schedule_after_attempt(slug, RefreshOutcome(False, 'internal_error'), meta)
@@ -567,7 +570,7 @@ def on_feed_mode_changed(slug, before_row, after_row):
 
 
 def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: bool, meta: dict,
-                      manual: bool = False):
+                      manual: bool = False, lock_timeout: float | None = None):
     podcast = db.get_podcast_row(slug)
     if is_local_feed(podcast):
         success = bool(local_feed_builder.rebuild_local_feed(slug, podcast))
@@ -614,7 +617,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
             return _parse_backoff_skip(slug, backoff)
 
         # Held until the served RSS is saved, so the fetched body is never staler than a concurrent render.
-        lock_stack.enter_context(storage.rss_build_lock(slug))
+        lock_stack.enter_context(storage.rss_build_lock(slug, timeout=lock_timeout))
         feed_content, new_etag, new_last_modified = rss_parser.fetch_feed_conditional(
             feed_url,
             etag=existing_etag,
@@ -669,6 +672,12 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                     feed_url, etag=None, last_modified=None, podcast=podcast, meta=meta,
                     **breaker_opts
                 )
+
+        if not feed_content and meta.get('capacity_skip'):
+            refresh_logger.info(f"[{slug}] Feed refresh skipped: earlier requests to its host are still stalled")
+            status_service.complete_feed_refresh(slug, 0)
+            _refresh_coalesce.invalidate(slug)
+            return RefreshOutcome(False, 'failed', error='Skipped while the feed host is stalled')
 
         if not feed_content:
             refresh_logger.info(f"[{slug}] Feed refresh failed; will retry next refresh")
@@ -743,7 +752,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
             # Channel-level <link> is the show's website (#521); only keep
             # real http(s) URLs. Refreshed with the rest of the metadata.
             website_url = fields['link'].strip()
-            if not website_url.startswith(('http://', 'https://')):
+            if not is_http_url(website_url):
                 website_url = None
 
             # Upstream <podcast:podping> declaration (#579): who may podping
@@ -831,6 +840,11 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
         _record_refresh_success(slug)
         status_service.complete_feed_refresh(slug, 0)
         return RefreshOutcome(True, 'refreshed', inserted, queued_count)
+    except RssBuildLockTimeout:
+        refresh_logger.info(f"[{slug}] RSS refresh skipped: another build holds the feed lock")
+        status_service.remove_feed_refresh(slug)
+        _refresh_coalesce.invalidate(slug)
+        return RefreshOutcome(False, 'failed', error='Feed is busy')
     except Exception as e:
         # Deliberately not recorded as a feed failure: these are internal faults
         # (DB locked, disk full, bugs) and the Feed Refresh Failed alert blames the

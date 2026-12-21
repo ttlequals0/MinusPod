@@ -149,6 +149,7 @@ GET_ROUTES = [
     ('/settings/youtube', ''),
     ('/settings/gpodder', ''),
     ('/settings/audiobookshelf', ''),
+    ('/settings/culvert', ''),
     ('/youtube/search', 'q=example'),
     ('/settings/audio', ''),
     ('/settings/processing-timeouts', ''),
@@ -227,6 +228,7 @@ UNCOVERED = {
     '/system/diagnostic-export': 'binary or streaming body',
     '/app/pairing': 'needs the launcher secret; covered in test_app_pairing',
     '/app/pairing/{token}': 'needs a minted token; covered in test_app_pairing',
+    '/app/culvert': 'needs the launcher secret; covered in test_app_culvert',
 }
 
 

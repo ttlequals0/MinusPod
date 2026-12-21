@@ -10,6 +10,8 @@ export type GpodderBlockedReason =
   | 'base_url_loopback'
   | 'invalid_server_url';
 
+export type SyncAddress = 'local' | 'remote';
+
 export interface GpodderWritable {
   enabled: boolean;
   serverUrl: string;
@@ -21,6 +23,7 @@ export interface GpodderWritable {
   syncLocal: boolean;
   syncRecents: boolean;
   replaceOriginals: boolean;
+  address: SyncAddress;
   settleSeconds: number;
   fullCheckHours: number;
 }
@@ -32,6 +35,7 @@ export interface GpodderStatus {
   lastError: string | null;
   nextAttemptAt: string | null;
   pushed: Record<string, number>;
+  warning?: 'culvert_inactive' | null;
 }
 
 export interface GpodderSettings extends GpodderWritable {

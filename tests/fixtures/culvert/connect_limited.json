@@ -1,0 +1,26 @@
+{
+  "name": "connect_limited",
+  "contract": "0.1.0",
+  "description": "The instance is banned, over a limit or registration is rate limited: 429 with Retry-After.",
+  "steps": [
+    {
+      "actor": "app",
+      "kind": "connect",
+      "headers": {
+        "x-culvert-protocol": "1",
+        "x-culvert-token": "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        "x-culvert-secret": "0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c0f1e2d3c",
+        "user-agent": "MinusPod/0.0.0"
+      }
+    },
+    {
+      "actor": "relay",
+      "kind": "upgrade",
+      "status": 429,
+      "headers": {
+        "x-culvert": "limited",
+        "retry-after": "3600"
+      }
+    }
+  ]
+}

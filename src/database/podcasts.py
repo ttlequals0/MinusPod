@@ -161,6 +161,10 @@ class PodcastMixin:
             "SELECT * FROM podcasts ORDER BY created_at DESC")
         return [dict(row) for row in cursor.fetchall()]
 
+    def get_podcast_slugs(self) -> list[str]:
+        """Every feed slug and nothing else."""
+        return [row['slug'] for row in self.get_connection().execute("SELECT slug FROM podcasts")]
+
     def count_podcasts(self) -> int:
         return self.get_connection().execute("SELECT COUNT(*) FROM podcasts").fetchone()[0]
 

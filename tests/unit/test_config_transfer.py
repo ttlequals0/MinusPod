@@ -315,7 +315,7 @@ def test_preview_reports_missing_cleanup_model_changing_to_inheritance(temp_db):
     document = _document({'pattern_cleanup_model': None})
     preview = config_transfer.build_preview(temp_db, document, 'global')
     assert preview['changedSettings'] == [
-        {'key': 'pattern_cleanup_model', 'kind': 'setting', 'secret': False}]
+        {'key': 'pattern_cleanup_model', 'kind': 'setting', 'secret': False, 'clearsCredential': False, 'blockedByEnvCredential': False}]
     temp_db.clear_setting('pattern_cleanup_model')
     preview = config_transfer.build_preview(temp_db, document, 'global')
     assert preview['changedSettings'] == []
@@ -360,7 +360,7 @@ def test_preview_masks_secret_values_and_skips_unknown_settings(temp_db):
     document = _document({'retention_days': 45, 'future_setting': 'ignored'})
     preview = config_transfer.build_preview(temp_db, document, 'global')
 
-    assert preview['changedSettings'] == [{'kind': 'setting', 'key': 'retention_days', 'secret': False}]
+    assert preview['changedSettings'] == [{'kind': 'setting', 'key': 'retention_days', 'secret': False, 'clearsCredential': False, 'blockedByEnvCredential': False}]
     assert preview['skippedUnknownSettings'] == ['future_setting']
     assert preview['preservesTargetOnlyFeeds'] is True
 
@@ -714,6 +714,17 @@ def test_preview_validates_nullable_feed_overrides_and_effective_processing_mode
     invalid_range = _document(feeds=[_feed(ad_detection_exclude_start_override=0.5)])
     with pytest.raises(ConfigTransferError, match='0 or between 1 and 600'):
         config_transfer.build_preview(temp_db, invalid_range, 'everything')
+
+
+@pytest.mark.parametrize('url', ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/', 'example.com'])
+def test_preview_rejects_a_non_http_website_url(temp_db, url):
+    with pytest.raises(ConfigTransferError, match='website_url'):
+        config_transfer.build_preview(temp_db, _document(feeds=[_feed(website_url=url)]), 'everything')
+
+
+@pytest.mark.parametrize('url', ['https://example.com/show', 'http://example.com/', None])
+def test_preview_accepts_http_or_null_website_url(temp_db, url):
+    config_transfer.build_preview(temp_db, _document(feeds=[_feed(website_url=url)]), 'everything')
 
 
 @pytest.mark.parametrize('settings,ok', [
@@ -1433,5 +1444,160 @@ def test_run_state_settings_are_declared_once_in_the_registry():
         'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
         'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
         'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
+    expected |= {'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request'}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS
+
+
+ENDPOINT_PAIRS = [
+    ('openai_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'openai_api_key'),
+    ('openai_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'ollama_api_key'),
+    ('secondary_provider_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'secondary_provider_api_key'),
+    ('failover_llm_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'failover_llm_api_key'),
+    ('whisper_api_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'whisper_api_key'),
+    ('failover_whisper_api_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'failover_whisper_api_key'),
+    ('systemone_base_url', 'https://old.example.com/v1', 'https://new.example.com/v1', 'systemone_api_key'),
+    ('email_smtp_host', 'smtp.old.example.com', 'smtp.new.example.com', 'email_smtp_password'),
+    ('email_smtp_port', '587', 2525, 'email_smtp_password'),
+]
+
+
+@pytest.fixture
+def endpoint_db(temp_db, monkeypatch, master_passphrase):
+    for name in ('OPENAI_API_KEY', 'OLLAMA_API_KEY', 'SYSTEMONE_API_KEY', 'WHISPER_API_KEY', 'OPENAI_BASE_URL',
+                 'WHISPER_API_BASE_URL', 'SYSTEMONE_BASE_URL', 'EMAIL_SMTP_PASSWORD'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    return temp_db
+
+
+def _store(db, url_key, old_url, secret_key):
+    db.set_setting(url_key, old_url, is_default=False)
+    set_or_clear_secret(db, secret_key, 'stored-secret')
+
+
+@pytest.mark.parametrize('url_key, old_url, new_url, secret_key', ENDPOINT_PAIRS)
+def test_import_that_moves_an_endpoint_clears_the_stored_secret(endpoint_db, url_key, old_url, new_url, secret_key):
+    _store(endpoint_db, url_key, old_url, secret_key)
+    preview = config_transfer.build_preview(endpoint_db, _document({url_key: new_url}), 'global')
+    flagged = {c['key']: c['clearsCredential'] for c in preview['changedSettings']}
+    assert flagged[url_key] is True
+    result = _import(endpoint_db, {url_key: new_url})
+    assert endpoint_db.get_secret(secret_key) is None
+    assert any('saved key was removed' in w for w in result['warnings'])
+
+
+@pytest.mark.parametrize('url_key, old_url, new_url, secret_key', ENDPOINT_PAIRS)
+def test_import_that_supplies_the_secret_keeps_it(endpoint_db, url_key, old_url, new_url, secret_key):
+    _store(endpoint_db, url_key, old_url, secret_key)
+    result = _import(endpoint_db, {url_key: new_url, secret_key: 'imported-secret'})
+    assert endpoint_db.get_secret(secret_key) == 'imported-secret'
+    assert not any('saved key was removed' in w for w in result['warnings'])
+
+
+def test_import_with_a_path_or_case_only_change_keeps_the_secret(endpoint_db):
+    _store(endpoint_db, 'openai_base_url', 'https://old.example.com/v1', 'openai_api_key')
+    preview = config_transfer.build_preview(endpoint_db, _document({'openai_base_url': 'https://OLD.example.com/v2'}), 'global')
+    assert all(not c['clearsCredential'] for c in preview['changedSettings'])
+    result = _import(endpoint_db, {'openai_base_url': 'https://OLD.example.com/v2'})
+    assert endpoint_db.get_secret('openai_api_key') == 'stored-secret'
+    assert not any('saved key was removed' in w for w in result['warnings'])
+
+
+def test_import_with_a_blank_secret_does_not_count_as_supplied(endpoint_db):
+    _store(endpoint_db, 'whisper_api_base_url', 'https://old.example.com/v1', 'whisper_api_key')
+    _import(endpoint_db, {'whisper_api_base_url': 'https://new.example.com/v1', 'whisper_api_key': '  '})
+    assert endpoint_db.get_secret('whisper_api_key') is None
+
+
+def test_import_that_moves_the_pattern_server_clears_the_instance_id_and_consent(endpoint_db):
+    import community_consent
+    community_consent.apply_consent(endpoint_db, 'contribute')
+    assert endpoint_db.get_secret('community_instance_id')
+    preview = config_transfer.build_preview(
+        endpoint_db, _document({'community_server_url': 'https://patterns.example.com'}), 'global')
+    assert [c['clearsCredential'] for c in preview['changedSettings']] == [True]
+    result = _import(endpoint_db, {'community_server_url': 'https://patterns.example.com'})
+    assert endpoint_db.get_secret('community_instance_id') is None
+    assert community_consent.get_consent(endpoint_db) == 'receive'
+    assert any('saved key was removed' in w for w in result['warnings'])
+
+
+ENV_PAIRS = [
+    ('openai_base_url', 'OPENAI_BASE_URL', 'openai_api_key', 'OPENAI_API_KEY'),
+    ('whisper_api_base_url', 'WHISPER_API_BASE_URL', 'whisper_api_key', 'WHISPER_API_KEY'),
+    ('systemone_base_url', 'SYSTEMONE_BASE_URL', 'systemone_api_key', 'SYSTEMONE_API_KEY'),
+]
+OLD, NEW = 'https://old.example.com/v1', 'https://new.example.com/v1'
+
+
+def _changes(db, settings):
+    preview = config_transfer.build_preview(db, _document(settings), 'global')
+    return {c['key']: c for c in preview['changedSettings']}
+
+
+@pytest.mark.parametrize('url_key, url_env, secret_key, secret_env', ENV_PAIRS)
+def test_env_key_blocks_an_endpoint_move(endpoint_db, monkeypatch, url_key, url_env, secret_key, secret_env):
+    endpoint_db.set_setting(url_key, OLD, is_default=False)
+    monkeypatch.setenv(secret_env, 'env-secret')
+    change = _changes(endpoint_db, {url_key: NEW})[url_key]
+    assert change['blockedByEnvCredential'] is True and change['clearsCredential'] is False
+    result = _import(endpoint_db, {url_key: NEW})
+    assert endpoint_db.get_setting(url_key) == OLD
+    assert any('set by the environment' in w for w in result['warnings'])
+
+
+@pytest.mark.parametrize('url_key, url_env, secret_key, secret_env', ENV_PAIRS)
+def test_env_key_with_a_db_key_still_blocks(endpoint_db, monkeypatch, url_key, url_env, secret_key, secret_env):
+    _store(endpoint_db, url_key, OLD, secret_key)
+    monkeypatch.setenv(secret_env, 'env-secret')
+    _import(endpoint_db, {url_key: NEW})
+    assert endpoint_db.get_setting(url_key) == OLD
+    assert endpoint_db.get_secret(secret_key) == 'stored-secret'
+
+
+@pytest.mark.parametrize('url_key, url_env, secret_key, secret_env', ENV_PAIRS)
+def test_env_endpoint_equal_to_the_imported_host_changes_nothing_else(endpoint_db, monkeypatch, url_key, url_env, secret_key, secret_env):
+    monkeypatch.setenv(url_env, OLD)
+    monkeypatch.setenv(secret_env, 'env-secret')
+    set_or_clear_secret(endpoint_db, secret_key, 'stored-secret')
+    result = _import(endpoint_db, {url_key: OLD + '/'})
+    assert endpoint_db.get_secret(secret_key) == 'stored-secret'
+    assert not any('environment' in w or 'saved key was removed' in w for w in result['warnings'])
+
+
+@pytest.mark.parametrize('url_key, url_env, secret_key, secret_env', ENV_PAIRS)
+def test_env_endpoint_moved_by_import_with_db_key_clears_the_db_key(endpoint_db, monkeypatch, url_key, url_env, secret_key, secret_env):
+    monkeypatch.setenv(url_env, OLD)
+    set_or_clear_secret(endpoint_db, secret_key, 'stored-secret')
+    result = _import(endpoint_db, {url_key: NEW})
+    assert endpoint_db.get_secret(secret_key) is None
+    assert any('saved key was removed' in w for w in result['warnings'])
+
+
+@pytest.mark.parametrize('url_key, url_env, secret_key, secret_env', ENV_PAIRS)
+def test_document_key_beats_an_env_key(endpoint_db, monkeypatch, url_key, url_env, secret_key, secret_env):
+    endpoint_db.set_setting(url_key, OLD, is_default=False)
+    monkeypatch.setenv(secret_env, 'env-secret')
+    result = _import(endpoint_db, {url_key: NEW, secret_key: 'imported-secret'})
+    assert endpoint_db.get_setting(url_key) == NEW
+    assert endpoint_db.get_secret(secret_key) == 'imported-secret'
+    assert not any('environment' in w for w in result['warnings'])
+
+
+def test_smtp_has_no_env_source_so_a_db_key_is_cleared_and_a_supplied_key_kept(endpoint_db, monkeypatch):
+    monkeypatch.setenv('EMAIL_SMTP_PASSWORD', 'env-secret')
+    _store(endpoint_db, 'email_smtp_host', 'smtp.old.example.com', 'email_smtp_password')
+    assert _changes(endpoint_db, {'email_smtp_host': 'smtp.new.example.com'})['email_smtp_host']['blockedByEnvCredential'] is False
+    result = _import(endpoint_db, {'email_smtp_host': 'smtp.new.example.com'})
+    assert endpoint_db.get_secret('email_smtp_password') is None
+    assert any('saved key was removed' in w for w in result['warnings'])
+    _import(endpoint_db, {'email_smtp_host': 'smtp.other.example.com', 'email_smtp_password': 'imported-secret'})
+    assert endpoint_db.get_setting('email_smtp_host') == 'smtp.other.example.com'
+    assert endpoint_db.get_secret('email_smtp_password') == 'imported-secret'
+
+
+@pytest.mark.parametrize('value', ['', '   ', None])
+def test_blank_website_url_clears_the_field(temp_db, value):
+    updates = config_transfer._validated_feed_updates(temp_db, None, {'website_url': value}, 'subscribed')
+    assert updates['website_url'] is None

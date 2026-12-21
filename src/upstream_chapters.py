@@ -7,6 +7,7 @@ time so main_app/pipeline/publish.py can remap and keep it like embedded chapter
 """
 import json
 import logging
+import time
 
 from user_agent import download_user_agent
 from utils.http import safe_url_for_log
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 # response before it grows unbounded in memory.
 MAX_UPSTREAM_CHAPTERS_BYTES = 1024 * 1024
 MAX_UPSTREAM_CHAPTER_COUNT = 1000
+FETCH_DEADLINE_S = 30  # total time for the fetch, connect through last body byte
 
 
 def chapters_document(chapters: list) -> dict:
@@ -43,14 +45,15 @@ def fetch_upstream_chapters(url: str, user_agent: str | None = None, *,
     """
     if not url:
         return None
+    deadline = time.monotonic() + FETCH_DEADLINE_S
     try:
         agents = list(dict.fromkeys(
             ua for ua in (user_agent or download_user_agent(), fallback_user_agent) if ua))
         response = get_feed_content_with_agents(
-            url, agents, 'application/json')
+            url, agents, 'application/json', deadline=deadline)
         try:
             response.raise_for_status()
-            body = read_response_capped(response, MAX_UPSTREAM_CHAPTERS_BYTES)
+            body = read_response_capped(response, MAX_UPSTREAM_CHAPTERS_BYTES, deadline=deadline)
         finally:
             response.close()
     except Exception as e:

@@ -208,3 +208,20 @@ def test_same_settled_and_feed_ua_makes_one_request(monkeypatch):
     assert fetch_upstream_chapters('https://feed.example.com/ch.json',
                                    user_agent='Same/1', fallback_user_agent='Same/1') is None
     assert seen == ['Same/1']
+
+
+def test_a_slow_chapters_body_is_abandoned_at_the_total_deadline(monkeypatch):
+    import time
+    response = _response(b'')
+
+    def slow(chunk_size=65536):
+        while True:
+            time.sleep(0.02)
+            yield b'{"chapters": ['
+
+    response.iter_content = slow
+    monkeypatch.setattr('utils.safe_http.safe_get', lambda *a, **k: response)
+    monkeypatch.setattr('upstream_chapters.FETCH_DEADLINE_S', 0.2)
+    start = time.monotonic()
+    assert fetch_upstream_chapters('https://feed.example.com/ch.json') is None
+    assert time.monotonic() - start < 2.0

@@ -101,6 +101,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Cue pair** - Two bracketing template cues, an ad-break-start and an ad-break-end, that propose an ad span without the transcript. Each cue is included in the cut unless its removal option is off. Experimental, off by default. [Audio Cue Detection > Ad cutting](audio-cues.md#ad-cutting)
 
+**Culvert (feed relay)** - A Beta feature that gives a server with no inbound access a public feed address through a relay. MinusPod connects out to the relay, so no port is opened. Turning it on turns Authenticated feeds on. [Culvert](culvert.md)
+
 **Cut share limit** - The largest share of an episode that cuts with no supporting evidence may remove together, 50 percent by default. Past it, those cuts are held for review instead of cut. So a wrong-language transcript or a weak model cannot cut away too much of an episode. 0 turns it off. [Configuration > Cut share limit](configuration.md#cut-share-limit)
 
 ## D
@@ -316,6 +318,10 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Receive patterns (AdSieve)** - The consent choice that only downloads AdSieve patterns, with no instance ID. Show lookups send a short hash prefix of the show guid. [AdSieve (Beta) > Your choice](adsieve.md#your-choice)
 
 **Rejected (AdSieve)** - A submission result, and a Stats tile, for a pattern AdSieve refused, with the reasons shown. The Rejected by AdSieve badge stays on the pattern, and you can fix and share it again. [AdSieve (Beta) > Submitting your own patterns](adsieve.md#submitting-your-own-patterns)
+
+**Relay (Culvert)** - The server MinusPod connects out to, which passes podcast app requests down that connection. The official relay is `culvert.minuspod.app`, and you can run your own by changing the Relay server setting. [Culvert > What it is](culvert.md#what-it-is)
+
+**Remote address (Culvert)** - A feed's public address through the relay, shown next to its local address. It carries the address token, a hash in place of the show name, and the feed key, so treat it as private. Copy it with Copy remote feed. [Culvert > The remote address](culvert.md#the-remote-address)
 
 **Remove all AdSieve patterns (AdSieve)** - The Settings action that deletes every AdSieve pattern, protected ones included, and the sync history. While receiving is on they download again at the next sync, which is a full sync. [AdSieve (Beta) > Safety](adsieve.md#safety)
 

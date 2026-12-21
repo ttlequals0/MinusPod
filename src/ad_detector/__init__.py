@@ -43,6 +43,7 @@ from utils.markers import (
     HAS_UNPLACED_PATTERN_MEMBER,
     PATTERN_EDGE_UNPLACED,
     PATTERN_OPEN_EDGE,
+    TRANSCRIPT_DIFF_FLAG,
     TRANSCRIPT_SPAN,
     carve_fragment,
     dai_probe_window,
@@ -53,6 +54,7 @@ from utils.markers import (
     invalidate_word_timed_edges,
     learning_bounds,
     merge_runs,
+    COVERAGE_GAP_TOLERANCE,
     carry_transcript_span,
     note_fold,
     recorded_member_spans,
@@ -651,28 +653,55 @@ class _HoldRelease:
     hold_reason: str
     stages: frozenset            # release outright
     coverage_stages: frozenset   # release only with Whisper coverage of the held span
-    gap_overlap: bool            # the releasing member must cover half of the held gap
 
 
 DIFFERENTIAL_FLAG = 'differential_uncorroborated'
-TRANSCRIPT_DIFF_FLAG = 'transcript_differential_uncorroborated'
 _HOLD_RELEASES = {
     DIFFERENTIAL_FLAG: _HoldRelease(
         HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
-        frozenset({'fingerprint', 'text_pattern'}), frozenset({'claude'}), False),
+        frozenset({'fingerprint', 'text_pattern'}), frozenset({'claude'})),
     TRANSCRIPT_DIFF_FLAG: _HoldRelease(
         HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
-        frozenset({'fingerprint', 'text_pattern', 'claude'}), frozenset(), True),
+        frozenset({'fingerprint', 'text_pattern', 'claude'}), frozenset()),
 }
+
+
+def _released_gap_keys(ads: list[dict]) -> set:
+    """Spans of held transcript gaps that corroborating detections cover by half, singly or together."""
+    stages = _HOLD_RELEASES[TRANSCRIPT_DIFF_FLAG].stages
+    detections = [a for a in ads if not a.get(TRANSCRIPT_DIFF_FLAG)
+                  and (_corroborating_stages(a) & stages or is_cue_backed(a))]
+    keys = set()
+    for gap in ads:
+        if not gap.get(TRANSCRIPT_DIFF_FLAG):
+            continue
+        span = gap.get(TRANSCRIPT_SPAN) or gap
+        lo, hi = float(span['start']), float(span['end'])
+        if hi <= lo:
+            continue
+        one_span = [{'start': lo, 'end': hi}]
+        if any(spans_overlapping(one_span, d['start'], d['end'], min_fraction_of='span')
+               for d in detections):
+            keys.add((lo, hi))
+            continue
+        # Pieces count together only when mostly inside the gap.
+        pieces = sorted((max(d['start'], lo), min(d['end'], hi)) for d in detections
+                        if spans_overlapping(one_span, d['start'], d['end'], min_fraction_of='query'))
+        covered = sum(b - a for a, b in merge_runs(pieces))
+        if covered >= 0.5 * (hi - lo):
+            keys.add((lo, hi))
+    return keys
+
+
+def _corroborates_gap(marker: dict) -> bool:
+    """Whether a marker carries a stage that can release a held transcript gap."""
+    return bool(_corroborating_stages(marker) & _HOLD_RELEASES[TRANSCRIPT_DIFF_FLAG].stages
+                or is_cue_backed(marker))
 
 
 def _hold_released(flag: str, held: dict, other: dict, stages: set, segments=None) -> bool:
     """Whether other, contributing stages, corroborates the evidence-only held marker."""
     rule = _HOLD_RELEASES[flag]
-    if rule.gap_overlap and not spans_overlapping(
-            [held.get(TRANSCRIPT_SPAN) or held], other['start'], other['end'],
-            min_fraction_of='span'):
-        return False
     if stages & rule.stages or is_cue_backed(other):
         return True
     return bool(stages & rule.coverage_stages) and (
@@ -685,8 +714,15 @@ def _set_hold(marker: dict, flag: str, held: bool) -> None:
         marker.update({flag: True, 'held_for_review': True, 'was_cut': False,
                        'hold_reason': _HOLD_RELEASES[flag].hold_reason})
     else:
-        for key in (flag, 'held_for_review', 'hold_reason', 'was_cut'):
-            marker.pop(key, None)
+        marker.pop(flag, None)
+        # Other holds in _HOLD_RELEASES order; the first names the reason.
+        remaining = [f for f in _HOLD_RELEASES if marker.get(f)]
+        if remaining:
+            marker.update({'held_for_review': True, 'was_cut': False,
+                           'hold_reason': _HOLD_RELEASES[remaining[0]].hold_reason})
+        else:
+            for key in ('held_for_review', 'hold_reason', 'was_cut'):
+                marker.pop(key, None)
 
 
 def _advisory_pattern_span(ad: dict) -> bool:
@@ -3376,6 +3412,7 @@ class AdDetector:
         # Sort by start time
         ads = sorted(ads, key=lambda x: x['start'])
 
+        released_gaps = _released_gap_keys(ads)
         merged = [_with_category_span(ads[0].copy())]
         for current in ads[1:]:
             last = merged[-1]
@@ -3443,8 +3480,10 @@ class AdDetector:
                 release_transcript = td_last != bool(current.get(TRANSCRIPT_DIFF_FLAG))
                 if release_transcript:
                     held, other = (last, current) if td_last else (current, last)
-                    if not _hold_released(TRANSCRIPT_DIFF_FLAG, held, other,
-                                          _corroborating_stages(other)):
+                    span = held.get(TRANSCRIPT_SPAN) or held
+                    if not ((float(span['start']), float(span['end'])) in released_gaps
+                            and ranges_overlap(held['start'], held['end'], other['start'], other['end'])
+                            and _corroborates_gap(other)):
                         merged.append(_with_category_span(current.copy()))
                         continue
                 note_fold(last, current)
@@ -3570,6 +3609,24 @@ class AdDetector:
                     _set_hold(last, TRANSCRIPT_DIFF_FLAG, False)
             else:
                 merged.append(_with_category_span(current.copy()))
+
+        # A released gap no neighbour folded stands down only when corroborating markers of its own
+        # action form one unbroken run inside it; a hole keeps it held. Its edges drop as in a fold.
+        for gap in [m for m in merged if m.get(TRANSCRIPT_DIFF_FLAG)]:
+            span = gap.get(TRANSCRIPT_SPAN) or gap
+            if (float(span['start']), float(span['end'])) not in released_gaps:
+                continue
+            owners = [m for m in merged if m is not gap and not m.get(TRANSCRIPT_DIFF_FLAG)
+                      and ranges_overlap(gap['start'], gap['end'], m['start'], m['end'])
+                      and _corroborates_gap(m)
+                      and (action_map is None
+                           or effective_resolved_action(m, action_map)
+                           == effective_resolved_action(gap, action_map))]
+            runs = merge_runs([(max(m['start'], gap['start']), min(m['end'], gap['end']))
+                               for m in owners], gap=COVERAGE_GAP_TOLERANCE)
+            if len(runs) == 1:
+                carry_transcript_span(owners[0], gap)
+                merged[:] = [m for m in merged if m is not gap]
 
         merged = self._merge_overlapping_accepted_duplicates(merged, action_map=action_map)
 

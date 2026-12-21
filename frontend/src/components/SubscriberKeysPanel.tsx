@@ -17,6 +17,7 @@ interface SubscriberKeysPanelProps {
 function SubscriberKeysPanel({ slug }: SubscriberKeysPanelProps) {
   const [label, setLabel] = useState('');
   const [createdFeedUrl, setCreatedFeedUrl] = useState<string | null>(null);
+  const [createdRemoteUrl, setCreatedRemoteUrl] = useState<string | null>(null);
   const [keyToDelete, setKeyToDelete] = useState<string | null>(null);
   const labelId = `subscriberLabel-${slug}`;
 
@@ -32,6 +33,7 @@ function SubscriberKeysPanel({ slug }: SubscriberKeysPanelProps) {
     onMutate: clearError,
     onSuccess: (created) => {
       setCreatedFeedUrl(created.feedUrl);
+      setCreatedRemoteUrl(created.remoteFeedUrl ?? null);
       setLabel('');
       invalidate(slug);
     },
@@ -71,7 +73,7 @@ function SubscriberKeysPanel({ slug }: SubscriberKeysPanelProps) {
               aria-label="New subscriber feed URL"
               className="h-auto min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 font-mono text-xs"
             />
-            <CopyButton text={createdFeedUrl} label="Copy subscriber feed URL" className={`shrink-0 px-3 py-1 ${btnOutline}`} />
+            <CopyButton text={createdFeedUrl} remoteText={createdRemoteUrl} label="Copy subscriber feed URL" className={`shrink-0 px-3 py-1 ${btnOutline}`} />
           </div>
         </div>
       )}

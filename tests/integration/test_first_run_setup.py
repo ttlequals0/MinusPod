@@ -154,3 +154,35 @@ def test_limiter_ignores_hook_rejections_and_counts_requests_reaching_the_view(c
     assert [_put(client, LAN, 'nope').status_code for _ in range(5)] == [403] * 5
     codes = [_put(client, LAN, TOKEN, password='short').status_code for _ in range(4)]
     assert codes == [400, 400, 400, 429]
+
+
+def _status_host(client, peer, host, headers=None):
+    return client.get('/api/v1/auth/status', headers=dict(headers or {}), base_url=f'http://{host}',
+                      environ_base={'REMOTE_ADDR': peer}).get_json()['setupAccess']
+
+
+@pytest.mark.parametrize('host', ['localhost', 'localhost:8000', '127.0.0.1', '127.0.0.1:8000', '[::1]', '[::1]:8000'])
+def test_loopback_host_forms_need_no_token(client, host):
+    assert _status_host(client, '127.0.0.1', host) == 'none'
+
+
+@pytest.mark.parametrize('host', ['example.com', 'example.com:8000', '203.0.113.5', 'localhost.example.com', '192.168.1.20:8000'])
+def test_non_local_host_needs_a_token_even_from_loopback(client, host):
+    assert _status_host(client, '127.0.0.1', host) == 'token'
+
+
+@pytest.mark.parametrize('header', ['X-Forwarded-Proto', 'X-Forwarded-Host', 'X-Forwarded-Port', 'X-Real-IP', 'Via', 'Forwarded'])
+def test_any_proxy_marker_header_needs_a_token(client, header):
+    assert _status_host(client, '127.0.0.1', 'localhost', {header: 'x'}) == 'token'
+
+
+def test_private_peer_needs_a_local_host(client):
+    assert _status_host(client, '172.18.0.1', 'localhost:8000') == 'none'
+    assert _status_host(client, '172.18.0.1', 'nas.example.com:8000') == 'token'
+    assert _status_host(client, '172.18.0.1', '192.168.1.20:8000') == 'token'
+
+
+def test_macos_launcher_host_can_set_the_password(client):
+    resp = client.put('/api/v1/auth/password', json={'newPassword': PW}, base_url='http://127.0.0.1:8000',
+                      environ_base={'REMOTE_ADDR': '127.0.0.1'})
+    assert resp.status_code != 403

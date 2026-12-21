@@ -14,6 +14,7 @@ Push the feeds MinusPod serves to a gPodder server, so podcast apps that sync wi
 - [Server URL rules](#server-url-rules)
 - [Which feeds are pushed](#which-feeds-are-pushed)
 - [Authenticated feeds](#authenticated-feeds)
+- [Local or remote addresses](#local-or-remote-addresses)
 - [Replacing the original feed](#replacing-the-original-feed)
 - [When it runs](#when-it-runs)
 - [What it never does](#what-it-never-does)
@@ -86,6 +87,14 @@ The pushed URL is the MinusPod feed URL, the same one the OPML export gives. A f
 With authenticated feeds on, each pushed URL contains the feed key. The sync server and every synced app then hold the key. The section shows a warning while this applies.
 
 Changing the key, or turning authentication on or off, changes every URL. MinusPod removes the old URLs and adds the new ones. Apps subscribe again, and listening state on the old subscriptions is lost. The feed authentication switch and **Regenerate key** warn first while gPodder sync is on.
+
+## Local or remote addresses
+
+Under **Feed addresses**, **Addresses to send to gPodder** is **Local addresses** (Default) or **Remote addresses (Culvert)**. The remote choice appears only while [Culvert](culvert.md) is on. With remote addresses, the pushed URLs are the Culvert ones, so the apps can fetch from anywhere, and sync does not need a feed address to be set.
+
+- Changing the choice updates the pushed feeds on the next sync.
+- When Culvert is off or has no usable address, a target set to remote keeps what it pushed and shows a warning. Nothing new is sent and nothing is removed. It does not fall back to local addresses. Turn Culvert on, or choose local addresses.
+- When the Culvert address is reset, the next run pushes the new addresses and removes the old ones.
 
 ## Replacing the original feed
 

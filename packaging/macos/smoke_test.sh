@@ -50,6 +50,17 @@ echo "== libchromaprint through pyacoustid"
   "import acoustid, sys; sys.exit(0 if getattr(acoustid, 'chromaprint', None) else 1)") \
   || die "pyacoustid could not load libchromaprint via DYLD_FALLBACK_LIBRARY_PATH"
 
+echo "== websockets and the certifi bundle (Culvert's TLS path)"
+"$R/python/bin/python3.12" -I - <<'PY' || die "the bundled Python could not verify a public certificate with certifi"
+import socket, ssl
+import certifi
+import websockets  # noqa: F401  (the Culvert client imports it)
+ctx = ssl.create_default_context(cafile=certifi.where())
+with socket.create_connection(("github.com", 443), timeout=15) as raw:
+    with ctx.wrap_socket(raw, server_hostname="github.com") as tls:
+        print("tls", tls.version())
+PY
+
 echo "== load commands"
 bad=0
 while IFS= read -r -d '' f; do

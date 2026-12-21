@@ -218,28 +218,15 @@ def test_chapters_json_images_follow_the_served_address(client, feed):
     assert evil.get_json(force=True)['chapters'][0]['img'] == f'{CANONICAL}{image}'
 
 
-def test_opml_url_route_follows_the_served_address(client, feed):
-    app_db.set_setting('feed_auth_enabled', 'true', is_default=False)
-    app_db.set_setting('feed_auth_key', KEY, is_default=False)
-    by_ip = client.get(f'/opml/modified.opml?key={KEY}',
-                       headers={'Host': '192.0.2.10:8000'}, environ_overrides=_sock())
-    evil = client.get(f'/opml/modified.opml?key={KEY}',
-                      headers={'Host': 'evil.example:8000'}, environ_overrides=_sock())
-    assert f'{IP_BASE}/{SLUG}?key={KEY}' in by_ip.get_data(as_text=True)
-    assert f'{CANONICAL}/{SLUG}?key={KEY}' in evil.get_data(as_text=True)
-
-
-def test_opml_export_and_settings_links_follow_the_served_address(client, feed):
+def test_opml_export_follows_the_served_address(client, feed):
     app_db.set_setting('feed_auth_enabled', 'true', is_default=False)
     app_db.set_setting('feed_auth_key', KEY, is_default=False)
     kwargs = {'headers': {'Host': '192.0.2.10:8000'}, 'environ_overrides': _sock()}
     export = client.get('/api/v1/feeds/export-opml?mode=modified', **kwargs)
-    settings = client.get('/api/v1/settings', **kwargs).get_json()
     assert f'{IP_BASE}/{SLUG}' in export.get_data(as_text=True)
-    assert settings['opmlModifiedUrl'].startswith(f'{IP_BASE}/opml/modified.opml')
-    assert settings['opmlOriginalUrl'].startswith(f'{IP_BASE}/opml/original.opml')
-    evil = client.get('/api/v1/settings', headers={'Host': 'evil.example:8000'}, environ_overrides=_sock()).get_json()
-    assert evil['opmlModifiedUrl'].startswith(f'{CANONICAL}/opml/modified.opml')
+    evil = client.get('/api/v1/feeds/export-opml?mode=modified', headers={'Host': 'evil.example:8000'},
+                      environ_overrides=_sock())
+    assert f'{CANONICAL}/{SLUG}' in evil.get_data(as_text=True)
 
 
 def test_public_feed_url_follows_the_served_address():
@@ -265,7 +252,5 @@ def test_allow_loopback_false_still_accepts_the_ip_and_name():
 def test_ui_feed_links_stay_off_loopback(client, feed):
     app_db.set_setting('feed_auth_enabled', 'true', is_default=False)
     app_db.set_setting('feed_auth_key', KEY, is_default=False)
-    settings = client.get('/api/v1/settings', headers={'Host': 'localhost:8000'}, environ_overrides=_sock()).get_json()
-    assert settings['opmlModifiedUrl'].startswith(f'{CANONICAL}/opml/modified.opml')
     with app.test_request_context('/', headers={'Host': 'localhost:8000'}, environ_overrides=_sock()):
         assert _public_feed_url(SLUG, None) == f'{CANONICAL}/{SLUG}'

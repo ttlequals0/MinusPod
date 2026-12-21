@@ -94,20 +94,20 @@ def _emit_podroll(lines: list, entries) -> None:
 
 
 def _channel_artwork_url(slug: str, base: str, feed_auth_key: str | None,
-                         storage_, podcast_row: dict | None = None) -> str | None:
+                         storage_, podcast_row: dict | None = None, url_slug: str | None = None) -> str | None:
     """The cover-minuspod URL, or None when no cover is cached.
 
     cover-minuspod is the only public podcast-level artwork route (routes.py has no unbadged one), so
     a local feed with a cover always points here, unlike modify_feed which falls back to the raw upstream
     URL when watermarking is off. A local feed has no upstream URL to fall back to, and the auth-key
     self-heal fingerprint (serve_rss in main_app/routes.py) needs a self-consistent URL for an artwork-only feed.
-    Mirrors the cover token scheme in RSSParser.modify_feed.
+    Mirrors the cover token scheme in RSSParser.modify_feed. url_slug replaces the slug in the URL only.
     """
     if not storage_.has_artwork(slug):
         return None
     version = storage_.artwork_version(slug, podcast_row)
     token = '-'.join(p for p in (version, feed_auth_key) if p)
-    base_cover = f"{base}/{slug}/cover-minuspod"
+    base_cover = f"{base}/{url_slug or slug}/cover-minuspod"
     return f"{base_cover}-{token}.jpg" if token else f"{base_cover}.jpg"
 
 

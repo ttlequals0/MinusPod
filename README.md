@@ -68,7 +68,7 @@ The full pipeline is in [How it works](https://minuspod.app/docs/how-it-works/).
 
 The GPU and CPU images read the same `data/` directory.
 
-Some podcast apps, such as Pocket Casts, Overcast and Castro, fetch feeds from their own servers and need a feed address reachable from the internet. Apps that fetch on the device, such as AntennaPod, work on a home network. See [Local access](https://minuspod.app/docs/security-and-storage/#local-access).
+Some podcast apps, such as Pocket Casts, Overcast and Castro, fetch feeds from their own servers and need a feed address reachable from the internet. Apps that fetch on the device, such as AntennaPod, work on a home network. See [Local access](https://minuspod.app/docs/security-and-storage/#local-access). [Culvert](https://minuspod.app/docs/culvert/) (Beta) gives a server with no inbound access a public feed address through a relay.
 
 ## Run it on a Mac, on demand
 

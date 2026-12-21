@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { Check, Database, FileDown, X } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import DropdownMenu, { DropdownMenuItem } from '../../components/DropdownMenu';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfirmResetButton from './ConfirmResetButton';
 import NumberInput from '../../components/NumberInput';
-import { exportOpml, getSettings, downloadBackup } from '../../api/settings';
+import { useCulvertActive } from '../../hooks/useCulvertSettings';
+import AddressSelect from '../../components/AddressSelect';
+import { exportOpml, downloadBackup } from '../../api/settings';
 import { getErrorMessage } from '../../api/client';
 import { useTransientState } from '../../hooks/useTransientState';
-import { copyText } from '../../utils/clipboard';
 import { BYTES_PER_MB, formatStorage } from './settingsUtils';
 import ConfigurationTransferSection from './ConfigurationTransferSection';
 import { btnBase, btnSecondary } from '../../components/buttonStyles';
@@ -41,20 +40,16 @@ function DataManagementSection({
   const [backupStatus, setBackupStatus] = useTransientState<ActionStatus>('idle', 3000);
   const [backupError, setBackupError] = useState('');
 
-  // opmlModifiedUrl/opmlOriginalUrl are non-null only when feed auth is on;
-  // Copy URL is hidden otherwise (the /opml route 404s without a key).
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: getSettings });
-  const [opmlCopied, setOpmlCopied] = useTransientState<'modified' | 'original' | null>(null, 2000);
-
-  const handleCopyOpmlUrl = async (mode: 'modified' | 'original', url: string) => {
-    if (await copyText(url)) setOpmlCopied(mode);
-  };
+  // The address choice exists only while Culvert is active; it applies to the modified export.
+  const culvertActive = useCulvertActive();
+  const [opmlAddress, setOpmlAddress] = useState<'local' | 'remote'>('local');
+  const address = culvertActive ? opmlAddress : 'local';
 
   const handleExportOpml = async (mode: 'original' | 'modified' = 'original') => {
     setOpmlStatus('loading', null);
     setOpmlError('');
     try {
-      await exportOpml(mode);
+      await exportOpml(mode, undefined, mode === 'modified' ? address : 'local');
       setOpmlStatus('success');
     } catch (err) {
       setOpmlStatus('error', 5000);
@@ -117,39 +112,29 @@ function DataManagementSection({
             <div className="flex-1 min-w-0">
               <h4 className={subHeading}>OPML export</h4>
               <p className="text-xs text-muted-foreground mt-1">
-                Export feed subscriptions as OPML. Modified feeds use MinusPod ad-free URLs; original feeds use upstream source URLs.
+                Download your feed subscriptions as an OPML file. Modified feeds use MinusPod ad-free URLs; original feeds use upstream source URLs.
               </p>
             </div>
           </div>
+          {culvertActive && (
+            <div className="mb-3">
+              <AddressSelect id="opml-address" label="Modified feeds use" value={opmlAddress} onChange={setOpmlAddress} />
+              <p className="mt-1 text-xs text-muted-foreground">Remote addresses work from anywhere. Original feeds always use the upstream source URLs.</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 items-stretch gap-2">
-            {(['modified', 'original'] as const).map((mode) => {
-              const url = mode === 'modified' ? settings?.opmlModifiedUrl : settings?.opmlOriginalUrl;
-              const items: DropdownMenuItem[] = [];
-              if (url) {
-                items.push({
-                  title: opmlCopied === mode ? 'Copied' : 'Copy URL',
-                  subtitle: 'For apps that import from URL',
-                  onClick: () => handleCopyOpmlUrl(mode, url),
-                });
-              }
-              items.push({
-                title: 'Download file',
-                subtitle: 'Save the .opml file',
-                onClick: () => handleExportOpml(mode),
-              });
-              return (
-                <div key={mode} className="flex min-w-0 [&>div]:flex [&>div]:w-full">
-                  <DropdownMenu
-                    triggerLabel={mode === 'modified' ? 'Modified feeds' : 'Original feeds'}
-                    triggerClassName={`${btnBase} ${btnSecondary} h-full w-full`}
-                    disabled={opmlStatus === 'loading'}
-                    title={mode === 'modified' ? 'Export modified feeds' : 'Export original feeds'}
-                    align={mode === 'modified' ? 'left' : 'right'}
-                    items={items}
-                  />
-                </div>
-              );
-            })}
+            {(['modified', 'original'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`${btnBase} ${btnSecondary} h-full w-full`}
+                disabled={opmlStatus === 'loading'}
+                title={mode === 'modified' ? 'Download modified feeds as an OPML file' : 'Download original feeds as an OPML file'}
+                onClick={() => handleExportOpml(mode)}
+              >
+                {mode === 'modified' ? 'Modified feeds' : 'Original feeds'}
+              </button>
+            ))}
           </div>
           {renderStatusIndicator(opmlStatus, opmlError)}
         </div>

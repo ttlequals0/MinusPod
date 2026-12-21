@@ -30,6 +30,7 @@ _FIELDS = {
     'syncLocal': ('gpodder_sync_local', 'bool'),
     'syncRecents': ('gpodder_sync_recents', 'bool'),
     'replaceOriginals': ('gpodder_replace_originals', 'bool'),
+    'address': ('gpodder_address', 'address'),
     'settleSeconds': ('gpodder_settle_seconds', 'int'),
     'fullCheckHours': ('gpodder_full_check_hours', 'int'),
 }
@@ -62,7 +63,7 @@ def gpodder_payload(db) -> dict:
 def _validate_field(db, data: dict, name: str, key: str, kind: str) -> str:
     """Storage text for one supplied field, or Invalid."""
     value = data[name]
-    if kind in ('bool', 'int'):
+    if kind in ('bool', 'int', 'address'):
         return sync_routes.validate_scalar(name, key, kind, value)
     try:
         if kind == 'url':

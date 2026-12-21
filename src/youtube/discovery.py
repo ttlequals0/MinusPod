@@ -20,6 +20,7 @@ from utils.safe_http import (
     IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, URLTrust, read_response_capped, safe_get,
 )
 from utils.time import epoch_to_iso
+from utils.text import bound_description
 from utils.ttl_cache import TTLCache
 from utils.url import SSRFError
 from utils.youtube_fields import PLACEHOLDER_TITLES
@@ -276,7 +277,7 @@ def _episode(video_id: str, title: str, description: str, published_iso: str, du
     return {
         'id': _ids.generate_episode_id(url, f'yt:{video_id}'),
         'video_id': video_id, 'url': url, 'title': title or video_id,
-        'published': published_iso, 'description': description or '', 'artwork_url': thumb,
+        'published': published_iso, 'description': bound_description(description) or '', 'artwork_url': thumb,
         'episode_number': None, 'rss_duration': duration,
         'upstream_chapters_url': None, 'upstream_transcript_url': None, 'upstream_transcript_type': None,
     }

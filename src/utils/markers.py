@@ -31,6 +31,7 @@ DAI_CORE_SPANS = 'dai_core_spans'
 DAI_PROBE_SPANS = 'dai_probe_spans'
 # Upstream transcript gap a transcript_differential marker came from.
 TRANSCRIPT_SPAN = 'transcript_span'
+TRANSCRIPT_DIFF_FLAG = 'transcript_differential_uncorroborated'
 # Silence cut with an accepted measured ad; not part of its measured extent.
 SILENT_ABSORBED_SPANS = 'silent_absorbed_spans'
 # Probe geometry shared with differential_fetcher._probe_block.
@@ -1115,6 +1116,11 @@ def reviewer_independent_spans(ad: dict, min_conf: float) -> list[tuple[float, f
             and start is not None and end is not None and end > start):
         spans.append((start, end))
     return spans
+
+
+def transcript_gap_differs(a: dict, b: dict) -> bool:
+    """Whether exactly one of two markers is a held transcript gap."""
+    return bool(a.get(TRANSCRIPT_DIFF_FLAG)) != bool(b.get(TRANSCRIPT_DIFF_FLAG))
 
 
 def union_cover(spans, start: float, end: float,

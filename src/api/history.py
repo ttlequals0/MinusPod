@@ -143,6 +143,14 @@ def _row_to_json_entry(entry: dict) -> dict:
     }
 
 
+_CSV_FORMULA_LEAD = ('=', '+', '-', '@', '\t', '\r')
+
+
+def _csv_safe_row(row: dict) -> dict:
+    """Prefix a text cell a spreadsheet would run as a formula with a single quote."""
+    return {k: ("'" + v if isinstance(v, str) and v.startswith(_CSV_FORMULA_LEAD) else v) for k, v in row.items()}
+
+
 @api.route('/history/export', methods=['GET'])
 @limiter.limit("5 per hour")
 @log_request
@@ -172,7 +180,7 @@ def export_processing_history():
             buf.seek(0)
             buf.truncate()
             for row in rows:
-                writer.writerow({**row, 'error_message': redact_error(row.get('error_message'))})
+                writer.writerow(_csv_safe_row({**row, 'error_message': redact_error(row.get('error_message'))}))
                 yield buf.getvalue()
                 buf.seek(0)
                 buf.truncate()

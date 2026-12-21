@@ -14,6 +14,12 @@ enum Settings {
         set { defaults.set(newValue, forKey: "allowNetwork") }
     }
 
+    // On unless the user turned it off: a sleeping Mac answers every remote feed request with an error.
+    static var keepAwakeForCulvert: Bool {
+        get { defaults.object(forKey: "keepAwakeForCulvert") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "keepAwakeForCulvert") }
+    }
+
     static var didPrefetchModel: Bool {
         get { defaults.bool(forKey: "didPrefetchModel") }
         set { defaults.set(newValue, forKey: "didPrefetchModel") }

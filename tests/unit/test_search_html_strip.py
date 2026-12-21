@@ -1,3 +1,7 @@
+import time
+
+import pytest
+
 from tests.app_bootstrap import bootstrap
 
 bootstrap('search_html_strip_')
@@ -122,3 +126,15 @@ def test_migration_runner_rebuilds_once_when_both_steps_are_due(temp_db, monkeyp
     gates = {r[0] for r in conn.execute(
         "SELECT name FROM schema_migrations WHERE name LIKE 'search_index_plain_text_%'")}
     assert gates == {PLAIN_TEXT_GATE, 'search_index_plain_text_2_100_13'}
+
+
+@pytest.mark.parametrize('filler', [' ', '\n', '\u00a0', ' \n', '<'])
+def test_strip_html_is_linear_on_hostile_input(filler):
+    text = 'x' + filler * (60_000 // len(filler)) + 'y'
+    start = time.perf_counter()
+    strip_html(text)
+    assert time.perf_counter() - start < 1.0
+
+
+def test_strip_html_keeps_text_after_an_unclosed_angle_bracket():
+    assert strip_html('<b>x</b> 1 < 2 <i') == 'x 1 < 2 <i'

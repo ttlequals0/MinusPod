@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { AUDIOBOOKSHELF_OFF } from '../../src/api/audiobookshelfDefaults';
-import type { SetupState } from './setup-api';
+import { culvertOff, type SetupState } from './setup-api';
 
 // API bodies the AdSieve specs stub the same way.
 
@@ -22,6 +22,7 @@ export function sharedStub(p: string, patternTotal = 1): unknown {
     case '/sponsors': return { sponsors: [] };
     case '/community-patterns/network-sponsors': return { status: 'sync_off', fetchedAt: null, sponsors: [] };
     case '/community-patterns/network-stats': return { status: 'sync_off', fetchedAt: null, stats: null };
+    case '/settings/culvert': return culvertOff;
     case '/status': return { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
     default: return undefined;
   }

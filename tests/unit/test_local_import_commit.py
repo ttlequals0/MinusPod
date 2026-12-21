@@ -872,6 +872,34 @@ def test_staged_audio_commits_and_cleans_up_staging(db_storage, local_feed, real
 
 
 @requires_ffmpeg
+def test_oversized_description_file_is_capped_on_a_character_boundary(
+        db_storage, local_feed, real_mp3_bytes):
+    from utils.text import MAX_DESCRIPTION_BYTES
+
+    db, storage = db_storage
+    slug = local_feed
+    src_dir = storage.import_source_dir(slug)
+    src_dir.mkdir(parents=True)
+
+    name = 'S01E01 - Pilot'
+    # 3-byte characters straddle the cut: the cap is not a multiple of 3 past the leading 'a'.
+    text = 'a' + '\u20ac' * MAX_DESCRIPTION_BYTES
+    (src_dir / f'{name}.mp3').write_bytes(real_mp3_bytes)
+    (src_dir / f'{name}.txt').write_text(text, encoding='utf-8')
+
+    plan = build_import_plan(slug, [src_dir / f'{name}.mp3', src_dir / f'{name}.txt'],
+                             existing_ids=set(), overwrite=False, now_iso=NOW_ISO)
+    started, _reason, _mock = _commit_synchronously(slug, plan, db, storage)
+    assert started is True
+    assert local_import.get_import_status(slug, storage)['report']['failed'] == []
+
+    stored = db.get_episode(slug, 's01e01')['description']
+    assert len(stored.encode('utf-8')) <= MAX_DESCRIPTION_BYTES
+    assert len(stored.encode('utf-8')) > MAX_DESCRIPTION_BYTES - 3
+    assert stored == text[:len(stored)]
+
+
+@requires_ffmpeg
 def test_import_dir_sidecars_consumed_on_successful_commit(db_storage, local_feed, real_mp3_bytes):
     """Operator ruling: a successfully committed entry's sidecars are consumed regardless of source;
     the user-managed import dir is not special-cased to leave them behind."""

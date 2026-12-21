@@ -4,7 +4,7 @@ Export global settings and feed configuration as JSON for import into the same o
 
 The JSON export contains configured provider and SMTP credentials, webhook secrets, the global feed-auth key, and private feed source URLs. Protect the file like a password store.
 
-Not included: the administrator sign-in password, subscriber keys, encryption salt, runtime state, and media assets. The AdSieve choice, instance ID, server state and schedule slot belong to the instance and are not exported. Files a setting may reference, such as locally stored media, are not copied.
+Not included: the administrator sign-in password, subscriber keys, encryption salt, runtime state, and media assets. The AdSieve choice, instance ID, server state and schedule slot belong to the instance and are not exported. So are the [Culvert](culvert.md) settings: the on or off switch, the relay server, the address values and any pending secret rotation. An import never turns Culvert on or moves an address between installs. Files a setting may reference, such as locally stored media, are not copied.
 
 Import re-encrypts provider and SMTP credentials with the destination installation's encryption key. An unreadable source credential or unavailable destination encryption prevents import.
 
@@ -16,6 +16,10 @@ Import offers three scopes: global settings and feeds, global settings only, or 
 - The preview becomes stale if a destination setting in the import or selected feed configuration changes, or another import completes. Create a new preview before applying.
 
 gPodder sync and Audiobookshelf sync always arrive turned off, and a warning says so when the file had one on. If the imported gPodder server or username differs from the destination and the file holds no password, the saved gPodder password is removed, with a warning. The same applies to the Audiobookshelf server and API key. Audiobookshelf's per-feed exclude switch is part of each feed's configuration.
+
+An import that moves a provider, Whisper, System One or SMTP server, or the AdSieve server, to a different host (scheme, host name or port; a path-only change does not count) without a new key for it removes the saved key and returns a warning. The preview marks each such setting with `clearsCredential: true` and the UI shows "stored key will be cleared". For the AdSieve server the saved instance ID is removed and contribute consent drops to receive only.
+
+A key that comes from an environment variable cannot be removed. When such a key would follow the move (`OPENAI_API_KEY`, `OLLAMA_API_KEY`, `SYSTEMONE_API_KEY` or `WHISPER_API_KEY`) and the file does not supply its own, the server setting is left as it was and a warning says so. The preview marks it with `blockedByEnvCredential: true`. A server that comes from an environment variable is compared as it is in use, so an import of the same host changes nothing.
 
 The file format is versioned independently of the MinusPod application version. Newer unsupported file formats are rejected. Unknown setting names are shown in preview and skipped, including the retired `community_sync_cron`.
 

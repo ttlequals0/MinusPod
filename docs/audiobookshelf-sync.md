@@ -16,6 +16,7 @@ Send your MinusPod feeds to an Audiobookshelf podcast library.
 - [What gets sent and what is skipped](#what-gets-sent-and-what-is-skipped)
 - [When it runs](#when-it-runs)
 - [Changing the feed address or key](#changing-the-feed-address-or-key)
+- [Local or remote addresses](#local-or-remote-addresses)
 - [Deleting a feed](#deleting-a-feed)
 - [Podcasts that already exist](#podcasts-that-already-exist)
 - [Changing the server or library](#changing-the-server-or-library)
@@ -103,6 +104,13 @@ The result of a manual run reads, for example, "Synced: 2 podcasts added, 5 epis
 ## Changing the feed address or key
 
 When the feed address (`BASE_URL` or the saved address) or the feed key changes, the feed URL of every podcast MinusPod created changes. The same happens when authenticated feeds are switched on or off. The next pass rewrites the feed URL in Audiobookshelf to the new one. You do not need to change anything in Audiobookshelf. With authenticated feeds on, each feed URL in Audiobookshelf contains your feed key, and the section shows a warning.
+
+## Local or remote addresses
+
+Under **Feed addresses**, **Addresses to send to Audiobookshelf** is **Local addresses** (Default) or **Remote addresses (Culvert)**. The remote choice appears only while [Culvert](culvert.md) is on. With remote addresses, the feed and episode URLs handed to Audiobookshelf are the Culvert ones, and sync does not need a feed address to be set. Audiobookshelf must be able to reach the relay.
+
+- Changing the choice updates the feed URL of podcasts already created at the next pass.
+- When Culvert is off or has no usable address, a target set to remote creates, fixes and removes nothing, and shows a warning. It does not fall back to local addresses. Turn Culvert on, or choose local addresses.
 
 ## Deleting a feed
 

@@ -59,6 +59,10 @@ SECRET_SETTING_KEYS = frozenset(
         "youtube_sb_user_id_generated",
         "email_smtp_password",
         "community_instance_id",
+        "culvert_route_token",
+        "culvert_instance_secret",
+        "culvert_slug_key",
+        "culvert_pending_secret",
         "gpodder_password",
         "abs_api_key",
     }

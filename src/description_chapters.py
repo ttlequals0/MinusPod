@@ -1,6 +1,7 @@
 import html
 import json
 import re
+from bisect import bisect_right
 
 from config import title_matches_skip_patterns
 from utils.prompt import strip_html
@@ -11,25 +12,56 @@ TO_NEXT = 'to_next'
 TRIM_MODES = (TO_END, TO_NEXT)
 END_SNAP_SECONDS = 1.0
 
-_LINE = re.compile(r'^\s*[(\[]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*[-:\u2013\u2014]*\s*(.+?)\s*$')
+# Applied to one line; the title is stripped by the caller so no trailing-space backtracking is needed.
+_LINE = re.compile(r'^\s*[(\[]?(\d{1,2}:\d{2}(?::\d{2})?)[)\]]?\s*(?:[-:\u2013\u2014]+\s*)?(\S.*)$')
+
+_LONG_BLANK_RUN = re.compile(r'[^\S\n]{9,}')
+_BLANK_LINES = re.compile(r'(?:[^\S\n]{0,8}\n){3,}')
 
 # What follows a "10:00 AM" clock time, which is not an episode offset.
 CLOCK_TIME_SUFFIX = r'\s*[AaPp]\.?[Mm]\b'
 
 # Chapter-line position only (as _LINE); clock times are left alone.
 _TOKEN = re.compile(
-    r'((?:^|[\n>])\s*[(\[]?)(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])(?!' + CLOCK_TIME_SUFFIX + ')')
+    r'((?:^|[\n>])[^\S\n]{0,32}[(\[]?)(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])(?!' + CLOCK_TIME_SUFFIX + ')')
+
+
+_BLANK_RUNS = re.compile(_LONG_BLANK_RUN.pattern + '|' + _BLANK_LINES.pattern)
+
+
+def _collapse_with_offsets(text):
+    """Return (collapsed, spans); each span is (collapsed_start, original_start, length) of unchanged text."""
+    out, spans, pos, size = [], [], 0, 0
+    for match in _BLANK_RUNS.finditer(text):
+        if match.start() > pos:
+            spans.append((size, pos, match.start() - pos))
+            out.append(text[pos:match.start()])
+            size += match.start() - pos
+        repl = '\n\n' if '\n' in match.group(0) else ' '
+        out.append(repl)
+        size += len(repl)
+        pos = match.end()
+    spans.append((size, pos, len(text) - pos))
+    out.append(text[pos:])
+    return ''.join(out), spans
+
+
+def collapse_description_whitespace(text):
+    """Shrink long whitespace runs and blank-line runs so the timestamp regexes stay linear on hostile text."""
+    if not text:
+        return text
+    return _collapse_with_offsets(text)[0]
 
 
 def has_chapter_timestamp(description) -> bool:
     """True when the description has a token remap_description_timestamps may rewrite."""
-    return bool(description) and _TOKEN.search(description) is not None
+    return bool(description) and _TOKEN.search(collapse_description_whitespace(description)) is not None
 
 
 def parse_description_timestamps(description_html):
     """Return sorted (seconds, title) pairs from timestamp lines at line start."""
     anchors = {}
-    for line in html.unescape(strip_html(description_html)).splitlines():
+    for line in collapse_description_whitespace(html.unescape(strip_html(description_html))).splitlines():
         match = _LINE.match(line)
         if not match:
             continue
@@ -101,17 +133,31 @@ def remap_description_timestamps(description, cuts, *, replacement_duration):
     """Shift every timestamp token in a description onto the post-cut timeline."""
     if not description or not cuts:
         return description
+    collapsed, spans = _collapse_with_offsets(description)
     merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
 
-    def _sub(match):
+    starts = [span[0] for span in spans]
+
+    def _original_index(index):
+        collapsed_start, original_start, length = spans[max(bisect_right(starts, index) - 1, 0)]
+        if collapsed_start <= index < collapsed_start + length:
+            return original_start + index - collapsed_start
+        raise ValueError('timestamp digits fall inside collapsed whitespace')
+
+    pieces, last = [], 0
+    for match in _TOKEN.finditer(collapsed):
         prefix, first, second, third = match.groups()
         if int(second) >= 60 or (third is not None and int(third) >= 60):
-            return match.group(0)
+            continue
         if third is None:
             original = int(first) * 60 + int(second)
         else:
             original = int(first) * 3600 + int(second) * 60 + int(third)
         shifted = shift_for_merged_cuts(original, merged)
-        return prefix + _format_like(shifted, first, second, third)
-
-    return _TOKEN.sub(_sub, description)
+        start = _original_index(match.start(2))
+        end = _original_index(match.end() - 1) + 1
+        pieces.append(description[last:start])
+        pieces.append(_format_like(shifted, first, second, third))
+        last = end
+    pieces.append(description[last:])
+    return ''.join(pieces)

@@ -170,3 +170,49 @@ def test_batch_limit_matches_the_frontend_constant():
     from utils.community_tags import ADSIEVE_BATCH_LIMIT
     source = (pathlib.Path(__file__).parents[2] / 'frontend' / 'src' / 'api' / 'community.ts').read_text()
     assert int(re.search(r'ADSIEVE_BATCH_LIMIT = (\d+)', source)[1]) == ADSIEVE_BATCH_LIMIT
+
+
+@pytest.fixture
+def crypto(monkeypatch):
+    import secrets_crypto
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-settings')
+    secrets_crypto.reset_cache()
+    yield
+    secrets_crypto.reset_cache()
+
+
+def _contributing(db):
+    import community_consent
+    from utils.community_tags import CONSENT_CONTRIBUTE
+    community_consent.apply_consent(db, CONSENT_CONTRIBUTE)
+    return db.get_secret('community_instance_id')
+
+
+def test_host_change_clears_the_instance_id_and_drops_to_receive(temp_db, crypto):
+    import community_consent
+    old_id = _contributing(temp_db)
+    oid = temp_db.enqueue_outbox('vote', '{"vote": "up"}')
+    assert old_id
+    community_consent.save_server_url(temp_db, 'https://pattern.example.com')
+    assert not temp_db.get_secret('community_instance_id')
+    assert community_consent.get_consent(temp_db) == 'receive'
+    assert temp_db.list_outbox(ids=[oid]) == []
+    community_consent.apply_consent(temp_db, 'contribute')
+    new_id = temp_db.get_secret('community_instance_id')
+    assert new_id and new_id != old_id
+
+
+def test_path_only_server_change_keeps_identity_and_consent(temp_db, crypto):
+    import community_consent
+    community_consent.save_server_url(temp_db, 'https://pattern.example.com/a')
+    old_id = _contributing(temp_db)
+    community_consent.save_server_url(temp_db, 'https://pattern.example.com/b')
+    assert temp_db.get_secret('community_instance_id') == old_id
+    assert community_consent.get_consent(temp_db) == 'contribute'
+
+
+def test_host_change_leaves_receive_and_unanswered_consent_alone(temp_db):
+    import community_consent
+    community_consent.apply_consent(temp_db, 'receive')
+    community_consent.save_server_url(temp_db, 'https://pattern.example.com')
+    assert community_consent.get_consent(temp_db) == 'receive'

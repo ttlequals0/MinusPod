@@ -27,6 +27,7 @@ from utils.markers import (
     overlaps_any_span,
     quote_edge_valid as _quote_edge_valid,
     recorded_member_spans,
+    transcript_gap_differs,
     word_timed_edge_valid,
 )
 from utils.short_asks import floor_for, is_short_ask
@@ -1596,6 +1597,10 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
             if pattern_match_category_differs(current_ad, next_ad):
                 break
 
+            # A held transcript gap is released only by the detection merge.
+            if transcript_gap_differs(current_ad, next_ad):
+                break
+
             # Find common sponsors
             common_sponsors = current_sponsors & next_sponsors
 
@@ -1746,6 +1751,9 @@ def merge_ads_across_short_content_gaps(
             # A filler gap does not make a pattern match part of a neighbour
             # of another category (see _merge_detection_results).
             if pattern_match_category_differs(current_ad, next_ad):
+                break
+
+            if transcript_gap_differs(current_ad, next_ad):
                 break
 
             # Measure actual show-content duration in the gap.

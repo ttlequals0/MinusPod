@@ -1,13 +1,16 @@
-"""Mac app pairing routes."""
+"""Mac app routes: pairing, plus the launcher's Culvert state and reconnect."""
 import logging
 import re
 
 from flask import Response, request
 
 import config
+import culvert_status_store
 import pairing_tokens
 from api import api, error_response, get_database, get_feed_auth_key, json_response, limiter, log_request
 from base_url import local_name_base_url, served_base_url
+from culvert_urls import remote_address
+from utils.culvert_defaults import culvert_enabled
 from utils.opml import modified_feed_url, podcast_title
 from utils.trusted_proxy import direct_peer, parse_peer
 
@@ -69,6 +72,35 @@ def app_pairing_state():
     return _private(json_response({'ipPaired': pairing_tokens.ip_paired(get_database())}))
 
 
+@api.route('/app/culvert', methods=['GET'])
+@limiter.limit('120 per minute')
+@log_request
+def app_culvert_state():
+    """Whether Culvert is on and its connection state, for the launcher. Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    db = get_database()
+    enabled = culvert_enabled(db)
+    state = culvert_status_store.current_state(db, enabled)
+    return _private(json_response({'enabled': enabled, 'state': state}))
+
+
+@api.route('/app/culvert/reconnect', methods=['POST'])
+@limiter.limit('30 per minute')
+@log_request
+def app_culvert_reconnect():
+    """Ask the leader's Culvert client to reconnect now (wake, network change). Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    db = get_database()
+    if not culvert_enabled(db):
+        return _private(json_response({'requested': False}))
+    culvert_status_store.request_reconnect(db)
+    return _private(json_response({'requested': True}, 202))
+
+
 @api.route('/app/pairing/<token>', methods=['GET'])
 @limiter.limit('30 per minute')
 @log_request
@@ -79,15 +111,17 @@ def app_pairing_feeds(token):
     if expires_at is None:
         return _not_found()
     key = get_feed_auth_key(db)
-    feeds = [{'slug': p['slug'], 'title': podcast_title(p), 'path': modified_feed_url('', p['slug'], key)}
+    remote = remote_address(db)  # with Culvert usable the page hands out addresses that also work away from home
+    slug_key = remote.slug_key if remote else None
+    feeds = [{'slug': p['slug'], 'title': podcast_title(p), 'path': modified_feed_url('', p['slug'], key, slug_key)}
              for p in db.get_all_podcast_rows()]
     return _private(json_response({
-        'ipBase': served_base_url(db, allow_loopback=False),
-        'nameBase': local_name_base_url(),
+        'ipBase': remote.base if remote else served_base_url(db, allow_loopback=False),
+        'nameBase': None if remote else local_name_base_url(),
         'healthPath': '/api/v1/health',
+        'addPage': culvert_status_store.add_page(db, remote is not None),
         'expiresAt': expires_at,
         'feeds': feeds,
-        'opmlPath': modified_feed_url('', 'opml/modified.opml', key) if key else None,
     }))
 
 
@@ -103,6 +137,6 @@ def app_pairing_address(token):
     choice = body.get('address') if isinstance(body, dict) else None
     if choice not in pairing_tokens.ADDRESS_CHOICES:
         return _private(error_response('address must be "ip" or "name"', 400))
-    if choice == 'ip':
+    if choice == 'ip' and remote_address(db) is None:  # remote addresses do not depend on the Mac's IP address
         pairing_tokens.mark_ip_paired(db)
     return _private(Response(status=204))

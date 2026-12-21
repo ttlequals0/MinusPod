@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from base_url import close_scope, get_base_url, open_scope
-from utils.feed_listener import FeedListenerMiddleware, is_feed_listener_request
+from utils.feed_listener import FeedListenerMiddleware, is_culvert_request, is_feed_listener_request
 from utils.feed_port import configured_feed_port
 from utils.session_defaults import _default_session_cookie_secure
 from utils.paths import resolve_data_dir
@@ -381,6 +381,11 @@ def graceful_shutdown(signum, frame):
     logger.info(f"Received {sig_name} signal, initiating graceful shutdown...")
 
     shutdown_event.set()
+    # The relay socket closes now so the relay marks this instance offline, not after the drain.
+    try:
+        culvert_lifecycle.stop_active()
+    except Exception as exc:
+        logger.warning("culvert shutdown failed: %s", exc)
 
     deadline = time.monotonic() + drain_seconds
     owned = processing_queue.owned_active_run_ids()
@@ -640,6 +645,13 @@ def _check_session():
         check=request.endpoint not in SESSIONLESS_ENDPOINTS and not is_feed_listener_request())
 
 
+@app.before_request
+def _require_culvert_feed_key():
+    """A request through Culvert needs a valid feed key on every feed route, before any handler runs."""
+    if is_culvert_request() and request.endpoint in FEED_LISTENER_ENDPOINTS:
+        refuse_unkeyed_feed_request(db, request.view_args or {})
+
+
 init_limiter(app)
 
 
@@ -732,6 +744,7 @@ def _apply_security_headers(response):
     return response
 
 # Register routes from routes module
+from main_app.feed_auth import refuse_unkeyed_feed_request
 from main_app.routes import FEED_LISTENER_ENDPOINTS, SESSIONLESS_ENDPOINTS, register_routes
 register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])
@@ -746,8 +759,10 @@ from main_app.background import (
 from whisper_pool import set_background_role
 from podping_listener import podping_listener_loop
 import community_outbox
+import culvert_lifecycle
 import db_backup_service
 import stall_watchdog
+from youtube import ytdlp
 from status_service import reconcile_startup_state
 
 # The logo as ASCII: mirrored waveform with the strikethrough (the minus)
@@ -792,6 +807,17 @@ def _log_missing_model_settings(db_instance):
         )
 
 
+def _start_culvert(is_leader: bool):
+    """Start the relay lifecycle thread in the background leader; not under tests or the demo snapshot backend."""
+    if not (is_leader and _background_threads_enabled()):
+        return None
+    thread = threading.Thread(
+        target=culvert_lifecycle.culvert_loop, args=(app, db, shutdown_event), name='culvert-lifecycle', daemon=True)
+    thread.start()
+    logger.info("Started Culvert lifecycle thread (active only when culvert_enabled)")
+    return thread
+
+
 # Startup initialization (runs when module is imported by gunicorn)
 def _startup():
     """Initialize the application on startup.
@@ -829,6 +855,8 @@ def _startup():
     # would otherwise be sampled.
     if _background_threads_enabled():
         stall_watchdog.start()
+        # The version cache is per process and any worker can serve Settings.
+        ytdlp.start_baked_version_warmup()
 
     base_url = get_base_url(db)
 
@@ -895,6 +923,7 @@ def _startup():
             logger.info("Started podping listener thread (active only when podping_enabled)")
         else:
             logger.debug("Background threads not started")
+        _start_culvert(is_leader)
 
         # No inline initial RSS refresh: background_rss_refresh (started above)
         # staggers due feeds from its first tick, draining a fresh boot in batches;

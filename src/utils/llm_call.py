@@ -299,7 +299,8 @@ def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass
         # Preserve usage on provider errors.
         _finalize_attempt(db, attempt_id, 'failure', getattr(e, 'response', None), ctx,
                           dispatch_latency_ms=round((time.monotonic() - started) * 1000),
-                          call_latency_ms=round((time.monotonic() - started) * 1000))
+                          call_latency_ms=round((time.monotonic() - started) * 1000),
+                          error_class=type(e).__name__)
         raise
     finally:
         run_context.end_dispatch()
@@ -426,13 +427,13 @@ def _reservation_refused(provider_key, credential_slot, hold_until, slug,
 
 
 def _finalize_attempt(db, attempt_id, state, response, ctx, *,
-                      dispatch_latency_ms=None, call_latency_ms=None) -> None:
+                      dispatch_latency_ms=None, call_latency_ms=None, error_class=None) -> None:
     """Finalize one ledger attempt with the response's usage (if any) and
     add the resulting cost to the run accumulator."""
     cost = db.finalize_llm_attempt_from_response(
         attempt_id, state, response,
         dispatch_latency_ms=dispatch_latency_ms,
-        call_latency_ms=call_latency_ms)
+        call_latency_ms=call_latency_ms, error_class=error_class)
     if ctx is None:
         return
     usage = getattr(response, 'usage', None)

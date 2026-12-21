@@ -1,6 +1,7 @@
 """Shared authentication state and session revocation checks."""
 
 import logging
+import ipaddress
 import math
 import os
 import secrets
@@ -33,9 +34,10 @@ LAST_USED_REFRESH_SECONDS = 60
 CLOCK_SKEW_SECONDS = 60
 # Probes answer without the session check so a database failure cannot turn them into a 500.
 AUTH_HOOK_EXEMPT_ENDPOINTS = frozenset({'api.health_live', 'api.health_check'})
-# Pairing routes answer to the launcher secret or a pairing token, never a session.
+# Pairing and launcher Culvert routes answer to the launcher secret or a pairing token, never a session.
 APP_PAIRING_ENDPOINTS = frozenset({
     'api.app_pairing_create', 'api.app_pairing_state', 'api.app_pairing_feeds', 'api.app_pairing_address',
+    'api.app_culvert_state', 'api.app_culvert_reconnect',
 })
 # Routes an API token can never call: credential and session management, config import, secret reveal.
 SESSION_ONLY_ENDPOINTS = frozenset({
@@ -45,6 +47,8 @@ SESSION_ONLY_ENDPOINTS = frozenset({
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
     'api.get_encryption_key', 'api.acknowledge_encryption_key', 'api.update_base_url',
+    'api.enable_culvert', 'api.disable_culvert', 'api.set_culvert_server_url', 'api.reset_culvert_address',
+    'api.rotate_culvert_secret',
 })
 BEARER_INVALID = 'invalid'
 BEARER_LOCKED = 'locked'
@@ -215,16 +219,40 @@ class SetupDecision:
     source: str | None
 
 
+_PROXY_MARKER_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Forwarded-Proto', 'X-Forwarded-Host',
+                         'X-Forwarded-Port', 'X-Real-IP', 'Via')
+
+
+def _host_is_local(host: str) -> bool:
+    """True when the Host header names localhost or a loopback IP literal (port stripped, IPv6 brackets handled)."""
+    host = host.strip()
+    if host.startswith('['):
+        end = host.find(']')
+        if end < 0:
+            return False
+        name = host[1:end]
+    else:
+        name = host.rsplit(':', 1)[0] if host.count(':') == 1 else host
+    name = name.rstrip('.').lower()
+    if name == 'localhost':
+        return True
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return (ip.ipv4_mapped or ip).is_loopback if ip.version == 6 else ip.is_loopback
+
+
 def setup_decision(db=None) -> SetupDecision:
     """The one decision behind /auth/status and the password route; access is none, token or unavailable."""
     token, source = effective_setup_token(db)
     # Setting an env token opts in to the gate even when required auth is off.
     if not _auth_forced() and not token:
         return SetupDecision(SETUP_NONE, token, source)
-    forwarded = 'X-Forwarded-For' in request.headers or 'Forwarded' in request.headers
+    direct = not any(h in request.headers for h in _PROXY_MARKER_HEADERS) and _host_is_local(request.headers.get('Host', ''))
     peer = direct_peer(request.environ)
     parsed = parse_peer(peer)
-    if not forwarded and parsed is not None:
+    if direct and parsed is not None:
         if parsed.is_loopback:
             return SetupDecision(SETUP_NONE, token, source)
         # Only generated-token installs: an env token or the opt-out keeps every non-loopback caller gated.

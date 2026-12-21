@@ -58,7 +58,8 @@ from utils.safe_http import validate_feed_source_url
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from utils.url import SSRFError, ssrf_reject_text, URL_SPACE_OR_CONTROL_RE, reject_url_whitespace
 from utils.time import utc_now_iso
-from utils.validation import is_dangerous_slug, is_valid_slug
+from utils.validation import is_dangerous_slug, is_http_url, is_valid_slug
+from utils.community_tags import server_origin
 from utils.feed_guid import compute_feed_guid
 
 GPODDER_PASSWORD_REMOVED = (
@@ -79,6 +80,9 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'base_url', 'setup_completed', 'generated_setup_token', 'encryption_key_backup_acknowledged',
     # pattern server consent and identity belong to this instance; its sync run state is flagged in the registry
     'community_consent', 'community_instance_id', 'community_sync_slot',
+    # the relay identity and its on/off switch belong to this instance
+    'culvert_enabled', 'culvert_server_url', 'culvert_route_token', 'culvert_instance_secret', 'culvert_slug_key',
+    'culvert_pending_secret',
     # model fields to restore after none are tied to this instance's accounts
     'llm_pre_none_identity',
     # yt-dlp runtime status is instance state, not configuration
@@ -1027,6 +1031,79 @@ def _apply_sync_side_effects(integration, db, conn, settings, before, warnings):
     integration.wake(db, conn)
 
 
+class EndpointCredential(NamedTuple):
+    """Endpoint settings and the stored secrets that belong to the server they name."""
+    url_keys: tuple
+    secret_keys: tuple
+    label: str
+
+
+ENDPOINT_CREDENTIALS = (
+    EndpointCredential(('openai_base_url',), ('openai_api_key', 'ollama_api_key'), 'OpenAI-compatible and Ollama provider'),
+    EndpointCredential(('secondary_provider_base_url',), ('secondary_provider_api_key',), 'secondary provider'),
+    EndpointCredential(('failover_llm_base_url',), ('failover_llm_api_key',), 'failover provider'),
+    EndpointCredential(('whisper_api_base_url',), ('whisper_api_key',), 'Whisper API'),
+    EndpointCredential(('failover_whisper_api_base_url',), ('failover_whisper_api_key',), 'failover Whisper API'),
+    EndpointCredential(('systemone_base_url',), ('systemone_api_key',), 'System One'),
+    EndpointCredential(('email_smtp_host', 'email_smtp_port'), ('email_smtp_password',), 'SMTP'),
+    EndpointCredential(('community_server_url',), ('community_instance_id',), 'AdSieve instance ID'),
+)
+ENDPOINT_KEY_REMOVED = 'The {label} server changed without a new key, so the saved key was removed. Enter it again in Settings.'
+SMTP_DEFAULT_PORT = 587
+
+
+# Secrets the runtime falls back to from the environment when no stored one exists.
+ENV_FALLBACK_SECRETS = {key: SECRET_ENV[key] for key in (
+    'openai_api_key', 'ollama_api_key', 'systemone_api_key', 'whisper_api_key')}
+ENDPOINT_HELD_BY_ENV = (
+    'The {label} server was not changed because its key is set by the environment. '
+    'Change the key there, or import the key with the server.')
+
+
+class CredentialClear(NamedTuple):
+    credential: EndpointCredential
+    moved: list  # endpoint keys whose effective server changes
+    stale: list  # stored secrets to drop
+    env_blocked: bool  # an environment key would follow the move, so the endpoint is held back
+
+
+def _endpoint_identity(key, value):
+    """Comparable form of an endpoint value, falling back to the environment then the default as the runtime does."""
+    text = '' if value is None else str(value).strip()
+    if key == 'email_smtp_port':
+        try:
+            return int(text or SMTP_DEFAULT_PORT)
+        except ValueError:
+            return text
+    if key == 'email_smtp_host':
+        return text.lower()
+    spec = SETTINGS_REGISTRY.get(key)
+    text = text or (os.environ.get(spec.env, '').strip() if spec and spec.env else '') or registry_default(key) or ''
+    try:
+        return server_origin(text) if text else ''
+    except ValueError:
+        return text.lower()
+
+
+def _env_secret_set(key):
+    value = os.environ.get(ENV_FALLBACK_SECRETS.get(key, ''), '').strip()
+    return bool(value) and not (key == 'openai_api_key' and value == 'not-needed')
+
+
+def _credential_clears(db, settings):
+    """One CredentialClear per import that moves an endpoint without a new secret for it."""
+    clears = []
+    for credential in ENDPOINT_CREDENTIALS:
+        moved = [key for key in credential.url_keys if key in settings
+                 and _endpoint_identity(key, settings[key]) != _endpoint_identity(key, db.get_setting(key))]
+        unsupplied = [key for key in credential.secret_keys if not str(settings.get(key) or '').strip()]
+        stale = [key for key in unsupplied if db.get_setting(key)]
+        env_blocked = any(_env_secret_set(key) for key in unsupplied)
+        if moved and (stale or env_blocked):
+            clears.append(CredentialClear(credential, moved, [] if env_blocked else stale, env_blocked))
+    return clears
+
+
 def _stored_source(row):
     """The destination row's source URL in the form an imported one takes."""
     return _import_source_url(row['source_url']) if row['feed_type'] == 'subscribed' else row['source_url']
@@ -1092,6 +1169,9 @@ def build_preview(db, document, scope, selected_feeds=None):
         db, settings, [feed['slug'] for feed in feeds])
     changes = []
     warnings = []
+    credential_clears = _credential_clears(db, settings)
+    clearing_keys = {key for c in credential_clears if not c.env_blocked for key in c.moved}
+    blocked_keys = {key for c in credential_clears if c.env_blocked for key in c.moved}
     for key, value in settings.items():
         current = _current_setting_value(db, key, setting_snapshot)
         clears_row = (value is None or value == '' and key in (
@@ -1099,7 +1179,9 @@ def build_preview(db, document, scope, selected_feeds=None):
                                    'failover_llm_provider'}))
         desired = None if clears_row else _setting_for_key(key, value)
         if current != desired:
-            changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS})
+            changes.append({'kind': 'setting', 'key': key, 'secret': key in SECRET_SETTING_KEYS,
+                            'clearsCredential': key in clearing_keys,
+                            'blockedByEnvCredential': key in blocked_keys})
     added, updated = [], []
     confirmed_ceiling = settings.get(
         'max_ad_duration_confirmed_seconds', resolve_max_ad_duration_confirmed(db))
@@ -1336,6 +1418,10 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             if (key == 'network_id_override' and value is not None and len(value.strip()) > MAX_NETWORK_ID_CHARS
                     and normalize_network_id(value) != normalize_network_id((podcast or {}).get(key))):
                 raise ConfigTransferError(f'network_id_override must be at most {MAX_NETWORK_ID_CHARS} characters')
+            if key == 'website_url' and value is not None:
+                value = value.strip() or None
+                if value is not None and not is_http_url(value):
+                    raise ConfigTransferError('website_url must be an http or https URL or null')
             if key == 'auto_process_override' and value not in (None, 'true', 'false', '1', '0'):
                 raise ConfigTransferError('auto_process_override is invalid')
         if key in float_columns:
@@ -1481,6 +1567,9 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     reset_profiles = {key for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()
                       if key in settings and settings[key] is None}
     settings = _normalize_import_settings(settings, db)
+    held = [c for c in _credential_clears(db, settings) if c.env_blocked]
+    held_keys = {key for c in held for key in c.moved}
+    settings = {key: value for key, value in settings.items() if key not in held_keys}
     _validate_import_feed_urls(feeds)
     payload = _setting_payload({key: None if key in reset_profiles else value
                                 for key, value in settings.items()})
@@ -1505,7 +1594,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     priority_changes = []
     refresh_slugs = set()
     mode_before = {}
-    sync_warnings = []
+    sync_warnings = [ENDPOINT_HELD_BY_ENV.format(label=c.credential.label) for c in held]
     rss_fields = {
         'max_episodes', 'only_expose_processed_episodes', 'title_override',
         'description_override',
@@ -1523,6 +1612,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                 current = build_preview(db, document, scope, selected_feeds)
                 if current['previewToken'] != preview_token:
                     raise ConfigTransferError('Destination changed since preview; preview again', 409)
+                credential_clears = _credential_clears(db, settings)
                 previous_identities = ad_detection._model_identity_snapshot(db)
                 model_settings = {
                     'detection': 'claude_model', 'review': 'review_model',
@@ -1577,6 +1667,12 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     if integration.prefix in sync_before:
                         _apply_sync_side_effects(
                             integration, db, conn, settings, sync_before[integration.prefix], sync_warnings)
+                for clear in credential_clears:
+                    for key in clear.stale:
+                        db.clear_secret(key)
+                    sync_warnings.append(ENDPOINT_KEY_REMOVED.format(label=clear.credential.label))
+                if credential_clears:
+                    common.after_commit(provider_phases.invalidate_provider_cache)
                 if fx_rate is not None:
                     for key, value in {
                         'provider_budget_display_currency': fx_rate.currency,

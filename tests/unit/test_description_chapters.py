@@ -1,6 +1,10 @@
+import time
+
 import pytest
 
-from description_chapters import description_trim_spans, parse_description_timestamps
+from description_chapters import (
+    collapse_description_whitespace, description_trim_spans, has_chapter_timestamp, parse_description_timestamps,
+)
 
 DESC = (
     "<p>(00:00) - Weekly Show</p>"
@@ -213,3 +217,97 @@ def test_has_chapter_timestamp():
     assert has_chapter_timestamp('<p>05:00 Topic</p>')
     assert not has_chapter_timestamp('John 3:16')
     assert not has_chapter_timestamp(None)
+
+
+class TestWhitespaceRunsAreLinear:
+    N = 200_000
+    LIMIT_S = 1.0
+
+    def _timed(self, call):
+        start = time.perf_counter()
+        call()
+        return time.perf_counter() - start
+
+    @pytest.mark.parametrize('space', [' ', ' ', ' '])
+    def test_a_long_run_inside_a_timestamp_line(self, space):
+        text = '00:00 a' + space * self.N + 'b'
+        assert self._timed(lambda: parse_description_timestamps(text)) < self.LIMIT_S
+        assert self._timed(lambda: has_chapter_timestamp(text)) < self.LIMIT_S
+        assert self._timed(lambda: remap_description_timestamps(text, CUT, replacement_duration=0.0)) < self.LIMIT_S
+
+    def test_a_long_run_after_a_timestamp_with_no_title(self):
+        text = '00:00' + ' ' * self.N
+        assert self._timed(lambda: parse_description_timestamps(text)) < self.LIMIT_S
+
+    @pytest.mark.parametrize('filler', ['\n', ' \n', ' \n', '>'])
+    def test_a_long_run_of_line_breaks(self, filler):
+        text = 'x' + filler * self.N + 'y'
+        assert self._timed(lambda: has_chapter_timestamp(text)) < self.LIMIT_S
+        assert self._timed(lambda: remap_description_timestamps(text, CUT, replacement_duration=0.0)) < self.LIMIT_S
+        assert self._timed(lambda: parse_description_timestamps(text)) < self.LIMIT_S
+
+    def test_chapters_after_a_long_run_still_parse(self):
+        text = '00:00 Intro\n' + '\n' * 5000 + '10:00 Topic'
+        assert parse_description_timestamps(text) == [(0, 'Intro'), (600, 'Topic')]
+
+    def test_collapse_bounds_runs_and_keeps_text(self):
+        out = collapse_description_whitespace('a' + ' ' * 50 + 'b\n\n\n\n\nc')
+        assert out == 'a b\n\nc'
+
+
+def test_remap_keeps_original_whitespace_and_lands_on_the_right_lines():
+    text = 'Intro\n\n\n\n\n   00:30 Start\n' + ' ' * 40 + '\n\n\n\n\n  - item\n    03:00 After cut\n'
+    out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
+    assert out == text.replace('03:00', '02:00')
+    assert out.count('\n\n\n\n\n') == 2
+
+
+def test_remap_offsets_with_long_runs_before_each_token():
+    text = '00:10 a' + ' ' * 50 + '\n' + '\n' * 9 + '    05:00 b'
+    out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
+    assert out == text.replace('05:00', '04:00')
+
+
+def _remap_linear_reference(description, cuts, replacement_duration):
+    """The pre-bisect algorithm: scan every span for each match."""
+    import description_chapters as dc
+    from utils.time import merge_cut_spans, shift_for_merged_cuts
+    collapsed, spans = dc._collapse_with_offsets(description)
+    merged = merge_cut_spans(cuts, default_replacement=replacement_duration)
+
+    def original_index(index):
+        for collapsed_start, original_start, length in spans:
+            if collapsed_start <= index < collapsed_start + length:
+                return original_start + index - collapsed_start
+        raise ValueError
+
+    pieces, last = [], 0
+    for match in dc._TOKEN.finditer(collapsed):
+        prefix, first, second, third = match.groups()
+        if int(second) >= 60 or (third is not None and int(third) >= 60):
+            continue
+        seconds = int(first) * 60 + int(second) if third is None else int(first) * 3600 + int(second) * 60 + int(third)
+        start, end = original_index(match.start(2)), original_index(match.end() - 1) + 1
+        pieces += [description[last:start],
+                   dc._format_like(shift_for_merged_cuts(seconds, merged), first, second, third)]
+        last = end
+    return ''.join(pieces + [description[last:]])
+
+
+def _many_runs_description(units):
+    return ''.join(('\n12:34 t' if i % 4 == 0 else 'w') + ' ' * 9 for i in range(units))
+
+
+def test_remap_matches_linear_reference_on_a_small_input():
+    text = _many_runs_description(40) + '\n\n\n\n\n05:00 end' + '\u00a0' * 12 + '1:02:03 x'
+    assert remap_description_timestamps(text, CUT, replacement_duration=0.0) == \
+        _remap_linear_reference(text, CUT, 0.0)
+
+
+def test_remap_with_many_runs_and_tokens_is_fast():
+    text = _many_runs_description(20_000)
+    assert text.count('12:34') == 5_000
+    start = time.perf_counter()
+    out = remap_description_timestamps(text, CUT, replacement_duration=0.0)
+    assert time.perf_counter() - start < 1.0
+    assert out.count('11:34') == 5_000

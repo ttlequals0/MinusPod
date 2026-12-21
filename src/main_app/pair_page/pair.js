@@ -5,7 +5,6 @@
   var statusEl = document.getElementById('status');
   var helpEl = document.getElementById('help');
   var listEl = document.getElementById('feeds');
-  var opmlRow = document.getElementById('opml-row');
   var apiRoot = new URL('../api/v1/app/pairing/' + encodeURIComponent(token), location.href).href;
   var isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -63,8 +62,28 @@
     return img;
   }
 
-  function feedRow(feed, base) {
+  function manualFollow(base) {
+    return isIos && /^https:\/\//i.test(base);
+  }
+
+  // Keep in step with subscribeLink() in frontend/src/utils/culvertLinks.ts.
+  function subscribeHref(url) {
+    if (/^https:\/\//i.test(url)) return 'pcast://' + url;
+    return (isIos ? 'podcast://' : 'pcast://') + url.replace(/^http:\/\//i, '');
+  }
+
+  // Keep in step with addPageLink() in frontend/src/utils/culvertLinks.ts.
+  function addPageHref(url) {
+    try { return new URL(url).origin + '/add#' + url; } catch (e) { return null; }
+  }
+
+  function useAddPage(data, base) {
+    return data.addPage === true && /^https:\/\//i.test(base);
+  }
+
+  function feedRow(feed, base, addPage) {
     var url = join(base, feed.path);
+    var manual = !addPage && manualFollow(base);
     var item = document.createElement('li');
     item.className = 'feed';
     var title = document.createElement('p');
@@ -76,13 +95,9 @@
     head.append(cover(feed.slug), title);
     var actions = document.createElement('div');
     actions.className = 'actions';
-    var subscribe = document.createElement('a');
-    subscribe.className = 'btn btn-primary';
-    subscribe.textContent = 'Subscribe';
-    subscribe.href = (isIos ? 'podcast://' : 'pcast://') + url.replace(/^https?:\/\//, '');
     var copy = document.createElement('button');
     copy.type = 'button';
-    copy.className = 'btn btn-secondary';
+    copy.className = manual ? 'btn btn-primary' : 'btn btn-secondary';
     copy.textContent = 'Copy';
     copy.addEventListener('click', function () {
       copyText(url, actions).then(function (ok) {
@@ -90,7 +105,16 @@
         if (ok) setTimeout(function () { copy.textContent = 'Copy'; }, 2000);
       });
     });
-    actions.append(subscribe, copy);
+    var addHref = addPage ? addPageHref(url) : null;
+    if (manual) {
+      actions.append(copy);
+    } else {
+      var subscribe = document.createElement('a');
+      subscribe.className = 'btn btn-primary';
+      subscribe.textContent = 'Subscribe';
+      subscribe.href = addHref || subscribeHref(url);
+      actions.append(subscribe, copy);
+    }
     item.append(head, actions);
     return item;
   }
@@ -102,12 +126,12 @@
       return;
     }
     statusEl.hidden = true;
-    helpEl.hidden = false;
-    data.feeds.forEach(function (feed) { listEl.append(feedRow(feed, base)); });
-    if (data.opmlPath) {
-      document.getElementById('opml').href = join(base, data.opmlPath);
-      opmlRow.hidden = false;
+    var addPage = useAddPage(data, base);
+    if (!addPage && manualFollow(base)) {
+      helpEl.textContent = 'Tap Copy. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste the address.';
     }
+    helpEl.hidden = false;
+    data.feeds.forEach(function (feed) { listEl.append(feedRow(feed, base, addPage)); });
   }
 
   function failed(err) {

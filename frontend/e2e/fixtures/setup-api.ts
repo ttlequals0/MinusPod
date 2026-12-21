@@ -30,7 +30,15 @@ export interface SetupApiOptions {
   keyGate?: Promise<void>;
   // Older servers and generic mocks send no setupComplete in /auth/status.
   omitSetupComplete?: boolean;
+  // Body of GET /settings/culvert; the default is Culvert off with secret encryption ready.
+  culvert?: Record<string, unknown>;
 }
+
+export const culvertOff = {
+  enabled: false, serverUrl: 'https://culvert.example.com', defaultServerUrl: 'https://culvert.example.com', identityExists: false,
+  identityState: 'missing', cryptoReady: true, active: false, feedAuthEnabled: true,
+  status: { state: 'disabled', lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, addPage: false, expiresAt: null, rotation: null },
+};
 
 // Mocked /api/v1 for the setup flow and the Settings rows it adds; returns the recorded calls.
 export async function mockSetupApi(page: Page, opts: SetupApiOptions = {}) {
@@ -76,6 +84,8 @@ export async function mockSetupApi(page: Page, opts: SetupApiOptions = {}) {
       state.complete = true;
       return fulfillJson(route, 200, { complete: true });
     }
+    if (p === '/settings/culvert') return fulfillJson(route, 200, opts.culvert ?? culvertOff);
+    if (p === '/settings/culvert/enable') return fulfillJson(route, 200, { ...culvertOff, enabled: true, active: true, identityExists: true });
     if (p === '/settings') return fulfillJson(route, 200, settingsFixture());
     return notMocked(route);
   });

@@ -7,6 +7,15 @@ from functools import lru_cache
 
 from utils.time import parse_timestamp
 
+MAX_DESCRIPTION_BYTES = 64 * 1024  # stored episode description cap, UTF-8 bytes
+
+
+def bound_description(description):
+    """Cut to MAX_DESCRIPTION_BYTES on a character boundary; whitespace is kept as published."""
+    if not description or len(description) * 4 <= MAX_DESCRIPTION_BYTES:
+        return description
+    return description.encode('utf-8')[:MAX_DESCRIPTION_BYTES].decode('utf-8', errors='ignore')
+
 
 def collapse_whitespace(text) -> str:
     """Collapse runs of whitespace to single spaces and strip the ends; None becomes ''."""
@@ -102,6 +111,17 @@ def most_mentioned(offsets: dict[str, list[int]]) -> tuple[str | None, int]:
         return None, 0
     name = max(offsets, key=lambda n: (len(offsets[n]), -offsets[n][0]))
     return name, len(offsets[name])
+
+
+_SPONSOR_NAME_RE = re.compile(r"(?:[^\W_]|[ &.'\u2019+!-])+")
+SPONSOR_NAME_MAX_WORDS = 6
+SPONSOR_NAME_MAX_CHARS = 60
+
+
+def is_plausible_sponsor_name(name) -> bool:
+    """Whether a model-reported sponsor looks like a brand: short, and only letters, digits, spaces and & . ' - + !."""
+    return (isinstance(name, str) and 0 < len(name) <= SPONSOR_NAME_MAX_CHARS
+            and len(name.split()) <= SPONSOR_NAME_MAX_WORDS and _SPONSOR_NAME_RE.fullmatch(name) is not None)
 
 
 def truncate(text: str, limit: int) -> str:

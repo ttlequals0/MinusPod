@@ -14,7 +14,7 @@ import defusedxml.ElementTree as DefusedET
 from flask import request, Response
 
 from api import (
-    api, limiter, log_request, json_response, error_response, image_response,
+    api, limiter, log_request, json_response, error_response, coded_error_response, image_response,
     get_database, get_storage, get_feed_auth_key, get_status_service, public_path,
     _serialize_auto_process, _deserialize_auto_process,
     _serialize_nullable_bool, _deserialize_nullable_bool,
@@ -65,6 +65,7 @@ from utils.constants import EpisodeStatus
 from utils.feed_guid import compute_feed_guid
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.language import LANGUAGE_CODE_RE
+from culvert_urls import remote_address, remote_feed_url_for
 from utils.opml import build_opml_xml, modified_feed_url
 from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
@@ -927,7 +928,7 @@ def _public_feed_url(slug, key):
     return modified_feed_url(served_base_url(allow_loopback=False), slug, key)
 
 
-def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
+def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None) -> dict:
     """Build shared feed response fields, optionally reusing global actions."""
     resolved_actions = db.resolve_segment_actions(podcast['slug'], podcast, global_actions=global_actions)
     ad_chapters_enabled, ad_chapter_categories = ad_chapter_compat_view(resolved_actions)
@@ -984,6 +985,7 @@ def _podcast_base_json(podcast, feed_url, db, global_actions=None) -> dict:
         **_cue_override_fields(podcast),
         'sourceUrl': podcast['source_url'],
         'feedUrl': feed_url,
+        'remoteFeedUrl': remote_feed_url_for(db, podcast['slug'], feed_auth_key),
         'statusCounts': _status_counts(podcast),
         'awaitingApprovalCount': podcast.get('awaiting_approval_count') or 0,
         'networkId': podcast.get('network_id'),
@@ -1099,7 +1101,7 @@ def get_feeds_export_list(db) -> list[dict]:
     for podcast in db.get_all_podcasts():
         feed_url = _public_feed_url(podcast['slug'], feed_auth_key)
         entry = {
-            **_podcast_base_json(podcast, feed_url, db, global_actions=global_actions),
+            **_podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=global_actions),
             **_podcast_listing_fields(podcast, podping, dormant_days),
             'lastEpisodeDate': podcast.get('last_episode_date'),
             # Upstream RSS URL the instance polls, explicit for bug reports
@@ -1268,7 +1270,7 @@ def list_feeds():
         feed_url = _public_feed_url(podcast['slug'], feed_auth_key)
 
         feed_json = {
-            **_podcast_base_json(podcast, feed_url, db, global_actions=global_actions),
+            **_podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=global_actions),
             **_podcast_listing_fields(podcast, podping, dormant_days),
             'lastEpisodeDate': podcast.get('last_episode_date'),
         }
@@ -1315,9 +1317,11 @@ def _add_recents_feed(data, db):
     from main_app.feeds import invalidate_feed_cache, rebuild_served_rss
     rebuild_served_rss(RECENTS_SLUG)
     invalidate_feed_cache()
+    key = get_feed_auth_key(db)
     return json_response({
         'slug': RECENTS_SLUG, 'feedType': 'recents',
-        'feedUrl': _public_feed_url(RECENTS_SLUG, get_feed_auth_key(db)),
+        'feedUrl': _public_feed_url(RECENTS_SLUG, key),
+        'remoteFeedUrl': remote_feed_url_for(db, RECENTS_SLUG, key),
         'message': 'Recents feed created',
     }, 201)
 
@@ -1382,7 +1386,8 @@ def _add_local_feed(data, db):
     try:
         db.create_podcast(slug, f'local://{slug}', title, feed_type='local')
 
-        feed_url = _public_feed_url(slug, get_feed_auth_key(db))
+        feed_auth_key = get_feed_auth_key(db)
+        feed_url = _public_feed_url(slug, feed_auth_key)
         # guid is minted once here and never regenerated (see compute_feed_guid on why the
         # algorithm must never change). medium/locked default here, but a validated
         # client-supplied p20 is layered on top and wins ("accept these keys at create too,
@@ -1413,6 +1418,7 @@ def _add_local_feed(data, db):
             'slug': slug,
             'feedType': 'local',
             'feedUrl': feed_url,
+            'remoteFeedUrl': remote_feed_url_for(db, slug, feed_auth_key),
             'message': 'Local feed created successfully',
         }, 201)
     except Exception:
@@ -1467,7 +1473,8 @@ def _add_youtube_feed(data, db):
         if err:
             return error_response(err, 400)
     try:
-        feed_url = _public_feed_url(slug, get_feed_auth_key(db))
+        feed_auth_key = get_feed_auth_key(db)
+        feed_url = _public_feed_url(slug, feed_auth_key)
         channel_json = {'medium': 'podcast', 'locked': 'yes', 'guid': compute_feed_guid(feed_url)}
         updates = {'youtube_source_kind': kind, 'youtube_source_id': source_id,
                    'youtube_include_shorts': include_shorts, 'p20_channel_json': json.dumps(channel_json)}
@@ -1496,6 +1503,7 @@ def _add_youtube_feed(data, db):
                          daemon=True).start()
         logger.info(f"Created new YouTube feed: {slug}")
         return json_response({'slug': slug, 'feedType': 'youtube', 'feedUrl': feed_url,
+                              'remoteFeedUrl': remote_feed_url_for(db, slug, feed_auth_key),
                               'message': 'YouTube feed created successfully'}, 201)
     except Exception:
         logger.exception("Failed to add YouTube feed")
@@ -1692,10 +1700,12 @@ def add_feed():
         except Exception as e:
             logger.warning(f"Initial refresh failed for {slug}: {e}")
 
+        feed_auth_key = get_feed_auth_key(db)
         return json_response({
             'slug': slug,
             'sourceUrl': source_url,
-            'feedUrl': _public_feed_url(slug, get_feed_auth_key(db)),
+            'feedUrl': _public_feed_url(slug, feed_auth_key),
+            'remoteFeedUrl': remote_feed_url_for(db, slug, feed_auth_key),
             'message': 'Feed added successfully'
         }, 201)
 
@@ -1852,6 +1862,14 @@ def export_opml():
     mode = request.args.get('mode', 'original')
     if mode not in ('original', 'modified'):
         return error_response('mode must be "original" or "modified"', 400)
+    address = request.args.get('address', 'local')
+    if address not in ('local', 'remote'):
+        return error_response('address must be "local" or "remote"', 400)
+    if address == 'remote' and mode != 'modified':
+        return error_response('address "remote" applies to mode "modified" only', 400)
+    remote = remote_address(get_database()) if address == 'remote' else None
+    if address == 'remote' and remote is None:
+        return coded_error_response('Culvert is not active, so remote addresses are not available', 409, 'culvert_not_active')
 
     if request.method == 'POST':
         payload = request.get_json(silent=True)
@@ -1873,11 +1891,13 @@ def export_opml():
             return error_response('slugs matched no feeds', 400)
     # Keyed while feed auth is enabled, so a re-import after enable or
     # rotation subscribes apps with working URLs.
-    base_url = served_base_url()
-    xml_output = build_opml_xml(podcasts, mode, base_url, get_feed_auth_key(db))
+    xml_output = build_opml_xml(podcasts, mode, remote.base if remote else served_base_url(), get_feed_auth_key(db),
+                                slug_key=remote.slug_key if remote else None)
 
     filename = 'minuspod-feeds.opml' if mode == 'original' else 'minuspod-feeds-modified.opml'
-    logger.info(f"Exported {len(podcasts)} feeds as OPML (mode={mode})")
+    if remote:
+        filename = 'minuspod-feeds-remote.opml'
+    logger.info(f"Exported {len(podcasts)} feeds as OPML (mode={mode}, address={address})")
 
     return Response(
         xml_output,
@@ -1920,6 +1940,7 @@ def create_feed_subscriber_key(slug):
     except ValueError:
         return error_response('Feed not found', 404)
     created['feedUrl'] = _public_feed_url(slug, created['token'])
+    created['remoteFeedUrl'] = remote_feed_url_for(db, slug, created['token'])
     return json_response(created, 201)
 
 
@@ -1958,7 +1979,8 @@ def get_feed(slug):
     if not podcast:
         return error_response('Feed not found', 404)
 
-    feed_url = _public_feed_url(slug, get_feed_auth_key(db))
+    feed_auth_key = get_feed_auth_key(db)
+    feed_url = _public_feed_url(slug, feed_auth_key)
 
     # Convert auto_process_override from string to boolean/null
     auto_process_override_result = _deserialize_auto_process(podcast.get('auto_process_override'))
@@ -1970,7 +1992,7 @@ def get_feed(slug):
         [e.get('original_url') for e in recent_episodes])
 
     return json_response({
-        **_podcast_base_json(podcast, feed_url, db),
+        **_podcast_base_json(podcast, feed_url, db, feed_auth_key),
         **_podcast_listing_fields(podcast, _podping_context_for_feed(db)),
         'description': podcast.get('description'),
         'daiLikely': dai_likely,
@@ -2545,8 +2567,9 @@ def update_feed(slug):
                 except Exception as e:
                     logger.warning(f"Recents rebuild after settings change failed for {slug}: {e}")
 
+        feed_auth_key = get_feed_auth_key(db)
         return json_response({
-            **_podcast_base_json(podcast, _public_feed_url(slug, get_feed_auth_key(db)), db),
+            **_podcast_base_json(podcast, _public_feed_url(slug, feed_auth_key), db, feed_auth_key),
             'networkIdOverride': podcast.get('network_id_override'),
             'languageOverride': podcast.get('language_override'),
         })

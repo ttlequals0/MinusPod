@@ -21,7 +21,7 @@ def parser(monkeypatch):
 
 def test_body_is_decoded_and_the_response_closed(parser, monkeypatch):
     p, response, breaker = parser
-    monkeypatch.setattr(rss_parser, 'read_response_capped', lambda r, cap: b'<rss/>')
+    monkeypatch.setattr(rss_parser, 'read_response_capped', lambda r, cap, deadline=None: b'<rss/>')
     assert p.fetch_feed(URL) == '<rss/>'
     assert p.fetch_feed_conditional(URL) == ('<rss/>', 'e1', 'lm1')
     assert response.close.called
@@ -33,7 +33,7 @@ def test_body_is_decoded_and_the_response_closed(parser, monkeypatch):
 def test_oversize_or_truncated_body_fails_the_breaker(parser, monkeypatch, error):
     p, response, breaker = parser
 
-    def raiser(r, cap):
+    def raiser(r, cap, deadline=None):
         raise error
 
     monkeypatch.setattr(rss_parser, 'read_response_capped', raiser)
@@ -46,7 +46,7 @@ def test_oversize_or_truncated_body_fails_the_breaker(parser, monkeypatch, error
 
 def test_bypass_breaker_forces_a_probe_only_when_asked(parser, monkeypatch):
     p, _response, breaker = parser
-    monkeypatch.setattr(rss_parser, 'read_response_capped', lambda r, cap: b'<rss/>')
+    monkeypatch.setattr(rss_parser, 'read_response_capped', lambda r, cap, deadline=None: b'<rss/>')
     p.fetch_feed_conditional(URL)
     breaker.check.assert_called_with(force=False)
     p.fetch_feed_conditional(URL, bypass_breaker=True)

@@ -811,3 +811,9 @@ def test_missing_streams_playlist_too_surfaces_the_error():
         with pytest.raises(discovery.PlaylistMissing):
             discovery.list_videos(_db(), _podcast('channel', CHANNEL), limit=50)
     assert run.call_count == 2
+
+
+def test_episode_caps_a_huge_description():
+    from utils.text import MAX_DESCRIPTION_BYTES
+    episode = discovery._episode('abc', 'T', 'a' * 200_000, '2026-01-01T00:00:00Z', 60, None)
+    assert len(episode['description'].encode('utf-8')) == MAX_DESCRIPTION_BYTES

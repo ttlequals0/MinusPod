@@ -2,8 +2,10 @@
 from api import error_response, json_response
 from config import SETTING_CONSTRAINTS
 from database.settings import ID_MAX_CHARS, SETTINGS_REGISTRY, registry_bool, registry_current_value, registry_default, registry_int
+from sync_common import ADDRESS_LOCAL, ADDRESS_REMOTE
 from utils.secret_writes import SecretWriteRejected
 
+ADDRESS_CHOICES = (ADDRESS_LOCAL, ADDRESS_REMOTE)
 REDIRECTED = 'The server redirected the request. Use the final URL, for example https instead of http.'
 
 
@@ -23,6 +25,8 @@ def default_value(kind: str, key: str):
     raw = registry_default(key)
     if kind == 'bool':
         return raw == 'true'
+    if kind == 'address':
+        return raw
     return int(raw) if kind == 'int' else ''
 
 
@@ -32,6 +36,10 @@ def validate_scalar(name: str, key: str, kind: str, value) -> str:
         if not isinstance(value, bool):
             raise Invalid(f'{name} must be a boolean')
         return 'true' if value else 'false'
+    if kind == 'address':
+        if value not in ADDRESS_CHOICES:
+            raise Invalid(f'{name} must be one of: {", ".join(ADDRESS_CHOICES)}')
+        return value
     if kind == 'int':
         bounds = SETTING_CONSTRAINTS[key]
         if isinstance(value, bool) or not isinstance(value, int):

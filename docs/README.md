@@ -17,6 +17,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Videos](videos/README.md) - a UI tour, an animated walk through the pipeline, and one short video per feature, in portrait and landscape cuts, plus how to rebuild and re-record them
 - [Configuration & Experiments](configuration.md) - settings, per-stage LLM tuning, VAD gap detector, provider keys, ad reviewer, AdSieve (Beta), feed refresh and dormant feeds, scheduled backups
 - [Security, Storage & Custom Assets](security-and-storage.md) - local and remote access, login lockout, backups, custom ad markers
+- [Culvert (feed relay)](culvert.md) - a public feed address through a relay with no open port: what it does and does not do, privacy, requirements, remote addresses and OPML, connection states, reset and rotate, backups and restores, sync address choice, running your own relay, troubleshooting
 - [Audio Cue Detection](audio-cues.md) - per-feed cue templates, the find-audio-cues scan, cue types, settings, and tuning
 - [Pattern Cleanup](pattern-cleanup.md) - scheduled or manual LLM review and statistics checks: trims, splits, renames, retirements, false-positive or contamination flags, approve/reject/undo, API
 - [AdSieve (Beta)](adsieve.md) - consent, syncing, voting and submitting patterns, the instance ID, sharing tiers, what is and is never sent, how the open-source server works

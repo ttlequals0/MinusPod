@@ -6,8 +6,9 @@ import type { SystemStatus } from '../api/types';
 import SystemHealthPanel, { rollupHealth } from './SystemHealthPanel';
 import { btnBase } from './buttonStyles';
 import { badgeBase } from './badgeStyles';
-import { shouldRecommendReviewer } from '../hooks/reviewerRecommended';
-import type { Settings } from '../api/types';
+import type { LlmStatus } from '../api/types';
+import { STATE_TEXT } from '../utils/culvertStatusText';
+import type { CulvertState } from '../api/culvert';
 import { makeFailoverProbe, makeFailoverTarget } from '../test/failover';
 
 const requestPodpingCheck = vi.hoisted(() => vi.fn());
@@ -650,32 +651,105 @@ describe('SystemHealthPanel: server check', () => {
   });
 });
 
-describe('Ad reviewer row', () => {
-  const llm = (over: Record<string, unknown> = {}) => ({
-    llmEnabled: true, llmProvider: { value: 'anthropic' }, enableAdReview: { value: false }, ...over,
-  }) as unknown as Settings;
-
-  it('recommends the reviewer only with an LLM that can run it and the reviewer off', () => {
-    expect(shouldRecommendReviewer(llm())).toBe(true);
-    expect(shouldRecommendReviewer(llm({ enableAdReview: { value: true } }))).toBe(false);
-    expect(shouldRecommendReviewer(llm({ llmEnabled: false, llmProvider: { value: 'none' } }))).toBe(false);
-    expect(shouldRecommendReviewer(llm({ llmProvider: { value: 'typesafe' } }))).toBe(false);
-    expect(shouldRecommendReviewer(undefined)).toBe(false);
+describe('LLM provider row', () => {
+  const llm = (over: Partial<LlmStatus> = {}): LlmStatus => ({
+    configured: true, provider: 'anthropic', model: 'claude-sonnet-5',
+    breaker: { state: 'closed', retryAfterSeconds: null },
+    lastCall: { at: new Date(Date.now() - 2 * 3600_000).toISOString(), outcome: 'success', provider: 'anthropic', model: 'claude-sonnet-5', errorClass: null },
+    reviewer: { enabled: true, canRun: true, recommended: false },
+    ...over,
   });
-
-  it('shows a neutral row that leaves the health badge alone', async () => {
-    getSettings.mockResolvedValue(llm());
-    render(<SystemHealthPanel status={status({})} sectionVisible />);
+  const open = (value: LlmStatus | undefined) => {
+    getFeedProblems.mockResolvedValue({ count: 0, feeds: [] });
+    render(<SystemHealthPanel status={status({ llm: value })} sectionVisible />);
     fireEvent.click(screen.getByText('System health'));
-    expect(await screen.findByText('off (recommended)')).toBeDefined();
+  };
+
+  it('shows provider, model and the last successful call, healthy', () => {
+    open(llm());
+    expect(screen.getByText('LLM provider')).toBeDefined();
+    expect(screen.getByText(/Anthropic, claude-sonnet-5, last call succeeded 2h ago/)).toBeDefined();
+    expect(screen.getByText('Ad reviewer: on')).toBeDefined();
     expect(screen.getByText('Healthy')).toBeDefined();
+    expect(rollupHealth(status({ llm: llm() }))).toBe('healthy');
   });
 
-  it('is absent when the reviewer is on', async () => {
-    getSettings.mockResolvedValue(llm({ enableAdReview: { value: true } }));
-    render(<SystemHealthPanel status={status({})} sectionVisible />);
-    fireEvent.click(screen.getByText('System health'));
-    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+  it('is neutral before the first call and keeps the badge healthy', () => {
+    open(llm({ lastCall: null }));
+    expect(screen.getByText(/no calls yet/)).toBeDefined();
+    expect(rollupHealth(status({ llm: llm({ lastCall: null }) }))).toBe('healthy');
+  });
+
+  it('warns on a failed last call and names the error class only', () => {
+    const failed = llm({ lastCall: { at: new Date(Date.now() - 300_000).toISOString(), outcome: 'failure', provider: 'anthropic', model: 'm', errorClass: 'RateLimitError' } });
+    open(failed);
+    expect(screen.getByText(/last call failed 5m ago \(RateLimitError\)/)).toBeDefined();
+    expect(screen.getByText('Warning')).toBeDefined();
+    expect(rollupHealth(status({ llm: failed }))).toBe('warning');
+  });
+
+  it('warns with the retry time while the breaker is open', () => {
+    const tripped = llm({ breaker: { state: 'open', retryAfterSeconds: 45 } });
+    open(tripped);
+    expect(screen.getByText(/circuit breaker open, retry in 45s/)).toBeDefined();
+    expect(rollupHealth(status({ llm: tripped }))).toBe('warning');
+  });
+
+  it('says the breaker is testing when half open', () => {
+    open(llm({ breaker: { state: 'half_open', retryAfterSeconds: null } }));
+    expect(screen.getByText(/circuit breaker testing/)).toBeDefined();
+  });
+
+  it('shows not configured as neutral with no reviewer line', () => {
+    const none = llm({ configured: false, provider: null, model: null, breaker: null, lastCall: null, reviewer: { enabled: true, canRun: false, recommended: false } });
+    open(none);
+    expect(screen.getByText(/not configured/)).toBeDefined();
+    expect(screen.queryByText(/Ad reviewer/)).toBeNull();
+    expect(rollupHealth(status({ llm: none }))).toBe('healthy');
+  });
+
+  it('recommends turning the reviewer on only when it can run and is off', () => {
+    open(llm({ reviewer: { enabled: false, canRun: true, recommended: true } }));
+    expect(screen.getByText('Ad reviewer: off. Turning it on is recommended.')).toBeDefined();
     expect(screen.queryByText('off (recommended)')).toBeNull();
+  });
+
+  it('says only off when the reviewer cannot run', () => {
+    open(llm({ reviewer: { enabled: false, canRun: false, recommended: false } }));
+    expect(screen.getByText('Ad reviewer: off')).toBeDefined();
+  });
+});
+
+describe('Culvert row', () => {
+  const culvert = (enabled: boolean, state: CulvertState) => ({
+    enabled,
+    status: { state, lastError: null, lastConnectedAt: null, idleExpiryDays: null, rotationPending: false, addPage: false, expiresAt: null, rotation: null },
+  });
+  const open = (c: ReturnType<typeof culvert> | undefined) => {
+    getSettings.mockResolvedValue({});
+    getFeedProblems.mockResolvedValue({ count: 0, feeds: [] });
+    render(<SystemHealthPanel status={status({ culvert: c })} sectionVisible />);
+    fireEvent.click(screen.getByText('System health'));
+  };
+
+  const states = Object.keys(STATE_TEXT) as Array<keyof typeof STATE_TEXT>;
+  it.each(states)('shows the %s state and its message while Culvert is on', (state) => {
+    open(culvert(true, state));
+    expect(screen.getByText('Culvert')).toBeDefined();
+    expect(screen.getByText(STATE_TEXT[state].label, { exact: false })).toBeDefined();
+    expect(screen.getByText(STATE_TEXT[state].message)).toBeDefined();
+  });
+
+  it('shows nothing about Culvert while it is off or not reported', () => {
+    open(culvert(false, 'disabled'));
+    expect(screen.queryByText('Culvert')).toBeNull();
+  });
+
+  it('warns overall for a Culvert problem, not for a connection or a passing reconnect', () => {
+    expect(rollupHealth(status({ culvert: culvert(true, 'secret_rejected') }))).toBe('warning');
+    expect(rollupHealth(status({ culvert: culvert(true, 'offline') }))).toBe('warning');
+    expect(rollupHealth(status({ culvert: culvert(true, 'reconnecting') }))).toBe('healthy');
+    expect(rollupHealth(status({ culvert: culvert(true, 'connected') }))).toBe('healthy');
+    expect(rollupHealth(status({ culvert: culvert(false, 'disabled') }))).toBe('healthy');
   });
 });

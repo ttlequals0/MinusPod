@@ -4,6 +4,9 @@ import logging
 
 import requests
 
+from config import coerce_bool_setting
+from database.settings import registry_default
+
 logger = logging.getLogger('podcast.geo')
 
 LOOKUP_URL = 'https://ipwho.is/{ip}?fields=success,country,region,city'
@@ -50,7 +53,7 @@ def lookup_ips(ips: list[str]) -> dict[str, dict]:
 
 def run_geo_lookup(db) -> None:
     """Resolve pending download IPs when geo lookup is enabled."""
-    if not db.get_setting_bool('download_geo_lookup_enabled', False):
+    if not db.get_setting_bool('download_geo_lookup_enabled', coerce_bool_setting(registry_default('download_geo_lookup_enabled'))):
         return
     rows, public = [], []
     for ip in db.pending_geo_ips():

@@ -14,7 +14,7 @@ URL = '/api/v1/settings/audiobookshelf'
 FULL = {
     'enabled': True, 'serverUrl': 'https://abs.example.com', 'libraryId': 'lib_p', 'folderId': 'fol_1',
     'syncSubscribed': False, 'syncYoutube': False, 'syncLocal': True,
-    'maxEpisodesToKeep': 25, 'removeOnDelete': True,
+    'maxEpisodesToKeep': 25, 'removeOnDelete': True, 'address': 'remote',
 }
 
 
@@ -291,3 +291,21 @@ def test_feed_opt_out_is_read_and_written(app_client, db):
         assert bad.status_code == 400
     finally:
         db.delete_podcast(slug)
+
+
+def test_address_defaults_to_local_and_accepts_only_known_values(app_client, db):
+    body = app_client.get(URL).get_json()
+    assert body['address'] == 'local' and body['defaults']['address'] == 'local'
+    assert body['status']['warning'] is None
+    assert _put(app_client, {'address': 'sideways'}).status_code == 400
+    resp = _put(app_client, {'address': 'remote'})
+    assert resp.status_code == 200 and resp.get_json()['address'] == 'remote'
+    assert _put(app_client, {'address': 'local'}).get_json()['address'] == 'local'
+
+
+def test_a_remote_address_without_culvert_shows_the_warning_when_enabled(app_client, db):
+    _put(app_client, {'address': 'remote'})
+    assert app_client.get(URL).get_json()['status']['warning'] is None
+    db.set_setting('abs_enabled', 'true', is_default=False)
+    assert app_client.get(URL).get_json()['status']['warning'] == 'culvert_inactive'
+    assert_response_conforms('get', '/settings/audiobookshelf', app_client.get(URL))

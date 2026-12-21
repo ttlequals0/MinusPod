@@ -882,3 +882,53 @@ class TestNodeFailureLogging:
         with caplog.at_level(logging.DEBUG, logger='podcast.podping'):
             listener._node_failure('connection refused')
         assert [r.levelname for r in caplog.records] == ['WARNING']
+
+
+class TestMalformedEventFields:
+    GOOD = 'https://feeds.example.com/show'
+
+    def _block(self, *payloads):
+        txs = [_podping_op(['delegate1'], p) for p in payloads]
+        return {'transactions': txs}
+
+    def test_extraction_keeps_only_string_iris_and_a_string_reason(self):
+        events = extract_podping_events(self._block(
+            {'version': '1.0', 'iris': [5, '', None, ['x'], self.GOOD], 'reason': ['live']},
+            {'version': '1.0', 'iris': [7]},
+            {'version': '1.0', 'iris': [self.GOOD], 'reason': 'update'},
+        ))
+        assert [e['iris'] for e in events] == [[self.GOOD], [self.GOOD]]
+        assert [e['reason'] for e in events] == [None, 'update']
+
+    def test_match_iris_tolerates_an_unparseable_iri(self):
+        from podping_listener import match_iris
+        assert match_iris(['http://[', self.GOOD], {self.GOOD: 'my-show'}) == ['my-show']
+
+    def test_tick_skips_a_bad_event_and_processes_the_rest(self, monkeypatch, caplog):
+        block = self._block(
+            {'version': '1.0', 'iris': [5], 'reason': ['live']},
+            {'version': '1.0', 'iris': ['http://[']},
+            {'version': '1.0', 'iris': [self.GOOD]},
+        )
+        rpc = ScriptedRpc({
+            'condenser_api.get_accounts': [{'name': 'podping', 'posting': {'account_auths': [['delegate1', 1]]}}],
+            'condenser_api.get_dynamic_global_properties': {'head_block_number': 5},
+            'condenser_api.get_block': block,
+        })
+        fake_db = FakeDb(podcasts=[{'slug': 'my-show', 'source_url': self.GOOD}])
+        refresh_mock = Mock()
+        listener = PodpingListener(rpc=rpc, db=fake_db, refresh=refresh_mock, sleep=lambda s: None)
+        real = listener._buffer_hosts
+        calls = []
+
+        def flaky(iris):
+            calls.append(iris)
+            if len(calls) == 1:
+                raise TypeError('boom')
+            return real(iris)
+
+        monkeypatch.setattr(listener, '_buffer_hosts', flaky)
+        with caplog.at_level(logging.DEBUG):
+            listener.tick()
+        refresh_mock.assert_called_once_with('my-show')
+        assert listener.current_block == 5

@@ -19,9 +19,9 @@ _route_logger = logging.getLogger(__name__)
 
 # Generous cap: slugs auto-generated from long titles often exceed 64 chars.
 # The regex still refuses traversal characters; length only stops abuse.
-SLUG_RE: Final = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}$")
-EPISODE_ID_RE: Final = re.compile(r"^[a-f0-9]{12}$")
-LOCAL_EPISODE_ID_RE: Final = re.compile(r"^s\d{2,3}e\d{2,4}$")
+SLUG_RE: Final = re.compile(r"^[a-z0-9][a-z0-9-]{0,199}\Z")
+EPISODE_ID_RE: Final = re.compile(r"^[a-f0-9]{12}\Z")
+LOCAL_EPISODE_ID_RE: Final = re.compile(r"^s\d{2,3}e\d{2,4}\Z")
 
 RESERVED_SLUGS: Final = frozenset(
     {
@@ -47,6 +47,11 @@ RESERVED_SLUGS: Final = frozenset(
 )
 
 _DANGEROUS_SLUG_RE: Final = re.compile(r"(?:\.\.|[/\\]|\x00|%2f|%5c|%00)", re.IGNORECASE)
+
+
+def is_http_url(value: str) -> bool:
+    """True for text that starts with http:// or https://."""
+    return value.startswith(('http://', 'https://'))
 
 
 def is_valid_slug(value: str) -> bool:

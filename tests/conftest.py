@@ -11,6 +11,9 @@ import pytest
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
+# New installs default Authenticated feeds on; the suite's fresh databases keep the old open default.
+os.environ.setdefault('FEED_AUTH_ENABLED', 'false')
+
 from tests import credential_scrub  # noqa: F401  (scrubs provider credentials on import)
 from database import Database
 import secrets_crypto
@@ -101,6 +104,15 @@ def _no_generated_encryption_key():
     secrets_crypto.key_file_path().unlink(missing_ok=True)
     secrets_crypto.reset_cache()
     yield
+
+
+@pytest.fixture
+def encrypted_db(temp_db, monkeypatch):
+    """temp_db with a master passphrase set, so secrets can be stored and read."""
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-encrypted-db')
+    secrets_crypto.reset_cache()
+    yield temp_db
+    secrets_crypto.reset_cache()
 
 
 @pytest.fixture(autouse=True)

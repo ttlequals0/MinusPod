@@ -153,3 +153,33 @@ class TestRSSCircuitProbeRelease:
         with pytest.raises(CircuitBreakerOpen):
             breaker.check()
         breaker.release_probe(current_token)
+
+
+class TestFeedFetchesHaveATotalDeadline:
+    @staticmethod
+    def _slow_response():
+        resp = _ok_response()
+
+        def slow(chunk_size=65536):
+            while True:
+                time.sleep(0.02)
+                yield b'<rss>'
+
+        resp.iter_content = slow
+        return resp
+
+    def test_fetch_feed_gives_up_when_the_body_never_ends(self, monkeypatch):
+        monkeypatch.setattr(rss_parser, 'FEED_FETCH_DEADLINE_S', 0.2)
+        with patch('rss_parser.safe_get', return_value=self._slow_response()) as get:
+            start = time.monotonic()
+            assert RSSParser().fetch_feed('https://example.com/slow-a.xml') is None
+        assert time.monotonic() - start < 2.0
+        assert get.call_args.kwargs['deadline'] is not None
+
+    def test_fetch_feed_conditional_gives_up_when_the_body_never_ends(self, monkeypatch):
+        monkeypatch.setattr(rss_parser, 'FEED_FETCH_DEADLINE_S', 0.2)
+        with patch('rss_parser.safe_get', return_value=self._slow_response()) as get:
+            start = time.monotonic()
+            assert RSSParser().fetch_feed_conditional('https://example.com/slow-b.xml') == (None, None, None)
+        assert time.monotonic() - start < 2.0
+        assert get.call_args.kwargs['deadline'] is not None

@@ -431,9 +431,11 @@ interface TemplateValidationResult {
 export async function exportOpml(
   mode: 'original' | 'modified' = 'original',
   slugs?: string[],
+  address: 'local' | 'remote' = 'local',
 ): Promise<void> {
   const fallback = mode === 'modified' ? 'minuspod-feeds-modified.opml' : 'minuspod-feeds.opml';
-  const { blob, filename } = await apiFileRequest(`/feeds/export-opml?mode=${mode}`, {
+  const suffix = address === 'remote' ? '&address=remote' : '';
+  const { blob, filename } = await apiFileRequest(`/feeds/export-opml?mode=${mode}${suffix}`, {
     method: slugs === undefined ? 'GET' : 'POST',
     body: slugs === undefined ? undefined : { slugs },
     fallbackFilename: fallback,

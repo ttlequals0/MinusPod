@@ -3,11 +3,12 @@ import CoreImage
 import Network
 import UserNotifications
 
-// Calls the local server's pairing endpoint, authenticated by the launcher secret.
+// Calls the local server's launcher-only endpoints, authenticated by the launcher secret.
 enum PairingAPI {
-    private static var url: URL { URL(string: "http://127.0.0.1:\(Settings.port)/api/v1/app/pairing")! }
+    static let pairingPath = "/api/v1/app/pairing"
 
-    private static func send(_ method: String) async -> (Data, Int)? {
+    static func send(_ method: String, path: String = pairingPath) async -> (Data, Int)? {
+        guard let url = URL(string: "http://127.0.0.1:\(Settings.port)\(path)") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 5
@@ -108,12 +109,16 @@ final class PairingWindowController {
 @MainActor
 final class AddressWatcher: NSObject, UNUserNotificationCenterDelegate {
     private let monitor = NWPathMonitor()
+    var onPathChange: (() -> Void)?
     private static let savedKey = "lastPrimaryIPv4"
 
     func start() {
         UNUserNotificationCenter.current().delegate = self
         monitor.pathUpdateHandler = { [weak self] _ in
-            Task { @MainActor in await self?.check() }
+            Task { @MainActor in
+                await self?.check()
+                self?.onPathChange?()
+            }
         }
         monitor.start(queue: DispatchQueue(label: "MinusPod.AddressWatcher"))
     }

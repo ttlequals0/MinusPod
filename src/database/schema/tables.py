@@ -1197,7 +1197,9 @@ TABLE_DDL['llm_call_usage'] = """CREATE TABLE IF NOT EXISTS llm_call_usage (
     dispatch_count INTEGER NOT NULL DEFAULT 1,
     -- Tokens reserved at dispatch (prompt estimate + max_tokens); the TPM
     -- cap reads this while the row is in flight and actual usage after.
-    reserved_tokens INTEGER
+    reserved_tokens INTEGER,
+    -- Exception class name of a failed call; never a message.
+    error_class TEXT
 )"""
 
 TABLE_DDL['systemone_call_diagnostics'] = """CREATE TABLE IF NOT EXISTS systemone_call_diagnostics (

@@ -2,6 +2,7 @@ import type { DetectionStage } from '../utils/detectionStage';
 import type { CorroborationSource } from '../utils/corroboration';
 import type { SegmentCategory, SegmentAction } from '../utils/segmentCategory';
 import type { FailoverOverview } from './failover';
+import type { CulvertStatus } from './culvert';
 
 // Per-feed episode status counts (#466). Keys use the API status aliases (DB 'processed' arrives as
 // 'completed'); 'deferred' is the offline queue. Single source of truth for the status set: the key type and
@@ -30,6 +31,8 @@ export interface Feed {
   title: string;
   sourceUrl: string;
   feedUrl: string;
+  // The Culvert address; null while Culvert is not active.
+  remoteFeedUrl?: string | null;
   // Local (imported-archive) feeds have no upstream RSS: subscribed is the
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
@@ -1065,8 +1068,6 @@ export interface Settings {
   jitBlockedUserAgents: { value: string[]; isDefault: boolean };
   sessionLifetimeHours: SettingValueRange;
   sessionRememberDays: SettingValueRange;
-  opmlModifiedUrl: string | null;
-  opmlOriginalUrl: string | null;
   audioBitrate: SettingValue;
   audioEncoderCompressionLevel: SettingValue;
   audioReplacementSoundEnabled: SettingValueBoolean;
@@ -1761,6 +1762,16 @@ interface PatternServerStatus {
   writesPaused: boolean;
 }
 
+// GET /system/status `llm`: recorded state only. The breaker is the answering worker's; lastCall is shared.
+export interface LlmStatus {
+  configured: boolean;
+  provider: string | null;
+  model: string | null;
+  breaker: { state: 'closed' | 'open' | 'half_open'; retryAfterSeconds: number | null } | null;
+  lastCall: { at: string; outcome: 'success' | 'failure'; provider: string; model: string; errorClass: string | null } | null;
+  reviewer: { enabled: boolean; canRun: boolean; recommended: boolean };
+}
+
 export interface SystemStatus {
   status: string;
   version: string;
@@ -1790,6 +1801,7 @@ export interface SystemStatus {
     totalLlmCost: number;
   };
   patternServer?: PatternServerStatus | null;
+  culvert?: { enabled: boolean; status: CulvertStatus };
   transcriber?: {
     available: boolean;
     backend: WhisperBackend;
@@ -1830,6 +1842,7 @@ export interface SystemStatus {
     nextRetryAt: string | null;
   };
   failover?: Pick<FailoverOverview, 'targets' | 'probes'>;
+  llm?: LlmStatus;
   security?: {
     cryptoReady: boolean;
     plaintextSecretsCount: number;

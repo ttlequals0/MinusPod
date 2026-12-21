@@ -23,6 +23,7 @@ import TroubleshootingSection from './settings/TroubleshootingSection';
 import DatabaseStatsSection from './settings/DatabaseStatsSection';
 import NotificationsSection from './settings/NotificationsSection';
 import AuthenticatedFeedsSection from './settings/AuthenticatedFeedsSection';
+import CulvertSection from './settings/CulvertSection';
 import SecuritySection from './settings/SecuritySection';
 import ConfirmResetButton from './settings/ConfirmResetButton';
 import AppearanceSection from './settings/AppearanceSection';
@@ -91,7 +92,6 @@ import { pageHeader, pageTitle, pageDescription } from '../components/pageStyles
 import { apiUrl, uiUrl } from '../urlPrefix';
 import { IS_DEMO } from '../demo/flag';
 import { isLlmEnabled } from '../hooks/useLlmEnabled';
-import { reviewerCanRun } from '../hooks/reviewerRecommended';
 
 // External doc links stay link-styled so they read as clickable; touchTarget keeps the phone hit box.
 const docsLink = `${touchTarget} gap-1 text-sm text-primary hover:underline whitespace-nowrap ${focusRing}`;
@@ -1959,7 +1959,7 @@ function Settings() {
         reviewer={reviewer}
         onChange={handleReviewerChange}
         needsLlm={settings?.reviewerNeedsLlm ?? false}
-        reviewerCanRun={reviewerCanRun(settings)}
+        reviewerCanRun={status?.llm?.reviewer.canRun === true}
         runsOn={describeReviewRoute(reviewProviders, reviewModels, LLM_PROVIDER_LABELS)}
         onResetPrompts={() => resetPromptsMutation.mutate()}
         resetIsPending={resetPromptsMutation.isPending}
@@ -2165,6 +2165,8 @@ function Settings() {
       <DatabaseBackupSection />
 
       <NotificationsSection />
+
+      <CulvertSection />
 
       <AuthenticatedFeedsSection />
 

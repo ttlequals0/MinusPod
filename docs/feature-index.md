@@ -43,7 +43,7 @@
 | Episodes processed on add | Queues the newest N episodes of a new feed regardless of age, once | [Auto-process window](configuration.md#auto-process-window) |
 | Dormant feeds | Pauses auto-process for feeds nobody requests | [Dormant feeds](configuration.md#dormant-feeds) |
 | Source feed URL edit | Edits a feed's upstream URL after fetching the new one to validate it | [Source feed URL](web-interface.md#source-feed-url) |
-| OPML export | Exports original or ad-free feed URLs | [OPML export](web-interface.md#opml-export) |
+| OPML export | Exports original or ad-free feed URLs, local or Culvert addresses | [OPML export](web-interface.md#opml-export) |
 | gPodder sync | Pushes your feed URLs to a gPodder server | [gPodder sync](gpodder-sync.md#what-it-does) |
 | Audiobookshelf sync | Sends new episodes to an Audiobookshelf library as they finish processing | [Audiobookshelf sync](audiobookshelf-sync.md#what-it-does) |
 
@@ -258,6 +258,9 @@
 | Encrypted backup download | Downloads a backup protected by the passphrase or generated key and restores from one | [Restore](security-and-storage.md#restore-and-passphrase-rotation) |
 | Local access | Lists the podcast apps that fetch feeds from the device, so MinusPod works on a LAN or VPN address with no public URL | [Local access](security-and-storage.md#local-access) |
 | Cloudflare tunnel | Gives remote access without port forwarding through a Compose tunnel profile | [Cloudflare tunnel](DEPLOYMENT.md#cloudflare-tunnel-optional) |
+| Culvert (feed relay) | Beta. Gives a server with no inbound access a public feed address through a relay, with a remote address next to the local one | [Culvert](culvert.md#what-it-is) |
+| Feed access setup step | Chooses at first run how podcast apps reach MinusPod: Culvert, your own address or local network only | [Quick Start](installation.md#quick-start) |
+| Remote OPML export | Writes Culvert addresses into the OPML export while Culvert is on | [The remote address](culvert.md#the-remote-address) |
 | Feed-only port | Serves only feeds, audio, chapters and artwork on a second port, so a tunnel or port-forward cannot reach the UI or API | [Feed-only port](security-and-storage.md#feed-only-port) |
 
 ## Deployment and images

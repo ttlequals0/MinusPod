@@ -1,12 +1,12 @@
 """AdSieve contract version check: pauses votes and submissions when the server's API major differs or its minor is older."""
 import logging
-import re
 from datetime import timedelta
 
 import community_client
 import community_consent
 import community_reachability
 from utils.community_tags import PINNED_CONTRACT_VERSION
+from utils.contract_version import version_compatible
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -15,16 +15,11 @@ CONTRACT_KEY = community_consent.CONTRACT_KEY
 CONTRACT_CHECKED_KEY = community_consent.CONTRACT_CHECKED_KEY
 REFRESH_AFTER = timedelta(hours=1)
 REASON_MISMATCH = 'contract_mismatch'
-_VERSION_RE = re.compile(r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})')
 
 
 def contract_compatible(server, pinned: str = PINNED_CONTRACT_VERSION) -> bool | None:
     """True or False for a known server version; None when it is missing or malformed. A newer minor is additive."""
-    theirs = _VERSION_RE.fullmatch(server) if isinstance(server, str) else None
-    ours = _VERSION_RE.fullmatch(pinned)
-    if theirs is None or ours is None:
-        return None
-    return int(theirs[1]) == int(ours[1]) and int(theirs[2]) >= int(ours[2])
+    return version_compatible(server, pinned)
 
 
 def _read(db, key: str) -> str | None:
