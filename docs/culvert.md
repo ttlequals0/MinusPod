@@ -56,28 +56,28 @@ A relay operator could learn what you listen to. They cannot get into your Minus
 - Your LLM and transcription API keys. They never travel through the relay.
 - Anything else on your network.
 
-### What passes through
+### What leaves your computer
 
 Culvert is a reverse proxy run by someone else. Your traffic is encrypted between the podcast app and the relay, and again between the relay and MinusPod. In between, the relay's code handles it unencrypted.
 
-| Passes through | Who could see it | What it means for you |
-|---|---|---|
-| Feeds, audio, artwork, transcripts | The relay operator, Cloudflare | For a public podcast, anyone can already download this |
-| Which episodes are fetched and when | The relay operator, Cloudflare | A record of listening habits |
-| The address and app name of the device that is listening | The relay operator, Cloudflare | Rough location and which podcast app you use |
-| Your feed key | The relay operator, Cloudflare | Whoever holds it can fetch your feeds until you regenerate it |
+| What | Who can see it | Kept by the relay | Kept by Cloudflare |
+|---|---|---|---|
+| Feeds, audio, artwork, transcripts, chapters | Relay operator and Cloudflare, in transit | No | No |
+| Your feed key | Relay operator and Cloudflare, in transit | No | Not confirmed, so treat it as kept |
+| The listening device's IP address and app name | Relay operator and Cloudflare, in transit | No | A sample, up to 31 days |
+| The request path (your address token and a scrambled show ID) | Relay operator and Cloudflare, in transit | No | A sample, up to 31 days |
+| Request, byte and connected-time totals for your server | Relay operator | 30 days | No |
+| A scrambled form of your server's IP address | Relay operator | Until your server has been away 90 days | No |
+
+The path shows which episodes are fetched and when, which is a record of listening habits. Whoever holds the feed key can fetch your feeds until you regenerate it. The relay operator can view Cloudflare's sample.
 
 Show names are kept out of remote addresses. Each one is replaced by a hash made with a key that never leaves your server. The feed itself still passes through, so the names are visible in the traffic.
 
 With review links in episode notes turned on, relayed feeds include those links, which show your local address and the real feed names. Turning the setting off removes them.
 
-### What is kept
+### What your own server receives
 
-- The relay keeps no audio, feed, artwork or transcript. It keeps no record of what you fetched.
-- The relay keeps daily totals for each server for 30 days: requests, bytes and connected time. It needs them to enforce limits.
-- The relay keeps a salted hash of the network address your server connects from, so it can enforce bans.
-- Cloudflare keeps a sample of request details for the relay's address, for up to 31 days. The sample can include the listener's address, the app name and the request path, which holds your address token. Treat the feed key as visible there too. The relay operator can view the sample.
-- Your own server receives the listener's address and app name, and uses them for rate limits, [Download History](download-history.md) and the blocked user agent list.
+Your own server receives the listener's address and app name, and uses them for rate limits, [Download History](download-history.md) and the blocked user agent list.
 
 ### Other users
 
