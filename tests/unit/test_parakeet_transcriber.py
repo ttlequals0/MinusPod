@@ -445,15 +445,23 @@ def test_fetch_skips_download_after_a_completed_fetch(tmp_path, monkeypatch, qua
     assert len(hub.snapshots) == 1
 
 
-def test_first_download_records_repo_sha_files_and_checked_at(tmp_path, monkeypatch, clock):
+def test_first_download_records_repo_sha_and_files(tmp_path, monkeypatch):
     hub = _writing_hub(monkeypatch, tmp_path)
     _fetch(tmp_path)
     assert hub.probes == [{'repo': pt.PARAKEET_MODEL_REPO, 'revision': SHA_NEW,
                           'timeout': pt.PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS}]
     assert hub.snapshots[0]['revision'] == SHA_NEW and hub.snapshots[0]['local_dir'] == str(_mdir(tmp_path))
     record = _record(_mdir(tmp_path), None)
-    assert record == {'repo': pt.PARAKEET_MODEL_REPO, 'sha': SHA_NEW, 'checked_at': clock.now,
+    assert record == {'repo': pt.PARAKEET_MODEL_REPO, 'sha': SHA_NEW,
                       'files': {n: 4 for n in _write_model_files(tmp_path / 'scratch')}}
+
+
+def test_record_with_legacy_checked_at_still_validates(tmp_path, monkeypatch):
+    hub = _writing_hub(monkeypatch, tmp_path)
+    _fetch(tmp_path)
+    _rewrite_record(_mdir(tmp_path), lambda r: {**r, 'checked_at': 123.0}, None)
+    assert pt._fetch_model_files(str(_mdir(tmp_path)), None) == (True, False)
+    assert len(hub.snapshots) == 1
 
 
 def test_first_download_with_failed_probe_records_nothing_and_retries_after_the_hour(tmp_path, monkeypatch, clock):
@@ -486,7 +494,7 @@ def test_failed_probe_over_complete_files_records_them_without_sha_and_probes_on
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
         assert pt._fetch_model_files(str(_mdir(tmp_path)), quantization) == (True, False)
     record = _record(_mdir(tmp_path), quantization)
-    assert 'sha' not in record and 'checked_at' not in record
+    assert 'sha' not in record
     assert hub.snapshots == [] and 'ConnectError' in caplog.text
     for _ in range(3):
         clock.now += HOUR
@@ -728,7 +736,7 @@ def test_record_without_sha_goes_through_the_staged_download(monkeypatch, tmp_pa
         _load(monkeypatch)
     assert [s['local_dir'] for s in hub.snapshots] == [f'{_live(tmp_path)}.staging']
     record = _record(_live(tmp_path))
-    assert record['sha'] == SHA_NEW and record['checked_at'] == clock.now and record['files']['vocab.txt'] == 9
+    assert record['sha'] == SHA_NEW and record['files']['vocab.txt'] == 9
     assert 'adopting' not in caplog.text and not _warnings(caplog)
 
 
@@ -765,7 +773,7 @@ def test_new_revision_with_complete_staging_is_swapped_in(monkeypatch, tmp_path,
     assert hub.snapshots[0]['revision'] == SHA_NEW
     assert hub.snapshots[0]['local_dir'] == f'{live}.staging'
     record = _record(live)
-    assert record['sha'] == SHA_NEW and record['checked_at'] == clock.now and record['files']['vocab.txt'] == 9
+    assert record['sha'] == SHA_NEW and record['files']['vocab.txt'] == 9
     assert (live / 'vocab.txt').stat().st_size == 9
     assert not Path(f'{live}.staging').exists() and not Path(f'{live}.old').exists()
     hub2 = _install_hub(monkeypatch, _Hub(sha=SHA_NEW))
@@ -891,7 +899,7 @@ def test_leftover_staging_from_a_crash_is_removed_before_the_next_download(
         (staging / 'vocab.txt').write_bytes(b'half')
     else:
         _write_model_files(staging, 'int8', sizes={'vocab.txt': 7})
-        pt._record_model_files(str(staging), 'int8', SHA_NEW, clock.now)
+        pt._record_model_files(str(staging), 'int8', SHA_NEW)
     at_start = []
     hub = _install_hub(monkeypatch, _Hub(sha=SHA_NEW, write=lambda d: (
         at_start.append(d.exists()), _write_model_files(d, 'int8', sizes={'vocab.txt': 9}))))

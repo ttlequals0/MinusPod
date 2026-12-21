@@ -150,6 +150,12 @@ class TestFeed304Refresh(unittest.TestCase):
 
 
 class TestRSSCacheStale(unittest.TestCase):
+    def test_skips_loading_item_extras(self):
+        with patch('main_app.feeds.storage.get_rss', return_value='<rss>x</rss>'), \
+                patch('main_app.feeds.db.get_processed_episodes_for_feed', return_value=[]) as get:
+            _rss_cache_stale('show', {'id': 7})
+        get.assert_called_once_with(7, include_extras=False)
+
     def test_hidden_processed_episode_does_not_make_cache_stale(self):
         with patch('main_app.feeds.storage.get_rss', return_value='<rss><item>visible</item></rss>'), \
                 patch('main_app.feeds.db.get_processed_episodes_for_feed', return_value=[{

@@ -1320,13 +1320,14 @@ class EpisodeMixin:
         except sqlite3.Error as e:
             logger.info(f"Skipped episode_detection_markers fill: {e}")
 
-    def get_processed_episodes_for_feed(self, podcast_id: int) -> list[dict]:
-        """Get all processed episodes with files for inclusion in RSS feed."""
+    def get_processed_episodes_for_feed(self, podcast_id: int, *, include_extras: bool = True) -> list[dict]:
+        """Get all processed episodes with files for inclusion in RSS feed; include_extras=False omits item_extras."""
         conn = self.get_connection()
+        extras_col = "item_extras, " if include_extras else ""
         cursor = conn.execute(
             f"""SELECT episode_id, title, description, published_at,
                       new_duration, episode_number, episode_type, season_number,
-                      itunes_explicit, item_extras, artwork_url, original_url, rss_duration,
+                      itunes_explicit, {extras_col}artwork_url, original_url, rss_duration,
                       processed_version, processed_size_bytes, content_encoded, itunes_summary
                FROM episodes
                WHERE podcast_id = ? AND status = 'processed'

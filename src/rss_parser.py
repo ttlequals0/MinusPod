@@ -218,11 +218,7 @@ def _identity_headers(url: str, headers: dict) -> dict:
     return {**headers, 'Accept-Encoding': 'identity'}
 
 
-# The spec treats several URI strings as one namespace and real feeds use them interchangeably
-# (the reference pc20.xml declares the GitHub-blob form), so parse accepts all. The root xmlns
-# always emits the canonical URI.
 _PODCAST_NS_CANONICAL = fp.PODCAST_NS_CANONICAL
-_PODCAST_NS_URIS = fp.PODCAST_NS_URIS
 
 def _sanitize_feed_html(html: str) -> str:
     """Strip scripts and event handlers from publisher markup."""
@@ -348,10 +344,16 @@ def normalize_season_number(raw) -> int | None:
     return value if value > 0 else None
 
 
+def normalize_explicit(raw) -> str | None:
+    """Lowercased itunes:explicit when it is true, false, yes or no, else None."""
+    value = str(raw or '').strip().lower()
+    return value if value in ('true', 'false', 'yes', 'no') else None
+
+
 def explicit_line(raw) -> str | None:
     """The item <itunes:explicit> line for a true/false/yes/no value, else None."""
-    value = str(raw or '').strip().lower()
-    return f'  <itunes:explicit>{value}</itunes:explicit>' if value in ('true', 'false', 'yes', 'no') else None
+    value = normalize_explicit(raw)
+    return f'  <itunes:explicit>{value}</itunes:explicit>' if value else None
 
 
 def item_body_html(raw, *, slug, episode_id, cuts, notes, replacement_duration,
@@ -1576,9 +1578,8 @@ class RSSParser:
     def _append_db_episode_item(self, lines: list, slug: str, ep: dict, storage,
                                 feed_auth_key=None, chapter_notes=None,
                                 review_links=False, processing_summary=None, applied_cuts=None,
-                                replacement_duration=0.0, podcasting2_flags=None, registry=None) -> None:
+                                replacement_duration=0.0, podcasting2_flags=None, *, registry) -> None:
         """Append a single <item> for a processed episode from the database."""
-        registry = registry or fp.NamespaceRegistry()
         ep_id = ep['episode_id']
         modified_url = episode_public_url(self._resolved_base_url(), slug, ep_id,
                                            ep.get('processed_version'),
@@ -1827,13 +1828,10 @@ class RSSParser:
         return result
 
     def _emit_channel_metadata_passthrough(self, lines: list, feed_content: str, channel=None,
-                                           itunes_block: bool = False, registry=None) -> None:
-        # Everything under <channel> that MinusPod does not generate passes through (author, category,
-        # explicit and owner are needed by Apple Podcasts and most apps). Podcast-namespace elements are
-        # handled by _emit_channel_pc2_tags. Also emits a regenerated ``<lastBuildDate>`` and ``<generator>``.
+                                           itunes_block: bool = False, *, registry) -> None:
+        # Every channel child MinusPod does not generate passes through; podcast: elements go via _emit_channel_pc2_tags.
         if not feed_content:
             return
-        registry = registry or fp.NamespaceRegistry(feed_content)
         if channel is None:
             channel = self.find_channel_element(feed_content)
 
@@ -1859,14 +1857,13 @@ class RSSParser:
         lines.append('<generator>MinusPod</generator>')
 
     def _emit_channel_pc2_tags(self, lines: list, feed_content: str, slug: str, channel=None,
-                               registry=None) -> None:
+                               *, registry) -> None:
         # Order matches docs/podcasting-2.0.md: minted guid, locked (upstream or default "yes"),
         # passthrough set, then the ai-content disclosure.
         #
         # ``rstrip('/')`` keeps the GUID stable whether or not the base URL has a trailing slash.
         # Deliberately keyless: folding in the feed auth key would change every guid on
         # enable/rotate and make apps treat feeds as new podcasts.
-        registry = registry or fp.NamespaceRegistry(feed_content)
         served_feed_url = f"{self._resolved_base_url().rstrip('/')}/{slug}"
         guid = compute_feed_guid(served_feed_url)
         if guid:
@@ -2014,9 +2011,7 @@ class RSSParser:
 
                 episode_type = normalize_episode_type(entry.get('itunes_episodetype'))
                 season_number = normalize_season_number(entry.get('itunes_season'))
-                explicit = str(entry.get('itunes_explicit') or '').strip().lower()
-                if explicit not in ('true', 'false', 'yes', 'no'):
-                    explicit = None
+                explicit = normalize_explicit(entry.get('itunes_explicit'))
 
                 # Feed-declared duration (itunes:duration), for comparing
                 # against the downloaded copy's real length (#519).

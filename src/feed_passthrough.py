@@ -211,10 +211,7 @@ def is_stripped(elem, level: str, enclosure_urls=()) -> bool:
 
 def serialize_element(elem, registry: NamespaceRegistry, level: str, enclosure_urls=(),
                       seen: dict | None = None, _depth: int = 0) -> str:
-    """Re-serialize a parsed element with registry prefixes.
-
-    Comments, processing instructions, active-content namespaces and invalid names are dropped.
-    """
+    """Re-serialize a parsed element under registry prefixes, dropping denied, invalid and stripped nodes."""
     if _depth > _MAX_DEPTH or not isinstance(elem.tag, str):
         return ""
     uri, local = split_tag(elem.tag)

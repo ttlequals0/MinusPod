@@ -112,7 +112,7 @@ def _model_files_complete(model_dir, quantization, record):
         return False
 
 
-def _recheck_due(record):
+def _off_pin(record):
     """True when the record is not for the pinned revision; a pinned install never calls the hub."""
     return (record or {}).get('sha') != PARAKEET_MODEL_REVISION
 
@@ -153,8 +153,8 @@ def _write_record(model_dir, quantization, content):
         return False
 
 
-def _record_model_files(model_dir, quantization, sha, checked_at):
-    """Record the repo, commit, file sizes and last online check so a later load can skip the network."""
+def _record_model_files(model_dir, quantization, sha):
+    """Record the repo, commit and file sizes so a later load can skip the network."""
     required, optional = _model_patterns(quantization)
     if not _required_files_present(model_dir, quantization):
         return False
@@ -167,8 +167,6 @@ def _record_model_files(model_dir, quantization, sha, checked_at):
     content = {'repo': PARAKEET_MODEL_REPO, 'files': sizes}
     if sha:
         content['sha'] = sha
-    if checked_at is not None:
-        content['checked_at'] = checked_at
     return _write_record(model_dir, quantization, content)
 
 
@@ -323,7 +321,7 @@ def _fetch_model_files(model_dir, quantization):
         if _throttled(key, now) or _updates_blocked(model_dir):
             return True, False
         leftovers = any(os.path.lexists(model_dir + s) for s in ('.staging', '.old'))
-        return True, leftovers or _recheck_due(record)
+        return True, leftovers or _off_pin(record)
     if _throttled(key, now) and _required_files_present(model_dir, quantization):
         return False, False
     required, optional = _model_patterns(quantization)
@@ -339,8 +337,7 @@ def _fetch_model_files(model_dir, quantization):
                 # Unverified but whole: record without sha so the background check verifies it by a staged download.
                 _last_failed_check[key] = now
                 logger.warning("Parakeet model check failed (%s), using the local files", type(e).__name__)
-                return _record_model_files(model_dir, quantization, None, None), False
-        sha = getattr(info, 'sha', None)
+                return _record_model_files(model_dir, quantization, None), False
         snapshot_download(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, local_dir=model_dir,
                           allow_patterns=required + optional)
     except Exception as e:
@@ -349,12 +346,12 @@ def _fetch_model_files(model_dir, quantization):
         _last_failed_check[key] = now
         logger.warning("Parakeet model download failed (%s), using the local files", type(e).__name__)
         return False, False
-    if not sha or not _expected_files_present(model_dir, quantization, info):
+    if info is None or not _expected_files_present(model_dir, quantization, info):
         _last_failed_check[key] = now
         logger.warning("Parakeet model download could not be verified complete; the files are not recorded")
         return False, False
     _last_failed_check.pop(key, None)
-    return _record_model_files(model_dir, quantization, sha, now), False
+    return _record_model_files(model_dir, quantization, PARAKEET_MODEL_REVISION), False
 
 
 def _default_model_dir():
@@ -383,7 +380,7 @@ def prefetch_model(quantization='int8', on_progress=None, poll_seconds=1.0):
     with download_progress.report_progress(model_dir, lambda: _expected_bytes(quantization), on_progress, poll_seconds):
         _restore_backup(model_dir)
         with _flock(model_dir, '.lock', fcntl.LOCK_SH):
-            recorded, _recheck_due = _fetch_model_files(model_dir, quantization)
+            recorded, _ = _fetch_model_files(model_dir, quantization)
     return bool(recorded)
 
 
@@ -402,13 +399,12 @@ def _recheck(model_dir, quantization):
             return False
     # Re-read under the re-check lock: another worker may have just finished.
     record = _read_record(model_dir, quantization)
-    if (not _model_files_complete(model_dir, quantization, record) or not _recheck_due(record)
+    if (not _model_files_complete(model_dir, quantization, record) or not _off_pin(record)
             or _updates_blocked(model_dir)):
         return False
     # Imported here so a broken hub install cannot fail a load from a complete local copy.
     from huggingface_hub import HfApi, snapshot_download
     info = _probe(HfApi)
-    sha = info.sha
     needed = sum(record['files'].values()) + PARAKEET_MODEL_DISK_MARGIN_BYTES
     free = _free_bytes(os.path.dirname(model_dir))
     if free < needed:
@@ -419,17 +415,17 @@ def _recheck(model_dir, quantization):
     required, optional = _model_patterns(quantization)
     _downloads_started[key] = now
     try:
-        snapshot_download(PARAKEET_MODEL_REPO, revision=sha, local_dir=staging, allow_patterns=required + optional)
+        snapshot_download(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, local_dir=staging, allow_patterns=required + optional)
         if not _expected_files_present(staging, quantization, info):
             raise IncompleteModelDownload()
-        if not _record_model_files(staging, quantization, sha, now):
+        if not _record_model_files(staging, quantization, PARAKEET_MODEL_REVISION):
             raise OSError('could not write the model record')
         if not _swap_in(model_dir, staging):
             return False
     finally:
         _downloads_started.pop(key, None)
         shutil.rmtree(staging, ignore_errors=True)
-    logger.info("Parakeet model switched to revision %s; the next load uses it", sha[:12])
+    logger.info("Parakeet model switched to revision %s; the next load uses it", PARAKEET_MODEL_REVISION[:12])
     # Reload the helper's copy at the next transcription instead of waiting for the idle unload.
     ParakeetModelSingleton._mark_reload()
     return True

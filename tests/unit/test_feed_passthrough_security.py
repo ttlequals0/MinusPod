@@ -88,6 +88,20 @@ def test_db_only_item_filters_the_stored_block(temp_db):
     ET.fromstring(out.split('?>', 1)[1].encode())
 
 
+def test_processed_episodes_omit_item_extras_when_not_requested(temp_db):
+    temp_db.create_podcast('show', 'https://example.com/feed.xml', 'Show')
+    parser = RSSParser(base_url='https://mp.example.com')
+    ep = parser.extract_episodes(_feed(item_xml='<ex:ok>KEEP</ex:ok>'))[0]
+    ep['item_extras'] = json.dumps({'x': '<ex:ok>KEEP</ex:ok>', 'ns': {'ex': 'https://example.com/ns'}})
+    temp_db.bulk_upsert_discovered_episodes('show', [ep])
+    temp_db.upsert_episode('show', ep['id'], status='processed', processed_file='p.mp3')
+    pid = temp_db.get_podcast_by_slug('show')['id']
+    full = temp_db.get_processed_episodes_for_feed(pid)
+    slim = temp_db.get_processed_episodes_for_feed(pid, include_extras=False)
+    assert full[0]['item_extras'] and 'item_extras' not in slim[0]
+    assert [e['episode_id'] for e in slim] == [e['episode_id'] for e in full]
+
+
 @pytest.mark.parametrize('ns_uri', [
     ITUNES.upper(), ITUNES + '/', ITUNES.replace('http://', 'https://'), ' ' + ITUNES + ' '])
 @pytest.mark.parametrize('local', ['new-feed-url', 'New-Feed-URL'])

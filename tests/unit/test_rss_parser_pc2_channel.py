@@ -13,6 +13,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 import pytest
 
+import feed_passthrough as fp
 from rss_parser import RSSParser
 
 
@@ -25,7 +26,7 @@ def _build_parser():
 
 def _emit(parser: RSSParser, feed_content: str, slug: str = "the-daily") -> str:
     lines = []
-    parser._emit_channel_pc2_tags(lines, feed_content, slug)
+    parser._emit_channel_pc2_tags(lines, feed_content, slug, registry=fp.NamespaceRegistry(feed_content))
     return "\n".join(lines)
 
 

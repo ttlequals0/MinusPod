@@ -9,6 +9,7 @@ from tests.unit.db_test_utils import assert_column_migrated
 
 bootstrap('rss_itunes_summary_test_')
 
+import feed_passthrough as fp  # noqa: E402
 from rss_parser import RSSParser  # noqa: E402
 
 NS = ('xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" '
@@ -124,11 +125,11 @@ def test_db_appended_item_emits_stored_itunes_summary():
     ep = {'episode_id': 'abcdef012345', 'title': 'Ep', 'description': 'd',
           'itunes_summary': 'Stored <summary>', 'published_at': '2024-01-01T00:00:00Z'}
     lines = []
-    parser._append_db_episode_item(lines, 'show', ep, None)
+    parser._append_db_episode_item(lines, 'show', ep, None, registry=fp.NamespaceRegistry())
     assert '  <itunes:summary>Stored &lt;summary&gt;</itunes:summary>' in lines
     ep['itunes_summary'] = '  '
     lines = []
-    parser._append_db_episode_item(lines, 'show', ep, None)
+    parser._append_db_episode_item(lines, 'show', ep, None, registry=fp.NamespaceRegistry())
     assert not any('itunes:summary' in line for line in lines)
 
 
