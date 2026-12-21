@@ -3,7 +3,7 @@ import type { AudiobookshelfSettings, AudiobookshelfWritable } from './audiobook
 // Dependency-free so the demo fixtures and the Playwright stubs can import it.
 export const AUDIOBOOKSHELF_DEFAULTS: AudiobookshelfWritable = {
   enabled: false, serverUrl: '', libraryId: '', folderId: '', syncSubscribed: true, syncYoutube: true,
-  syncLocal: false, maxEpisodesToKeep: 0, updateMaxEpisodes: false, removeOnDelete: false,
+  syncLocal: false, maxEpisodesToKeep: 0, updateMaxEpisodes: false, enforceEpisodeLimit: false, removeOnDelete: false,
   address: 'local',
 };
 

@@ -46,6 +46,7 @@
 | OPML export | Exports original or ad-free feed URLs, local or Culvert addresses | [OPML export](web-interface.md#opml-export) |
 | gPodder sync | Pushes your feed URLs to a gPodder server | [gPodder sync](gpodder-sync.md#what-it-does) |
 | Audiobookshelf sync | Sends new episodes to an Audiobookshelf library as they finish processing | [Audiobookshelf sync](audiobookshelf-sync.md#what-it-does) |
+| Audiobookshelf episode limit | Deletes the oldest episodes in Audiobookshelf when synced ones take a podcast over its limit | [The episode limit](audiobookshelf-sync.md#the-episode-limit) |
 
 ## Episode filters and retention
 

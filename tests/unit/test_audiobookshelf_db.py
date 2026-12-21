@@ -24,10 +24,12 @@ def test_upgrade_creates_tables_and_column_and_loses_no_rows(tmp_path):
     conn = db.get_connection()
     conn.execute('DROP TABLE abs_podcasts')
     conn.execute('DROP TABLE abs_pushed')
+    conn.execute('DROP TABLE abs_pending_trims')
     conn.execute('ALTER TABLE podcasts DROP COLUMN abs_sync_excluded')
     conn.commit()
     Database._instance = None  # type: ignore[attr-defined]
     upgraded = Database(data_dir=str(tmp_path))
+    assert upgraded.abs_pending_trims(['subscribed']) == []
     assert upgraded.abs_podcast_rows() == [] and upgraded.abs_counts() == {'podcasts': 0, 'episodes': 0}
     podcast = upgraded.get_podcast_by_slug('example-podcast')
     assert podcast is not None and podcast['abs_sync_excluded'] == 0
@@ -74,6 +76,24 @@ def test_record_pushed_is_idempotent_and_drop_podcast_can_keep_history(db):
     assert db.abs_counts()['episodes'] == 0
 
 
+def test_pending_trim_collects_episodes_resets_its_delay_and_goes_with_the_podcast(db):
+    db.create_podcast('a', 'https://example.com/a.xml')
+    db.abs_save_podcast('a', 'li_1', 'lib_p', 'https://x/a')
+    db.abs_record_pushed('a', ['e0'])
+    assert db.abs_pending_trims(['subscribed']) == []
+    db.abs_record_pushed('a', ['e1'], trim=True)
+    db.abs_delay_trim('a', 'trim_failed', '2999-01-01T00:00:00Z')
+    row = db.abs_pending_trims(['subscribed'])[0]
+    assert (row['library_item_id'], row['episode_ids'], row['attempts'], row['last_error']) == ('li_1', {'e1'}, 1, 'trim_failed')
+    db.abs_record_pushed('a', ['e2'], trim=True)
+    row = db.abs_pending_trims(['subscribed'])[0]
+    assert (row['episode_ids'], row['attempts'], row['next_attempt_at'], row['last_error']) == ({'e1', 'e2'}, 0, None, None)
+    assert db.abs_pending_trims(['local']) == [] and db.abs_pending_trims([]) == []
+    db.abs_drop_podcast('a')
+    db.abs_save_podcast('a', 'li_2', 'lib_p', 'https://x/a')
+    assert db.abs_pending_trims(['subscribed']) == []
+
+
 def test_podcast_rows_flag_a_deleted_feed(db):
     db.create_podcast('live', 'https://example.com/a.xml', 'Live Title')
     db.abs_save_podcast('live', 'li_1', 'lib_p', 'https://x/live')
@@ -111,6 +131,7 @@ def test_run_state_is_registered_and_not_resettable():
     ('abs_max_episodes_to_keep', '1000', '1001'),
     ('abs_max_episodes_to_keep', '0', '-1'),
     ('abs_enabled', 'true', 'yes'),
+    ('abs_enforce_episode_limit', 'true', '1'),
     ('abs_remove_on_delete', 'false', '1'),
     ('abs_update_max_episodes', 'true', '1'),
 ])
@@ -125,6 +146,7 @@ def test_registry_defaults():
     assert registry_default('abs_sync_local') == 'false'
     assert registry_default('abs_max_episodes_to_keep') == '0'
     assert registry_default('abs_update_max_episodes') == 'false'
+    assert registry_default('abs_enforce_episode_limit') == 'false'
 
 
 def test_candidate_query_needs_a_kind_and_returns_nothing_for_an_empty_database(db):

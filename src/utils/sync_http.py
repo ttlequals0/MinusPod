@@ -23,7 +23,7 @@ BODY_METHODS = ('POST', 'PATCH')
 class Result:
     ok: bool
     status: int | None
-    kind: str  # ok, auth, bad_request, not_found, redirect (3xx, never followed), retry (5xx or network), invalid_url
+    kind: str  # ok, auth, bad_request, not_found, redirect (3xx, never followed), retry (5xx or network), invalid_url, malformed
     detail: str = ''
     data: object | None = None
 

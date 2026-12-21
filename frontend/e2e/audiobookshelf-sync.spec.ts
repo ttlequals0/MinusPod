@@ -41,7 +41,7 @@ async function mockApi(page: Page, abs: object, opts: Opts = {}) {
     else if (p === '/settings/audiobookshelf/libraries') {
       if (opts.libraries === 'fail') return route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"Could not reach the server"}' });
       body = opts.libraries === 'empty' ? { libraries: [] } : libraries;
-    } else if (p === '/settings/audiobookshelf/sync') body = { ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0 };
+    } else if (p === '/settings/audiobookshelf/sync') body = { ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0, trimmed: 0 };
     else if (p === '/feeds/example-podcast' && req.method() === 'PATCH') {
       const patch = req.postDataJSON();
       opts.patches?.push(patch);
@@ -70,6 +70,7 @@ test('off by default', async ({ page }) => {
   await mockApi(page, audiobookshelfSettings);
   const section = await openSection(page);
   await expect(section.getByRole('switch', { name: 'Enable Audiobookshelf sync' })).toHaveAttribute('aria-checked', 'false');
+  await expect(section.getByRole('switch', { name: 'Apply the episode limit to synced episodes' })).toHaveAttribute('aria-checked', 'false');
   await expect(section.getByText('Save the server URL and API key first.')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Sync now' })).toBeDisabled();
   expect(await noOverflow(page)).toBe(true);

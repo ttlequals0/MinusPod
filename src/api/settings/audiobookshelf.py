@@ -29,6 +29,7 @@ _FIELDS = {
     'syncLocal': ('abs_sync_local', 'bool'),
     'maxEpisodesToKeep': ('abs_max_episodes_to_keep', 'int'),
     'updateMaxEpisodes': ('abs_update_max_episodes', 'bool'),
+    'enforceEpisodeLimit': ('abs_enforce_episode_limit', 'bool'),
     'removeOnDelete': ('abs_remove_on_delete', 'bool'),
     'address': ('abs_address', 'address'),
 }
@@ -96,6 +97,7 @@ def put_audiobookshelf_settings():
             db.set_setting('abs_enabled_at', utc_now_iso(), is_default=False)
         for state_key in ('abs_next_attempt_at', 'abs_last_error', 'abs_attempts'):
             db.clear_setting(state_key)
+        db.abs_reset_trim_delays(conn)
 
     saving_secret = 'apiKey' in data or server_cleared
     failure = sync_routes.save_settings(

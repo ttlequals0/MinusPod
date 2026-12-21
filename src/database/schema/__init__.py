@@ -285,6 +285,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'gpodder_pushed',
         'abs_podcasts',
         'abs_pushed',
+        'abs_pending_trims',
     )
 
     def _create_new_tables_only(self, conn):
