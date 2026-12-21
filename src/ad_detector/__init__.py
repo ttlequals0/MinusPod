@@ -43,6 +43,7 @@ from utils.markers import (
     HAS_UNPLACED_PATTERN_MEMBER,
     PATTERN_EDGE_UNPLACED,
     PATTERN_OPEN_EDGE,
+    TRANSCRIPT_DIFF_FLAG,
     TRANSCRIPT_SPAN,
     carve_fragment,
     dai_probe_window,
@@ -651,50 +652,50 @@ class _HoldRelease:
     hold_reason: str
     stages: frozenset            # release outright
     coverage_stages: frozenset   # release only with Whisper coverage of the held span
-    gap_overlap: bool            # the releasing member must cover half of the held gap
 
 
 DIFFERENTIAL_FLAG = 'differential_uncorroborated'
-TRANSCRIPT_DIFF_FLAG = 'transcript_differential_uncorroborated'
 _HOLD_RELEASES = {
     DIFFERENTIAL_FLAG: _HoldRelease(
         HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
-        frozenset({'fingerprint', 'text_pattern'}), frozenset({'claude'}), False),
+        frozenset({'fingerprint', 'text_pattern'}), frozenset({'claude'})),
     TRANSCRIPT_DIFF_FLAG: _HoldRelease(
         HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
-        frozenset({'fingerprint', 'text_pattern', 'claude'}), frozenset(), True),
+        frozenset({'fingerprint', 'text_pattern', 'claude'}), frozenset()),
 }
 
 
-def _gap_released_together(held: dict, other: dict, ads: list[dict]) -> bool:
-    """Whether detections mostly inside the gap, `other` among them, cover half of it together."""
-    rule = _HOLD_RELEASES[TRANSCRIPT_DIFF_FLAG]
-    span = held.get(TRANSCRIPT_SPAN) or held
-    lo, hi = float(span['start']), float(span['end'])
+def _released_gap_keys(ads: list[dict]) -> set:
+    """Spans of held transcript gaps that corroborating detections cover by half, singly or together."""
+    stages = _HOLD_RELEASES[TRANSCRIPT_DIFF_FLAG].stages
+    detections = [a for a in ads if not a.get(TRANSCRIPT_DIFF_FLAG)
+                  and (_corroborating_stages(a) & stages or is_cue_backed(a))]
+    keys = set()
+    for gap in ads:
+        if not gap.get(TRANSCRIPT_DIFF_FLAG):
+            continue
+        span = gap.get(TRANSCRIPT_SPAN) or gap
+        lo, hi = float(span['start']), float(span['end'])
+        one_span = [{'start': lo, 'end': hi}]
+        if any(spans_overlapping(one_span, d['start'], d['end'], min_fraction_of='span')
+               for d in detections):
+            keys.add((lo, hi))
+            continue
+        # Pieces count together only when mostly inside the gap.
+        pieces = sorted((max(d['start'], lo), min(d['end'], hi)) for d in detections
+                        if spans_overlapping(one_span, d['start'], d['end'], min_fraction_of='query'))
+        covered, cursor = 0.0, lo
+        for start, end in pieces:
+            covered += max(0.0, end - max(start, cursor))
+            cursor = max(cursor, end)
+        if covered >= 0.5 * (hi - lo):
+            keys.add((lo, hi))
+    return keys
 
-    def inside(ad):
-        if ad.get(TRANSCRIPT_DIFF_FLAG) or not (_corroborating_stages(ad) & rule.stages or is_cue_backed(ad)):
-            return False
-        return spans_overlapping([{'start': lo, 'end': hi}], ad['start'], ad['end'],
-                                 min_fraction_of='query')
 
-    if not inside(other):
-        return False
-    covered, cursor = 0.0, lo
-    for start, end in sorted((max(a['start'], lo), min(a['end'], hi)) for a in ads if inside(a)):
-        covered += max(0.0, end - max(start, cursor))
-        cursor = max(cursor, end)
-    return covered >= 0.5 * (hi - lo)
-
-
-def _hold_released(flag: str, held: dict, other: dict, stages: set, segments=None,
-                   ads=()) -> bool:
+def _hold_released(flag: str, held: dict, other: dict, stages: set, segments=None) -> bool:
     """Whether other, contributing stages, corroborates the evidence-only held marker."""
     rule = _HOLD_RELEASES[flag]
-    if rule.gap_overlap and not spans_overlapping(
-            [held.get(TRANSCRIPT_SPAN) or held], other['start'], other['end'],
-            min_fraction_of='span') and not _gap_released_together(held, other, ads):
-        return False
     if stages & rule.stages or is_cue_backed(other):
         return True
     return bool(stages & rule.coverage_stages) and (
@@ -3398,6 +3399,7 @@ class AdDetector:
         # Sort by start time
         ads = sorted(ads, key=lambda x: x['start'])
 
+        released_gaps = _released_gap_keys(ads)
         merged = [_with_category_span(ads[0].copy())]
         for current in ads[1:]:
             last = merged[-1]
@@ -3465,8 +3467,9 @@ class AdDetector:
                 release_transcript = td_last != bool(current.get(TRANSCRIPT_DIFF_FLAG))
                 if release_transcript:
                     held, other = (last, current) if td_last else (current, last)
-                    if not _hold_released(TRANSCRIPT_DIFF_FLAG, held, other,
-                                          _corroborating_stages(other), ads=ads):
+                    span = held.get(TRANSCRIPT_SPAN) or held
+                    if not (released_gaps and (float(span['start']), float(span['end'])) in released_gaps
+                            and ranges_overlap(held['start'], held['end'], other['start'], other['end'])):
                         merged.append(_with_category_span(current.copy()))
                         continue
                 note_fold(last, current)

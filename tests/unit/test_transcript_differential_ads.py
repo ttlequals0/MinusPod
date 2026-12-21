@@ -259,3 +259,54 @@ def test_other_stages_do_not_release_a_gap_by_union():
 def test_overlapping_transcript_gap_does_not_release_a_gap():
     merged = _merge([_gap(GAP_START, GAP_END), _gap(2954.2, 3108.1)])
     assert all(m['held_for_review'] for m in merged)
+
+
+def _dai(start, end):
+    return {'start': start, 'end': end, 'confidence': 0.95, 'reason': 'Audio differs',
+            'detection_stage': 'dai_differential'}
+
+
+def _assert_no_stuck_gap(merged):
+    for m in merged:
+        if m.get('transcript_differential_uncorroborated'):
+            assert not set(m.get('merged_stages') or []) - {'transcript_differential'}
+
+
+def test_dai_regions_over_llm_pieces_still_release_the_gap():
+    pieces = [_claude(s, e, 0.97) for s, e in PIECES]
+    shapes = {
+        'one region over the block': [_dai(2954.0, 3108.1)],
+        'a region per ad': [_dai(s - 0.2, e + 0.2) for s, e in PIECES],
+        'regions starting before the first ad': [_dai(2944.0, 3050.0), _dai(3050.0, 3108.1)],
+        'region and whole block': [_dai(2954.0, 3108.1), _claude(2954.2, 3108.1, 0.97)],
+    }
+    for name, dai in shapes.items():
+        merged = _merge([_gap(GAP_START, GAP_END), *pieces, *dai])
+        _assert_no_stuck_gap(merged)
+        assert not any(m.get('held_for_review') for m in merged), name
+        assert len(merged) == 1, name
+
+
+def test_dai_region_alone_does_not_release_the_gap():
+    merged = _merge([_gap(GAP_START, GAP_END), _dai(2954.0, 3108.1)])
+    held = [m for m in merged if m.get('transcript_differential_uncorroborated')]
+    assert len(held) == 1 and held[0]['held_for_review'] is True
+    _assert_no_stuck_gap(merged)
+
+
+def test_dai_region_and_small_llm_ad_keep_the_gap_held():
+    merged = _merge([_gap(GAP_START, GAP_END), _dai(2954.0, 3108.1), _claude(*PIECES[0])])
+    held = [m for m in merged if m.get('transcript_differential_uncorroborated')]
+    assert len(held) == 1 and held[0]['held_for_review'] is True
+    _assert_no_stuck_gap(merged)
+
+
+def test_same_sponsor_pass_does_not_fold_a_held_gap_into_a_detection():
+    from ad_detector.boundaries import merge_same_sponsor_ads
+    segments = [{'start': 2943.3, 'end': 3108.1, 'text': 'Get it at acme.com today'}]
+    held = _gap(GAP_START, GAP_END)
+    other = dict(_claude(2954.2, 3000.0), reason='Acme read')
+    out = merge_same_sponsor_ads([held, other], segments)
+    assert len(out) == 2
+    assert out[0]['held_for_review'] is True
+    assert 'claude' not in (out[0].get('merged_stages') or [])

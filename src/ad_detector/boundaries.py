@@ -10,6 +10,7 @@ import re
 from typing import NamedTuple
 
 from utils.markers import (
+    TRANSCRIPT_DIFF_FLAG,
     carve_fragment,
     clip_dai_core_spans,
     clip_merge_spans,
@@ -1596,6 +1597,10 @@ def merge_same_sponsor_ads(ads: list[dict], segments: list[dict], max_gap: float
             if pattern_match_category_differs(current_ad, next_ad):
                 break
 
+            # A held transcript gap is released only by the detection merge.
+            if bool(current_ad.get(TRANSCRIPT_DIFF_FLAG)) != bool(next_ad.get(TRANSCRIPT_DIFF_FLAG)):
+                break
+
             # Find common sponsors
             common_sponsors = current_sponsors & next_sponsors
 
@@ -1746,6 +1751,9 @@ def merge_ads_across_short_content_gaps(
             # A filler gap does not make a pattern match part of a neighbour
             # of another category (see _merge_detection_results).
             if pattern_match_category_differs(current_ad, next_ad):
+                break
+
+            if bool(current_ad.get(TRANSCRIPT_DIFF_FLAG)) != bool(next_ad.get(TRANSCRIPT_DIFF_FLAG)):
                 break
 
             # Measure actual show-content duration in the gap.

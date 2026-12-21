@@ -31,6 +31,7 @@ DAI_CORE_SPANS = 'dai_core_spans'
 DAI_PROBE_SPANS = 'dai_probe_spans'
 # Upstream transcript gap a transcript_differential marker came from.
 TRANSCRIPT_SPAN = 'transcript_span'
+TRANSCRIPT_DIFF_FLAG = 'transcript_differential_uncorroborated'
 # Silence cut with an accepted measured ad; not part of its measured extent.
 SILENT_ABSORBED_SPANS = 'silent_absorbed_spans'
 # Probe geometry shared with differential_fetcher._probe_block.
