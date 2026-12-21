@@ -262,11 +262,22 @@ HTML_BEARING = frozenset(key(u, l) for u, l in {
 })
 
 
+def _too_deep(elem) -> bool:
+    """True when the subtree nests past _MAX_DEPTH; walked without recursion."""
+    level = [elem]
+    for _ in range(_MAX_DEPTH):
+        level = [child for node in level for child in node]
+        if not level:
+            return False
+    return True
+
+
 def _markup_text(elem) -> str:
-    """Element text with its plain child elements as markup; namespaced children are dropped."""
+    """Element text with its plain child elements as markup; namespaced and too-deep children are dropped."""
     parts = [elem.text or '']
     for child in elem:
-        if isinstance(child.tag, str) and not child.tag.startswith('{'):
+        # ET.tostring recurses, so a deeply nested child would raise RecursionError.
+        if isinstance(child.tag, str) and not child.tag.startswith('{') and not _too_deep(child):
             parts.append(ET.tostring(child, encoding='unicode'))
         else:
             parts.append(child.tail or '')
