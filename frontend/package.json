@@ -62,7 +62,7 @@
     "globals": "^17.14.0",
     "happy-dom": "^21.0.4",
     "minisearch": "^7.2.0",
-    "msw": "^3.0.8",
+    "msw": "^3.0.11",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
