@@ -310,3 +310,43 @@ def test_same_sponsor_pass_does_not_fold_a_held_gap_into_a_detection():
     assert len(out) == 2
     assert out[0]['held_for_review'] is True
     assert 'claude' not in (out[0].get('merged_stages') or [])
+
+
+PREROLL = (0.0, 139.8)
+PREROLL_ADS = [(0.1, 30.1), (30.4, 62.2), (62.7, 88.3), (90.0, 131.4)]
+ENDBLOCK = (2765.2, 2946.2)
+ENDBLOCK_ADS = [(2772.3, 2831.8), (2832.7, 2890.0), (2892.7, 2939.0), (2939.7, 2946.2)]
+
+
+def _boundary_passes(markers):
+    from ad_detector.boundaries import merge_ads_across_short_content_gaps, merge_same_sponsor_ads
+    lo, hi = min(m['start'] for m in markers), max(m['end'] for m in markers)
+    segments = [{'start': lo, 'end': hi, 'text': 'Get it at acme.com or globex.com today'}]
+    out = merge_same_sponsor_ads(markers, segments)
+    return merge_ads_across_short_content_gaps(out, segments)
+
+
+def test_back_to_back_llm_ads_release_gaps_with_and_without_dai_regions():
+    for (g_start, g_end), ads in ((PREROLL, PREROLL_ADS), (ENDBLOCK, ENDBLOCK_ADS)):
+        llm = [_claude(s, e, 0.96) for s, e in ads]
+        dai = [_dai(max(g_start, s - 0.3), e + 0.3) for s, e in ads]
+        for extra in ([], dai, [_dai(ads[0][0], ads[-1][1])]):
+            merged = _merge([_gap(g_start, g_end), *llm, *extra])
+            _assert_no_stuck_gap(merged)
+            assert len(merged) == 1, (g_start, extra)
+            marker = merged[0]
+            assert not marker.get('held_for_review')
+            assert not marker.get('transcript_differential_uncorroborated')
+            assert marker['start'] <= ads[0][0] + 0.01 and marker['end'] >= ads[-1][1] - 0.01
+            after = _boundary_passes(merged)
+            assert len(after) == 1 and not after[0].get('held_for_review')
+
+
+def test_boundary_passes_leave_a_released_gap_one_marker_after_a_dai_merge():
+    for (g_start, g_end), ads in ((PREROLL, PREROLL_ADS), (ENDBLOCK, ENDBLOCK_ADS)):
+        ads_in = [_gap(g_start, g_end), *[_claude(s, e, 0.96) for s, e in ads],
+                  *[_dai(s, e) for s, e in ads]]
+        after = _boundary_passes(_merge(ads_in))
+        assert len(after) == 1
+        assert not after[0].get('held_for_review')
+        assert not after[0].get('transcript_differential_uncorroborated')
