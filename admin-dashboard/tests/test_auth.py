@@ -190,15 +190,42 @@ def test_login_race_is_atomic(make_dashboard):
     assert d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None).status == 429
 
 
-def test_global_login_limit(make_dashboard):
+def test_global_limit_never_blocks_clean_address(log_lines):
     clock = FakeClock()
     s = server.Sessions(clock)
     for i in range(server.GLOBAL_MAX_FAILURES):
         assert s.begin_login(f"addr{i}") == 0
         s.finish_login(f"addr{i}", False)
-    assert s.begin_login("fresh") > 0
-    clock.now += server.LOGIN_WINDOW_SECONDS + 1
     assert s.begin_login("fresh") == 0
+    s.finish_login("fresh", True)
+    assert s.begin_login("addr0") > 0
+    clock.now += server.LOGIN_WINDOW_SECONDS + 1
+    assert s.begin_login("addr0") == 0
+
+
+def test_global_threshold_warns_once_without_identifiers(caplog):
+    import logging
+
+    s = server.Sessions(FakeClock())
+    with caplog.at_level(logging.WARNING, logger="dashboard"):
+        for i in range(server.GLOBAL_MAX_FAILURES + 3):
+            s.begin_login(f"10.0.0.{i}")
+            s.finish_login(f"10.0.0.{i}", False)
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and "10.0.0" not in warnings[0]
+
+
+def test_global_limit_over_http_clean_address_signs_in(make_dashboard):
+    d = make_dashboard({"DASHBOARD_TRUST_PROXY": "1"})
+    for i in range(server.GLOBAL_MAX_FAILURES):
+        d.srv.sessions.begin_login(f"o{i}")
+        d.srv.sessions.finish_login(f"o{i}", False)
+    ok = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "clean"}, cookie=None)
+    assert ok.status == 204
+    d.srv.sessions.begin_login("dirty")
+    d.srv.sessions.finish_login("dirty", False)
+    r = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "dirty"}, cookie=None)
+    assert r.status == 429
 
 
 def test_inflight_attempts_count_and_cancel_releases():
@@ -217,8 +244,9 @@ def test_derivation_cap_returns_429(make_dashboard):
         assert d.srv.derivations.acquire(blocking=False)
     try:
         r = d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None)
-        assert r.status == 429 and r.json["error"] == "too_many_attempts"
-        assert d.srv.sessions.failures == {} and d.srv.sessions.inflight == {}
+        assert r.status == 429 and r.json["error"] == "too_many_attempts" and r.headers["retry-after"] == "1"
+        assert d.srv.sessions.failures == {} and d.srv.sessions.global_failures == []
+        assert d.srv.sessions.inflight == {}
     finally:
         for _ in range(server.MAX_LOGIN_DERIVATIONS):
             d.srv.derivations.release()

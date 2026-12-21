@@ -379,6 +379,7 @@ class Sessions:
         self.failures = {}
         self.global_failures = []
         self.inflight = {}
+        self.global_warned = False
 
     def create(self):
         now = self.clock()
@@ -414,10 +415,12 @@ class Sessions:
             cutoff = now - LOGIN_WINDOW_SECONDS
             self.failures = {a: kept for a, ts in self.failures.items() if (kept := [t for t in ts if t > cutoff])}
             self.global_failures = [t for t in self.global_failures if t > cutoff]
+            if len(self.global_failures) < GLOBAL_MAX_FAILURES:
+                self.global_warned = False
             mine = self.failures.get(addr, [])
             if len(mine) + self.inflight.get(addr, 0) >= LOGIN_MAX_FAILURES:
                 return self._wait(now, mine)
-            if len(self.global_failures) + sum(self.inflight.values()) >= GLOBAL_MAX_FAILURES:
+            if mine and len(self.global_failures) >= GLOBAL_MAX_FAILURES:
                 return self._wait(now, self.global_failures)
             self.inflight[addr] = self.inflight.get(addr, 0) + 1
             return 0
@@ -440,6 +443,9 @@ class Sessions:
             elif success is False:
                 self.failures[addr] = [*self.failures.get(addr, []), now]
                 self.global_failures.append(now)
+                if len(self.global_failures) >= GLOBAL_MAX_FAILURES and not self.global_warned:
+                    self.global_warned = True
+                    log.warning("many failed sign-ins across clients; addresses with failures are now rate limited")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
