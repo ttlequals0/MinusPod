@@ -166,7 +166,7 @@ def test_oversized_item_block_is_dropped_whole(caplog):
     xml = _feed(_item(1, '<itunes:season>2</itunes:season>' + big), _item(2, '<itunes:season>3</itunes:season>'))
     with caplog.at_level(logging.INFO, logger='rss_parser'):
         eps = {e['title']: e for e in _parser().extract_episodes(xml, source='show')}
-    assert eps['Ep 1']['item_extras'] is None and eps['Ep 2']['item_extras']
+    assert eps['Ep 1']['item_extras'] == '' and eps['Ep 2']['item_extras']
     assert len([r for r in caplog.records if 'passthrough limit' in r.getMessage()]) == 1
     out = _parser().modify_feed(xml, 'show')
     assert 'ex:big' not in out and '<itunes:season>3</itunes:season>' in _body(out, 2)

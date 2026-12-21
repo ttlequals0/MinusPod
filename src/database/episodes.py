@@ -29,6 +29,9 @@ _UPSERT_DESCRIPTION_SQL = """CASE
                         WHEN episodes.description = excluded.itunes_summary AND COALESCE(excluded.description, '') != ''
                              AND excluded.description != excluded.itunes_summary THEN excluded.description
                         ELSE episodes.description END"""
+# '' means the item was seen without extras: clear the stored block; NULL means it was not in the refresh.
+_UPSERT_EXTRAS_SQL = ("CASE WHEN excluded.item_extras = '' THEN NULL "
+                      "ELSE COALESCE(excluded.item_extras, episodes.item_extras) END")
 _UPSERT_CONTENT_HEALS = ("excluded.content_encoded IS NULL AND "
                          "episodes.content_encoded IN (excluded.itunes_summary, excluded.description)")
 _ERROR_KEYS = frozenset({'error_message', 'chapters_regen_error', 'detection_degraded'})
@@ -1976,7 +1979,7 @@ class EpisodeMixin:
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
                     season_number = COALESCE(excluded.season_number, episodes.season_number),
                     itunes_explicit = COALESCE(excluded.itunes_explicit, episodes.itunes_explicit),
-                    item_extras = COALESCE(excluded.item_extras, episodes.item_extras),
+                    item_extras = {_UPSERT_EXTRAS_SQL},
                     published_at = COALESCE(excluded.published_at, episodes.published_at),
                     rss_duration = COALESCE(excluded.rss_duration, episodes.rss_duration),
                     upstream_chapters_url = COALESCE(excluded.upstream_chapters_url, episodes.upstream_chapters_url),
@@ -1997,7 +2000,7 @@ class EpisodeMixin:
                       OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.season_number IS NOT COALESCE(excluded.season_number, episodes.season_number)
                       OR episodes.itunes_explicit IS NOT COALESCE(excluded.itunes_explicit, episodes.itunes_explicit)
-                      OR episodes.item_extras IS NOT COALESCE(excluded.item_extras, episodes.item_extras)
+                      OR episodes.item_extras IS NOT {_UPSERT_EXTRAS_SQL}
                       OR episodes.published_at IS NOT COALESCE(episodes.published_at, excluded.published_at)
                       OR episodes.rss_duration IS NOT COALESCE(episodes.rss_duration, excluded.rss_duration)
                       OR episodes.upstream_chapters_url IS NOT COALESCE(episodes.upstream_chapters_url, excluded.upstream_chapters_url)

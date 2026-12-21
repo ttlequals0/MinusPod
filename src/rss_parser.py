@@ -23,7 +23,6 @@ from config import (
     get_env_backed_int, episode_matches_feed_filters,
 )
 from defusedxml.common import DefusedXmlException
-from feedparser.sanitizer import _sanitize_html as sanitize_html
 from defusedxml.ElementTree import fromstring as defused_fromstring
 
 import feed_schedule
@@ -220,15 +219,7 @@ def _identity_headers(url: str, headers: dict) -> dict:
 
 _PODCAST_NS_CANONICAL = fp.PODCAST_NS_CANONICAL
 
-def _sanitize_feed_html(html: str) -> str:
-    """Strip scripts and event handlers from publisher markup."""
-    if not html:
-        return ''
-    try:
-        return sanitize_html(html, 'utf-8', 'text/html')
-    except Exception:
-        # Never let a sanitizer edge case drop a whole description.
-        return html
+_sanitize_feed_html = fp.sanitize_feed_html
 
 
 # Dropped before re-encoding an already-decoded body; see find_channel_element.
@@ -901,7 +892,7 @@ class RSSParser:
                     guid_permalink = permalink if permalink in ('true', 'false') else None
                 elif elem_tag == 'enclosure':
                     enclosure_url = elem.get('url')
-                elif _is_podcast_element(elem) and _podcast_localname(elem) == 'transcript':
+                elif _is_podcast_element(elem) and _podcast_localname(elem).lower() == 'transcript':
                     url = elem.get('url')
                     if url:
                         transcripts.append((url, elem.get('type') or ''))
@@ -979,7 +970,7 @@ class RSSParser:
         for child in root:
             tag = getattr(child, 'tag', '')
             if isinstance(tag, str) and (tag == 'channel' or tag.endswith('}channel')):
-                return child
+                return fp.unwrap_core_namespace(child)
         return None
 
     @staticmethod
@@ -1274,8 +1265,10 @@ class RSSParser:
 
         # Pass through RSS + iTunes channel metadata (author, category, explicit, owner, ...);
         # Apple Podcasts and most apps silently drop feeds without it.
+        upstream_enclosures = self._upstream_enclosure_urls(channel_elem, feed)
         self._emit_channel_metadata_passthrough(lines, feed_content, channel=channel_elem,
-                                                itunes_block=itunes_block, registry=registry)
+                                                itunes_block=itunes_block, registry=registry,
+                                                enclosure_urls=upstream_enclosures)
 
         # Channel artwork comes from raw XML (feedparser's feed.image.href is corrupted by
         # per-episode overrides); emit both the <image> block and the preferred <itunes:image>.
@@ -1305,7 +1298,8 @@ class RSSParser:
 
         # Channel-level Podcasting 2.0 tags: minted guid, passthrough of safe
         # upstream tags, ai-content disclosure. See docs/podcasting-2.0.md.
-        self._emit_channel_pc2_tags(lines, feed_content, slug, channel=channel_elem, registry=registry)
+        self._emit_channel_pc2_tags(lines, feed_content, slug, channel=channel_elem, registry=registry,
+                                    enclosure_urls=upstream_enclosures)
 
         # Limit to most recent episodes to keep feed size manageable
         # Pocket Casts and other apps may reject very large feeds (>1MB)
@@ -1809,7 +1803,7 @@ class RSSParser:
             for child in list(root) if root is not None else []:
                 tag = getattr(child, "tag", "")
                 if isinstance(tag, str) and (tag == "channel" or tag.endswith("}channel")):
-                    channel = child
+                    channel = fp.unwrap_core_namespace(child)
                     break
             if channel is None:
                 return result
@@ -1817,8 +1811,8 @@ class RSSParser:
         for elem in channel:
             if not _is_podcast_element(elem):
                 continue
-            local = _podcast_localname(elem)
-            if local == "locked":
+            if _podcast_localname(elem).lower() == "locked":
+                elem.tag = "{" + _PODCAST_NS_CANONICAL + "}locked"
                 result["locked"] = elem
                 continue
             if fp.is_stripped(elem, 'channel'):
@@ -1827,8 +1821,18 @@ class RSSParser:
 
         return result
 
+    @staticmethod
+    def _upstream_enclosure_urls(channel, feed) -> set:
+        """Every enclosure URL the upstream feed declares, so a channel element pointing at one is stripped."""
+        urls = {e.get('href') for entry in feed.entries for e in entry.get('enclosures', [])}
+        for item in channel if channel is not None else ():
+            if getattr(item, 'tag', '') != 'item':
+                continue
+            urls.update(e.get('url') for e in item if getattr(e, 'tag', '') == 'enclosure')
+        return fp.url_set(urls)
+
     def _emit_channel_metadata_passthrough(self, lines: list, feed_content: str, channel=None,
-                                           itunes_block: bool = False, *, registry) -> None:
+                                           itunes_block: bool = False, *, registry, enclosure_urls=()) -> None:
         # Every channel child MinusPod does not generate passes through; podcast: elements go via _emit_channel_pc2_tags.
         if not feed_content:
             return
@@ -1843,7 +1847,7 @@ class RSSParser:
                     continue
                 if itunes_block and fp.element_key(elem) == fp.key(_ITUNES_NS, 'block'):
                     continue
-                xml = fp.serialize_element(elem, registry, 'channel')
+                xml = fp.serialize_element(elem, registry, 'channel', enclosure_urls)
                 if xml:
                     lines.append(xml)
 
@@ -1857,7 +1861,7 @@ class RSSParser:
         lines.append('<generator>MinusPod</generator>')
 
     def _emit_channel_pc2_tags(self, lines: list, feed_content: str, slug: str, channel=None,
-                               *, registry) -> None:
+                               *, registry, enclosure_urls=()) -> None:
         # Order matches docs/podcasting-2.0.md: minted guid, locked (upstream or default "yes"),
         # passthrough set, then the ai-content disclosure.
         #
@@ -1881,7 +1885,7 @@ class RSSParser:
             lines.append('<podcast:locked>yes</podcast:locked>')
 
         for elem in upstream["passthrough"]:
-            xml = fp.serialize_element(elem, registry, 'channel')
+            xml = fp.serialize_element(elem, registry, 'channel', enclosure_urls)
             if xml:
                 lines.append(xml)
 
@@ -2039,11 +2043,11 @@ class RSSParser:
                     if best:
                         upstream_transcript_url, upstream_transcript_type = best
 
-                extras_json = None
+                extras_json = ''
                 if raw_item and raw_item.extras:
                     extras = fp.render_item_extras(raw_item.extras, registry, (raw_item.enclosure_url, episode_url))
                     oversized += extras.oversized
-                    extras_json = extras.to_json()
+                    extras_json = extras.to_json() or ''
 
                 description, itunes_summary = self._resolve_item_text(entry, raw_item)
                 description = bound_description(description)
