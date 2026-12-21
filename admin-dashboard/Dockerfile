@@ -1,10 +1,17 @@
 FROM python:3.15-alpine
 
+ARG DASHBOARD_VERSION=dev
+LABEL org.opencontainers.image.title="MinusPod admin dashboard" \
+      org.opencontainers.image.description="Standalone admin dashboard for AdSieve and Culvert servers" \
+      org.opencontainers.image.source="https://github.com/ttlequals0/MinusPod" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${DASHBOARD_VERSION}"
+
 RUN addgroup -S -g 10001 dashboard && adduser -S -u 10001 -G dashboard -h /app dashboard \
     && mkdir -p /data && chown dashboard:dashboard /data
 
 WORKDIR /app
-COPY server.py ./
+COPY server.py VERSION ./
 COPY static ./static
 
 ENV PYTHONUNBUFFERED=1 \

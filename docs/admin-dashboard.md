@@ -15,7 +15,10 @@ The AdSieve and Culvert admin APIs send no CORS headers, and the browser must ne
 | `scripts/dev_mock.py` | Mock server with placeholder data |
 | `scripts/sync-themes.mjs` | Generates the theme files |
 | `tests/` | pytest suite; `test_proxy.py` pins the allowlist |
-| `Dockerfile`, `docker-compose.yml` | Image (Python Alpine, port 8090) and a localhost-only stack |
+| `VERSION` | The dashboard's own version, independent of the MinusPod app. The only place it is written |
+| `Dockerfile`, `docker-compose.yml` | Image (Python Alpine, port 8090) and a localhost-only stack that pulls the published image |
+| `docker-compose.build.yml` | Override that builds the image from source instead |
+| `scripts/build_image.sh` | Builds and pushes the multi-arch image |
 
 ## Request path
 
@@ -23,7 +26,7 @@ The browser talks only to the dashboard server, which calls AdSieve or Culvert. 
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/healthz` | GET | Liveness, no sign-in |
+| `/healthz` | GET | Liveness and version, no sign-in |
 | `/api/session` | GET | Whether the session is signed in |
 | `/api/login`, `/api/logout` | POST | Start or end a session |
 | `/api/settings` | GET | Both services' settings, tokens never returned |
@@ -81,8 +84,14 @@ Sessions last 12 hours idle. Request bodies are capped at 16 KiB (4 KiB for sign
 - If the dashboard stays on one machine, use the compose file as is: the port is published on `127.0.0.1` only.
 - If it must be reachable from the network, put TLS in front first. Then change the compose port line to `8090:8090` and set `DASHBOARD_ALLOWED_HOSTS` to the public name, for example `dashboard.example.com:8443`. Without it every request gets 421.
 - Behind a TLS proxy, set `DASHBOARD_TRUST_PROXY=1` (also reads `X-Forwarded-For` and `X-Forwarded-Proto`) or `DASHBOARD_COOKIE_SECURE=always`. The limiter keys on the last `X-Forwarded-For` entry, so the proxy must append the real client address. Startup logs a warning when the cookie would lack `Secure`.
-- To upgrade, rebuild the image and recreate the container. Settings live in the `/data` volume.
+- To upgrade, run `docker compose pull && docker compose up -d`. To pin a release, set `DASHBOARD_TAG`. Settings live in the `/data` volume.
 - To back up, copy `/data/config.json` and keep the copy as private as the tokens, which are stored as plain text. A reset deletes the saved addresses and tokens. To reset, stop the container, delete the file, start it, and enter the settings again. Do the same to recover from a corrupt file.
+
+## Release an image
+
+1. Bump `admin-dashboard/VERSION`. A version is spent once its image is pushed.
+2. Run `admin-dashboard/scripts/build_image.sh`. It refuses an existing tag unless given `--force`, and pushes `<version>` and `latest` for amd64 and arm64. `--local` builds and loads an amd64 image without pushing.
+3. Scan the result: `trivy image --scanners vuln --severity HIGH,CRITICAL ttlequals0/minuspod-admin-dashboard:<version>`.
 
 ## Known limits
 

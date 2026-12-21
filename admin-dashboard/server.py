@@ -29,6 +29,16 @@ from pathlib import Path
 
 log = logging.getLogger("dashboard")
 
+
+def read_version(path):
+    try:
+        return Path(path).read_text(encoding="utf-8").strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+VERSION = read_version(Path(__file__).resolve().parent / "VERSION")
+
 COOKIE_NAME = "mp_admin_session"
 SESSION_IDLE_SECONDS = 12 * 3600
 LOGIN_MAX_FAILURES = 5
@@ -885,7 +895,7 @@ class Handler(BaseHTTPRequestHandler):
             self._template = "/static"
             if path == "/healthz":
                 self._template = "/healthz"
-                return self._send_json(200, {"status": "ok"})
+                return self._send_json(200, {"status": "ok", "version": VERSION})
             if self.command not in ("GET", "HEAD"):
                 raise DashboardError(405, "method_not_allowed", "That method is not supported here.")
             return self._serve_static(path)

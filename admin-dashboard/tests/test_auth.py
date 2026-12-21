@@ -8,7 +8,7 @@ from conftest import PASSWORD, FakeClock
 
 def test_healthz_and_session_need_no_auth(make_dashboard):
     d = make_dashboard()
-    assert d.call("GET", "/healthz", cookie=None).json == {"status": "ok"}
+    assert d.call("GET", "/healthz", cookie=None).json == {"status": "ok", "version": server.VERSION}
     assert d.call("GET", "/api/session", cookie=None).json == {"authenticated": False}
 
 

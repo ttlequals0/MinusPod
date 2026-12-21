@@ -1,7 +1,6 @@
 services:
   admin-dashboard:
-    build: .
-    image: minuspod-admin-dashboard:local
+    image: ttlequals0/minuspod-admin-dashboard:${DASHBOARD_TAG:-latest}
     # Published on this machine only. To reach it from the network, change the left side to "8090:8090" and put TLS in front.
     ports:
       - "127.0.0.1:8090:8090"

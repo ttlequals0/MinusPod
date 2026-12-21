@@ -40,15 +40,21 @@ These limits come from the servers' admin APIs.
 
 ## Run it
 
-Use Docker Compose from this folder. Set the variables in an `.env` file next to the compose file, or in your shell.
+The image is published on Docker Hub as `ttlequals0/minuspod-admin-dashboard` for linux/amd64 and linux/arm64. Get the compose file by cloning the repository or by downloading `docker-compose.yml` and `.env.example` from this folder. Copy `.env.example` to `.env`, set `DASHBOARD_PASSWORD` (at least 12 characters), then start it.
 
 ```bash
 cd admin-dashboard
-export DASHBOARD_PASSWORD='choose-a-long-passphrase'
+cp .env.example .env
 docker compose up -d
 ```
 
 The compose file publishes the dashboard on `127.0.0.1:8090`, so only your own machine can reach it. Open `http://localhost:8090`. Sign in with the password, then open Settings to add each server's address and admin token. You can set them with environment variables instead.
+
+### Upgrade, pin or build
+
+- Upgrade to the newest release: `docker compose pull && docker compose up -d`. Settings stay in the `dashboard-data` volume.
+- Pin a release: set `DASHBOARD_TAG=0.1.0` in `.env`. The default is `latest`. `GET /healthz` returns the running version.
+- Build from source: `DASHBOARD_VERSION=$(cat VERSION) docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ## Environment variables
 
