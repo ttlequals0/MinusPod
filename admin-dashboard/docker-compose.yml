@@ -1,0 +1,26 @@
+services:
+  admin-dashboard:
+    build: .
+    image: minuspod-admin-dashboard:local
+    # Published on this machine only. To reach it from the network, change the left side to "8090:8090" and put TLS in front.
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD to at least 12 characters}
+      CULVERT_URL: ${CULVERT_URL:-}
+      CULVERT_ADMIN_TOKEN: ${CULVERT_ADMIN_TOKEN:-}
+      ADSIEVE_URL: ${ADSIEVE_URL:-}
+      ADSIEVE_ADMIN_TOKEN: ${ADSIEVE_ADMIN_TOKEN:-}
+    volumes:
+      - dashboard-data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  dashboard-data:
