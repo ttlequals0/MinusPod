@@ -829,9 +829,9 @@ class CulvertClient:
             return None
         self._ever_connected = True
         self._retry_after_hint = None  # a wait from an earlier 429 must not outlive the connection
+        started = self._clock()  # stamped before the state is announced, so an observer never sees a later start
         self.status.connected(limits.idle_expiry_days, limits.contract)
         logger.info('Culvert connected')
-        started = self._clock()
         try:
             code, reason = session.run_reader()
         finally:
