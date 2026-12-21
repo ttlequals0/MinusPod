@@ -1,7 +1,7 @@
 import { session, setHostRefusedHandler, setUnauthenticatedHandler } from './api.js';
-import { applyTheme } from './theme.js';
+import { applyTheme, getMode, toggleMode } from './theme.js';
 import { onRouteChange, start } from './router.js';
-import { clear, h, icon, errorPanel } from './ui.js';
+import { clear, h, icon, errorPanel, logo } from './ui.js';
 import { mountLogin } from './views/login.js';
 import { mountOverview } from './views/overview.js';
 import { mountCulvert } from './views/culvert.js';
@@ -22,22 +22,31 @@ let routing = false;
 
 applyTheme();
 
-function navLinks(className) {
-  return NAV.map(([path, label, iconName]) => h('a', { class: className, href: `#${path}`, 'data-path': path },
-    icon(iconName), h('span', { text: label })));
+const navLink = (className) => ([path, label, iconName]) => h('a', { class: className, href: `#${path}`, 'data-path': path },
+  icon(iconName, className === 'tab-link' ? 'tab-icon' : ''), h('span', { text: label }));
+
+function themeButton() {
+  const button = h('button', { class: 'header-btn', type: 'button', 'aria-label': 'Toggle theme', onclick: toggleMode });
+  const sync = () => button.replaceChildren(icon(getMode() === 'dark' ? 'sun' : 'moon'));
+  sync();
+  document.addEventListener('themechange', () => { if (button.isConnected) sync(); });
+  return button;
 }
 
 function buildShell() {
-  const main = h('main', { id: 'main', class: 'main' });
-  const nav = (cls, label) => h('nav', { class: cls, 'aria-label': label }, navLinks('nav-link'));
+  const main = h('main', { id: 'main', class: 'main gutter' });
   app.replaceChildren(
     h('a', { class: 'skip', href: '#main', text: 'Skip to content', onclick: (e) => { e.preventDefault(); main.focus(); } }),
     h('header', { class: 'app-header' },
-      h('div', { class: 'app-header-inner' },
-        h('span', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'MinusPod admin'),
-        nav('top-nav', 'Primary'))),
+      h('div', { class: 'app-header-inner gutter' },
+        h('a', { class: 'brand', href: '#/overview', 'aria-label': 'MinusPod admin overview' },
+          logo(),
+          h('span', { class: 'brand-note', text: 'Admin' })),
+        h('nav', { class: 'top-nav', 'aria-label': 'Primary' }, NAV.map(navLink('nav-link'))),
+        themeButton())),
     main,
-    nav('bottom-nav', 'Primary mobile'));
+    h('nav', { class: 'bottom-nav gutter', 'aria-label': 'Primary mobile' },
+      h('ul', {}, NAV.map((item) => h('li', {}, navLink('tab-link')(item))))));
   main.tabIndex = -1;
   return { main };
 }
@@ -48,7 +57,7 @@ function showRoute(path, state) {
   cleanup = null;
   const base = `/${path.split('/')[1]}`;
   const match = NAV.find(([p]) => p === base) || NAV[0];
-  document.querySelectorAll('.nav-link').forEach((a) => {
+  document.querySelectorAll('.nav-link, .tab-link').forEach((a) => {
     if (a.dataset.path === match[0]) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
@@ -87,6 +96,7 @@ function refuseHost() {
   teardown();
   document.title = 'Address not accepted - MinusPod admin';
   app.replaceChildren(h('main', { class: 'login' }, h('div', { class: 'card login-card' },
+    h('span', { class: 'brand brand-large' }, logo('MinusPod')),
     h('h1', { class: 'login-title', text: 'This address is not accepted', tabindex: -1 }),
     h('p', { text: 'The dashboard was opened under an address it does not accept.' }),
     h('p', { class: 'muted', text: 'Ask the operator to add this address to DASHBOARD_ALLOWED_HOSTS, then reload the page.' }))));

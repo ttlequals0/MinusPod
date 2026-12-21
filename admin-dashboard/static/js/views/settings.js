@@ -1,8 +1,8 @@
 import { getSettings, logout, putSettings, testSettings } from '../api.js';
 import { THEMES, THEME_GROUPS } from '../themes-catalog.js';
-import { getModeChoice, getThemeId, setModeChoice, setThemeId } from '../theme.js';
+import { getMode, getThemeId, setThemeId } from '../theme.js';
 import {
-  badge, button, callout, card, clear, confirmDialog, errorLine, errorPanel, field, h, input, loader, pageHead, select, toast, whileBusy,
+  badge, brandTitle, button, callout, card, clear, collapsible, confirmDialog, errorLine, errorPanel, field, h, icon, input, loader, pageHead, toast, whileBusy,
 } from '../ui.js';
 
 const SERVICES = [
@@ -85,7 +85,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
 
   syncForm();
 
-  return h('form', { class: 'card stack', novalidate: true, onsubmit: async (e) => {
+  return h('form', { class: 'card card-section', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     const change = {};
     formError.hidden = true;
@@ -109,7 +109,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
       formError.hidden = false;
     }
   } },
-  h('h2', { class: 'card-title', text: name }),
+  brandTitle(name, 'h2', { class: 'card-title' }),
   field(`${id}-url`, 'Base URL', url, state.urlFromEnv ? `Set by the environment (${urlVar}). Change it in the deployment.` : 'The address of the server, without a path.'),
   addressWarning,
   tokenState,
@@ -122,20 +122,34 @@ function testRow(label, result, text) {
   return h('p', { class: 'row-line test-row' }, badge(result.ok ? 'OK' : 'Failed', result.ok ? 'success' : 'danger'), h('span', { text: `${label}: ${text || 'no detail'}` }));
 }
 
+// The app's Appearance picker: themes by group, a three-colour swatch each, a check on the selected one.
 function appearanceCard() {
-  const currentId = getThemeId();
-  const themeSelect = h('select', { class: 'select', id: 'theme-id', onchange: () => setThemeId(themeSelect.value) },
-    THEME_GROUPS.map((group) => {
+  const groups = h('div', { class: 'theme-groups' });
+  const render = () => {
+    const mode = getMode();
+    const selected = getThemeId();
+    groups.replaceChildren(...THEME_GROUPS.map((group) => {
       const themes = THEMES.filter((t) => t.group === group);
-      return themes.length ? h('optgroup', { label: group }, themes.map((t) => {
-        const note = t.light === t.dark ? '' : t.dark ? ' (dark only)' : ' (light only)';
-        return h('option', { value: t.id, text: `${t.label}${note}`, selected: t.id === currentId });
-      })) : null;
+      if (!themes.length) return null;
+      return h('div', {}, h('p', { class: 'theme-group', text: group }),
+        h('div', { class: 'theme-grid' }, themes.map((t) => {
+          const only = !t.light && t.dark ? 'dark' : !t.dark && t.light ? 'light' : null;
+          const active = t.id === selected;
+          const [background, card, primary] = t.swatch[mode];
+          return h('button', { type: 'button', class: `theme-option${active ? ' active' : ''}`, 'aria-pressed': String(active), onclick: () => setThemeId(t.id) },
+            h('span', { class: 'swatch', 'aria-hidden': 'true', 'data-testid': `theme-swatch-${t.id}` },
+              ...[background, card, primary].map((c) => h('span', { 'data-color': c }))),
+            h('span', { class: 'theme-name' }, t.label,
+              only ? h('span', { class: 'muted small theme-only', text: `(${only} only)`, title: `${only === 'dark' ? 'Light' : 'Dark'} mode uses the default ${only === 'dark' ? 'light' : 'dark'} theme` }) : null),
+            active ? icon('check', 'theme-check') : null);
+        })));
     }));
-  const mode = select([['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], getModeChoice(), { id: 'theme-mode', onchange: () => setModeChoice(mode.value) });
-  return card('Appearance',
-    h('div', { class: 'form-grid' }, field('theme-id', 'Theme', themeSelect), field('theme-mode', 'Mode', mode)),
-    h('p', { class: 'muted small', text: 'A theme with one mode uses the Slate palette for the other mode. This choice is saved in this browser.' }));
+    groups.querySelectorAll('.swatch span').forEach((span) => { span.style.backgroundColor = span.dataset.color; });
+  };
+  render();
+  const onChange = () => (groups.isConnected ? render() : document.removeEventListener('themechange', onChange));
+  document.addEventListener('themechange', onChange);
+  return collapsible({ title: 'Appearance', subtitle: 'Color theme for the interface', key: 'settings-section-appearance' }, groups);
 }
 
 function sessionCard() {

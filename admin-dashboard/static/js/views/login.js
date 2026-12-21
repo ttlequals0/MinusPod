@@ -1,5 +1,5 @@
 import { login, ApiError } from '../api.js';
-import { button, duration, errorLine, field, h, input, whileBusy } from '../ui.js';
+import { button, duration, errorLine, field, h, input, logo, whileBusy } from '../ui.js';
 
 export function mountLogin(root, onSuccess) {
   const password = input({ type: 'password', autocomplete: 'current-password', required: true });
@@ -51,7 +51,7 @@ export function mountLogin(root, onSuccess) {
   submit);
   root.replaceChildren(h('main', { class: 'login' },
     h('div', { class: 'card login-card' },
-      h('span', { class: 'brand brand-large' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'MinusPod admin'),
+      h('span', { class: 'brand brand-large' }, logo('MinusPod')),
       h('h1', { class: 'login-title', text: 'Sign in', tabindex: -1 }),
       h('p', { class: 'muted', text: 'Monitor and control your AdSieve and Culvert servers.' }),
       form)));

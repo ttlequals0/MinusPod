@@ -30,20 +30,54 @@ export const clear = (node) => { node.replaceChildren(); return node; };
 
 const ICONS = {
   overview: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
-  culvert: 'M5 12a7 7 0 0 1 14 0M8.5 12a3.5 3.5 0 0 1 7 0M12 12v8',
-  adsieve: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6',
   copy: 'M9 9h10v11H9zM5 15V4h10',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   check: 'M5 12l4 4 10-10',
   close: 'M6 6l12 12M18 6L6 18',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
+  moon: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z',
+  chevron: 'M6 9l6 6 6-6',
 };
 
-export function icon(name) {
+// The AdSieve mark is the app's AdSieveIcon (one colour, so it follows the text colour). The Culvert art is
+// the project's own icon pair, greyed in CSS and swapped by mode.
+function brandIcon(name, extra) {
+  if (name === 'culvert') {
+    return h('span', { class: `brand-icon ${extra}`.trim(), 'aria-hidden': 'true' },
+      h('img', { class: 'culvert-icon culvert-light', src: 'img/culvert.svg', alt: '', width: 200, height: 160 }),
+      h('img', { class: 'culvert-icon culvert-dark', src: 'img/culvert-dark.svg', alt: '', width: 200, height: 160 }));
+  }
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 200 160');
+  svg.setAttribute('class', `service-icon ${extra}`.trim());
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const add = (tag, attrs) => {
+    const node = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+    svg.append(node);
+  };
+  [[40, 24, 26], [66, 12, 38], [94, 18, 32], [122, 10, 40], [148, 26, 24]].forEach(([x, y, height]) => add('rect', { x, y, width: 12, height, rx: 6 }));
+  add('path', { d: 'M22 62 H178 L122 108 V126 H78 V108 Z', stroke: 'currentColor', 'stroke-width': 8, 'stroke-linejoin': 'round' });
+  add('rect', { x: 82, y: 134, width: 12, height: 22, rx: 6 });
+  add('rect', { x: 106, y: 134, width: 12, height: 16, rx: 6 });
+  return svg;
+}
+
+// The MinusPod logo for the current mode (CSS shows one of the pair).
+export const logo = (alt = '') => [
+  h('img', { class: 'logo logo-light', src: 'img/logo.svg', alt, width: 520, height: 160 }),
+  h('img', { class: 'logo logo-dark', src: 'img/logo-dark.svg', alt, width: 520, height: 160 }),
+];
+
+export function icon(name, extra = '') {
+  if (name === 'culvert' || name === 'adsieve') return brandIcon(name, extra);
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'icon');
+  svg.setAttribute('class', `icon ${extra}`.trim());
   const path = document.createElementNS(SVG_NS, 'path');
   path.setAttribute('d', ICONS[name]);
   svg.append(path);
@@ -102,11 +136,14 @@ export function toast(message, tone = 'success') {
     document.body.append(toastHost);
   }
   const item = h('div', { class: `toast toast-${tone}`, role: tone === 'error' ? 'alert' : 'status' },
-    h('span', { text: message }),
-    h('button', { class: 'btn btn-ghost toast-close', type: 'button', 'aria-label': 'Dismiss', onclick: () => item.remove() }, icon('close')));
+    h('span', { class: 'toast-text', text: message }),
+    closeButton('Dismiss', () => item.remove()));
   toastHost.append(item);
   setTimeout(() => item.remove(), tone === 'error' ? 9000 : 4500);
 }
+
+// The one close X: 28 px on a fine pointer, a 44 px target on a coarse one.
+export const closeButton = (label, onclick) => h('button', { class: 'icon-btn', type: 'button', 'aria-label': label, onclick }, icon('close'));
 
 async function copyText(text, label = 'Copied') {
   try {
@@ -141,7 +178,7 @@ export function hashChip(hash, label = 'hash') {
   return h('span', { class: 'hash' },
     h('code', { text: shortHash(hash), title: hash }),
     h('button', {
-      class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': `Copy ${label} ${shortHash(hash)}`,
+      class: 'icon-btn', type: 'button', 'aria-label': `Copy ${label} ${shortHash(hash)}`,
       onclick: () => copyText(hash, `Copied ${label}`),
     }, icon('copy')));
 }
@@ -163,9 +200,13 @@ export function readHash(control, error, noun) {
 }
 
 // Page structure
+const BRANDS = { Culvert: 'culvert', AdSieve: 'adsieve' };
+export const brandTitle = (text, tag = 'h2', props = {}) => h(tag, { ...props, class: `${props.class || ''}${BRANDS[text] ? ' with-icon' : ''}`.trim() || null },
+  BRANDS[text] ? icon(BRANDS[text]) : null, text);
+
 export function pageHead(title, ...actions) {
   return h('div', { class: 'page-head' },
-    h('h1', { text: title, tabindex: -1, id: 'page-title' }),
+    brandTitle(title, 'h1', { tabindex: -1, id: 'page-title' }),
     actions.length ? h('div', { class: 'page-actions' }, actions) : null);
 }
 
@@ -180,29 +221,41 @@ export function stat(label, value, hint) {
     hint ? h('div', { class: 'stat-hint' }, hint) : null);
 }
 
+// A grid of stat tiles. Each tile spans three subgrid rows (label, value, hint), so values share a baseline.
+// `cols` is the column count from 1024 px; below that the grid has two.
+export const statGrid = (tiles, cols = 2) => h('div', { class: 'stat-grid', 'data-cols': cols }, tiles);
+
+// A card whose body folds away; the open state persists in localStorage like the app's Settings sections.
+export function collapsible({ title, subtitle, key, defaultOpen = false }, ...children) {
+  const stored = localStorage.getItem(key);
+  let open = stored === null ? defaultOpen : stored === 'true';
+  const body = h('div', { class: 'collapsible-body', id: `${key}-body` }, children);
+  const caret = icon('chevron', 'caret');
+  const note = subtitle ? h('p', { class: 'hint', text: subtitle }) : null;
+  const toggle = h('button', { type: 'button', class: 'collapsible-toggle', 'aria-controls': body.id, onclick: () => set(!open) },
+    h('h2', { class: 'card-title', text: title }), note, caret);
+  function set(next) {
+    open = next;
+    localStorage.setItem(key, String(open));
+    toggle.setAttribute('aria-expanded', String(open));
+    body.hidden = !open;
+    if (note) note.hidden = !open;
+    caret.classList.toggle('open', open);
+  }
+  set(open);
+  return h('section', { class: 'card card-section' }, toggle, body);
+}
+
 export function callout(text, tone = 'info') {
   return h('p', { class: `callout callout-${tone}`, role: tone === 'error' ? 'alert' : null, text });
 }
 
-// A strip that scrolls sideways inside itself; edge fades (CSS mask) show which sides hold more tabs.
+// Section links styled as the app's underline tab strip: they wrap, so every section stays visible.
 function tabs(items, current, label) {
-  const nav = h('nav', { class: 'tabs', 'aria-label': label },
+  return h('nav', { class: 'tabs', 'aria-label': label },
     items.map(([path, text]) => h('a', {
       class: 'tab', href: `#${path}`, text, 'aria-current': path === current ? 'page' : null,
     })));
-  const sync = () => {
-    nav.dataset.more = [nav.scrollLeft > 1 ? 'start' : '', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1 ? 'end' : ''].join(' ').trim();
-  };
-  nav.addEventListener('scroll', sync, { passive: true });
-  new ResizeObserver(() => {
-    const active = nav.querySelector('[aria-current]');
-    if (active && nav.dataset.centered !== '1' && nav.clientWidth) {
-      nav.dataset.centered = '1';
-      nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-    }
-    sync();
-  }).observe(nav);
-  return nav;
 }
 
 // A page with a title, a tab strip and one view per tab; an unknown path shows the first tab.
@@ -350,7 +403,9 @@ export function modal({ title, body, footer, wide = false, label }) {
   const titleId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
   const dialog = h('dialog', { class: `modal${wide ? ' modal-wide' : ''}`, 'aria-labelledby': titleId, 'aria-label': label },
     h('div', { class: 'modal-panel' },
-      h('header', { class: 'modal-head' }, h('h2', { id: titleId, text: title })),
+      h('header', { class: 'modal-head' },
+        h('h2', { id: titleId, text: title }),
+        closeButton('Close dialog', () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })) && dialog.close())),
       h('div', { class: 'modal-body' }, body),
       footer ? h('footer', { class: 'modal-foot' }, footer) : null));
   openDialog(dialog, opener);
@@ -372,15 +427,16 @@ export function confirmDialog({ title, lead, target, confirmLabel, tone = 'prima
       confirm.disabled = true;
       word.addEventListener('input', () => { confirm.disabled = word.value.trim() !== requireWord; });
     }
-    const form = h('form', { class: 'stack', novalidate: true },
+    const formId = `confirm-${Math.random().toString(36).slice(2, 8)}`;
+    confirm.setAttribute('form', formId);
+    const form = h('form', { class: 'stack', id: formId, novalidate: true },
       h('p', { class: 'lead', text: lead }),
       target ? h('p', { class: 'target' }, h('span', { class: 'muted', text: 'Target: ' }), target) : null,
       body || null,
       word ? h('div', { class: 'field' },
         h('label', { for: 'confirm-word' }, 'Type ', h('strong', { text: requireWord }), ' to confirm'), word) : null,
-      error,
-      h('div', { class: 'modal-actions' }, cancel, confirm));
-    const dialog = modal({ title, body: form });
+      error);
+    const dialog = modal({ title, body: form, footer: [cancel, confirm] });
     const finish = (ok) => { done = true; resolve(ok); if (dialog.open) dialog.close(); };
     cancel.addEventListener('click', () => finish(false));
     dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });

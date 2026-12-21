@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 import server
@@ -78,3 +80,26 @@ def test_traversal_and_listing_blocked(site, path):
 
 def test_static_rejects_writes(site):
     assert site.call("POST", "/index.html", cookie=None).status == 405
+
+
+REAL_STATIC = Path(__file__).resolve().parents[1] / "static"
+
+
+def test_bundled_font_and_images_are_served(make_dashboard):
+    d = make_dashboard(static_dir=REAL_STATIC)
+    for name, ctype in [
+        ("/fonts/roboto-latin-400-normal.woff2", "font/woff2"),
+        ("/fonts/LICENSE.txt", "text/plain; charset=utf-8"),
+        ("/img/logo.svg", "image/svg+xml"),
+        ("/img/culvert-dark.svg", "image/svg+xml"),
+        ("/favicon.svg", "image/svg+xml"),
+    ]:
+        r = d.call("GET", name, cookie=None)
+        assert r.status == 200 and r.headers["content-type"] == ctype, name
+
+
+def test_svgs_carry_nothing_the_csp_would_block():
+    for svg in REAL_STATIC.rglob("*.svg"):
+        text = svg.read_text().lower()
+        for banned in ("<script", "<style", "style=", "href=", "<image", "data:", "onload"):
+            assert banned not in text, f"{svg.name}: {banned}"

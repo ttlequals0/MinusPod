@@ -94,3 +94,4 @@ The page is plain HTML, CSS and JavaScript modules in `static/`. There is no bui
 
 - `python3 scripts/dev_mock.py` serves `static/` with placeholder data. It reuses the host check, CSRF rules, settings validation and route allowlist from `server.py`. Set `MOCK_MODE` to `normal`, `empty`, `error` or `unconfigured`. Set `MOCK_AUTH=1` to require the password `demo`.
 - `static/themes.css` and `static/js/themes-catalog.js` are generated from the MinusPod app's themes. Run `node scripts/sync-themes.mjs` after a theme change. The `design:check` script in `frontend` fails when they are stale.
+- `static/fonts/` holds Roboto (latin 400, 500 and 700, SIL Open Font License, licence file included), the font the MinusPod app uses, so the page loads nothing from other sites. `static/img/` holds the MinusPod logo and the Culvert icons; `static/img/README` names the source of each. The AdSieve mark is inline in `static/js/ui.js`.

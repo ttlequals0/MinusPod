@@ -1,5 +1,5 @@
 import { adsieve, culvert } from '../api.js';
-import { badge, bytes, button, callout, capInfo, clock, duration, h, icon, loader, num, pageHead, percent, stat, SVG_NS } from '../ui.js';
+import { badge, brandTitle, bytes, button, callout, capInfo, clock, duration, h, icon, loader, num, pageHead, percent, stat, statGrid, SVG_NS } from '../ui.js';
 
 const REFRESH_MS = 60000;
 const failed = (r) => r.status === 'rejected';
@@ -41,7 +41,7 @@ function serviceCard(name, subtitle) {
   const status = h('span', { class: 'card-status' });
   const body = h('div', { class: 'card-body' });
   const root = h('section', { class: 'card service-card', 'aria-label': name },
-    h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: name }), status),
+    h('div', { class: 'card-head' }, brandTitle(name, 'h2', { class: 'card-title' }), status),
     h('p', { class: 'muted small', text: subtitle }), body);
   return { root, body, status };
 }
@@ -68,11 +68,12 @@ function culvertCard() {
       const m = metrics.value;
       const top = [...m.caps].sort((a, b) => b.percent - a.percent)[0];
       const errorTotal = failed(health) ? null : Object.values(health.value.errorPercentToday).reduce((a, b) => a + b, 0);
-      lines.push(h('div', { class: 'stat-grid' },
+      lines.push(statGrid([
         stat('Relayed requests today', num(m.requests)),
         stat('Data today', bytes(m.bytes)),
         stat('Highest cap', top ? percent(top.percent) : '-', top ? capInfo(top.cap)[0] : undefined),
-        stat('Error rate', errorTotal === null ? '-' : percent(errorTotal), failed(health) ? undefined : `of ${num(health.value.listenerRequestsToday)} listener requests, refused ones included`)));
+        stat('Error rate', errorTotal === null ? '-' : percent(errorTotal), failed(health) ? undefined : `of ${num(health.value.listenerRequestsToday)} listener requests, refused ones included`),
+      ]));
       lines.push(h('p', { class: 'muted small', text: `Estimates. Relay metrics lag by up to ${duration(m.lagSeconds)}.` }));
     }
     if (!failed(limits)) {
@@ -105,11 +106,12 @@ function adsieveCard() {
     } else {
       const s = stats.value;
       const week = s.added_per_day.reduce((a, d) => a + d.patterns, 0);
-      lines.push(h('div', { class: 'stat-grid' },
+      lines.push(statGrid([
         stat('Patterns', num(s.patterns)),
         stat('Contributors', num(s.contributors)),
         stat('Shows', num(s.shows)),
-        stat('Added in 7 days', num(week), sparkline(s.added_per_day))));
+        stat('Added in 7 days', num(week), sparkline(s.added_per_day)),
+      ]));
     }
     body.append(...lines, cardFooter(results, retry, '#/adsieve', 'Open AdSieve'));
   }, { rows: 4 });

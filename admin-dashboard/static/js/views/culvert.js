@@ -2,7 +2,7 @@ import { culvert } from '../api.js';
 import { currentState, navigate, replaceState } from '../router.js';
 import {
   badge, button, bytes, callout, capInfo, card, clear, confirmDialog, dataTable, duration, emptyState, errorLine, facts, field,
-  h, hashChip, HEX64, input, loader, num, percent, readHash, sentence, shortHash, stat, tabbedPage, toast,
+  h, hashChip, HEX64, input, loader, num, percent, readHash, sentence, shortHash, stat, statGrid, tabbedPage, toast,
 } from '../ui.js';
 
 const TABS = [
@@ -25,7 +25,7 @@ function usage(body) {
     const lag = h('p', { class: 'muted small', text: `Estimates, not billing figures. They lag by up to ${duration(m.lagSeconds)}. Day: ${m.day} (UTC).` });
     holder.append(
       h('div', { class: 'section-head' }, h('h2', { class: 'section-title', text: 'Today' }), refresh), lag,
-      h('div', { class: 'stat-grid' }, stat('Relayed requests', num(m.requests)), stat('Data', bytes(m.bytes)), stat('Active time', duration(m.activeSeconds))),
+      statGrid([stat('Relayed requests', num(m.requests)), stat('Data', bytes(m.bytes)), stat('Active time', duration(m.activeSeconds))], 3),
       card('Daily caps', h('div', { class: 'caps' }, m.caps.map(capRow))),
       card('Busiest instances today',
         callout('The relay has no instance list. Only the 20 busiest instances show here. To open any other instance, paste its token hash on the Instance tab.'),
@@ -59,9 +59,10 @@ function health(body) {
     const classes = Object.entries(d.errorsToday).sort((a, b) => b[1] - a[1]);
     holder.append(
       h('p', { class: 'muted small', text: `Day ${d.day} (UTC). Version ${d.version}, ${d.environment}. Counts lag slightly behind the relay.` }),
-      h('div', { class: 'stat-grid' },
+      statGrid([
         stat('Instances seen', num(d.instancesSeenToday)), stat('Instances with traffic', num(d.instancesWithTrafficToday)),
-        stat('Listener requests', num(d.listenerRequestsToday), 'Relayed plus refused (offline, limited)')),
+        stat('Listener requests', num(d.listenerRequestsToday), 'Relayed plus refused (offline, limited)'),
+      ], 3),
       card('Errors today',
         h('p', { class: 'muted small', text: 'Only requests that reached a Durable Object are counted. Percent is of listener requests.' }),
         classes.length ? dataTable([
@@ -127,9 +128,10 @@ function renderInstance(container, d, reload) {
       facts([['Registered', d.registeredDay], ['Last connected', d.lastConnectedDay]]),
       h('div', { class: 'button-row' }, actions),
       h('p', { class: 'muted small', text: 'A network ban cannot be lifted from this page. Lift it from the Bans tab.' })),
-    card('Usage today', usageToday ? h('div', { class: 'stat-grid' },
+    card('Usage today', usageToday ? statGrid([
       stat('Requests', num(pick('requests'))), stat('Data', bytes(pick('bytes'))),
-      stat('Active time', duration(pick('activeSeconds', 'active_seconds'))), stat('Peak streams', num(pick('peakStreams', 'peak_streams'))))
+      stat('Active time', duration(pick('activeSeconds', 'active_seconds'))), stat('Peak streams', num(pick('peakStreams', 'peak_streams'))),
+    ], 4)
       : emptyState('No traffic yet today.')),
     limitsCard(d, reload, chip));
 }
@@ -248,9 +250,10 @@ function limits(body) {
         toggle),
       card('Global limits',
         d.provisional ? callout('These limits are provisional.', 'warning') : null,
-        h('div', { class: 'stat-grid' },
+        statGrid([
           stat('Streams per instance', num(d.maxStreams)), stat('Requests a day', num(d.dailyRequests)),
-          stat('Data a day', bytes(d.dailyBytes)), stat('Registrations per network a day', num(d.registrationsPerIpPerDay))),
+          stat('Data a day', bytes(d.dailyBytes)), stat('Registrations per network a day', num(d.registrationsPerIpPerDay)),
+        ], 4),
         h('p', { class: 'muted small', text: 'Global limits and daily caps are set by the relay deployment. The admin API cannot change them.' })));
   }, { rows: 4 });
 }
