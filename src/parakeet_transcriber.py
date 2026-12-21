@@ -21,7 +21,7 @@ import numpy as np
 import config
 from config import (
     PARAKEET_PACKAGES, WHISPER_BACKEND_PARAKEET, PARAKEET_MODEL_DISK_MARGIN_BYTES, PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS, PARAKEET_MODEL_NAME, PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS,
-    PARAKEET_MODEL_RECHECK_SECONDS, PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS,
+    PARAKEET_MODEL_REPO, PARAKEET_MODEL_RETRY_SECONDS, PARAKEET_MODEL_REVISION,
     PARAKEET_CPU_WORKER_EXTRA_RAM_GB, PARAKEET_OVERLAP_S, PARAKEET_SEGMENT_MAX_S, PARAKEET_SEGMENT_PAUSE_S, PARAKEET_TOKEN_STEP_S,
     PARAKEET_WORD_MAX_S, note_auto_cuda_failure, reset_auto_cuda_failure, resolve_whisper_device,
     whisper_device_is_auto,
@@ -112,15 +112,9 @@ def _model_files_complete(model_dir, quantization, record):
         return False
 
 
-def _checked_at(record):
-    """Epoch seconds of the last successful online check, or None when unrecorded or unusable."""
-    value = (record or {}).get('checked_at')
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def _recheck_due(record, now):
-    checked = _checked_at(record)
-    return checked is None or checked > now or now - checked >= PARAKEET_MODEL_RECHECK_SECONDS
+def _recheck_due(record):
+    """True when the record is not for the pinned revision; a pinned install never calls the hub."""
+    return (record or {}).get('sha') != PARAKEET_MODEL_REVISION
 
 
 def _throttled(key, now):
@@ -278,7 +272,12 @@ def _swap_in(model_dir, staging):
 
 
 def _probe(hf_api):
-    return hf_api().model_info(PARAKEET_MODEL_REPO, timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
+    """Model info for the pinned revision; raises when the hub resolves it to another commit."""
+    info = hf_api().model_info(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION,
+                               timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
+    if getattr(info, 'sha', None) != PARAKEET_MODEL_REVISION:
+        raise ValueError('the hub did not resolve the pinned revision')
+    return info
 
 
 class IncompleteModelDownload(Exception):
@@ -324,7 +323,7 @@ def _fetch_model_files(model_dir, quantization):
         if _throttled(key, now) or _updates_blocked(model_dir):
             return True, False
         leftovers = any(os.path.lexists(model_dir + s) for s in ('.staging', '.old'))
-        return True, leftovers or _recheck_due(record, now)
+        return True, leftovers or _recheck_due(record)
     if _throttled(key, now) and _required_files_present(model_dir, quantization):
         return False, False
     required, optional = _model_patterns(quantization)
@@ -342,7 +341,8 @@ def _fetch_model_files(model_dir, quantization):
                 logger.warning("Parakeet model check failed (%s), using the local files", type(e).__name__)
                 return _record_model_files(model_dir, quantization, None, None), False
         sha = getattr(info, 'sha', None)
-        snapshot_download(PARAKEET_MODEL_REPO, revision=sha, local_dir=model_dir, allow_patterns=required + optional)
+        snapshot_download(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, local_dir=model_dir,
+                          allow_patterns=required + optional)
     except Exception as e:
         if not _required_files_present(model_dir, quantization):
             raise
@@ -365,7 +365,7 @@ def _expected_bytes(quantization):
     """Download size of the selected files from the hub listing, or None when it cannot be read."""
     try:
         from huggingface_hub import HfApi
-        info = HfApi().model_info(PARAKEET_MODEL_REPO, files_metadata=True,
+        info = HfApi().model_info(PARAKEET_MODEL_REPO, revision=PARAKEET_MODEL_REVISION, files_metadata=True,
                                   timeout=PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS)
         required, optional = _model_patterns(quantization)
         sizes = [s.size for s in (info.siblings or []) if any(fnmatch.fnmatchcase(s.rfilename, p) for p in required + optional)]
@@ -402,19 +402,13 @@ def _recheck(model_dir, quantization):
             return False
     # Re-read under the re-check lock: another worker may have just finished.
     record = _read_record(model_dir, quantization)
-    if (not _model_files_complete(model_dir, quantization, record) or not _recheck_due(record, now)
+    if (not _model_files_complete(model_dir, quantization, record) or not _recheck_due(record)
             or _updates_blocked(model_dir)):
         return False
     # Imported here so a broken hub install cannot fail a load from a complete local copy.
     from huggingface_hub import HfApi, snapshot_download
     info = _probe(HfApi)
     sha = info.sha
-    if not sha:
-        raise ValueError('model info carried no commit sha')
-    if record.get('sha') == sha:
-        if not _write_record(model_dir, quantization, {**record, 'checked_at': now}):
-            raise OSError('could not write the model record')
-        return True
     needed = sum(record['files'].values()) + PARAKEET_MODEL_DISK_MARGIN_BYTES
     free = _free_bytes(os.path.dirname(model_dir))
     if free < needed:
@@ -435,7 +429,9 @@ def _recheck(model_dir, quantization):
     finally:
         _downloads_started.pop(key, None)
         shutil.rmtree(staging, ignore_errors=True)
-    logger.info("Parakeet model updated to revision %s; the next load uses it", sha[:12])
+    logger.info("Parakeet model switched to revision %s; the next load uses it", sha[:12])
+    # Reload the helper's copy at the next transcription instead of waiting for the idle unload.
+    ParakeetModelSingleton._mark_reload()
     return True
 
 

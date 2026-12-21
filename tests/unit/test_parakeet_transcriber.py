@@ -5,6 +5,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 import sys
@@ -231,8 +232,8 @@ def clock(monkeypatch):
     return fake
 
 
-SHA_OLD, SHA_NEW = 'a' * 40, 'b' * 40
-WEEK = pt.PARAKEET_MODEL_RECHECK_SECONDS
+SHA_OLD, SHA_NEW = 'a' * 40, pt.PARAKEET_MODEL_REVISION
+WEEK = 7 * 86400
 HOUR = pt.PARAKEET_MODEL_RETRY_SECONDS
 REPO_FILES = ['README.md', 'config.json', 'vocab.txt', 'encoder-model.onnx', 'encoder-model.onnx.data',
               'decoder_joint-model.onnx', 'encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx']
@@ -241,13 +242,13 @@ REPO_FILES = ['README.md', 'config.json', 'vocab.txt', 'encoder-model.onnx', 'en
 class _Hub:
     """huggingface_hub stand-in shaped like the real one: model_info raises, snapshot_download may change nothing."""
 
-    def __init__(self, sha=SHA_OLD, probe_error=None, write=None, snapshot_error=None, siblings=REPO_FILES):
+    def __init__(self, sha=SHA_NEW, probe_error=None, write=None, snapshot_error=None, siblings=REPO_FILES):
         self.sha, self.probe_error, self.write, self.snapshot_error = sha, probe_error, write, snapshot_error
         self.siblings = siblings
         self.probes, self.snapshots = [], []
 
-    def model_info(self, repo, timeout=None):
-        self.probes.append({'repo': repo, 'timeout': timeout})
+    def model_info(self, repo, revision=None, timeout=None):
+        self.probes.append({'repo': repo, 'revision': revision, 'timeout': timeout})
         if self.probe_error:
             raise self.probe_error
         return types.SimpleNamespace(
@@ -447,24 +448,25 @@ def test_fetch_skips_download_after_a_completed_fetch(tmp_path, monkeypatch, qua
 def test_first_download_records_repo_sha_files_and_checked_at(tmp_path, monkeypatch, clock):
     hub = _writing_hub(monkeypatch, tmp_path)
     _fetch(tmp_path)
-    assert hub.probes == [{'repo': pt.PARAKEET_MODEL_REPO, 'timeout': pt.PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS}]
-    assert hub.snapshots[0]['revision'] == SHA_OLD and hub.snapshots[0]['local_dir'] == str(_mdir(tmp_path))
+    assert hub.probes == [{'repo': pt.PARAKEET_MODEL_REPO, 'revision': SHA_NEW,
+                          'timeout': pt.PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS}]
+    assert hub.snapshots[0]['revision'] == SHA_NEW and hub.snapshots[0]['local_dir'] == str(_mdir(tmp_path))
     record = _record(_mdir(tmp_path), None)
-    assert record == {'repo': pt.PARAKEET_MODEL_REPO, 'sha': SHA_OLD, 'checked_at': clock.now,
+    assert record == {'repo': pt.PARAKEET_MODEL_REPO, 'sha': SHA_NEW, 'checked_at': clock.now,
                       'files': {n: 4 for n in _write_model_files(tmp_path / 'scratch')}}
 
 
 def test_first_download_with_failed_probe_records_nothing_and_retries_after_the_hour(tmp_path, monkeypatch, clock):
     hub = _writing_hub(monkeypatch, tmp_path, probe_error=httpx.ConnectError('down'))
     _fetch(tmp_path)
-    assert hub.snapshots[0]['revision'] is None
+    assert hub.snapshots[0]['revision'] == SHA_NEW
     assert not list(_mdir(tmp_path).glob('.minuspod-complete*'))
     _fetch(tmp_path)
     assert len(hub.probes) == 1
     clock.now += HOUR
     hub.probe_error = None
     _fetch(tmp_path)
-    assert len(hub.probes) == 2 and _record(_mdir(tmp_path), None)['sha'] == SHA_OLD
+    assert len(hub.probes) == 2 and _record(_mdir(tmp_path), None)['sha'] == SHA_NEW
 
 
 def test_failed_probe_with_a_required_file_missing_writes_no_record(tmp_path, monkeypatch, caplog):
@@ -612,24 +614,8 @@ def test_file_vanishing_before_the_record_stat_does_not_fail_the_fetch(tmp_path,
     assert not list(_mdir(tmp_path).glob('.minuspod-complete*'))
 
 
-def test_fresh_record_is_not_due_until_a_week(tmp_path, monkeypatch, clock):
-    _writing_hub(monkeypatch, tmp_path)
-    _fetch(tmp_path)
-    clock.now += WEEK - 1
-    assert _fetch(tmp_path) is False
-    clock.now += 1
-    assert _fetch(tmp_path) is True
 
 
-@pytest.mark.parametrize('edit', [lambda r: r.pop('checked_at'), lambda r: r.update(checked_at='soon'),
-                                  lambda r: r.update(checked_at=9e9)],
-                         ids=['missing', 'not-a-number', 'future'])
-def test_unusable_checked_at_counts_as_due_not_incomplete(tmp_path, monkeypatch, edit):
-    hub = _writing_hub(monkeypatch, tmp_path)
-    _fetch(tmp_path)
-    _rewrite_record(_mdir(tmp_path), lambda rec: (edit(rec), rec)[1])
-    assert _fetch(tmp_path) is True
-    assert len(hub.snapshots) == 1
 
 
 def test_skip_path_does_not_touch_the_hub(tmp_path, monkeypatch):
@@ -668,31 +654,29 @@ def _prime(monkeypatch, tmp_path, device='cpu'):
     return _tree(_live(tmp_path))
 
 
+def _prime_other_revision(monkeypatch, tmp_path, device='cpu'):
+    before = _prime(monkeypatch, tmp_path, device)
+    _rewrite_record(_live(tmp_path), lambda r: {**r, 'sha': SHA_OLD}, None if device == 'cuda' else 'int8')
+    return before
+
+
 def _warnings(caplog):
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
 @pytest.fixture
 def primed(monkeypatch, tmp_path, clean_singleton, clock):
-    before = _prime(monkeypatch, tmp_path)
+    _prime(monkeypatch, tmp_path)
+    _rewrite_record(_live(tmp_path), lambda r: {**r, 'sha': SHA_OLD}, 'int8')
     clock.now += WEEK
-    return before
+    return _tree(_live(tmp_path))
 
 
-def test_due_check_probes_with_the_timeout_and_same_sha_downloads_nothing(monkeypatch, tmp_path, primed, clock):
-    hub = _install_hub(monkeypatch, _Hub(sha=SHA_OLD))
-    assert _load(monkeypatch) == 'ts-model'
-    assert hub.probes == [{'repo': pt.PARAKEET_MODEL_REPO, 'timeout': 10}]
-    assert hub.snapshots == []
-    record = _record(_live(tmp_path))
-    assert record['sha'] == SHA_OLD and record['checked_at'] == clock.now
-    assert {k: v for k, v in _tree(_live(tmp_path)).items() if not k.startswith('.')} == \
-        {k: v for k, v in primed.items() if not k.startswith('.')}
 
 
 def test_load_that_is_not_due_makes_no_network_call(monkeypatch, tmp_path, clean_singleton, clock):
     _prime(monkeypatch, tmp_path)
-    clock.now += WEEK - 1
+    clock.now += 52 * WEEK
     hub = _install_hub(monkeypatch, _Hub())
     _load(monkeypatch)
     assert hub.probes == [] and hub.snapshots == []
@@ -738,25 +722,39 @@ def test_failed_check_is_not_retried_within_the_hour_but_is_after(monkeypatch, t
 
 def test_record_without_sha_goes_through_the_staged_download(monkeypatch, tmp_path, primed, clock, caplog):
     _rewrite_record(_live(tmp_path), lambda r: {k: v for k, v in r.items() if k != 'sha'}, 'int8')
-    hub = _install_hub(monkeypatch, _Hub(sha=SHA_OLD, write=lambda d: _write_model_files(
+    hub = _install_hub(monkeypatch, _Hub(write=lambda d: _write_model_files(
         d, 'int8', sizes={'vocab.txt': 9})))
     with caplog.at_level(logging.INFO, logger=pt.logger.name):
         _load(monkeypatch)
     assert [s['local_dir'] for s in hub.snapshots] == [f'{_live(tmp_path)}.staging']
     record = _record(_live(tmp_path))
-    assert record['sha'] == SHA_OLD and record['checked_at'] == clock.now and record['files']['vocab.txt'] == 9
+    assert record['sha'] == SHA_NEW and record['checked_at'] == clock.now and record['files']['vocab.txt'] == 9
     assert 'adopting' not in caplog.text and not _warnings(caplog)
 
 
-def test_same_sha_with_an_unwritable_record_is_a_failed_check(monkeypatch, tmp_path, primed, caplog):
-    monkeypatch.setattr(pt, '_write_record', lambda *a: False)
-    hub = _install_hub(monkeypatch, _Hub(sha=SHA_OLD))
+
+
+def test_pinned_revision_is_a_full_commit_id():
+    assert re.fullmatch(r'[0-9a-f]{40}', pt.PARAKEET_MODEL_REVISION)
+
+
+@pytest.mark.parametrize('other', ['c' * 40, None], ids=['other-commit', 'no-sha'])
+def test_hub_resolving_the_pin_to_another_commit_is_a_failed_probe(monkeypatch, tmp_path, primed, caplog, other):
+    hub = _install_hub(monkeypatch, _Hub(sha=other, write=lambda d: _write_model_files(d, 'int8')))
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
-        _load(monkeypatch)
-    assert len(_warnings(caplog)) == 1 and hub.snapshots == []
+        assert _load(monkeypatch) == 'ts-model'
+    assert hub.snapshots == [] and 'ValueError' in caplog.text
     assert _tree(_live(tmp_path)) == primed
+
+
+def test_switch_to_the_pin_probes_the_pin_and_flags_the_helper_for_reload(monkeypatch, tmp_path, primed, clock):
+    marks = pt.ParakeetModelSingleton._marks_so_far()
+    hub = _install_hub(monkeypatch, _Hub(write=lambda d: _write_model_files(d, 'int8', sizes={'vocab.txt': 9})))
     _load(monkeypatch)
-    assert len(hub.probes) == 1
+    assert [p['revision'] for p in hub.probes] == [SHA_NEW]
+    assert [s['revision'] for s in hub.snapshots] == [SHA_NEW]
+    assert _record(_live(tmp_path))['sha'] == SHA_NEW
+    assert pt.ParakeetModelSingleton._marks_so_far() == marks + 1
 
 
 def test_new_revision_with_complete_staging_is_swapped_in(monkeypatch, tmp_path, primed, clock):
@@ -790,9 +788,9 @@ def _drop(d, name):
         'raises-midway'])
 def test_incomplete_staging_leaves_live_byte_for_byte_and_loads_it(
         monkeypatch, tmp_path, clean_singleton, clock, caplog, device, write, error):
-    before = _prime(monkeypatch, tmp_path, device)
-    clock.now += WEEK
-    hub = _install_hub(monkeypatch, _Hub(sha=SHA_NEW, write=write, snapshot_error=error))
+    before = _prime_other_revision(monkeypatch, tmp_path, device)
+    before = _tree(_live(tmp_path))
+    hub = _install_hub(monkeypatch, _Hub(write=write, snapshot_error=error))
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
         assert _load(monkeypatch, device) == 'ts-model'
     live = _live(tmp_path)
@@ -931,9 +929,7 @@ def test_crash_after_the_swap_leaves_the_new_copy_live_and_the_backup_is_removed
     hub = _install_hub(monkeypatch, _Hub())
     assert _load(monkeypatch) == 'ts-model'
     assert _tree(live) == before and hub.probes == []
-    clock.now += WEEK
-    _load(monkeypatch)
-    assert not old.exists() and len(hub.probes) == 1
+    assert not old.exists()
 
 
 def test_hub_import_failure_during_a_due_check_still_loads(monkeypatch, tmp_path, primed, caplog):
@@ -1360,6 +1356,27 @@ def test_prefetch_reports_incomplete_copy_without_a_callback(tmp_path, monkeypat
     monkeypatch.setenv('HF_HOME', str(tmp_path / 'cache'))
     monkeypatch.setattr(pt, '_fetch_model_files', lambda d, q: (False, False))
     assert pt.prefetch_model(None) is False
+
+
+def test_prefetch_downloads_the_pinned_revision(tmp_path, monkeypatch):
+    monkeypatch.setenv('HF_HOME', str(tmp_path / 'cache'))
+    hub = _install_hub(monkeypatch, _Hub(write=lambda d: _write_model_files(d, 'int8')))
+    monkeypatch.setattr(pt, '_expected_bytes', lambda q: None)
+    assert pt.prefetch_model('int8') is True
+    assert [x['revision'] for x in hub.probes] == [SHA_NEW]
+    assert [x['revision'] for x in hub.snapshots] == [SHA_NEW]
+
+
+def test_expected_bytes_asks_for_the_pinned_revision(monkeypatch):
+    seen = {}
+
+    def model_info(repo, **kw):
+        seen.update(kw)
+        return types.SimpleNamespace(siblings=[])
+
+    monkeypatch.setattr(huggingface_hub, 'HfApi', lambda: types.SimpleNamespace(model_info=model_info))
+    pt._expected_bytes('int8')
+    assert seen['revision'] == SHA_NEW
 
 
 def test_expected_bytes_sums_selected_files_and_tolerates_hub_errors(monkeypatch):

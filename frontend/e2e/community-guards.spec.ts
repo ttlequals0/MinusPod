@@ -87,7 +87,7 @@ function record(page: Page, name: string, data: unknown) {
 
 async function openSection(page: Page) {
   await page.goto('settings');
-  const header = page.getByRole('button', { name: /AdSieve \(Beta\)/ }).first();
+  const header = page.getByRole('button', { name: /^AdSieve$/ }).first();
   for (const tab of ['Detection', 'Data and security', 'Output', 'General']) {
     if (await header.count()) break;
     await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${tab}`) }).click();
@@ -150,7 +150,7 @@ for (const matching of [true, false]) {
       return route.fallback();
     });
     await openSection(page);
-    await page.getByRole('button', { name: /AdSieve \(Beta\)/ }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.getByRole('button', { name: /^AdSieve$/ }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.evaluate(() => window.scrollBy(0, -90));
     await page.waitForTimeout(300);
     await expect(page.getByRole('radiogroup', { name: 'AdSieve sharing' })).toBeVisible();

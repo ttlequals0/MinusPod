@@ -130,13 +130,14 @@ The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v
 
 `python -m transcribe_helper --prefetch-parakeet [--quantization int8|fp32]` downloads the model ahead of time and prints one JSON progress event per line.
 
-After the first download, normal loads read the local copy and skip the network. At most once every 7 days, a load starts a background check that asks Hugging Face for the current model revision, with a 10 second timeout. The job that triggered the check keeps using the local copy and never waits for it.
+The model revision is pinned to Hugging Face commit `96a516af41686ac16739edcdf3f3292d8cab5789` (the `onnx-asr-v0.13` tag). Later revisions of the model repository ship an int8 export that produces garbled, truncated transcripts on some CPUs ([onnx-asr#193](https://github.com/istupakov/onnx-asr/issues/193)), so MinusPod never follows the repository's newest revision.
 
-- **Unchanged revision.** Nothing is downloaded.
-- **Changed revision.** The new files go into a staging directory next to the model directory and replace the local copy only once every file is present. A failed or partial download leaves the local copy untouched. The new revision is used from the next model load. An update keeps only the variant this install uses (int8 for CPU, full precision for CUDA), so switching between the CPU and CUDA images afterwards downloads the other variant again.
+After the first download, normal loads read the local copy and skip the network. When the copy is already the pinned revision, nothing is ever checked or downloaded. A copy of another revision, or one downloaded before the revision was recorded, starts a background switch with a 10 second timeout on the first model load after the upgrade. That load keeps using the local copy and never waits for the switch.
+
+- **Switch to the pinned revision.** The pinned files go into a staging directory next to the model directory and replace the local copy only once every file is present. A failed or partial download leaves the local copy untouched. After a successful switch the model reloads at the next transcription. An update keeps only the variant this install uses (int8 for CPU, full precision for CUDA), so switching between the CPU and CUDA images afterwards downloads the other variant again.
 - **Failure.** MinusPod logs one warning and keeps the local copy. That worker process waits an hour before it tries again. An interrupted update can leave a `.staging` or `.old` directory beside the model directory, and the next update check removes it.
 - **Skipped.** The update does not run when the volume lacks free space for a second copy. With `HF_HUB_OFFLINE` set, no checks run.
-- **Off.** Weekly updates are off when the model directory is a mount point or a symlink, because the update replaces the directory by renaming it. Weekly updates are also off when the model volume does not support file locks. To update then, delete the directory's contents so the next load runs the first download again, or move the directory to a volume that supports locks.
+- **Off.** Switching is off when the model directory is a mount point or a symlink, because the update replaces the directory by renaming it. Switching is also off when the model volume does not support file locks. To update then, delete the directory's contents so the next load runs the first download again, or move the directory to a volume that supports locks.
 
 To force a full re-download, delete the model directory. Deleting only the `.minuspod-complete-*.json` file makes the next load compare the files on disk with Hugging Face and fetch the ones that differ.
 

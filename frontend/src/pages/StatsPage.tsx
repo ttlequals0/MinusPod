@@ -33,6 +33,7 @@ import { SLOT_LABELS } from '../api/types';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { tabStrip, tabItem } from '../components/PageTabs';
 import StatTile from '../components/StatTile';
+import { Badge } from '../components/Badge';
 import { AdSieveStatsPanel } from '../components/AdSieveStatsPanel';
 import { SponsorBlockStatsPanel } from '../components/SponsorBlockStatsPanel';
 import { btnBase, btnSecondary } from '../components/buttonStyles';
@@ -1545,7 +1546,10 @@ export default function StatsPage() {
       <DownloadsSection from={ledgerFrom} to={ledgerTo} podcastSlug={ledgerPodcast} />
 
       <div id="stats-adsieve" className={`scroll-mt-28 bg-card rounded-lg border border-border ${sectionPad} mb-6`}>
-        <h2 className={`${cardTitle} mb-1`}>AdSieve (Beta)</h2>
+        <div className="flex items-center gap-2 mb-1">
+          <h2 className={cardTitle}>AdSieve</h2>
+          <Badge tone="primary">Beta</Badge>
+        </div>
         <p className="text-sm text-muted-foreground mb-4">
           What AdSieve patterns did on this instance. These numbers ignore the filters above.
         </p>

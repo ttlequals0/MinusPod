@@ -87,6 +87,9 @@ def _conditional_feed_response(body, mimetype):
     response = Response(data, mimetype=mimetype)
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['Cache-Control'] = 'private, no-cache'
+    # The feed shares an origin with the UI; a browser that opens it must not run anything from it.
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
     # Salted for relayed requests so a shared cache never confuses them with the local copy of the same feed.
     salt = _CULVERT_ETAG_SALT if is_culvert_request() else b''
     response.set_etag(hashlib.sha256(salt + data).hexdigest())
