@@ -69,10 +69,10 @@ function culvertCard() {
       const top = [...m.caps].sort((a, b) => b.percent - a.percent)[0];
       const errorTotal = failed(health) ? null : Object.values(health.value.errorPercentToday).reduce((a, b) => a + b, 0);
       lines.push(h('div', { class: 'stat-grid' },
-        stat('Requests today', num(m.requests)),
+        stat('Relayed requests today', num(m.requests)),
         stat('Data today', bytes(m.bytes)),
         stat('Highest cap', top ? percent(top.percent) : '-', top ? capInfo(top.cap)[0] : undefined),
-        stat('Error rate', errorTotal === null ? '-' : percent(errorTotal), failed(health) ? undefined : `${num(health.value.listenerRequestsToday)} listener requests`)));
+        stat('Error rate', errorTotal === null ? '-' : percent(errorTotal), failed(health) ? undefined : `of ${num(health.value.listenerRequestsToday)} listener requests, refused ones included`)));
       lines.push(h('p', { class: 'muted small', text: `Estimates. Relay metrics lag by up to ${duration(m.lagSeconds)}.` }));
     }
     if (!failed(limits)) {

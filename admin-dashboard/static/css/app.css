@@ -197,8 +197,10 @@ table.data td.actions .btn { width: 100%; }
   table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
   table.data td.actions { text-align: right; }
   table.data td { white-space: nowrap; }
-  table.data td.primary { min-width: 7rem; }
-  table.data td.stacked { display: table-cell; white-space: normal; min-width: 14rem; }
+  /* Text columns wrap and absorb the squeeze; the rest stay on one line. The table scrolls inside its wrap only when even the minimums do not fit. */
+  table.data td.primary { white-space: normal; min-width: 7rem; max-width: 16rem; }
+  table.data td.stacked { display: table-cell; white-space: normal; min-width: 12rem; max-width: 26rem; }
+  table.data td.actions, table.data th:last-child { width: 1%; white-space: nowrap; padding-right: 1rem; }
   table.data td.actions .btn { width: auto; }
 }
 

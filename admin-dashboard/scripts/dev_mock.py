@@ -41,11 +41,20 @@ def uuid_for(i):
 
 
 SPONSORS = ["Acme", "Example Co", "Widgets Inc", "Sample Brand", None]
+LONG_SPONSORS = {
+    3: "Example Mattress and Bedding Company of North America",
+    8: "Sample Brand Premium Subscription Meal Kit Delivery Service",
+    13: "Placeholder Financial Planning and Wealth Management Group",
+}
+LONG_TEXT = (
+    " Placeholder words repeat here to make a long read: the offer runs until the end of the month, applies to new customers only,"
+    " and cannot be combined with any other promotion, so visit example.com/long-offer and enter the code at checkout."
+)
 CATEGORIES = ["sponsor", "cross_promo", "self_promo", "intro", "outro"]
 STATUSES = ["active", "active", "active", "hidden", "removed", "archived"]
 PATTERNS = []
 for i in range(60):
-    sponsor = SPONSORS[i % len(SPONSORS)]
+    sponsor = LONG_SPONSORS.get(i, SPONSORS[i % len(SPONSORS)])
     PATTERNS.append({
         "ad_platform_id": "megaphone_example" if i % 7 == 0 else None,
         "avg_duration": 28.5 + i % 9,
@@ -68,7 +77,7 @@ for i in range(60):
         "sponsor_match": ["exact", "alias", "fuzzy", "unknown"][i % 4],
         "status": STATUSES[i % 6],
         "submitter": digest(f"submitter-{i % 8}"),
-        "text_template": f"This part of the show is brought to you by {sponsor or 'a sponsor'}. Visit example.com/offer {i} and use the code SHOW for ten percent off your first order, then get back to the conversation.",
+        "text_template": f"This part of the show is brought to you by {sponsor or 'a sponsor'}. Visit example.com/offer {i} and use the code SHOW for ten percent off your first order, then get back to the conversation." + (LONG_TEXT * 2 if i in LONG_SPONSORS else ""),
         "tier": ["all", "network", "ad_platform", "show"][i % 4],
         "upvotes": 3 + i % 11,
         "variant_of": None,
