@@ -193,6 +193,15 @@ def test_backoff_is_capped_and_jittered_within_bounds():
         assert waiter.delays[:2] == [0.5, 2.0]
 
 
+@pytest.mark.parametrize('failures', [10, 1024, 10000])
+@pytest.mark.parametrize('roll', [0.0, 0.5, 1.0])
+def test_backoff_survives_a_long_relay_outage(failures, roll):
+    client = CulvertClient('https://relay.example.com', Identity(TOKEN, SECRET, SLUG_KEY), None, rng=lambda: roll)
+    client._failures = failures
+    assert client._backoff('connect_OSError') == culvert_client.BACKOFF_CAP_SECONDS * (1 + roll) / 2
+    assert client.status.snapshot().state is State.OFFLINE
+
+
 def test_third_failure_shows_offline_and_a_drop_shows_reconnecting():
     waiter = Waiter(instant_calls=2)
     with FakeRelay([(503, {})] * 3) as relay, running_client(relay.url, waiter=waiter) as client:
@@ -977,3 +986,16 @@ def test_the_ready_contract_reaches_the_status():
         relay.wait_conn(0).send_ready(contract='0.2.0')
         wait_state(client, State.CONNECTED)
         assert client.status.snapshot().relay_contract == '0.2.0'
+
+
+@pytest.mark.parametrize('reason', [SECRET, '/feed?key=' + SECRET, 'x' * 59 + SECRET])
+def test_close_reasons_are_redacted_before_truncation(reason, caplog):
+    caplog.set_level(logging.INFO, logger='podcast.culvert.client')
+    with FakeRelay() as relay, running_client(relay.url, waiter=Waiter(instant_calls=0)) as client:
+        conn = relay.wait_conn(0)
+        conn.send_ready()
+        wait_state(client, State.CONNECTED)
+        conn.close(1011, reason)
+        wait_state(client, State.RECONNECTING)
+    assert 'Culvert connection closed' in caplog.text
+    assert SECRET[:60] not in caplog.text

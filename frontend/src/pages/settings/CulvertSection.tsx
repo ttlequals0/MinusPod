@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen } from 'lucide-react';
 import CollapsibleSection from '../../components/CollapsibleSection';
@@ -30,7 +30,7 @@ import { subCard, subHeading } from '../../components/pageStyles';
 import { useCulvertSettings } from '../../hooks/useCulvertSettings';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { IS_DEMO } from '../../demo/flag';
-import { formatDateTime } from '../../utils/format';
+import { formatDateTime, formatElapsed } from '../../utils/format';
 import { CULVERT_DOCS_URL } from '../../utils/culvertLinks';
 import SavedBadge from './SavedBadge';
 import { callout } from './syncFormParts';
@@ -95,6 +95,30 @@ function RotationNote({ data }: { data: CulvertSettings }) {
   return <p role="alert" className="text-sm text-destructive">{lead}{rotationReasonText(rotation.reason)}</p>;
 }
 
+function AddressExpiry({ expiresAt }: { expiresAt: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const deadline = expiresAt ? Date.parse(expiresAt) : NaN;
+  const minutes = Math.ceil((deadline - now) / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const remainder = minutes % 1440;
+  const remaining = days > 0
+    ? `${days}d${remainder > 0 ? ` ${formatElapsed(remainder * 60)}` : ''}`
+    : formatElapsed(minutes * 60);
+  return (
+    <p className="text-sm text-muted-foreground" data-testid="culvert-expiry">
+      {!Number.isFinite(deadline)
+        ? 'Culvert is off. The expiry date is unknown. Turn it on to check whether your address still works.'
+        : minutes <= 0
+          ? 'Culvert is off. The recorded expiry date has passed. Turn it on to check whether your address still works.'
+          : `Culvert is off. The relay keeps your address until ${formatDateTime(expiresAt)}. About ${remaining} remaining. Turn Culvert on before then to keep your remote URLs.`}
+    </p>
+  );
+}
+
 function CulvertForm({ data }: { data: CulvertSettings }) {
   const qc = useQueryClient();
   const urlId = useId();
@@ -111,7 +135,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
   // Remote URLs, key-carrying local URLs and sync warnings all depend on this state.
   const changed = (next: CulvertSettings) => {
     qc.setQueryData(CULVERT_QUERY_KEY, next);
-    for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], GPODDER_QUERY_KEY, AUDIOBOOKSHELF_QUERY_KEY]) {
+    for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], ['setup', 'state'], GPODDER_QUERY_KEY, AUDIOBOOKSHELF_QUERY_KEY]) {
       qc.invalidateQueries({ queryKey: key });
     }
   };
@@ -178,13 +202,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
         )}
       </div>
 
-      {disabledWithAddress && (
-        <p className="text-sm text-muted-foreground" data-testid="culvert-expiry">
-          {data.status.expiresAt
-            ? `Culvert is off. The relay keeps your address until ${formatDateTime(data.status.expiresAt)}. Turn Culvert on before then to keep your remote URLs.`
-            : 'Culvert is off. The relay keeps an unused address for a limited time, then forgets it. Turn Culvert on to keep your remote URLs.'}
-        </p>
-      )}
+      {disabledWithAddress && <AddressExpiry expiresAt={data.status.expiresAt} />}
 
       {data.enabled && <StatusBlock data={data} />}
 

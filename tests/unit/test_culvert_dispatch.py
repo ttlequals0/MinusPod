@@ -394,6 +394,15 @@ def test_generator_app_that_starts_its_response_lazily():
 
 # ---- access log -------------------------------------------------------------
 
+def test_access_line_redacts_credentials_before_truncation(caplog):
+    caplog.set_level(logging.INFO, logger='gunicorn.access')
+    body(call('/' + 'x' * 480 + KEY, headers={'user-agent': 'x' * 170 + KEY}))
+    lines = [r.getMessage() for r in caplog.records if r.name == 'gunicorn.access']
+    assert len(lines) == 1
+    assert KEY[:20] not in lines[0]
+    assert lines[0].count('[redacted-feed-key]') == 2
+
+
 def test_one_access_line_per_request_with_ip_and_no_key(caplog):
     caplog.set_level(logging.INFO, logger='gunicorn.access')
     cover = f'/{h(SLUG)}/cover-minuspod-{"d" * 8}-{KEY}.jpg'

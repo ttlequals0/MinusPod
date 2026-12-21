@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FeedOpmlExportDialog } from './FeedOpmlExportDialog';
 import type { Feed } from '../api/types';
 
-const mocks = vi.hoisted(() => ({ loadFeeds: vi.fn() }));
+const mocks = vi.hoisted(() => ({ loadFeeds: vi.fn(), active: false }));
+
+vi.mock('../hooks/useCulvertSettings', () => ({ useCulvertActive: () => mocks.active }));
 
 function feed(slug: string, title: string, titleOverride?: string): Feed {
   return {
@@ -27,9 +29,9 @@ vi.mock('../api/feeds', () => ({
   },
 }));
 
-const mockExportOpml = vi.fn<(mode?: string, slugs?: string[]) => Promise<void>>(async () => {});
+const mockExportOpml = vi.fn<(mode?: string, slugs?: string[], address?: string) => Promise<void>>(async () => {});
 vi.mock('../api/settings', () => ({
-  exportOpml: (mode?: string, slugs?: string[]) => mockExportOpml(mode, slugs),
+  exportOpml: (mode?: string, slugs?: string[], address?: string) => mockExportOpml(mode, slugs, address),
 }));
 
 function response(feeds: Feed[]) {
@@ -48,6 +50,7 @@ function renderDialog(onClose = vi.fn(), client = new QueryClient({ defaultOptio
 describe('FeedOpmlExportDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.active = false;
     mocks.loadFeeds.mockResolvedValue(response(FEEDS));
   });
 
@@ -59,8 +62,17 @@ describe('FeedOpmlExportDialog', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Download 3 feeds' }));
 
-    await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('modified', undefined));
+    await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('modified', undefined, 'local'));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('passes the selected remote address to OPML export', async () => {
+    mocks.active = true;
+    renderDialog();
+    await screen.findByText('Charlie Show');
+    await userEvent.selectOptions(screen.getByLabelText('Addresses'), 'remote');
+    await userEvent.click(screen.getByRole('button', { name: 'Download 3 feeds' }));
+    expect(mockExportOpml).toHaveBeenCalledWith('modified', undefined, 'remote');
   });
 
   it('exports only the checked feeds', async () => {
@@ -71,7 +83,7 @@ describe('FeedOpmlExportDialog', () => {
     expect(screen.getByText('2 of 3 selected')).toBeDefined();
     await userEvent.click(screen.getByRole('button', { name: 'Download 2 feeds' }));
 
-    await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('modified', ['alpha-show', 'charlie-show']));
+    await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('modified', ['alpha-show', 'charlie-show'], 'local'));
   });
 
   it('uses feed title overrides in the picker and checkbox name', async () => {

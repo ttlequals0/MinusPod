@@ -1,6 +1,7 @@
 """Outbound WebSocket to the Culvert relay: serves relayed feed requests through an injected dispatcher."""
 import json
 import logging
+import math
 import queue
 import random
 import re
@@ -25,6 +26,7 @@ from culvert_identity import Identity
 from culvert_status import CulvertStatus, State, clamp_idle_expiry_days
 from utils.app_version import app_user_agent
 from utils.contract_version import version_compatible
+from utils.http import redact_log_text
 
 logger = logging.getLogger('podcast.culvert.client')
 
@@ -145,7 +147,7 @@ def _close_code(exc):
 
 def _close_reason(exc):
     frame = exc.rcvd or exc.sent
-    return (frame.reason or '')[:CLOSE_REASON_LOG_CHARS] if frame else ''
+    return redact_log_text(frame.reason or '')[:CLOSE_REASON_LOG_CHARS] if frame else ''
 
 
 def _secret_rejected(response):
@@ -683,7 +685,8 @@ class CulvertClient:
 
     def _backoff(self, error):
         self._failures += 1
-        ceiling = min(BACKOFF_CAP_SECONDS, BACKOFF_BASE_SECONDS * 2 ** (self._failures - 1))
+        exponent = min(self._failures - 1, math.ceil(math.log2(BACKOFF_CAP_SECONDS / BACKOFF_BASE_SECONDS)))
+        ceiling = min(BACKOFF_CAP_SECONDS, BACKOFF_BASE_SECONDS * 2 ** exponent)
         state = State.OFFLINE if self._failures >= OFFLINE_AFTER_FAILURES else State.RECONNECTING
         self._set(state, error)
         return ceiling / 2 + self._rng() * ceiling / 2

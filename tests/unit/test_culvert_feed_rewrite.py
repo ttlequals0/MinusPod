@@ -58,6 +58,7 @@ def world():
     identity = reset_identity(db).identity
     for slug in SLUGS:
         _make_feed(slug)
+    invalidate_feed_cache()
     yield identity
     for slug in (*SLUGS, 'recents'):
         db.delete_podcast(slug)

@@ -261,3 +261,17 @@ def test_forgetting_the_connection_forgets_the_relay_contract():
     status.connected(21, '0.2.0')
     status.forget_connection()
     assert status.snapshot().relay_contract is None
+
+
+def test_expired_pending_rotation_is_not_executed(pair):
+    leader, worker = pair
+    publish(leader, CulvertStatus(State.CONNECTED))
+    assert store.request_rotation(worker) == 'accepted'
+    row = json.loads(leader.get_setting(store.ROTATE_SETTING))
+    row['requestedAt'] = (utc_now() - timedelta(
+        seconds=store.REQUEST_EXPIRY_SECONDS + 5)).strftime(ISO_FORMAT)
+    leader.set_setting(store.ROTATE_SETTING, json.dumps(row))
+    assert store.claim_rotation(leader) is None
+    assert store.rotation_view(worker)['reason'] == 'expired'
+    assert store.request_rotation(worker) == 'accepted'
+    assert store.claim_rotation(leader) is not None

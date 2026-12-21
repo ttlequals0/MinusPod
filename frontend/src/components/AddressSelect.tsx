@@ -8,16 +8,17 @@ interface Props {
   value: AddressChoice;
   onChange: (value: AddressChoice) => void;
   className?: string;
+  remoteAvailable?: boolean;
 }
 
-// Local or remote (Culvert) feed addresses; callers show it only while Culvert is active.
-function AddressSelect({ id, label, value, onChange, className = 'w-full' }: Props) {
+// Retain an existing remote choice while Culvert is unavailable.
+function AddressSelect({ id, label, value, onChange, className = 'w-full', remoteAvailable = true }: Props) {
   return (
     <>
       <label htmlFor={id} className={labelBase}>{label}</label>
       <select id={id} className={`${selectBase} ${className}`} value={value} onChange={(e) => onChange(e.target.value as AddressChoice)}>
         <option value="local">Local addresses</option>
-        <option value="remote">Remote addresses (Culvert)</option>
+        <option value="remote" disabled={!remoteAvailable}>Remote addresses (Culvert)</option>
       </select>
     </>
   );
