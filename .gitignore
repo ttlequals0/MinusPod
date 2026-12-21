@@ -156,6 +156,7 @@ yarn-error.log*
 yarn.lock
 static/
 !frontend/demo/static/
+!admin-dashboard/static/
 
 
 # Sensitive files

@@ -1,0 +1,142 @@
+import { adsieve, culvert } from '../api.js';
+import { badge, bytes, button, callout, clock, duration, h, icon, loader, num, pageHead, percent, stat, SVG_NS } from '../ui.js';
+
+const REFRESH_MS = 60000;
+const failed = (r) => r.status === 'rejected';
+
+function sparkline(days) {
+  const counts = days.map((d) => d.patterns);
+  const max = Math.max(1, ...counts);
+  const w = 112;
+  const hgt = 32;
+  const step = counts.length > 1 ? w / (counts.length - 1) : 0;
+  const points = counts.map((c, i) => `${(i * step).toFixed(1)},${(hgt - 3 - (c / max) * (hgt - 6)).toFixed(1)}`).join(' ');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${hgt}`);
+  svg.setAttribute('class', 'sparkline');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Patterns added per day over the last ${counts.length} days: ${counts.join(', ')}`);
+  const line = document.createElementNS(SVG_NS, 'polyline');
+  line.setAttribute('points', points);
+  svg.append(line);
+  return svg;
+}
+
+function serviceCard(name, subtitle) {
+  const status = h('span', { class: 'card-status' });
+  const body = h('div', { class: 'card-body' });
+  const root = h('section', { class: 'card service-card', 'aria-label': name },
+    h('div', { class: 'card-head' }, h('h2', { class: 'card-title', text: name }), status),
+    h('p', { class: 'muted small', text: subtitle }), body);
+  return { root, body, status };
+}
+
+function culvertCard() {
+  const { root, body, status } = serviceCard('Culvert', 'Feed relay');
+  const reload = loader(body, 'Culvert figures', async () => {
+    const results = await Promise.allSettled([
+      culvert.get('/v1/health'), culvert.get('/v1/contract'), culvert.get('/admin/v1/health'),
+      culvert.get('/admin/v1/metrics'), culvert.get('/admin/v1/limits'),
+    ]);
+    const missing = results.find((r) => failed(r) && r.reason.code === 'not_configured');
+    if (missing) throw missing.reason;
+    return results;
+  }, ([pub, contract, health, metrics, limits], retry) => {
+    status.replaceChildren(failed(pub) ? badge('Down', 'danger') : badge('Up', 'success'));
+    const lines = [];
+    if (!failed(pub)) {
+      lines.push(h('p', { class: 'muted small', text: `Version ${pub.value.version}${failed(contract) ? '' : `, contract ${contract.value.contract}`}.` }));
+    } else {
+      lines.push(callout('Could not reach the relay. Check its address in Settings.', 'error'));
+    }
+    if (failed(metrics) || failed(health) || failed(limits)) {
+      const reason = [metrics, health, limits].find(failed).reason;
+      lines.push(callout(`Could not load the admin figures. ${reason.kind === 'upstream' && reason.status === 401 ? 'The admin token was refused.' : reason.message || reason.code}`, 'error'));
+    }
+    if (!failed(metrics)) {
+      const m = metrics.value;
+      const top = [...m.caps].sort((a, b) => b.percent - a.percent)[0];
+      const errorTotal = failed(health) ? null : Object.values(health.value.errorPercentToday).reduce((a, b) => a + b, 0);
+      lines.push(h('div', { class: 'stat-grid' },
+        stat('Requests today', num(m.requests)),
+        stat('Data today', bytes(m.bytes)),
+        stat('Highest cap', top ? percent(top.percent) : '-', top ? top.cap.replaceAll('_', ' ') : undefined),
+        stat('Error rate', errorTotal === null ? '-' : percent(errorTotal), failed(health) ? undefined : `${num(health.value.listenerRequestsToday)} listener requests`)));
+      lines.push(h('p', { class: 'muted small', text: `Estimates. Relay metrics lag by up to ${duration(m.lagSeconds)}.` }));
+    }
+    if (!failed(limits)) {
+      const on = limits.value.killSwitch;
+      lines.push(h('p', { class: 'row-line' }, h('span', { text: 'Kill switch' }), badge(on ? 'On' : 'Off', on ? 'danger' : 'muted')));
+    }
+    const broken = [pub, contract, health, metrics, limits].some(failed);
+    body.append(...lines, h('div', { class: 'button-row' }, broken ? button('Retry', { onclick: retry }) : null, h('a', { class: 'btn btn-secondary', href: '#/culvert', text: 'Open Culvert' })));
+  }, { rows: 4 });
+  return { root, reload };
+}
+
+function adsieveCard() {
+  const { root, body, status } = serviceCard('AdSieve', 'Community ad-pattern server');
+  const reload = loader(body, 'AdSieve figures', async () => {
+    const results = await Promise.allSettled([adsieve.get('/health'), adsieve.get('/health/ready'), adsieve.get('/v1/stats')]);
+    const missing = results.find((r) => failed(r) && r.reason.code === 'not_configured');
+    if (missing) throw missing.reason;
+    return results;
+  }, ([health, ready, stats], retry) => {
+    status.replaceChildren(failed(health) ? badge('Down', 'danger') : badge('Up', 'success'));
+    const lines = [];
+    if (failed(health)) lines.push(callout('Could not reach the server. Check its address in Settings.', 'error'));
+    else {
+      const v = health.value;
+      lines.push(h('p', { class: 'muted small', text: `Version ${v.version}, contract ${v.contract_version}, ${v.environment}.` }));
+      lines.push(h('p', { class: 'row-line' }, h('span', { text: 'Database' }),
+        failed(ready) || ready.value.status !== 'ready'
+          ? badge('Not ready', 'danger') : badge('Ready', 'success')));
+    }
+    if (failed(stats)) {
+      lines.push(callout(`Could not load the totals. ${stats.reason.message || stats.reason.code}`, 'error'));
+    } else {
+      const s = stats.value;
+      const week = s.added_per_day.reduce((a, d) => a + d.patterns, 0);
+      lines.push(h('div', { class: 'stat-grid' },
+        stat('Patterns', num(s.patterns)),
+        stat('Contributors', num(s.contributors)),
+        stat('Shows', num(s.shows)),
+        h('div', { class: 'stat' },
+          h('div', { class: 'stat-label', text: 'Added in 7 days' }),
+          h('div', { class: 'stat-value' }, num(week)),
+          sparkline(s.added_per_day))));
+    }
+    const broken = [health, ready, stats].some(failed);
+    body.append(...lines, h('div', { class: 'button-row' }, broken ? button('Retry', { onclick: retry }) : null, h('a', { class: 'btn btn-secondary', href: '#/adsieve', text: 'Open AdSieve' })));
+  }, { rows: 4 });
+  return { root, reload };
+}
+
+export function mountOverview(root) {
+  const stamp = h('span', { class: 'muted small', role: 'status', text: 'Loading...' });
+  const cards = [culvertCard(), adsieveCard()];
+  let updatedAt = 0;
+  const refreshButton = button([icon('refresh'), 'Refresh'], { variant: 'secondary', onclick: refresh });
+
+  async function refresh() {
+    refreshButton.disabled = true;
+    await Promise.all(cards.map((c) => c.reload()));
+    updatedAt = Date.now();
+    stamp.textContent = `Updated ${clock()}`;
+    refreshButton.disabled = false;
+  }
+
+  const timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+  const onVisible = () => { if (!document.hidden && Date.now() - updatedAt > REFRESH_MS) refresh(); };
+  document.addEventListener('visibilitychange', onVisible);
+
+  root.append(
+    pageHead('Overview', stamp, refreshButton),
+    h('p', { class: 'muted page-note', text: 'Refreshes every 60 seconds while this tab is open. Culvert metrics are estimates and lag behind the relay.' }),
+    h('div', { class: 'card-grid' }, cards.map((c) => c.root)));
+  Promise.all(cards.map((c) => c.reload.done)).then(() => {
+    updatedAt = Date.now();
+    stamp.textContent = `Updated ${clock()}`;
+  });
+  return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+}
