@@ -142,7 +142,7 @@ def test_path_tricks_never_reach_upstream(proxied, upstream, service, trick):
 
 def test_absolute_url_request_target_never_reaches_upstream(proxied, upstream):
     r = proxied.call("GET", f"http://127.0.0.1:{upstream.httpd.server_address[1]}/v1/health")
-    assert r.status in (400, 404, 403)
+    assert r.status in (400, 404, 403, 421)
     assert upstream.requests == []
 
 

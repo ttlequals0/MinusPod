@@ -91,6 +91,7 @@ class Dashboard:
         hdrs = dict(headers or {})
         if csrf and method not in ("GET", "HEAD"):
             hdrs.setdefault("X-Dashboard-CSRF", "1")
+            hdrs.setdefault("Origin", f"http://127.0.0.1:{self.port}")
         if cookie == "auto":
             cookie = self.cookie
         if cookie:

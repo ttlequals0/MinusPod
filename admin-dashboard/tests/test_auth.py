@@ -108,13 +108,145 @@ def test_csrf_header_required(dash):
     assert r.status == 403
 
 
-def test_csrf_origin_must_match_host(dash):
-    ok = {"Origin": f"http://127.0.0.1:{dash.port}"}
+def test_csrf_origin_required_and_must_match_host(dash):
+    ok = {"Origin": f"https://127.0.0.1:{dash.port}"}
     assert dash.call("PUT", "/api/settings/culvert", {"url": None}, ok).status == 200
-    for origin in ("http://evil.example", "null", f"http://127.0.0.1:{dash.port + 1}"):
+    bad = ("http://evil.example", "null", f"http://127.0.0.1:{dash.port + 1}", "http://[")
+    for origin in bad:
         r = dash.call("PUT", "/api/settings/culvert", {"url": None}, {"Origin": origin})
         assert r.status == 403 and r.json["error"] == "csrf"
+    raw = dash.call("PUT", "/api/settings/culvert", {"url": None}, {"Origin": ""})
+    assert raw.status == 403
     assert dash.call("POST", "/api/login", {"password": PASSWORD}, {"Origin": "http://evil.example"}).status == 403
+
+
+def test_origin_missing_is_refused(dash):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", dash.port, timeout=10)
+    try:
+        conn.request("POST", "/api/logout", headers={"X-Dashboard-CSRF": "1", "Cookie": f"mp_admin_session={dash.cookie}"})
+        r = conn.getresponse()
+        assert r.status == 403 and b"csrf" in r.read()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("path", ["/", "/healthz", "/api/session", "/api/settings", "/missing"])
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:80", "127.0.0.1", "localhost", "", "127.0.0.1:1"])
+def test_host_header_validated_everywhere(dash, path, host):
+    r = dash.call("GET", path, headers={"Host": host})
+    assert r.status == 421 and r.json["error"] == "host_not_allowed"
+    assert r.headers["x-dashboard-error"] == "1"
+    assert host not in r.body.decode() or host == ""
+    assert "DASHBOARD_ALLOWED_HOSTS" in r.json["message"]
+
+
+def test_host_allowlist_defaults_and_env(make_dashboard):
+    d = make_dashboard({"DASHBOARD_ALLOWED_HOSTS": "Dash.Example.com:9000, [::1]:7"})
+    for host in (f"localhost:{d.port}", f"127.0.0.1:{d.port}", f"[::1]:{d.port}", "dash.example.com:9000", "[::1]:7", "DASH.example.com:9000"):
+        assert d.call("GET", "/healthz", headers={"Host": host}).status == 200
+    assert d.call("GET", "/healthz", headers={"Host": "dash.example.com"}).status == 421
+
+
+@pytest.mark.parametrize("value", ["*.example.com", "a b", "host:99999x", "http://x", "x/y", "-bad"])
+def test_invalid_allowed_hosts_refuse_start(value):
+    with pytest.raises(server.ConfigError, match="DASHBOARD_ALLOWED_HOSTS"):
+        server.Config.from_env({"DASHBOARD_PASSWORD": "p" * 12, "DASHBOARD_ALLOWED_HOSTS": value}, "127.0.0.1")
+
+
+def test_portless_hosts_only_for_80_and_443():
+    assert "localhost" not in server.build_allowed_hosts(8090, ())
+    for port in (80, 443):
+        assert {"localhost", "127.0.0.1", "[::1]", f"localhost:{port}"} <= server.build_allowed_hosts(port, ())
+
+
+def test_password_hash_is_scrypt(make_dashboard):
+    d = make_dashboard()
+    assert len(d.srv.password_digest) == 32
+    assert d.srv.password_matches(PASSWORD) and not d.srv.password_matches("wrong")
+    assert not d.srv.password_matches("\ud800")
+
+
+def test_login_race_is_atomic(make_dashboard):
+    import threading
+
+    d = make_dashboard()
+    n = 14
+    barrier = threading.Barrier(n)
+    out = []
+
+    def attempt():
+        barrier.wait(10)
+        out.append(d.call("POST", "/api/login", {"password": "bad"}, cookie=None).status)
+
+    threads = [threading.Thread(target=attempt) for _ in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert len(out) == n and set(out) <= {401, 429}
+    assert out.count(401) <= server.LOGIN_MAX_FAILURES
+    assert d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None).status == 429
+
+
+def test_global_login_limit(make_dashboard):
+    clock = FakeClock()
+    s = server.Sessions(clock)
+    for i in range(server.GLOBAL_MAX_FAILURES):
+        assert s.begin_login(f"addr{i}") == 0
+        s.finish_login(f"addr{i}", False)
+    assert s.begin_login("fresh") > 0
+    clock.now += server.LOGIN_WINDOW_SECONDS + 1
+    assert s.begin_login("fresh") == 0
+
+
+def test_inflight_attempts_count_and_cancel_releases():
+    s = server.Sessions(FakeClock())
+    for _ in range(server.LOGIN_MAX_FAILURES):
+        assert s.begin_login("a") == 0
+    assert s.begin_login("a") > 0
+    s.finish_login("a", None)
+    assert s.begin_login("a") == 0
+    s.finish_login("a", True)
+
+
+def test_derivation_cap_returns_429(make_dashboard):
+    d = make_dashboard()
+    for _ in range(server.MAX_LOGIN_DERIVATIONS):
+        assert d.srv.derivations.acquire(blocking=False)
+    try:
+        r = d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None)
+        assert r.status == 429 and r.json["error"] == "too_many_attempts"
+        assert d.srv.sessions.failures == {} and d.srv.sessions.inflight == {}
+    finally:
+        for _ in range(server.MAX_LOGIN_DERIVATIONS):
+            d.srv.derivations.release()
+
+
+def test_client_address_ignores_forwarded_header_by_default(make_dashboard):
+    d = make_dashboard()
+    for i in range(5):
+        d.call("POST", "/api/login", {"password": "bad"}, {"X-Forwarded-For": f"9.9.9.{i}"}, cookie=None)
+    r = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "1.2.3.4"}, cookie=None)
+    assert r.status == 429
+
+
+def test_trusted_proxy_uses_last_forwarded_entry(make_dashboard):
+    d = make_dashboard({"DASHBOARD_TRUST_PROXY": "1"})
+    for i in range(5):
+        d.call("POST", "/api/login", {"password": "bad"}, {"X-Forwarded-For": f"spoof{i}, 10.0.0.1"}, cookie=None)
+    r = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "other, 10.0.0.1"}, cookie=None)
+    assert r.status == 429
+    r = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "x, 10.0.0.2"}, cookie=None)
+    assert r.status == 204
+
+
+def test_session_cookie_attributes_fixed(make_dashboard):
+    d = make_dashboard({"DASHBOARD_TRUST_PROXY": "1"})
+    for hdr in ({}, {"X-Forwarded-Proto": "https"}):
+        c = d.call("POST", "/api/login", {"password": PASSWORD}, hdr, cookie=None).headers["set-cookie"]
+        assert {"HttpOnly", "SameSite=Strict", "Path=/"} <= set(c.split("; "))
 
 
 def test_settings_file_is_private(make_dashboard):

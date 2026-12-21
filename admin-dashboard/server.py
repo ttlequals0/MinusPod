@@ -38,6 +38,9 @@ MAX_UPSTREAM_BODY = 4 * 1024 * 1024
 UPSTREAM_TIMEOUT = 15.0
 MIN_PASSWORD_LENGTH = 12
 MAX_TRACKED = 10000
+GLOBAL_MAX_FAILURES = 20
+MAX_LOGIN_DERIVATIONS = 4
+SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 SERVICES = ("culvert", "adsieve")
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
@@ -70,6 +73,7 @@ HASH = r"[0-9a-f]{64}"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 QUERY_VALUE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 RETRY_AFTER_OK = re.compile(r"[A-Za-z0-9 ,:+-]{1,64}")
+HOST_ENTRY = re.compile(r"(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:[0-9]{1,5})?")
 TOKEN_OK = re.compile(r"[\x21-\x7e]{32,512}")
 
 
@@ -184,6 +188,7 @@ class Config:
     allow_http_upstream: bool = False
     upstream_timeout: float = UPSTREAM_TIMEOUT
     env_settings: dict = field(default_factory=dict)  # {service: {"url": str, "token": str}}
+    allowed_hosts: frozenset = frozenset()
 
     @classmethod
     def from_env(cls, env, host="127.0.0.1"):
@@ -210,7 +215,17 @@ class Config:
                     entry["token"] = validate_token(env[f"{prefix}_ADMIN_TOKEN"])
             except ValueError as exc:
                 raise ConfigError(f"{prefix} environment setting is invalid: {exc}") from None
+            if "token" in entry and "url" not in entry:
+                raise ConfigError(f"{prefix}_ADMIN_TOKEN requires {prefix}_URL to be set in the environment too.")
             env_settings[svc] = entry
+        hosts = set()
+        for item in (env.get("DASHBOARD_ALLOWED_HOSTS") or "").split(","):
+            item = item.strip().lower()
+            if not item:
+                continue
+            if not HOST_ENTRY.fullmatch(item):
+                raise ConfigError("DASHBOARD_ALLOWED_HOSTS has an invalid entry; use comma-separated host[:port] values.")
+            hosts.add(item)
         return cls(
             password=password,
             auth_required=auth_required,
@@ -218,16 +233,26 @@ class Config:
             trust_proxy=env.get("DASHBOARD_TRUST_PROXY") == "1",
             allow_http_upstream=allow_http,
             env_settings=env_settings,
+            allowed_hosts=frozenset(hosts),
         )
 
 
+def origin_of(url):
+    parts = urllib.parse.urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 class SettingsStore:
-    """Service URL and token settings: env vars override the 0600 JSON file."""
+    """Service URL and token settings: env vars override the 0600 JSON file.
+
+    A file token is stored with the origin it was saved for and is used only against that origin.
+    """
 
     def __init__(self, config):
         self.config = config
         self.path = config.data_dir / "config.json"
         self.lock = threading.Lock()
+        self.read_only = False
         self.data = self._load()
 
     def _load(self):
@@ -236,19 +261,31 @@ class SettingsStore:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError):
-            log.warning("settings file unreadable; starting with empty settings")
+            raw = None
+        if not isinstance(raw, dict):
+            log.warning("settings file is unreadable or corrupt; settings are read-only until it is fixed")
+            self.read_only = True
             return {}
-        return raw if isinstance(raw, dict) else {}
+        return raw
 
     def _file_value(self, service, key):
         entry = self.data.get(service)
         value = entry.get(key) if isinstance(entry, dict) else None
         return value if isinstance(value, str) and value else None
 
-    def effective(self, service):
+    def _effective(self, service):
         env = self.config.env_settings.get(service, {})
+        url = env.get("url") or self._file_value(service, "url")
+        token = env.get("token")
+        if token is None:
+            token = self._file_value(service, "token")
+            if token is not None and (not url or self._file_value(service, "tokenOrigin") != origin_of(url)):
+                token = None
+        return url, token
+
+    def effective(self, service):
         with self.lock:
-            return (env.get("url") or self._file_value(service, "url"), env.get("token") or self._file_value(service, "token"))
+            return self._effective(service)
 
     def view(self, service):
         env = self.config.env_settings.get(service, {})
@@ -261,6 +298,11 @@ class SettingsStore:
         }
 
     def update(self, service, body):
+        """Apply a settings change; return True when a stored token was cleared."""
+        if self.read_only:
+            raise DashboardError(
+                500, "storage_error", "The settings file is unreadable or corrupt. Fix or remove it, then restart."
+            )
         if not isinstance(body, dict) or not body or set(body) - {"url", "token"}:
             raise DashboardError(422, "invalid_body", "Send a JSON object with url and/or token.")
         env = self.config.env_settings.get(service, {})
@@ -286,17 +328,29 @@ class SettingsStore:
                 changes["token"] = None
         with self.lock:
             entry = dict(self.data.get(service) or {})
+            old_token = self._effective(service)[1]
             for key, value in changes.items():
                 if value is None:
                     entry.pop(key, None)
                 else:
                     entry[key] = value
+            url = env.get("url") or entry.get("url")
+            if changes.get("token") and not url:
+                raise DashboardError(422, "invalid_token", "Set the URL first, or send it in the same request.")
+            if changes.get("token"):
+                entry["tokenOrigin"] = origin_of(url)
+            elif entry.get("token") and (not url or entry.get("tokenOrigin") != origin_of(url)):
+                entry.pop("token", None)
+            if not entry.get("token"):
+                entry.pop("tokenOrigin", None)
+            cleared = old_token is not None and not entry.get("token") and "token" not in body and "token" not in env
             new_data = {**self.data, service: entry}
             try:
                 self._write(new_data)
             except OSError:
                 raise DashboardError(500, "storage_error", "The settings file could not be written.") from None
             self.data = new_data
+            return cleared
 
     def _write(self, data):
         directory = self.path.parent
@@ -323,6 +377,8 @@ class Sessions:
         self.lock = threading.Lock()
         self.sessions = {}
         self.failures = {}
+        self.global_failures = []
+        self.inflight = {}
 
     def create(self):
         now = self.clock()
@@ -351,28 +407,39 @@ class Sessions:
         with self.lock:
             self.sessions.pop(token, None)
 
-    def retry_after(self, addr):
-        """Seconds until the address may try again, or 0."""
+    def begin_login(self, addr):
+        """Atomically check the limits and register an attempt; return seconds to wait, or 0 when registered."""
         now = self.clock()
         with self.lock:
-            recent = [t for t in self.failures.get(addr, []) if now - t < LOGIN_WINDOW_SECONDS]
-            if len(recent) >= LOGIN_MAX_FAILURES:
-                return max(1, int(LOGIN_WINDOW_SECONDS - (now - recent[0])) + 1)
+            cutoff = now - LOGIN_WINDOW_SECONDS
+            self.failures = {a: kept for a, ts in self.failures.items() if (kept := [t for t in ts if t > cutoff])}
+            self.global_failures = [t for t in self.global_failures if t > cutoff]
+            mine = self.failures.get(addr, [])
+            if len(mine) + self.inflight.get(addr, 0) >= LOGIN_MAX_FAILURES:
+                return self._wait(now, mine)
+            if len(self.global_failures) + sum(self.inflight.values()) >= GLOBAL_MAX_FAILURES:
+                return self._wait(now, self.global_failures)
+            self.inflight[addr] = self.inflight.get(addr, 0) + 1
             return 0
 
-    def record_failure(self, addr):
+    @staticmethod
+    def _wait(now, stamps):
+        return max(1, int(LOGIN_WINDOW_SECONDS - (now - stamps[0])) + 1) if stamps else 1
+
+    def finish_login(self, addr, success):
+        """Settle an attempt: True clears the address, False records a failure, None only releases it."""
         now = self.clock()
         with self.lock:
-            if len(self.failures) >= MAX_TRACKED:
-                self.failures = {
-                    a: ts for a, ts in self.failures.items() if any(now - t < LOGIN_WINDOW_SECONDS for t in ts)
-                }
-            kept = [t for t in self.failures.get(addr, []) if now - t < LOGIN_WINDOW_SECONDS]
-            self.failures[addr] = [*kept, now]
-
-    def clear_failures(self, addr):
-        with self.lock:
-            self.failures.pop(addr, None)
+            left = self.inflight.get(addr, 0) - 1
+            if left > 0:
+                self.inflight[addr] = left
+            else:
+                self.inflight.pop(addr, None)
+            if success:
+                self.failures.pop(addr, None)
+            elif success is False:
+                self.failures[addr] = [*self.failures.get(addr, []), now]
+                self.global_failures.append(now)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -499,6 +566,14 @@ def _probe(base_url, token, path, query, timeout, want_version=False, with_token
     return out
 
 
+def build_allowed_hosts(port, extra):
+    names = ("localhost", "127.0.0.1", "[::1]")
+    hosts = {f"{n}:{port}" for n in names} | set(extra)
+    if port in (80, 443):
+        hosts |= set(names)
+    return frozenset(hosts)
+
+
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -507,8 +582,21 @@ class DashboardServer(ThreadingHTTPServer):
         self.config = config
         self.settings = SettingsStore(config)
         self.sessions = Sessions(clock)
-        self.password_digest = hashlib.sha256(config.password.encode()).digest() if config.password else None
+        self.salt = os.urandom(16)
+        self.password_digest = self._derive(config.password) if config.password else None
+        self.derivations = threading.BoundedSemaphore(MAX_LOGIN_DERIVATIONS)
         super().__init__(address, Handler)
+        self.allowed_hosts = build_allowed_hosts(self.server_address[1], config.allowed_hosts)
+
+    def _derive(self, password):
+        return hashlib.scrypt(password.encode("utf-8"), salt=self.salt, **SCRYPT_PARAMS)
+
+    def password_matches(self, candidate):
+        try:
+            digest = self._derive(candidate)
+        except UnicodeEncodeError:
+            return False
+        return hmac.compare_digest(digest, self.password_digest)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -598,11 +686,13 @@ class Handler(BaseHTTPRequestHandler):
     def _check_csrf(self):
         if self.headers.get("X-Dashboard-CSRF") != "1":
             raise DashboardError(403, "csrf", "The CSRF header is missing.")
-        origin = self.headers.get("Origin")
-        if origin is not None:
-            host = self.headers.get("Host", "")
-            if not host or urllib.parse.urlsplit(origin).netloc.lower() != host.lower():
-                raise DashboardError(403, "csrf", "The request origin does not match this server.")
+        origin, host = self.headers.get("Origin"), self.headers.get("Host")
+        try:
+            same = bool(origin and host) and urllib.parse.urlsplit(origin).netloc.lower() == host.lower()
+        except ValueError:
+            same = False
+        if not same:
+            raise DashboardError(403, "csrf", "The request origin is missing or does not match this server.")
 
     def _authenticated(self):
         return not self.server.config.auth_required or self.server.sessions.valid(self._cookie_token())
@@ -630,6 +720,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(405, {"error": "method_not_allowed", "message": "That method is not supported."}, dash=True)
 
     def _dispatch(self):
+        if (self.headers.get("Host") or "").lower() not in self.server.allowed_hosts:
+            raise DashboardError(
+                421, "host_not_allowed", "This host name is not allowed. Add it to DASHBOARD_ALLOWED_HOSTS."
+            )
         full = self.path
         path, _, query = full.partition("?")
         if not path.startswith("/api/") and path != "/api":
@@ -664,8 +758,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, self._test(service))
             if not is_test and self.command == "PUT":
                 body, _ = self._read_json(MAX_REQUEST_BODY)
-                self.server.settings.update(service, body)
-                return self._send_json(200, self.server.settings.view(service))
+                cleared = self.server.settings.update(service, body)
+                return self._send_json(200, {**self.server.settings.view(service), "tokenCleared": cleared})
             raise DashboardError(405, "method_not_allowed", "That method is not supported here.")
         if path == "/api/settings" and self.command == "GET":
             self._template = "/api/settings"
@@ -677,26 +771,36 @@ class Handler(BaseHTTPRequestHandler):
         raise DashboardError(404, "not_found", "No such API route.")
 
     def _login(self):
-        cfg = self.server.config
-        if not cfg.auth_required:
+        if not self.server.config.auth_required:
             return self._empty(204)
         addr = self._client_addr()
-        wait = self.server.sessions.retry_after(addr)
-        if wait:
-            raise DashboardError(
-                429, "too_many_attempts", "Too many failed sign-in attempts. Try again later.", {"Retry-After": str(wait)}
-            )
         body, _ = self._read_json(MAX_LOGIN_BODY)
         password = body.get("password") if isinstance(body, dict) else None
-        ok = isinstance(password, str) and hmac.compare_digest(
-            hashlib.sha256(password.encode()).digest(), self.server.password_digest
-        )
+        sessions = self.server.sessions
+        wait = sessions.begin_login(addr)
+        if wait:
+            raise self._too_many(wait)
+        outcome = None
+        try:
+            if not self.server.derivations.acquire(blocking=False):
+                raise self._too_many(1)
+            try:
+                ok = isinstance(password, str) and self.server.password_matches(password)
+            finally:
+                self.server.derivations.release()
+            outcome = ok
+        finally:
+            sessions.finish_login(addr, outcome)
         if not ok:
-            self.server.sessions.record_failure(addr)
             raise DashboardError(401, "invalid_password", "The password is not correct.")
-        self.server.sessions.clear_failures(addr)
-        token = self.server.sessions.create()
+        token = sessions.create()
         self._empty(204, {"Set-Cookie": self._cookie_header(token, SESSION_IDLE_SECONDS)})
+
+    @staticmethod
+    def _too_many(wait):
+        return DashboardError(
+            429, "too_many_attempts", "Too many sign-in attempts. Try again later.", {"Retry-After": str(wait)}
+        )
 
     def _test(self, service):
         url, token = self.server.settings.effective(service)

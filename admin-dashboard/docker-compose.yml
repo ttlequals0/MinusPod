@@ -11,6 +11,8 @@ services:
       CULVERT_ADMIN_TOKEN: ${CULVERT_ADMIN_TOKEN:-}
       ADSIEVE_URL: ${ADSIEVE_URL:-}
       ADSIEVE_ADMIN_TOKEN: ${ADSIEVE_ADMIN_TOKEN:-}
+      # Needed when the published port or host name differs, e.g. "dash.example.com:8443" (comma-separated host[:port]).
+      # DASHBOARD_ALLOWED_HOSTS: ${DASHBOARD_ALLOWED_HOSTS:-}
     volumes:
       - dashboard-data:/data
     restart: unless-stopped
