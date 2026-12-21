@@ -370,8 +370,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def static(self, path):
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
-        target = (STATIC / rel).resolve()
-        if STATIC not in target.parents or not target.is_file():
+        # Look the path up among the real files so no path is built from the request.
+        files = {f.relative_to(STATIC).as_posix(): f for f in STATIC.rglob("*") if f.is_file()}
+        target = files.get(rel)
+        if target is None:
             self.send_response(404)
             self.end_headers()
             return
