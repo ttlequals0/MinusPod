@@ -13,6 +13,8 @@ from config import (
     WHISPER_BACKEND_API,
     WHISPER_COMPUTE_TYPES,
     WHISPER_COMPUTE_TYPE_DEFAULT,
+    PARAKEET_QUANTIZATIONS,
+    PARAKEET_QUANTIZATION_DEFAULT,
     CHUNK_OVERLAP_SECONDS,
     HTTP_TIMEOUT_CONNECTION_TEST,
     CONNECTION_TEST_TIMEOUT_CEILING,
@@ -260,6 +262,41 @@ def parakeet_cpu_workers() -> int:
     constraint = SETTING_CONSTRAINTS['parakeet_cpu_workers']
     value = database.Database().get_setting_int('parakeet_cpu_workers', 1)
     return int(min(constraint.max, max(constraint.min, value)))
+
+
+_CANONICAL_PARAKEET_QUANTIZATIONS = {q: q for q in PARAKEET_QUANTIZATIONS}
+
+
+def parakeet_quantization() -> str:
+    """Read PARAKEET_QUANTIZATION (DB preferred, env fallback), validated."""
+    raw = os.environ.get('PARAKEET_QUANTIZATION', PARAKEET_QUANTIZATION_DEFAULT)
+    try:
+        db_value = database.Database().get_setting('parakeet_quantization')
+        if db_value:
+            raw = db_value
+    except Exception as e:
+        logger.warning(f"Could not read parakeet_quantization from DB: {e}")
+
+    canonical = _CANONICAL_PARAKEET_QUANTIZATIONS.get(str(raw).strip().lower())
+    if canonical is None:
+        logger.warning(
+            f"Unknown PARAKEET_QUANTIZATION; falling back to "
+            f"{PARAKEET_QUANTIZATION_DEFAULT!r}. Allowed: {PARAKEET_QUANTIZATIONS}"
+        )
+        return PARAKEET_QUANTIZATION_DEFAULT
+    return canonical
+
+
+def resolve_parakeet_quantization(device: str, mode: str | None = None) -> str | None:
+    """Resolve the onnx-asr quantization arg ('int8' or None for FP32) for a device."""
+    selected = _CANONICAL_PARAKEET_QUANTIZATIONS.get(mode) if mode is not None else parakeet_quantization()
+    if selected is None:
+        selected = PARAKEET_QUANTIZATION_DEFAULT
+    if selected == 'fp32':
+        return None
+    if selected == 'int8':
+        return 'int8'
+    return None if device == 'cuda' else 'int8'
 
 
 def local_model_idle_unload_seconds() -> int:

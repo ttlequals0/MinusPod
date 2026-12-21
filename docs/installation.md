@@ -97,7 +97,7 @@ A GPU is recommended but not required. The CPU image and [remote backends](trans
 
 ### Parakeet sizing
 
-Parakeet uses one fixed model, `nemo-parakeet-tdt-0.6b-v3`. There is no `tiny`/`small`/`large` selector. MinusPod uses int8 weights on CPU and unquantized weights on CUDA; `WHISPER_COMPUTE_TYPE` does not change either choice.
+Parakeet uses one fixed model, `nemo-parakeet-tdt-0.6b-v3`. There is no `tiny`/`small`/`large` selector. By default (`PARAKEET_QUANTIZATION=auto`), MinusPod uses int8 weights on CPU and unquantized fp32 weights on CUDA; set `PARAKEET_QUANTIZATION=fp32` (or `int8`) to override either choice. `WHISPER_COMPUTE_TYPE` does not affect Parakeet.
 
 | Deployment | Host RAM | GPU VRAM | Initial model download |
 | --- | --- | --- | --- |

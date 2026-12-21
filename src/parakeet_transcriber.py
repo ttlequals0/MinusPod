@@ -469,6 +469,12 @@ def _start_recheck(model_dir, quantization):
         logger.warning("Could not start the Parakeet model check (%s)", type(e).__name__)
 
 
+def _resolve_quantization(device):
+    # Function-level import avoids a cycle (transcriber imports this module).
+    from transcriber.settings import resolve_parakeet_quantization
+    return resolve_parakeet_quantization(device)
+
+
 class ParakeetModelSingleton(HelperModelSingleton):
     """Parent-side handle on the Parakeet model held by the transcription helper."""
     BACKEND = WHISPER_BACKEND_PARAKEET
@@ -491,7 +497,7 @@ class ParakeetModelSingleton(HelperModelSingleton):
     @classmethod
     def _load(cls, client, device, force):
         """Fetch the files here, then have the helper load them; returns its LoadedInfo."""
-        quantization = None if device == 'cuda' else 'int8'
+        quantization = _resolve_quantization(device)
         model_dir = _default_model_dir()
         fetched = {}
 
@@ -505,8 +511,9 @@ class ParakeetModelSingleton(HelperModelSingleton):
                 raise ModelLoadError(str(e)) from e
             return {'model_dir': model_dir, 'quantization': quantization}
 
+        requested = {'device': device, 'quantization': quantization}
         try:
-            info = client.ensure_loaded('parakeet', {'device': device}, {'device': device}, prepare, force=force)
+            info = client.ensure_loaded('parakeet', requested, {'device': device}, prepare, force=force)
         except ModelLoadError as err:
             if fetched.get('recorded') and getattr(err, 'model_file_error', False):
                 _discard_record(model_dir, quantization)

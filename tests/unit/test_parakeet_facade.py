@@ -79,15 +79,24 @@ def fake(monkeypatch, tmp_path):
     client = FakeClient()
     env = types.SimpleNamespace(
         client=client, model_dir=str(tmp_path / 'parakeet' / pt.PARAKEET_MODEL_NAME),
-        events=[], fetch_result=(True, False), noted=[], discarded=[], rechecks=[], device='cpu', auto=False)
+        events=[], fetch_result=(True, False), noted=[], discarded=[], rechecks=[],
+        device='cpu', auto=False, quantization_mode='auto')
 
     def fetch(model_dir, quantization):
         env.events.append(('fetch', model_dir, quantization))
         return env.fetch_result
 
+    def resolve_q(device):
+        if env.quantization_mode == 'fp32':
+            return None
+        if env.quantization_mode == 'int8':
+            return 'int8'
+        return None if device == 'cuda' else 'int8'
+
     monkeypatch.setenv('HF_HOME', str(tmp_path))
     monkeypatch.setattr(helper_model, 'helper_client', lambda: client)
     monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: env.device)
+    monkeypatch.setattr(pt, '_resolve_quantization', resolve_q)
     monkeypatch.setattr(pt, 'whisper_device_is_auto', lambda: env.auto)
     monkeypatch.setattr(pt, 'note_auto_cuda_failure', lambda: env.noted.append(1))
     monkeypatch.setattr(pt, '_restore_backup', lambda model_dir: env.events.append(('restore', model_dir)))
@@ -103,9 +112,34 @@ def test_get_instance_fetches_in_the_parent_then_sends_paths(fake, device, quant
     fake.device = device
     Singleton.get_instance()
     assert fake.events == [('restore', fake.model_dir), ('fetch', fake.model_dir, quantization)]
-    assert fake.client.loads == [{'backend': 'parakeet', 'requested': {'device': device},
+    assert fake.client.loads == [{'backend': 'parakeet',
+                                  'requested': {'device': device, 'quantization': quantization},
                                   'extra': {'device': device}, 'force': False}]
     assert fake.client.prepared == [{'model_dir': fake.model_dir, 'quantization': quantization}]
+
+
+@pytest.mark.parametrize('device,mode,expected', [
+    ('cpu', 'auto', 'int8'),
+    ('cpu', 'int8', 'int8'),
+    ('cpu', 'fp32', None),
+    ('cuda', 'auto', None),
+    ('cuda', 'int8', 'int8'),
+    ('cuda', 'fp32', None),
+])
+def test_resolve_parakeet_quantization_modes(device, mode, expected):
+    from transcriber.settings import resolve_parakeet_quantization
+    assert resolve_parakeet_quantization(device, mode=mode) == expected
+
+
+def test_quantization_change_requests_a_new_config(fake):
+    Singleton.get_instance()
+    fake.quantization_mode = 'fp32'
+    assert Singleton.get_instance().fresh is True
+    assert [load['requested'] for load in fake.client.loads] == [
+        {'device': 'cpu', 'quantization': 'int8'},
+        {'device': 'cpu', 'quantization': None},
+    ]
+    assert [p['quantization'] for p in fake.client.prepared] == ['int8', None]
 
 
 def test_second_call_does_not_fetch_again(fake):
@@ -166,7 +200,10 @@ def test_cuda_load_failure_under_auto_retries_on_cpu_and_notes_it(fake, caplog):
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
         info = Singleton.get_instance()
     assert info.device == 'cpu'
-    assert [load['requested'] for load in fake.client.loads] == [{'device': 'cuda'}, {'device': 'cpu'}]
+    assert [load['requested'] for load in fake.client.loads] == [
+        {'device': 'cuda', 'quantization': None},
+        {'device': 'cpu', 'quantization': 'int8'},
+    ]
     assert [p['quantization'] for p in fake.client.prepared] == [None, 'int8']
     assert fake.noted == [1]
     assert sum('Device auto: the CUDA load failed' in r.getMessage() for r in caplog.records) == 1
@@ -226,7 +263,10 @@ def test_device_change_requests_a_new_config(fake):
     Singleton.get_instance()
     fake.device = 'cuda'
     assert Singleton.get_instance().fresh is True
-    assert [load['requested'] for load in fake.client.loads] == [{'device': 'cpu'}, {'device': 'cuda'}]
+    assert [load['requested'] for load in fake.client.loads] == [
+        {'device': 'cpu', 'quantization': 'int8'},
+        {'device': 'cuda', 'quantization': None},
+    ]
     assert [p['quantization'] for p in fake.client.prepared] == ['int8', None]
 
 

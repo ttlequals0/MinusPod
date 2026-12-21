@@ -1086,6 +1086,8 @@ export interface Settings {
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
   parakeetCpuWorkers: SettingValueRange;
+  parakeetQuantization: SettingValue;
+  parakeetQuantizationApplies: boolean;
   whisperCpuThreads: SettingValueRange;
   whisperCpuThreadsApplies: boolean;
   gpuTranscribeMaxConcurrent: SettingValueRange;
@@ -1347,6 +1349,7 @@ export interface Settings {
     transcribeMaxChunkSeconds: number;
     transcribeConcurrentChunks: number;
     parakeetCpuWorkers: number;
+    parakeetQuantization: string;
     whisperCpuThreads: number;
     gpuTranscribeMaxConcurrent: number;
     tailRetranscribeMinSeconds: number;
@@ -1511,6 +1514,7 @@ export interface UpdateSettingsPayload {
   transcribeMaxChunkSeconds?: number;
   transcribeConcurrentChunks?: number;
   parakeetCpuWorkers?: number;
+  parakeetQuantization?: string;
   whisperCpuThreads?: number;
   gpuTranscribeMaxConcurrent?: number;
   tailRetranscribeMinSeconds?: number;

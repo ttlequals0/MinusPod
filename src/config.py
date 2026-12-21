@@ -2043,6 +2043,9 @@ PARAKEET_TOKEN_STEP_S = 0.08  # Token timestamp resolution
 
 
 PARAKEET_CPU_WORKER_EXTRA_RAM_GB = 0.4  # Measured planning value: peak RAM per worker beyond the first (1.5 GB at 1, 2.6 GB at 4, 3.3 GB at 6)
+# Parakeet ONNX quantization choices: 'auto' uses fp32 (None) on CUDA and int8 on CPU.
+PARAKEET_QUANTIZATIONS = ('auto', 'int8', 'fp32')
+PARAKEET_QUANTIZATION_DEFAULT = 'auto'
 
 # Failover targets by API name (#806); shared by failover and webhook_service.
 FAILOVER_API_TARGET_NAMES = {'llm-a': 'llm:primary', 'llm-b': 'llm:secondary', 'transcriber': 'whisper'}

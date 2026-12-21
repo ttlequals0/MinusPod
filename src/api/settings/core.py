@@ -357,6 +357,7 @@ def _build_settings_payload():
     default_whisper_api_model = registry_default('whisper_api_model')
     default_whisper_language = registry_default('whisper_language')
     default_whisper_compute_type = registry_default('whisper_compute_type')
+    default_parakeet_quantization = registry_default('parakeet_quantization')
     default_vad_gap_enabled = registry_get_default('vad_gap_detection_enabled')
 
     default_vad_gap_start = registry_get_default('vad_gap_start_min_seconds')
@@ -368,6 +369,7 @@ def _build_settings_payload():
     whisper_api_model = common._setting_value(settings, 'whisper_api_model', default_whisper_api_model)
     whisper_language = common._setting_value(settings, 'whisper_language', default_whisper_language)
     whisper_compute_type = common._setting_value(settings, 'whisper_compute_type', default_whisper_compute_type)
+    parakeet_quantization = common._setting_value(settings, 'parakeet_quantization', default_parakeet_quantization)
     vad_gap_enabled_raw = common._setting_value(settings, 'vad_gap_detection_enabled', str(default_vad_gap_enabled).lower())
     vad_gap_enabled = str(vad_gap_enabled_raw).lower() in ('true', '1', 'yes')
     vad_gap_cut_speechless = coerce_bool_setting(common._setting_value(
@@ -925,6 +927,8 @@ def _build_settings_payload():
         'parakeetCpuWorkers': _sv('parakeet_cpu_workers', parakeet_cpu_workers),
         'parakeetCpuWorkersApplies': (
             whisper_backend == WHISPER_BACKEND_PARAKEET and device == 'cpu'),
+        'parakeetQuantization': _sv('parakeet_quantization', parakeet_quantization),
+        'parakeetQuantizationApplies': whisper_backend == WHISPER_BACKEND_PARAKEET,
         'whisperPoolEnabled': _sv('whisper_pool_enabled', whisper_pool_enabled),
         'whisperPoolMaxRequests': _sv('whisper_pool_max_requests', whisper_pool_max_requests),
         'whisperPoolMaxEpisodes': _sv('whisper_pool_max_episodes', whisper_pool_max_episodes),

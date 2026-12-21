@@ -104,7 +104,8 @@ class ParakeetBackend:
             # Only a failure of the model load itself says the recorded files are bad.
             raise protocol.BackendError(
                 'load', str(e), exc_type=type(e).__name__, model_file_error=_model_file_error(e)) from e
-        logger.info("Loaded Parakeet %s on %s (providers=%s)", PARAKEET_MODEL_NAME, device, providers)
+        logger.info("Loaded Parakeet %s on %s (quantization=%s, providers=%s)",
+                    PARAKEET_MODEL_NAME, device, quantization or 'fp32', providers)
         self._model = model
         return {'device': device, 'compute_type': quantization, 'fallback': None,
                 'providers': _encoder_providers(model)}
