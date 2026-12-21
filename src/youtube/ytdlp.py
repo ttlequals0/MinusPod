@@ -26,6 +26,7 @@ _booted = False
 _ensured_path: Path | None = None
 _baked_version: tuple[str, str | None] | None = None
 _baked_lock = threading.Lock()
+_warmup_thread: threading.Thread | None = None
 _fallback_for: Path | None = None
 _update_lock = threading.Lock()
 _warned_extra_args: set[str] = set()
@@ -148,9 +149,14 @@ def warm_baked_version() -> None:
 
 
 def start_baked_version_warmup() -> threading.Thread:
-    thread = threading.Thread(target=warm_baked_version, name='ytdlp-version-warmup', daemon=True)
-    thread.start()
-    return thread
+    """Start the version warm-up thread once per process; later calls return it."""
+    global _warmup_thread
+    with _baked_lock:
+        if _warmup_thread is None:
+            _warmup_thread = threading.Thread(
+                target=warm_baked_version, name='ytdlp-version-warmup', daemon=True)
+            _warmup_thread.start()
+        return _warmup_thread
 
 
 def _version_tuple(text: str | None) -> tuple:

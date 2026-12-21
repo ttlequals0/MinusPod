@@ -18,10 +18,12 @@ def _reset_module_state():
     ytdlp._baked_version = None
     ytdlp._booted = False
     ytdlp._fallback_for = None
+    ytdlp._warmup_thread = None
     yield
     ytdlp._baked_version = None
     ytdlp._booted = False
     ytdlp._fallback_for = None
+    ytdlp._warmup_thread = None
 
 
 class FakeStorage:
@@ -368,3 +370,12 @@ def test_status_after_warmup_makes_no_subprocess_call():
     with patch.object(subprocess, 'run') as run:
         assert ytdlp.status(db)['bakedVersion'] == '2026.10.20'
     run.assert_not_called()
+
+
+def test_warmup_starts_one_thread_per_process():
+    with patch.object(ytdlp, 'binary_version', return_value='2026.10.20') as probe:
+        first = ytdlp.start_baked_version_warmup()
+        second = ytdlp.start_baked_version_warmup()
+        first.join(5)
+    assert second is first
+    assert probe.call_count == 1
