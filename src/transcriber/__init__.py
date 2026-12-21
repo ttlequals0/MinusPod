@@ -733,6 +733,7 @@ class Transcriber:
             url: Audio file URL to check
             timeout: Request timeout in seconds
             user_agent: Sent instead of the download User-Agent when given
+            stream: Optional progress observer (begin/advance), see passthrough_stream
 
         Returns (available, error_message or None).
         """
@@ -778,13 +779,14 @@ class Transcriber:
         return True, None
 
     def download_audio(self, url: str, timeout: tuple = (10, 300),
-                       user_agent: str = None) -> str | None:
+                       user_agent: str = None, stream=None) -> str | None:
         """Download audio file from URL.
 
         Args:
             url: Audio file URL
             timeout: (connect_timeout, read_timeout) in seconds
             user_agent: Sent instead of the download User-Agent when given
+            stream: Optional progress observer (begin/advance), see passthrough_stream
 
         Raises:
             AudioTooLargeError: the enclosure exceeds the MAX_AUDIO_DOWNLOAD_MB
@@ -843,8 +845,12 @@ class Transcriber:
             started = time.monotonic()
             with tempfile.NamedTemporaryFile(delete=False, suffix='.mp3') as tmp:
                 temp_path = tmp.name
+                if stream is not None:
+                    stream.begin(temp_path, response.headers)
                 try:
-                    downloaded = stream_to_file_capped(response, tmp, max_bytes, progress=log_progress)
+                    downloaded = stream_to_file_capped(
+                        response, tmp, max_bytes, progress=log_progress,
+                        on_chunk=stream.advance if stream is not None else None)
                 except ResponseTooLargeError:
                     response.close()
                     raise ResponseTooLargeError(

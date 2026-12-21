@@ -24,13 +24,16 @@ from culvert_urls import remote_address, rewrite_feed_links, to_remote
 from api import apply_url_prefix, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, live_token_expiry
 import pairing_tokens
+import passthrough_stream
 from config import (
     FEED_REQUEST_TOUCH_INTERVAL_SECONDS,
     HTTP_MAX_REDIRECTS_FEED,
     HTTP_TIMEOUT_API,
     JIT_RETRY_COOLDOWN_SECONDS,
     MAX_EPISODE_RETRIES,
+    PROCESSING_MODE_PASSTHROUGH,
     episode_matches_feed_filters,
+    resolve_processing_mode,
     resolve_jit_blocked_user_agents,
     user_agent_is_jit_blocked,
 )
@@ -496,6 +499,21 @@ def _note_episode_fetch(slug, episode_id):
         feed_logger.debug(f"[{slug}:{episode_id}] fetch not recorded: {exc}")
 
 
+def _live_passthrough_response(slug, episode_id, entry):
+    """200 following a pass-through download in progress, or None for the usual 503."""
+    entry.wait_decided(passthrough_stream.FIRST_BYTES_WAIT_SECONDS)
+    reader = entry.claim(_is_client_fetch())
+    if reader is None:
+        passthrough_stream.abandon(slug, episode_id, entry)
+        return None
+    feed_logger.info(f"[{slug}:{episode_id}] Streaming pass-through download live")
+    _record_download(slug, episode_id)
+    return Response(
+        entry.follow(reader), status=200, mimetype='audio/mpeg',
+        headers={'Content-Length': str(entry.length), 'Accept-Ranges': 'none',
+                 'Cache-Control': 'no-store'})
+
+
 def _local_original_response(slug, episode_id, requested_version=None):
     """200 with the best available audio for a local-feed episode that isn't PROCESSED right now.
 
@@ -944,15 +962,30 @@ def register_routes(app):
         if serves_own_audio:
             _stamp_jit_play(slug, episode_id, episode)
 
+        # A plain GET of a pass-through episode can follow the download live.
+        live = None
+        if (request.method == 'GET' and 'Range' not in request.headers and not serves_own_audio
+                and resolve_processing_mode(podcast, episode) == PROCESSING_MODE_PASSTHROUGH):
+            live = passthrough_stream.expect(slug, episode_id)
+
         # Start background processing (non-blocking)
-        started, reason = start_background_processing(
-            slug, episode_id, original_url, episode_title,
-            podcast_name, episode_description, episode_artwork_url,
-            published_at=ep_data.get('published')
-        )
+        started = False
+        try:
+            started, reason = start_background_processing(
+                slug, episode_id, original_url, episode_title,
+                podcast_name, episode_description, episode_artwork_url,
+                published_at=ep_data.get('published')
+            )
+        finally:
+            if live is not None and not started:
+                passthrough_stream.abandon(slug, episode_id, live)
 
         if started:
             feed_logger.info(f"[{slug}:{episode_id}] Started background processing")
+            if live is not None:
+                live_response = _live_passthrough_response(slug, episode_id, live)
+                if live_response is not None:
+                    return live_response
             if serves_own_audio:
                 original_response = _routes._local_original_response(slug, episode_id, requested_version)
                 if original_response is not None:
