@@ -350,3 +350,57 @@ def test_boundary_passes_leave_a_released_gap_one_marker_after_a_dai_merge():
         assert len(after) == 1
         assert not after[0].get('held_for_review')
         assert not after[0].get('transcript_differential_uncorroborated')
+
+
+def _diff_held(ad):
+    return dict(ad, held_for_review=True, was_cut=False, hold_reason='differential_uncorroborated',
+                differential_uncorroborated=True)
+
+
+def test_releasing_one_hold_flag_keeps_the_other_hold():
+    from ad_detector import _set_hold
+    marker = _diff_held(_held_marker())
+    marker['hold_reason'] = HOLD_REASON_TRANSCRIPT_DIFFERENTIAL
+    _set_hold(marker, 'transcript_differential_uncorroborated', False)
+    assert marker['held_for_review'] is True and marker['was_cut'] is False
+    assert marker['hold_reason'] == 'differential_uncorroborated'
+    _set_hold(marker, 'differential_uncorroborated', False)
+    assert not {'held_for_review', 'hold_reason', 'was_cut'} & set(marker)
+
+
+def test_gap_released_into_a_marker_with_a_differential_hold_keeps_that_hold():
+    later = _diff_held(_claude(150.0, 205.0))
+    earlier = _diff_held(_claude(90.0, 160.0))
+    for ads in ([_gap(100.0, 200.0), later], [earlier, _gap(100.0, 200.0)]):
+        merged = _merge(ads)
+        assert len(merged) == 1
+        assert merged[0]['differential_uncorroborated'] is True
+        assert is_pending_review(merged[0]) is True
+        assert 'transcript_differential_uncorroborated' not in merged[0]
+
+
+def test_gap_does_not_fold_into_a_neighbour_that_corroborates_nothing():
+    weak = {'start': 101.0, 'end': 102.0, 'confidence': 0.9, 'reason': 'Other language',
+            'detection_stage': 'language', 'category': 'sponsor'}
+    merged = _merge([_gap(100.0, 200.0), weak, _claude(106.0, 136.0), _claude(165.0, 195.0)])
+    weak_out = [m for m in merged if m['detection_stage'] == 'language']
+    assert len(weak_out) == 1
+    assert (weak_out[0]['start'], weak_out[0]['end']) == (101.0, 102.0)
+    assert TRANSCRIPT_SPAN not in weak_out[0]
+    assert not any(m.get('held_for_review') for m in merged)
+    assert sorted((m['start'], m['end']) for m in merged if m['detection_stage'] == 'claude') == [
+        (106.0, 136.0), (165.0, 195.0)]
+
+
+def test_released_gap_with_no_qualifying_overlap_stays_held():
+    weak = {'start': 101.0, 'end': 102.0, 'confidence': 0.9, 'reason': 'Other language',
+            'detection_stage': 'language', 'category': 'sponsor'}
+    merged = _merge([_gap(100.0, 200.0), weak])
+    held = [m for m in merged if m.get('transcript_differential_uncorroborated')]
+    assert len(held) == 1 and (held[0]['start'], held[0]['end']) == (100.0, 200.0)
+
+
+def test_zero_length_gap_is_not_released():
+    gap = _held_marker(start=150.0, end=150.0)
+    merged = _merge([gap, _claude(140.0, 160.0)])
+    assert any(m.get('transcript_differential_uncorroborated') for m in merged)

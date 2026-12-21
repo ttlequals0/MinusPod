@@ -676,6 +676,8 @@ def _released_gap_keys(ads: list[dict]) -> set:
             continue
         span = gap.get(TRANSCRIPT_SPAN) or gap
         lo, hi = float(span['start']), float(span['end'])
+        if hi <= lo:
+            continue
         one_span = [{'start': lo, 'end': hi}]
         if any(spans_overlapping(one_span, d['start'], d['end'], min_fraction_of='span')
                for d in detections):
@@ -688,6 +690,12 @@ def _released_gap_keys(ads: list[dict]) -> set:
         if covered >= 0.5 * (hi - lo):
             keys.add((lo, hi))
     return keys
+
+
+def _corroborates_gap(marker: dict) -> bool:
+    """Whether a marker carries a stage that can release a held transcript gap."""
+    return bool(_corroborating_stages(marker) & _HOLD_RELEASES[TRANSCRIPT_DIFF_FLAG].stages
+                or is_cue_backed(marker))
 
 
 def _hold_released(flag: str, held: dict, other: dict, stages: set, segments=None) -> bool:
@@ -705,8 +713,14 @@ def _set_hold(marker: dict, flag: str, held: bool) -> None:
         marker.update({flag: True, 'held_for_review': True, 'was_cut': False,
                        'hold_reason': _HOLD_RELEASES[flag].hold_reason})
     else:
-        for key in (flag, 'held_for_review', 'hold_reason', 'was_cut'):
-            marker.pop(key, None)
+        marker.pop(flag, None)
+        remaining = [f for f in _HOLD_RELEASES if marker.get(f)]
+        if remaining:
+            marker.update({'held_for_review': True, 'was_cut': False,
+                           'hold_reason': _HOLD_RELEASES[remaining[0]].hold_reason})
+        else:
+            for key in ('held_for_review', 'hold_reason', 'was_cut'):
+                marker.pop(key, None)
 
 
 def _advisory_pattern_span(ad: dict) -> bool:
@@ -3466,7 +3480,8 @@ class AdDetector:
                     held, other = (last, current) if td_last else (current, last)
                     span = held.get(TRANSCRIPT_SPAN) or held
                     if not ((float(span['start']), float(span['end'])) in released_gaps
-                            and ranges_overlap(held['start'], held['end'], other['start'], other['end'])):
+                            and ranges_overlap(held['start'], held['end'], other['start'], other['end'])
+                            and _corroborates_gap(other)):
                         merged.append(_with_category_span(current.copy()))
                         continue
                 note_fold(last, current)
@@ -3592,6 +3607,22 @@ class AdDetector:
                     _set_hold(last, TRANSCRIPT_DIFF_FLAG, False)
             else:
                 merged.append(_with_category_span(current.copy()))
+
+        # A released gap no neighbour folded stands down for an overlapping detection that
+        # corroborates it: that detection cuts on its own span, never the gap's.
+        for gap in [m for m in merged if m.get(TRANSCRIPT_DIFF_FLAG)]:
+            span = gap.get(TRANSCRIPT_SPAN) or gap
+            if (float(span['start']), float(span['end'])) not in released_gaps:
+                continue
+            owner = next((m for m in merged if m is not gap and not m.get(TRANSCRIPT_DIFF_FLAG)
+                          and ranges_overlap(gap['start'], gap['end'], m['start'], m['end'])
+                          and _corroborates_gap(m)
+                          and (action_map is None
+                               or effective_resolved_action(m, action_map)
+                               == effective_resolved_action(gap, action_map))), None)
+            if owner is not None:
+                carry_transcript_span(owner, gap)
+                merged.remove(gap)
 
         merged = self._merge_overlapping_accepted_duplicates(merged, action_map=action_map)
 
