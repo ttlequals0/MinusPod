@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- Audiobookshelf sync has an **Update the limit on existing podcasts** switch (off by default). It sends **Max episodes to keep in Audiobookshelf** to the podcasts sync already manages, once when turned on and again when the number changes. Before, the number was only part of the request that creates a podcast, where Audiobookshelf 3.0.0 ignores it. Sending the number overwrites a limit set for a podcast in Audiobookshelf; a limit changed there afterwards stays until the number changes in MinusPod. API: `updateMaxEpisodes` in `/api/v1/settings/audiobookshelf`.
+
 ## [2.105.3] - 2026-12-21
 
 ### Changed

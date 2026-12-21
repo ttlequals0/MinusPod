@@ -1061,12 +1061,14 @@ TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
 )"""
 
 # Audiobookshelf sync: the podcast created per feed, and the episodes already handed over.
+# max_episodes_to_keep is the limit last sent to the existing podcast, NULL when none was.
 TABLE_DDL['abs_podcasts'] = """CREATE TABLE IF NOT EXISTS abs_podcasts (
     slug TEXT PRIMARY KEY,
     library_item_id TEXT NOT NULL,
     library_id TEXT NOT NULL,
     feed_url TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    max_episodes_to_keep INTEGER
 )"""
 TABLE_DDL['abs_pushed'] = """CREATE TABLE IF NOT EXISTS abs_pushed (
     slug TEXT NOT NULL,

@@ -34,6 +34,24 @@ def test_upgrade_creates_tables_and_column_and_loses_no_rows(tmp_path):
     Database._instance = None  # type: ignore[attr-defined]
 
 
+def test_upgrade_adds_the_applied_limit_to_existing_rows(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    db = Database(data_dir=str(tmp_path))
+    db.create_podcast('example-podcast', 'https://example.com/a.xml')
+    db.abs_save_podcast('example-podcast', 'li_1', 'lib_p', 'https://pods.example.com/example-podcast')
+    conn = db.get_connection()
+    conn.execute('ALTER TABLE abs_podcasts DROP COLUMN max_episodes_to_keep')
+    conn.commit()
+    Database._instance = None  # type: ignore[attr-defined]
+    upgraded = Database(data_dir=str(tmp_path))
+    row = upgraded.abs_podcast_rows()[0]
+    assert (row['library_item_id'], row['max_episodes_to_keep']) == ('li_1', None)
+    upgraded.abs_set_max_episodes('example-podcast', 0)
+    Database._instance = None  # type: ignore[attr-defined]
+    assert Database(data_dir=str(tmp_path)).abs_podcast_rows()[0]['max_episodes_to_keep'] == 0
+    Database._instance = None  # type: ignore[attr-defined]
+
+
 def test_rows_survive_a_restart(tmp_path):
     Database._instance = None  # type: ignore[attr-defined]
     db = Database(data_dir=str(tmp_path))
@@ -79,6 +97,7 @@ def test_export_carries_user_settings_and_the_key_but_not_run_state(db):
     set_or_clear_secret(db, 'abs_api_key', 'example-token')
     settings = config_transfer.export_config(db, '2.98.2')['settings']
     assert settings['abs_library_id'] == 'lib_p' and settings['abs_remove_on_delete'] in (False, 'false')
+    assert settings['abs_update_max_episodes'] in (False, 'false')
     assert 'abs_api_key' in settings
     assert not set(STATE_KEYS) & set(settings)
 
@@ -93,6 +112,7 @@ def test_run_state_is_registered_and_not_resettable():
     ('abs_max_episodes_to_keep', '0', '-1'),
     ('abs_enabled', 'true', 'yes'),
     ('abs_remove_on_delete', 'false', '1'),
+    ('abs_update_max_episodes', 'true', '1'),
 ])
 def test_validators(key, good, bad):
     validator = SETTINGS_REGISTRY[key].validator
@@ -104,6 +124,7 @@ def test_registry_defaults():
     assert registry_default('abs_sync_subscribed') == 'true'
     assert registry_default('abs_sync_local') == 'false'
     assert registry_default('abs_max_episodes_to_keep') == '0'
+    assert registry_default('abs_update_max_episodes') == 'false'
 
 
 def test_candidate_query_needs_a_kind_and_returns_nothing_for_an_empty_database(db):

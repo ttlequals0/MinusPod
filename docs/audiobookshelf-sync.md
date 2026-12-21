@@ -17,6 +17,7 @@ Send your MinusPod feeds to an Audiobookshelf podcast library.
 - [When it runs](#when-it-runs)
 - [Changing the feed address or key](#changing-the-feed-address-or-key)
 - [Local or remote addresses](#local-or-remote-addresses)
+- [Changing the episode limit](#changing-the-episode-limit)
 - [Deleting a feed](#deleting-a-feed)
 - [Podcasts that already exist](#podcasts-that-already-exist)
 - [Changing the server or library](#changing-the-server-or-library)
@@ -54,8 +55,9 @@ The settings and actions are also in the REST API; see [API](#api).
 7. Under **Library**, choose the **Podcast library**. When the library has more than one folder, choose the **Folder** too. A library with a single folder is filled in for you.
 8. Under **Feeds to sync**, tick the kinds to send: **Subscribed** (Default: on), **YouTube** (Default: on) and **Local** (Default: off). A recents feed is never sent.
 9. Set **Max episodes to keep in Audiobookshelf**, 0 to 1000 (Default: 0). 0 keeps all episodes. Audiobookshelf applies the limit, not MinusPod.
-10. Decide on **Remove from Audiobookshelf when a feed is deleted** (Default: off). See [Deleting a feed](#deleting-a-feed).
-11. Turn on **Enable Audiobookshelf sync** (Default: off) and select **Save**. Turning sync on records the start time; only episodes that finish after it are sent.
+10. Decide on **Update the limit on existing podcasts** (Default: off). See [Changing the episode limit](#changing-the-episode-limit).
+11. Decide on **Remove from Audiobookshelf when a feed is deleted** (Default: off). See [Deleting a feed](#deleting-a-feed).
+12. Turn on **Enable Audiobookshelf sync** (Default: off) and select **Save**. Turning sync on records the start time; only episodes that finish after it are sent.
 
 Turning sync off and on again records a new start time. Episodes that finished while it was off are not sent.
 
@@ -96,7 +98,7 @@ An enabled instance runs a pass about once a minute on the leader worker. A pass
 
 A pass:
 
-1. Removes or updates podcasts for deleted feeds and changed feed URLs.
+1. Removes or updates podcasts for deleted feeds, changed feed URLs and, when you turned that on, a changed episode limit.
 2. Creates missing podcasts and sends the episodes Audiobookshelf does not have. The library's podcast list is fetched at most once per pass.
 
 The result of a manual run reads, for example, "Synced: 2 podcasts added, 5 episodes sent, 1 podcast updated." or "Nothing to sync."
@@ -112,6 +114,17 @@ Under **Feed addresses**, **Addresses to send to Audiobookshelf** is **Local add
 - Changing the choice updates the feed URL of podcasts already created at the next pass.
 - When Culvert is off or has no usable address, a target set to remote creates, fixes and removes nothing, and shows a warning. It does not fall back to local addresses. Turn Culvert on, or choose local addresses.
 
+## Changing the episode limit
+
+**Update the limit on existing podcasts** (Default: off) sends **Max episodes to keep in Audiobookshelf** to the podcasts sync manages, both created and adopted. Without it, MinusPod sends the number only in the request that creates a podcast. Audiobookshelf 3.0.0 ignores it there and starts every new podcast with no limit, so turn this on if you want the number to take effect.
+
+- MinusPod remembers the number it last sent to each existing podcast and sends the current one when the two differ. Turning the switch on therefore updates every podcast that was never sent the number, and a newly created or adopted podcast is updated on the next pass. 0 is sent too and removes the limit.
+- **Sending a number overwrites a limit you set for that podcast in Audiobookshelf.** MinusPod does not check the value in between, so a limit you change in Audiobookshelf afterwards stays until you change the number in MinusPod.
+- Turning the switch off stops the updates and leaves the limits in Audiobookshelf as they are. If you change the number while it is off, the new number is sent when you turn it on again.
+- Excluded feeds, feeds of a kind that is not ticked and feeds waiting for deletion are skipped. They are updated if they are synced again.
+
+The limit does not remove episodes at once. Audiobookshelf 3.0.0 checks it only after downloading an episode that its own scheduled feed check found, and then removes one episode, the oldest. An episode sent by MinusPod does not trigger that cleanup.
+
 ## Deleting a feed
 
 - With **Remove from Audiobookshelf when a feed is deleted** off (Default: off), deleting a feed in MinusPod leaves its podcast in Audiobookshelf untouched. MinusPod forgets it created it.
@@ -126,7 +139,7 @@ A podcast that you delete in Audiobookshelf is created again, and its eligible e
 
 ## Changing the server or library
 
-MinusPod remembers which podcasts it created and which episodes it handed over. Changing the server URL or the library clears that memory. The old server and library are left untouched. On the next pass MinusPod treats everything as new. It adopts a podcast with the same feed URL in the new library, creates the rest, then sends the episodes that finished after sync was turned on. Changing only the folder does not clear it.
+MinusPod remembers which podcasts it created, the episode limit it sent to them and which episodes it handed over. Changing the server URL or the library clears that memory. The old server and library are left untouched. On the next pass MinusPod treats everything as new. It adopts a podcast with the same feed URL in the new library, creates the rest, then sends the episodes that finished after sync was turned on. Changing only the folder does not clear it.
 
 ## Status and troubleshooting
 
