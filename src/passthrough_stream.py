@@ -177,11 +177,15 @@ class StreamFollower:
         self._sent += len(chunk)
         return chunk
 
-    def close(self):
-        """Wake a blocked reader and free the handle; safe from any thread, idempotent."""
+    def interrupt(self):
+        """Wake a blocked __next__ from another thread; the fd stays open until close()."""
         with self._entry.cond:
             self._closed = True
             self._entry.cond.notify_all()
+
+    def close(self):
+        """Free the handle; idempotent."""
+        self.interrupt()
         with self._io:
             self._reader.close()
 

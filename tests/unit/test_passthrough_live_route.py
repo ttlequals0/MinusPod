@@ -341,7 +341,8 @@ def test_a_feed_that_is_not_pass_through_is_untouched(world):
 @pytest.mark.parametrize('result', [(False, 'queue_busy:x:y'), (False, 'already_processing')])
 def test_a_refused_start_leaves_no_entry_behind(world, result):
     with patch('main_app.processing.start_background_processing', return_value=result), \
-         patch('main_app.routes.status_service'), app.test_client() as client:
+         patch('main_app.routes.status_service', get_queue_position=MagicMock(return_value=1)), \
+         app.test_client() as client:
         client.get(URL)
     assert ps._entries == {}
 
@@ -349,7 +350,10 @@ def test_a_refused_start_leaves_no_entry_behind(world, result):
 def test_an_exception_while_starting_leaves_no_entry_behind(world):
     with patch('main_app.processing.start_background_processing', side_effect=RuntimeError('boom')), \
          app.test_client() as client:
-        client.get(URL)
+        try:
+            client.get(URL)
+        except RuntimeError:  # propagates when another module enabled exception propagation
+            pass
     assert ps._entries == {}
 
 

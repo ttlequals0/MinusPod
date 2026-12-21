@@ -495,3 +495,30 @@ def test_local_requests_are_unchanged(auth, public, name):
     expected = 200 if (not auth or valid) else 401
     assert feed.status_code == expected
     assert audio.status_code == expected
+
+
+def test_close_during_a_blocked_generator_body_closes_it_once_without_errors(caplog):
+    release, entered, closed = threading.Event(), threading.Event(), []
+
+    def body():
+        try:
+            entered.set()
+            release.wait(5)
+            yield b'late'
+        finally:
+            closed.append(1)
+
+    caplog.set_level(logging.DEBUG, logger='podcast.culvert')
+    resp = cd.DispatchResponse(200, source=(it := body()), iterable=it)
+    out = []
+    reader = threading.Thread(target=lambda: out.extend(resp))
+    reader.start()
+    assert entered.wait(5)
+    closer = threading.Thread(target=resp.close)
+    closer.start()
+    release.set()
+    closer.join(5)
+    reader.join(5)
+    assert not reader.is_alive() and not closer.is_alive()
+    assert closed == [1]
+    assert 'failed' not in caplog.text

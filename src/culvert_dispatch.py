@@ -165,8 +165,7 @@ class DispatchResponse:
         with self._lock:
             if self._closed:
                 return None
-        # Outside the lock: a body that blocks must not stop close() from waking it.
-        return next(self._source, None)
+            return next(self._source, None)
 
     def _chunks(self):
         try:
@@ -197,6 +196,13 @@ class DispatchResponse:
 
     def close(self):
         """Stop the stream and release the app's iterable; safe to call more than once."""
+        # A body that can block in next() wakes it first, since next() holds the lock below.
+        interrupt = getattr(self._iterable, 'interrupt', None)
+        if interrupt is not None:
+            try:
+                interrupt()
+            except Exception as exc:
+                logger.warning('Culvert response interrupt failed: %s', redact_exc(exc, 200))
         with self._lock:
             if self._closed:
                 return
