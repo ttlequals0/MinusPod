@@ -6,7 +6,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('episode_lookup_cache_test_', reset_storage=True)
+_test_data_dir = bootstrap('episode_lookup_cache_test_')
 
 from main_app import routes  # noqa: E402
 from main_app.shared_state import (  # noqa: E402

@@ -8,7 +8,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 from utils.episode_paths import episode_relative_path, published_episode_version
 
-_test_data_dir = bootstrap('local_jit_test_', reset_storage=True)
+_test_data_dir = bootstrap('local_jit_test_')
 
 import main_app.processing as processing  # noqa: E402
 from main_app.pipeline import common, transcribe

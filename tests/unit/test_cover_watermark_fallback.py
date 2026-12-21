@@ -10,7 +10,7 @@ from PIL import Image
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('cover_fallback_test_', reset_storage=True)
+_test_data_dir = bootstrap('cover_fallback_test_')
 
 import main_app.routes as routes_mod  # noqa: E402
 from main_app import app  # noqa: E402

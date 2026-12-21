@@ -9,7 +9,7 @@ import feedparser
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('local_feed_builder_test_', reset_storage=True)
+_test_data_dir = bootstrap('local_feed_builder_test_')
 
 import main_app.feeds as mf  # noqa: E402
 import local_feed_builder  # noqa: E402

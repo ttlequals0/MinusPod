@@ -6,7 +6,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-bootstrap('publisher_assets_test_', reset_storage=True)
+bootstrap('publisher_assets_test_')
 
 from config import resolve_use_publisher_assets  # noqa: E402
 from main_app import db, storage  # noqa: E402
