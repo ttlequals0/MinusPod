@@ -15,11 +15,11 @@ class TestClientRebuildUsesFreshSettings(unittest.TestCase):
         self.db.set_setting('llm_provider', 'ollama')
         self.db.set_setting('ollama_num_ctx', '8192')
         self.db.set_setting('provider_config_revision', '1')
-        llm_client._client_cache.clear()
-        llm_client._circuit_breakers.clear()
-        llm_client.clear_settings_cache()
+        self._reset_caches()
+        self.addCleanup(self._reset_caches)
 
-    def tearDown(self):
+    @staticmethod
+    def _reset_caches():
         llm_client._client_cache.clear()
         llm_client._circuit_breakers.clear()
         llm_client.clear_settings_cache()
@@ -38,6 +38,22 @@ class TestClientRebuildUsesFreshSettings(unittest.TestCase):
         self.assertIsNot(first, second)
         self.assertEqual(second._ollama_num_ctx, 32768)
         self.assertEqual(second._config_revision, '2')
+
+    def test_cross_worker_endpoint_change_replaces_the_old_entry(self):
+        self.db.set_setting('llm_provider', 'openai-compatible')
+        self.db.set_setting('openai_base_url', 'http://old.example.com/v1')
+        llm_client.clear_settings_cache()
+        first = llm_client.get_client_for_provider('openai-compatible')
+        old_keys = set(llm_client._client_cache)
+
+        self.db.set_setting('openai_base_url', 'http://new.example.com/v1')
+        self.db.set_setting('provider_config_revision', '2')
+        llm_client._provider_cache.delete('provider_config_revision')
+
+        second = llm_client.get_client_for_provider('openai-compatible')
+        self.assertIsNot(first, second)
+        self.assertIn('new.example.com', second.base_url)
+        self.assertFalse(old_keys & set(llm_client._client_cache))
 
     def test_fast_path_does_not_clear_settings_cache_or_rebuild(self):
         first = llm_client.get_client_for_provider('ollama')

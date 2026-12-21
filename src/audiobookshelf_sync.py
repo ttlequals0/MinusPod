@@ -429,7 +429,7 @@ def _identity(snap) -> str:
 
 
 def _limit_due(snap, live: list[dict], kinds: set[str]) -> set[str]:
-    """Slugs of synced feeds whose podcast was last sent another episode limit, or none; empty while the switch is off."""
+    """Synced feeds whose last-sent limit differs from the setting; empty while the switch is off."""
     if not registry_bool(snap, 'abs_update_max_episodes'):
         return set()
     keep = registry_int(snap, 'abs_max_episodes_to_keep')

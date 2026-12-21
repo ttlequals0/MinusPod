@@ -2327,7 +2327,9 @@ def get_client_for_provider(provider_key: str, base_url: str | None = None,
         # Another worker's save does not clear this worker's cache; read fresh before building.
         clear_settings_cache()
         revision = _provider_config_revision()
-        cache_key = _resolve_cache_key(provider_key, base_url, credential_slot)
+        stale_key, cache_key = cache_key, _resolve_cache_key(provider_key, base_url, credential_slot)
+        if cache_key != stale_key:
+            _client_cache.pop(stale_key, None)
 
         if cached is not None:
             # Replace the entry, but do not close the old client here: another
