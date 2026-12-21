@@ -167,10 +167,10 @@ that have dropped out of the source feed.
 
 ## Tags from the source feed
 
-A served feed keeps every tag of the source feed that MinusPod does not generate
-itself, on the channel and on each episode: `itunes:season`, `itunes:title`,
-`podcast:season`, `podcast:person`, `dc:creator`, categories, custom namespaces and
-the rest, with their attributes and nested elements. A player can then group
+A served feed keeps every source feed tag that MinusPod does not generate
+itself, on the channel and on each episode. That includes `itunes:season`,
+`itunes:title`, `podcast:season`, `podcast:person`, `dc:creator`, categories, custom
+namespaces and the rest, with their attributes and nested elements. A player can then group
 episodes by season and show the same credits as in the source feed.
 
 MinusPod rewrites these itself, so they are not copied: the title, link,
@@ -184,7 +184,7 @@ Tags that point at the original audio or at the original feed are removed.
 
 - An episode keeps at most 64 KiB of extra tags. A larger set is left out for that episode.
 - Episodes that have left the source feed keep the tags stored at the last refresh.
-- The tags appear on the next refresh of the feed. Until then an episode already stored shows none.
+- An episode stored before this behavior shows no extra tags until the next refresh, and only gets them if it is still in the source feed.
 
 ## LLM Cost and Model-Usage Stats API
 

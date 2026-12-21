@@ -61,9 +61,9 @@ Every Podcast Namespace tag falls into one of four buckets:
 
 ### Passed through from the original feed
 
-Everything MinusPod does not generate itself is copied from the original feed, on the channel and on each episode. That includes tags this page does not list, tags from other namespaces and custom ones, with their attributes and nested elements. The served feed's root element declares the namespaces they use. The exceptions are the regenerated and stripped tags below and the items MinusPod owns. On the channel and each episode those are the title, link, description, `guid`, `pubDate`, `enclosure`, artwork and the regenerated build date and generator. Per episode they also include `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType` and `itunes:explicit`.
+Everything MinusPod does not generate itself is copied from the original feed, on the channel and on each episode. That includes tags this page does not list, tags from other namespaces and custom ones, with their attributes and nested elements. The served feed's root element declares the namespaces they use. The exceptions are the regenerated and stripped tags below and the items MinusPod owns. MinusPod owns the title, link, description, `guid`, `pubDate`, `enclosure`, artwork and the regenerated build date and generator, on the channel and on each episode. Per episode it also owns `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType` and `itunes:explicit`.
 
-An episode's extra tags are limited to 64 KiB. Past that, MinusPod serves the episode without them. Episodes that have left the source feed keep the tags stored at the last refresh.
+An episode's extra tags are limited to 64 KiB. Past that, MinusPod serves the episode without them. Episodes that have left the source feed keep the tags stored at the last refresh. An episode stored earlier gets its tags at its next refresh, if it is still in the source feed.
 
 These stay accurate after ad removal:
 
