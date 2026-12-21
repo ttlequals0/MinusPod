@@ -89,7 +89,7 @@ When you request an episode that needs processing (for which episodes a feed lis
 2. If the queue is busy and the episode gets queued behind another, it returns HTTP 503 with `Retry-After: 60`
 3. Once processed, subsequent requests serve the stored file directly from disk
 
-The exception is a pass-through episode: the first plain GET, when the upstream audio is an MP3 with a known length, is streamed while MinusPod downloads and saves it. A byte-range request, a second listener during the download, non-MP3 audio and feeds that require approval still get the 503 above. See [Workflows](workflows.md).
+A pass-through episode is handled differently. The first GET without a byte range, when the upstream audio is an MP3 with a known length, is streamed while MinusPod downloads and saves it. A byte-range request, a second listener during the download, non-MP3 audio and feeds that require approval still get the 503 above. See [Workflows](workflows.md).
 
 HEAD requests (sent by podcast apps like Pocket Casts during feed refresh) proxy headers from the upstream audio source without triggering processing, so feed refreshes cannot flood the queue.
 

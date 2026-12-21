@@ -93,7 +93,7 @@ Both variables apply to feed source URLs only (adding, editing, importing and re
 
 ### When episodes appear in the feed
 
-A subscribed feed lists an episode as soon as MinusPod discovers it, before it is processed. The enclosure points at MinusPod, so playing or downloading an episode that is not processed yet starts processing on demand, even on a feed with auto-process off. The app gets HTTP 503 with a `Retry-After` header until the cut is ready, then the file. A pass-through episode is the exception: the first plain GET is streamed while MinusPod downloads and saves the MP3, and a byte-range request, a second listener, non-MP3 audio or a feed that requires approval still gets the 503. See [How It Works > Processing Queue](how-it-works.md#processing-queue).
+A subscribed feed lists an episode as soon as MinusPod discovers it, before it is processed. The enclosure points at MinusPod, so playing or downloading an episode that is not processed yet starts processing on demand, even on a feed with auto-process off. The app gets HTTP 503 with a `Retry-After` header until the cut is ready, then the file. A pass-through episode usually skips the wait, because MinusPod streams the publisher's MP3 to the first request while it saves the file. [Workflows](workflows.md) lists the cases that still wait. See [How It Works > Processing Queue](how-it-works.md#processing-queue).
 
 | Setting | Where | Effect |
 |---|---|---|
