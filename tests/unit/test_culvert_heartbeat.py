@@ -85,8 +85,11 @@ class SlowWs:
         self.send_delay = send_delay
         self.inbound = queue.Queue()
         self.closed = threading.Event()
+        self.gate = threading.Event()
+        self.gate.set()
 
     def send(self, data):
+        self.gate.wait(5.0)
         time.sleep(self.send_delay)
         self.sent.append(data)
 
@@ -109,13 +112,15 @@ def make_session(ws, interval):
 
 
 def test_ping_overtakes_a_backlog_without_reordering_streams():
-    ws = SlowWs(send_delay=0.02)
+    ws = SlowWs(send_delay=0)
+    ws.gate.clear()  # hold the writer so the backlog exists when the ping is asked for
     session = make_session(ws, 1)
     streams = [SimpleNamespace(cancelled=False) for _ in range(2)]
     for i in range(40):
         for n, stream in enumerate(streams):
             session._out.put((stream, 's%d-%02d' % (n, i)))
     session._heartbeat(time.monotonic(), 1)
+    ws.gate.set()
     wait_for(lambda: len(ws.sent) == 81, 5.0, 'backlog drained')
     assert 'ping' in ws.sent[:4]
     assert not ws.closed.is_set()
