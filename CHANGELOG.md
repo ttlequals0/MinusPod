@@ -8,6 +8,21 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.105.3] - 2026-12-21
+
+### Changed
+
+- Served feeds now pass through source feed tags MinusPod does not rewrite, on the channel and on each episode, with their attributes and nested elements. That includes `itunes:season`, `podcast:season`, `podcast:person`, `dc:creator`, categories and custom namespaces, so a player can group episodes by season and show the same credits as the source feed. MinusPod still writes the title, link, description, `guid`, `pubDate`, enclosure, artwork, `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType`, `itunes:explicit` and the transcript and chapters links itself. A `guid` keeps its `isPermaLink` attribute. An episode keeps at most 64 KiB of extra tags, and a larger set is left out for that episode (#1257).
+- Tags that point at the original audio or the original feed are removed, because following them would bypass ad removal or move subscribers away. [Podcasting 2.0](https://minuspod.app/docs/podcasting-2.0/) lists them.
+- Episodes that have left the source feed serve the tags stored at the last refresh. Existing episodes get their tags at their next refresh while they are still in the source feed. Stored episodes now also carry `itunes:explicit` and `itunes:image`.
+- The help text under the Ollama context window field recommends 32768 or higher. It said 8192.
+- The AdSieve sections in Settings and Stats show a Beta badge, like Culvert, in place of "(Beta)" in the title.
+
+### Fixed
+
+- The Parakeet model download is pinned to a fixed revision (tag `onnx-asr-v0.13` of `istupakov/parakeet-tdt-0.6b-v3-onnx`). The 2026-12-20 export of the model gives garbled, truncated transcripts on some CPUs when its INT8 files are used. An install that holds another revision switches to the pinned one in the background after its next model load, then reloads the model. An install already on the pinned revision never contacts the model hub. The weekly check for a newer export is gone.
+- An install that already downloaded the newer export keeps transcribing with it until that switch completes, which takes one model load. Episodes transcribed on CPU or in the Mac app between 2026-12-20 and the upgrade may have poor transcripts, and you can reprocess them.
+
 ## [2.105.1] - 2026-12-20
 
 ### Added
