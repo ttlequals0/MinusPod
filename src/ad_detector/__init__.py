@@ -684,10 +684,7 @@ def _released_gap_keys(ads: list[dict]) -> set:
         # Pieces count together only when mostly inside the gap.
         pieces = sorted((max(d['start'], lo), min(d['end'], hi)) for d in detections
                         if spans_overlapping(one_span, d['start'], d['end'], min_fraction_of='query'))
-        covered, cursor = 0.0, lo
-        for start, end in pieces:
-            covered += max(0.0, end - max(start, cursor))
-            cursor = max(cursor, end)
+        covered = sum(b - a for a, b in merge_runs(pieces))
         if covered >= 0.5 * (hi - lo):
             keys.add((lo, hi))
     return keys
@@ -3468,7 +3465,7 @@ class AdDetector:
                 if release_transcript:
                     held, other = (last, current) if td_last else (current, last)
                     span = held.get(TRANSCRIPT_SPAN) or held
-                    if not (released_gaps and (float(span['start']), float(span['end'])) in released_gaps
+                    if not ((float(span['start']), float(span['end'])) in released_gaps
                             and ranges_overlap(held['start'], held['end'], other['start'], other['end'])):
                         merged.append(_with_category_span(current.copy()))
                         continue

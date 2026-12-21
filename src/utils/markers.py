@@ -1118,6 +1118,11 @@ def reviewer_independent_spans(ad: dict, min_conf: float) -> list[tuple[float, f
     return spans
 
 
+def transcript_gap_differs(a: dict, b: dict) -> bool:
+    """Whether exactly one of two markers is a held transcript gap."""
+    return bool(a.get(TRANSCRIPT_DIFF_FLAG)) != bool(b.get(TRANSCRIPT_DIFF_FLAG))
+
+
 def union_cover(spans, start: float, end: float,
                 gap_tol: float = COVERAGE_GAP_TOLERANCE,
                 edge_tol: float = EDGE_TOLERANCE) -> tuple[float | None, float | None]:
