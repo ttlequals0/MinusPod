@@ -61,7 +61,7 @@ Every Podcast Namespace tag falls into one of four buckets:
 
 ### Passed through from the original feed
 
-Everything MinusPod does not generate itself is copied from the original feed, on the channel and on each episode. That includes tags this page does not list, tags from other namespaces and custom ones, with their attributes and nested elements. The served feed's root element declares the namespaces they use. The exceptions are the regenerated and stripped tags below and the items MinusPod owns. MinusPod owns the title, link, description, `guid`, `pubDate`, `enclosure`, artwork and the regenerated build date and generator, on the channel and on each episode. Per episode it also owns `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType` and `itunes:explicit`.
+Everything MinusPod does not generate itself is copied from the original feed, on the channel and on each episode. That includes tags this page does not list, tags from other namespaces and custom ones, with their attributes and nested elements. The served feed's root element declares the namespaces they use. The exceptions are the regenerated and stripped tags below and the tags MinusPod writes itself. On the channel those are the title, link, description, language, artwork, build date, generator and `podcast:locked`. On an episode they are the title, link, description, `guid`, `pubDate`, `enclosure`, `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType`, `itunes:explicit`, `itunes:image` and the transcript and chapters links. A channel-level `itunes:explicit` passes through.
 
 An episode's extra tags are limited to 64 KiB. Past that, MinusPod serves the episode without them. Episodes that have left the source feed keep the tags stored at the last refresh. An episode stored earlier gets its tags at its next refresh, if it is still in the source feed.
 
@@ -237,8 +237,8 @@ A category's segment action is the only chapter switch. The deprecated
 
 ### Deliberately stripped
 
-These describe the original audio's timeline or bytes and are false after ad
-removal. Two of them can make a conformant player refuse to play the episode.
+These describe the original audio's timeline or bytes, or point at the original audio or feed, and are false or harmful after ad
+removal. Two of them can make a conformant player refuse to play the episode. They are removed on the channel and on episodes, except where a row says otherwise.
 
 | Tag | Why it is removed |
 |---|---|
@@ -247,11 +247,18 @@ removal. Two of them can make a conformant player refuse to play the episode.
 | [`podcast:alternateEnclosure`](https://podcasting2.org/docs/podcast-namespace/tags/alternate-enclosure) | Points at other copies of the original, un-stripped audio. Following it bypasses ad removal entirely. |
 | [`podcast:source`](https://podcasting2.org/docs/podcast-namespace/tags/source) | Describes sources of the original audio, not the processed file MinusPod serves. |
 | [`podcast:liveItem`](https://podcasting2.org/docs/podcast-namespace/tags/live-item) | A live stream. By the time MinusPod has downloaded and processed recorded audio, the live event is over. It has no meaning in a re-cut feed. |
+| `podcast:podping` | Declares how the original feed announces updates. MinusPod reads it for the listener (see [Podping](#podping)) but never serves it, because it sends no Podping. |
+| [`podcast:guid`](https://podcasting2.org/docs/podcast-namespace/tags/guid) | The original feed's identity. MinusPod mints its own. See [Feed identity](#feed-identity). |
 | `psc:chapters`, `media:content`, `media:group` | Podlove chapters carry the original timeline. The media elements point at the original audio file. |
-| Any element whose `url` or `href` is the episode's original audio URL, and `atom:link` with `rel="enclosure"` | Following it plays the original audio with its ads. |
-| Channel `atom:link` with `rel="self"`, `hub`, `next`, `prev`, `previous`, `first`, `last` or `current`, and `cloud` | They describe or register with the original feed's address, not the served one. Other `atom:link` relations pass through. |
-| `itunes:new-feed-url` | It would move subscribers to the original feed. |
-| [`podcast:txt`](https://podcasting2.org/docs/podcast-namespace/tags/txt) (`purpose="verify"` or `purpose="applepodcastsverify"`) | An ownership-verification token a hosting platform issued to the original publisher. It proves nothing about a MinusPod re-feed, and carrying it forward leaks the original owner's token into a feed they don't control. |
+| Any element with a `src`, `href`, `url` or `uri` attribute, or text, equal to the episode's original audio URL, and `atom:link` with `rel="enclosure"` | Following it plays the original audio with its ads. The URLs are compared ignoring case in the scheme and host, surrounding whitespace and any fragment. |
+| Channel `atom:link` with `rel="self"`, `hub`, `next`, `prev`, `previous`, `first`, `last` or `current` | They describe the original feed's address, not the served one. Other `atom:link` relations pass through. |
+| Channel `cloud` | It registers with the original feed's host for update notices. |
+| Channel `itunes:new-feed-url` | It would move subscribers to the original feed. |
+| [`podcast:txt`](https://podcasting2.org/docs/podcast-namespace/tags/txt) (`purpose="verify"`, `purpose="applepodcastsverify"` or `purpose="ai-content"`) | An `ai-content` entry is dropped because MinusPod writes its own (see Always emitted). The other two are ownership-verification tokens a hosting platform issued to the original publisher. They prove nothing about a MinusPod re-feed, and carrying them forward leaks the original owner's tokens into a feed they don't control. |
+
+For `atom:link`, `rel` holds space-separated values, and a link with no `rel` counts as `alternate`.
+
+Elements and attributes from namespaces a browser would execute are never passed through, with everything inside them: XHTML, SVG, MathML, XSLT, XLink, XInclude, XML Events, XBL, XUL, XHTML 2 and SMIL. Namespace URIs, well-known tag names, `rel` and `purpose` values and URL attribute names are compared after trimming whitespace and ignoring case. The `http://` and `https://` forms of a namespace URI count as one. Served feeds send `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff`.
 
 ## Podping
 

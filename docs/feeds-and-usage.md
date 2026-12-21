@@ -173,13 +173,16 @@ itself, on the channel and on each episode. That includes `itunes:season`,
 namespaces and the rest, with their attributes and nested elements. A player can then group
 episodes by season and show the same credits as in the source feed.
 
-MinusPod rewrites these itself, so they are not copied: the title, link,
-description, `guid`, `pubDate`, enclosure and artwork, `content:encoded`,
-`itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType`,
-`itunes:explicit`, and the transcript and chapters links. A `guid` keeps its
-`isPermaLink` attribute, so an ID that is not a URL is not served as a link.
+MinusPod writes some tags itself, so they are not copied. On the channel those are
+the title, link, description, language, artwork, build date, generator and
+`podcast:locked`. On an episode they are the title, link, description, `guid`,
+`pubDate`, enclosure, `content:encoded`, `itunes:summary`, `itunes:duration`,
+`itunes:episode`, `itunes:episodeType`, `itunes:explicit`, `itunes:image` and the
+transcript and chapters links. A `guid` keeps its `isPermaLink` attribute, so an ID
+that is not a URL is not served as a link.
 
-Tags that point at the original audio or at the original feed are removed.
+Tags that point at the original audio or at the original feed are removed, and so
+are tags from namespaces a browser would execute, such as XHTML and SVG.
 [Podcasting 2.0](podcasting-2.0.md#deliberately-stripped) lists them with the reasons.
 
 - An episode keeps at most 64 KiB of extra tags. A larger set is left out for that episode.
