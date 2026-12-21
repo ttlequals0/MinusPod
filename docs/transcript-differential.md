@@ -64,9 +64,10 @@ Each gap becomes a held marker: category `sponsor`, confidence 0.6 (0.75 when
 reason `transcript_differential_unreviewed`. It never auto-cuts.
 
 - If a fingerprint, text pattern, audio cue, or LLM detection covers at least
-  half of the gap, or such detections lying mostly inside the gap cover half of
-  it together, they merge with it and the held gap marker is released. The
-  merged marker spans both and keeps the other detection's stage.
+  half of the gap, it merges with the gap and the held gap marker is released.
+  The same happens when several such detections that lie mostly inside the gap
+  cover half of it together. The merged marker spans both and keeps the other
+  detection's stage.
 - When pass 2 confirms only part of a held gap, the ad reviewer looks once at
   what is left. Each remainder piece it confirms is released and cut with the
   rest. A piece it rejects, is unsure about or fails to review stays held.

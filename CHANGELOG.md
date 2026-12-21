@@ -41,7 +41,7 @@ release notes.
 ### Fixed
 
 - Copy buttons work on an iPhone or iPad when the web UI is opened over plain `http://` on the local network.
-- A transcript-differential gap is now released when LLM detections cover at least half of it together, including when one window reports the block as several ads and another as one. Before, such a gap stayed held and the ads were left in the episode (#1245).
+- A transcript-differential gap is now released when detections from other stages cover at least half of it together, for example when the LLM reports one ad block as several back-to-back ads. Before, such a gap stayed held, and with hold for review off the ads were left in the episode (#1245).
 - Episodes with no detected speech now show "No speech detected in audio" and stop retrying after a successful transcription returns no segments (#1239).
 - The YouTube section of Settings no longer takes several seconds to load the first time after the app starts. The bundled yt-dlp version is now read in the background at startup.
 
