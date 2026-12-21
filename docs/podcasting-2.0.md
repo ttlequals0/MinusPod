@@ -63,7 +63,7 @@ Every Podcast Namespace tag falls into one of four buckets:
 
 Everything MinusPod does not generate itself is copied from the original feed, on the channel and on each episode. That includes tags this page does not list, tags from other namespaces and custom ones, with their attributes and nested elements. The served feed's root element declares the namespaces they use. The exceptions are the regenerated and stripped tags below and the tags MinusPod writes itself. On the channel those are the title, link, description, language, artwork, build date, generator and `podcast:locked`. On an episode they are the title, link, description, `guid`, `pubDate`, `enclosure`, `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType`, `itunes:explicit`, `itunes:image` and the transcript and chapters links. A channel-level `itunes:explicit` passes through.
 
-An episode's extra tags are limited to 64 KiB. Past that, MinusPod serves the episode without them. Episodes that have left the source feed keep the tags stored at the last refresh. An episode stored earlier gets its tags at its next refresh, if it is still in the source feed.
+An episode's extra tags are limited to 64 KiB, counted in bytes. Past that, MinusPod serves the episode without them. Episodes that have left the source feed keep the tags stored at the last refresh. An episode stored earlier gets its tags at its next refresh, if it is still in the source feed. A refresh that sees an episode with no extra tags, or with more than the limit, clears the tags stored for it.
 
 These stay accurate after ad removal:
 
@@ -250,7 +250,7 @@ removal. Two of them can make a conformant player refuse to play the episode. Th
 | `podcast:podping` | Declares how the original feed announces updates. MinusPod reads it for the listener (see [Podping](#podping)) but never serves it, because it sends no Podping. |
 | [`podcast:guid`](https://podcasting2.org/docs/podcast-namespace/tags/guid) | The original feed's identity. MinusPod mints its own. See [Feed identity](#feed-identity). |
 | `psc:chapters`, `media:content`, `media:group` | Podlove chapters carry the original timeline. The media elements point at the original audio file. |
-| Any element with a `src`, `href`, `url` or `uri` attribute, or text, equal to the episode's original audio URL, and `atom:link` with `rel="enclosure"` | Following it plays the original audio with its ads. The URLs are compared ignoring case in the scheme and host, surrounding whitespace and any fragment. |
+| Any element with a `src`, `href`, `url` or `uri` attribute, or text, that is the episode's original audio URL, and `atom:link` with `rel="enclosure"` | Following it plays the original audio with its ads. On the channel, any episode's original audio URL counts. URLs match when they differ only in `http` versus `https`, a default port, host case, a trailing dot on the host, userinfo, a fragment, whitespace or percent-encoding. The query counts. |
 | Channel `atom:link` with `rel="self"`, `hub`, `next`, `prev`, `previous`, `first`, `last` or `current` | They describe the original feed's address, not the served one. Other `atom:link` relations pass through. |
 | Channel `cloud` | It registers with the original feed's host for update notices. |
 | Channel `itunes:new-feed-url` | It would move subscribers to the original feed. |
@@ -259,6 +259,8 @@ removal. Two of them can make a conformant player refuse to play the episode. Th
 For `atom:link`, `rel` holds space-separated values, and a link with no `rel` counts as `alternate`.
 
 Elements and attributes from namespaces a browser would execute are never passed through, with everything inside them: XHTML, SVG, MathML, XSLT, XLink, XInclude, XML Events, XBL, XUL, XHTML 2 and SMIL. Namespace URIs, well-known tag names, `rel` and `purpose` values and URL attribute names are compared after trimming whitespace and ignoring case. The `http://` and `https://` forms of a namespace URI count as one. Served feeds send `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff`.
+
+Channel children named `item` or `entry` never pass through. The text of `itunes:subtitle`, `itunes:summary`, `media:description`, `content:encoded`, `atom:summary` and `atom:content` goes through the same sanitiser as descriptions, which strips scripts and event handlers. A feed whose root puts the core RSS tags in a default namespace is treated as plain RSS.
 
 ## Podping
 

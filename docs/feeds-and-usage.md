@@ -187,6 +187,7 @@ are tags from namespaces a browser would execute, such as XHTML and SVG.
 
 - An episode keeps at most 64 KiB of extra tags. A larger set is left out for that episode.
 - Episodes that have left the source feed keep the tags stored at the last refresh.
+- A refresh that sees an episode with no extra tags, or more than the limit, clears the tags stored for it.
 - An episode stored before this behavior shows no extra tags until the next refresh, and only gets them if it is still in the source feed.
 
 ## LLM Cost and Model-Usage Stats API
