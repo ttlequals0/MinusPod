@@ -273,7 +273,6 @@ class _Session:
         self._rotation = None
         self._threads = [threading.Thread(target=self._write_loop, name='culvert-writer', daemon=True)]
         self._dead = False
-        self._last_pong = time.monotonic()
         self._unanswered_since = None
         self._threads[0].start()
 
@@ -292,7 +291,7 @@ class _Session:
                             return None, ''
                         next_ping = now + interval
                     try:
-                        message = self._ws.recv(timeout=max(0.0, next_ping - time.monotonic()))
+                        message = self._ws.recv(timeout=next_ping - now)
                     except TimeoutError:
                         continue
                 if isinstance(message, str):
@@ -347,7 +346,6 @@ class _Session:
 
     def _on_text(self, text):
         if text == 'pong':
-            self._last_pong = time.monotonic()
             self._unanswered_since = None
             return
         try:
