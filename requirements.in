@@ -45,7 +45,7 @@ huggingface_hub>=1.33.0
 
 # Cross-episode ad training (fingerprinting + text matching)
 pyacoustid>=1.2.0
-rapidfuzz>=3.14.6
+rapidfuzz>=4.0.0
 scikit-learn>=1.10.0
 
 # Security
