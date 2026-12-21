@@ -1325,7 +1325,8 @@ class EpisodeMixin:
         conn = self.get_connection()
         cursor = conn.execute(
             f"""SELECT episode_id, title, description, published_at,
-                      new_duration, episode_number, episode_type, original_url, rss_duration,
+                      new_duration, episode_number, episode_type, season_number,
+                      itunes_explicit, item_extras, artwork_url, original_url, rss_duration,
                       processed_version, processed_size_bytes, content_encoded, itunes_summary
                FROM episodes
                WHERE podcast_id = ? AND status = 'processed'
@@ -1771,7 +1772,7 @@ class EpisodeMixin:
             normalized.append(item)
 
         rows = self.get_connection().execute(
-            "SELECT episode_id, episode_number, episode_type, status, title, published_at "
+            "SELECT episode_id, episode_number, episode_type, season_number, itunes_explicit, item_extras, status, title, published_at "
             "FROM episodes WHERE podcast_id = ?", (podcast_id,)
         ).fetchall()
         existing_by_id = {row['episode_id']: dict(row) for row in rows}
@@ -1852,7 +1853,7 @@ class EpisodeMixin:
         for key in title_dates:
             title_date_map.pop(key, None)
         rows = conn.execute(
-            "SELECT episode_id, episode_number, episode_type, status, title, published_at "  # noqa: S608
+            "SELECT episode_id, episode_number, episode_type, season_number, itunes_explicit, item_extras, status, title, published_at "  # noqa: S608
             f"FROM episodes WHERE podcast_id = ? AND ({' OR '.join(clauses)})",
             params,
         ).fetchall()
@@ -1940,19 +1941,22 @@ class EpisodeMixin:
                             existing_by_id[ep['id']] = existing
                             title_date_map[(ep.get('title'), iso_published)] = ep['id']
                     current_id = existing['episode_id']
-                    # Backfill episode_number and episode_type on the existing row if missing
-                    new_number = ep.get('episode_number')
-                    new_type = ep.get('episode_type')
-                    if (new_number and not existing.get('episode_number')) or (
-                            new_type and not existing.get('episode_type')):
+                    # Backfill missing episode_number, episode_type and item tags on the existing row
+                    backfill = {
+                        'episode_number': ep.get('episode_number') or None,
+                        'episode_type': ep.get('episode_type') or None,
+                        'season_number': ep.get('season_number') or None,
+                        'itunes_explicit': ep.get('itunes_explicit') or None,
+                        'item_extras': ep.get('item_extras') or None,
+                    }
+                    if any(value and not existing.get(col) for col, value in backfill.items()):
+                        sets = ', '.join(f'{col} = COALESCE({col}, ?)' for col in backfill)
                         conn.execute(
-                            """UPDATE episodes SET episode_number = COALESCE(episode_number, ?),
-                                      episode_type = COALESCE(episode_type, ?)
-                               WHERE podcast_id = ? AND episode_id = ?""",
-                            (new_number or None, new_type or None, podcast_id, current_id)
+                            f"UPDATE episodes SET {sets} WHERE podcast_id = ? AND episode_id = ?",  # noqa: S608
+                            (*backfill.values(), podcast_id, current_id)
                         )
-                        existing['episode_number'] = existing.get('episode_number') or new_number
-                        existing['episode_type'] = existing.get('episode_type') or new_type
+                        for col, value in backfill.items():
+                            existing[col] = existing.get(col) or value
                     # Episode already exists under a different GUID.
                     return 0, 0
 
@@ -1960,14 +1964,18 @@ class EpisodeMixin:
             conn.execute(
                 f"""INSERT INTO episodes
                    (podcast_id, episode_id, original_url, title, description,
-                    artwork_url, episode_number, episode_type, published_at, rss_duration,
+                    artwork_url, episode_number, episode_type, season_number,
+                    itunes_explicit, item_extras, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
                     upstream_transcript_type, youtube_video_id, yt_metadata_at,
                     content_encoded, itunes_summary, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
+                    season_number = COALESCE(excluded.season_number, episodes.season_number),
+                    itunes_explicit = COALESCE(excluded.itunes_explicit, episodes.itunes_explicit),
+                    item_extras = COALESCE(excluded.item_extras, episodes.item_extras),
                     published_at = COALESCE(excluded.published_at, episodes.published_at),
                     rss_duration = COALESCE(excluded.rss_duration, episodes.rss_duration),
                     upstream_chapters_url = COALESCE(excluded.upstream_chapters_url, episodes.upstream_chapters_url),
@@ -1986,6 +1994,9 @@ class EpisodeMixin:
                     itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
                       OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
+                      OR episodes.season_number IS NOT COALESCE(excluded.season_number, episodes.season_number)
+                      OR episodes.itunes_explicit IS NOT COALESCE(excluded.itunes_explicit, episodes.itunes_explicit)
+                      OR episodes.item_extras IS NOT COALESCE(excluded.item_extras, episodes.item_extras)
                       OR episodes.published_at IS NOT COALESCE(episodes.published_at, excluded.published_at)
                       OR episodes.rss_duration IS NOT COALESCE(episodes.rss_duration, excluded.rss_duration)
                       OR episodes.upstream_chapters_url IS NOT COALESCE(episodes.upstream_chapters_url, excluded.upstream_chapters_url)
@@ -2009,6 +2020,9 @@ class EpisodeMixin:
                     ep.get('artwork_url'),
                     ep.get('episode_number'),
                     ep.get('episode_type'),
+                    ep.get('season_number'),
+                    ep.get('itunes_explicit'),
+                    ep.get('item_extras'),
                     iso_published,
                     ep.get('rss_duration'),
                     ep.get('upstream_chapters_url'),

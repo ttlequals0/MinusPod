@@ -61,7 +61,11 @@ Every Podcast Namespace tag falls into one of four buckets:
 
 ### Passed through from the original feed
 
-These remain accurate after ad removal and are copied verbatim:
+Everything MinusPod does not generate itself is copied from the original feed, on the channel and on each episode. That includes tags this page does not list, tags from other namespaces and custom ones, with their attributes and nested elements. The served feed's root element declares the namespaces they use. The exceptions are the regenerated and stripped tags below and the items MinusPod owns. On the channel and each episode those are the title, link, description, `guid`, `pubDate`, `enclosure`, artwork and the regenerated build date and generator. Per episode they also include `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType` and `itunes:explicit`.
+
+An episode's extra tags are limited to 64 KiB. Past that, MinusPod serves the episode without them. Episodes that have left the source feed keep the tags stored at the last refresh.
+
+These stay accurate after ad removal:
 
 | Tag | Why it survives |
 |---|---|
@@ -73,7 +77,7 @@ These remain accurate after ad removal and are copied verbatim:
 | [`podcast:medium`](https://podcasting2.org/docs/podcast-namespace/tags/medium) | Describes the kind of content, unaffected. |
 | [`podcast:person`](https://podcasting2.org/docs/podcast-namespace/tags/person) | Host and guest credits are unaffected by cutting. |
 | [`podcast:updateFrequency`](https://podcasting2.org/docs/podcast-namespace/tags/update-frequency) | The publishing schedule does not change. |
-| [`podcast:season`](https://podcasting2.org/docs/podcast-namespace/tags/season), [`podcast:episode`](https://podcasting2.org/docs/podcast-namespace/tags/episode) | Structural numbering, no timeline dependency. |
+| [`podcast:season`](https://podcasting2.org/docs/podcast-namespace/tags/season), [`podcast:episode`](https://podcasting2.org/docs/podcast-namespace/tags/episode) | Structural numbering, no timeline dependency. Kept on the channel and on each episode, with the `name` and `display` attributes. |
 | [`podcast:trailer`](https://podcasting2.org/docs/podcast-namespace/tags/trailer) | A trailer is its own separate file, not an offset into the episode. |
 | [`podcast:image`](https://podcasting2.org/docs/podcast-namespace/tags/image) | Artwork sources improve display and are unaffected. The deprecated plural `podcast:images`, if present upstream, is also passed through untouched. |
 | [`podcast:socialInteract`](https://podcasting2.org/docs/podcast-namespace/tags/social-interact) | Comment and discussion links are unaffected. |
@@ -243,6 +247,10 @@ removal. Two of them can make a conformant player refuse to play the episode.
 | [`podcast:alternateEnclosure`](https://podcasting2.org/docs/podcast-namespace/tags/alternate-enclosure) | Points at other copies of the original, un-stripped audio. Following it bypasses ad removal entirely. |
 | [`podcast:source`](https://podcasting2.org/docs/podcast-namespace/tags/source) | Describes sources of the original audio, not the processed file MinusPod serves. |
 | [`podcast:liveItem`](https://podcasting2.org/docs/podcast-namespace/tags/live-item) | A live stream. By the time MinusPod has downloaded and processed recorded audio, the live event is over. It has no meaning in a re-cut feed. |
+| `psc:chapters`, `media:content`, `media:group` | Podlove chapters carry the original timeline. The media elements point at the original audio file. |
+| Any element whose `url` or `href` is the episode's original audio URL, and `atom:link` with `rel="enclosure"` | Following it plays the original audio with its ads. |
+| Channel `atom:link` with `rel="self"`, `hub`, `next`, `prev`, `previous`, `first`, `last` or `current`, and `cloud` | They describe or register with the original feed's address, not the served one. Other `atom:link` relations pass through. |
+| `itunes:new-feed-url` | It would move subscribers to the original feed. |
 | [`podcast:txt`](https://podcasting2.org/docs/podcast-namespace/tags/txt) (`purpose="verify"` or `purpose="applepodcastsverify"`) | An ownership-verification token a hosting platform issued to the original publisher. It proves nothing about a MinusPod re-feed, and carrying it forward leaks the original owner's token into a feed they don't control. |
 
 ## Podping
@@ -357,6 +365,11 @@ feeds use them interchangeably. MinusPod accepts all of these on parse:
 The served feed always declares the canonical `https://podcastindex.org/namespace/1.0`
 URI on its `<rss>` root, no matter which form the upstream feed used.
 Passthrough tags are re-emitted under the canonical `podcast:` prefix.
+
+Other namespaces keep the prefix the upstream feed declared for them. If an
+upstream feed uses `itunes`, `content`, `podcast` or another prefix MinusPod
+already uses for a different URI, MinusPod's own URI wins and the passed-through
+element gets a generated prefix.
 
 ## Compatibility with older players
 

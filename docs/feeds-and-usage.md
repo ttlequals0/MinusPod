@@ -165,6 +165,27 @@ A served feed keeps each episode's `itunes:episodeType` (`full`, `bonus` or
 episode. A value outside those three is left out. The type is kept for episodes
 that have dropped out of the source feed.
 
+## Tags from the source feed
+
+A served feed keeps every tag of the source feed that MinusPod does not generate
+itself, on the channel and on each episode: `itunes:season`, `itunes:title`,
+`podcast:season`, `podcast:person`, `dc:creator`, categories, custom namespaces and
+the rest, with their attributes and nested elements. A player can then group
+episodes by season and show the same credits as in the source feed.
+
+MinusPod rewrites these itself, so they are not copied: the title, link,
+description, `guid`, `pubDate`, enclosure and artwork, `content:encoded`,
+`itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType`,
+`itunes:explicit`, and the transcript and chapters links. A `guid` keeps its
+`isPermaLink` attribute, so an ID that is not a URL is not served as a link.
+
+Tags that point at the original audio or at the original feed are removed.
+[Podcasting 2.0](podcasting-2.0.md#deliberately-stripped) lists them with the reasons.
+
+- An episode keeps at most 64 KiB of extra tags. A larger set is left out for that episode.
+- Episodes that have left the source feed keep the tags stored at the last refresh.
+- The tags appear on the next refresh of the feed. Until then an episode already stored shows none.
+
 ## LLM Cost and Model-Usage Stats API
 
 Two read-only endpoints expose the LLM call ledger for cost tracking: `GET /api/v1/stats/model-usage` breaks down spend by provider and model, and `GET /api/v1/stats/episode-costs` breaks it down by episode instead. Both are paginated (`page`, `limit`), sortable (`sortBy`, `sortDir`), and filterable by date range (`from`, `to`, whole days of the optional `tz` time zone, default UTC), `podcastSlug`, `provider`, and `model`.

@@ -50,6 +50,7 @@
   <pubDate>Wed, 30 Sep 2026 01:55:39 +0000</pubDate>
   <itunes:duration>3605</itunes:duration>
   <itunes:episode>103</itunes:episode>
+  <itunes:season>2</itunes:season>
   <podcast:transcript url="http://your-server:8000/episodes/example-podcast/a1b2c3d4e5f6.vtt" type="text/vtt" language="en" rel="captions" />
   <podcast:chapters url="http://your-server:8000/episodes/example-podcast/a1b2c3d4e5f6/chapters.json" type="application/json+chapters" />
 </item>
