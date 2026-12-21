@@ -165,7 +165,8 @@ class DispatchResponse:
         with self._lock:
             if self._closed:
                 return None
-            return next(self._source, None)
+        # Outside the lock: a body that blocks must not stop close() from waking it.
+        return next(self._source, None)
 
     def _chunks(self):
         try:

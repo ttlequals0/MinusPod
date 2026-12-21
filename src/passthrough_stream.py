@@ -134,12 +134,17 @@ class StreamEntry:
 
 
 class StreamFollower:
-    """Iterator over a growing temp file; raises StreamAborted so the client sees a short body."""
+    """Iterator over a growing temp file; raises StreamAborted so the client sees a short body.
+
+    Under gunicorn a dead client is only noticed on the next yield, so STALL_SECONDS bounds the wait.
+    """
 
     def __init__(self, entry, reader):
         self._entry = entry
         self._reader = reader
         self._sent = 0
+        self._closed = False
+        self._io = threading.Lock()
 
     def __iter__(self):
         return self
@@ -150,6 +155,8 @@ class StreamFollower:
             raise StopIteration
         with entry.cond:
             while True:
+                if self._closed:
+                    raise StopIteration
                 if entry.state == FAILED:
                     raise StreamAborted('download failed')
                 available = min(entry.written, entry.length) - self._sent
@@ -161,14 +168,22 @@ class StreamFollower:
                 if left <= 0:
                     raise StreamAborted('download stalled')
                 entry.cond.wait(left)
-        chunk = self._reader.read(min(available, CHUNK_BYTES))
+        with self._io:
+            chunk = b'' if self._closed else self._reader.read(min(available, CHUNK_BYTES))
+        if self._closed:
+            raise StopIteration
         if not chunk:
             raise StreamAborted('temp file ended short')
         self._sent += len(chunk)
         return chunk
 
     def close(self):
-        self._reader.close()
+        """Wake a blocked reader and free the handle; safe from any thread, idempotent."""
+        with self._entry.cond:
+            self._closed = True
+            self._entry.cond.notify_all()
+        with self._io:
+            self._reader.close()
 
 
 _lock = threading.Lock()
@@ -204,6 +219,10 @@ def remove(slug, episode_id, entry):
 
 
 def abandon(slug, episode_id, entry):
-    """Drop an entry no job ever adopted."""
-    if not entry.adopted:
-        remove(slug, episode_id, entry)
+    """Drop an entry no job ever adopted; the check and the removal share the registry lock with register."""
+    with _lock:
+        if entry.adopted:
+            return
+        if _entries.get((slug, episode_id)) is entry:
+            del _entries[(slug, episode_id)]
+    entry.close()

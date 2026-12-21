@@ -509,8 +509,22 @@ def _live_passthrough_response(slug, episode_id, entry):
     _record_download(slug, episode_id)
     return Response(
         entry.follow(reader), status=200, mimetype='audio/mpeg',
+        direct_passthrough=True,  # keeps the follower as the app iterable, so a cancel can close it
         headers={'Content-Length': str(entry.length), 'Accept-Ranges': 'none',
                  'Cache-Control': 'no-store'})
+
+
+def _stored_after_live_miss(slug, episode_id, requested_version):
+    """The stored file when the job finished before the live stream could be claimed, else None."""
+    episode = db.get_episode(slug, episode_id)
+    if not episode or episode['status'] != EpisodeStatus.PROCESSED or episode.get('approval_pending_at'):
+        return None
+    file_path = _published_processed_path(slug, episode_id, episode, requested_version)
+    if file_path is None:
+        return None
+    _record_download(slug, episode_id)
+    _note_episode_fetch(slug, episode_id)
+    return send_file(file_path, mimetype='audio/mpeg')
 
 
 def _local_original_response(slug, episode_id, requested_version=None):
@@ -987,6 +1001,10 @@ def register_routes(app):
             feed_logger.info(f"[{slug}:{episode_id}] Started background processing")
             if live_response is not None:
                 return live_response
+            if live is not None:
+                stored = _stored_after_live_miss(slug, episode_id, requested_version)
+                if stored is not None:
+                    return stored
             if serves_own_audio:
                 original_response = _routes._local_original_response(slug, episode_id, requested_version)
                 if original_response is not None:

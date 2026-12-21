@@ -250,3 +250,61 @@ def test_registry_is_safe_under_concurrent_use():
     for t in threads:
         t.join(DEADLINE * 4)
     assert not errors and ps._entries == {}
+
+
+def test_abandon_cannot_remove_an_entry_the_job_adopts_at_the_same_moment():
+    gate_read, job_done = threading.Event(), threading.Event()
+
+    class Spy(ps.StreamEntry):
+        _adopted = False
+
+        @property
+        def adopted(self):
+            value = self._adopted
+            gate_read.set()
+            job_done.wait(0.3)  # upper bound: with the fix the job is blocked on the registry lock
+            return value
+
+        @adopted.setter
+        def adopted(self, value):
+            self._adopted = value
+
+    entry = Spy()
+    ps._entries[('s', 'race')] = entry
+    adopted = []
+
+    def job():
+        gate_read.wait(DEADLINE)
+        adopted.append(ps.register('s', 'race'))
+        job_done.set()
+
+    thread = threading.Thread(target=job)
+    thread.start()
+    ps.abandon('s', 'race', entry)
+    thread.join(DEADLINE)
+    held = adopted[0]
+    assert ps._entries[('s', 'race')] is held and held.state == ps.PENDING
+    ps.remove('s', 'race', held)
+
+
+def test_follower_close_wakes_a_blocked_reader_and_is_idempotent(tmp_path):
+    entry, path = _streaming_entry(tmp_path)
+    _write(path, entry, b'ID3ab', 5)
+    reader = entry.claim(False)
+    follower = entry.follow(reader)
+    assert next(follower) == b'ID3ab'
+    outcome = []
+
+    def block():
+        try:
+            outcome.append(next(follower))
+        except StopIteration:
+            outcome.append('stopped')
+
+    thread = threading.Thread(target=block)
+    thread.start()
+    follower.close()
+    follower.close()
+    thread.join(DEADLINE)
+    assert outcome == ['stopped'] and reader.closed
+    entry.close()

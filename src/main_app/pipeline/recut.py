@@ -370,6 +370,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
             codec = get_audio_codec(audio_path)
         if codec != 'mp3':
             if live.state == passthrough_stream.DONE:
+                # Accepted: the listener already has playable MP3 bytes, so only the stored copy differs.
                 audio_logger.warning(
                     f"[{slug}:{episode_id}] Pass-through: streamed live but the stored copy is transcoded")
             audio_logger.info(
@@ -417,6 +418,7 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
     except (ProcessingCancelled, ProcessingHardTimeout):
         raise
     except Exception as e:
+        # A listener who got the whole body live leaves first_fetched_at NULL: nothing is stored and a retry re-downloads.
         failure._handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                                     episode_data, e, start_time,
                                     run_stats=run_stats)

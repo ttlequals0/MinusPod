@@ -1,4 +1,5 @@
 """A plain GET of a pass-through episode streams the upstream download as it arrives."""
+import logging
 import queue
 import threading
 import time
@@ -359,6 +360,62 @@ def test_a_job_that_never_adopts_the_entry_is_abandoned_on_timeout(world):
     assert resp.status_code == 503 and ps._entries == {}
 
 
+def test_head_check_passing_but_codec_not_mp3_streams_then_stores_transcoded_and_warns(world, caplog):
+    world.codec['value'] = 'aac'
+    world.upstream.push(HEAD)
+    with caplog.at_level(logging.WARNING, logger='podcast.audio'), app.test_client() as client:
+        resp = get(client)
+        world.upstream.push(TAIL)
+        world.upstream.end()
+        assert b''.join(resp.response) == BODY
+        resp.close()
+        world.harness.join()
+    assert stored_bytes() == b'ID3transcoded'
+    assert 'streamed live but the stored copy is transcoded' in caplog.text
+
+
+def test_job_failing_after_the_whole_body_was_streamed_records_the_download_once(world):
+    readers = []
+    real_claim = ps.StreamEntry.claim
+
+    def spy(self, fetched):
+        reader = real_claim(self, fetched)
+        readers.append((self, reader))
+        return reader
+
+    world.upstream.push(BODY)
+    world.upstream.end()
+    with patch.object(ps.StreamEntry, 'claim', spy), \
+         patch.object(processing.audio_processor, 'get_audio_duration', return_value=None), \
+         patch.object(db, 'record_download') as record, app.test_client() as client:
+        resp = get(client)
+        assert b''.join(resp.response) == BODY
+        resp.close()
+        world.harness.join()
+    record.assert_called_once()
+    episode = db.get_episode(SLUG, EPISODE_ID)
+    assert episode['status'] == 'failed' and episode['first_fetched_at'] is None
+    (entry, reader), = readers
+    assert reader.closed and entry._fd is None and ps._entries == {}
+
+
+def test_a_job_that_finished_before_the_claim_is_served_from_the_stored_file(world):
+    world.upstream.push(BODY)
+    world.upstream.end()
+
+    def start_and_finish(*args, **kwargs):
+        started = world.harness.start(*args, **kwargs)
+        world.harness.join()
+        return started
+
+    with patch('main_app.processing.start_background_processing', side_effect=start_and_finish), \
+         patch.object(db, 'record_download') as record, app.test_client() as client:
+        resp = client.get(URL)
+    assert resp.status_code == 200 and resp.get_data() == BODY
+    record.assert_called_once()
+    assert db.get_episode(SLUG, EPISODE_ID)['first_fetched_at']
+
+
 # --- through the in-process Culvert dispatcher ---
 
 SLUG_KEY = 'ab' * 32
@@ -413,6 +470,35 @@ def test_dispatcher_marks_a_short_stream_as_failed(world):
         world.upstream.fail()
         assert list(pieces) == []
         assert resp.failed
+    finally:
+        for key in ('culvert_enabled', 'feed_auth_enabled', 'feed_auth_key', 'allow_public_processing'):
+            db.set_setting(key, 'false', is_default=False)
+
+
+def test_dispatcher_close_wakes_a_follower_blocked_on_a_stalled_download(world):
+    secrets_crypto.reset_cache()
+    db.set_secret(IDENTITY_KEYS[0], 'ee' * 32)
+    db.set_secret(IDENTITY_KEYS[1], 'dd' * 32)
+    db.set_secret(IDENTITY_KEYS[2], SLUG_KEY)
+    for key, value in (('culvert_enabled', 'true'), ('feed_auth_enabled', 'true'),
+                       ('feed_auth_key', KEY), ('allow_public_processing', 'true')):
+        db.set_setting(key, value, is_default=False)
+    from culvert_slug import slug_hash
+    world.upstream.push(HEAD)
+    try:
+        resp = cd.dispatch(app, db, SLUG_KEY, 'GET', f'/episodes/{slug_hash(SLUG_KEY, SLUG)}/{EPISODE_ID}.mp3',
+                           f'key={KEY}', {}, '203.0.113.7')
+        pieces = iter(resp)
+        assert next(pieces) == HEAD
+        outcome = []
+        sender = threading.Thread(target=lambda: outcome.append(list(pieces)))
+        sender.start()
+        resp.close()  # what the relay's cancel handler does from its reader thread
+        sender.join(DEADLINE)
+        assert not sender.is_alive() and outcome == [[]]
+        world.upstream.push(TAIL)
+        world.upstream.end()
+        world.harness.join()
     finally:
         for key in ('culvert_enabled', 'feed_auth_enabled', 'feed_auth_key', 'allow_public_processing'):
             db.set_setting(key, 'false', is_default=False)
