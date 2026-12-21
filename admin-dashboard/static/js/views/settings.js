@@ -12,7 +12,7 @@ const SERVICES = [
 
 export function mountSettings(root) {
   const services = h('div', { class: 'stack' });
-  root.append(pageHead('Settings'), services, appearanceCard(), sessionCard());
+  root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard()));
   loader(services, 'settings', getSettings, (data, reload) => {
     services.append(...SERVICES.map((s) => serviceCard(s, data.services[s[0]], reload)));
   }, { rows: 4 });
@@ -85,7 +85,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
 
   syncForm();
 
-  return h('form', { class: 'card card-section', novalidate: true, onsubmit: async (e) => {
+  return h('form', { class: 'card', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     const change = {};
     formError.hidden = true;

@@ -243,7 +243,7 @@ export function collapsible({ title, subtitle, key, defaultOpen = false }, ...ch
     caret.classList.toggle('open', open);
   }
   set(open);
-  return h('section', { class: 'card card-section' }, toggle, body);
+  return h('section', { class: 'card' }, toggle, body);
 }
 
 export function callout(text, tone = 'info') {
