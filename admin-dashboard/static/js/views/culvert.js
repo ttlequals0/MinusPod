@@ -76,9 +76,13 @@ function instance(body, state) {
   const result = h('div', { class: 'stack' });
   const hash = input({ placeholder: '64 hexadecimal characters', maxlength: 64, inputmode: 'text' });
   const error = errorLine();
+  let looked = '';
+  const run = loader(result, 'this instance', (signal) => culvert.get(`/admin/v1/instances/${looked}`, signal),
+    (data, reload) => renderInstance(result, data, reload), { rows: 4, immediate: false });
   const open = (value) => {
     replaceState({ hash: value });
-    loader(result, 'this instance', () => culvert.get(`/admin/v1/instances/${value}`), (data, reload) => renderInstance(result, data, reload), { rows: 4 });
+    looked = value;
+    run();
   };
   const submit = button('Open instance', { variant: 'primary', type: 'submit' });
   const form = h('form', { class: 'card stack', novalidate: true, onsubmit: (e) => {
@@ -230,7 +234,7 @@ function limits(body) {
         run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: false }); reload(); },
       }) }) : null)
       : button('Turn on kill switch', { variant: 'destructive', onclick: () => confirmDialog({
-        title: 'Turn on the kill switch?', lead: 'Every listener and every connect gets a 429 until you lift it.', target: 'Runtime kill switch',
+        title: 'Turn on the kill switch?', lead: 'This stops all traffic on the relay, for every instance, until you lift it. To stop one instance or one network, ban it on the Bans tab or from its Instance page instead.', target: 'Runtime kill switch',
         confirmLabel: 'Turn on kill switch', tone: 'danger', requireWord: 'stop', success: 'Kill switch is on.',
         run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: true }); reload(); },
       }) });
@@ -238,7 +242,9 @@ function limits(body) {
       card('Kill switch',
         h('p', { class: 'row-line' }, h('span', { text: 'Effective state' }), badge(on ? 'On' : 'Off', on ? 'danger' : 'muted')),
         facts([['Set by deploy variable', d.killSwitchVar ? 'Yes' : 'No'], ['Set at runtime', d.killSwitchRuntime ? 'Yes' : 'No']]),
-        d.killSwitchVar ? callout('A kill switch set by the deploy variable cannot be cleared here. Clear the variable and deploy. Lifting the runtime flag does not restart traffic while the variable is on.', 'warning') : null,
+        h('p', { class: 'muted small', text: 'The kill switch stops all traffic on the relay, for every instance. To stop one instance or one network, ban it on the Bans tab or from its Instance page.' }),
+        h('p', { class: 'muted small', text: 'This page changes only the runtime flag. A switch set by the deploy variable can only be cleared by a deploy.' }),
+        d.killSwitchVar ? callout('The deploy variable is on. Clear the variable and deploy. Lifting the runtime flag does not restart traffic while the variable is on.', 'warning') : null,
         toggle),
       card('Global limits',
         d.provisional ? callout('These limits are provisional.', 'warning') : null,

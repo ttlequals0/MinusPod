@@ -240,8 +240,9 @@ export function errorPanel(err, noun, retry) {
 }
 
 // Loads data into a container with a skeleton, an error panel and a Retry button.
-// `load` gets an AbortSignal; run() reloads, run.abort() drops the request in flight.
-export function loader(container, noun, load, render, { rows = 3 } = {}) {
+// `load` gets an AbortSignal; run() reloads and cancels the one in flight, run.abort() just cancels.
+// With immediate: false nothing loads until the first run().
+export function loader(container, noun, load, render, { rows = 3, immediate = true } = {}) {
   let seq = 0;
   let controller = null;
   async function run() {
@@ -260,7 +261,7 @@ export function loader(container, noun, load, render, { rows = 3 } = {}) {
     }
   }
   run.abort = () => { seq += 1; controller?.abort(); };
-  run.done = run();
+  run.done = immediate ? run() : Promise.resolve();
   return run;
 }
 
