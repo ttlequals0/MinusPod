@@ -2009,9 +2009,10 @@ class OllamaNativeClient(OpenAICompatibleClient):
             return
         raise OllamaContextOverflowError(
             f"Ollama truncated the prompt for {model} to {prompt_tokens} tokens "
-            f"(about half of num_ctx={self._ollama_num_ctx}); the prompt is about "
-            f"{estimated_tokens} tokens, so its start and the instructions were "
-            f"dropped. Raise num_ctx (Settings > Context window, or OLLAMA_NUM_CTX).",
+            f"(about half of num_ctx={self._ollama_num_ctx}); the prompt is at "
+            f"least roughly {estimated_tokens} tokens by a characters/4 estimate (the real "
+            f"count is usually higher), so its start and the instructions were dropped. "
+            f"Raise num_ctx (Settings > Context window, or OLLAMA_NUM_CTX).",
             num_ctx=self._ollama_num_ctx,
             prompt_tokens=prompt_tokens,
             estimated_tokens=estimated_tokens,
@@ -2322,6 +2323,11 @@ def get_client_for_provider(provider_key: str, base_url: str | None = None,
         cached = _client_cache.get(cache_key)
         if cached is not None and not force_new and cached._config_revision == revision:
             return cached
+
+        # Another worker's save does not clear this worker's cache; read fresh before building.
+        clear_settings_cache()
+        revision = _provider_config_revision()
+        cache_key = _resolve_cache_key(provider_key, base_url, credential_slot)
 
         if cached is not None:
             # Replace the entry, but do not close the old client here: another
