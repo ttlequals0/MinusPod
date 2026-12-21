@@ -66,7 +66,7 @@ describe('AudiobookshelfSyncSection', () => {
     expect(screen.getByText('The key must belong to an Audiobookshelf admin user.')).toBeDefined();
     expect(screen.getByText('Never synced')).toBeDefined();
     expect(screen.getByText(/Older episodes are not sent/)).toBeDefined();
-    expect(screen.getByText('Downloaded files are never deleted.')).toBeDefined();
+    expect(screen.getByText('Removing a podcast never deletes its files.')).toBeDefined();
   });
 
   it('saves only the changed fields and sends no API key', async () => {
@@ -225,6 +225,18 @@ describe('AudiobookshelfSyncSection', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ syncLocal: true, syncYoutube: false, removeOnDelete: true }));
   });
 
+  it('sends the episode limit switch, which starts off and names what it deletes', async () => {
+    mockUpdate.mockResolvedValue({ ...base, enforceEpisodeLimit: true });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Apply the episode limit to synced episodes' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText(/delete the oldest episodes and their files from Audiobookshelf/)).toBeDefined();
+    await userEvent.click(toggle);
+    expect(hasUnsavedChanges()).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ enforceEpisodeLimit: true }));
+  });
+
   it.each([
     ['not_configured', 'Enter the server URL and API key and choose a library.'],
     ['invalid_server_url', 'The server URL is not valid.'],
@@ -251,6 +263,8 @@ describe('AudiobookshelfSyncSection', () => {
     renderSection(withStatus({ state: 'error', lastError: 'token_refused' }));
     expect(await screen.findByText('Audiobookshelf refused the API key.')).toBeDefined();
     expect(detailText('server_unreachable:example-podcast')).toBe('Could not reach the server. Retrying.');
+    expect(detailText('trim_failed:example-podcast')).toBe('Could not apply the episode limit to a podcast. Retrying.');
+    expect(detailText('trim_refused:example-podcast')).toMatch(/delete permission/);
     expect(detailText('library_missing')).toBe('The library no longer exists. Choose another.');
     expect(detailText('something_else')).toBe('something_else');
   });
@@ -258,6 +272,7 @@ describe('AudiobookshelfSyncSection', () => {
   it.each([
     [{ ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0 }, 'Synced: 2 podcasts added, 5 episodes sent, 1 podcast updated.'],
     [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 3 }, 'Synced: 3 podcasts removed.'],
+    [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 0, trimmed: 2 }, 'Synced: 2 old episodes deleted.'],
     [{ ran: true, ok: true, detail: 'ok', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Nothing to sync.'],
     [{ ran: false, ok: false, detail: 'disabled', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Audiobookshelf sync is off.'],
     [{ ran: false, ok: false, detail: 'base_url_unset', created: 0, pushed: 0, updated: 0, removed: 0 }, 'Set BASE_URL to the public address of this server.'],

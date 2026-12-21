@@ -8,6 +8,16 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- Audiobookshelf sync has an **Apply the episode limit to synced episodes** option, off by default. Audiobookshelf applies a podcast's episode limit only to episodes its own feed check downloads, so podcasts filled by sync grew past it. With the option on, MinusPod deletes the oldest episodes over the limit set on each podcast in Audiobookshelf, with their files, once the episodes it sent have arrived. Just-delivered episodes and the newest one are kept. API: `enforceEpisodeLimit` in `/api/v1/settings/audiobookshelf`, and `trimmed` in the answer of `POST /api/v1/settings/audiobookshelf/sync`.
+
+### Fixed
+
+- The Audiobookshelf sync guide no longer says that Audiobookshelf applies the episode limit to synced episodes.
+
 ## [2.105.1] - 2026-12-20
 
 ### Added

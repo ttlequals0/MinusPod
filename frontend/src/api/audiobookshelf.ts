@@ -19,6 +19,7 @@ export interface AudiobookshelfWritable {
   syncYoutube: boolean;
   syncLocal: boolean;
   maxEpisodesToKeep: number;
+  enforceEpisodeLimit: boolean;
   removeOnDelete: boolean;
   address: SyncAddress;
 }
@@ -58,6 +59,7 @@ export interface AudiobookshelfSyncResult {
   pushed: number;
   updated: number;
   removed: number;
+  trimmed: number;
 }
 
 export const AUDIOBOOKSHELF_QUERY_KEY = ['audiobookshelfSettings'] as const;

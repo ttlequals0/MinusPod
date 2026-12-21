@@ -210,6 +210,65 @@ def test_delete_item_never_asks_for_a_hard_delete(transport):
     assert 'hard' not in transport['DELETE'].call_args.args[0]
 
 
+def _podcast_body(**over):
+    episode = {'id': 'ep_1', 'title': 'One', 'publishedAt': 1700000000000, 'audioFile': {'metadata': {'path': '/p/1.mp3'}},
+               'enclosure': {'url': 'https://x/1.mp3'}}
+    body = {'id': 'li_1', 'media': {'maxEpisodesToKeep': 25, 'episodes': [episode]}, 'episodeDownloadsQueued': []}
+    return {**body, **over}
+
+
+def _media(limit=25, **over):
+    episode = _podcast_body()['media']['episodes'][0]
+    return {'media': {'maxEpisodesToKeep': limit, 'episodes': [{**episode, **over}]}}
+
+
+def test_podcast_for_trim_reads_the_item_with_its_downloads(transport):
+    transport['GET'].return_value = FakeResp(200, _body(_podcast_body()))
+    r = ac.get_podcast_for_trim(BASE, TOKEN, 'li_1')
+    assert r.data == {'limit': 25, 'downloading': False, 'episodes': [
+        {'id': 'ep_1', 'title': 'One', 'published_at': 1700000000000, 'url': 'https://x/1.mp3'}]}
+    assert transport['GET'].call_args.args[0] == f'{BASE}/api/items/li_1?expanded=1&include=downloads'
+
+
+@pytest.mark.parametrize('downloads', [{'episodeDownloadsQueued': [{'id': 'd'}]}, {'episodesDownloading': [{'id': 'd'}]}])
+def test_podcast_for_trim_reports_queued_and_running_downloads(transport, downloads):
+    transport['GET'].return_value = FakeResp(200, _body(_podcast_body(**downloads)))
+    assert ac.get_podcast_for_trim(BASE, TOKEN, 'li_1').data['downloading'] is True
+
+
+def test_podcast_for_trim_accepts_no_limit_no_date_and_no_enclosure(transport):
+    transport['GET'].return_value = FakeResp(200, _body(_podcast_body(**_media(None, publishedAt=None, enclosure=None))))
+    r = ac.get_podcast_for_trim(BASE, TOKEN, 'li_1')
+    assert r.data['limit'] == 0 and r.data['episodes'][0]['published_at'] is None and r.data['episodes'][0]['url'] == ''
+
+
+@pytest.mark.parametrize('body', [
+    None, [], {}, _podcast_body(id='li_2'), _podcast_body(media=None), _podcast_body(media={'episodes': []}),
+    _podcast_body(media={'maxEpisodesToKeep': 5}), _podcast_body(**_media('25')), _podcast_body(**_media(-1)),
+    _podcast_body(**_media(True)), _podcast_body(episodeDownloadsQueued=None), _podcast_body(episodesDownloading={}),
+    _podcast_body(**_media(id=None)), _podcast_body(**_media(id='')), _podcast_body(**_media(publishedAt='2026-01-01')),
+    _podcast_body(**_media(audioFile=None)), _podcast_body(**_media(audioFile={'metadata': {}})),
+    _podcast_body(media={'maxEpisodesToKeep': 5, 'episodes': ['x']}),
+    _podcast_body(media={'maxEpisodesToKeep': 5, 'episodes': [{'id': 'ep_1', 'audioFile': {'metadata': {'path': '/p'}}}]}),
+])
+def test_podcast_for_trim_refuses_a_malformed_answer(transport, body):
+    transport['GET'].return_value = FakeResp(200, _body(body))
+    r = ac.get_podcast_for_trim(BASE, TOKEN, 'li_1')
+    assert not r.ok and r.kind == 'malformed' and r.data is None
+
+
+def test_podcast_for_trim_refuses_a_cut_off_body_and_passes_errors_on(transport):
+    transport['GET'].return_value = FakeResp(200, _body(_podcast_body())[:-10])
+    assert ac.get_podcast_for_trim(BASE, TOKEN, 'li_1').kind == 'malformed'
+    transport['GET'].return_value = FakeResp(404)
+    assert ac.get_podcast_for_trim(BASE, TOKEN, 'li_1').kind == 'not_found'
+
+
+def test_delete_episode_removes_the_file_too(transport):
+    assert ac.delete_episode(BASE, TOKEN, 'li/1', 'ep/1').ok
+    assert transport['DELETE'].call_args.args[0] == f'{BASE}/api/podcasts/li%2F1/episode/ep%2F1?hard=1'
+
+
 def test_path_segments_are_encoded(transport):
     ac.delete_item(BASE + '/', TOKEN, 'li/../x')
     assert transport['DELETE'].call_args.args[0] == f'{BASE}/api/items/li%2F..%2Fx'
@@ -276,4 +335,6 @@ def test_every_request_checks_the_server_url_with_dns_before_sending(transport):
         ac.update_feed_url(BASE, TOKEN, 'i', 'https://x/y')
         ac.delete_item(BASE, TOKEN, 'i')
         ac.get_user_type(BASE, TOKEN)
-    assert calls == [True] * 9
+        ac.get_podcast_for_trim(BASE, TOKEN, 'i')
+        ac.delete_episode(BASE, TOKEN, 'i', 'e')
+    assert calls == [True] * 11

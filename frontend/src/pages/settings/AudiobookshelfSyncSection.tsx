@@ -45,8 +45,11 @@ const ERROR_TEXT: Record<string, string> = {
   not_found: 'Audiobookshelf could not find the item. Retrying.',
   library_missing: 'The library no longer exists. Choose another.',
   'already running': 'A sync is already running.',
+  trim_failed: 'Could not apply the episode limit to a podcast. Retrying.',
+  trim_refused: 'Audiobookshelf refused to delete an episode. The API key user needs the delete permission.',
 };
 
+const ENFORCE_LIMIT_LABEL = 'Apply the episode limit to synced episodes';
 const REMOVE_ON_DELETE_LABEL = 'Remove from Audiobookshelf when a feed is deleted';
 
 export function detailText(code: string): string {
@@ -70,6 +73,7 @@ function syncResultText(r: AudiobookshelfSyncResult): string {
     r.pushed && `${plural(r.pushed, 'episode')} sent`,
     r.updated && `${plural(r.updated, 'podcast')} updated`,
     r.removed && `${plural(r.removed, 'podcast')} removed`,
+    r.trimmed && `${plural(r.trimmed, 'old episode')} deleted`,
   ].filter(Boolean);
   return parts.length ? `Synced: ${parts.join(', ')}.` : 'Nothing to sync.';
 }
@@ -264,13 +268,27 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
         <div className="space-y-1">
           <label className="flex items-center gap-3 cursor-pointer">
             <ToggleSwitch
+              checked={draft.enforceEpisodeLimit}
+              onChange={(v) => set('enforceEpisodeLimit', v)}
+              ariaLabel={ENFORCE_LIMIT_LABEL}
+            />
+            <span className="text-sm text-foreground">{ENFORCE_LIMIT_LABEL}</span>
+          </label>
+          <p className="text-sm text-muted-foreground">
+            Audiobookshelf applies a podcast&apos;s limit only to episodes it finds itself. Turn this on to delete the oldest
+            episodes and their files from Audiobookshelf after sync adds new ones, using the limit set on each podcast there.
+          </p>
+        </div>
+        <div className="space-y-1">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <ToggleSwitch
               checked={draft.removeOnDelete}
               onChange={(v) => set('removeOnDelete', v)}
               ariaLabel={REMOVE_ON_DELETE_LABEL}
             />
             <span className="text-sm text-foreground">{REMOVE_ON_DELETE_LABEL}</span>
           </label>
-          <p className="text-sm text-muted-foreground">Downloaded files are never deleted.</p>
+          <p className="text-sm text-muted-foreground">Removing a podcast never deletes its files.</p>
         </div>
       </div>
 

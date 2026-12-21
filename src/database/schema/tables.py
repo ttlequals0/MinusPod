@@ -1072,6 +1072,14 @@ TABLE_DDL['abs_pushed'] = """CREATE TABLE IF NOT EXISTS abs_pushed (
     pushed_at TEXT NOT NULL,
     PRIMARY KEY (slug, episode_id)
 )"""
+# Podcasts whose episode limit is still to be applied; episode_ids is the JSON list of episodes delivered since the last time.
+TABLE_DDL['abs_pending_trims'] = """CREATE TABLE IF NOT EXISTS abs_pending_trims (
+    slug TEXT PRIMARY KEY,
+    episode_ids TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT
+)"""
 
 # Cut ads a pattern matched, written once with the source at cut time; slug and episode are NULL after a delete.
 TABLE_DDL['pattern_cut_log'] = """CREATE TABLE IF NOT EXISTS pattern_cut_log (
@@ -1480,4 +1488,5 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['gpodder_pushed'] + """;
 """ + TABLE_DDL['abs_podcasts'] + """;
 """ + TABLE_DDL['abs_pushed'] + """;
+""" + TABLE_DDL['abs_pending_trims'] + """;
 """

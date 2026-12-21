@@ -131,6 +131,60 @@ def get_item_episode_urls(server: str, token: str, item_id: str) -> Result:
     return Result(True, result.status, 'ok', '', urls)
 
 
+def _trim_episode(raw) -> dict | None:
+    """The fields a trim needs, or None when any of them is missing or of the wrong type."""
+    if not isinstance(raw, dict) or not isinstance(raw.get('id'), str) or not raw['id'] or 'publishedAt' not in raw:
+        return None
+    published = raw['publishedAt']
+    if published is not None and (isinstance(published, bool) or not isinstance(published, int)):
+        return None
+    # Audiobookshelf exits when asked to hard delete an episode that has no audio file path.
+    audio_file = raw.get('audioFile')
+    file_metadata = audio_file.get('metadata') if isinstance(audio_file, dict) else None
+    if not isinstance(file_metadata, dict) or not isinstance(file_metadata.get('path'), str):
+        return None
+    enclosure = raw.get('enclosure')
+    url = enclosure.get('url') if isinstance(enclosure, dict) else None
+    return {'id': raw['id'], 'title': str(raw.get('title') or ''), 'published_at': published or None,
+            'url': url if isinstance(url, str) else ''}
+
+
+def get_podcast_for_trim(server: str, token: str, item_id: str) -> Result:
+    """data is {limit, downloading, episodes: [{id, title, published_at, url}]}, read by the server in one request.
+
+    downloading covers queued and running downloads. Anything missing or malformed fails the whole read, so a
+    caller never decides on part of a podcast.
+    """
+    result = _send('GET', server, _item_path(item_id, '?expanded=1&include=downloads'), token,
+                   max_bytes=LARGE_BODY_BYTES)
+    if not result.ok:
+        return result
+    malformed = Result(False, result.status, 'malformed', 'the server returned an unexpected podcast')
+    item = result.data
+    if not isinstance(item, dict) or item.get('id') != item_id or not isinstance(item.get('media'), dict):
+        return malformed
+    media = item['media']
+    limit = media.get('maxEpisodesToKeep', -1)
+    limit = 0 if limit is None else limit
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0 or not isinstance(media.get('episodes'), list):
+        return malformed
+    queued, running = item.get('episodeDownloadsQueued'), item.get('episodesDownloading', [])
+    if not isinstance(queued, list) or not isinstance(running, list):
+        return malformed
+    episodes = [_trim_episode(raw) for raw in media['episodes']]
+    if any(ep is None for ep in episodes):
+        return malformed
+    return Result(True, result.status, 'ok', '',
+                  {'limit': limit, 'downloading': bool(queued or running), 'episodes': episodes})
+
+
+def delete_episode(server: str, token: str, item_id: str, episode_id: str) -> Result:
+    """Remove one episode and its audio file."""
+    # The answer is the whole podcast, so it can be as large as an item read.
+    return _send('DELETE', server, f'/api/podcasts/{_seg(item_id)}/episode/{_seg(episode_id)}?hard=1', token,
+                 max_bytes=LARGE_BODY_BYTES)
+
+
 def get_queued_download_urls(server: str, token: str, item_id: str) -> Result:
     """URLs waiting in the podcast's download queue; finished and failed downloads do not count."""
     result = _send('GET', server, f'/api/podcasts/{_seg(item_id)}/downloads', token)

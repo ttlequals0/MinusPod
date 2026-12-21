@@ -883,6 +883,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('abs_sync_youtube', 'true', _one_of('true', 'false')),
            ('abs_sync_local', 'false', _one_of('true', 'false')),
            ('abs_max_episodes_to_keep', '0', None),
+           ('abs_enforce_episode_limit', 'false', _one_of('true', 'false')),
            ('abs_remove_on_delete', 'false', _one_of('true', 'false')),
            ('abs_address', 'local', _one_of('local', 'remote')))},
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
