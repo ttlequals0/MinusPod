@@ -1,5 +1,6 @@
 """Parakeet transcriber: pure helpers and decode with a stubbed model (#834)."""
 import errno
+import fnmatch
 import fcntl
 import importlib.util
 import json
@@ -223,6 +224,7 @@ def clock(monkeypatch):
     fake = _Clock()
     monkeypatch.setattr(pt, '_clock', fake)
     monkeypatch.setattr(pt, '_last_failed_check', {})
+    monkeypatch.setattr(pt.ParakeetModelSingleton, '_loaded_sha', None)
     monkeypatch.setattr(pt, '_rechecks_running', set())
     monkeypatch.setattr(pt, '_recheck_runner', lambda work: work())
     monkeypatch.setattr(pt, '_free_bytes', lambda path: 1 << 50)
@@ -744,6 +746,192 @@ def test_record_without_sha_goes_through_the_staged_download(monkeypatch, tmp_pa
 
 def test_pinned_revision_is_a_full_commit_id():
     assert re.fullmatch(r'[0-9a-f]{40}', pt.PARAKEET_MODEL_REVISION)
+
+
+# Shared model directory: a switch must keep the other quantization.
+
+class _PatternHub(_Hub):
+    """Writes the repo files the allow_patterns select, like the real download."""
+
+    def snapshot_download(self, repo, revision=None, local_dir=None, allow_patterns=None):
+        self.snapshots.append({'repo': repo, 'revision': revision, 'local_dir': local_dir,
+                               'allow_patterns': allow_patterns})
+        Path(local_dir).mkdir(parents=True, exist_ok=True)
+        for name in REPO_FILES:
+            if any(fnmatch.fnmatchcase(name, pat) for pat in allow_patterns):
+                (Path(local_dir) / name).write_bytes(b'x' * 4)
+        return local_dir
+
+
+def _both_quantizations(monkeypatch, tmp_path, int8_sha=SHA_OLD, fp32_sha=SHA_NEW):
+    live = _live(tmp_path)
+    _write_model_files(live, 'int8')
+    _write_model_files(live, None, sizes={'encoder-model.onnx.data': 100})
+    assert pt._record_model_files(str(live), 'int8', int8_sha)
+    assert pt._record_model_files(str(live), None, fp32_sha)
+    return live
+
+
+def _snapshot_of(live, names):
+    return {n: ((live / n).read_bytes(), (live / n).stat().st_ino) for n in names}
+
+
+FP32_NAMES = ['encoder-model.onnx', 'encoder-model.onnx.data', 'decoder_joint-model.onnx']
+
+
+def test_switch_carries_the_other_quantization_when_it_is_already_on_the_pin(monkeypatch, tmp_path, clean_singleton):
+    live = _both_quantizations(monkeypatch, tmp_path)
+    other_record = (live / '.minuspod-complete-fp32.json').read_bytes()
+    before = _snapshot_of(live, FP32_NAMES)
+    hub = _install_hub(monkeypatch, _PatternHub())
+    _load(monkeypatch)
+    assert len(hub.snapshots) == 1
+    assert not any('encoder-model.onnx' == p or 'encoder-model.onnx?data' == p for p in hub.snapshots[0]['allow_patterns'])
+    assert _record(live)['sha'] == SHA_NEW and pt._model_files_complete(str(live), 'int8', _record(live))
+    assert (live / '.minuspod-complete-fp32.json').read_bytes() == other_record
+    after = _snapshot_of(live, FP32_NAMES)
+    assert after == before
+
+
+def test_switch_moves_both_quantizations_when_the_other_is_off_the_pin_too(monkeypatch, tmp_path, clean_singleton):
+    live = _both_quantizations(monkeypatch, tmp_path, fp32_sha=SHA_OLD)
+    hub = _install_hub(monkeypatch, _PatternHub())
+    _load(monkeypatch)
+    assert len(hub.snapshots) == 1
+    for q in ('int8', None):
+        record = _record(live, q)
+        assert record['sha'] == SHA_NEW and pt._model_files_complete(str(live), q, record)
+    assert (live / 'encoder-model.onnx.data').stat().st_size == 4
+
+
+def test_switch_without_another_quantization_downloads_only_its_own(monkeypatch, tmp_path, primed):
+    hub = _install_hub(monkeypatch, _PatternHub())
+    _load(monkeypatch)
+    assert not any('onnx?data' in p and 'int8' not in p for p in hub.snapshots[0]['allow_patterns'] if p.startswith('encoder-model?data'))
+    assert not (_live(tmp_path) / '.minuspod-complete-fp32.json').exists()
+
+
+def test_failed_link_falls_back_to_a_copy(monkeypatch, tmp_path, clean_singleton):
+    live = _both_quantizations(monkeypatch, tmp_path)
+    before = _snapshot_of(live, FP32_NAMES)
+
+    def no_link(*a, **k):
+        raise OSError(errno.EXDEV, 'cross-device')
+    monkeypatch.setattr(pt.os, 'link', no_link)
+    _install_hub(monkeypatch, _PatternHub())
+    _load(monkeypatch)
+    after = _snapshot_of(live, FP32_NAMES)
+    assert {n: v[0] for n, v in after.items()} == {n: v[0] for n, v in before.items()}
+    assert all(after[n][1] != before[n][1] for n in FP32_NAMES)
+    assert pt._model_files_complete(str(live), None, _record(live, None))
+
+
+def test_combined_switch_without_space_for_both_downloads_changes_nothing(monkeypatch, tmp_path, clean_singleton, caplog):
+    live = _both_quantizations(monkeypatch, tmp_path, fp32_sha=SHA_OLD)
+    before = _tree(live)
+    int8_only = sum(_record(live)['files'].values()) + pt.PARAKEET_MODEL_DISK_MARGIN_BYTES
+    monkeypatch.setattr(pt, '_free_bytes', lambda path: int8_only)
+    hub = _install_hub(monkeypatch, _PatternHub())
+    with caplog.at_level(logging.WARNING, logger=pt.logger.name):
+        _load(monkeypatch)
+    assert hub.snapshots == [] and 'skipped' in caplog.text
+    assert _tree(live) == before
+
+
+def test_copy_fallback_without_space_leaves_the_directory_untouched(monkeypatch, tmp_path, clean_singleton, caplog):
+    live = _both_quantizations(monkeypatch, tmp_path)
+    before = _tree(live)
+    int8_only = sum(_record(live)['files'].values()) + pt.PARAKEET_MODEL_DISK_MARGIN_BYTES
+    monkeypatch.setattr(pt, '_free_bytes', lambda path: int8_only)
+    monkeypatch.setattr(pt.os, 'link', lambda *a, **k: (_ for _ in ()).throw(OSError(errno.EXDEV, 'x')))
+    hub = _install_hub(monkeypatch, _PatternHub())
+    copied = []
+    real_copy = shutil.copy2
+    monkeypatch.setattr(pt.shutil, 'copy2', lambda *a, **k: copied.append(a) or real_copy(*a, **k))
+    with caplog.at_level(logging.WARNING, logger=pt.logger.name):
+        _load(monkeypatch)
+    assert len(hub.snapshots) == 1 and copied == [] and 'skipped' in caplog.text
+    assert _tree(live) == before and not Path(f'{live}.staging').exists()
+
+
+# Prefetch performs the switch itself.
+
+def _prefetch(monkeypatch, tmp_path, hub, device_q='int8'):
+    monkeypatch.setattr(pt, '_expected_bytes', lambda q: None)
+    _install_hub(monkeypatch, hub)
+    return pt.prefetch_model(device_q)
+
+
+def test_prefetch_switches_an_install_holding_another_revision(monkeypatch, tmp_path, primed):
+    hub = _Hub(write=lambda d: _write_model_files(d, 'int8', sizes={'vocab.txt': 9}))
+    assert _prefetch(monkeypatch, tmp_path, hub) is True
+    assert [s['local_dir'] for s in hub.snapshots] == [f'{_live(tmp_path)}.staging']
+    assert _record(_live(tmp_path))['sha'] == SHA_NEW
+
+
+def test_prefetch_on_the_pin_makes_no_hub_call(monkeypatch, tmp_path, clean_singleton):
+    _prime(monkeypatch, tmp_path)
+    hub = _Hub()
+    assert _prefetch(monkeypatch, tmp_path, hub) is True
+    assert hub.probes == [] and hub.snapshots == []
+
+
+@pytest.mark.parametrize('reason', ['offline', 'space', 'blocked'])
+def test_prefetch_reports_a_usable_model_when_the_switch_is_refused(monkeypatch, tmp_path, primed, caplog, reason):
+    hub = _Hub(write=lambda d: _write_model_files(d, 'int8'),
+               probe_error=httpx.ConnectError('down') if reason == 'offline' else None)
+    if reason == 'space':
+        monkeypatch.setattr(pt, '_free_bytes', lambda path: 0)
+    if reason == 'blocked':
+        monkeypatch.setenv('HF_HUB_OFFLINE', '1')
+    with caplog.at_level(logging.INFO, logger=pt.logger.name):
+        assert _prefetch(monkeypatch, tmp_path, hub) is True
+    assert hub.snapshots == [] and _tree(_live(tmp_path)) == primed
+    assert 'pinned revision' in caplog.text
+
+
+def test_prefetch_fails_without_a_model_and_without_the_hub(monkeypatch, tmp_path, clean_singleton):
+    hub = _Hub(probe_error=httpx.ConnectError('down'), snapshot_error=httpx.ConnectError('down'))
+    with pytest.raises(httpx.ConnectError):
+        _prefetch(monkeypatch, tmp_path, hub)
+
+
+# A worker that loaded the model before another worker switched it reloads at its next transcription.
+
+def _loaded_counter(monkeypatch):
+    loads = []
+    loaded = types.SimpleNamespace(with_timestamps=lambda: 'ts-model')
+    onnx_asr = types.ModuleType('onnx_asr')
+    onnx_asr.load_model = lambda *a, **k: loads.append(1) or loaded
+    monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+    monkeypatch.setitem(sys.modules, 'onnxruntime', types.ModuleType('onnxruntime'))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    return loads
+
+
+def test_worker_that_lost_the_lock_race_reloads_once_the_directory_is_on_the_pin(monkeypatch, tmp_path, primed):
+    pt.ParakeetModelSingleton.unload_model()
+    loads = _loaded_counter(monkeypatch)
+    _install_hub(monkeypatch, _Hub(probe_error=httpx.ConnectError('down')))
+    _get()
+    assert loads == [1] and pt.ParakeetModelSingleton._loaded_sha == SHA_OLD
+    _rewrite_record(_live(tmp_path), lambda r: {**r, 'sha': SHA_NEW}, 'int8')
+    _get()
+    assert loads == [1, 1] and pt.ParakeetModelSingleton._loaded_sha == SHA_NEW
+    _get()
+    _get()
+    assert loads == [1, 1]
+
+
+def test_worker_already_on_the_pin_does_not_reload_or_call_the_hub(monkeypatch, tmp_path, clean_singleton):
+    _prime(monkeypatch, tmp_path)
+    pt.ParakeetModelSingleton.unload_model()
+    loads = _loaded_counter(monkeypatch)
+    hub = _install_hub(monkeypatch, _Hub())
+    _get()
+    _get()
+    _get()
+    assert loads == [1] and hub.probes == []
 
 
 @pytest.mark.parametrize('other', ['c' * 40, None], ids=['other-commit', 'no-sha'])
