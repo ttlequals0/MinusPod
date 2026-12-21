@@ -13,6 +13,8 @@ services:
       ADSIEVE_ADMIN_TOKEN: ${ADSIEVE_ADMIN_TOKEN:-}
       # Needed when the published port or host name differs, e.g. "dash.example.com:8443" (comma-separated host[:port]).
       # DASHBOARD_ALLOWED_HOSTS: ${DASHBOARD_ALLOWED_HOSTS:-}
+      # Behind a TLS proxy: auto (default), always or never. Use always, or set DASHBOARD_TRUST_PROXY=1, so the session cookie is Secure.
+      # DASHBOARD_COOKIE_SECURE: ${DASHBOARD_COOKIE_SECURE:-auto}
     volumes:
       - dashboard-data:/data
     restart: unless-stopped

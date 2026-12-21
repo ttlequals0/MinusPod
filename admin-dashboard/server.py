@@ -54,6 +54,7 @@ MAX_CONNECTIONS = 64
 MAX_CONNECTIONS_PER_ADDR = 16
 MAX_LOGIN_DERIVATIONS = 4
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
+COOKIE_SECURE_MODES = ("auto", "always", "never")
 SERVICES = ("culvert", "adsieve")
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
@@ -198,6 +199,7 @@ class Config:
     data_dir: Path = Path("/data")
     static_dir: Path = Path(__file__).resolve().parent / "static"
     trust_proxy: bool = False
+    cookie_secure: str = "auto"
     allow_http_upstream: bool = False
     upstream_timeout: float = UPSTREAM_TIMEOUT
     env_settings: dict = field(default_factory=dict)  # {service: {"url": str, "token": str}}
@@ -218,6 +220,9 @@ class Config:
             )
         else:
             auth_required = True
+        cookie_secure = (env.get("DASHBOARD_COOKIE_SECURE") or "auto").lower()
+        if cookie_secure not in COOKIE_SECURE_MODES:
+            raise ConfigError(f"DASHBOARD_COOKIE_SECURE must be one of: {', '.join(COOKIE_SECURE_MODES)}.")
         allow_http = env.get("DASHBOARD_ALLOW_HTTP_UPSTREAM") == "1"
         env_settings = {}
         for svc in SERVICES:
@@ -246,6 +251,7 @@ class Config:
             auth_required=auth_required,
             data_dir=Path(env.get("DASHBOARD_DATA_DIR") or "/data"),
             trust_proxy=env.get("DASHBOARD_TRUST_PROXY") == "1",
+            cookie_secure=cookie_secure,
             allow_http_upstream=allow_http,
             env_settings=env_settings,
             allowed_hosts=frozenset(hosts),
@@ -790,12 +796,15 @@ class Handler(BaseHTTPRequestHandler):
         morsel = jar.get(COOKIE_NAME)
         return morsel.value if morsel else None
 
-    def _is_tls(self):
-        return self.server.config.trust_proxy and self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+    def _cookie_secure(self):
+        config = self.server.config
+        if config.cookie_secure != "auto":
+            return config.cookie_secure == "always"
+        return config.trust_proxy and self.headers.get("X-Forwarded-Proto", "").lower() == "https"
 
     def _cookie_header(self, value, max_age):
         parts = [f"{COOKIE_NAME}={value}", "HttpOnly", "SameSite=Strict", "Path=/", f"Max-Age={max_age}"]
-        if self._is_tls():
+        if self._cookie_secure():
             parts.append("Secure")
         return "; ".join(parts)
 
@@ -999,6 +1008,18 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), ctype, {"Cache-Control": "no-cache"})
 
 
+def insecure_cookie_warning(config, host):
+    """Return a warning when a network-reachable dashboard would send its session cookie without Secure."""
+    if host in LOOPBACK_HOSTS or not config.auth_required:
+        return None
+    if config.cookie_secure == "always" or (config.cookie_secure == "auto" and config.trust_proxy):
+        return None
+    return (
+        "the session cookie is sent without Secure; "
+        "set DASHBOARD_TRUST_PROXY=1 behind a TLS proxy or DASHBOARD_COOKIE_SECURE=always"
+    )
+
+
 def main():
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(message)s")
     host = os.environ.get("DASHBOARD_HOST", "0.0.0.0")
@@ -1009,6 +1030,9 @@ def main():
         print(f"Admin dashboard cannot start: {exc}", file=sys.stderr)
         return 2
     server = DashboardServer((host, port), config)
+    warning = insecure_cookie_warning(config, host)
+    if warning:
+        log.warning(warning)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     log.info("listening on %s:%d (auth %s)", host, server.server_address[1], "on" if config.auth_required else "off")
     try:

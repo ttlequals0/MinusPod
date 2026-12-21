@@ -502,3 +502,50 @@ def test_per_address_connection_cap(make_dashboard):
     assert _wait_for(lambda: not slots.counts)
     assert d.call("GET", "/healthz", headers={"X-Forwarded-For": "10.0.0.1"}).status == 200
     assert not slots.counts
+
+
+def _cookie(d, headers=None):
+    return d.call("POST", "/api/login", {"password": PASSWORD}, headers, cookie=None).headers["set-cookie"]
+
+
+@pytest.mark.parametrize(
+    "env,headers,secure",
+    [
+        ({}, {"X-Forwarded-Proto": "https"}, False),
+        ({"DASHBOARD_TRUST_PROXY": "1"}, {"X-Forwarded-Proto": "https"}, True),
+        ({"DASHBOARD_COOKIE_SECURE": "always"}, {}, True),
+        ({"DASHBOARD_COOKIE_SECURE": "ALWAYS", "DASHBOARD_TRUST_PROXY": "1"}, {}, True),
+        ({"DASHBOARD_COOKIE_SECURE": "never", "DASHBOARD_TRUST_PROXY": "1"}, {"X-Forwarded-Proto": "https"}, False),
+    ],
+)
+def test_cookie_secure_modes(make_dashboard, env, headers, secure):
+    assert ("Secure" in _cookie(make_dashboard(env), headers).split("; ")) is secure
+
+
+def test_cookie_secure_value_is_validated():
+    with pytest.raises(server.ConfigError, match="DASHBOARD_COOKIE_SECURE"):
+        server.Config.from_env({"DASHBOARD_PASSWORD": PASSWORD, "DASHBOARD_COOKIE_SECURE": "sometimes"}, "127.0.0.1")
+
+
+@pytest.mark.parametrize(
+    "env,host,warns",
+    [
+        ({}, "0.0.0.0", True),
+        ({}, "127.0.0.1", False),
+        ({"DASHBOARD_TRUST_PROXY": "1"}, "0.0.0.0", False),
+        ({"DASHBOARD_COOKIE_SECURE": "always"}, "0.0.0.0", False),
+        ({"DASHBOARD_COOKIE_SECURE": "never", "DASHBOARD_TRUST_PROXY": "1"}, "0.0.0.0", True),
+    ],
+)
+def test_insecure_cookie_startup_warning(env, host, warns):
+    config = server.Config.from_env({"DASHBOARD_PASSWORD": PASSWORD, **env}, host)
+    message = server.insecure_cookie_warning(config, host)
+    assert (message is not None) is warns
+    if message:
+        assert "DASHBOARD_COOKIE_SECURE=always" in message
+
+
+def test_no_cookie_warning_without_auth():
+    config = server.Config.from_env({"DASHBOARD_PASSWORD": PASSWORD}, "0.0.0.0")
+    config.auth_required = False
+    assert server.insecure_cookie_warning(config, "0.0.0.0") is None

@@ -61,6 +61,7 @@ The compose file publishes the dashboard on `127.0.0.1:8090`, so only your own m
 | `ADSIEVE_ADMIN_TOKEN` | No | The AdSieve admin token. |
 | `DASHBOARD_NO_AUTH` | No | Turns the password off. Works only on a loopback address. |
 | `DASHBOARD_TRUST_PROXY` | No | Trust forwarded headers from a reverse proxy in front of the dashboard. |
+| `DASHBOARD_COOKIE_SECURE` | No | `auto` (default) marks the session cookie Secure only behind a trusted proxy that sends `X-Forwarded-Proto: https`. `always` and `never` force it. |
 | `DASHBOARD_ALLOW_HTTP_UPSTREAM` | No | Allow plain `http` addresses for the servers. Off by default. |
 | `DASHBOARD_HOST` | No | Address the dashboard listens on. |
 | `DASHBOARD_PORT` | No | Port the dashboard listens on. |
@@ -80,6 +81,7 @@ Tokens and addresses you save in Settings go to `/data/config.json` as plain tex
 - The dashboard holds admin tokens that can ban instances and remove patterns. Treat it like those tokens.
 - The password is checked with scrypt. Sign-in attempts are rate limited.
 - A request must arrive within 20 seconds, and one client address may hold at most 16 connections at a time (64 in total), so a slow or greedy client cannot starve the rest.
+- Behind a TLS proxy, set `DASHBOARD_TRUST_PROXY=1` or `DASHBOARD_COOKIE_SECURE=always` so the session cookie is Secure. The dashboard logs a warning at startup when it listens on a network address and the cookie would not be Secure.
 - Keep it on localhost, or put it behind TLS and a strong password. Do not expose it on plain http.
 - Do not turn on `DASHBOARD_NO_AUTH` anywhere except on your own machine.
 - The page runs with a strict content security policy. It loads no scripts, fonts or images from other sites.
