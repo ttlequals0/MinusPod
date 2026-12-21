@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- The `itunes:season` value from the source feed is kept in the served feed, including for episodes that have dropped out of the source feed (issue #1257).
+
 ## [2.105.1] - 2026-12-20
 
 ### Added

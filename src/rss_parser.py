@@ -375,7 +375,7 @@ def _best_upstream_transcript_tag(tags):
 
 
 _ENCLOSURE_PREFIX_RE = re.compile(r'<enclosure url="([^"]+)/episodes/')
-RSS_RENDER_VERSION = 6
+RSS_RENDER_VERSION = 7
 
 _EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
 
@@ -390,6 +390,15 @@ def episode_type_line(raw) -> str | None:
     """The item <itunes:episodeType> line for a valid type, else None; the value is whitelisted so needs no escaping."""
     episode_type = normalize_episode_type(raw)
     return f'  <itunes:episodeType>{episode_type}</itunes:episodeType>' if episode_type else None
+
+
+def season_line(raw) -> str | None:
+    """The item <itunes:season> line for a season number above zero, else None; the value is an int so needs no escaping."""
+    try:
+        season = int(str(raw or '').strip())
+    except (TypeError, ValueError):
+        return None
+    return f'  <itunes:season>{season}</itunes:season>' if season > 0 else None
 
 
 def item_body_html(raw, *, slug, episode_id, cuts, notes, replacement_duration,
@@ -1464,6 +1473,10 @@ class RSSParser:
                 if explicit and str(explicit).lower() in ('true', 'false', 'yes', 'no'):
                     lines.append(f'  <itunes:explicit>{explicit}</itunes:explicit>')
 
+            season_tag = season_line(entry.get('itunes_season'))
+            if season_tag:
+                lines.append(season_tag)
+
             # Episode number (itunes:episode)
             if hasattr(entry, 'itunes_episode'):
                 try:
@@ -1629,6 +1642,9 @@ class RSSParser:
             lines.append(f'  <pubDate>{self._format_rfc2822(ep["published_at"])}</pubDate>')
         if ep.get('new_duration'):
             lines.append(f'  <itunes:duration>{int(ep["new_duration"])}</itunes:duration>')
+        season_tag = season_line(ep.get('season_number'))
+        if season_tag:
+            lines.append(season_tag)
         try:
             episode_number = int(ep.get('episode_number') or 0)
         except (TypeError, ValueError):
@@ -2109,6 +2125,14 @@ class RSSParser:
 
                 episode_type = normalize_episode_type(entry.get('itunes_episodetype'))
 
+                # Season number (itunes:season)
+                season_number = None
+                if hasattr(entry, 'itunes_season'):
+                    try:
+                        season_number = int(entry.itunes_season)
+                    except (ValueError, TypeError):
+                        pass
+
                 # Feed-declared duration (itunes:duration), for comparing
                 # against the downloaded copy's real length (#519).
                 rss_duration = self._parse_itunes_duration(
@@ -2149,6 +2173,7 @@ class RSSParser:
                     'artwork_url': artwork_url,
                     'episode_number': episode_number,
                     'episode_type': episode_type,
+                    'season_number': season_number,
                     'rss_duration': rss_duration,
                     'upstream_chapters_url': upstream_chapters_url,
                     'upstream_transcript_url': upstream_transcript_url,

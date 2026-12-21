@@ -165,6 +165,13 @@ A served feed keeps each episode's `itunes:episodeType` (`full`, `bonus` or
 episode. A value outside those three is left out. The type is kept for episodes
 that have dropped out of the source feed.
 
+## Season
+
+A served feed keeps each episode's `itunes:season` from the source feed, so a
+player can group episodes into seasons and offer a season picker. A value that
+is not a whole number above zero is left out. The season is kept for episodes
+that have dropped out of the source feed.
+
 ## LLM Cost and Model-Usage Stats API
 
 Two read-only endpoints expose the LLM call ledger for cost tracking: `GET /api/v1/stats/model-usage` breaks down spend by provider and model, and `GET /api/v1/stats/episode-costs` breaks it down by episode instead. Both are paginated (`page`, `limit`), sortable (`sortBy`, `sortDir`), and filterable by date range (`from`, `to`, whole days of the optional `tz` time zone, default UTC), `podcastSlug`, `provider`, and `model`.
