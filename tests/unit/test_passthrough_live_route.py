@@ -115,6 +115,13 @@ def world(tmp_path):
     converted.write_bytes(b'ID3transcoded')
     codec = {'value': 'mp3'}
     convert = MagicMock(return_value=str(converted))
+    gate = threading.Event()  # clear it to hold the job just before it finalizes
+    gate.set()
+
+    def duration(*args, **kwargs):
+        assert gate.wait(DEADLINE), 'job gate never released'
+        return 120.0
+
     ps_wait = patch.object(ps, 'FIRST_BYTES_WAIT_SECONDS', SHORT)
     with patch('main_app.routes.get_feed_map', return_value=FEED_MAP), \
          patch('main_app.routes._lookup_episode', return_value=(EP, 'Show')), \
@@ -123,13 +130,14 @@ def world(tmp_path):
          patch('transcriber.safe_get', side_effect=upstream.get), \
          patch.object(recut, 'get_audio_codec', side_effect=lambda path: codec['value']), \
          patch.object(recut.AudioProcessor, 'convert_to_mp3', convert), \
-         patch.object(processing.audio_processor, 'get_audio_duration', return_value=120.0), \
+         patch.object(processing.audio_processor, 'get_audio_duration', side_effect=duration), \
          patch.object(recut.passthrough_assets, 'import_upstream_assets', return_value={}), \
          patch.object(common, '_refresh_rss_for_slug'), \
          patch.object(finalize, '_refresh_rss_for_slug', create=True), \
          patch('main_app.routes._head_upstream', return_value=app.response_class('', 200)), \
          ps_wait:
-        yield MagicMock(upstream=upstream, harness=harness, start=start, codec=codec, convert=convert)
+        yield MagicMock(upstream=upstream, harness=harness, start=start, codec=codec, convert=convert, gate=gate)
+        gate.set()
         upstream.end()
         harness.join()
     assert ps._entries == {}
@@ -226,22 +234,44 @@ def test_non_mp3_upstream_gets_503_and_is_stored_transcoded(world):
     world.codec['value'] = 'aac'
     world.upstream.push(b'\x00\x00\x00\x20ftypM4A ' + bytes(300))
     world.upstream.end()
+    world.gate.clear()
     with app.test_client() as client:
         resp = client.get(URL)
     assert resp.status_code == 503
     assert resp.get_data() == b'Episode processing started, please retry'
+    world.gate.set()
     world.harness.join()
     world.convert.assert_called_once()
     assert stored_bytes() == b'ID3transcoded'
+
+
+def test_non_mp3_upstream_whose_job_finished_first_is_served_the_stored_transcode(world):
+    world.upstream.headers['Content-Type'] = 'audio/mp4'
+    world.codec['value'] = 'aac'
+    world.upstream.push(b'\x00\x00\x00\x20ftypM4A ' + bytes(300))
+    world.upstream.end()
+
+    def start_and_finish(*args, **kwargs):
+        started = world.harness.start(*args, **kwargs)
+        world.harness.join()
+        return started
+
+    with patch('main_app.processing.start_background_processing', side_effect=start_and_finish), \
+         app.test_client() as client:
+        resp = client.get(URL)
+    assert resp.status_code == 200 and resp.get_data() == b'ID3transcoded'
+    world.convert.assert_called_once()
 
 
 def test_mp3_content_type_with_aac_bytes_is_ineligible_and_transcoded(world):
     world.codec['value'] = 'aac'
     world.upstream.push(b'\xff\xf1\x50\x80' + bytes(300))
     world.upstream.end()
+    world.gate.clear()
     with app.test_client() as client:
         resp = client.get(URL)
     assert resp.status_code == 503
+    world.gate.set()
     world.harness.join()
     world.convert.assert_called_once()
     assert stored_bytes() == b'ID3transcoded'
@@ -251,9 +281,11 @@ def test_missing_content_length_gets_503_and_the_file_is_still_stored(world):
     world.upstream.headers.pop('Content-Length')
     world.upstream.push(BODY)
     world.upstream.end()
+    world.gate.clear()
     with app.test_client() as client:
         resp = client.get(URL)
     assert resp.status_code == 503
+    world.gate.set()
     world.harness.join()
     assert stored_bytes() == BODY
 
