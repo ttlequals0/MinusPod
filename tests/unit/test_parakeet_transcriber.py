@@ -11,6 +11,7 @@ import shutil
 import socket
 import sys
 import threading
+import time
 import types
 import wave
 from pathlib import Path
@@ -500,7 +501,7 @@ def test_failed_probe_over_complete_files_records_them_without_sha_and_probes_on
     assert hub.snapshots == [] and 'ConnectError' in caplog.text
     for _ in range(3):
         clock.now += HOUR
-        assert _fetch(tmp_path, quantization) is True
+        assert _fetch(tmp_path, quantization) is False
     assert len(hub.probes) == 1
 
 
@@ -834,7 +835,7 @@ def test_combined_switch_without_space_for_both_downloads_changes_nothing(monkey
     hub = _install_hub(monkeypatch, _PatternHub())
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
         _load(monkeypatch)
-    assert hub.snapshots == [] and 'skipped' in caplog.text
+    assert hub.snapshots == [] and 'pinned revision' in caplog.text
     assert _tree(live) == before
 
 
@@ -850,7 +851,7 @@ def test_copy_fallback_without_space_leaves_the_directory_untouched(monkeypatch,
     monkeypatch.setattr(pt.shutil, 'copy2', lambda *a, **k: copied.append(a) or real_copy(*a, **k))
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
         _load(monkeypatch)
-    assert len(hub.snapshots) == 1 and copied == [] and 'skipped' in caplog.text
+    assert len(hub.snapshots) == 1 and copied == [] and 'pinned revision' in caplog.text
     assert _tree(live) == before and not Path(f'{live}.staging').exists()
 
 
@@ -934,6 +935,117 @@ def test_worker_already_on_the_pin_does_not_reload_or_call_the_hub(monkeypatch, 
     assert loads == [1] and hub.probes == []
 
 
+# The switch to the pin runs before the helper loads, and falls back to the files on disk.
+
+def _recording_loader(monkeypatch, tmp_path):
+    seen = []
+    loaded = types.SimpleNamespace(with_timestamps=lambda: 'ts-model')
+    onnx_asr = types.ModuleType('onnx_asr')
+    onnx_asr.load_model = lambda *a, **k: seen.append(_record(_live(tmp_path))['sha']) or loaded
+    monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+    monkeypatch.setitem(sys.modules, 'onnxruntime', types.ModuleType('onnxruntime'))
+    monkeypatch.setattr(pt, 'resolve_whisper_device', lambda: 'cpu')
+    pt.ParakeetModelSingleton.unload_model()
+    return seen
+
+
+def test_off_pin_install_switches_before_the_helper_loads(monkeypatch, tmp_path, primed, caplog):
+    seen = _recording_loader(monkeypatch, tmp_path)
+    hub = _install_hub(monkeypatch, _Hub(write=lambda d: _write_model_files(d, 'int8', sizes={'vocab.txt': 9})))
+    with caplog.at_level(logging.INFO, logger=pt.logger.name):
+        _get()
+    assert seen == [SHA_NEW] and [s['local_dir'] for s in hub.snapshots] == [f'{_live(tmp_path)}.staging']
+    assert not _warnings(caplog)
+    assert 'switching to the pinned model revision before transcribing' in caplog.text
+    assert re.search(r'about \d+(\.\d+)? MB', caplog.text) and 'switched' in caplog.text
+
+
+def test_on_pin_install_makes_no_hub_call_on_load(monkeypatch, tmp_path, clean_singleton):
+    _prime(monkeypatch, tmp_path)
+    seen = _recording_loader(monkeypatch, tmp_path)
+    hub = _install_hub(monkeypatch, _Hub())
+    _get()
+    assert seen == [SHA_NEW] and hub.probes == [] and hub.snapshots == []
+
+
+def _refuse_with(reason, monkeypatch):
+    if reason == 'offline':
+        return _Hub(probe_error=httpx.ConnectError('down'))
+    if reason == 'other-commit':
+        return _Hub(sha='c' * 40)
+    if reason == 'download-fails':
+        return _Hub(snapshot_error=httpx.ReadTimeout('stalled'), write=lambda d: _write_model_files(d, 'int8'))
+    if reason == 'no-space':
+        monkeypatch.setattr(pt, '_free_bytes', lambda path: 0)
+    if reason == 'hf-offline':
+        monkeypatch.setenv('HF_HUB_OFFLINE', '1')
+    if reason == 'no-locks':
+        monkeypatch.setattr(pt, '_updates_off', {str(_live_dir(monkeypatch))})
+    return _Hub(write=lambda d: _write_model_files(d, 'int8'))
+
+
+def _live_dir(monkeypatch):
+    return Path(pt._default_model_dir())
+
+
+@pytest.mark.parametrize('reason', ['offline', 'other-commit', 'download-fails', 'no-space', 'hf-offline', 'no-locks'])
+def test_switch_that_cannot_complete_loads_the_old_files_with_one_warning(
+        monkeypatch, tmp_path, primed, clock, caplog, reason):
+    seen = _recording_loader(monkeypatch, tmp_path)
+    hub = _install_hub(monkeypatch, _refuse_with(reason, monkeypatch))
+    with caplog.at_level(logging.INFO, logger=pt.logger.name):
+        _get()
+    warnings = _warnings(caplog)
+    assert seen == [SHA_OLD] and len(warnings) == 1
+    assert 'pinned revision' in warnings[0] and 'continues on the existing model files' in warnings[0]
+    assert _tree(_live(tmp_path)) == primed and not Path(f'{_live(tmp_path)}.staging').exists()
+    probes = len(hub.probes)
+    caplog.clear()
+    pt.ParakeetModelSingleton.unload_model()
+    _get()
+    assert len(hub.probes) == probes and not _warnings(caplog)
+    clock.now += HOUR
+    pt.ParakeetModelSingleton.unload_model()
+    _get()
+    assert len(_warnings(caplog)) == 1
+
+
+def test_two_workers_starting_together_download_once_and_both_load_the_pin(monkeypatch, tmp_path, primed):
+    live = str(_live(tmp_path))
+    started, release = threading.Event(), threading.Event()
+
+    def slow(d):
+        started.set()
+        assert release.wait(10)
+        _write_model_files(d, 'int8')
+    hub = _install_hub(monkeypatch, _Hub(write=slow))
+    monkeypatch.setattr(pt, '_sleep', lambda seconds: time.sleep(0.01))
+    results = []
+    first = threading.Thread(target=lambda: results.append(pt._switch_before_load(live, 'int8')))
+    first.start()
+    assert started.wait(10)
+    second = threading.Thread(target=lambda: results.append(pt._switch_before_load(live, 'int8')))
+    second.start()
+    time.sleep(0.1)
+    assert second.is_alive() and results == []
+    release.set()
+    first.join(10)
+    second.join(10)
+    assert results == [True, True] and len(hub.snapshots) == 1
+    assert _record(_live(tmp_path))['sha'] == SHA_NEW
+
+
+def test_wait_for_another_workers_switch_expires_into_the_old_files(monkeypatch, tmp_path, primed, clock, caplog):
+    live = str(_live(tmp_path))
+    hub = _install_hub(monkeypatch, _Hub())
+    monkeypatch.setattr(pt, '_sleep', lambda seconds: setattr(clock, 'now', clock.now + 600))
+    with open(f'{live}.recheck.lock', 'a') as other, caplog.at_level(logging.WARNING, logger=pt.logger.name):
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert pt._switch_before_load(live, 'int8') is False
+    assert hub.probes == [] and len(_warnings(caplog)) == 1 and 'did not finish' in _warnings(caplog)[0]
+    assert _tree(_live(tmp_path)) == primed
+
+
 @pytest.mark.parametrize('other', ['c' * 40, None], ids=['other-commit', 'no-sha'])
 def test_hub_resolving_the_pin_to_another_commit_is_a_failed_probe(monkeypatch, tmp_path, primed, caplog, other):
     hub = _install_hub(monkeypatch, _Hub(sha=other, write=lambda d: _write_model_files(d, 'int8')))
@@ -943,14 +1055,14 @@ def test_hub_resolving_the_pin_to_another_commit_is_a_failed_probe(monkeypatch, 
     assert _tree(_live(tmp_path)) == primed
 
 
-def test_switch_to_the_pin_probes_the_pin_and_flags_the_helper_for_reload(monkeypatch, tmp_path, primed, clock):
+def test_switch_to_the_pin_probes_the_pin_and_needs_no_extra_reload(monkeypatch, tmp_path, primed, clock):
     marks = pt.ParakeetModelSingleton._marks_so_far()
     hub = _install_hub(monkeypatch, _Hub(write=lambda d: _write_model_files(d, 'int8', sizes={'vocab.txt': 9})))
     _load(monkeypatch)
     assert [p['revision'] for p in hub.probes] == [SHA_NEW]
     assert [s['revision'] for s in hub.snapshots] == [SHA_NEW]
     assert _record(_live(tmp_path))['sha'] == SHA_NEW
-    assert pt.ParakeetModelSingleton._marks_so_far() == marks + 1
+    assert pt.ParakeetModelSingleton._marks_so_far() == marks
 
 
 def test_new_revision_with_complete_staging_is_swapped_in(monkeypatch, tmp_path, primed, clock):
@@ -1006,35 +1118,39 @@ def test_low_disk_skips_the_update_with_one_warning(monkeypatch, tmp_path, prime
     with caplog.at_level(logging.WARNING, logger=pt.logger.name):
         _load(monkeypatch)
     assert hub.snapshots == [] and seen == [str(tmp_path / 'parakeet')]
-    assert len(_warnings(caplog)) == 1 and 'skipped' in _warnings(caplog)[0]
+    assert len(_warnings(caplog)) == 1 and 'pinned revision' in _warnings(caplog)[0]
     assert _tree(_live(tmp_path)) == primed
     _load(monkeypatch)
     assert len(hub.probes) == 1
 
 
-def test_another_worker_holding_the_recheck_lock_means_skip(monkeypatch, tmp_path, primed, caplog):
-    hub = _install_hub(monkeypatch, _Hub(sha=SHA_NEW, write=lambda d: _write_model_files(d, 'int8')))
+def test_another_worker_holding_the_recheck_lock_is_waited_for_then_falls_back(
+        monkeypatch, tmp_path, primed, clock, caplog):
+    hub = _install_hub(monkeypatch, _Hub(write=lambda d: _write_model_files(d, 'int8')))
     staging = Path(f'{_live(tmp_path)}.staging')
     staging.mkdir()
     (staging / 'vocab.txt').write_bytes(b'in progress')
+    monkeypatch.setattr(pt, '_sleep', lambda seconds: setattr(clock, 'now', clock.now + 600))
     with open(f'{_live(tmp_path)}.recheck.lock', 'a') as other:
         fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with caplog.at_level(logging.WARNING, logger=pt.logger.name):
             assert _load(monkeypatch) == 'ts-model'
-    assert hub.probes == [] and _warnings(caplog) == []
+    assert hub.probes == [] and len(_warnings(caplog)) == 1
     assert _tree(_live(tmp_path)) == primed
     assert (staging / 'vocab.txt').read_bytes() == b'in progress'
 
 
-def test_one_recheck_at_a_time_in_a_process(monkeypatch, tmp_path, primed):
+def test_one_recheck_at_a_time_in_a_process(monkeypatch, tmp_path, clean_singleton):
+    _prime(monkeypatch, tmp_path)
+    Path(f'{_live(tmp_path)}.old').mkdir()
     pending = []
     monkeypatch.setattr(pt, '_recheck_runner', pending.append)
-    hub = _install_hub(monkeypatch, _Hub())
+    _install_hub(monkeypatch, _Hub())
     _load(monkeypatch)
     _load(monkeypatch)
     assert len(pending) == 1
     pending[0]()
-    assert len(hub.probes) == 1 and pt._rechecks_running == set()
+    assert pt._rechecks_running == set() and not Path(f'{_live(tmp_path)}.old').exists()
 
 
 def _lock_refused(path, mode):
@@ -1136,7 +1252,10 @@ def test_hub_import_failure_during_a_due_check_still_loads(monkeypatch, tmp_path
     assert _tree(_live(tmp_path)) == primed
 
 
-def test_runner_that_cannot_start_leaves_no_running_flag(monkeypatch, tmp_path, primed, caplog):
+def test_runner_that_cannot_start_leaves_no_running_flag(monkeypatch, tmp_path, clean_singleton, caplog):
+    _prime(monkeypatch, tmp_path)
+    Path(f'{_live(tmp_path)}.old').mkdir()
+
     def refuse(work):
         raise RuntimeError("can't start new thread")
     monkeypatch.setattr(pt, '_recheck_runner', refuse)
@@ -1170,7 +1289,7 @@ def _infos_off(caplog):
 
 
 @pytest.mark.parametrize('failure', ['flock', 'open'])
-def test_volume_without_lock_support_logs_one_info_and_starts_no_checks(
+def test_volume_without_lock_support_loads_the_old_files_and_warns_once_an_hour(
         monkeypatch, tmp_path, primed, clock, caplog, failure):
     if failure == 'flock':
         monkeypatch.setattr(pt.fcntl, 'flock', _enolck)
@@ -1188,12 +1307,14 @@ def test_volume_without_lock_support_logs_one_info_and_starts_no_checks(
     infos = _infos_off(caplog)
     assert len(infos) == 1 and ('file locks' in infos[0] if failure == 'flock' else 'lock file' in infos[0])
     assert 'until the process restarts' in infos[0]
-    assert pending == [] and hub.probes == [] and _warnings(caplog) == []
+    assert pending == [] and hub.probes == []
+    assert len(_warnings(caplog)) == 3 and all('pinned revision' in w for w in _warnings(caplog))
     assert _tree(_live(tmp_path)) == primed
 
 
-def test_lock_contention_does_not_turn_updates_off(monkeypatch, tmp_path, primed, caplog):
+def test_lock_contention_does_not_turn_updates_off(monkeypatch, tmp_path, primed, clock, caplog):
     _install_hub(monkeypatch, _Hub())
+    monkeypatch.setattr(pt, '_sleep', lambda seconds: setattr(clock, 'now', clock.now + 600))
     with open(f'{_live(tmp_path)}.recheck.lock', 'a') as other, caplog.at_level(logging.INFO, logger=pt.logger.name):
         fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _load(monkeypatch)
@@ -1214,7 +1335,7 @@ def _patch_stat_dev(monkeypatch, target):
 
 
 @pytest.mark.parametrize('blocker', ['symlink', 'mount', 'other-device'])
-def test_model_dir_that_cannot_be_renamed_skips_updates_with_one_info(
+def test_model_dir_that_cannot_be_renamed_loads_the_old_files_with_one_warning(
         monkeypatch, tmp_path, primed, clock, caplog, blocker):
     live = str(_live(tmp_path))
     if blocker == 'symlink':
@@ -1229,8 +1350,7 @@ def test_model_dir_that_cannot_be_renamed_skips_updates_with_one_info(
         clock.now += HOUR
         _load(monkeypatch)
     assert hub.probes == [] and hub.snapshots == []
-    assert len([r for r in caplog.records if 'update checks are off' in r.getMessage()]) == 1
-    assert not _warnings(caplog)
+    assert len(_warnings(caplog)) == 2 and 'pinned revision' in _warnings(caplog)[0]
     assert _tree(_live(tmp_path)) == primed
 
 
@@ -1294,17 +1414,17 @@ def test_load_failure_from_a_recorded_copy_drops_the_record(monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize('value', ['1', 'ON', 'yes', 'True'])
-def test_hub_offline_mode_starts_no_check_and_imports_no_hub(monkeypatch, tmp_path, primed, clock, caplog, value):
+def test_hub_offline_mode_loads_the_old_files_with_one_warning_and_imports_no_hub(
+        monkeypatch, tmp_path, primed, clock, caplog, value):
     monkeypatch.setenv('HF_HUB_OFFLINE', value)
-    pending = []
-    monkeypatch.setattr(pt, '_recheck_runner', pending.append)
     monkeypatch.setitem(sys.modules, 'huggingface_hub', None)
     with caplog.at_level(logging.INFO, logger=pt.logger.name):
         assert _load(monkeypatch) == 'ts-model'
-        clock.now += HOUR
         _load(monkeypatch)
-    assert pending == [] and not _warnings(caplog)
-    assert len([r for r in caplog.records if 'offline' in r.getMessage()]) == 1
+    assert len(_warnings(caplog)) == 1 and 'HF_HUB_OFFLINE' in _warnings(caplog)[0]
+    clock.now += HOUR
+    _load(monkeypatch)
+    assert len(_warnings(caplog)) == 2
 
 
 @pytest.mark.parametrize('leftover', ['.staging', '.old'])

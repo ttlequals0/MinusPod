@@ -34,6 +34,7 @@ from utils.helper_model import HelperModelSingleton
 logger = logging.getLogger('podcast.parakeet')
 
 _clock = time.time
+_sleep = time.sleep
 _last_failed_check = {}
 _rechecks_running = set()
 _updates_off = set()
@@ -320,8 +321,7 @@ def _fetch_model_files(model_dir, quantization):
     if _model_files_complete(model_dir, quantization, record):
         if _throttled(key, now) or _updates_blocked(model_dir):
             return True, False
-        leftovers = any(os.path.lexists(model_dir + s) for s in ('.staging', '.old'))
-        return True, leftovers or _off_pin(record)
+        return True, any(os.path.lexists(model_dir + s) for s in ('.staging', '.old'))
     if _throttled(key, now) and _required_files_present(model_dir, quantization):
         return False, False
     required, optional = _model_patterns(quantization)
@@ -379,15 +379,9 @@ def prefetch_model(quantization='int8', on_progress=None, poll_seconds=1.0):
     model_dir = _default_model_dir()
     with download_progress.report_progress(model_dir, lambda: _expected_bytes(quantization), on_progress, poll_seconds):
         _restore_backup(model_dir)
+        _switch_before_load(model_dir, quantization)
         with _flock(model_dir, '.lock', fcntl.LOCK_SH):
-            recorded, switch_due = _fetch_model_files(model_dir, quantization)
-        if recorded and _off_pin(_read_record(model_dir, quantization)):
-            # Not on a transcription path, so switch now; the swap takes the exclusive lock itself.
-            if switch_due:
-                _run_recheck(model_dir, quantization)
-            if _off_pin(_read_record(model_dir, quantization)):
-                logger.warning("Parakeet model could not be switched to the pinned revision %s; "
-                               "using the local files", PARAKEET_MODEL_REVISION[:12])
+            recorded, _leftovers = _fetch_model_files(model_dir, quantization)
     return bool(recorded)
 
 
@@ -397,7 +391,8 @@ def _other_quantization(quantization):
 
 def _skip_for_space(key, now, free, needed):
     _last_failed_check[key] = now
-    logger.warning("Parakeet model update skipped: %d MiB free, %d MiB needed; using the local copy",
+    logger.warning("Parakeet model could not be switched to the pinned revision %s: %d MiB free, %d MiB needed; "
+                   "transcription continues on the existing model files", PARAKEET_MODEL_REVISION[:12],
                    free // 2**20, needed // 2**20)
     return False
 
@@ -424,10 +419,9 @@ def _carry_files(model_dir, staging, quantization, record, key, now):
 
 
 def _recheck(model_dir, quantization):
-    """Clean leftovers, then probe and swap in a new commit when due; True on success, False when skipped."""
+    """Remove leftover staging and backup directories; False when one cannot be removed."""
     now = _clock()
     key = (model_dir, quantization)
-    staging = model_dir + '.staging'
     _restore_backup(model_dir)
     for suffix, role in (('.staging', 'staging'), ('.old', 'backup')):
         shutil.rmtree(model_dir + suffix, ignore_errors=True)
@@ -436,10 +430,15 @@ def _recheck(model_dir, quantization):
             logger.warning("Could not remove the leftover Parakeet %s directory %s; retrying in an hour",
                            role, os.path.basename(model_dir + suffix))
             return False
+    return True
+
+
+def _switch_locked(model_dir, quantization, key, now):
+    """Switch to the pinned revision under the re-check lock; True when swapped, False when not needed or refused."""
+    staging = model_dir + '.staging'
     # Re-read under the re-check lock: another worker may have just finished.
     record = _read_record(model_dir, quantization)
-    if (not _model_files_complete(model_dir, quantization, record) or not _off_pin(record)
-            or _updates_blocked(model_dir)):
+    if not _model_files_complete(model_dir, quantization, record) or not _off_pin(record):
         return False
     # The staged directory replaces the whole live one, so it must also hold the other quantization.
     other = _other_quantization(quantization)
@@ -456,6 +455,8 @@ def _recheck(model_dir, quantization):
     free = _free_bytes(os.path.dirname(model_dir))
     if free < needed:
         return _skip_for_space(key, now, free, needed)
+    logger.info("Parakeet is switching to the pinned model revision before transcribing; downloading about %d MB",
+                (needed - PARAKEET_MODEL_DISK_MARGIN_BYTES) // 10**6)
     patterns = [pat for q, _ in switching for group in _model_patterns(q) for pat in group]
     _downloads_started[key] = now
     try:
@@ -472,10 +473,50 @@ def _recheck(model_dir, quantization):
     finally:
         _downloads_started.pop(key, None)
         shutil.rmtree(staging, ignore_errors=True)
-    logger.info("Parakeet model switched to revision %s; the next load uses it", PARAKEET_MODEL_REVISION[:12])
-    # Reload the helper's copy at the next transcription instead of waiting for the idle unload.
-    ParakeetModelSingleton._mark_reload()
+    logger.info("Parakeet model switched to revision %s in %d seconds", PARAKEET_MODEL_REVISION[:12], _clock() - now)
     return True
+
+
+def _fall_back(key, reason):
+    """One warning per failed switch; the throttle keeps later loads from retrying it for an hour."""
+    _last_failed_check[key] = _clock()
+    logger.warning("Parakeet model could not be switched to the pinned revision %s (%s); "
+                   "transcription continues on the existing model files", PARAKEET_MODEL_REVISION[:12], reason)
+    return False
+
+
+def _switch_before_load(model_dir, quantization):
+    """Move an install holding another revision to the pin before the model loads.
+
+    Waits for a concurrent worker's switch. Returns False, with one warning, when the existing files stay in use.
+    """
+    key = (model_dir, quantization)
+    now = _clock()
+    record = _read_record(model_dir, quantization)
+    if not _model_files_complete(model_dir, quantization, record) or not _off_pin(record) or _throttled(key, now):
+        return True
+    reason = 'model updates are off for this directory until the process restarts' if model_dir in _updates_off else _update_blocker(model_dir)
+    if reason:
+        return _fall_back(key, reason)
+    deadline = now + PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS
+    while True:
+        try:
+            with _flock(model_dir, '.recheck.lock', fcntl.LOCK_EX | fcntl.LOCK_NB) as held:
+                if held:
+                    if not _recheck(model_dir, quantization):
+                        return False
+                    return _switch_locked(model_dir, quantization, key, now) or not _off_pin(
+                        _read_record(model_dir, quantization))
+        except Exception as e:
+            return _fall_back(key, type(e).__name__)
+        if model_dir in _updates_off:
+            return _fall_back(key, 'the model volume does not support file locks')
+        if _clock() >= deadline:
+            return _fall_back(key, "another worker's switch did not finish within "
+                                   f"{PARAKEET_MODEL_DOWNLOAD_WARN_SECONDS // 60} minutes")
+        _sleep(1)
+        if not _off_pin(_read_record(model_dir, quantization)):
+            return True
 
 
 def _run_recheck(model_dir, quantization):
@@ -549,6 +590,7 @@ class ParakeetModelSingleton(HelperModelSingleton):
         def prepare():
             try:
                 _restore_backup(model_dir)
+                _switch_before_load(model_dir, quantization)
                 # Shared lock: an update swaps the directory only while no process is reading it.
                 with _flock(model_dir, '.lock', fcntl.LOCK_SH):
                     fetched['recorded'], fetched['recheck'] = _fetch_model_files(model_dir, quantization)
