@@ -25,6 +25,7 @@ _UPDATE_HINTS = ('please report this issue', 'unable to extract',
 _booted = False
 _ensured_path: Path | None = None
 _baked_version: tuple[str, str | None] | None = None
+_baked_lock = threading.Lock()
 _fallback_for: Path | None = None
 _update_lock = threading.Lock()
 _warned_extra_args: set[str] = set()
@@ -128,9 +129,28 @@ def binary_version(path) -> str | None:
 def baked_version() -> str | None:
     """Version of the image copy, probed once per process (the image does not change under it)."""
     global _baked_version
-    if _baked_version is None or _baked_version[0] != BAKED_PATH:
-        _baked_version = (BAKED_PATH, binary_version(BAKED_PATH))
-    return _baked_version[1]
+    cached = _baked_version
+    if cached is None or cached[0] != BAKED_PATH:
+        # Concurrent callers wait here and reuse the one probe.
+        with _baked_lock:
+            if _baked_version is None or _baked_version[0] != BAKED_PATH:
+                _baked_version = (BAKED_PATH, binary_version(BAKED_PATH))
+            cached = _baked_version
+    return cached[1]
+
+
+def warm_baked_version() -> None:
+    """Fill the baked-version cache off the request path; a cold yt-dlp can take seconds to start."""
+    try:
+        baked_version()
+    except Exception as exc:
+        logger.warning("yt-dlp version warm-up failed: %s", redact_exc(exc))
+
+
+def start_baked_version_warmup() -> threading.Thread:
+    thread = threading.Thread(target=warm_baked_version, name='ytdlp-version-warmup', daemon=True)
+    thread.start()
+    return thread
 
 
 def _version_tuple(text: str | None) -> tuple:

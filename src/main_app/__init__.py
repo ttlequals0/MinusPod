@@ -762,6 +762,7 @@ import community_outbox
 import culvert_lifecycle
 import db_backup_service
 import stall_watchdog
+from youtube import ytdlp
 from status_service import reconcile_startup_state
 
 # The logo as ASCII: mirrored waveform with the strikethrough (the minus)
@@ -854,6 +855,8 @@ def _startup():
     # would otherwise be sampled.
     if _background_threads_enabled():
         stall_watchdog.start()
+        # The version cache is per process and any worker can serve Settings.
+        ytdlp.start_baked_version_warmup()
 
     base_url = get_base_url(db)
 
