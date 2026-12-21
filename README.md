@@ -55,39 +55,26 @@ https://github.com/user-attachments/assets/834f0a42-93ae-4e44-82ba-b0dc920e7039
 
 The full pipeline is in [How it works](https://minuspod.app/docs/how-it-works/).
 
-## Ways to run it
+## Quick start
+
+Pick the row that matches what you have.
 
 | You have | Run | Start here |
 |---|---|---|
-| An Apple silicon Mac | The Mac app, which runs on demand without Docker | [Run it on a Mac](#run-it-on-a-mac-on-demand) |
-| A Linux host with an NVIDIA GPU (amd64) | The GPU image, which needs the NVIDIA container runtime | [Quick start](#quick-start) |
-| Any other amd64 or arm64 host | The CPU image | [Quick start](#quick-start) |
+| An Apple silicon Mac | The Mac app, which runs on demand without Docker | [Mac app](#mac-app) |
+| A Linux host with an NVIDIA GPU (amd64) | The GPU image, which needs the NVIDIA container runtime | [Docker](#docker) |
+| Any other amd64 or arm64 host | The CPU image | [Docker](#docker) |
 | Windows or macOS with Docker Desktop | The CPU image | [Docker Desktop guide](https://minuspod.app/docs/docker-desktop/) |
 | An Apple silicon Mac, with Docker | The CPU image with a remote Whisper server for faster transcription, or Parakeet running natively on the Mac (untested) | [Transcription](https://minuspod.app/docs/transcription/), [Apple Silicon guide](https://minuspod.app/docs/apple-silicon/) |
 | An Intel or AMD GPU | The CPU image with a Whisper server running on the GPU | [OpenVINO](https://minuspod.app/docs/transcription-openvino/), [AMD ROCm](https://minuspod.app/docs/amd-whisper/) |
 
-The GPU and CPU images read the same `data/` directory.
+Plan on an LLM provider: an Anthropic or [OpenRouter](https://openrouter.ai) key, [Ollama](https://ollama.com), System One or any OpenAI-compatible endpoint. See [LLM providers](https://minuspod.app/docs/llm-providers/) and [Recommended models](https://minuspod.app/docs/llm-providers/#recommended-models). Running without one is possible with limits: [Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm).
 
 Some podcast apps, such as Pocket Casts, Overcast and Castro, fetch feeds from their own servers and need a feed address reachable from the internet. Apps that fetch on the device, such as AntennaPod, work on a home network. See [Local access](https://minuspod.app/docs/security-and-storage/#local-access). [Culvert](https://minuspod.app/docs/culvert/) (Beta) gives a server with no inbound access a public feed address through a relay.
 
-## Run it on a Mac, on demand
+### Docker
 
-On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app. There is no Docker and no always-on server: open the app when you want episodes processed and quit it when you are done.
-
-1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
-2. Open the DMG, drag MinusPod to Applications and double-click it.
-3. Set a password, save the encryption key, choose an AI provider and add a feed.
-
-Details are in [macOS app](https://minuspod.app/docs/installation/#macos-app).
-
-## Requirements
-
-- Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required.
-- An LLM provider: an Anthropic or [OpenRouter](https://openrouter.ai) key, [Ollama](https://ollama.com), System One or any OpenAI-compatible endpoint. See [LLM providers](https://minuspod.app/docs/llm-providers/) and [Recommended models](https://minuspod.app/docs/llm-providers/#recommended-models). Running without one is possible with limits: [Running without an LLM](https://minuspod.app/docs/llm-providers/#running-without-an-llm).
-
-Sizing is in [Installation](https://minuspod.app/docs/installation/#memory-requirements).
-
-## Quick start
+You need Docker on an amd64 or arm64 host. An NVIDIA GPU speeds up local transcription but is not required. Sizing is in [Installation](https://minuspod.app/docs/installation/#memory-requirements).
 
 ```bash
 # 1. Get the compose files (or git clone the repo instead)
@@ -102,13 +89,25 @@ docker compose up -d                              # NVIDIA GPU image
 docker compose -f docker-compose.cpu.yml up -d    # CPU image, no GPU needed
 ```
 
-Open `http://localhost:8000/ui/`, set a password, save the encryption key it shows, choose an AI provider and add a feed. Other setups are in [Ways to run it](#ways-to-run-it).
+The GPU and CPU images read the same `data/` directory.
+
+Open `http://localhost:8000/ui/`, set a password, save the encryption key it shows, choose an AI provider and add a feed.
 
 Adding the first podcast on a phone, from the search to playing it in a podcast app:
 
 https://github.com/user-attachments/assets/ee8f862a-2a66-4e62-bc5c-bee98fa96c97
 
 Environment variables, scripted setup and the `stable` release channel are in [Advanced setup](https://minuspod.app/docs/installation/#advanced-setup) and [Installation](https://minuspod.app/docs/installation/).
+
+### Mac app
+
+On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app. There is no Docker and no always-on server: open the app when you want episodes processed and quit it when you are done.
+
+1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
+2. Open the DMG, drag MinusPod to Applications and double-click it.
+3. Set a password, save the encryption key, choose an AI provider and add a feed.
+
+Details are in [macOS app](https://minuspod.app/docs/installation/#macos-app).
 
 ## Documentation
 
