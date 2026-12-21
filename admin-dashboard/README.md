@@ -1,0 +1,93 @@
+# MinusPod Admin Dashboard
+
+A small web page for people who run an AdSieve server or a Culvert server. It shows how each server is doing and lets you act on it from a phone or a desktop browser. It is not part of the MinusPod app. It is its own tool and it can run on its own.
+
+## Who it is for
+
+- You run an AdSieve server (the community ad-pattern server) and moderate its patterns and submitters.
+- You run a Culvert server (the feed relay) and watch its usage, errors and bans.
+- You do not need either one. Set up only the server you run.
+
+## What it can do
+
+| Area | What you can do |
+| --- | --- |
+| Overview | See whether each server is up, its version, and the numbers to check first. It refreshes every 60 seconds. |
+| Culvert usage | See today's requests, data and daily caps, and the 20 busiest instances. |
+| Culvert health | See today's error classes with counts and shares. |
+| Culvert instance | Look up one instance by token hash, set its limit overrides, ban or unban its token, ban its network. |
+| Culvert bans | List the newest 200 bans, lift a ban, ban from a pasted feed address. |
+| Culvert limits | Read the global limits, turn the kill switch on (you type `stop` to confirm) or lift it. |
+| AdSieve patterns | Filter and page through patterns, then remove, restore, lock, unlock, correct and link them. |
+| AdSieve submitters | List submitters, read their submissions and votes, shadowban or lift a shadowban, shadowban a vote's network. |
+| AdSieve ad scopes | Approve candidates, retire entries, add networks and ad platforms. |
+| AdSieve shows | Archive a show or resume it, by show hash. |
+| Settings | Set each server's address and admin token, test the connection, pick a theme, sign out. |
+
+Every change asks for confirmation and names its target. Hashes show shortened, with a copy button. They never appear in the page address.
+
+## What it cannot do
+
+These limits come from the servers' admin APIs, not from the dashboard.
+
+- Culvert has no route that lists instances. You can open the 20 busiest from the Usage tab, or paste a token hash. There is no search.
+- Culvert metrics cover today only. They are estimates and lag behind the relay. Use the Cloudflare dashboard for exact figures.
+- Culvert webhook settings and daily caps are not exposed. They stay in the relay's deployment.
+- A kill switch set by the deploy variable cannot be cleared here.
+- A Culvert network ban can be lifted only from the Bans tab, where its hash is listed.
+- AdSieve has no total count, no text search and no list of shows. Patterns come in a fixed order, 50 at a time.
+- You cannot reactivate a retired ad scope. The API needs a show count the dashboard does not have.
+
+## Run it
+
+Use Docker Compose from this folder. Set the variables in an `.env` file next to the compose file, or in your shell.
+
+```bash
+cd admin-dashboard
+export DASHBOARD_PASSWORD='choose-a-long-passphrase'
+docker compose up -d
+```
+
+The compose file publishes the dashboard on `127.0.0.1:8090`, so only your own machine can reach it. Open `http://localhost:8090`. Sign in with the password, then open Settings to add each server's address and admin token. You can set them with environment variables instead.
+
+## Environment variables
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `DASHBOARD_PASSWORD` | Yes | The password for the dashboard. |
+| `CULVERT_URL` | No | Base address of the relay, such as `https://relay.example.com`. |
+| `CULVERT_ADMIN_TOKEN` | No | The relay's admin token. |
+| `ADSIEVE_URL` | No | Base address of the AdSieve server, such as `https://adsieve.example.com`. |
+| `ADSIEVE_ADMIN_TOKEN` | No | The AdSieve admin token. |
+| `DASHBOARD_NO_AUTH` | No | Turns the password off. Works only on a loopback address. |
+| `DASHBOARD_TRUST_PROXY` | No | Trust forwarded headers from a reverse proxy in front of the dashboard. |
+| `DASHBOARD_ALLOW_HTTP_UPSTREAM` | No | Allow plain `http` addresses for the servers. Off by default. |
+| `DASHBOARD_HOST` | No | Address the dashboard listens on. |
+| `DASHBOARD_PORT` | No | Port the dashboard listens on. |
+| `DASHBOARD_ALLOWED_HOSTS` | No | Comma-separated `host[:port]` list. Needed when you reach the dashboard by any name other than localhost, or when the published port differs from the container port. Other addresses get an error page. |
+| `DASHBOARD_DATA_DIR` | No | Folder for saved settings. Defaults to `/data`. |
+
+A value set by an environment variable shows as read-only in Settings. Change it in your deployment. A token from the environment needs its address from the environment too.
+
+A saved token is tied to the address it was saved for. If you change the scheme, host or port in Settings, the saved token is cleared and you enter it again in the same form.
+
+## Where tokens are stored
+
+Tokens and addresses you save in Settings go to `/data/config.json` as plain text. The file mode is 0600. Mount `/data` on a volume if you want them to survive a restart. The browser never receives a token. Settings shows only "Token saved" or "No token".
+
+## Security notes
+
+- The dashboard holds admin tokens that can ban instances and remove patterns. Treat it like those tokens.
+- The password is checked with scrypt. Sign-in attempts are rate limited.
+- Keep it on localhost, or put it behind TLS and a strong password. Do not expose it on plain http.
+- Do not turn on `DASHBOARD_NO_AUTH` anywhere except on your own machine.
+- The page runs with a strict content security policy. It loads no scripts, fonts or images from other sites.
+- The "Ban from a feed URL" form sends the pasted address to the relay. The dashboard does not store it.
+- Sign out on a shared device.
+
+## Develop
+
+The page is plain HTML, CSS and JavaScript modules in `static/`. There is no build step and no npm dependency.
+
+- `python3 scripts/dev_mock.py` serves `static/` with placeholder data. Set `MOCK_MODE` to `normal`, `empty`, `error` or `unconfigured`. Set `MOCK_AUTH=1` to require the password `demo`.
+- `static/themes.css` and `static/js/themes-catalog.js` are generated from the MinusPod app's themes. Run `node scripts/sync-themes.mjs` after a theme change. The `design:check` script in `frontend` fails when they are stale.
