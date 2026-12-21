@@ -3,6 +3,7 @@
 Standard library only. Upstream admin tokens stay server-side and never reach the browser.
 """
 
+import collections
 import hashlib
 import hmac
 import http.client
@@ -38,7 +39,11 @@ MAX_UPSTREAM_BODY = 4 * 1024 * 1024
 UPSTREAM_TIMEOUT = 15.0
 MIN_PASSWORD_LENGTH = 12
 MAX_TRACKED = 10000
-GLOBAL_MAX_FAILURES = 20
+# Soft: past this many failures per window, only addresses that already failed are refused (a clean one can still sign in).
+GLOBAL_SOFT_FAILURES = 20
+# Hard: failures plus in-flight attempts per window past which every login is refused; bounds distributed guessing.
+GLOBAL_HARD_ATTEMPTS = 300
+MAX_TRACKED_ADDRS = 4096
 MAX_LOGIN_DERIVATIONS = 4
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 SERVICES = ("culvert", "adsieve")
@@ -376,9 +381,10 @@ class Sessions:
         self.clock = clock
         self.lock = threading.Lock()
         self.sessions = {}
-        self.failures = {}
-        self.global_failures = []
+        self.failures = collections.OrderedDict()
+        self.global_failures = collections.deque()
         self.inflight = {}
+        self.inflight_total = 0
         self.global_warned = False
 
     def create(self):
@@ -413,16 +419,23 @@ class Sessions:
         now = self.clock()
         with self.lock:
             cutoff = now - LOGIN_WINDOW_SECONDS
-            self.failures = {a: kept for a, ts in self.failures.items() if (kept := [t for t in ts if t > cutoff])}
-            self.global_failures = [t for t in self.global_failures if t > cutoff]
-            if len(self.global_failures) < GLOBAL_MAX_FAILURES:
+            while self.global_failures and self.global_failures[0] <= cutoff:
+                self.global_failures.popleft()
+            if len(self.global_failures) < GLOBAL_SOFT_FAILURES:
                 self.global_warned = False
-            mine = self.failures.get(addr, [])
+            mine = [t for t in self.failures.get(addr, []) if t > cutoff]
+            if mine:
+                self.failures[addr] = mine
+            else:
+                self.failures.pop(addr, None)
+            if len(self.global_failures) + self.inflight_total >= GLOBAL_HARD_ATTEMPTS:
+                return self._wait(now, self.global_failures)
             if len(mine) + self.inflight.get(addr, 0) >= LOGIN_MAX_FAILURES:
                 return self._wait(now, mine)
-            if mine and len(self.global_failures) >= GLOBAL_MAX_FAILURES:
+            if mine and len(self.global_failures) >= GLOBAL_SOFT_FAILURES:
                 return self._wait(now, self.global_failures)
             self.inflight[addr] = self.inflight.get(addr, 0) + 1
+            self.inflight_total += 1
             return 0
 
     @staticmethod
@@ -438,12 +451,16 @@ class Sessions:
                 self.inflight[addr] = left
             else:
                 self.inflight.pop(addr, None)
+            self.inflight_total = max(0, self.inflight_total - 1)
             if success:
                 self.failures.pop(addr, None)
             elif success is False:
+                if addr not in self.failures and len(self.failures) >= MAX_TRACKED_ADDRS:
+                    self.failures.popitem(last=False)
                 self.failures[addr] = [*self.failures.get(addr, []), now]
+                self.failures.move_to_end(addr)
                 self.global_failures.append(now)
-                if len(self.global_failures) >= GLOBAL_MAX_FAILURES and not self.global_warned:
+                if len(self.global_failures) >= GLOBAL_SOFT_FAILURES and not self.global_warned:
                     self.global_warned = True
                     log.warning("many failed sign-ins across clients; addresses with failures are now rate limited")
 
@@ -780,14 +797,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.config.auth_required:
             return self._empty(204)
         addr = self._client_addr()
-        body, _ = self._read_json(MAX_LOGIN_BODY)
-        password = body.get("password") if isinstance(body, dict) else None
         sessions = self.server.sessions
         wait = sessions.begin_login(addr)
         if wait:
             raise self._too_many(wait)
         outcome = None
         try:
+            body, _ = self._read_json(MAX_LOGIN_BODY)
+            password = body.get("password") if isinstance(body, dict) else None
             if not self.server.derivations.acquire(blocking=False):
                 raise self._too_many(1)
             try:

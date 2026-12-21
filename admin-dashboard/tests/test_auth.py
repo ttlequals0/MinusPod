@@ -193,7 +193,7 @@ def test_login_race_is_atomic(make_dashboard):
 def test_global_limit_never_blocks_clean_address(log_lines):
     clock = FakeClock()
     s = server.Sessions(clock)
-    for i in range(server.GLOBAL_MAX_FAILURES):
+    for i in range(server.GLOBAL_SOFT_FAILURES):
         assert s.begin_login(f"addr{i}") == 0
         s.finish_login(f"addr{i}", False)
     assert s.begin_login("fresh") == 0
@@ -208,7 +208,7 @@ def test_global_threshold_warns_once_without_identifiers(caplog):
 
     s = server.Sessions(FakeClock())
     with caplog.at_level(logging.WARNING, logger="dashboard"):
-        for i in range(server.GLOBAL_MAX_FAILURES + 3):
+        for i in range(server.GLOBAL_SOFT_FAILURES + 3):
             s.begin_login(f"10.0.0.{i}")
             s.finish_login(f"10.0.0.{i}", False)
     warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
@@ -217,7 +217,7 @@ def test_global_threshold_warns_once_without_identifiers(caplog):
 
 def test_global_limit_over_http_clean_address_signs_in(make_dashboard):
     d = make_dashboard({"DASHBOARD_TRUST_PROXY": "1"})
-    for i in range(server.GLOBAL_MAX_FAILURES):
+    for i in range(server.GLOBAL_SOFT_FAILURES):
         d.srv.sessions.begin_login(f"o{i}")
         d.srv.sessions.finish_login(f"o{i}", False)
     ok = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "clean"}, cookie=None)
@@ -226,6 +226,71 @@ def test_global_limit_over_http_clean_address_signs_in(make_dashboard):
     d.srv.sessions.finish_login("dirty", False)
     r = d.call("POST", "/api/login", {"password": PASSWORD}, {"X-Forwarded-For": "dirty"}, cookie=None)
     assert r.status == 429
+
+
+def test_hard_ceiling_refuses_clean_addresses_until_window_passes():
+    clock = FakeClock()
+    s = server.Sessions(clock)
+    for i in range(server.GLOBAL_HARD_ATTEMPTS):
+        assert s.begin_login(f"a{i}") == 0
+        s.finish_login(f"a{i}", False)
+    wait = s.begin_login("clean")
+    assert 0 < wait <= server.LOGIN_WINDOW_SECONDS + 1
+    clock.now += server.LOGIN_WINDOW_SECONDS + 1
+    assert s.begin_login("clean") == 0
+
+
+def test_hard_ceiling_counts_inflight():
+    s = server.Sessions(FakeClock())
+    for i in range(server.GLOBAL_HARD_ATTEMPTS):
+        assert s.begin_login(f"a{i}") == 0
+    assert s.begin_login("clean") > 0
+    s.finish_login("a0", None)
+    assert s.begin_login("clean") == 0
+
+
+def test_tracked_addresses_capped_and_oldest_evicted():
+    clock = FakeClock()
+    s = server.Sessions(clock)
+    for i in range(10000):
+        clock.now += 0.001
+        s.begin_login(f"x{i}")
+        s.finish_login(f"x{i}", False)
+        assert len(s.failures) <= server.MAX_TRACKED_ADDRS
+    assert "x0" not in s.failures and "x9999" in s.failures
+    assert len(s.failures) == server.MAX_TRACKED_ADDRS
+
+
+def test_retried_address_is_not_evicted_first():
+    clock = FakeClock()
+    s = server.Sessions(clock)
+    for i in range(server.MAX_TRACKED_ADDRS):
+        clock.now += 0.001
+        s.begin_login(f"x{i}")
+        s.finish_login(f"x{i}", False)
+    clock.now += 0.001
+    s.begin_login("x0")
+    s.finish_login("x0", False)
+    s.begin_login("new")
+    s.finish_login("new", False)
+    assert "x0" in s.failures and "x1" not in s.failures
+
+
+def test_inflight_released_on_invalid_json_and_derivation_error(make_dashboard, monkeypatch):
+    d = make_dashboard()
+    r = d.call("POST", "/api/login", b"{not json", {"Content-Type": "application/json"}, cookie=None)
+    assert r.status == 400
+    assert d.srv.sessions.inflight == {} and d.srv.sessions.inflight_total == 0
+    assert not d.srv.sessions.failures
+
+    def boom(_):
+        raise RuntimeError("kdf failed")
+
+    monkeypatch.setattr(d.srv, "password_matches", boom)
+    assert d.call("POST", "/api/login", {"password": "x"}, cookie=None).status == 500
+    assert d.srv.sessions.inflight == {} and d.srv.sessions.inflight_total == 0
+    assert d.srv.derivations.acquire(blocking=False)
+    d.srv.derivations.release()
 
 
 def test_inflight_attempts_count_and_cancel_releases():
@@ -245,8 +310,8 @@ def test_derivation_cap_returns_429(make_dashboard):
     try:
         r = d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None)
         assert r.status == 429 and r.json["error"] == "too_many_attempts" and r.headers["retry-after"] == "1"
-        assert d.srv.sessions.failures == {} and d.srv.sessions.global_failures == []
-        assert d.srv.sessions.inflight == {}
+        assert not d.srv.sessions.failures and not d.srv.sessions.global_failures
+        assert d.srv.sessions.inflight == {} and d.srv.sessions.inflight_total == 0
     finally:
         for _ in range(server.MAX_LOGIN_DERIVATIONS):
             d.srv.derivations.release()
