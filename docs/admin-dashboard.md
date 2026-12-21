@@ -1,0 +1,89 @@
+# Admin dashboard
+
+The admin dashboard is a standalone web page for running an AdSieve or Culvert server. This page covers how it works and how to change it. For setup, environment variables and features, see the [dashboard README](../admin-dashboard/README.md).
+
+## Why it has a server
+
+The AdSieve and Culvert admin APIs send no CORS headers, and the browser must never hold their admin tokens. A small Python server (standard library only) serves the page and forwards a fixed set of calls, adding the bearer token itself. `.dockerignore` keeps `admin-dashboard/` out of the MinusPod image.
+
+## Layout
+
+| Path | Purpose |
+|------|---------|
+| `server.py` | Static files, sign-in, settings, the allowlisted proxy |
+| `static/` | Plain HTML, CSS and JS modules; `js/api.js` is the client, `js/views/` has one file per screen |
+| `scripts/dev_mock.py` | Mock server with placeholder data |
+| `scripts/sync-themes.mjs` | Generates the theme files |
+| `tests/` | pytest suite; `test_proxy.py` pins the allowlist |
+| `Dockerfile`, `docker-compose.yml` | Image (Python Alpine, port 8090) and a localhost-only stack |
+
+## Request path
+
+The browser talks only to the dashboard server, which calls AdSieve or Culvert. Writes need the `X-Dashboard-CSRF: 1` header and an `Origin` matching `Host`.
+
+| Route | Method | Purpose |
+|-------|--------|---------|
+| `/healthz` | GET | Liveness, no sign-in |
+| `/api/session` | GET | Whether the session is signed in |
+| `/api/login`, `/api/logout` | POST | Start or end a session |
+| `/api/settings` | GET | Both services' settings, tokens never returned |
+| `/api/settings/{service}` | PUT | Save a URL, a token or both |
+| `/api/settings/{service}/test` | POST | Probe the public and admin endpoints |
+| `/api/proxy/{service}/{path}` | GET, POST, PUT, DELETE | Forward an allowlisted call |
+
+`service` is `culvert` or `adsieve`. Errors the dashboard raises are `{"error": code, "message": text}` with `X-Dashboard-Error: 1`. Upstream errors pass through without that header, which is how `api.js` tells them apart.
+
+## Proxy allowlist
+
+The `ROUTES` table in `server.py` lists, per service, the methods, a path regex matched in full, a log template and the allowed query keys.
+
+- A query key must be listed, appear once, and have a value of 1 to 64 characters from `A-Za-z0-9_.:-`. Routes with no keys refuse any query.
+- A path under `/admin` gets the bearer token; public paths never do.
+- Refused with 403 `not_allowed`: unknown paths, wrong methods, other query keys. Redirects, non-JSON answers and bodies over 4 MiB become 502.
+
+When AdSieve or Culvert gains a route:
+
+1. Add a `_route(...)` entry to `ROUTES`, with query keys if it takes any.
+2. Add it to `CULVERT` or `ADSIEVE` in `tests/test_proxy.py`, and a refused variant to `DISALLOWED`.
+3. Add a branch to `respond_culvert` or `respond_adsieve` in `scripts/dev_mock.py`. The mock shares `ROUTES`, so without a branch it answers 404.
+4. Add the UI in `static/js/views/`.
+
+## Security model
+
+| Threat | Control |
+|--------|---------|
+| DNS rebinding | `Host` must be in the allowlist (localhost on the port, plus `DASHBOARD_ALLOWED_HOSTS`); otherwise 421 |
+| CSRF | Custom header plus same-origin `Origin` on writes; cookie is `HttpOnly`, `SameSite=Strict` |
+| Token theft by changing the URL | A saved token is bound to the origin it was saved for and is dropped if the URL moves |
+| Password guessing | scrypt (n=2^14, r=8, p=1), 12-character minimum. 5 failures per address per 300 s. Past 20 failures in the window, addresses that already failed are refused. At 300 failures plus in-flight attempts, all are refused. At most 4 hashes run at once |
+| Slow or greedy clients | 10 s per socket read, 20 s to receive a request, 64 connections, 16 per address (503 beyond); 15 s upstream timeout |
+| Injection | Text-only rendering; CSP allows only same-origin scripts, styles and connections; no framing |
+| Storage | `config.json` mode 0600 in a 0700 directory, written by atomic replace; a corrupt file makes settings read-only (500) until fixed |
+
+Sessions last 12 hours idle. Request bodies are capped at 16 KiB (4 KiB for sign-in).
+
+## Settings and environment
+
+`<SERVICE>_URL` and `<SERVICE>_ADMIN_TOKEN` override `/data/config.json`. A field set by the environment cannot be changed in the UI (409 `set_by_environment`). An environment token needs its URL in the environment too. A file token is used only while its saved origin equals the URL's origin.
+
+## Themes
+
+`static/themes.css`, `js/themes-catalog.js`, `js/theme-init.js` and the default theme in `index.html` are generated from `frontend/src/themes/themes.ts` and `frontend/src/index.css`. Do not edit them by hand. After a theme change run `node admin-dashboard/scripts/sync-themes.mjs`. `npm run design:check` in `frontend` runs it with `--check` and fails when the files are stale.
+
+## Develop and test
+
+- `python3 admin-dashboard/scripts/dev_mock.py [--port 8099]` serves the page with placeholder data. Modes: `normal`, `empty`, `error`, `unconfigured`, set by `MOCK_MODE` or `GET /__mode?m=...`. `MOCK_AUTH=1` requires the password `demo`.
+- Run `python -m pytest admin-dashboard/tests -q` and `ruff check admin-dashboard`.
+- The CI job `admin-dashboard` runs both with ruff 0.15.20. `test_versions.py` fails when the CI Python version differs from the Dockerfile's base image, so change them together.
+
+## Deploy notes
+
+- If the dashboard stays on one machine, use the compose file as is: the port is published on `127.0.0.1` only.
+- If it must be reachable from the network, put TLS in front first. Then change the compose port line to `8090:8090` and set `DASHBOARD_ALLOWED_HOSTS` to the public name, for example `dashboard.example.com:8443`. Without it every request gets 421.
+- Behind a TLS proxy, set `DASHBOARD_TRUST_PROXY=1` (also reads `X-Forwarded-For` and `X-Forwarded-Proto`) or `DASHBOARD_COOKIE_SECURE=always`. The limiter keys on the last `X-Forwarded-For` entry, so the proxy must append the real client address. Startup logs a warning when the cookie would lack `Secure`.
+- To upgrade, rebuild the image and recreate the container. Settings live in the `/data` volume.
+- To back up, copy `/data/config.json` and keep the copy as private as the tokens, which are stored as plain text. A reset deletes the saved addresses and tokens. To reset, stop the container, delete the file, start it, and enter the settings again. Do the same to recover from a corrupt file.
+
+## Known limits
+
+The admin APIs decide what the dashboard can show. See [What it cannot do](../admin-dashboard/README.md#what-it-cannot-do).
