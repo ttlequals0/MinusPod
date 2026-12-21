@@ -80,7 +80,7 @@ export function mountPatterns(body, state) {
 }
 
 function patternDetail(p, update, dialog) {
-  const target = hashChip(p.community_id, 'pattern id');
+  const target = hashChip(p.community_id, 'pattern ID');
   const act = (config, call, success) => confirmDialog({ ...config, target, success, run: async () => { update((await call()).pattern); } });
   const base = `/admin/patterns/${p.community_id}`;
   const actions = [];
@@ -108,7 +108,7 @@ function patternDetail(p, update, dialog) {
     takedown ? callout('This pattern was removed by takedown. Its text is deleted and it cannot be restored.', 'warning') : null,
     h('div', { class: 'action-grid' }, actions),
     facts([
-      ['Pattern id', hashChip(p.community_id, 'pattern id')],
+      ['Pattern ID', hashChip(p.community_id, 'pattern ID')],
       ['Sponsor', p.sponsor], ['Aliases', p.sponsor_aliases.length ? p.sponsor_aliases.join(', ') : '-'],
       ['Category', sentence(p.category || 'sponsor')], ['Language', p.source_language],
       ['Votes', `${num(p.upvotes)} up, ${num(p.downvotes)} down, ${num(p.counted_strikes)} counted strikes`],
@@ -118,7 +118,7 @@ function patternDetail(p, update, dialog) {
       ['Submitter', hashChip(p.submitter, 'submitter id')],
       ['Show', p.show_hash ? hashChip(p.show_hash, 'show hash') : '-'],
       ['Network', p.network_id], ['Ad platform', p.ad_platform_id],
-      ['Variant of', p.variant_of ? hashChip(p.variant_of, 'pattern id') : '-'],
+      ['Variant of', p.variant_of ? hashChip(p.variant_of, 'pattern ID') : '-'],
       ['Text hash', hashChip(p.canonical_hash, 'text hash')],
     ]),
     h('h3', { class: 'sub-title', text: 'Text' }),

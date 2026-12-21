@@ -55,14 +55,14 @@ function detail(holder, id, back) {
       h('section', { class: 'card' },
         h('h2', { class: 'card-title', text: `Submissions (${s.submissions.length})` }),
         s.submissions.length ? dataTable([
-          { label: 'Pattern', primary: true, cell: (x) => hashChip(x.community_id, 'pattern id') },
+          { label: 'Pattern', primary: true, cell: (x) => hashChip(x.community_id, 'pattern ID') },
           { label: 'Status', cell: (x) => badge(sentence(x.status), x.status === 'active' ? 'success' : 'muted') },
           { label: 'Created', cell: (x) => dateTime(x.created_at) },
         ], s.submissions, { caption: 'Submissions' }) : emptyState('No submissions yet.')),
       h('section', { class: 'card' },
         h('h2', { class: 'card-title', text: `Votes (${s.votes.length})` }),
         s.votes.length ? dataTable([
-          { label: 'Pattern', primary: true, cell: (v) => hashChip(v.community_id, 'pattern id') },
+          { label: 'Pattern', primary: true, cell: (v) => hashChip(v.community_id, 'pattern ID') },
           { label: 'Vote', cell: (v) => badge(sentence(v.value), v.value === 'down' ? 'danger' : 'muted') },
           { label: 'Reason', cell: (v) => (v.reason ? sentence(v.reason) : '-') },
           { label: 'Flags', cell: (v) => [v.counted ? 'Counted' : 'Not counted', v.hidden ? 'hidden' : null].filter(Boolean).join(', ') },
