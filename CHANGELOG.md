@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.105.2] - 2026-12-20
+
+### Changed
+
+- Pass-through episodes usually start playing without a wait. When a podcast app asks for a pass-through episode that is not downloaded yet, MinusPod streams the publisher's MP3 to that request while it saves the file. A request for a byte range, a second listener during the download, audio that is not MP3 and feeds that require approval still get HTTP 503 and are served on a later request (#1235).
+
 ## [2.105.1] - 2026-12-20
 
 ### Added
