@@ -274,6 +274,7 @@ class _Session:
         self._threads = [threading.Thread(target=self._write_loop, name='culvert-writer', daemon=True)]
         self._dead = False
         self._unanswered_since = None
+        self._ping_due = threading.Event()
         self._threads[0].start()
 
     def run_reader(self):
@@ -294,20 +295,22 @@ class _Session:
                         message = self._ws.recv(timeout=next_ping - now)
                     except TimeoutError:
                         continue
+                self._unanswered_since = None  # any inbound frame proves the link is alive
                 if isinstance(message, str):
                     self._on_text(message)
         except ConnectionClosed as exc:
             return _close_code(exc), _close_reason(exc)
 
     def _heartbeat(self, now, interval):
-        """Queue a ping on the writer; False after closing the socket when pongs stopped arriving."""
+        """Ask the writer for a ping ahead of queued frames; False after closing the socket when the relay went silent."""
         if self._unanswered_since is not None and now - self._unanswered_since >= HEARTBEAT_MISSED_INTERVALS * interval:
             logger.info('Culvert heartbeat unanswered for %.0f s, reconnecting', now - self._unanswered_since)
             _force_close(self._ws)
             return False
         if self._unanswered_since is None:
             self._unanswered_since = now
-        self._out.put((None, 'ping'))
+        self._ping_due.set()
+        self._out.put((None, None))  # wakes an idle writer
         return True
 
     def abort(self, join_seconds=2.0):
@@ -346,7 +349,6 @@ class _Session:
 
     def _on_text(self, text):
         if text == 'pong':
-            self._unanswered_since = None
             return
         try:
             frame = json.loads(text)
@@ -430,9 +432,13 @@ class _Session:
             if item is None:
                 return
             stream, data = item
-            if stream is not None and stream.cancelled:
-                continue
             try:
+                # Between whole frames only, so a ping never splits or reorders a stream.
+                if self._ping_due.is_set():
+                    self._ping_due.clear()
+                    self._ws.send('ping')
+                if data is None or (stream is not None and stream.cancelled):
+                    continue
                 self._ws.send(data)
             except Exception as exc:
                 logger.info('Culvert socket write failed: %s', type(exc).__name__)
