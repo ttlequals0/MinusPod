@@ -187,7 +187,8 @@ def test_login_race_is_atomic(make_dashboard):
         t.join(30)
     assert len(out) == n and set(out) <= {401, 429}
     assert out.count(401) <= server.LOGIN_MAX_FAILURES
-    assert d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None).status == 429
+    final = d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None).status
+    assert final == (429 if out.count(401) == server.LOGIN_MAX_FAILURES else 204)
 
 
 def test_global_limit_never_blocks_clean_address(log_lines):
@@ -349,3 +350,77 @@ def test_settings_file_is_private(make_dashboard):
     path = d.config.data_dir / "config.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+def _raw(port):
+    import socket
+
+    sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+    return sock
+
+
+LOGIN_HEAD = b"POST /api/login HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nContent-Length: 50\r\nContent-Type: application/json\r\nOrigin: http://127.0.0.1:%d\r\nX-Dashboard-CSRF: 1\r\n\r\n"
+
+
+def test_half_open_login_consumes_no_attempt_and_is_closed(make_dashboard):
+    d = make_dashboard()
+    d.config.request_timeout = 0.3
+    sock = _raw(d.port)
+    try:
+        sock.sendall(LOGIN_HEAD % (d.port, d.port))
+        assert sock.recv(4096) == b""
+    finally:
+        sock.close()
+    s = d.srv.sessions
+    assert s.inflight_total == 0 and not s.failures and not s.global_failures
+
+
+def test_many_half_open_logins_do_not_block_real_login(make_dashboard):
+    import threading
+
+    d = make_dashboard()
+    d.srv.slots = threading.BoundedSemaphore(400)
+    socks = []
+    try:
+        for _ in range(server.GLOBAL_HARD_ATTEMPTS):
+            sock = _raw(d.port)
+            socks.append(sock)
+            sock.sendall(LOGIN_HEAD % (d.port, d.port))
+        assert d.srv.sessions.inflight_total == 0
+        assert d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None).status == 204
+    finally:
+        for sock in socks:
+            sock.close()
+
+
+def test_malformed_login_bodies_leave_limiter_untouched(make_dashboard, monkeypatch):
+    d = make_dashboard()
+    calls = []
+    monkeypatch.setattr(d.srv.sessions, "begin_login", lambda addr: calls.append(addr) or 0)
+    assert d.call("POST", "/api/login", b"{not json", cookie=None).status == 400
+    assert d.call("POST", "/api/login", b"x" * 5000, cookie=None).status == 413
+    assert calls == []
+
+
+def test_connection_cap_returns_503_and_recovers(make_dashboard):
+    import json
+    import threading
+
+    d = make_dashboard()
+    d.srv.slots = threading.BoundedSemaphore(2)
+    idle = [_raw(d.port), _raw(d.port)]
+    extra = _raw(d.port)
+    try:
+        extra.sendall(b"GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % d.port)
+        data = b""
+        while chunk := extra.recv(4096):
+            data += chunk
+        assert data.startswith(b"HTTP/1.0 503") and b"Retry-After: 1" in data
+        assert json.loads(data.split(b"\r\n\r\n", 1)[1])["error"] == "busy"
+    finally:
+        extra.close()
+        for sock in idle:
+            sock.close()
+    assert d.srv.slots.acquire(timeout=10)
+    d.srv.slots.release()
+    assert d.call("GET", "/healthz").status == 200

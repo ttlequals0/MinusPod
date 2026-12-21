@@ -44,6 +44,10 @@ GLOBAL_SOFT_FAILURES = 20
 # Hard: failures plus in-flight attempts per window past which every login is refused; bounds distributed guessing.
 GLOBAL_HARD_ATTEMPTS = 300
 MAX_TRACKED_ADDRS = 4096
+# Socket read deadline per client recv, so a silent or slow client cannot hold a handler thread.
+REQUEST_TIMEOUT = 10.0
+# Concurrent connections served at once; further ones get an immediate 503.
+MAX_CONNECTIONS = 64
 MAX_LOGIN_DERIVATIONS = 4
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 SERVICES = ("culvert", "adsieve")
@@ -194,6 +198,7 @@ class Config:
     upstream_timeout: float = UPSTREAM_TIMEOUT
     env_settings: dict = field(default_factory=dict)  # {service: {"url": str, "token": str}}
     allowed_hosts: frozenset = frozenset()
+    request_timeout: float = REQUEST_TIMEOUT
 
     @classmethod
     def from_env(cls, env, host="127.0.0.1"):
@@ -600,6 +605,7 @@ def build_allowed_hosts(port, extra):
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128
 
     def __init__(self, address, config, clock=time.time):
         self.config = config
@@ -608,8 +614,38 @@ class DashboardServer(ThreadingHTTPServer):
         self.salt = os.urandom(16)
         self.password_digest = self._derive(config.password) if config.password else None
         self.derivations = threading.BoundedSemaphore(MAX_LOGIN_DERIVATIONS)
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(address, Handler)
         self.allowed_hosts = build_allowed_hosts(self.server_address[1], config.allowed_hosts)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self._refuse(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def _refuse(self, request):
+        body = b'{"error": "busy", "message": "The dashboard is handling too many connections. Try again shortly."}'
+        head = (
+            "HTTP/1.0 503 Service Unavailable\r\nRetry-After: 1\r\nX-Dashboard-Error: 1\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+        )
+        try:
+            request.settimeout(1)
+            request.sendall(head.encode() + body)
+        except OSError:
+            pass
+        self.shutdown_request(request)
 
     def _derive(self, password):
         return hashlib.scrypt(password.encode("utf-8"), salt=self.salt, **SCRYPT_PARAMS)
@@ -625,12 +661,15 @@ class DashboardServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "AdminDashboard"
     sys_version = ""
-    timeout = 30
     path = ""
     command = None
 
     def log_message(self, *args):
         pass
+
+    def setup(self):
+        self.timeout = self.server.config.request_timeout
+        super().setup()
 
     def send_error(self, code, message=None, explain=None):
         self._status = code
@@ -728,6 +767,9 @@ class Handler(BaseHTTPRequestHandler):
             self._dispatch()
         except DashboardError as exc:
             self._send_json(exc.status, {"error": exc.code, "message": exc.message}, dash=True, extra=exc.headers)
+        except (TimeoutError, ConnectionError):
+            self.close_connection = True
+            log.info("client connection timed out or dropped")
         except Exception:
             log.exception("unhandled error")
             self._send_json(500, {"error": "internal_error", "message": "The dashboard hit an internal error."}, dash=True)
@@ -797,14 +839,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.config.auth_required:
             return self._empty(204)
         addr = self._client_addr()
+        body, _ = self._read_json(MAX_LOGIN_BODY)
+        password = body.get("password") if isinstance(body, dict) else None
         sessions = self.server.sessions
         wait = sessions.begin_login(addr)
         if wait:
             raise self._too_many(wait)
         outcome = None
         try:
-            body, _ = self._read_json(MAX_LOGIN_BODY)
-            password = body.get("password") if isinstance(body, dict) else None
             if not self.server.derivations.acquire(blocking=False):
                 raise self._too_many(1)
             try:
