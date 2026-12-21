@@ -38,16 +38,20 @@ MAX_LOGIN_BODY = 4 * 1024
 MAX_UPSTREAM_BODY = 4 * 1024 * 1024
 UPSTREAM_TIMEOUT = 15.0
 MIN_PASSWORD_LENGTH = 12
-MAX_TRACKED = 10000
+MAX_SESSIONS = 10000
 # Soft: past this many failures per window, only addresses that already failed are refused (a clean one can still sign in).
 GLOBAL_SOFT_FAILURES = 20
 # Hard: failures plus in-flight attempts per window past which every login is refused; bounds distributed guessing.
 GLOBAL_HARD_ATTEMPTS = 300
 MAX_TRACKED_ADDRS = 4096
-# Socket read deadline per client recv, so a silent or slow client cannot hold a handler thread.
+# Per-socket-operation timeout, so a silent client cannot hold a handler thread.
 REQUEST_TIMEOUT = 10.0
+# Overall time allowed to receive one request (headers plus body); a slow drip is closed.
+REQUEST_DEADLINE = 20.0
 # Concurrent connections served at once; further ones get an immediate 503.
 MAX_CONNECTIONS = 64
+# Concurrent connections per client address (X-Forwarded-For behind a trusted proxy), so one source cannot fill the pool.
+MAX_CONNECTIONS_PER_ADDR = 8
 MAX_LOGIN_DERIVATIONS = 4
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 SERVICES = ("culvert", "adsieve")
@@ -84,6 +88,10 @@ QUERY_VALUE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 RETRY_AFTER_OK = re.compile(r"[A-Za-z0-9 ,:+-]{1,64}")
 HOST_ENTRY = re.compile(r"(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:[0-9]{1,5})?")
 TOKEN_OK = re.compile(r"[\x21-\x7e]{32,512}")
+SETTINGS_PATH = re.compile(r"/api/settings/([a-z]+)(/test)?")
+PROXY_PATH = re.compile(r"/api/proxy/([a-z]+)(/.*)")
+VERSION_OK = re.compile(r"[\x20-\x7e]{1,64}")
+BUSY_MESSAGE = "The dashboard is handling too many connections. Try again shortly."
 
 
 def _route(methods, pattern, template, query=()):
@@ -169,11 +177,7 @@ def validate_base_url(value, allow_http=False):
         parts.port
     except ValueError:
         raise ValueError("The URL has an invalid port.") from None
-    if parts.scheme == "https":
-        pass
-    elif parts.scheme == "http" and (host in LOOPBACK_HOSTS or allow_http):
-        pass
-    else:
+    if not (parts.scheme == "https" or (parts.scheme == "http" and (host in LOOPBACK_HOSTS or allow_http))):
         raise ValueError("The URL must use https (http is allowed only for localhost).")
     path = parts.path.rstrip("/")
     if path and (not re.fullmatch(r"(/[A-Za-z0-9._~-]+)+", path) or ".." in path.split("/")):
@@ -199,6 +203,7 @@ class Config:
     env_settings: dict = field(default_factory=dict)  # {service: {"url": str, "token": str}}
     allowed_hosts: frozenset = frozenset()
     request_timeout: float = REQUEST_TIMEOUT
+    request_deadline: float = REQUEST_DEADLINE
 
     @classmethod
     def from_env(cls, env, host="127.0.0.1"):
@@ -396,7 +401,7 @@ class Sessions:
         now = self.clock()
         token = secrets.token_urlsafe(32)
         with self.lock:
-            if len(self.sessions) >= MAX_TRACKED:
+            if len(self.sessions) >= MAX_SESSIONS:
                 self.sessions = {k: v for k, v in self.sessions.items() if now - v < SESSION_IDLE_SECONDS}
             self.sessions[token] = now
         return token
@@ -481,11 +486,19 @@ def _opener():
     )
 
 
+def _timeout_error():
+    return DashboardError(504, "upstream_timeout", "The upstream server took too long to answer.")
+
+
+def _unreachable_error():
+    return DashboardError(502, "upstream_unreachable", "The upstream server could not be reached.")
+
+
 def _read_capped(resp, deadline):
     chunks, total = [], 0
     while True:
         if time.monotonic() > deadline:
-            raise DashboardError(504, "upstream_timeout", "The upstream server took too long to answer.")
+            raise _timeout_error()
         chunk = resp.read(65536)
         if not chunk:
             return b"".join(chunks)
@@ -522,13 +535,13 @@ def upstream_call(base_url, token, method, path, query, body, timeout=UPSTREAM_T
     except DashboardError:
         raise
     except (TimeoutError, socket.timeout):
-        raise DashboardError(504, "upstream_timeout", "The upstream server took too long to answer.") from None
+        raise _timeout_error() from None
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-            raise DashboardError(504, "upstream_timeout", "The upstream server took too long to answer.") from None
-        raise DashboardError(502, "upstream_unreachable", "The upstream server could not be reached.") from None
+            raise _timeout_error() from None
+        raise _unreachable_error() from None
     except (OSError, http.client.HTTPException):
-        raise DashboardError(502, "upstream_unreachable", "The upstream server could not be reached.") from None
+        raise _unreachable_error() from None
     if data.strip():
         try:
             json.loads(data)
@@ -568,6 +581,31 @@ def clean_query(raw_query, allowed_keys):
     return urllib.parse.urlencode(pairs)
 
 
+class ClientSlots:
+    """Concurrent connection count per client address; entries vanish when their count reaches zero."""
+
+    def __init__(self, limit):
+        self.limit = limit
+        self.lock = threading.Lock()
+        self.counts = {}
+
+    def acquire(self, addr):
+        with self.lock:
+            used = self.counts.get(addr, 0)
+            if used >= self.limit:
+                return False
+            self.counts[addr] = used + 1
+            return True
+
+    def release(self, addr):
+        with self.lock:
+            left = self.counts.get(addr, 0) - 1
+            if left > 0:
+                self.counts[addr] = left
+            else:
+                self.counts.pop(addr, None)
+
+
 def _probe(base_url, token, path, query, timeout, want_version=False, with_token=False):
     out = {"ok": False, "status": None, "error": None}
     if want_version:
@@ -589,7 +627,7 @@ def _probe(base_url, token, path, query, timeout, want_version=False, with_token
             version = json.loads(data).get("version")
         except (ValueError, AttributeError):
             version = None
-        if isinstance(version, str) and re.fullmatch(r"[\x20-\x7e]{1,64}", version):
+        if isinstance(version, str) and VERSION_OK.fullmatch(version):
             out["version"] = version
     return out
 
@@ -615,6 +653,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.password_digest = self._derive(config.password) if config.password else None
         self.derivations = threading.BoundedSemaphore(MAX_LOGIN_DERIVATIONS)
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.client_slots = ClientSlots(MAX_CONNECTIONS_PER_ADDR)
         super().__init__(address, Handler)
         self.allowed_hosts = build_allowed_hosts(self.server_address[1], config.allowed_hosts)
 
@@ -634,8 +673,12 @@ class DashboardServer(ThreadingHTTPServer):
         finally:
             self.slots.release()
 
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
     def _refuse(self, request):
-        body = b'{"error": "busy", "message": "The dashboard is handling too many connections. Try again shortly."}'
+        body = json.dumps({"error": "busy", "message": BUSY_MESSAGE}).encode()
         head = (
             "HTTP/1.0 503 Service Unavailable\r\nRetry-After: 1\r\nX-Dashboard-Error: 1\r\n"
             f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
@@ -669,7 +712,39 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         self.timeout = self.server.config.request_timeout
+        self.claimed = None
         super().setup()
+        self.deadline = threading.Timer(self.server.config.request_deadline, self._expire)
+        self.deadline.daemon = True
+        self.deadline.start()
+
+    def _expire(self):
+        """Close the socket when the request was not fully received in time; the blocked read then ends."""
+        try:
+            self.request.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _received(self):
+        self.deadline.cancel()
+
+    def finish(self):
+        self._received()
+        if self.claimed is not None:
+            self.server.client_slots.release(self.claimed)
+        super().finish()
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        addr = self._client_addr()
+        if not self.server.client_slots.acquire(addr):
+            self._status, self._template = 0, "{unmatched}"
+            self.close_connection = True
+            self._send_json(503, {"error": "busy", "message": BUSY_MESSAGE}, dash=True, extra={"Retry-After": "1"})
+            return False
+        self.claimed = addr
+        return True
 
     def send_error(self, code, message=None, explain=None):
         self._status = code
@@ -734,7 +809,11 @@ class Handler(BaseHTTPRequestHandler):
             raise DashboardError(400, "bad_request", "The Content-Length header is invalid.")
         if int(length) > limit:
             raise DashboardError(413, "body_too_large", f"The request body is larger than {limit} bytes.")
-        return self.rfile.read(int(length))
+        raw = self.rfile.read(int(length))
+        if len(raw) < int(length):
+            raise ConnectionError("client closed before the body arrived")
+        self._received()
+        return raw
 
     def _read_json(self, limit):
         raw = self._read_body(limit)
@@ -763,6 +842,8 @@ class Handler(BaseHTTPRequestHandler):
         started = time.monotonic()
         self._status = 0
         self._template = "{unmatched}"
+        if not self.headers.get("Content-Length"):
+            self._received()
         try:
             self._dispatch()
         except DashboardError as exc:
@@ -815,7 +896,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authenticated():
             self._template = "/api/{unmatched}"
             raise DashboardError(401, "unauthenticated", "Sign in to continue.")
-        match = re.fullmatch(r"/api/settings/([a-z]+)(/test)?", path)
+        match = SETTINGS_PATH.fullmatch(path)
         if match and match.group(1) in SERVICES:
             service, is_test = match.group(1), bool(match.group(2))
             self._template = "/api/settings/{service}" + ("/test" if is_test else "")
@@ -829,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/settings" and self.command == "GET":
             self._template = "/api/settings"
             return self._send_json(200, {"services": {s: self.server.settings.view(s) for s in SERVICES}})
-        match = re.fullmatch(r"/api/proxy/([a-z]+)(/.*)", path)
+        match = PROXY_PATH.fullmatch(path)
         if match and match.group(1) in SERVICES:
             return self._proxy(match.group(1), match.group(2), query)
         self._template = "/api/{unmatched}"

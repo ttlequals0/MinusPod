@@ -362,6 +362,13 @@ def _raw(port):
 LOGIN_HEAD = b"POST /api/login HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nContent-Length: 50\r\nContent-Type: application/json\r\nOrigin: http://127.0.0.1:%d\r\nX-Dashboard-CSRF: 1\r\n\r\n"
 
 
+def _held(port, addr):
+    sock = _raw(port)
+    head = LOGIN_HEAD.replace(b"X-Dashboard-CSRF: 1\r\n", b"X-Dashboard-CSRF: 1\r\nX-Forwarded-For: " + addr + b"\r\n")
+    sock.sendall(head % (port, port))
+    return sock
+
+
 def test_half_open_login_consumes_no_attempt_and_is_closed(make_dashboard):
     d = make_dashboard()
     d.config.request_timeout = 0.3
@@ -378,14 +385,12 @@ def test_half_open_login_consumes_no_attempt_and_is_closed(make_dashboard):
 def test_many_half_open_logins_do_not_block_real_login(make_dashboard):
     import threading
 
-    d = make_dashboard()
+    d = make_dashboard({"DASHBOARD_TRUST_PROXY": "1"})
     d.srv.slots = threading.BoundedSemaphore(400)
     socks = []
     try:
-        for _ in range(server.GLOBAL_HARD_ATTEMPTS):
-            sock = _raw(d.port)
-            socks.append(sock)
-            sock.sendall(LOGIN_HEAD % (d.port, d.port))
+        for i in range(server.GLOBAL_HARD_ATTEMPTS):
+            socks.append(_held(d.port, b"10.1.%d.%d" % (i // 200, i % 200)))
         assert d.srv.sessions.inflight_total == 0
         assert d.call("POST", "/api/login", {"password": PASSWORD}, cookie=None).status == 204
     finally:
@@ -424,3 +429,76 @@ def test_connection_cap_returns_503_and_recovers(make_dashboard):
     assert d.srv.slots.acquire(timeout=10)
     d.srv.slots.release()
     assert d.call("GET", "/healthz").status == 200
+
+
+def _drip_until_closed(sock, data, interval, limit):
+    """Send one byte per interval; return seconds until the server cuts the connection, or None."""
+    import time
+
+    start = time.monotonic()
+    for byte in data:
+        if time.monotonic() - start > limit:
+            return None
+        try:
+            sock.sendall(bytes([byte]))
+        except OSError:
+            return time.monotonic() - start
+        time.sleep(interval)
+    return None
+
+
+def test_dripping_client_hits_the_request_deadline(make_dashboard):
+    d = make_dashboard()
+    d.config.request_deadline = 0.5
+    sock = _raw(d.port)
+    try:
+        sent = b"GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nX-Pad: " % d.port + b"a" * 400
+        elapsed = _drip_until_closed(sock, sent, 0.05, 5)
+        assert elapsed is not None and elapsed < 2.5
+        sock.settimeout(5)
+        assert sock.recv(4096) == b""
+    finally:
+        sock.close()
+    assert d.call("GET", "/healthz").status == 200
+
+
+def test_dripping_body_hits_the_request_deadline(make_dashboard):
+    d = make_dashboard()
+    d.config.request_deadline = 0.5
+    sock = _raw(d.port)
+    try:
+        sock.sendall(LOGIN_HEAD % (d.port, d.port))
+        elapsed = _drip_until_closed(sock, b'{"password": "' + b"a" * 400, 0.05, 5)
+        assert elapsed is not None and elapsed < 2.5
+    finally:
+        sock.close()
+    assert d.srv.sessions.inflight_total == 0 and not d.srv.sessions.failures
+
+
+def _wait_for(predicate, seconds=5):
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_per_address_connection_cap(make_dashboard):
+    d = make_dashboard({"DASHBOARD_TRUST_PROXY": "1"})
+    slots = d.srv.client_slots
+    held = [_held(d.port, b"10.0.0.1") for _ in range(server.MAX_CONNECTIONS_PER_ADDR)]
+    try:
+        assert _wait_for(lambda: slots.counts.get("10.0.0.1") == server.MAX_CONNECTIONS_PER_ADDR)
+        refused = d.call("GET", "/healthz", headers={"X-Forwarded-For": "10.0.0.1"})
+        assert refused.status == 503 and refused.headers["retry-after"] == "1"
+        assert refused.json["error"] == "busy"
+        assert d.call("GET", "/healthz", headers={"X-Forwarded-For": "10.0.0.2"}).status == 200
+    finally:
+        for sock in held:
+            sock.close()
+    assert _wait_for(lambda: not slots.counts)
+    assert d.call("GET", "/healthz", headers={"X-Forwarded-For": "10.0.0.1"}).status == 200
+    assert not slots.counts
