@@ -7,6 +7,11 @@ LABEL org.opencontainers.image.title="MinusPod admin dashboard" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${DASHBOARD_VERSION}"
 
+# The server is stdlib only: patch the base packages and drop the packaging tools.
+RUN apk upgrade --no-cache \
+    && python -m pip uninstall -y setuptools wheel pip \
+    && rm -rf /usr/local/lib/python3*/ensurepip/_bundled /usr/local/lib/python3*/site-packages/setuptools*
+
 RUN addgroup -S -g 10001 dashboard && adduser -S -u 10001 -G dashboard -h /app dashboard \
     && mkdir -p /data && chown dashboard:dashboard /data
 
