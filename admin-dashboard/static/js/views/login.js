@@ -51,6 +51,7 @@ export function mountLogin(root, onSuccess) {
   submit);
   root.replaceChildren(h('main', { class: 'login' },
     h('div', { class: 'card login-card' },
+      h('img', { class: 'login-icon', src: 'img/admin-logo.svg', alt: '', width: 512, height: 512 }),
       h('span', { class: 'brand brand-large' }, logo('MinusPod')),
       h('h1', { class: 'sr-only', text: 'Sign in', tabindex: -1 }),
       h('p', { class: 'muted login-intro', text: 'Enter password to continue' }),

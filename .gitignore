@@ -215,3 +215,4 @@ superpowers/
 .worktrees/
 # Vendored AdSieve contract fixtures; "no_secret" names a server state, not a credential
 !tests/fixtures/adsieve/**
+!admin-dashboard/static/**/*.png

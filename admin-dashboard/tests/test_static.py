@@ -93,6 +93,10 @@ def test_bundled_font_and_images_are_served(make_dashboard):
         ("/img/logo.svg", "image/svg+xml"),
         ("/img/culvert-dark.svg", "image/svg+xml"),
         ("/favicon.svg", "image/svg+xml"),
+        ("/img/admin-logo.svg", "image/svg+xml"),
+        ("/img/admin-logo-192.png", "image/png"),
+        ("/img/admin-logo-512.png", "image/png"),
+        ("/apple-touch-icon.png", "image/png"),
     ]:
         r = d.call("GET", name, cookie=None)
         assert r.status == 200 and r.headers["content-type"] == ctype, name
