@@ -62,13 +62,17 @@ export function bytes(n) {
 }
 export const num = (n) => (n === null || n === undefined ? '-' : Number(n).toLocaleString());
 export const percent = (n) => (n === null || n === undefined ? '-' : `${Number(Number(n).toFixed(1))}%`);
+const DURATION_UNITS = [['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
+// The two largest units from the first non-zero one, zero units dropped: "1 hour 5 minutes", "45 seconds".
 export function duration(seconds) {
   if (seconds === null || seconds === undefined) return '-';
-  const s = Math.round(Number(seconds));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
+  let left = Math.round(Number(seconds));
+  const counts = DURATION_UNITS.map(([, size]) => { const n = Math.floor(left / size); left -= n * size; return n; });
+  const first = counts.findIndex((n) => n > 0);
+  if (first < 0) return '0 seconds';
+  return counts.slice(first, first + 2)
+    .map((n, i) => (n ? `${n} ${DURATION_UNITS[first + i][0]}${n === 1 ? '' : 's'}` : null))
+    .filter(Boolean).join(' ');
 }
 export function dateTime(iso) {
   if (!iso) return '-';
@@ -78,7 +82,17 @@ export function dateTime(iso) {
 export const clock = (d = new Date()) => d.toLocaleTimeString([], { hour12: false });
 export const shortHash = (hash) => (hash && hash.length > 20 ? `${hash.slice(0, 8)}...${hash.slice(-6)}` : hash || '-');
 export const words = (id) => String(id).replaceAll('_', ' ');
-export const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+export const sentence = (id) => capitalize(words(id));
+
+const CAPS = {
+  worker_requests: ['Worker requests', 'requests'],
+  durable_object_requests: ['Durable Object requests', 'requests'],
+  durable_object_duration: ['Durable Object duration', 'GB-seconds'],
+  d1_writes: ['D1 writes', 'writes'],
+};
+// Label and unit for a relay cap key; an unknown key reads as plain words.
+export const capInfo = (key) => CAPS[key] || [sentence(key), 'units'];
 
 // Toasts
 let toastHost = null;
@@ -94,7 +108,7 @@ export function toast(message, tone = 'success') {
   setTimeout(() => item.remove(), tone === 'error' ? 9000 : 4500);
 }
 
-export async function copyText(text, label = 'Copied') {
+async function copyText(text, label = 'Copied') {
   try {
     await navigator.clipboard.writeText(text);
     toast(`${label}.`);
@@ -132,6 +146,22 @@ export function hashChip(hash, label = 'hash') {
     }, icon('copy')));
 }
 
+export const facts = (pairs) => h('dl', { class: 'facts' }, pairs.flatMap(([label, value]) => [h('dt', { text: label }), h('dd', {}, value ?? '-')]));
+
+export const errorLine = () => h('p', { class: 'form-error', role: 'alert', hidden: true });
+
+// Returns the trimmed lowercase 64-hex value, or shows the error line and returns null.
+export function readHash(control, error, noun) {
+  const value = control.value.trim().toLowerCase();
+  error.hidden = HEX64.test(value);
+  if (!error.hidden) {
+    error.textContent = `Enter a ${noun} of 64 hexadecimal characters.`;
+    control.focus();
+    return null;
+  }
+  return value;
+}
+
 // Page structure
 export function pageHead(title, ...actions) {
   return h('div', { class: 'page-head' },
@@ -147,21 +177,43 @@ export function stat(label, value, hint) {
   return h('div', { class: 'stat' },
     h('div', { class: 'stat-label', text: label }),
     h('div', { class: 'stat-value' }, value),
-    hint ? h('div', { class: 'stat-hint', text: hint }) : null);
+    hint ? h('div', { class: 'stat-hint' }, hint) : null);
 }
 
 export function callout(text, tone = 'info') {
   return h('p', { class: `callout callout-${tone}`, role: tone === 'error' ? 'alert' : null, text });
 }
 
-export function tabs(items, current, label) {
-  return h('nav', { class: 'tabs', 'aria-label': label },
+// A strip that scrolls sideways inside itself; edge fades (CSS mask) show which sides hold more tabs.
+function tabs(items, current, label) {
+  const nav = h('nav', { class: 'tabs', 'aria-label': label },
     items.map(([path, text]) => h('a', {
       class: 'tab', href: `#${path}`, text, 'aria-current': path === current ? 'page' : null,
     })));
+  const sync = () => {
+    nav.dataset.more = [nav.scrollLeft > 1 ? 'start' : '', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1 ? 'end' : ''].join(' ').trim();
+  };
+  nav.addEventListener('scroll', sync, { passive: true });
+  new ResizeObserver(() => {
+    const active = nav.querySelector('[aria-current]');
+    if (active && nav.dataset.centered !== '1' && nav.clientWidth) {
+      nav.dataset.centered = '1';
+      nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+    }
+    sync();
+  }).observe(nav);
+  return nav;
 }
 
-export function skeleton(rows = 3) {
+// A page with a title, a tab strip and one view per tab; an unknown path shows the first tab.
+export function tabbedPage(root, { title, label, items, views }, { path, state }) {
+  const current = items.some(([p]) => p === path) ? path : items[0][0];
+  const body = h('div', { class: 'stack' });
+  root.append(pageHead(title), tabs(items, current, label), body);
+  views[current](body, state);
+}
+
+function skeleton(rows = 3) {
   return h('div', { class: 'skeleton-group', role: 'status', 'aria-label': 'Loading' },
     Array.from({ length: rows }, () => h('div', { class: 'skeleton' })));
 }
@@ -170,7 +222,7 @@ export function emptyState(text, action) {
   return h('div', { class: 'empty' }, h('p', { text }), action || null);
 }
 
-export function notConfigured(service) {
+function notConfigured(service) {
   const name = service === 'culvert' ? 'Culvert' : 'AdSieve';
   return h('div', { class: 'empty' },
     h('p', { text: `${name} is not set up yet.` }),
@@ -188,13 +240,17 @@ export function errorPanel(err, noun, retry) {
 }
 
 // Loads data into a container with a skeleton, an error panel and a Retry button.
+// `load` gets an AbortSignal; run() reloads, run.abort() drops the request in flight.
 export function loader(container, noun, load, render, { rows = 3 } = {}) {
   let seq = 0;
+  let controller = null;
   async function run() {
     const mine = ++seq;
+    controller?.abort();
+    controller = new AbortController();
     clear(container).append(skeleton(rows));
     try {
-      const data = await load();
+      const data = await load(controller.signal);
       if (mine !== seq) return;
       clear(container);
       render(data, run);
@@ -203,21 +259,75 @@ export function loader(container, noun, load, render, { rows = 3 } = {}) {
       clear(container).append(errorPanel(err, noun, run));
     }
   }
-  const done = run();
-  run.done = done;
+  run.abort = () => { seq += 1; controller?.abort(); };
+  run.done = run();
   return run;
 }
 
 // Table on wide screens, stacked cards on narrow ones (CSS switches on data-label).
+const dataRow = (columns, row) => h('tr', {}, columns.map((c) => h('td', {
+  class: [c.num ? 'num' : '', c.primary ? 'primary' : '', c.actions ? 'actions' : '', c.stacked ? 'stacked' : ''].join(' ').trim() || null,
+  'data-label': c.actions ? null : c.label,
+}, c.cell(row))));
+
 export function dataTable(columns, rows, { caption } = {}) {
   const head = h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : null, text: c.actions ? '' : c.label })));
-  const body = rows.map((row) => h('tr', {}, columns.map((c) => h('td', {
-    class: [c.num ? 'num' : '', c.primary ? 'primary' : '', c.actions ? 'actions' : '', c.stacked ? 'stacked' : ''].join(' ').trim() || null,
-    'data-label': c.actions ? null : c.label,
-  }, c.cell(row)))));
   return h('div', { class: 'table-wrap' },
     h('table', { class: 'data' }, caption ? h('caption', { class: 'sr-only', text: caption }) : null,
-      h('thead', {}, head), h('tbody', {}, body)));
+      h('thead', {}, head), h('tbody', {}, rows.map((row) => dataRow(columns, row)))));
+}
+
+// A cursor-paged table. "Load more" appends rows; update(item) swaps one row. Items are matched by `key`.
+export function pagedTable(container, { noun, columns, caption, fetchPage, emptyText, key }) {
+  let items = [];
+  let next = null;
+  let seq = 0;
+  let tbody = null;
+  const note = h('p', { class: 'muted small', role: 'status' });
+  const more = h('div', { class: 'center' });
+
+  const showMore = () => {
+    note.textContent = `${num(items.length)} ${noun} loaded${next ? ', more available' : ''}.`;
+    more.replaceChildren(...(next ? [button('Load more', { onclick: () => load(true) })] : []));
+  };
+
+  async function load(append) {
+    const mine = ++seq;
+    if (append) more.querySelector('button')?.setAttribute('disabled', '');
+    else clear(container).append(skeleton(4));
+    try {
+      const page = await fetchPage(append ? next : '');
+      if (mine !== seq) return;
+      next = page.next || null;
+      if (append) {
+        items = items.concat(page.items);
+        tbody.append(...page.items.map((row) => dataRow(columns, row)));
+        showMore();
+      } else {
+        items = page.items;
+        if (!items.length) { clear(container).append(emptyState(emptyText())); return; }
+        const table = dataTable(columns, items, { caption });
+        tbody = table.querySelector('tbody');
+        showMore();
+        clear(container).append(note, table, more);
+      }
+    } catch (err) {
+      if (mine !== seq) return;
+      if (append) more.replaceChildren(errorPanel(err, `more ${noun}`, () => load(true)));
+      else clear(container).append(errorPanel(err, noun, () => load(false)));
+    }
+  }
+
+  load(false);
+  return {
+    reload: () => load(false),
+    update(updated) {
+      const i = items.findIndex((item) => key(item) === key(updated));
+      if (i < 0) return;
+      items[i] = updated;
+      tbody.children[i].replaceWith(dataRow(columns, updated));
+    },
+  };
 }
 
 // Dialogs
@@ -246,13 +356,13 @@ export function modal({ title, body, footer, wide = false, label }) {
   return dialog;
 }
 
-// A confirmation that names the action and target, keeps its input on failure and
-// resolves true once `run` succeeds.
-export function confirmDialog({ title, lead, target, confirmLabel, tone = 'primary', body, requireWord, run }) {
+// The one confirm-and-submit path for state changes: names the action and target, keeps its input on
+// failure, toasts `success` (text or fn of the result) and resolves true once `run` succeeds.
+export function confirmDialog({ title, lead, target, confirmLabel, tone = 'primary', body, requireWord, run, success }) {
   return new Promise((resolve) => {
     let busy = false;
     let done = false;
-    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const error = errorLine();
     const confirm = button(confirmLabel, { variant: tone === 'danger' ? 'destructive' : 'primary', type: 'submit' });
     const cancel = button('Cancel', { variant: 'secondary' });
     let word = null;
@@ -281,7 +391,8 @@ export function confirmDialog({ title, lead, target, confirmLabel, tone = 'prima
       error.hidden = true;
       const controls = [confirm, cancel];
       try {
-        await whileBusy(controls, run);
+        const result = await whileBusy(controls, run);
+        if (success) toast(typeof success === 'function' ? success(result) : success);
         finish(true);
       } catch (err) {
         error.textContent = describeError(err).detail;
@@ -304,11 +415,8 @@ export function field(id, label, control, hint) {
 }
 
 export const input = (props = {}) => h('input', { class: 'input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...props });
-export const select = (options, value, props = {}) => {
-  const el = h('select', { class: 'select', ...props },
-    options.map(([v, text]) => h('option', { value: v, text, selected: v === value })));
-  return el;
-};
+export const select = (options, value, props = {}) => h('select', { class: 'select', ...props },
+  options.map(([v, text]) => h('option', { value: v, text, selected: v === value })));
 
 export const HEX64 = /^[0-9a-f]{64}$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

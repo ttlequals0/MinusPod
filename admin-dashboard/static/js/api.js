@@ -18,13 +18,13 @@ function upstreamMessage(data) {
   return [data.message, ...reasons, ...detail].filter(Boolean).join(' ');
 }
 
-async function call(method, url, body, service = '') {
+async function call(method, url, body, service = '', signal) {
   const headers = { Accept: 'application/json' };
   if (method !== 'GET') headers['X-Dashboard-CSRF'] = '1';
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
   try {
-    res = await fetch(url, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(url, { method, headers, signal, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiError({ kind: 'network', service });
   }
@@ -71,7 +71,7 @@ export const testSettings = (service) => call('POST', `/api/settings/${service}/
 function client(service) {
   const url = (path) => `/api/proxy/${service}${path}`;
   return {
-    get: (path) => call('GET', url(path), undefined, service),
+    get: (path, signal) => call('GET', url(path), undefined, service, signal),
     post: (path, body = {}) => call('POST', url(path), body, service),
     put: (path, body = {}) => call('PUT', url(path), body, service),
     del: (path) => call('DELETE', url(path), undefined, service),

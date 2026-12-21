@@ -1,9 +1,9 @@
 import { login, ApiError } from '../api.js';
-import { button, field, h, input, whileBusy } from '../ui.js';
+import { button, duration, errorLine, field, h, input, whileBusy } from '../ui.js';
 
 export function mountLogin(root, onSuccess) {
   const password = input({ type: 'password', autocomplete: 'current-password', required: true });
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const error = errorLine();
   const submit = button('Sign in', { variant: 'primary', type: 'submit', large: true });
   let timer = null;
   function countdown(seconds) {
@@ -16,7 +16,7 @@ export function mountLogin(root, onSuccess) {
         error.hidden = true;
         return;
       }
-      error.textContent = `Too many attempts. Try again in ${left} seconds.`;
+      error.textContent = `Too many attempts. Try again in ${duration(left)}.`;
       left -= 1;
     };
     clearInterval(timer);

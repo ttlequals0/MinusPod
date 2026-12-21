@@ -2,7 +2,7 @@ import { getSettings, logout, putSettings, testSettings } from '../api.js';
 import { THEMES, THEME_GROUPS } from '../themes-catalog.js';
 import { getModeChoice, getThemeId, setModeChoice, setThemeId } from '../theme.js';
 import {
-  badge, button, callout, card, clear, confirmDialog, errorPanel, field, h, input, loader, pageHead, select, toast, whileBusy,
+  badge, button, callout, card, clear, confirmDialog, errorLine, errorPanel, field, h, input, loader, pageHead, select, toast, whileBusy,
 } from '../ui.js';
 
 const SERVICES = [
@@ -24,7 +24,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
   const tokenBox = h('div', { hidden: true }, field(`${id}-token`, 'New token', token));
   const results = h('div', { class: 'stack', 'aria-live': 'polite' });
   let cleared = false;
-  const save1 = async (change) => { const res = await putSettings(id, change); cleared = res.tokenCleared === true; };
+  const saveChange = async (change) => { const res = await putSettings(id, change); cleared = res.tokenCleared === true; };
   const done = () => {
     toast(cleared ? `${name} settings saved. The saved token was cleared. Enter it again.` : `${name} settings saved.`, cleared ? 'error' : 'success');
     reload();
@@ -39,7 +39,7 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
   const test = button('Test connection', { onclick: () => runTest() });
   const addressWarning = callout('Changing the address clears the saved token. Enter the token again.', 'warning');
   addressWarning.hidden = true;
-  const formError = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const formError = errorLine();
   const replace = button(state.tokenSet ? 'Replace token' : 'Add token', { onclick: () => showToken() });
 
   const origin = (value) => { try { return new URL(value).origin; } catch { return null; } };
@@ -74,7 +74,8 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
   const clearToken = state.tokenSet && !state.tokenFromEnv ? button('Clear token', { variant: 'destructive-outline', onclick: () => confirmDialog({
     title: 'Clear the saved token?', lead: `The dashboard stops sending admin requests to ${name} until you add a new token.`,
     target: `${name} admin token`, confirmLabel: 'Clear token', tone: 'danger',
-    run: async () => { await putSettings(id, { token: null }); toast('Token cleared.'); reload(); },
+    success: 'Token cleared.',
+    run: async () => { await putSettings(id, { token: null }); reload(); },
   }) }) : null;
 
   const tokenState = state.tokenFromEnv
@@ -95,14 +96,14 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
       const ok = await confirmDialog({
         title: 'Change the address?', lead: 'Changing the address clears the saved token. Enter the token again.',
         target: `${name} address`, confirmLabel: 'Save and clear token', tone: 'danger',
-        run: () => save1(change),
+        run: () => saveChange(change),
       });
-      if (ok) done(change);
+      if (ok) done();
       return;
     }
     try {
-      await whileBusy(save, () => save1(change));
-      done(change);
+      await whileBusy(save, () => saveChange(change));
+      done();
     } catch (err) {
       formError.textContent = saveFailure(err);
       formError.hidden = false;

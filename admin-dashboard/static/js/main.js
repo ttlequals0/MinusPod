@@ -69,10 +69,14 @@ function enterApp() {
   start();
 }
 
-function leaveApp() {
+function teardown() {
   cleanup?.();
   cleanup = null;
   shell = null;
+}
+
+function leaveApp() {
+  teardown();
   document.title = 'Sign in - MinusPod admin';
   mountLogin(app, enterApp);
 }
@@ -80,9 +84,7 @@ function leaveApp() {
 setUnauthenticatedHandler(leaveApp);
 
 function refuseHost() {
-  cleanup?.();
-  cleanup = null;
-  shell = null;
+  teardown();
   document.title = 'Address not accepted - MinusPod admin';
   app.replaceChildren(h('main', { class: 'login' }, h('div', { class: 'card login-card' },
     h('h1', { class: 'login-title', text: 'This address is not accepted', tabindex: -1 }),

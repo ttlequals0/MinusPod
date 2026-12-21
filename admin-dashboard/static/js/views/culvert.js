@@ -1,27 +1,20 @@
 import { culvert } from '../api.js';
 import { currentState, navigate, replaceState } from '../router.js';
 import {
-  badge, button, bytes, callout, card, clear, confirmDialog, dataTable, duration, emptyState, field,
-  h, hashChip, HEX64, input, loader, num, pageHead, percent, stat, tabs, toast, words,
+  badge, button, bytes, callout, capInfo, card, clear, confirmDialog, dataTable, duration, emptyState, errorLine, facts, field,
+  h, hashChip, HEX64, input, loader, num, percent, readHash, sentence, shortHash, stat, tabbedPage, toast,
 } from '../ui.js';
 
 const TABS = [
   ['/culvert/usage', 'Usage'], ['/culvert/health', 'Health'], ['/culvert/instance', 'Instance'],
   ['/culvert/bans', 'Bans'], ['/culvert/limits', 'Limits'],
 ];
-const CAP_LABELS = {
-  worker_requests: ['Worker requests', 'requests'],
-  durable_object_requests: ['Durable Object requests', 'requests'],
-  durable_object_duration: ['Durable Object duration', 'GB-seconds'],
-  d1_writes: ['D1 writes', 'writes'],
-};
 
-export function mountCulvert(root, { path, state }) {
-  const current = TABS.some(([p]) => p === path) ? path : TABS[0][0];
-  const views = { '/culvert/usage': usage, '/culvert/health': health, '/culvert/instance': instance, '/culvert/bans': bans, '/culvert/limits': limits };
-  const body = h('div', { class: 'stack' });
-  root.append(pageHead('Culvert'), tabs(TABS, current, 'Culvert sections'), body);
-  views[current](body, state);
+export function mountCulvert(root, ctx) {
+  tabbedPage(root, {
+    title: 'Culvert', label: 'Culvert sections', items: TABS,
+    views: { '/culvert/usage': usage, '/culvert/health': health, '/culvert/instance': instance, '/culvert/bans': bans, '/culvert/limits': limits },
+  }, ctx);
 }
 
 function usage(body) {
@@ -48,7 +41,7 @@ function usage(body) {
 }
 
 function capRow(cap) {
-  const [label, unit] = CAP_LABELS[cap.cap] || [words(cap.cap), 'units'];
+  const [label, unit] = capInfo(cap.cap);
   const level = cap.percent >= 90 ? 'high' : cap.percent >= 80 ? 'warn' : 'ok';
   const id = `cap-${cap.cap}`;
   return h('div', { class: 'cap' },
@@ -72,7 +65,7 @@ function health(body) {
       card('Errors today',
         h('p', { class: 'muted small', text: 'Only requests that reached a Durable Object are counted. Percent is of listener requests.' }),
         classes.length ? dataTable([
-          { label: 'Error class', primary: true, cell: ([name]) => words(name) },
+          { label: 'Error class', primary: true, cell: ([name]) => sentence(name) },
           { label: 'Count', num: true, cell: ([, count]) => num(count) },
           { label: 'Share', num: true, cell: ([name]) => percent(d.errorPercentToday[name]) },
         ], classes, { caption: 'Errors by class' }) : emptyState('No errors recorded today.')));
@@ -82,7 +75,7 @@ function health(body) {
 function instance(body, state) {
   const result = h('div', { class: 'stack' });
   const hash = input({ placeholder: '64 hexadecimal characters', maxlength: 64, inputmode: 'text' });
-  const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const error = errorLine();
   const open = (value) => {
     replaceState({ hash: value });
     loader(result, 'this instance', () => culvert.get(`/admin/v1/instances/${value}`), (data, reload) => renderInstance(result, data, reload), { rows: 4 });
@@ -90,10 +83,8 @@ function instance(body, state) {
   const submit = button('Open instance', { variant: 'primary', type: 'submit' });
   const form = h('form', { class: 'card stack', novalidate: true, onsubmit: (e) => {
     e.preventDefault();
-    const value = hash.value.trim().toLowerCase();
-    error.hidden = HEX64.test(value);
-    if (!error.hidden) { error.textContent = 'Enter a token hash of 64 hexadecimal characters.'; hash.focus(); return; }
-    open(value);
+    const value = readHash(hash, error, 'token hash');
+    if (value) open(value);
   } },
   h('h2', { class: 'card-title', text: 'Find an instance' }),
   callout('The relay has no instance list. Paste a token hash here, or open one of the busiest instances from the Usage tab.'),
@@ -107,45 +98,39 @@ function renderInstance(container, d, reload) {
   const status = d.expired ? badge('Expired', 'warning') : d.banned ? badge('Banned', 'danger') : badge('Active', 'success');
   const usageToday = d.usageToday;
   const pick = (a, b) => usageToday?.[a] ?? usageToday?.[b];
-  const target = hashChip(d.tokenHash, 'token hash');
-  const run = async (job, message) => { await job(); toast(message); reload(); };
+  const chip = () => hashChip(d.tokenHash, 'token hash');
   const actions = [];
   if (d.banned) {
-    actions.push(button('Lift ban', { variant: 'primary', onclick: async () => {
-      await confirmDialog({
-        title: 'Lift the ban?', lead: 'The instance can connect and receive listener requests again.', target, confirmLabel: 'Lift ban',
-        run: () => run(() => culvert.del(`/admin/v1/bans/tokens/${d.tokenHash}`), 'Ban lifted.'),
-      });
-    } }));
+    actions.push(button('Lift ban', { variant: 'primary', onclick: () => confirmDialog({
+      title: 'Lift the ban?', lead: 'The instance can connect and receive listener requests again.', target: chip(), confirmLabel: 'Lift ban',
+      success: 'Ban lifted.',
+      run: async () => { await culvert.del(`/admin/v1/bans/tokens/${d.tokenHash}`); reload(); },
+    }) }));
   } else {
     actions.push(button('Ban token', { variant: 'destructive', onclick: () => banDialog({
-      title: 'Ban this token?', lead: 'The instance is refused and its open socket is closed.', target, confirmLabel: 'Ban token',
-      call: (reason) => culvert.post(`/admin/v1/bans/tokens/${d.tokenHash}`, { reason }),
-      done: () => { toast('Token banned.'); reload(); },
+      title: 'Ban this token?', lead: 'The instance is refused and its open socket is closed.', target: chip(), confirmLabel: 'Ban token',
+      path: `/admin/v1/bans/tokens/${d.tokenHash}`, success: 'Token banned.', reload,
     }) }));
   }
   actions.push(button('Ban its network', { variant: 'destructive-outline', onclick: () => banDialog({
     title: 'Ban the network of this instance?',
-    lead: 'Every instance connecting from the same network is refused, not only this one.', target, confirmLabel: 'Ban network',
-    call: (reason) => culvert.post(`/admin/v1/bans/networks/from-instance/${d.tokenHash}`, { reason }),
-    done: () => { toast('Network banned. Lift it from the Bans tab.'); reload(); },
+    lead: 'Every instance connecting from the same network is refused, not only this one.', target: chip(), confirmLabel: 'Ban network',
+    path: `/admin/v1/bans/networks/from-instance/${d.tokenHash}`, success: 'Network banned. Lift it from the Bans tab.', reload,
   }) }));
   clear(container).append(
     card('Instance',
-      h('div', { class: 'row-line' }, target, status),
-      h('dl', { class: 'facts' },
-        h('dt', { text: 'Registered' }), h('dd', { text: d.registeredDay || '-' }),
-        h('dt', { text: 'Last connected' }), h('dd', { text: d.lastConnectedDay || '-' })),
+      h('div', { class: 'row-line' }, chip(), status),
+      facts([['Registered', d.registeredDay], ['Last connected', d.lastConnectedDay]]),
       h('div', { class: 'button-row' }, actions),
       h('p', { class: 'muted small', text: 'A network ban cannot be lifted from this page. Lift it from the Bans tab.' })),
     card('Usage today', usageToday ? h('div', { class: 'stat-grid' },
       stat('Requests', num(pick('requests'))), stat('Data', bytes(pick('bytes'))),
       stat('Active time', duration(pick('activeSeconds', 'active_seconds'))), stat('Peak streams', num(pick('peakStreams', 'peak_streams'))))
       : emptyState('No traffic today yet.')),
-    limitsCard(d, reload, target));
+    limitsCard(d, reload, chip));
 }
 
-function limitsCard(d, reload, target) {
+function limitsCard(d, reload, chip) {
   const o = d.overrides || {};
   const e = d.effective || {};
   const fields = {
@@ -164,8 +149,8 @@ function limitsCard(d, reload, target) {
     }
     confirmDialog({
       title: 'Replace limit overrides?', lead: 'This replaces all three overrides. An empty field returns that limit to the relay default.',
-      target, confirmLabel: 'Save overrides',
-      run: async () => { await culvert.put(`/admin/v1/instances/${d.tokenHash}/limits`, payload); toast('Overrides saved.'); reload(); },
+      target: chip(), confirmLabel: 'Save overrides', success: 'Overrides saved.',
+      run: async () => { await culvert.put(`/admin/v1/instances/${d.tokenHash}/limits`, payload); reload(); },
     });
   } },
   h('h2', { class: 'card-title', text: 'Limits' }),
@@ -176,14 +161,13 @@ function limitsCard(d, reload, target) {
   save);
 }
 
-function banDialog({ title, lead, target, confirmLabel, call, done }) {
+function banDialog({ title, lead, target, confirmLabel, path, success, reload }) {
   const reason = input({ maxlength: 200, placeholder: 'takedown, issue 12' });
-  let response;
   return confirmDialog({
-    title, lead, target, confirmLabel, tone: 'danger',
+    title, lead, target, confirmLabel, success, tone: 'danger',
     body: field('ban-reason', 'Reason (optional)', reason, 'Up to 200 characters. Leave out URLs and hashes.'),
-    run: async () => { response = await call(reason.value.trim() || undefined); },
-  }).then((ok) => { if (ok) done(response); });
+    run: async () => { await culvert.post(path, { reason: reason.value.trim() || undefined }); reload(); },
+  });
 }
 
 function bans(body) {
@@ -198,11 +182,13 @@ function bans(body) {
     confirmDialog({
       title: 'Ban from a feed URL?', lead: 'The relay finds the instance behind this address and bans its token.',
       target: 'The instance behind the pasted feed address', confirmLabel: 'Ban instance', tone: 'danger',
+      success: (res) => `Token banned. ${shortHash(res.hash)}`,
       run: async () => {
         const res = await culvert.post('/admin/v1/bans/from-url', { url: url.value.trim(), reason: reason.value.trim() || undefined });
-        toast(`Token banned. ${res.hash.slice(0, 8)}...`);
+        
         url.value = '';
         reload();
+        return res;
       },
     });
   } },
@@ -223,9 +209,9 @@ function bans(body) {
         { actions: true, cell: (b) => button('Lift ban', { onclick: () => confirmDialog({
           title: `Lift this ${b.kind === 'ip' ? 'network' : 'token'} ban?`,
           lead: 'The banned instances can connect again.', target: hashChip(b.hash, 'hash'), confirmLabel: 'Lift ban',
+          success: 'Ban lifted.',
           run: async () => {
             await culvert.del(`/admin/v1/bans/${b.kind === 'ip' ? 'networks' : 'tokens'}/${b.hash}`);
-            toast('Ban lifted.');
             reload();
           },
         }) }) },
@@ -240,20 +226,18 @@ function limits(body) {
     const on = d.killSwitch;
     const toggle = on
       ? (d.killSwitchRuntime ? button('Lift kill switch', { variant: 'primary', onclick: () => confirmDialog({
-        title: 'Lift the kill switch?', lead: 'Listeners and connects are accepted again.', target: 'Runtime kill switch', confirmLabel: 'Lift kill switch',
-        run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: false }); toast('Kill switch lifted.'); reload(); },
+        title: 'Lift the kill switch?', lead: 'Listeners and connects are accepted again.', target: 'Runtime kill switch', confirmLabel: 'Lift kill switch', success: 'Kill switch lifted.',
+        run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: false }); reload(); },
       }) }) : null)
       : button('Turn on kill switch', { variant: 'destructive', onclick: () => confirmDialog({
         title: 'Turn on the kill switch?', lead: 'Every listener and every connect gets a 429 until you lift it.', target: 'Runtime kill switch',
-        confirmLabel: 'Turn on kill switch', tone: 'danger', requireWord: 'stop',
-        run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: true }); toast('Kill switch is on.'); reload(); },
+        confirmLabel: 'Turn on kill switch', tone: 'danger', requireWord: 'stop', success: 'Kill switch is on.',
+        run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: true }); reload(); },
       }) });
     holder.append(
       card('Kill switch',
         h('p', { class: 'row-line' }, h('span', { text: 'Effective state' }), badge(on ? 'On' : 'Off', on ? 'danger' : 'muted')),
-        h('dl', { class: 'facts' },
-          h('dt', { text: 'Set by deploy variable' }), h('dd', { text: d.killSwitchVar ? 'Yes' : 'No' }),
-          h('dt', { text: 'Set at runtime' }), h('dd', { text: d.killSwitchRuntime ? 'Yes' : 'No' })),
+        facts([['Set by deploy variable', d.killSwitchVar ? 'Yes' : 'No'], ['Set at runtime', d.killSwitchRuntime ? 'Yes' : 'No']]),
         d.killSwitchVar ? callout('A kill switch set by the deploy variable cannot be cleared here. Clear the variable and deploy. Lifting the runtime flag does not restart traffic while the variable is on.', 'warning') : null,
         toggle),
       card('Global limits',

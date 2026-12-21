@@ -3,7 +3,7 @@ const listeners = new Set();
 let lastHref = '';
 let lastState;
 
-export const currentPath = () => location.hash.replace(/^#/, '') || '/overview';
+const currentPath = () => location.hash.replace(/^#/, '') || '/overview';
 export const currentState = () => history.state;
 
 export function navigate(path, state = null) {

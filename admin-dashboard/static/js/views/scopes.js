@@ -1,5 +1,5 @@
 import { adsieve } from '../api.js';
-import { badge, button, callout, confirmDialog, emptyState, field, FormError, h, input, loader, num, select, toast, words } from '../ui.js';
+import { badge, button, callout, confirmDialog, emptyState, field, FormError, h, input, loader, num, select, words } from '../ui.js';
 
 const ID = /^[a-z0-9_]{1,40}$/;
 const KINDS = [['network', 'Network'], ['ad_platform', 'Ad platform']];
@@ -10,7 +10,7 @@ export function mountScopes(body) {
   const reload = loader(holder, 'ad scopes', () => adsieve.get('/admin/ad-scopes'), (d) => {
     const act = (action, scope, kind, config) => confirmDialog({
       ...config, target: `${scope.name} (${scope.id})`,
-      run: async () => { await adsieve.post('/admin/ad-scopes', { action, kind, id: scope.id }); toast(config.done); reload(); },
+      run: async () => { await adsieve.post('/admin/ad-scopes', { action, kind, id: scope.id }); reload(); },
     });
     const scopeCard = (scope, kind, buttons) => h('li', { class: 'scope' },
       h('div', { class: 'row-line' }, h('strong', { text: scope.name }), scope.retired ? badge('Retired', 'warning') : null),
@@ -21,7 +21,7 @@ export function mountScopes(body) {
       h('h2', { class: 'card-title', text: `${title} (${list.length})` }),
       list.length ? h('ul', { class: 'plain scope-list' }, list.map((s) => scopeCard(s, kind, s.retired ? null
         : button('Retire', { variant: 'destructive-outline', onclick: () => act('retire', s, kind, {
-          title: `Retire ${s.name}?`, lead: 'The entry stops applying to new patterns. Its ID stays reserved.', confirmLabel: 'Retire', tone: 'danger', done: 'Entry retired.',
+          title: `Retire ${s.name}?`, lead: 'The entry stops applying to new patterns. Its ID stays reserved.', confirmLabel: 'Retire', tone: 'danger', success: 'Entry retired.',
         }) })))) : emptyState(`No ${title.toLowerCase()} yet.`));
     holder.append(
       h('p', { class: 'muted small', text: `Ad scopes version ${d.ad_scopes_version}.` }),
@@ -29,7 +29,7 @@ export function mountScopes(body) {
         h('h2', { class: 'card-title', text: `Candidates (${d.candidates.length})` }),
         d.candidates.length ? h('ul', { class: 'plain scope-list' }, d.candidates.map((c) => scopeCard(c, c.kind,
           button('Approve', { variant: 'primary', onclick: () => act('approve', c, c.kind, {
-            title: `Approve ${c.name}?`, lead: `Publishes this ${words(c.kind)} to the ad scope lists. Its ID is permanent.`, confirmLabel: 'Approve', done: 'Candidate approved.',
+            title: `Approve ${c.name}?`, lead: `Publishes this ${words(c.kind)} to the ad scope lists. Its ID is permanent.`, confirmLabel: 'Approve', success: 'Candidate approved.',
           }) })))) : emptyState('No candidates yet.')),
       published('Networks', d.networks, 'network'), published('Ad platforms', d.ad_platforms, 'ad_platform'),
       addForm(() => reload()));
@@ -47,7 +47,7 @@ function addForm(done) {
     const signatures = sigs.value.split('\n').map((s) => s.trim()).filter(Boolean);
     confirmDialog({
       title: `Add ${kind.value === 'network' ? 'network' : 'ad platform'}?`, lead: 'Publishes a new entry. Its ID is permanent and cannot be reused.',
-      target: name.value.trim() || 'New entry', confirmLabel: 'Add entry',
+      target: name.value.trim() || 'New entry', confirmLabel: 'Add entry', success: 'Entry added.',
       run: async () => {
         if (!ID.test(id.value.trim())) throw new FormError('The ID uses lowercase letters, digits and underscores, up to 40 characters.');
         if (!name.value.trim()) throw new FormError('Enter a name.');
@@ -55,7 +55,6 @@ function addForm(done) {
         const payload = { action: 'add', kind: kind.value, id: id.value.trim(), name: name.value.trim(), signatures };
         if (count.value.trim()) payload.active_show_count = Number(count.value);
         await adsieve.post('/admin/ad-scopes', payload);
-        toast('Entry added.');
         done();
       },
     });
