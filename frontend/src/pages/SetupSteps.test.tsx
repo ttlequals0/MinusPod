@@ -23,8 +23,8 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ refreshStatus: mock
 
 vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light' }) }));
 vi.mock('../api/setup', () => ({ SETUP_STATE_QUERY_KEY: ['setup', 'state'], ...mocks }));
-vi.mock('../api/culvert', () => ({
-  CULVERT_QUERY_KEY: ['culvertSettings'],
+vi.mock('../api/culvert', async (orig) => ({
+  ...(await orig<typeof import('../api/culvert')>()),
   culvertRefetchInterval: () => false,
   getCulvertSettings: () => mocks.getCulvertSettings(),
   enableCulvert: () => mocks.enableCulvert(),
@@ -97,7 +97,7 @@ describe('SetupSteps', () => {
     renderSteps(macState());
     await userEvent.click(await screen.findByRole('button', { name: 'Turn on Culvert and continue' }));
     await screen.findByRole('button', { name: 'Finish' });
-    for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], ['setup', 'state']]) {
+    for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], ['setup', 'state'], ['gpodderSettings'], ['audiobookshelfSettings']]) {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
     }
     invalidate.mockRestore();

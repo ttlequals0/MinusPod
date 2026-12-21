@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SETUP_STATE_QUERY_KEY, acknowledgeEncryptionKey, completeSetup, type SetupState } from '../api/setup';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { CULVERT_QUERY_KEY, enableCulvert } from '../api/culvert';
+import { CULVERT_QUERY_KEY, enableCulvert, invalidateCulvertDependents } from '../api/culvert';
 import CulvertDisclosure from '../components/CulvertDisclosure';
 import RadioCardGroup, { type RadioCardOption } from '../components/RadioCardGroup';
 import { useCulvertSettings } from '../hooks/useCulvertSettings';
@@ -61,9 +61,7 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
     mutationFn: enableCulvert,
     onSuccess: (data) => {
       queryClient.setQueryData(CULVERT_QUERY_KEY, data);
-      for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], SETUP_STATE_QUERY_KEY]) {
-        void queryClient.invalidateQueries({ queryKey: key });
-      }
+      invalidateCulvertDependents(queryClient);
       onNext();
     },
   });

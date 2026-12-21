@@ -15,6 +15,7 @@ import {
   CULVERT_QUERY_KEY,
   disableCulvert,
   enableCulvert,
+  invalidateCulvertDependents,
   isRotating,
   resetCulvertAddress,
   rotateCulvertSecret,
@@ -22,8 +23,6 @@ import {
   type CulvertSettings,
 } from '../../api/culvert';
 import { getSettings } from '../../api/settings';
-import { GPODDER_QUERY_KEY } from '../../api/gpodder';
-import { AUDIOBOOKSHELF_QUERY_KEY } from '../../api/audiobookshelf';
 import { btnBase, btnDestructiveOutline, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { focusRing, inputBase, labelBase } from '../../components/fieldStyles';
 import { subCard, subHeading } from '../../components/pageStyles';
@@ -135,9 +134,7 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
   // Remote URLs, key-carrying local URLs and sync warnings all depend on this state.
   const changed = (next: CulvertSettings) => {
     qc.setQueryData(CULVERT_QUERY_KEY, next);
-    for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], ['setup', 'state'], GPODDER_QUERY_KEY, AUDIOBOOKSHELF_QUERY_KEY]) {
-      qc.invalidateQueries({ queryKey: key });
-    }
+    invalidateCulvertDependents(qc);
   };
 
   const enable = useMutation({ mutationFn: enableCulvert, onSuccess: (d) => { changed(d); setConfirmEnable(false); }, onError: () => setConfirmEnable(false) });

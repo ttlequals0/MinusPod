@@ -189,6 +189,7 @@ function CommunityPatternsSection() {
   return (
     <CollapsibleSection
       title="AdSieve"
+      // Keeps the pre-badge title-derived key so stored collapse state survives.
       storageKey="settings-section-adsieve-(beta)"
       anchorId="adsieve"
       headerRight={<Badge tone="primary">Beta</Badge>}
