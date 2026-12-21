@@ -54,6 +54,7 @@ from utils.markers import (
     invalidate_word_timed_edges,
     learning_bounds,
     merge_runs,
+    COVERAGE_GAP_TOLERANCE,
     carry_transcript_span,
     note_fold,
     recorded_member_spans,
@@ -714,6 +715,7 @@ def _set_hold(marker: dict, flag: str, held: bool) -> None:
                        'hold_reason': _HOLD_RELEASES[flag].hold_reason})
     else:
         marker.pop(flag, None)
+        # Other holds in _HOLD_RELEASES order; the first names the reason.
         remaining = [f for f in _HOLD_RELEASES if marker.get(f)]
         if remaining:
             marker.update({'held_for_review': True, 'was_cut': False,
@@ -3608,21 +3610,23 @@ class AdDetector:
             else:
                 merged.append(_with_category_span(current.copy()))
 
-        # A released gap no neighbour folded stands down for an overlapping detection that
-        # corroborates it: that detection cuts on its own span, never the gap's.
+        # A released gap no neighbour folded stands down only when corroborating markers of its own
+        # action form one unbroken run inside it; a hole keeps it held. Its edges drop as in a fold.
         for gap in [m for m in merged if m.get(TRANSCRIPT_DIFF_FLAG)]:
             span = gap.get(TRANSCRIPT_SPAN) or gap
             if (float(span['start']), float(span['end'])) not in released_gaps:
                 continue
-            owner = next((m for m in merged if m is not gap and not m.get(TRANSCRIPT_DIFF_FLAG)
-                          and ranges_overlap(gap['start'], gap['end'], m['start'], m['end'])
-                          and _corroborates_gap(m)
-                          and (action_map is None
-                               or effective_resolved_action(m, action_map)
-                               == effective_resolved_action(gap, action_map))), None)
-            if owner is not None:
-                carry_transcript_span(owner, gap)
-                merged.remove(gap)
+            owners = [m for m in merged if m is not gap and not m.get(TRANSCRIPT_DIFF_FLAG)
+                      and ranges_overlap(gap['start'], gap['end'], m['start'], m['end'])
+                      and _corroborates_gap(m)
+                      and (action_map is None
+                           or effective_resolved_action(m, action_map)
+                           == effective_resolved_action(gap, action_map))]
+            runs = merge_runs([(max(m['start'], gap['start']), min(m['end'], gap['end']))
+                               for m in owners], gap=COVERAGE_GAP_TOLERANCE)
+            if len(runs) == 1:
+                carry_transcript_span(owners[0], gap)
+                merged[:] = [m for m in merged if m is not gap]
 
         merged = self._merge_overlapping_accepted_duplicates(merged, action_map=action_map)
 

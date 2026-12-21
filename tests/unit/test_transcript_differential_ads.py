@@ -387,9 +387,25 @@ def test_gap_does_not_fold_into_a_neighbour_that_corroborates_nothing():
     assert len(weak_out) == 1
     assert (weak_out[0]['start'], weak_out[0]['end']) == (101.0, 102.0)
     assert TRANSCRIPT_SPAN not in weak_out[0]
-    assert not any(m.get('held_for_review') for m in merged)
     assert sorted((m['start'], m['end']) for m in merged if m['detection_stage'] == 'claude') == [
         (106.0, 136.0), (165.0, 195.0)]
+
+
+def test_released_gap_not_covered_by_its_detections_stays_held():
+    weak = {'start': 101.0, 'end': 102.0, 'confidence': 0.9, 'reason': 'Other language',
+            'detection_stage': 'language', 'category': 'sponsor'}
+    merged = _merge([_gap(100.0, 200.0), weak, _claude(106.0, 136.0), _claude(165.0, 195.0)])
+    held = [m for m in merged if m.get('transcript_differential_uncorroborated')]
+    assert len(held) == 1 and (held[0]['start'], held[0]['end']) == (100.0, 200.0)
+    assert held[0]['held_for_review'] is True
+
+
+def test_released_gap_covered_by_its_detections_stands_down():
+    weak = {'start': 101.0, 'end': 199.0, 'confidence': 0.9, 'reason': 'Other language',
+            'detection_stage': 'language', 'category': 'sponsor'}
+    merged = _merge([_gap(100.0, 200.0), weak, _claude(110.0, 150.0), _claude(160.0, 195.0)])
+    assert not any(m.get('held_for_review') for m in merged)
+    assert len(merged) == 1 and merged[0][TRANSCRIPT_SPAN]['start'] == 100.0
 
 
 def test_released_gap_with_no_qualifying_overlap_stays_held():
