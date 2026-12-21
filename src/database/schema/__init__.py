@@ -451,6 +451,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('season_number', 'INTEGER'),
             # Upstream itunes:episodeType (full, bonus, trailer), #1158
             ('episode_type', 'TEXT'),
+            # Upstream item tags MinusPod does not own, as JSON, served for items that left the feed (#1257)
+            ('itunes_explicit', 'TEXT'),
+            ('item_extras', 'TEXT'),
             ('p20_item_json', 'TEXT'),
             # Review decisions recorded but not yet cut into the audio. Set
             # when an audio-affecting correction lands, cleared when a recut
@@ -1107,6 +1110,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         rl_cols = self._get_table_columns(conn, 'ad_reviewer_log')
         self._add_column_if_missing(
             conn, 'ad_reviewer_log', 'addressing_mode', 'TEXT', rl_cols)
+
+        self._add_column_if_missing(
+            conn, 'abs_podcasts', 'max_episodes_to_keep', 'INTEGER', self._get_table_columns(conn, 'abs_podcasts'))
 
         # Ad patterns table columns
         ap_cols = self._get_table_columns(conn, 'ad_patterns')

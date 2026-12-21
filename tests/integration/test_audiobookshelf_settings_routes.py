@@ -14,7 +14,8 @@ URL = '/api/v1/settings/audiobookshelf'
 FULL = {
     'enabled': True, 'serverUrl': 'https://abs.example.com', 'libraryId': 'lib_p', 'folderId': 'fol_1',
     'syncSubscribed': False, 'syncYoutube': False, 'syncLocal': True,
-    'maxEpisodesToKeep': 25, 'enforceEpisodeLimit': True, 'removeOnDelete': True, 'address': 'remote',
+    'maxEpisodesToKeep': 25, 'updateMaxEpisodes': True, 'enforceEpisodeLimit': True, 'removeOnDelete': True,
+    'address': 'remote',
 }
 
 
@@ -55,6 +56,7 @@ def test_get_shape_defaults_and_conformance(app_client, db):
     body = resp.get_json()
     assert body['enabled'] is False and body['apiKeyConfigured'] is False
     assert body['syncSubscribed'] is True and body['syncLocal'] is False and body['maxEpisodesToKeep'] == 0
+    assert body['updateMaxEpisodes'] is False and body['defaults']['updateMaxEpisodes'] is False
     assert body['enforceEpisodeLimit'] is False and body['defaults']['enforceEpisodeLimit'] is False
     assert body['removeOnDelete'] is False and body['feedAuthEnabled'] is False
     assert body['status']['state'] == 'off' and body['status']['counts'] == {'podcasts': 0, 'episodes': 0}
@@ -135,6 +137,7 @@ def test_put_clears_error_and_retry_delay(app_client, db):
     ({'enabled': 'yes'}, 'enabled'),
     ({'syncLocal': 1}, 'syncLocal'),
     ({'removeOnDelete': 'no'}, 'removeOnDelete'),
+    ({'updateMaxEpisodes': 1}, 'updateMaxEpisodes'),
     ({'enforceEpisodeLimit': 1}, 'enforceEpisodeLimit'),
     ({'maxEpisodesToKeep': True}, 'maxEpisodesToKeep'),
     ({'maxEpisodesToKeep': 1001}, 'maxEpisodesToKeep'),

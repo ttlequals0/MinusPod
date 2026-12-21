@@ -204,6 +204,10 @@ def update_feed_url(server: str, token: str, item_id: str, feed_url: str) -> Res
     return _send('PATCH', server, _item_path(item_id, '/media'), token, {'metadata': {'feedUrl': feed_url}})
 
 
+def update_max_episodes(server: str, token: str, item_id: str, max_episodes_to_keep: int) -> Result:
+    return _send('PATCH', server, _item_path(item_id, '/media'), token, {'maxEpisodesToKeep': max_episodes_to_keep})
+
+
 def delete_item(server: str, token: str, item_id: str) -> Result:
     """Remove the library item only; the files stay on disk."""
     return _send('DELETE', server, _item_path(item_id), token)

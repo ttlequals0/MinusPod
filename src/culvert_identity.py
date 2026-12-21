@@ -5,6 +5,7 @@ from enum import Enum
 from typing import NamedTuple
 
 from secrets_crypto import is_available as crypto_available
+from utils.culvert_defaults import SettingRows
 
 ROUTE_TOKEN_KEY = 'culvert_route_token'
 INSTANCE_SECRET_KEY = 'culvert_instance_secret'
@@ -89,7 +90,7 @@ def identity_exists(db) -> bool:
 
 def load_identity(db, rows=None) -> IdentityResult:
     """Read the identity values and any pending secret, each row once; never creates or repairs. rows is a SettingRows."""
-    source = rows or db
+    source = rows if rows is not None else SettingRows(db.settings_with_prefix('culvert_'))
     pending, pending_state = _load_pending(db, source)
     raws = [source.get_setting(key) for key in IDENTITY_KEYS]
     present = [bool(raw) for raw in raws]

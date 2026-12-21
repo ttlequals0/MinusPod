@@ -1,0 +1,29 @@
+services:
+  admin-dashboard:
+    image: ttlequals0/minuspod-admin-dashboard:${DASHBOARD_TAG:-latest}
+    # Published on this machine only. To reach it from the network, change the left side to "8090:8090" and put TLS in front.
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD to at least 12 characters}
+      CULVERT_URL: ${CULVERT_URL:-}
+      CULVERT_ADMIN_TOKEN: ${CULVERT_ADMIN_TOKEN:-}
+      ADSIEVE_URL: ${ADSIEVE_URL:-}
+      ADSIEVE_ADMIN_TOKEN: ${ADSIEVE_ADMIN_TOKEN:-}
+      # Needed when the published port or host name differs, e.g. "dash.example.com:8443" (comma-separated host[:port]).
+      # DASHBOARD_ALLOWED_HOSTS: ${DASHBOARD_ALLOWED_HOSTS:-}
+      # Behind a TLS proxy: auto (default), always or never. Use always, or set DASHBOARD_TRUST_PROXY=1, so the session cookie is Secure.
+      # DASHBOARD_COOKIE_SECURE: ${DASHBOARD_COOKIE_SECURE:-auto}
+    volumes:
+      - dashboard-data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  dashboard-data:

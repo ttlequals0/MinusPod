@@ -36,6 +36,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Podcasting 2.0](podcasting-2.0.md) - what MinusPod emits, regenerates, and deliberately strips from the Podcast Namespace, and why
 - [Deployment Runbook](DEPLOYMENT.md) - running in production: health checks, backups, updates, common issues
 - [Releasing & Channels](releasing.md) - stable vs edge channels, how releases are tagged and promoted
+- [Admin dashboard](admin-dashboard.md) - maintainer notes for the standalone AdSieve and Culvert dashboard: proxy allowlist, security model, deploy notes
 - [Container Security Updates](container-security.md) - pinned security patches for media libraries and base packages in the GPU and CPU images
 - [Feature index](feature-index.md) - every feature in one table, each linked to its documentation
 - [Troubleshooting by symptom](troubleshooting.md) - a missed ad, cut show content, held or stuck episodes, slow processing, missing episodes, stale notes in an app, a 401 on the feed

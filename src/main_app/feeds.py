@@ -200,7 +200,7 @@ def _rss_cache_stale(slug: str, podcast) -> bool:
     cached_rss = storage.get_rss(slug)
     if not cached_rss:
         return True
-    processed = db.get_processed_episodes_for_feed(podcast['id'])
+    processed = db.get_processed_episodes_for_feed(podcast['id'], include_extras=False)
     if podcast.get('title_skip_action') == 'hide':
         processed = [
             ep for ep in processed

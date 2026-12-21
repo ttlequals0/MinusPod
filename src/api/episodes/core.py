@@ -486,9 +486,10 @@ def get_episode(slug, episode_id):
 
     return json_response({
         **base,
-        # Local-feed season/episode numbers (absent/None on subscribed feeds). Echoed here so
-        # the EpisodeDetail edit form does not parse them out of the episode id, which goes
-        # stale when a season/episode edit changes the DB value without renaming the id (#625).
+        # Season and episode numbers: edited on local feeds, read from itunes:season and
+        # itunes:episode on subscribed ones (None when the source has none). Echoed here so the
+        # EpisodeDetail edit form does not parse them out of the episode id, which goes stale
+        # when a season/episode edit changes the DB value without renaming the id (#625).
         'episodeNumber': episode.get('episode_number'),
         'seasonNumber': episode.get('season_number'),
         'originalUrl': episode['original_url'],

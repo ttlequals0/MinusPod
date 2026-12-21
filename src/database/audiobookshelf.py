@@ -13,14 +13,17 @@ class AudiobookshelfMixin:
         return self.settings_with_prefix('abs_')
 
     def abs_podcast_rows(self) -> list[dict]:
-        """Every created podcast with its feed title; gone is true once the feed no longer exists."""
+        """Every created podcast with its feed's sync fields; gone is true once the feed no longer exists."""
         rows = self.get_connection().execute(
-            "SELECT a.slug, a.library_item_id, a.library_id, a.feed_url, a.created_at, "
-            "p.title AS title, p.id IS NULL AS gone "
-            "FROM abs_podcasts a LEFT JOIN podcasts p ON p.slug = a.slug ORDER BY a.slug").fetchall()
+            "SELECT a.slug, a.library_item_id, a.library_id, a.feed_url, a.created_at, a.max_episodes_to_keep, "
+            "p.title AS title, COALESCE(p.feed_type, ?) AS feed_type, p.abs_sync_excluded, "
+            "p.deletion_requested_at, p.id IS NULL AS gone "
+            "FROM abs_podcasts a LEFT JOIN podcasts p ON p.slug = a.slug ORDER BY a.slug",
+            (DEFAULT_FEED_KIND,)).fetchall()
         return [dict(row) for row in rows]
 
     def abs_save_podcast(self, slug: str, library_item_id: str, library_id: str, feed_url: str) -> None:
+        """Remember a created or adopted podcast, with no episode limit applied to it yet."""
         with self.transaction(immediate=True) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO abs_podcasts (slug, library_item_id, library_id, feed_url, created_at) "
@@ -29,6 +32,10 @@ class AudiobookshelfMixin:
     def abs_set_feed_url(self, slug: str, feed_url: str) -> None:
         with self.transaction(immediate=True) as conn:
             conn.execute("UPDATE abs_podcasts SET feed_url = ? WHERE slug = ?", (feed_url, slug))
+
+    def abs_set_max_episodes(self, slug: str, max_episodes_to_keep: int) -> None:
+        with self.transaction(immediate=True) as conn:
+            conn.execute("UPDATE abs_podcasts SET max_episodes_to_keep = ? WHERE slug = ?", (max_episodes_to_keep, slug))
 
     def abs_drop_podcast(self, slug: str, with_pushed: bool = False) -> None:
         """Forget the created podcast; with_pushed also forgets which episodes were handed over."""

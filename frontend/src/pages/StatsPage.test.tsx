@@ -1236,7 +1236,9 @@ describe('StatsPage AdSieve section', () => {
   it('leads with what AdSieve did and shows every contributing group', async () => {
     renderPage();
     const s = await section();
-    expect(s.getByRole('heading', { level: 2, name: 'AdSieve (Beta)' })).toBeTruthy();
+    const heading = s.getByRole('heading', { level: 2, name: 'AdSieve' });
+    expect(heading).toBeTruthy();
+    expect(s.getByText('Beta').closest('div')).toBe(heading.parentElement);
     const heads = (await s.findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
     expect(heads).toEqual([
       'What AdSieve did for you', 'Patterns from AdSieve', 'Top sponsors matched',

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160" role="img" aria-label="Culvert: an arrow passes through three concentric pipe rings that form the letter C">
+  <title>Culvert</title>
+  <path d="M136.92 45.91 A58 58 0 1 0 136.92 114.09" fill="none" stroke="#6C63FF" stroke-width="11" stroke-linecap="round"/>
+  <path d="M123.98 55.31 A42 42 0 1 0 123.98 104.69" fill="none" stroke="#00C9A7" stroke-width="11" stroke-linecap="round"/>
+  <path d="M111.03 64.72 A26 26 0 1 0 111.03 95.28" fill="none" stroke="#FF6B6B" stroke-width="11" stroke-linecap="round"/>
+  <path d="M86 80 H144" fill="none" stroke="#E9EBED" stroke-width="12" stroke-linecap="round"/>
+  <path d="M142 64.2 L164 80 L142 95.8 Z" fill="#E9EBED" stroke="#E9EBED" stroke-width="5" stroke-linejoin="round"/>
+</svg>

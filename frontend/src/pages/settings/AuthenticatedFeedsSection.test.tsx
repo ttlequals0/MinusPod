@@ -158,7 +158,8 @@ describe('AuthenticatedFeedsSection feed picker', () => {
 });
 
 describe('AuthenticatedFeedsSection key toggle', () => {
-  it('toggling the switch calls updateSettings with feedAuthEnabled', async () => {
+  it('toggling the switch refreshes feed details and Culvert auth state', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
     mockGetSettings.mockResolvedValue(makeSettings());
     renderSection();
 
@@ -166,6 +167,9 @@ describe('AuthenticatedFeedsSection key toggle', () => {
     await userEvent.click(toggle);
 
     expect(mockUpdateSettings).toHaveBeenCalledWith({ feedAuthEnabled: true });
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['feed'] }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['culvertSettings'] });
+    invalidate.mockRestore();
   });
 });
 

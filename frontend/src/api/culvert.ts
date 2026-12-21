@@ -1,4 +1,8 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
+import { SETUP_STATE_QUERY_KEY } from './setup';
+import { GPODDER_QUERY_KEY } from './gpodder';
+import { AUDIOBOOKSHELF_QUERY_KEY } from './audiobookshelf';
 
 export type CulvertState =
   | 'disabled'
@@ -48,6 +52,12 @@ export interface CulvertSettings {
 }
 
 export const CULVERT_QUERY_KEY = ['culvertSettings'] as const;
+
+export function invalidateCulvertDependents(queryClient: QueryClient) {
+  for (const queryKey of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], SETUP_STATE_QUERY_KEY, GPODDER_QUERY_KEY, AUDIOBOOKSHELF_QUERY_KEY]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 // Statuses that change while a person watches; the rest of the state only changes on their own action.
 const BUSY_STATES: ReadonlySet<CulvertState> = new Set(['connecting', 'reconnecting']);

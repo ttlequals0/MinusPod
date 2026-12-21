@@ -91,6 +91,21 @@ test('configured and idle with the library loaded', async ({ page }) => {
   await capture(page, section, 'b-configured-bottom', 'Feeds to sync');
 });
 
+test('the limit update switch sits under the episode limit', async ({ page }) => {
+  await mockApi(page, configured);
+  const section = await openSection(page);
+  const toggle = section.getByRole('switch', { name: 'Update the limit on existing podcasts' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await expect(section.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+  expect(await noOverflow(page)).toBe(true);
+  await expectTargets(page, section);
+  await capture(page, section, 'b-limit-switch', 'Update the limit on existing podcasts');
+});
+
 test('a library with several folders shows the folder select', async ({ page }) => {
   await mockApi(page, configured);
   const section = await openSection(page);

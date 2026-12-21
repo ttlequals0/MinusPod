@@ -49,6 +49,7 @@ const ERROR_TEXT: Record<string, string> = {
   trim_refused: 'Audiobookshelf refused to delete an episode. The API key user needs the delete permission.',
 };
 
+const UPDATE_MAX_EPISODES_LABEL = 'Update the limit on existing podcasts';
 const ENFORCE_LIMIT_LABEL = 'Apply the episode limit to synced episodes';
 const REMOVE_ON_DELETE_LABEL = 'Remove from Audiobookshelf when a feed is deleted';
 
@@ -265,6 +266,21 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
           onCommit={(v) => set('maxEpisodesToKeep', v)}
           help="0 keeps all episodes."
         />
+        <div className="space-y-1">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <ToggleSwitch
+              checked={draft.updateMaxEpisodes}
+              onChange={(v) => set('updateMaxEpisodes', v)}
+              ariaLabel={UPDATE_MAX_EPISODES_LABEL}
+            />
+            <span className="text-sm text-foreground">{UPDATE_MAX_EPISODES_LABEL}</span>
+          </label>
+          <p className="text-sm text-muted-foreground">
+            Sends the number to each synced podcast once, and again when you change it. This overwrites limits set in
+            Audiobookshelf. Audiobookshelf removes old episodes only after its own scheduled check downloads a new one,
+            not after an episode sent by MinusPod.
+          </p>
+        </div>
         <div className="space-y-1">
           <label className="flex items-center gap-3 cursor-pointer">
             <ToggleSwitch

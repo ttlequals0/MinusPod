@@ -512,7 +512,7 @@ function OllamaNumCtxField({
       <p id="ollamaNumCtx-help" className="mt-1 text-sm text-muted-foreground">
         {entry.envOverride
           ? `Default from ${entry.envOverride}.`
-          : "Ollama default (often 2048) silently truncates long prompts. Set to your model's context limit (8192+)."}
+          : "Ollama's default (often 2048) silently truncates long prompts. Set it to 32768 or higher, within your model's trained context."}
       </p>
     </div>
   );

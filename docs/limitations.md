@@ -40,7 +40,7 @@ A cut can miss part of an ad, or take a few seconds of the show beside one. Safe
 ## Serving and apps
 
 - MinusPod is not a player. [gPodder sync](gpodder-sync.md) pushes feed subscriptions one way and does not sync playback position.
-- Playing an unprocessed episode returns HTTP 503, with `Retry-After` while it is queued or processing. A local feed plays the original while its episode is processing. Hide unprocessed avoids this; see [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed).
+- Playing an unprocessed episode returns HTTP 503, with `Retry-After` while it is queued or processing. A pass-through episode with an MP3 enclosure is usually streamed to the first request while MinusPod downloads it, and [Workflows](workflows.md) lists the cases that still get the 503. A local feed plays the original while its episode is processing. Hide unprocessed avoids this; see [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed).
 - Pocket Casts keeps what it first fetched for a feed URL. If it cached a wrong or ad-filled copy, add the feed with `?fresh=1`; see [Served feeds are marked private](feeds-and-usage.md#served-feeds-are-marked-private).
 
 ## Resources and platforms

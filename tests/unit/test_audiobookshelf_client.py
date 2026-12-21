@@ -204,6 +204,13 @@ def test_update_feed_url_patches_media_metadata(transport):
         'metadata': {'feedUrl': 'https://pods.example.com/example-podcast?key=k'}}
 
 
+@pytest.mark.parametrize('limit', [25, 0])
+def test_update_max_episodes_patches_the_media_number(transport, limit):
+    assert ac.update_max_episodes(BASE, TOKEN, 'li_1', limit).ok
+    assert transport['PATCH'].call_args.args[0] == f'{BASE}/api/items/li_1/media'
+    assert json.loads(transport['PATCH'].call_args.kwargs['data']) == {'maxEpisodesToKeep': limit}
+
+
 def test_delete_item_never_asks_for_a_hard_delete(transport):
     assert ac.delete_item(BASE, TOKEN, 'li_1').ok
     assert transport['DELETE'].call_args.args[0] == f'{BASE}/api/items/li_1'
@@ -333,8 +340,9 @@ def test_every_request_checks_the_server_url_with_dns_before_sending(transport):
         ac.get_queued_download_urls(BASE, TOKEN, 'i')
         ac.download_episodes(BASE, TOKEN, 'i', [{}])
         ac.update_feed_url(BASE, TOKEN, 'i', 'https://x/y')
+        ac.update_max_episodes(BASE, TOKEN, 'i', 5)
         ac.delete_item(BASE, TOKEN, 'i')
         ac.get_user_type(BASE, TOKEN)
         ac.get_podcast_for_trim(BASE, TOKEN, 'i')
         ac.delete_episode(BASE, TOKEN, 'i', 'e')
-    assert calls == [True] * 11
+    assert calls == [True] * 12

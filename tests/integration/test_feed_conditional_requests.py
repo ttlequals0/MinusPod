@@ -174,3 +174,17 @@ def test_errors_carry_no_etag(client):
     assert r.status_code == 503
     assert r.headers['Retry-After'] == '30'
     assert 'ETag' not in r.headers
+
+
+def test_feed_responses_forbid_active_content(client):
+    first = _get(client, f'/{SLUG}')
+    assert first.headers['Content-Type'].startswith('application/rss+xml')
+    for r in (first,
+              _get(client, f'/{SLUG}', **{'If-None-Match': first.headers['ETag']}),
+              _get(client, f'/{SLUG}', **{'Accept-Encoding': 'gzip'})):
+        assert r.headers['X-Content-Type-Options'] == 'nosniff'
+        assert r.headers['Content-Security-Policy'] == "default-src 'none'; sandbox"
+    with patch.object(routes_mod, '_kick_background_refresh'):
+        head = client.head(f'/{SLUG}')
+    assert head.headers['Content-Security-Policy'] == "default-src 'none'; sandbox"
+    assert head.headers['X-Content-Type-Options'] == 'nosniff'

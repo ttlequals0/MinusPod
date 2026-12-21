@@ -153,6 +153,9 @@ reprocess or Re-detect ads on an episode (or a multi-select, or Reprocess all)
 runs the normal pipeline for those episodes and keeps them processed until you set them to pass-through again.
 New episodes and automatic reruns stay pass-through.
 
+When a podcast app plays a pass-through episode that is not downloaded yet, MinusPod streams the publisher's MP3 to that first request while it downloads and saves the file, so playback starts without a wait.
+A request for a byte range, a second listener during the download, audio that is not MP3 and feeds that require approval still get HTTP 503 with `Retry-After: 30`, then the saved file on a later request.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-modes-dark.svg">
   <img alt="Standard, keep content only, cue-only, skip ad detection and pass-through, each with the shape of audio it produces" src="images/wf-modes-light.svg">

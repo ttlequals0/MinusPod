@@ -203,7 +203,8 @@ class _Pass:
         self.enforce_limit = registry_bool(db, 'abs_enforce_episode_limit')
         self.errors: list[str] = []
         self.trim_errors: list[str] = []
-        self.created = self.pushed = self.updated = self.removed = self.trimmed = 0
+        self.created = self.pushed = self.removed = self.trimmed = 0
+        self.updated: set[str] = set()
         self.dropped: set[str] = set()
         self._library_items: list[dict] | None = None
         self._folder_path: str | None = None
@@ -238,14 +239,31 @@ class _Pass:
     def fix_feed_url(self, row: dict) -> None:
         desired = self.feed_url(row['slug'])
         result = audiobookshelf_client.update_feed_url(self.server, self.token, row['library_item_id'], desired)
-        if result.kind == 'not_found':
-            self.db.abs_drop_podcast(row['slug'])
-            self.dropped.add(row['slug'])
-        elif result.ok:
+        if self._item_updated(row['slug'], result):
             self.db.abs_set_feed_url(row['slug'], desired)
-            self.updated += 1
-        else:
+
+    def fix_max_episodes(self, row: dict) -> None:
+        result = audiobookshelf_client.update_max_episodes(self.server, self.token, row['library_item_id'], self.keep)
+        if self._item_updated(row['slug'], result):
+            self.db.abs_set_max_episodes(row['slug'], self.keep)
+
+    def _item_updated(self, slug: str, result) -> bool:
+        """True when the item took the update; an item that is gone is forgotten."""
+        if result.kind == 'not_found':
+            self.db.abs_drop_podcast(slug)
+            self.dropped.add(slug)
+            return False
+        if not result.ok:
             raise _FeedError(_fail(result))
+        self.updated.add(slug)
+        return True
+
+    def update_podcast(self, row: dict, limit_due: bool) -> None:
+        """Send the feed URL and the episode limit when they are due."""
+        if row['feed_url'] != self.feed_url(row['slug']):
+            self.fix_feed_url(row)
+        if limit_due and row['slug'] not in self.dropped:
+            self.fix_max_episodes(row)
 
     def ensure_podcast(self, slug: str, title: str | None) -> str:
         """The library item id for a feed: the saved one, an existing item with the same feed URL, or a new podcast."""
@@ -389,7 +407,7 @@ def _finish(db, errors: list[str], stop: str | None) -> None:
 
 def _outcome(ran: bool, ok: bool, detail: str, run: '_Pass | None' = None) -> dict:
     return {'ran': ran, 'ok': ok, 'detail': detail, 'created': run.created if run else 0,
-            'pushed': run.pushed if run else 0, 'updated': run.updated if run else 0,
+            'pushed': run.pushed if run else 0, 'updated': len(run.updated) if run else 0,
             'removed': run.removed if run else 0, 'trimmed': run.trimmed if run else 0}
 
 
@@ -402,11 +420,21 @@ class _Plan(NamedTuple):
     remote: RemoteAddress | None
     key: str | None
     identity: str
+    limit_due: set[str]
     work: bool
 
 
 def _identity(snap) -> str:
     return f"{normalize_server_url(registry_current_value(snap, 'abs_server_url'))}\n{snap.rows.get('abs_library_id') or ''}"
+
+
+def _limit_due(snap, live: list[dict], kinds: set[str]) -> set[str]:
+    """Slugs of synced feeds whose podcast was last sent another episode limit, or none; empty while the switch is off."""
+    if not registry_bool(snap, 'abs_update_max_episodes'):
+        return set()
+    keep = registry_int(snap, 'abs_max_episodes_to_keep')
+    return {r['slug'] for r in live if r['max_episodes_to_keep'] != keep and r['feed_type'] in kinds
+            and not r['abs_sync_excluded'] and not r['deletion_requested_at']}
 
 
 def _plan(db, snap, manual: bool = False) -> '_Plan | dict':
@@ -425,7 +453,8 @@ def _plan(db, snap, manual: bool = False) -> '_Plan | dict':
         set_text(db, 'abs_enabled_at', utc_now_iso())
         return _outcome(True, True, 'ok')
     rows = db.abs_podcast_rows()
-    eligible = _eligible_by_feed(db, enabled_at, enabled_feed_kinds(snap, KIND_SWITCHES))
+    kinds = enabled_feed_kinds(snap, KIND_SWITCHES)
+    eligible = _eligible_by_feed(db, enabled_at, kinds)
     trims = [t for t in _pending_trims(db, snap) if manual or _trim_due(t)]
     base_url, key = '', None
     live = [r for r in rows if not r['gone']]
@@ -439,9 +468,11 @@ def _plan(db, snap, manual: bool = False) -> '_Plan | dict':
             return _outcome(False, False, 'base_url_unset')
         key = active_feed_key(db)
     drift = any(r['feed_url'] != modified_feed_url(base_url, r['slug'], key, slug_key_of(remote)) for r in live)
+    limit_due = _limit_due(snap, live, kinds)
     identity = _identity(snap)
-    work = bool(eligible or trims or drift or len(live) != len(rows) or snap.rows.get('abs_identity') != identity)
-    return _Plan(rows, eligible, trims, enabled_at, base_url, remote, key, identity, work)
+    work = bool(eligible or trims or drift or limit_due or len(live) != len(rows)
+                or snap.rows.get('abs_identity') != identity)
+    return _Plan(rows, eligible, trims, enabled_at, base_url, remote, key, identity, limit_due, work)
 
 
 def _settle_idle(db, snap) -> None:
@@ -477,10 +508,10 @@ def _run(db, manual: bool) -> dict:
     stop = None
     try:
         for row in rows:
-            work = run.remove_gone if row['gone'] else (
-                run.fix_feed_url if row['feed_url'] != run.feed_url(row['slug']) else None)
-            if work:
-                _guarded(run, work, row['slug'], row)
+            if row['gone']:
+                _guarded(run, run.remove_gone, row['slug'], row)
+            else:
+                _guarded(run, run.update_podcast, row['slug'], row, row['slug'] in plan.limit_due)
         for slug, episodes in plan.eligible.items():
             row = None if slug in run.dropped else saved.get(slug)
             _guarded(run, _feed_push, slug, run, row, slug, episodes)
@@ -520,8 +551,8 @@ def _feed_push(run: _Pass, row: dict | None, slug: str, episodes: list[dict]) ->
 
 
 def reconcile(db, snap=None) -> dict:
-    """One pass: create missing podcasts, hand over finished episodes, fix feed URLs, handle deleted feeds and
-    apply episode limits. Without a snapshot it is a manual run, which ignores retry delays."""
+    """One pass: create missing podcasts, hand over finished episodes, fix feed URLs, send episode limits, handle
+    deleted feeds and apply episode limits. Without a snapshot it is a manual run, which ignores retry delays."""
     manual = snap is None
     snap = snap or SettingsSnapshot(db.abs_settings())
     plan = _plan(db, snap, manual)
