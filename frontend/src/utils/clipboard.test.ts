@@ -74,4 +74,13 @@ describe('copyText', () => {
     expect(parent).toBe(document.querySelector('[role="dialog"]'));
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('does not refocus body when nothing was focused', async () => {
+    setEnv(undefined, false);
+    document.execCommand = vi.fn().mockReturnValue(true);
+    const focus = vi.spyOn(document.body, 'focus');
+    await copyText('abc');
+    expect(focus).not.toHaveBeenCalled();
+    focus.mockRestore();
+  });
 });

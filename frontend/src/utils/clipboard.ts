@@ -11,7 +11,8 @@ export async function copyText(text: string): Promise<boolean> {
       // fall through to the input fallback
     }
   }
-  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const active = document.activeElement;
+  const previous = active instanceof HTMLElement && active !== document.body ? active : null;
   // Inside an open dialog, a body-level input is outside its focus trap and cannot take focus.
   const host = previous?.closest('[role="dialog"]') ?? document.body;
   const input = document.createElement('input');
