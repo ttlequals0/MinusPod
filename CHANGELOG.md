@@ -8,7 +8,7 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.105.4] - 2026-12-21
 
 ### Added
 
@@ -17,6 +17,8 @@ release notes.
 
 ### Fixed
 
+- A change to the LLM provider settings could be ignored by a running job. With more than one server worker, a worker could rebuild its LLM client from the old values within a few seconds of a Settings page load. It then kept that client until the next save or a restart. Ollama calls kept failing against the old context window (for example 8192) after it was raised in Settings, and the endpoint address and API keys could be affected the same way. Each worker now reads the settings fresh whenever it builds a client.
+- The Ollama error for a truncated prompt now says its prompt size is a rough estimate from the character count and that the real token count is usually higher. Before, an estimate just under the context window read as if the prompt should have fit.
 - The Audiobookshelf sync guide no longer says that Audiobookshelf applies the episode limit to synced episodes.
 
 ## [2.105.3] - 2026-12-21
