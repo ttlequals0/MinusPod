@@ -57,7 +57,7 @@ The settings and actions are also in the REST API; see [API](#api).
 8. Under **Feeds to sync**, tick the kinds to send: **Subscribed** (Default: on), **YouTube** (Default: on) and **Local** (Default: off). A recents feed is never sent.
 9. Set **Max episodes to keep in Audiobookshelf**, 0 to 1000 (Default: 0). 0 keeps all episodes. MinusPod sends this limit when it creates a podcast, but Audiobookshelf 2.18 and later (up to 3.0, the newest checked) ignore it there and create the podcast without a limit. To send it to existing podcasts, use the next option. Audiobookshelf applies a limit only to episodes it finds with its own feed check, not to episodes sync sends.
 10. Decide on **Update the limit on existing podcasts** (Default: off). See [Changing the episode limit](#changing-the-episode-limit).
-11. Turn on **Apply the episode limit to synced episodes** (Default: off) if synced episodes should count too. It deletes files in Audiobookshelf. See [The episode limit](#the-episode-limit).
+11. Turn on **Apply the episode limit to synced episodes** (Default: off) if synced episodes should count too. It deletes files in Audiobookshelf, only for episodes MinusPod sent. See [The episode limit](#the-episode-limit).
 12. Decide on **Remove from Audiobookshelf when a feed is deleted** (Default: off). See [Deleting a feed](#deleting-a-feed).
 13. Turn on **Enable Audiobookshelf sync** (Default: off) and select **Save**. Turning sync on records the start time; only episodes that finish after it are sent.
 
@@ -98,10 +98,10 @@ The podcast is created with the feed title (or your title override), author, des
 
 Audiobookshelf applies a podcast's episode limit only when its own scheduled feed check downloads an episode. An episode that sync sends never triggers it, so a podcast can grow past its limit.
 
-With **Apply the episode limit to synced episodes** on (Default: off), MinusPod applies the limit after the episodes it sent have arrived in Audiobookshelf. It deletes the oldest episodes over the limit, together with their audio files, as Audiobookshelf does itself.
+With **Apply the episode limit to synced episodes** on (Default: off), MinusPod applies the limit after the episodes it sent have arrived in Audiobookshelf. It deletes the oldest episodes over the limit, together with their audio files, as Audiobookshelf does itself. Only episodes MinusPod sent are deleted.
 
 - Each podcast's own limit in Audiobookshelf counts, not the number in MinusPod. Set it in the podcast's settings in Audiobookshelf. A podcast without a limit there, or with 0, keeps everything.
-- Only podcasts that sync created or adopted are touched, and only while the feed is not excluded and its kind is ticked. In an adopted podcast, episodes that did not come from MinusPod count and can be deleted too.
+- Only podcasts that sync created or adopted are touched, and only while the feed is not excluded and its kind is ticked. Episodes that did not come from MinusPod, such as ones Audiobookshelf downloaded itself or that were added by hand, count toward the limit but are never deleted. A podcast can therefore stay over its limit.
 - The oldest publish date goes first. Episodes without a publish date are neither counted nor deleted. Listening progress is ignored.
 - Episodes that sync has just delivered are not deleted, even when they are older than the rest. All episodes delivered since the limit was last applied to the podcast are protected together. The next delivery ends that protection.
 - The podcast's newest episode is never deleted, because Audiobookshelf's feed check would download it again.

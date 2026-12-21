@@ -63,6 +63,11 @@ class AudiobookshelfMixin:
                 conn.execute("INSERT OR REPLACE INTO abs_pending_trims (slug, episode_ids) VALUES (?, ?)",
                              (slug, json.dumps(delivered)))
 
+    def abs_pushed_episode_ids(self, slug: str) -> set[str]:
+        """Ids of every episode of the podcast MinusPod handed over."""
+        rows = self.get_connection().execute("SELECT episode_id FROM abs_pushed WHERE slug = ?", (slug,)).fetchall()
+        return {row['episode_id'] for row in rows}
+
     def abs_pending_trims(self, kinds: list[str]) -> list[dict]:
         """Pending trims of live, synced podcasts of these feed kinds; episode_ids comes back as a set."""
         if not kinds:

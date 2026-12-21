@@ -152,11 +152,17 @@ def _delivered_in(podcast: dict, episode_ids: set[str]) -> dict[str, str]:
     return {abs_id: key[1] for abs_id, key in keys.items() if key and key[1] in episode_ids}
 
 
-def episodes_over_limit(podcast: dict, delivered: set[str]) -> list[dict]:
+def _sent_by_minuspod(podcast: dict, slugs: set[str], pushed: set[str]) -> set[str]:
+    """Audiobookshelf ids of the episodes whose URL names one of the slugs and an episode MinusPod recorded as sent."""
+    keys = {ep['id']: episode_key(ep['url']) for ep in podcast['episodes']}
+    return {abs_id for abs_id, key in keys.items() if key and key[0] in slugs and key[1] in pushed}
+
+
+def episodes_over_limit(podcast: dict, delivered: set[str], sent: set[str]) -> list[dict]:
     """The episodes to delete, oldest first, to bring the podcast down to its limit.
 
-    Episodes without a publish date are neither counted nor returned. Delivered episodes and the newest one are
-    counted but never returned, so the podcast can stay above its limit.
+    Only episodes in sent (Audiobookshelf ids MinusPod handed over) can be returned, never the newest one or a
+    delivered one, so the podcast can stay above its limit. Undated episodes are neither counted nor returned.
     """
     dated = sorted((ep for ep in podcast['episodes'] if ep['published_at']), key=lambda ep: ep['published_at'])
     excess = len(dated) - podcast['limit']
@@ -164,7 +170,7 @@ def episodes_over_limit(podcast: dict, delivered: set[str]) -> list[dict]:
         return []
     # Audiobookshelf's feed check downloads what is newer than the newest episode it has, so deleting that one
     # would bring it straight back.
-    return [ep for ep in dated[:-1] if ep['id'] not in delivered][:excess]
+    return [ep for ep in dated[:-1] if ep['id'] in sent and ep['id'] not in delivered][:excess]
 
 
 def _episode_payload(ep: dict, enclosure_url: str) -> dict:
@@ -372,7 +378,11 @@ class _Pass:
             return
         delivered = _delivered_in(podcast, row['episode_ids']) if podcast else {}
         # Downloads that all failed added nothing, so there is nothing to make room for.
-        doomed = episodes_over_limit(podcast, set(delivered)) if delivered else []
+        doomed = []
+        if delivered:
+            slugs = {slug, self.url_slug(slug, 'serve_episode')}
+            sent = _sent_by_minuspod(podcast, slugs, self.db.abs_pushed_episode_ids(slug))
+            doomed = episodes_over_limit(podcast, set(delivered), sent)
         for ep in doomed[:TRIM_BATCH]:
             result = audiobookshelf_client.delete_episode(self.server, self.token, item_id, ep['id'])
             if result.ok:
