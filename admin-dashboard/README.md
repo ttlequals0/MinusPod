@@ -79,6 +79,7 @@ Tokens and addresses you save in Settings go to `/data/config.json` as plain tex
 
 - The dashboard holds admin tokens that can ban instances and remove patterns. Treat it like those tokens.
 - The password is checked with scrypt. Sign-in attempts are rate limited.
+- A request must arrive within 20 seconds, and one client address may hold at most 16 connections at a time (64 in total), so a slow or greedy client cannot starve the rest.
 - Keep it on localhost, or put it behind TLS and a strong password. Do not expose it on plain http.
 - Do not turn on `DASHBOARD_NO_AUTH` anywhere except on your own machine.
 - The page runs with a strict content security policy. It loads no scripts, fonts or images from other sites.
@@ -89,5 +90,5 @@ Tokens and addresses you save in Settings go to `/data/config.json` as plain tex
 
 The page is plain HTML, CSS and JavaScript modules in `static/`. There is no build step and no npm dependency.
 
-- `python3 scripts/dev_mock.py` serves `static/` with placeholder data. Set `MOCK_MODE` to `normal`, `empty`, `error` or `unconfigured`. Set `MOCK_AUTH=1` to require the password `demo`.
+- `python3 scripts/dev_mock.py` serves `static/` with placeholder data. It reuses the host check, CSRF rules, settings validation and route allowlist from `server.py`. Set `MOCK_MODE` to `normal`, `empty`, `error` or `unconfigured`. Set `MOCK_AUTH=1` to require the password `demo`.
 - `static/themes.css` and `static/js/themes-catalog.js` are generated from the MinusPod app's themes. Run `node scripts/sync-themes.mjs` after a theme change. The `design:check` script in `frontend` fails when they are stale.

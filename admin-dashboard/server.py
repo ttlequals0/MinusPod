@@ -51,7 +51,7 @@ REQUEST_DEADLINE = 20.0
 # Concurrent connections served at once; further ones get an immediate 503.
 MAX_CONNECTIONS = 64
 # Concurrent connections per client address (X-Forwarded-For behind a trusted proxy), so one source cannot fill the pool.
-MAX_CONNECTIONS_PER_ADDR = 8
+MAX_CONNECTIONS_PER_ADDR = 16
 MAX_LOGIN_DERIVATIONS = 4
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 SERVICES = ("culvert", "adsieve")

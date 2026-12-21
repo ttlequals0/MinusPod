@@ -3,6 +3,7 @@
 Run: python3 admin-dashboard/scripts/dev_mock.py [--port 8099]
 Modes (env MOCK_MODE or GET /__mode?m=...): normal, empty, error, unconfigured.
 Set MOCK_AUTH=1 to require the password "demo".
+Host check, CSRF, settings validation and the route allowlist come from server.py so the mock cannot drift.
 """
 import argparse
 import hashlib
@@ -16,7 +17,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-STATIC = Path(__file__).resolve().parent.parent / "static"
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import server  # noqa: E402
+
+STATIC = ROOT / "static"
+ALLOWED_HOSTS = frozenset()
 STATE = {"mode": os.environ.get("MOCK_MODE", "normal"), "auth": os.environ.get("MOCK_AUTH") == "1", "kill": False}
 SESSIONS = set()
 SETTINGS = {
@@ -194,6 +200,35 @@ def emptied(service, path, data):
     return data
 
 
+def update_settings(cur, body):
+    """Mirror SettingsStore.update: same validation and error codes; return True when a stored token was cleared."""
+    if not isinstance(body, dict) or not body or set(body) - {"url", "token"}:
+        raise server.DashboardError(422, "invalid_body", "Send a JSON object with url and/or token.")
+    for key in body:
+        if cur[f"{key}FromEnv"]:
+            raise server.DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
+    url = cur["url"]
+    if "url" in body:
+        try:
+            url = server.validate_base_url(body["url"]) if body["url"] is not None else None
+        except ValueError as exc:
+            raise server.DashboardError(422, "invalid_url", str(exc)) from None
+    if body.get("token") is not None:
+        try:
+            server.validate_token(body["token"])
+        except ValueError as exc:
+            raise server.DashboardError(422, "invalid_token", str(exc)) from None
+        if not url:
+            raise server.DashboardError(422, "invalid_token", "Set the URL first, or send it in the same request.")
+    was_set = cur["tokenSet"]
+    if "token" in body:
+        cur["tokenSet"] = body["token"] is not None
+    elif url is None or server.origin_of(url) != server.origin_of(cur["url"] or url):
+        cur["tokenSet"] = False
+    cur["url"] = url
+    return was_set and not cur["tokenSet"] and "token" not in body
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -201,7 +236,8 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, status, payload=None, headers=None):
         raw = b"" if payload is None else json.dumps(payload).encode()
         self.send_response(status)
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:")
+        for k, v in server.SECURITY_HEADERS.items():
+            self.send_header(k, v)
         if payload is not None:
             self.send_header("Content-Type", "application/json")
         for k, v in (headers or {}).items():
@@ -210,8 +246,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def dash_error(self, status, code, message):
-        self.send_json(status, {"error": code, "message": message}, {"X-Dashboard-Error": "1"})
+    def dash_error(self, status, code, message, headers=None):
+        self.send_json(status, {"error": code, "message": message}, {"X-Dashboard-Error": "1", **(headers or {})})
 
     def authed(self):
         if not STATE["auth"]:
@@ -220,13 +256,13 @@ class Handler(BaseHTTPRequestHandler):
         return "sid" in cookie and cookie["sid"].value in SESSIONS
 
     def body(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if not length:
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if not raw.strip():
             return {}
         try:
-            return json.loads(self.rfile.read(length))
+            return json.loads(raw)
         except ValueError:
-            return {}
+            raise server.DashboardError(400, "invalid_json", "The request body is not valid JSON.") from None
 
     def do_GET(self):
         self.route("GET")
@@ -234,14 +270,17 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_PUT = do_DELETE = lambda self: self.route(self.command)
 
     def route(self, method):
+        try:
+            self.dispatch(method)
+        except server.DashboardError as exc:
+            self.dash_error(exc.status, exc.code, exc.message, exc.headers)
+
+    def dispatch(self, method):
         url = urlparse(self.path)
-        path, query = url.path, parse_qs(url.query)
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        if host not in ("localhost", "127.0.0.1", "[::1]"):
-            return self.dash_error(421, "host_not_allowed", "This address is not accepted.")
-        origin = self.headers.get("Origin")
-        if method != "GET" and origin and urlparse(origin).netloc != self.headers.get("Host"):
-            return self.dash_error(403, "csrf", "Origin does not match.")
+        path, query = url.path, parse_qs(url.query, keep_blank_values=True)
+        host = self.headers.get("Host") or ""
+        if host.lower() not in ALLOWED_HOSTS:
+            raise server.DashboardError(421, "host_not_allowed", "This host name is not allowed. Add it to DASHBOARD_ALLOWED_HOSTS.")
         if path == "/__mode":
             STATE["mode"] = query.get("m", ["normal"])[0]
             if "auth" in query:
@@ -249,56 +288,76 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"mode": STATE["mode"], "auth": STATE["auth"]})
         if not path.startswith("/api/"):
             return self.static(path)
-        body = self.body() if method != "GET" else {}
-        if path == "/api/session":
+        if method != "GET":
+            if self.headers.get("X-Dashboard-CSRF") != "1":
+                raise server.DashboardError(403, "csrf", "The CSRF header is missing.")
+            origin = self.headers.get("Origin")
+            if not origin or urlparse(origin).netloc.lower() != host.lower():
+                raise server.DashboardError(403, "csrf", "The request origin is missing or does not match this server.")
+        if path == "/api/session" and method == "GET":
             return self.send_json(200, {"authenticated": self.authed()})
-        if path == "/api/login":
-            if body.get("password") == "demo":
-                SESSIONS.add("s1")
-                return self.send_json(204, None, {"Set-Cookie": "sid=s1; Path=/; HttpOnly; SameSite=Strict"})
-            if body.get("password") == "wait":
-                return self.send_json(429, {"error": "too_many_attempts", "message": "Too many attempts."}, {"X-Dashboard-Error": "1", "Retry-After": "30"})
-            return self.dash_error(401, "invalid_password", "Wrong password.")
-        if path == "/api/logout":
+        if path == "/api/login" and method == "POST":
+            return self.login()
+        if path == "/api/logout" and method == "POST":
             SESSIONS.clear()
             return self.send_json(204)
         if not self.authed():
-            return self.dash_error(401, "unauthenticated", "Sign in first.")
-        if method != "GET" and self.headers.get("X-Dashboard-CSRF") != "1":
-            return self.dash_error(403, "csrf", "Missing CSRF header.")
-        if path == "/api/settings":
+            raise server.DashboardError(401, "unauthenticated", "Sign in to continue.")
+        if path == "/api/settings" and method == "GET":
             return self.send_json(200, {"services": SETTINGS})
-        m = re.fullmatch(r"/api/settings/(culvert|adsieve)(/test)?", path)
-        if m:
+        m = re.fullmatch(r"/api/settings/([a-z]+)(/test)?", path)
+        if m and m.group(1) in server.SERVICES:
             service = m.group(1)
-            if m.group(2):
-                bad = STATE["mode"] == "error"
-                return self.send_json(200, {"public": {"ok": not bad, "status": 200 if not bad else None, "version": "0.4.0", "error": "Could not connect." if bad else None},
-                                            "admin": {"ok": not bad, "status": 200 if not bad else 401, "error": "The token was refused." if bad else None}})
-            cleared = False
-            cur = SETTINGS[service]
-            if body.get("url") is not None and not cur["urlFromEnv"]:
-                if urlparse(body["url"]).netloc != urlparse(cur["url"] or "").netloc and "token" not in body:
-                    cleared = cur["tokenSet"]
-                    cur["tokenSet"] = False
-                cur["url"] = body["url"]
-            if "token" in body:
-                if body["token"] is not None and not cur["url"]:
-                    return self.dash_error(422, "invalid_token", "Save an address first.")
-                cur["tokenSet"] = body["token"] is not None
-            return self.send_json(200, {"services": SETTINGS, "tokenCleared": cleared})
-        m = re.fullmatch(r"/api/proxy/(culvert|adsieve)(/.*)", path)
-        if not m:
-            return self.dash_error(404, "not_found", "No such route.")
-        return self.proxy(m.group(1), method, m.group(2), query, body)
+            if m.group(2) and method == "POST":
+                return self.send_json(200, self.test(service))
+            if not m.group(2) and method == "PUT":
+                cleared = update_settings(SETTINGS[service], self.body())
+                return self.send_json(200, {**SETTINGS[service], "tokenCleared": cleared})
+            raise server.DashboardError(405, "method_not_allowed", "That method is not supported here.")
+        m = re.fullmatch(r"/api/proxy/([a-z]+)(/.*)", path)
+        if m and m.group(1) in server.SERVICES:
+            return self.proxy(m.group(1), method, m.group(2), self.raw_query())
+        raise server.DashboardError(404, "not_found", "No such API route.")
 
-    def proxy(self, service, method, path, query, body):
+    def raw_query(self):
+        return self.path.partition("?")[2]
+
+    def login(self):
+        if not STATE["auth"]:
+            return self.send_json(204)
+        password = self.body().get("password")
+        if password == "demo":
+            SESSIONS.add("s1")
+            return self.send_json(204, None, {"Set-Cookie": "sid=s1; Path=/; HttpOnly; SameSite=Strict"})
+        if password == "wait":
+            raise server.DashboardError(429, "too_many_attempts", "Too many sign-in attempts. Try again later.", {"Retry-After": "30"})
+        raise server.DashboardError(401, "invalid_password", "The password is not correct.")
+
+    def test(self, service):
+        cur = SETTINGS[service]
+        if not cur["url"]:
+            return {"public": {"ok": False, "status": None, "version": None, "error": "not_configured"},
+                    "admin": {"ok": False, "status": None, "error": "not_configured"}}
+        bad = STATE["mode"] == "error"
+        return {"public": {"ok": not bad, "status": None if bad else 200, "version": None if bad else "0.4.0", "error": "upstream_unreachable" if bad else None},
+                "admin": {"ok": not bad, "status": 401 if bad else 200, "error": "http_401" if bad else None}}
+
+    def proxy(self, service, method, path, raw_query):
+        route, allowed = server.match_route(service, method, path)
+        if route is None or not allowed:
+            raise server.DashboardError(403, "not_allowed", "That upstream route is not allowed.")
+        server.clean_query(raw_query, route[2])
+        cur = SETTINGS[service]
         mode = STATE["mode"]
-        if mode == "unconfigured":
-            return self.dash_error(409, "not_configured", "Set the address in Settings first.")
+        if mode == "unconfigured" or not cur["url"]:
+            raise server.DashboardError(409, "not_configured", f"The {service} URL is not configured.")
+        if path.startswith("/admin") and not cur["tokenSet"]:
+            raise server.DashboardError(409, "not_configured", f"The {service} admin token is not configured.")
+        body = self.body() if method != "GET" else {}
+        query = parse_qs(raw_query, keep_blank_values=True)
         if mode == "error":
             if service == "culvert":
-                return self.dash_error(502, "upstream_unreachable", "The relay did not answer.")
+                raise server.DashboardError(502, "upstream_unreachable", "The upstream server could not be reached.")
             return self.send_json(500, {"code": "internal_error", "message": "The server hit an error."})
         data = respond_culvert(method, path, body) if service == "culvert" else respond_adsieve(method, path, query, body)
         if data is None:
@@ -319,8 +378,9 @@ class Handler(BaseHTTPRequestHandler):
         raw = target.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:")
-        self.send_header("Cache-Control", "no-store")
+        for k, v in server.SECURITY_HEADERS.items():
+            self.send_header(k, v)
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
@@ -330,5 +390,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8099)
     args = parser.parse_args()
+    ALLOWED_HOSTS = server.build_allowed_hosts(args.port, ())
     print(f"mock dashboard on http://127.0.0.1:{args.port} mode={STATE['mode']}", file=sys.stderr)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
