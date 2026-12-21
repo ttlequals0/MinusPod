@@ -146,16 +146,20 @@ def _trim_due(row: dict) -> bool:
     return next_attempt is None or datetime.now(timezone.utc) >= next_attempt
 
 
-def _delivered_in(podcast: dict, episode_ids: set[str]) -> dict[str, str]:
+def _episode_keys(podcast: dict) -> dict[str, tuple]:
+    """Audiobookshelf episode id to the (slug, episode id) its URL names, for MinusPod URLs only."""
+    keys = {ep['id']: episode_key(ep['url']) for ep in podcast['episodes']}
+    return {abs_id: key for abs_id, key in keys.items() if key}
+
+
+def _delivered_in(keys: dict[str, tuple], episode_ids: set[str]) -> dict[str, str]:
     """Audiobookshelf episode id to MinusPod episode id, for the given episodes the podcast has."""
-    keys = {ep['id']: episode_key(ep['url']) for ep in podcast['episodes']}
-    return {abs_id: key[1] for abs_id, key in keys.items() if key and key[1] in episode_ids}
+    return {abs_id: key[1] for abs_id, key in keys.items() if key[1] in episode_ids}
 
 
-def _sent_by_minuspod(podcast: dict, slugs: set[str], pushed: set[str]) -> set[str]:
+def _sent_by_minuspod(keys: dict[str, tuple], slugs: set[str], pushed: set[str]) -> set[str]:
     """Audiobookshelf ids of the episodes whose URL names one of the slugs and an episode MinusPod recorded as sent."""
-    keys = {ep['id']: episode_key(ep['url']) for ep in podcast['episodes']}
-    return {abs_id for abs_id, key in keys.items() if key and key[0] in slugs and key[1] in pushed}
+    return {abs_id for abs_id, key in keys.items() if key[0] in slugs and key[1] in pushed}
 
 
 def episodes_over_limit(podcast: dict, delivered: set[str], sent: set[str]) -> list[dict]:
@@ -371,17 +375,19 @@ class _Pass:
         """Apply the podcast's own episode limit, once nothing is left to download for it."""
         slug, item_id = row['slug'], row['library_item_id']
         podcast = self._podcast_for_trim(item_id)
-        if podcast and not podcast['downloading'] and set(_delivered_in(podcast, row['episode_ids']).values()) != row['episode_ids']:
+        keys = _episode_keys(podcast) if podcast else {}
+        if podcast and not podcast['downloading'] and set(_delivered_in(keys, row['episode_ids']).values()) != row['episode_ids']:
             # A download that ends while Audiobookshelf answers shows up neither as an episode nor as a download.
             podcast = self._podcast_for_trim(item_id)
+            keys = _episode_keys(podcast) if podcast else {}
         if podcast and podcast['downloading']:
             return
-        delivered = _delivered_in(podcast, row['episode_ids']) if podcast else {}
+        delivered = _delivered_in(keys, row['episode_ids'])
         # Downloads that all failed added nothing, so there is nothing to make room for.
         doomed = []
         if delivered:
             slugs = {slug, self.url_slug(slug, 'serve_episode')}
-            sent = _sent_by_minuspod(podcast, slugs, self.db.abs_pushed_episode_ids(slug))
+            sent = _sent_by_minuspod(keys, slugs, self.db.abs_pushed_episode_ids(slug))
             doomed = episodes_over_limit(podcast, set(delivered), sent)
         for ep in doomed[:TRIM_BATCH]:
             result = audiobookshelf_client.delete_episode(self.server, self.token, item_id, ep['id'])
