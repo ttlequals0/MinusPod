@@ -228,6 +228,42 @@ Simplest task. Summarization only, no structured detection. Minimize VRAM usage 
 
 ---
 
+### Running Ollama on a CPU
+
+Ollama works without a GPU, but it is slow and memory is the limit. The model and its context window share system RAM with MinusPod, which plans for 8 GB of RAM for episodes up to 2 hours ([Memory Requirements](installation.md#memory-requirements)). A larger context window uses more memory, so size the context, the detection window and the chapter window together.
+
+If the machine has 8 GB in total, a small hosted model or [running without an LLM](#running-without-an-llm) is the better fit. Transcription still runs locally either way.
+
+#### Starting values
+
+| Setting | Where | Default | CPU starting value | Why |
+|---|---|---|---|---|
+| Context window (num_ctx) | Settings > AI and processing > LLM provider, shown when the provider is Ollama | Blank (Ollama's own default, often 2048) | 16384 | Large enough for the smaller windows below. 32768 or higher stays the general recommendation when memory allows, but it needs more memory than most CPU hosts have free. |
+| Window size (seconds) | Settings > AI and processing > LLM tunables > Detection window | 600 | 300 | A 600 second window is 10k to 18k tokens. Halving the window roughly halves the prompt. |
+| Overlap (seconds) | Same place | 180 | 90 | Must be less than the window size. A smaller window with the default overlap sends far more requests. |
+| Transcript window (seconds) | Settings > Output > Transcripts and chapters > Chapter density | 2700 | 1200 | A 2700 second window is 18k to 23k tokens, which does not fit in 16384. Target chapter length does not change the prompt size. |
+| Parallel ad-detection windows | Settings > AI and processing > LLM tunables > Detection concurrency | 4 | 1 | Parallel requests compete for the same cores and memory. |
+| Parallel ad reviews | Settings > Detection and patterns > Ad reviewer | 4 | 1 | Same reason. |
+| Provider A request timeout (seconds) | Settings > AI and processing > LLM provider | 600 for Ollama | Raise it if windows time out | Range 10 to 3600. |
+
+Prompt sizes are listed under [Ollama context window](configuration.md#ollama-context-window), and the window settings under [Detection window geometry](configuration.md#detection-window-geometry).
+
+For models, `qwen3:8b` Q4_K_M is the entry level pick for detection, and `qwen3:4b` is enough for chapters ([Local Ollama Models](#local-ollama-models-by-vram-tier)). The VRAM column in those tables then applies to system RAM.
+
+#### Signs the settings are wrong
+
+- **"Ollama truncated the prompt"**: the prompt did not fit. Lower the window that failed (detection or chapters) or raise the context window. On the episode page the lost windows read "prompt cut off by Ollama num_ctx".
+- **"model runner has unexpectedly stopped"**: Ollama's own message, reported when it may have run out of resources. Lower the context window, then lower the windows to match.
+- **"Reviewer unavailable" on a held ad**: the review call failed. Check whether one of the signs above applies.
+- **Read timeouts**: the model is too slow for the request. Lower the parallel settings to 1, then raise the request timeout.
+- **A single chapter on every episode**: every chapter call was truncated. Lower the Transcript window.
+
+A thinking model can also loop until the request times out. See [reasoning retry and fallback](configuration.md#retry-when-reasoning-uses-the-whole-output-budget) for the settings.
+
+Reprocess an episode after changing these. The error shown on an episode is from its last run and stays until the next one.
+
+---
+
 ### Cloud vs. Local: What Changes
 
 The LLM matters for host-read ads that blend into content, new sponsors not yet in the pattern database, and ambiguous mid-rolls without promo codes or URLs. Audio fingerprinting, text pattern matching, pre/post-roll heuristics and audio-signal enforcement run without an LLM and catch a substantial share of ads regardless of model.

@@ -179,6 +179,7 @@
 | Anthropic | Hosted Claude models; needs an Anthropic API key | [Anthropic](llm-providers.md#using-anthropic-directly) |
 | Claude Code wrapper | Runs on a Claude Max subscription instead of API credits | [Claude Code wrapper](llm-providers.md#using-claude-code-wrapper-max-subscription) |
 | Ollama | Local models need no key or API cost; Ollama Cloud takes a key | [Ollama](llm-providers.md#using-ollama-local-or-cloud) |
+| Ollama on a CPU | Starting values for context, windows and parallelism on a host without a GPU | [Running Ollama on a CPU](llm-providers.md#running-ollama-on-a-cpu) |
 | OpenRouter | One OpenRouter key reaches 200+ hosted models, including Claude and GPT | [OpenRouter](llm-providers.md#using-openrouter) |
 | MartLLM | OpenAI Compatible API reaching many models with one key | [MartLLM](llm-providers.md#using-martllm) |
 | LLMTR | Prepaid OpenAI Compatible API for many models with one key | [LLMTR](llm-providers.md#using-llmtr) |
