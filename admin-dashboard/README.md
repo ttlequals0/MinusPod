@@ -1,12 +1,12 @@
-# MinusPod Admin Dashboard
+# MinusPod admin dashboard
 
-A small web page for people who run an AdSieve server or a Culvert server. It shows how each server is doing and lets you act on it from a phone or a desktop browser. It is not part of the MinusPod app. It is its own tool and it can run on its own.
+A small web page for people who run an AdSieve server or a Culvert server. It shows how each server is doing and lets you act on it from a phone or a desktop browser. It runs on its own and is not part of the MinusPod app.
 
 ## Who it is for
 
 - You run an AdSieve server (the community ad-pattern server) and moderate its patterns and submitters.
 - You run a Culvert server (the feed relay) and watch its usage, errors and bans.
-- You do not need either one. Set up only the server you run.
+- You do not need both. Set up only the server you run.
 
 ## What it can do
 
@@ -24,11 +24,11 @@ A small web page for people who run an AdSieve server or a Culvert server. It sh
 | AdSieve shows | Archive a show or resume it, by show hash. |
 | Settings | Set each server's address and admin token, test the connection, pick a theme, sign out. |
 
-Every change asks for confirmation and names its target. Hashes show shortened, with a copy button. They never appear in the page address.
+Every change asks for confirmation and names its target. Hashes are shortened, with a copy button. They never appear in the page address.
 
 ## What it cannot do
 
-These limits come from the servers' admin APIs, not from the dashboard.
+These limits come from the servers' admin APIs.
 
 - Culvert has no route that lists instances. You can open the 20 busiest from the Usage tab, or paste a token hash. There is no search.
 - Culvert metrics cover today only. They are estimates and lag behind the relay. Use the Cloudflare dashboard for exact figures.
@@ -74,7 +74,7 @@ A saved token is tied to the address it was saved for. If you change the scheme,
 
 ## Where tokens are stored
 
-Tokens and addresses you save in Settings go to `/data/config.json` as plain text. The file mode is 0600. Mount `/data` on a volume if you want them to survive a restart. The browser never receives a token. Settings shows only "Token saved" or "No token".
+Tokens and addresses you save in Settings go to `/data/config.json` as plain text. The file mode is 0600. To keep them across a restart, mount `/data` on a volume. The browser never receives a token. Settings shows only "Token saved" or "No token".
 
 ## Security notes
 
@@ -83,7 +83,7 @@ Tokens and addresses you save in Settings go to `/data/config.json` as plain tex
 - A request must arrive within 20 seconds, and one client address may hold at most 16 connections at a time (64 in total), so a slow or greedy client cannot starve the rest.
 - Behind a TLS proxy, set `DASHBOARD_TRUST_PROXY=1` or `DASHBOARD_COOKIE_SECURE=always` so the session cookie is Secure. The dashboard logs a warning at startup when it listens on a network address and the cookie would not be Secure.
 - Keep it on localhost, or put it behind TLS and a strong password. Do not expose it on plain http.
-- Do not turn on `DASHBOARD_NO_AUTH` anywhere except on your own machine.
+- Turn on `DASHBOARD_NO_AUTH` only on your own machine.
 - The page runs with a strict content security policy. It loads no scripts, fonts or images from other sites.
 - The "Ban from a feed URL" form sends the pasted address to the relay. The dashboard does not store it.
 - Sign out on a shared device.

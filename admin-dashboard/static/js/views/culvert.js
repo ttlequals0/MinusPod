@@ -130,7 +130,7 @@ function renderInstance(container, d, reload) {
     card('Usage today', usageToday ? h('div', { class: 'stat-grid' },
       stat('Requests', num(pick('requests'))), stat('Data', bytes(pick('bytes'))),
       stat('Active time', duration(pick('activeSeconds', 'active_seconds'))), stat('Peak streams', num(pick('peakStreams', 'peak_streams'))))
-      : emptyState('No traffic today yet.')),
+      : emptyState('No traffic yet today.')),
     limitsCard(d, reload, chip));
 }
 
@@ -230,7 +230,7 @@ function limits(body) {
     const on = d.killSwitch;
     const toggle = on
       ? (d.killSwitchRuntime ? button('Lift kill switch', { variant: 'primary', onclick: () => confirmDialog({
-        title: 'Lift the kill switch?', lead: 'Listeners and connects are accepted again.', target: 'Runtime kill switch', confirmLabel: 'Lift kill switch', success: 'Kill switch lifted.',
+        title: 'Lift the kill switch?', lead: 'Listener requests and instance connections are accepted again.', target: 'Runtime kill switch', confirmLabel: 'Lift kill switch', success: 'Kill switch lifted.',
         run: async () => { await culvert.put('/admin/v1/limits/kill-switch', { enabled: false }); reload(); },
       }) }) : null)
       : button('Turn on kill switch', { variant: 'destructive', onclick: () => confirmDialog({

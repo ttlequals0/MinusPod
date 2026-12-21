@@ -169,7 +169,7 @@ function correctDialog(p, target, update) {
 
 function linkDialog(p, target, update) {
   const kind = select([['duplicate', 'Duplicate of'], ['variant', 'Variant of']], 'duplicate');
-  const to = input({ placeholder: 'Pattern id of the other pattern' });
+  const to = input({ placeholder: 'Pattern ID of the other pattern' });
   const drop = h('input', { type: 'checkbox', id: 'ln-remove' });
   return confirmDialog({
     title: 'Link this pattern?', lead: 'Marks this pattern as a duplicate or variant of another pattern with the same sponsor and language.', target, confirmLabel: 'Link pattern', success: 'Pattern linked.',
@@ -178,7 +178,7 @@ function linkDialog(p, target, update) {
       h('label', { class: 'check', for: 'ln-remove' }, drop, 'Remove this pattern after linking (duplicates only)')),
     run: async () => {
       const id = to.value.trim().toLowerCase();
-      if (!UUID.test(id)) throw new FormError('Enter the other pattern id as a UUID.');
+      if (!UUID.test(id)) throw new FormError('Enter the other pattern ID as a UUID.');
       const payload = { kind: kind.value, target: id };
       if (drop.checked && kind.value === 'duplicate') payload.remove_duplicate = true;
       const res = await adsieve.post(`/admin/patterns/${p.community_id}/link`, payload);
