@@ -205,3 +205,57 @@ def test_dai_differential_marker_still_widens_edges():
     merged = _merge([dai, _text_pattern(1160.0, 1230.0)])
     assert len(merged) == 1
     assert (merged[0]['start'], merged[0]['end']) == (1110.0, 1230.0)
+
+
+GAP_START, GAP_END = 2943.3, 3108.1
+PIECES = [(2954.2, 2980.0), (2981.6, 3013.5), (3014.8, 3042.4), (3042.5, 3108.1)]
+
+
+def _assert_released(merged):
+    assert not any(m.get('held_for_review') or m.get('transcript_differential_uncorroborated')
+                   for m in merged)
+    assert len(merged) == 1
+    assert (merged[0]['start'], merged[0]['end']) == (2954.2, 3108.1)
+    assert merged[0]['detection_stage'] == 'claude'
+
+
+def test_adjacent_llm_pieces_together_release_the_gap():
+    ads = [_gap(GAP_START, GAP_END)] + [_claude(s, e, 0.97) for s, e in PIECES]
+    _assert_released(_merge(ads))
+
+
+def test_whole_block_and_pieces_release_the_gap_in_any_order():
+    pieces = [_claude(s, e, 0.97) for s, e in PIECES]
+    whole = _claude(2954.2, 3108.1, 0.97)
+    for ads in ([_gap(GAP_START, GAP_END), *pieces, whole],
+                [_gap(GAP_START, GAP_END), whole, *pieces],
+                [whole, *pieces, _gap(GAP_START, GAP_END)]):
+        _assert_released(_merge(ads))
+
+
+def test_pieces_covering_under_half_keep_the_gap_held():
+    ads = [_gap(GAP_START, GAP_END), _claude(*PIECES[0]), _claude(*PIECES[1])]
+    merged = _merge(ads)
+    held = [m for m in merged if m['detection_stage'] == 'transcript_differential']
+    assert len(held) == 1 and held[0]['held_for_review'] is True
+    assert 'claude' not in (held[0].get('merged_stages') or [])
+
+
+def test_pieces_mostly_outside_the_gap_do_not_add_up():
+    ads = [_gap(GAP_START, GAP_END)] + [
+        _claude(2900.0, 2960.0), _claude(2961.0, 3000.0 - 20.0), _claude(3070.0, 3200.0)]
+    held = [m for m in _merge(ads) if m['detection_stage'] == 'transcript_differential']
+    assert len(held) == 1 and held[0]['held_for_review'] is True
+
+
+def test_other_stages_do_not_release_a_gap_by_union():
+    dai = [{'start': s, 'end': e, 'confidence': 0.95, 'reason': 'Audio differs',
+            'detection_stage': 'dai_differential'} for s, e in PIECES]
+    held = [m for m in _merge([_gap(GAP_START, GAP_END), *dai])
+            if m['detection_stage'] == 'transcript_differential']
+    assert len(held) == 1 and held[0]['held_for_review'] is True
+
+
+def test_overlapping_transcript_gap_does_not_release_a_gap():
+    merged = _merge([_gap(GAP_START, GAP_END), _gap(2954.2, 3108.1)])
+    assert all(m['held_for_review'] for m in merged)

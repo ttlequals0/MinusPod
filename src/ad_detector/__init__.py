@@ -666,12 +666,34 @@ _HOLD_RELEASES = {
 }
 
 
-def _hold_released(flag: str, held: dict, other: dict, stages: set, segments=None) -> bool:
+def _gap_released_together(held: dict, other: dict, ads: list[dict]) -> bool:
+    """Whether detections mostly inside the gap, `other` among them, cover half of it together."""
+    rule = _HOLD_RELEASES[TRANSCRIPT_DIFF_FLAG]
+    span = held.get(TRANSCRIPT_SPAN) or held
+    lo, hi = float(span['start']), float(span['end'])
+
+    def inside(ad):
+        if ad.get(TRANSCRIPT_DIFF_FLAG) or not (_corroborating_stages(ad) & rule.stages or is_cue_backed(ad)):
+            return False
+        return spans_overlapping([{'start': lo, 'end': hi}], ad['start'], ad['end'],
+                                 min_fraction_of='query')
+
+    if not inside(other):
+        return False
+    covered, cursor = 0.0, lo
+    for start, end in sorted((max(a['start'], lo), min(a['end'], hi)) for a in ads if inside(a)):
+        covered += max(0.0, end - max(start, cursor))
+        cursor = max(cursor, end)
+    return covered >= 0.5 * (hi - lo)
+
+
+def _hold_released(flag: str, held: dict, other: dict, stages: set, segments=None,
+                   ads=()) -> bool:
     """Whether other, contributing stages, corroborates the evidence-only held marker."""
     rule = _HOLD_RELEASES[flag]
     if rule.gap_overlap and not spans_overlapping(
             [held.get(TRANSCRIPT_SPAN) or held], other['start'], other['end'],
-            min_fraction_of='span'):
+            min_fraction_of='span') and not _gap_released_together(held, other, ads):
         return False
     if stages & rule.stages or is_cue_backed(other):
         return True
@@ -3444,7 +3466,7 @@ class AdDetector:
                 if release_transcript:
                     held, other = (last, current) if td_last else (current, last)
                     if not _hold_released(TRANSCRIPT_DIFF_FLAG, held, other,
-                                          _corroborating_stages(other)):
+                                          _corroborating_stages(other), ads=ads):
                         merged.append(_with_category_span(current.copy()))
                         continue
                 note_fold(last, current)
