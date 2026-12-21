@@ -13,7 +13,7 @@ from culvert_dispatch import (
 )
 from culvert_identity import IdentityResult, IdentityState, load_identity
 from culvert_slug import RECENTS_PATH, slug_hash
-from utils.culvert_defaults import culvert_enabled, culvert_server_url
+from utils.culvert_defaults import SettingRows, culvert_enabled, culvert_server_url
 
 _MEMO = 'culvert_remote_address'
 _HOST = 'culvert.invalid'
@@ -70,10 +70,10 @@ class CulvertState(NamedTuple):
 
 def culvert_state(db, rows=None, *, identity_when_off=False) -> CulvertState:
     """Read the on switch, server URL and identity (decrypted only when on or identity_when_off); rows is a SettingRows."""
-    source = rows or db
+    source = rows if rows is not None else SettingRows(db.settings_with_prefix('culvert_'))
     enabled = culvert_enabled(source)
     url = culvert_server_url(source)
-    identity = load_identity(db, rows) if (enabled or identity_when_off) else None
+    identity = load_identity(db, source) if (enabled or identity_when_off) else None
     return CulvertState(enabled, identity, url, valid_server_url(url))
 
 

@@ -137,7 +137,7 @@ def _build_environ(method, path_info, query, headers, client_ip, chunk_bytes):
 
 
 def _log_text(value, limit):
-    return _UNSAFE_LOG_CHARS.sub('?', value or '')[:limit]
+    return _UNSAFE_LOG_CHARS.sub('?', redact_feed_credentials(value or ''))[:limit]
 
 
 class DispatchResponse:
@@ -196,6 +196,13 @@ class DispatchResponse:
 
     def close(self):
         """Stop the stream and release the app's iterable; safe to call more than once."""
+        # A body that can block in next() wakes it first, since next() holds the lock below.
+        interrupt = getattr(self._iterable, 'interrupt', None)
+        if interrupt is not None:
+            try:
+                interrupt()
+            except Exception as exc:
+                logger.warning('Culvert response interrupt failed: %s', redact_exc(exc, 200))
         with self._lock:
             if self._closed:
                 return
@@ -213,7 +220,7 @@ class DispatchResponse:
         stamp = time.strftime('[%d/%b/%Y:%H:%M:%S %z]')
         access_logger.info(
             '%s - - %s "%s %s HTTP/1.1" %s %s "-" "%s" culvert',
-            ip, stamp, self._method, redact_feed_credentials(_log_text(path, 512)), self.status,
+            ip, stamp, self._method, _log_text(path, 512), self.status,
             self._sent or '-', _log_text(user_agent, 200))
 
 

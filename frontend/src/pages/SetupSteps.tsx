@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SETUP_STATE_QUERY_KEY, acknowledgeEncryptionKey, completeSetup, type SetupState } from '../api/setup';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { CULVERT_QUERY_KEY, enableCulvert } from '../api/culvert';
+import { CULVERT_QUERY_KEY, enableCulvert, invalidateCulvertDependents } from '../api/culvert';
 import CulvertDisclosure from '../components/CulvertDisclosure';
 import RadioCardGroup, { type RadioCardOption } from '../components/RadioCardGroup';
 import { useCulvertSettings } from '../hooks/useCulvertSettings';
@@ -56,11 +56,12 @@ function AddressForm({ state, onNext, help }: { state: SetupState; onNext: () =>
 
 function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; onNext: () => void }) {
   const queryClient = useQueryClient();
-  const { data: culvert } = useCulvertSettings();
+  const { data: culvert, isError } = useCulvertSettings();
   const enable = useMutation({
     mutationFn: enableCulvert,
     onSuccess: (data) => {
       queryClient.setQueryData(CULVERT_QUERY_KEY, data);
+      invalidateCulvertDependents(queryClient);
       onNext();
     },
   });
@@ -79,7 +80,7 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
       {enable.isError && (
         <div role="alert" className={formErrorBox}>{getErrorMessage(enable.error, 'Could not turn on Culvert. Try again.')}</div>
       )}
-      <button type="button" disabled={enable.isPending} onClick={() => enable.mutate()} className={btnCardPrimary}>
+      <button type="button" disabled={enable.isPending || isError || !culvert?.cryptoReady} onClick={() => enable.mutate()} className={btnCardPrimary}>
         {enable.isPending ? 'Turning on...' : 'Turn on Culvert and continue'}
       </button>
     </div>
@@ -88,9 +89,9 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
 
 function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }) {
   const mac = state.baseUrl.source === 'app';
-  const { data: culvert, isPending } = useCulvertSettings();
+  const { data: culvert, isPending, isError } = useCulvertSettings();
   const [picked, setPicked] = useState<AccessChoice | null>(null);
-  const culvertReady = culvert?.cryptoReady === true;
+  const culvertReady = !isError && culvert?.cryptoReady === true;
 
   // Only the Mac variant waits: it preselects Culvert when it is usable.
   if (mac && isPending) return <p role="status" className="text-sm text-muted-foreground">Checking whether Culvert is available...</p>;
@@ -103,10 +104,10 @@ function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }
       value: 'culvert',
       label: mac ? 'Culvert relay (suggested)' : 'Culvert relay',
       help: mac
-        ? 'A public address that works on every phone and never changes.'
+        ? 'A public feed address your phone can reach outside your network.'
         : 'A public address with nothing to configure.',
-      blocked: !isPending && !culvertReady,
-      note: !isPending && !culvertReady ? CULVERT_CRYPTO_NOTE : undefined,
+      blocked: !culvertReady,
+      note: isPending ? 'Checking availability...' : isError ? 'Could not load Culvert settings. Reload to try again.' : !culvertReady ? CULVERT_CRYPTO_NOTE : undefined,
     },
     ...(mac ? [] : [{
       value: 'own' as const,

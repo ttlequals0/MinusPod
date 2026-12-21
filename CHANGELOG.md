@@ -8,6 +8,39 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.105.3] - 2026-12-21
+
+### Changed
+
+- Served feeds now pass through source feed tags MinusPod does not rewrite, on the channel and on each episode, with their attributes and nested elements. That includes `itunes:season`, `podcast:season`, `podcast:person`, `dc:creator`, categories and custom namespaces, so a player can group episodes by season and show the same credits as the source feed. On an episode MinusPod still writes the title, link, description, `guid`, `pubDate`, enclosure, `content:encoded`, `itunes:summary`, `itunes:duration`, `itunes:episode`, `itunes:episodeType`, `itunes:explicit`, `itunes:image` and the transcript and chapters links itself. On the channel it still writes the title, link, description, language, artwork, build date, generator and `podcast:locked`. A `guid` keeps its `isPermaLink` attribute. An episode keeps at most 64 KiB of extra tags, and a larger set is left out for that episode (#1257).
+- MinusPod removes a source tag when it points at the original audio or the original feed, carries timestamps or hashes that are wrong after the cuts, or holds an ownership token. That covers `podcast:alternateEnclosure`, `podcast:soundbite`, `podcast:liveItem`, `podcast:source`, `podcast:integrity`, `podcast:podping`, `podcast:guid` and the `podcast:txt` entries for verification and `ai-content`. It also covers `psc:chapters`, `media:content`, `media:group`, `cloud`, `itunes:new-feed-url`, the `atom:link` entries for the audio or the original feed, and any element whose URL is an episode's original audio. [Podcasting 2.0](https://minuspod.app/docs/podcasting-2.0/) lists them.
+- Tags from namespaces a browser would run are never passed through: XHTML, SVG, MathML, XSLT, XLink, XInclude, XML Events, XBL, XUL and SMIL. Served feeds also send `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff`, so a browser that opens a feed runs nothing from it. The text of passed-through `itunes:subtitle`, `itunes:summary`, `media:description`, `content:encoded`, `atom:summary` and `atom:content` goes through the same sanitiser as descriptions.
+- Episodes that have left the source feed serve the tags stored at the last refresh. Existing episodes get their tags at their next refresh while they are still in the source feed. A refresh that sees an episode with no extra tags, or more than the 64 KiB cap, clears the tags stored for it. Stored episodes now also carry `itunes:explicit` and `itunes:image`.
+- `GET /api/v1/feeds/{slug}/episodes/{episode_id}` returns `seasonNumber` and `episodeNumber` for subscribed feeds too, from the source's `itunes:season` and `itunes:episode`, or `null` when it has none.
+- The help text under the Ollama context window field recommends 32768 or higher. It said 8192.
+- The AdSieve sections in Settings and Stats show a Beta badge, like Culvert, in place of "(Beta)" in the title.
+- Settings > Data and security > Culvert (feed relay) shows the time left until the relay forgets the address when Culvert is off, updated every minute. It says so when the recorded expiry has passed or is unknown, and still asks you to turn Culvert on to check whether the address works.
+- The Culvert guide now says existing subscriptions keep their address unless turning on Culvert also turns on Authenticated feeds, and its notes on 410 answers, the stale-heartbeat "offline" answer and a restored backup match what MinusPod does. It links the relay's status page for the podcast apps checked so far.
+
+### Fixed
+
+- The Parakeet model download is pinned to a fixed revision (tag `onnx-asr-v0.13` of `istupakov/parakeet-tdt-0.6b-v3-onnx`). The 2026-12-20 export of the model gives garbled, truncated transcripts on some CPUs when its INT8 files are used. An install that holds another revision switches to the pinned one on its next model load, before it transcribes anything. That first transcription waits for the download, about 670 MB for INT8 and about 2.5 GB for full precision, and the log shows the start and the time taken. If the hub is unreachable or the switch cannot finish for another reason, MinusPod logs one warning and keeps transcribing with the files already on disk, then tries again an hour later. Another worker that starts at the same moment waits for the first one instead of loading the old files.
+- The Mac app's model download step and `--prefetch-parakeet` switch an existing model themselves before they finish. When the model folder holds both the CPU (INT8) and GPU (full precision) files, a switch keeps the other set: one already on the pinned revision is carried over, and one that is not is switched too. Installs already on the pinned revision never contact the model hub, and the weekly check for a newer export is gone.
+- Episodes transcribed on CPU or in the Mac app between 2026-12-20 and the upgrade may have poor transcripts, and you can reprocess them.
+- First-run setup: **Turn on Culvert and continue** stays off until the Culvert settings have loaded and secret encryption is available, and the Culvert choice says "Checking availability..." or "Could not load Culvert settings. Reload to try again." meanwhile. Turning Culvert on there refreshes the feed lists, status, settings and sync targets without a reload. Changing **Authenticated feeds** or regenerating the feed key in Settings refreshes the settings, feed lists, episode pages and Culvert settings.
+- In the **Feed addresses** choice of gPodder sync and Audiobookshelf sync, **Remote addresses (Culvert)** cannot be picked while Culvert is unavailable. A target already set to remote shows the warning that nothing new is sent. A gPodder sync run reads the Culvert state once, so turning Culvert on or off during a run no longer mixes local and remote addresses.
+- Changing the Culvert relay server checks the confirmation requirement inside the same settings transaction, so two near-simultaneous changes cannot skip the prompt that a different relay needs a new address.
+- Culvert no longer logs a half-cut feed key, because relay close reasons and request log paths are redacted before they are shortened. Its reconnect backoff no longer breaks after a long relay outage, and a queued secret rotation that has passed its expiry is no longer run.
+- A reset, or turning Culvert off, while a feed is being built no longer mixes old and new values, because the on switch, relay server and address are read together.
+- Mac app: the menu bar Culvert status checks right when monitoring starts. It ignores an answer that arrives after the server stopped or restarted, and **Keep Mac Awake for Culvert** and reconnect requests stop with the monitor.
+- Mac app: a server restart requested while an earlier cleanup is still running now starts the server after the cleanup, unless you stopped it. A network change tells Culvert to reconnect before the address check runs.
+
+## [2.105.2] - 2026-12-20
+
+### Changed
+
+- Pass-through episodes usually start playing without a wait. When a podcast app asks for a pass-through episode that is not downloaded yet, MinusPod streams the publisher's MP3 to that request while it saves the file. A request for a byte range, a second listener during the download, audio that is not MP3 and feeds that require approval still get HTTP 503 and are served on a later request (#1235).
+
 ## [2.105.1] - 2026-12-20
 
 ### Added

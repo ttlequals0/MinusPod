@@ -137,11 +137,12 @@ def _declared_length(response: _ChunkedResponse) -> int | None:
 
 
 def stream_to_file_capped(response, fh, max_bytes, *, already=0, chunk_size=8192,
-                          max_seconds=None, progress=None):
+                          max_seconds=None, progress=None, on_chunk=None):
     """Stream a response body into file handle ``fh`` with a hard total byte cap
     (counting ``already`` bytes already on disk). Raises ``ResponseTooLargeError``
     if exceeded, or ``ResponseDeadlineError`` past ``max_seconds``. ``progress`` is
-    called as (total_bytes, elapsed_s) at most once a minute.
+    called as (total_bytes, elapsed_s) at most once a minute. ``on_chunk`` is called
+    as (total_bytes) after each chunk is flushed to ``fh``.
     Returns total bytes written."""
     total = already
     start = last_progress = time.monotonic()
@@ -152,6 +153,9 @@ def stream_to_file_capped(response, fh, max_bytes, *, already=0, chunk_size=8192
         if total > max_bytes:
             raise ResponseTooLargeError(f"stream exceeds {max_bytes} bytes")
         fh.write(chunk)
+        if on_chunk is not None:
+            fh.flush()
+            on_chunk(total)
         now = time.monotonic()
         elapsed = now - start
         if max_seconds is not None and elapsed > max_seconds:

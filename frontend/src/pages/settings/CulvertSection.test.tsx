@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CulvertSection from './CulvertSection';
 import { ApiError } from '../../api/client';
 import type { CulvertSettings, CulvertState, CulvertStatus } from '../../api/culvert';
+import { formatDateTime } from '../../utils/format';
 import { STATE_TEXT } from '../../utils/culvertStatusText';
 
 const api = vi.hoisted(() => ({
@@ -156,13 +157,26 @@ describe('CulvertSection', () => {
   });
 
   it('states when the relay expires the address while Culvert is off', async () => {
-    renderSection(settings({ identityExists: true, identityState: 'ok' }, { expiresAt: '2026-02-01T00:00:00Z' }));
-    expect((await screen.findByTestId('culvert-expiry')).textContent).toMatch(/The relay keeps your address until .*2026/);
+    renderSection(settings({ identityExists: true, identityState: 'ok' }, { expiresAt: '2099-02-01T00:00:00Z' }));
+    expect((await screen.findByTestId('culvert-expiry')).textContent).toMatch(/The relay keeps your address until .*2099/);
   });
 
   it('says the expiry is unknown when the server cannot tell', async () => {
     renderSection(settings({ identityExists: true, identityState: 'ok' }));
-    expect((await screen.findByTestId('culvert-expiry')).textContent).toContain('for a limited time');
+    expect((await screen.findByTestId('culvert-expiry')).textContent).toContain('expiry date is unknown');
+  });
+
+  it('reports a passed expiry without promising preservation', async () => {
+    renderSection(settings({ identityExists: true, identityState: 'ok' }, { expiresAt: '2000-01-01T00:00:00Z' }));
+    expect((await screen.findByTestId('culvert-expiry')).textContent).toContain('recorded expiry date has passed');
+  });
+
+  it.each([[2, '2m'], [125, '2h 5m'], [129600, '90d'], [1565, '1d 2h 5m']] as const)('formats %s minutes until expiry as %s', async (minutes, expected) => {
+    const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString();
+    renderSection(settings({ identityExists: true, identityState: 'ok' }, { expiresAt }));
+    const text = (await screen.findByTestId('culvert-expiry')).textContent;
+    expect(text).toContain(`About ${expected} remaining.`);
+    expect(text).toContain(formatDateTime(expiresAt));
   });
 
   it('warns before changing to another relay and sends confirm only after approval', async () => {

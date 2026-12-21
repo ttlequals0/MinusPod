@@ -19954,6 +19954,12 @@ components:
         - $ref: '#/components/schemas/EpisodeSummary'
         - type: object
           properties:
+            episodeNumber:
+              type: [integer, 'null']
+              description: Episode number. Edited on a local feed; on a subscribed feed it is the source's itunes:episode, or null.
+            seasonNumber:
+              type: [integer, 'null']
+              description: Season number. Edited on a local feed; on a subscribed feed it is the source's itunes:season, or null.
             originalUrl:
               type: string
               format: uri

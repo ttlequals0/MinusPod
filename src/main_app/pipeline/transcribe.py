@@ -99,9 +99,9 @@ def _apply_transcript_corrections(slug, episode_id, segments):
 CDN_BLOCKED_MESSAGE = 'CDN blocked the request (403) with both User-Agents'
 
 
-def _download_episode_audio(episode_url, podcast=None, outcome=None):
+def _download_episode_audio(episode_url, podcast=None, outcome=None, stream=None):
     """Check CDN availability and download the enclosure. Returns the temp
-    audio path; raises on either failure."""
+    audio path; raises on either failure. ``stream`` observes the download."""
     with common._measure_run_stage('download'):
         keep_query = log_download_query_enabled()
         url_for_log = safe_url_for_log(episode_url, keep_path=True, keep_query=keep_query)
@@ -134,7 +134,8 @@ def _download_episode_audio(episode_url, podcast=None, outcome=None):
             # line below never runs on this path.
             audio_logger.warning(f"Audio unavailable at {url_for_log}: {cdn_error}", extra=mark)
             raise AudioNotReadyError(cdn_error)
-        audio_path = transcriber.download_audio(episode_url, user_agent=user_agent)
+        extra = {'stream': stream} if stream is not None else {}
+        audio_path = transcriber.download_audio(episode_url, user_agent=user_agent, **extra)
         if not audio_path:
             raise AudioNotReadyError("Failed to download audio")
         return audio_path

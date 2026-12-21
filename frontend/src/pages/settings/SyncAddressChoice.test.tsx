@@ -45,4 +45,15 @@ describe('SyncAddressChoice', () => {
     const select = screen.getByLabelText('Addresses to send to gPodder') as HTMLSelectElement;
     expect(select.value).toBe('remote');
   });
+  it('warns from current Culvert data and preserves remote until the user chooses local', async () => {
+    const onChange = renderChoice({ value: 'remote', warning: null }, false);
+    await screen.findByRole('alert');
+    const select = screen.getByLabelText('Addresses to send to gPodder') as HTMLSelectElement;
+    expect(select.value).toBe('remote');
+    expect((screen.getByRole('option', { name: 'Remote addresses (Culvert)' }) as HTMLOptionElement).disabled).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.selectOptions(select, 'local');
+    expect(onChange).toHaveBeenCalledWith('local');
+  });
+
 });

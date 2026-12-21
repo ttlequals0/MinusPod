@@ -13,6 +13,7 @@ from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 import pytest
 
+import feed_passthrough as fp
 from rss_parser import RSSParser
 
 
@@ -25,7 +26,7 @@ def _build_parser():
 
 def _emit(parser: RSSParser, feed_content: str, slug: str = "the-daily") -> str:
     lines = []
-    parser._emit_channel_pc2_tags(lines, feed_content, slug)
+    parser._emit_channel_pc2_tags(lines, feed_content, slug, registry=fp.NamespaceRegistry(feed_content))
     return "\n".join(lines)
 
 
@@ -286,32 +287,26 @@ class TestRegressionGuards:
         assert '<podcast:funding url="https://example.com/donate">Donate</podcast:funding>' in out
         assert "sha256-MUST-NOT-LEAK-HTTP" not in out
 
-    def test_unknown_podcast_localname_at_channel_level_is_dropped(self):
-        # The parser only re-emits explicit allow-list entries. Unknown
-        # podcast:* localnames (future spec additions, vendor extensions)
-        # are skipped to avoid lying-about-cut-audio risk.
+    def test_unknown_podcast_localname_at_channel_level_passes_through(self):
+        # Unknown podcast:* tags (future spec additions, vendor extensions) are carried unchanged.
         upstream = _minimal_upstream(
-            '<podcast:bogusFutureTag attr="x">should not pass through</podcast:bogusFutureTag>'
+            '<podcast:bogusFutureTag attr="x">kept</podcast:bogusFutureTag>'
         )
         out = _emit(_build_parser(), upstream)
-        assert "bogusFutureTag" not in out
-        assert "should not pass through" not in out
+        assert '<podcast:bogusFutureTag attr="x">kept</podcast:bogusFutureTag>' in out
 
-    def test_non_podcast_child_of_value_block_is_dropped(self):
-        # Defensive: ``_serialize_podcast_element`` recurses only into podcast:*
-        # children, so foreign-namespace children inside a passthrough block
-        # are filtered out at re-emit time.
+    def test_foreign_child_of_value_block_is_kept(self):
         upstream = _minimal_upstream("""
             <podcast:value type="lightning" method="keysend" suggested="0.0">
               <podcast:valueRecipient name="Host" type="node" address="abc" split="100"/>
-              <foreign:custom xmlns:foreign="https://example.com/foreign">DROP_ME</foreign:custom>
+              <foreign:custom xmlns:foreign="https://example.com/foreign">KEEP_ME</foreign:custom>
             </podcast:value>
         """)
-        out = _emit(_build_parser(), upstream)
-        assert "<podcast:value" in out
+        out = _full_feed(_build_parser(), upstream)
         assert "<podcast:valueRecipient" in out
-        assert "DROP_ME" not in out
-        assert "foreign:" not in out
+        assert "KEEP_ME" in out
+        assert 'xmlns:foreign="https://example.com/foreign"' in out
+        _safe_fromstring(out.encode())
 
     def test_verify_purpose_attribute_also_stripped(self):
         # Hardening: assert the purpose attribute itself is gone, not just

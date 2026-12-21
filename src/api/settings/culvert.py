@@ -126,14 +126,14 @@ def set_culvert_server_url():
     url, problem = SETTING_CONSTRAINTS[CULVERT_SERVER_URL_KEY].payload_issue('serverUrl', data['serverUrl'])
     if problem is not None:
         return coded_error_response(problem, 400, 'invalid_server_url')
-    old = culvert_server_url(db)
-    rotates = (not same_server(url, old)) and identity_exists(db)
-    if rotates and not _confirmed(data):
-        return coded_error_response(
-            'A different relay server needs a new address, so every remote URL changes. Send confirm: true to continue.',
-            409, 'reset_required')
     try:
         with db.settings_transaction():
+            old = culvert_server_url(db)
+            rotates = (not same_server(url, old)) and identity_exists(db)
+            if rotates and not _confirmed(data):
+                return coded_error_response(
+                    'A different relay server needs a new address, so every remote URL changes. Send confirm: true to continue.',
+                    409, 'reset_required')
             if rotates:
                 reset_identity(db)
             db.set_setting(CULVERT_SERVER_URL_KEY, url, is_default=False)

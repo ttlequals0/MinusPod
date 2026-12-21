@@ -156,6 +156,7 @@ Key endpoints:
   - Pagination is ignored. Bulk actions still accept at most 500 episode IDs.
 - `POST /api/v1/feeds/{slug}/episodes/bulk` - Bulk episode actions (process, reprocess, reprocess_full, reprocess_llm, delete)
 - `GET /api/v1/feeds/{slug}/episodes/{id}` - Episode detail with ad markers, transcript, live `jobState` and processing-run statistics.
+  - `episodeNumber` and `seasonNumber` are the episode's `itunes:episode` and `itunes:season` on a subscribed feed, or the values you set on a local feed. Each is `null` when there is none.
   - A marker whose pattern still exists carries `patternAudioState`: `active`, `off` or `none`, the state of that pattern's audio fingerprint.
   - Each run in `processingRuns` carries `appVersion`, the MinusPod version that made it (null before 2.78.4). New runs include elapsed totals, stage timings and aggregate FFmpeg time; older runs can have no timing data. `stats` also carries `originalSizeBytes` and `processedSizeBytes` (downloaded and processed file size; absent on older runs).
   - `transcriptSource` is `whisper`, `upstream` (imported from the publisher feed on a pass-through episode, or used on a Skip ad detection feed with `usePublisherAssets`), or null with no transcript.

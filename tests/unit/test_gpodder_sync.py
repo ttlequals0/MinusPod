@@ -628,3 +628,23 @@ def test_the_recents_feed_keeps_its_fixed_remote_path(db, client):
     feed(db, 'recents', 'recents')
     gpodder_sync.reconcile(db)
     assert client.sent()[0] == [f'{address.base}/recents?key={KEY}']
+
+
+def test_disabling_culvert_during_registration_keeps_remote_subscriptions(db, client, monkeypatch):
+    culvert_on(db)
+    db.set_setting('gpodder_address', 'remote', is_default=False)
+    feed(db, 'a')
+    assert gpodder_sync.reconcile(db)['ok']
+    pushed = db.gpodder_pushed_rows('minuspod')
+    uploads = len(client.uploads)
+    db.clear_setting('gpodder_device_registered')
+    register = gpodder_client.register_device
+
+    def disable_during_registration(*args, **kwargs):
+        db.set_setting('culvert_enabled', 'false', is_default=False)
+        return register(*args, **kwargs)
+
+    monkeypatch.setattr(gpodder_client, 'register_device', disable_during_registration)
+    assert gpodder_sync.reconcile(db)['ok']
+    assert len(client.uploads) == uploads
+    assert db.gpodder_pushed_rows('minuspod') == pushed

@@ -93,7 +93,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - The status filter's **Filtered** option lists the episodes a feed filter rule matches, the same ones that carry the Filtered chip. **All statuses** still lists every episode. The option replaces the other status choices rather than combining with them.
 - Sort by publish date, episode number, or creation date; paginated (25/50/100/500 episodes per page). Changing search, status, or sort clears the selection.
 - AdSieve (Beta): a first-run prompt asks what the instance should do (Receive patterns, Receive and contribute or Neither) and sends nothing before the answer.
-  - Settings > AdSieve (Beta) holds the choice, server URL, sync schedule and Sync now, categories and instance ID. The section also holds sync history with Restore, the Use AdSieve patterns to find ads switch and Remove all.
+  - Settings > AdSieve holds the choice, server URL, sync schedule and Sync now, categories and instance ID. The section also holds sync history with Restore, the Use AdSieve patterns to find ads switch and Remove all.
   - The Patterns page shows a source chip, state badges, vote buttons and Protect from sync on each AdSieve pattern, with a Source filter. A Share to AdSieve button in its header checks your patterns and submits them in bulk. The pattern editor's Share tab checks and submits one pattern. Both use the same readiness rules, review and send queue.
   - The Stats page has an AdSieve section. System health has an expandable AdSieve row.
   - While AdSieve rate limits the instance, a Retry now button beside the message in the status bar, Settings, System health and the export review step ends the hold early.

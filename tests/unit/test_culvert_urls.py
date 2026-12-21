@@ -144,3 +144,40 @@ def test_http_is_used_only_for_a_loopback_server(identity_db):
     assert not cu.culvert_active(identity_db)
     identity_db.set_setting('culvert_server_url', 'http://localhost:8788', is_default=False)
     assert cu.remote_address(identity_db).base.startswith('http://localhost:8788/r/')
+
+
+def test_server_and_identity_stay_together_during_a_reset(identity_db, monkeypatch):
+    from culvert_identity import reset_identity
+
+    db_ = identity_db
+    old = ensure_identity(db_).identity
+    db_.set_setting('culvert_enabled', 'true', is_default=False)
+    db_.set_setting('culvert_server_url', SERVER, is_default=False)
+    read_rows = db_.settings_with_prefix
+    read_setting = db_.get_setting
+    changed = []
+
+    def reset_after_read():
+        if changed:
+            return
+        changed.append(True)
+        with db_.settings_transaction():
+            reset_identity(db_)
+            db_.set_setting('culvert_server_url', 'https://new-relay.example.com', is_default=False)
+
+    def snapshot(prefix):
+        rows = read_rows(prefix)
+        reset_after_read()
+        return rows
+
+    def individual(key):
+        value = read_setting(key)
+        if key == 'culvert_server_url':
+            reset_after_read()
+        return value
+
+    monkeypatch.setattr(db_, 'settings_with_prefix', snapshot)
+    monkeypatch.setattr(db_, 'get_setting', individual)
+    address = cu.build_remote_address(db_)
+    assert changed
+    assert address == cu.RemoteAddress(SERVER, old.route_token, old.slug_key)
