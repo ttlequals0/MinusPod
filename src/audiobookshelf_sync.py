@@ -165,11 +165,11 @@ def _sent_by_minuspod(keys: dict[str, tuple], slugs: set[str], pushed: set[str])
 def episodes_over_limit(podcast: dict, delivered: set[str], sent: set[str]) -> list[dict]:
     """The episodes to delete, oldest first, to bring the podcast down to its limit.
 
-    Only episodes in sent (Audiobookshelf ids MinusPod handed over) can be returned, never the newest one or a
-    delivered one, so the podcast can stay above its limit. Undated episodes are neither counted nor returned.
+    Only episodes in sent (Audiobookshelf ids MinusPod handed over) count toward the limit or can be returned.
+    The newest dated episode and delivered ones are kept. Undated episodes are ignored.
     """
     dated = sorted((ep for ep in podcast['episodes'] if ep['published_at']), key=lambda ep: ep['published_at'])
-    excess = len(dated) - podcast['limit']
+    excess = sum(1 for ep in dated if ep['id'] in sent) - podcast['limit']
     if not podcast['limit'] or excess <= 0:
         return []
     # Audiobookshelf's feed check downloads what is newer than the newest episode it has, so deleting that one
@@ -387,7 +387,7 @@ class _Pass:
         doomed = []
         if delivered:
             slugs = {slug, self.url_slug(slug, 'serve_episode')}
-            sent = _sent_by_minuspod(keys, slugs, self.db.abs_pushed_episode_ids(slug))
+            sent = _sent_by_minuspod(keys, slugs, self.db.abs_pushed_episode_ids(slug)) | set(delivered)
             doomed = episodes_over_limit(podcast, set(delivered), sent)
         for ep in doomed[:TRIM_BATCH]:
             result = audiobookshelf_client.delete_episode(self.server, self.token, item_id, ep['id'])

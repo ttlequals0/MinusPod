@@ -1086,6 +1086,7 @@ def test_episodes_not_sent_by_minuspod_are_never_deleted(db, limited):
 
 def test_a_minuspod_shaped_url_that_was_never_recorded_as_sent_is_kept(db, limited):
     stock(limited, 'li_1', SLUG, limit=3, days=[1, 2, 3], sent_by=db)
+    limited.items['li_1']['limit'] = 2
     limited.items['li_1']['stored'][0]['url'] = url('f6a1b2c3d4e5')  # not in abs_pushed
     deliver(db, limited, EP1)
     sync.reconcile(db)
@@ -1094,6 +1095,7 @@ def test_a_minuspod_shaped_url_that_was_never_recorded_as_sent_is_kept(db, limit
 
 def test_a_url_of_another_feed_does_not_make_an_episode_ours(db, limited):
     db.abs_record_pushed(OTHER, ['f6a1b2c3d4e5'])
+    limited.items['li_1']['limit'] = 2
     limited.items['li_1']['stored'][0]['url'] = url('f6a1b2c3d4e5', slug=OTHER)
     db.abs_record_pushed(SLUG, ['f6a1b2c3d4e5'])
     deliver(db, limited, EP1)
@@ -1101,13 +1103,52 @@ def test_a_url_of_another_feed_does_not_make_an_episode_ours(db, limited):
     assert 'abs1' in stored(limited) and 'abs2' not in stored(limited)
 
 
-def test_only_the_oldest_episodes_minuspod_sent_go_and_the_rest_stay_over_the_limit(db, limited):
-    limited.items['li_1']['limit'] = 2
+def test_an_episode_minuspod_did_not_send_is_not_counted_and_not_deleted(db, limited):
+    limited.items['li_1']['limit'] = 1
     limited.items['li_1']['stored'][0]['url'] = 'https://cdn.example.com/1.mp3'
     deliver(db, limited, EP1)
     assert sync.reconcile(db)['trimmed'] == 2
     assert limited.args('delete_episode') == [('li_1', 'abs2'), ('li_1', 'abs3')]
     assert stored(limited) == ['abs1', f'new-{EP1}'] and db.abs_pending_trims(['subscribed']) == []
+
+
+def foreign(abs_, *days, item_id='li_1'):
+    """Episodes Audiobookshelf got from elsewhere, one per day."""
+    abs_.items[item_id]['stored'].extend(
+        {'id': f'ext{day}', 'title': f'Ext {day}', 'published_at': T0 + day * DAY, 'url': f'https://cdn.example.com/e{day}.mp3'}
+        for day in days)
+
+
+def test_foreign_episodes_above_the_limit_do_not_cost_minuspod_its_episodes(db, limited):
+    limited.items['li_1']['limit'] = 4
+    limited.items['li_1']['stored'] = limited.items['li_1']['stored'][:2]  # abs1, abs2 sent by MinusPod
+    foreign(limited, 3, 4, 5, 6, 7)
+    deliver(db, limited, EP1, day=8)
+    assert sync.reconcile(db)['trimmed'] == 0
+    deliver(db, limited, EP2, day=9)
+    assert sync.reconcile(db)['trimmed'] == 0
+    assert 'delete_episode' not in limited.names() and len(stored(limited)) == 9
+    assert db.abs_pending_trims(['subscribed']) == []
+
+
+def test_only_the_excess_of_minuspod_episodes_goes_oldest_first_and_foreign_ones_stay(db, limited):
+    limited.items['li_1']['limit'] = 2
+    foreign(limited, 0, 2, 8)
+    deliver(db, limited, EP1, day=9)  # sent: abs1, abs2, abs3, new-EP1 -> excess 2
+    assert sync.reconcile(db)['trimmed'] == 2
+    assert limited.args('delete_episode') == [('li_1', 'abs1'), ('li_1', 'abs2')]
+    assert sorted(stored(limited)) == sorted(['abs3', f'new-{EP1}', 'ext0', 'ext2', 'ext8'])
+
+
+def test_the_newest_episode_counts_when_minuspod_sent_it_but_is_never_deleted(db, limited):
+    limited.items['li_1']['limit'] = 1
+    deliver(db, limited, EP1, day=0)  # sent: 4, so excess 3; the delivered one and the newest (abs3) are kept
+    assert sync.reconcile(db)['trimmed'] == 2
+    assert limited.args('delete_episode') == [('li_1', 'abs1'), ('li_1', 'abs2')]
+    assert stored(limited) == ['abs3', f'new-{EP1}']
+    limited.calls.clear()
+    sync.reconcile(db)
+    assert limited.calls == []
 
 
 def test_a_trim_with_nothing_eligible_is_cleared_and_not_retried(db, limited):
@@ -1178,6 +1219,7 @@ def test_a_batch_larger_than_the_limit_keeps_the_batch_and_the_newest_episode(db
 
 
 def test_nothing_is_deleted_while_downloads_are_pending_and_the_trim_survives_a_restart(db, limited):
+    limited.items['li_1']['limit'] = 2
     episode(db, EP1)
     sync.reconcile(db)
     limited.items['li_1']['stored'].append({'id': 'abs8', 'title': 'x', 'published_at': T0 + 8 * DAY, 'url': ''})

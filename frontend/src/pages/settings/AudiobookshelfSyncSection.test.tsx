@@ -242,7 +242,7 @@ describe('AudiobookshelfSyncSection', () => {
     const toggle = await screen.findByRole('switch', { name: 'Apply the episode limit to synced episodes' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(screen.getByText(/delete the oldest episodes and their files from Audiobookshelf/)).toBeDefined();
-    expect(screen.getByText(/Only episodes MinusPod sent are removed/)).toBeDefined();
+    expect(screen.getByText(/The limit counts only episodes MinusPod sent. Other episodes are left alone and are not counted./)).toBeDefined();
     await userEvent.click(toggle);
     expect(hasUnsavedChanges()).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
