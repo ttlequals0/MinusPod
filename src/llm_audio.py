@@ -8,7 +8,7 @@ from config import PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OPENROUTER
 # Providers with an audio encoder; every other provider stays text only.
 AUDIO_ENCODER_PROVIDERS = frozenset({PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OPENROUTER})
 
-# Duration estimate for token reservation; to be checked against the first model measured.
+# Rough audio token cost per second, used only to reserve tokens.
 AUDIO_TOKENS_PER_SECOND = 32
 # Clips are mono 32 kbps mp3, so seconds follow from the byte count.
 MP3_BYTES_PER_SECOND = 4000

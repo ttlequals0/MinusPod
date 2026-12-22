@@ -842,8 +842,8 @@ def _dispatch_on_failover(run_ladder, llm_kwargs, last_error, *, target, phase, 
     if route is None:
         return None, last_error
     fo_kwargs = {**llm_kwargs, 'model': route.model_id,
-                 'timeout': get_llm_timeout(route.provider_key, SLOT_FAILOVER)}
-    fo_kwargs['messages'] = strip_audio(llm_kwargs['messages'])
+                 'timeout': get_llm_timeout(route.provider_key, SLOT_FAILOVER),
+                 'messages': strip_audio(llm_kwargs['messages'])}
     if stage_tunable_prefix:
         stage_reasoning = resolve_stage_reasoning(
             stage_tunable_prefix, provider=route.provider_key, model=route.model_id)

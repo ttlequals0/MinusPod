@@ -1,6 +1,7 @@
 """The reviewer audio probe: states, caching, TTL, key change, no network without an encoder."""
 import base64
 import io
+import json
 import wave
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -173,7 +174,6 @@ def test_a_result_older_than_seven_days_probes_again(db):
     stale = (utc_now() - timedelta(seconds=reviewer_audio.PROBE_TTL_SECONDS + 60)).isoformat()
     for entry in entries.values():
         entry['checkedAt'] = stale
-    import json
     db.set_setting(reviewer_audio.PROBE_SETTING, json.dumps(entries), is_default=False)
     reviewer_audio.ensure_probe(db, _route(), client=client)
     assert len(client.calls) == 4
