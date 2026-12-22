@@ -2276,6 +2276,8 @@ SYSTEMONE_TUNABLE_PROFILE_KEYS = {
 _ANTHROPIC_ADAPTIVE_ONLY_MODELS = (
     'claude-opus-4-7',
     'claude-opus-4-8',
+    'claude-opus-5-6',
+    'claude-sonnet-5-6',
     'claude-opus-5-5',
     'claude-sonnet-5-5',
     'claude-fable-5-1',
@@ -2294,6 +2296,8 @@ _ANTHROPIC_DISABLED_THINKING_MODELS = (
     'claude-haiku-5-5',
 )
 _ANTHROPIC_NO_FORCED_TOOL_MODELS = (
+    'claude-opus-5-6',
+    'claude-sonnet-5-6',
     'claude-opus-5-5',
     'claude-sonnet-5-5',
     'claude-fable-5-1',

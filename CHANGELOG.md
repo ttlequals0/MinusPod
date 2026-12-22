@@ -13,7 +13,7 @@ release notes.
 ### Added
 
 - **Parakeet precision** in Settings > Transcription chooses the weights the local Parakeet backend loads: Auto (fp32 on CUDA, int8 on CPU), int8 or fp32. fp32 avoids garbled or truncated int8 text on CPUs without VNNI, and uses about 2.4 GB of disk and 3.1 GB of RAM. A change reloads Parakeet on the next transcription. The Mac app's model download step still fetches the int8 files, so fp32 files download on first use. Environment variable: `PARAKEET_QUANTIZATION`. API: `parakeetQuantization` and `parakeetQuantizationApplies` in `/api/v1/settings` (#1256, #1265).
-- Claude Opus 5.6 and Claude Sonnet 5.6 have built-in prices, the same as Opus 5.5 and Sonnet 5.5. Existing installs gain both price rows on upgrade, and earlier calls recorded at zero cost for these models are re-priced. Fetched prices and manual overrides are kept.
+- Claude Opus 5.6 and Claude Sonnet 5.6 have built-in prices, the same as Opus 5.5 and Sonnet 5.5. Existing installs gain both price rows on upgrade, and earlier calls recorded at zero cost for these models are re-priced. Fetched prices and manual overrides are kept. On a direct Anthropic connection, requests to both models use adaptive thinking and never force a tool choice, which these models reject.
 
 ### Changed
 
