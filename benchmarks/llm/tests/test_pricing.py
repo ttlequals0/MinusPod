@@ -102,6 +102,7 @@ def test_bedrock_version_suffix_is_not_treated_as_a_variant():
     assert _is_pricing_variant("anthropic.claude-3-5-sonnet-20241022-v2:0") is False
     assert _is_pricing_variant("anthropic/claude-opus-5:batch") is True
     assert _is_pricing_variant("nvidia/nemotron-3-ultra:free") is True
+    assert _is_pricing_variant("deepseek/deepseek-v4.1-flash-1214:tee") is True
     assert _is_pricing_variant("anthropic/claude-opus-5") is False
 
 
