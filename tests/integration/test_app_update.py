@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 import pytest
+from werkzeug.security import generate_password_hash
 
 from tests.app_bootstrap import bootstrap
 
@@ -64,6 +65,16 @@ def test_system_updates_reports_the_dmg_under_the_mac_app(client):
         resp = client.get('/api/v1/system/updates')
     assert resp.get_json()['macDownloadUrl'] == DMG
     assert_response_conforms('get', '/system/updates', resp)
+
+
+def test_launcher_routes_need_no_session_when_a_password_is_set(client):
+    app_db.set_setting('app_password', generate_password_hash('pw-for-update-tests', method='scrypt'))
+    try:
+        assert client.get('/api/v1/feeds').status_code == 401
+        assert client.get('/api/v1/app/processing', headers=HEADER).status_code == 200
+        assert client.get('/api/v1/app/processing').status_code == 403
+    finally:
+        app_db.set_setting('app_password', '')
 
 
 def test_processing_count_is_zero_when_idle(client):
