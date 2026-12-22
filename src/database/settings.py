@@ -191,6 +191,8 @@ ENUM_SETTING_FIELDS = {
 # Default pricing for known Anthropic models (USD per 1M tokens)
 # claude-sonnet-5/fable-5/opus-4-8 values from LiteLLM 2026-07-02.
 DEFAULT_MODEL_PRICING = {
+    'claude-opus-5-6':            {'name': 'Claude Opus 5.6',   'input': 4.0,  'output': 20.0},
+    'claude-sonnet-5-6':          {'name': 'Claude Sonnet 5.6', 'input': 2.0,  'output': 10.0},
     'claude-sonnet-5':            {'name': 'Claude Sonnet 5',   'input': 3.0,  'output': 15.0},
     'claude-fable-5':             {'name': 'Claude Fable 5',    'input': 10.0, 'output': 50.0},
     'claude-opus-4-8':            {'name': 'Claude Opus 4.8',   'input': 5.0,  'output': 25.0},

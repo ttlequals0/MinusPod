@@ -2092,6 +2092,13 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.rollback()
             logger.error(f"sonnet5/fable5 token cost recompute failed: {e}")
 
+        # One-shot: add Opus 5.6 / Sonnet 5.6 pricing rows and re-price their $0 calls.
+        try:
+            self._run_price_opus56_sonnet56_models(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"opus56/sonnet56 pricing step failed: {e}")
+
         # Clear stale skip_second_pass values left by the 0.1.165-0.1.242
         # column (2.83.1), so #599 reintroduces the toggle off everywhere.
         try:
@@ -3998,6 +4005,66 @@ class SchemaMixin(DeferredUpgradeMixin):
         )
         conn.commit()
         logger.info("sonnet5/fable5-cost-fix: complete")
+
+    def _run_price_opus56_sonnet56_models(self, conn):
+        """One-time: insert Opus 5.6 / Sonnet 5.6 pricing rows and re-price their $0 calls; gated by `schema_migrations`."""
+        gate = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = 'price_opus56_sonnet56_models'"
+        ).fetchone()
+        if gate is not None:
+            return
+
+        from config import normalize_model_key
+        from database.settings import DEFAULT_MODEL_PRICING
+
+        corrected_any = False
+        for model_id in ('claude-opus-5-6', 'claude-sonnet-5-6'):
+            info = DEFAULT_MODEL_PRICING[model_id]
+            match_key = normalize_model_key(model_id)
+            conn.execute(
+                """INSERT INTO model_pricing
+                       (model_id, match_key, raw_model_id, display_name,
+                        input_cost_per_mtok, output_cost_per_mtok, source)
+                   VALUES (?, ?, ?, ?, ?, ?, 'default')
+                   ON CONFLICT(match_key) DO NOTHING""",
+                (model_id, match_key, model_id, info['name'], info['input'], info['output']),
+            )
+            rate = conn.execute(
+                "SELECT input_cost_per_mtok, output_cost_per_mtok FROM model_pricing "
+                "WHERE match_key = ?", (match_key,),
+            ).fetchone()
+            rows = conn.execute(
+                """SELECT model_id, total_input_tokens, total_output_tokens
+                   FROM token_usage
+                   WHERE match_key = ? AND total_cost = 0
+                     AND (total_input_tokens > 0 OR total_output_tokens > 0)""",
+                (match_key,),
+            ).fetchall()
+            for row in rows:
+                new_cost = (
+                    (row['total_input_tokens'] / 1_000_000) * rate['input_cost_per_mtok']
+                    + (row['total_output_tokens'] / 1_000_000) * rate['output_cost_per_mtok']
+                )
+                conn.execute(
+                    "UPDATE token_usage SET total_cost = ? WHERE model_id = ?",
+                    (new_cost, row['model_id']),
+                )
+                corrected_any = True
+                logger.info("opus56/sonnet56 cost fix: %s total_cost 0 -> %.6f",
+                            row['model_id'], new_cost)
+
+        if corrected_any:
+            conn.execute(
+                """UPDATE stats
+                   SET value = (SELECT COALESCE(SUM(total_cost), 0) FROM token_usage)
+                   WHERE key = 'total_llm_cost'"""
+            )
+
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (name) VALUES "
+            "('price_opus56_sonnet56_models')"
+        )
+        conn.commit()
 
     def _run_backfill_history_ads_detected(self, conn):
         """One-shot correction of ``processing_history.ads_detected`` rows undercounted by the verification re-cut.

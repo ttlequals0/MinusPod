@@ -4,6 +4,7 @@ import sys
 import os
 import json
 import threading
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
@@ -1201,6 +1202,109 @@ class TestOpus48CostCorrectionMigration:
             "SELECT value FROM stats WHERE key = 'total_llm_cost'"
         ).fetchone()
         assert abs(stat['value'] - 39.0) < 0.001  # 35.0 + 1.0 + 3.0
+
+
+class TestOpus56Sonnet56Pricing:
+    """Opus 5.6 / Sonnet 5.6 are priced like 5.5; existing databases gain the rows."""
+
+    GATE = 'price_opus56_sonnet56_models'
+
+    def _forget_rows(self, temp_db):
+        conn = temp_db.get_connection()
+        conn.execute(
+            "DELETE FROM model_pricing WHERE match_key IN ('claudeopus56', 'claudesonnet56')"
+        )
+        conn.execute("DELETE FROM schema_migrations WHERE name = ?", (self.GATE,))
+        conn.commit()
+        return conn
+
+    @pytest.mark.parametrize('model_id,rate', [
+        ('claude-opus-5-6', (4.0, 20.0)),
+        ('claude-sonnet-5-6', (2.0, 10.0)),
+    ])
+    def test_rate_is_exact_and_logs_no_warning(self, temp_db, caplog, model_id, rate):
+        conn = temp_db.get_connection()
+        with caplog.at_level('WARNING'):
+            resolved = temp_db._resolve_model_rate(conn, model_id)
+        assert resolved[:2] == rate
+        assert 'version-crossing' not in caplog.text
+
+    def test_cache_read_multiplier_matches_55(self):
+        from database.stats import _anthropic_cache_read_multiplier
+        for model_id in ('claude-opus-5-6', 'claude-sonnet-5-6'):
+            assert _anthropic_cache_read_multiplier(model_id) == Decimal('0.05')
+
+    def test_migration_adds_missing_rows(self, temp_db):
+        conn = self._forget_rows(temp_db)
+        temp_db._run_price_opus56_sonnet56_models(conn)
+        rows = {
+            r['match_key']: (r['input_cost_per_mtok'], r['output_cost_per_mtok'])
+            for r in conn.execute(
+                "SELECT * FROM model_pricing WHERE match_key IN ('claudeopus56', 'claudesonnet56')"
+            )
+        }
+        assert rows == {'claudeopus56': (4.0, 20.0), 'claudesonnet56': (2.0, 10.0)}
+
+    def test_migration_keeps_existing_row_and_override(self, temp_db):
+        conn = self._forget_rows(temp_db)
+        conn.execute(
+            """INSERT INTO model_pricing
+                   (model_id, match_key, raw_model_id, display_name,
+                    input_cost_per_mtok, output_cost_per_mtok, source)
+               VALUES ('claude-sonnet-5-6', 'claudesonnet56', 'claude-sonnet-5-6',
+                       'Sonnet 5.6', 7.0, 8.0, 'litellm')"""
+        )
+        conn.commit()
+        temp_db.set_setting(
+            'model_pricing_overrides',
+            json.dumps({'claude-opus-5-6': {'inputCostPerMtok': 1.5, 'outputCostPerMtok': 2.5}}),
+        )
+        temp_db._run_price_opus56_sonnet56_models(conn)
+        row = conn.execute(
+            "SELECT input_cost_per_mtok, output_cost_per_mtok, source FROM model_pricing "
+            "WHERE match_key = 'claudesonnet56'"
+        ).fetchone()
+        assert (row['input_cost_per_mtok'], row['output_cost_per_mtok'], row['source']) == (
+            7.0, 8.0, 'litellm')
+        assert temp_db._resolve_model_rate(conn, 'claude-opus-5-6')[:2] == (1.5, 2.5)
+
+    def test_reprices_zero_cost_calls_and_leaves_costed_rows(self, temp_db):
+        conn = self._forget_rows(temp_db)
+        for model_id, key, cost in (
+            ('claude-sonnet-5-6', 'claudesonnet56', 0),
+            ('claude-opus-5-6', 'claudeopus56', 3.0),
+        ):
+            conn.execute(
+                """INSERT INTO token_usage
+                       (model_id, match_key, total_input_tokens, total_output_tokens,
+                        total_cost, call_count, updated_at)
+                   VALUES (?, ?, 1000000, 1000000, ?, 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))""",
+                (model_id, key, cost),
+            )
+        conn.execute(
+            """INSERT INTO stats (key, value, updated_at)
+               VALUES ('total_llm_cost', 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+               ON CONFLICT(key) DO UPDATE SET value = 0""",
+        )
+        conn.commit()
+        temp_db._run_price_opus56_sonnet56_models(conn)
+        costs = {r['match_key']: r['total_cost'] for r in conn.execute(
+            "SELECT match_key, total_cost FROM token_usage "
+            "WHERE match_key IN ('claudeopus56', 'claudesonnet56')")}
+        assert abs(costs['claudesonnet56'] - 12.0) < 0.001  # 2 + 10
+        assert costs['claudeopus56'] == 3.0
+        total = conn.execute(
+            "SELECT value FROM stats WHERE key = 'total_llm_cost'").fetchone()
+        assert abs(total['value'] - 15.0) < 0.001  # 12 + 3
+
+    def test_gate_blocks_second_run(self, temp_db):
+        conn = self._forget_rows(temp_db)
+        temp_db._run_price_opus56_sonnet56_models(conn)
+        conn.execute("DELETE FROM model_pricing WHERE match_key = 'claudeopus56'")
+        conn.commit()
+        temp_db._run_price_opus56_sonnet56_models(conn)
+        assert conn.execute(
+            "SELECT 1 FROM model_pricing WHERE match_key = 'claudeopus56'").fetchone() is None
 
 
 class TestSonnet5Fable5CostRecomputeMigration:
