@@ -134,6 +134,52 @@ def test_one_probe_lookup_per_route_and_run(run_factory, original):
     assert probe.call_count == 1
 
 
+def test_parallel_threads_share_one_probe_and_do_not_block_on_it_under_the_main_lock(run_factory, original):
+    run = run_factory(original)
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def slow_probe(*args, **kwargs):
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        return {'state': 'heard'}
+
+    results = []
+    with patch('reviewer_audio.ensure_probe', side_effect=slow_probe):
+        threads = [threading.Thread(target=lambda: results.append(
+            run._heard(ROUTE, PROVIDER_OPENROUTER, 'audio-model'))) for _ in range(3)]
+        for t in threads:
+            t.start()
+        assert started.wait(5)
+        assert run._lock.acquire(timeout=1)  # probing holds no main lock
+        run._lock.release()
+        release.set()
+        for t in threads:
+            t.join(5)
+    assert results == [True, True, True] and len(calls) == 1
+
+
+def test_the_file_duration_is_read_once_and_seen_by_every_thread(run_factory, original):
+    run = run_factory(original)
+    gate = threading.Event()
+    seen = []
+
+    def slow_duration(path):
+        gate.wait(5)
+        return 400.0
+
+    with patch('reviewer_audio.get_audio_duration', side_effect=slow_duration) as probe:
+        threads = [threading.Thread(target=lambda: seen.append(run._file_duration())) for _ in range(3)]
+        for t in threads:
+            t.start()
+        time.sleep(0.2)
+        gate.set()
+        for t in threads:
+            t.join(5)
+    assert seen == [400.0, 400.0, 400.0] and probe.call_count == 1
+
+
 # ---- begin(): real extraction ----
 
 def test_a_clip_is_cut_with_padding_from_the_original(run_factory, original):
@@ -142,7 +188,7 @@ def test_a_clip_is_cut_with_padding_from_the_original(run_factory, original):
         assert [(c.start, c.end, c.format) for c in attempt.clips] == [(70, 190, 'mp3')]
         # 120 s of 32 kbps mono mp3 is about 480 KB
         assert 350_000 < attempt.total_bytes < 650_000
-        assert attempt.reserved_bytes == int(120 * reviewer_audio.CLIP_BYTES_PER_SECOND)
+        assert attempt.reserved_bytes == int(120 * reviewer_audio.MP3_BYTES_PER_SECOND)
     finally:
         attempt.close()
     assert attempt.reserved_bytes == 0

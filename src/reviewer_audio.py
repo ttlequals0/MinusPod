@@ -14,7 +14,7 @@ import llm_route
 from cancel import STOP_EXCEPTIONS
 from config import reviewer_audio_enabled, reviewer_audio_padding_seconds
 from database.error_text import redact_error
-from llm_audio import AudioClip, is_audio_rejection, provider_encodes_audio, user_content
+from llm_audio import MP3_BYTES_PER_SECOND, AudioClip, is_audio_rejection, provider_encodes_audio, user_content
 from llm_client import get_llm_timeout
 from utils.audio import get_audio_duration
 from utils.audio_slice import slice_to_mp3
@@ -42,7 +42,6 @@ EPISODE_AUDIO_CAP_SECONDS = 1800.0
 MAX_FFMPEG_RUNS = 4
 MAX_BYTES_IN_FLIGHT = 8 * 1024 * 1024
 CLIP_ENCODE_ARGS = ('-b:a', '32k', '-ac', '1', '-ar', '16000')
-CLIP_BYTES_PER_SECOND = 4000
 
 AUDIO_USED = 'used'
 AUDIO_FAILED = 'failed'
@@ -111,6 +110,10 @@ def probe_view(state, provider, model, checked_at=None, message=None) -> dict:
             'message': message}
 
 
+def _entry_view(entry, provider, model) -> dict:
+    return probe_view(entry['state'], provider, model, entry.get('checkedAt'), entry.get('message'))
+
+
 def current_review_route():
     """The route a review call would use right now, resolved like the reviewer does outside a run."""
     detection = llm_route.resolve_route('detection')
@@ -130,7 +133,7 @@ def probe_payload(db, route=None) -> dict:
     entry = cached_probe(db, provider, base_url, model)
     if entry is None:
         return probe_view(STATE_UNTESTED, provider, model)
-    return probe_view(entry['state'], provider, model, entry.get('checkedAt'), entry.get('message'))
+    return _entry_view(entry, provider, model)
 
 
 def _beep_wav(count: int) -> bytes:
@@ -202,7 +205,7 @@ def ensure_probe(db, route, client=None) -> dict:
     provider, base_url, model = route_parts(route)
     entry = cached_probe(db, provider, base_url, model)
     if entry is not None:
-        return probe_view(entry['state'], provider, model, entry.get('checkedAt'), entry.get('message'))
+        return _entry_view(entry, provider, model)
     return run_probe(db, route, client=client)
 
 
@@ -316,6 +319,8 @@ class ReviewerAudioRun:
         self.enabled = self._read_enabled() if enabled is None else enabled
         self._padding = self._read_padding() if self.enabled else None
         self._lock = threading.Lock()
+        self._duration_lock = threading.Lock()
+        self._probe_gate = threading.Lock()
         self._duration = None
         self._duration_read = False
         self._capable = {}
@@ -351,19 +356,28 @@ class ReviewerAudioRun:
         """Whether the probe says this route hears audio; one lookup or probe per route and run."""
         key = route_key(*route_parts(route, provider, model))
         with self._lock:
-            if key not in self._capable:
-                self._capable[key] = (provider_encodes_audio(provider) and ensure_probe(
+            known = self._capable.get(key)
+        if known is not None:
+            return known
+        with self._probe_gate:
+            with self._lock:
+                known = self._capable.get(key)
+            if known is None:
+                known = (provider_encodes_audio(provider) and ensure_probe(
                     self.db, route, client=self._probe_client)['state'] == STATE_HEARD)
-            return self._capable[key]
+                with self._lock:
+                    self._capable[key] = known
+            return known
 
     def _file_duration(self):
-        if not self._duration_read:
-            self._duration_read = True
-            try:
-                self._duration = get_audio_duration(self.original_path)
-            except Exception:
-                self._duration = None
-        return self._duration
+        with self._duration_lock:
+            if not self._duration_read:
+                try:
+                    self._duration = get_audio_duration(self.original_path)
+                except Exception:
+                    self._duration = None
+                self._duration_read = True
+            return self._duration
 
     def _claim_seconds(self, seconds) -> bool:
         with self._lock:
@@ -399,7 +413,7 @@ class ReviewerAudioRun:
                 logger.info('%s Reviewer audio: episode cap of %.0f s reached, later candidates go text only',
                             self._tag(), EPISODE_AUDIO_CAP_SECONDS)
             return AudioAttempt(reason='episode_cap')
-        attempt = AudioAttempt(reserved_bytes=int(planned * CLIP_BYTES_PER_SECOND))
+        attempt = AudioAttempt(reserved_bytes=int(planned * MP3_BYTES_PER_SECOND))
         _byte_budget.acquire(attempt.reserved_bytes)
         try:
             attempt.clips = [self._extract(a, b) for a, b in ranges]
