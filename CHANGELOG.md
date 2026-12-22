@@ -8,7 +8,7 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [2.106.0] - 2026-12-21
+## [2.105.6] - 2026-12-21
 
 ### Added
 
