@@ -264,9 +264,6 @@ def parakeet_cpu_workers() -> int:
     return int(min(constraint.max, max(constraint.min, value)))
 
 
-_CANONICAL_PARAKEET_QUANTIZATIONS = {q: q for q in PARAKEET_QUANTIZATIONS}
-
-
 def parakeet_quantization() -> str:
     """Read PARAKEET_QUANTIZATION (DB preferred, env fallback), validated."""
     raw = os.environ.get('PARAKEET_QUANTIZATION', PARAKEET_QUANTIZATION_DEFAULT)
@@ -277,8 +274,8 @@ def parakeet_quantization() -> str:
     except Exception as e:
         logger.warning(f"Could not read parakeet_quantization from DB: {e}")
 
-    canonical = _CANONICAL_PARAKEET_QUANTIZATIONS.get(str(raw).strip().lower())
-    if canonical is None:
+    canonical = str(raw).strip().lower()
+    if canonical not in PARAKEET_QUANTIZATIONS:
         logger.warning(
             f"Unknown PARAKEET_QUANTIZATION; falling back to "
             f"{PARAKEET_QUANTIZATION_DEFAULT!r}. Allowed: {PARAKEET_QUANTIZATIONS}"
@@ -289,8 +286,8 @@ def parakeet_quantization() -> str:
 
 def resolve_parakeet_quantization(device: str, mode: str | None = None) -> str | None:
     """Resolve the onnx-asr quantization arg ('int8' or None for FP32) for a device."""
-    selected = _CANONICAL_PARAKEET_QUANTIZATIONS.get(mode) if mode is not None else parakeet_quantization()
-    if selected is None:
+    selected = mode if mode is not None else parakeet_quantization()
+    if selected not in PARAKEET_QUANTIZATIONS:
         selected = PARAKEET_QUANTIZATION_DEFAULT
     if selected == 'fp32':
         return None

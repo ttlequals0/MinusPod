@@ -111,7 +111,6 @@ interface TranscriptionSectionProps {
   parakeetCpuWorkersApplies: boolean;
   parakeetQuantization: string;
   onParakeetQuantizationChange: (value: string) => void;
-  parakeetQuantizationApplies: boolean;
   transcribeChunkOverlapSeconds: number;
   whisperApiTimeoutSeconds: number;
   onWhisperApiTimeoutSecondsChange: (value: number) => void;
@@ -188,7 +187,6 @@ function TranscriptionSection({
   parakeetCpuWorkersApplies,
   parakeetQuantization,
   onParakeetQuantizationChange,
-  parakeetQuantizationApplies,
   transcribeChunkOverlapSeconds,
   onTranscribeChunkOverlapSecondsChange,
   whisperApiTimeoutSeconds,
@@ -361,8 +359,7 @@ function TranscriptionSection({
               <option value="fp32">fp32 (unquantized; fixes garbled int8 on older AVX2-only CPUs)</option>
             </select>
             <p id="parakeetQuantization-help" className="mt-1 text-sm text-muted-foreground">
-              Choose unquantized fp32 if int8 outputs garbled or truncated text on CPUs without VNNI (e.g., Intel Skylake). fp32 uses about 2.4 GB of disk and 3.1 GB of RAM.
-              {!parakeetQuantizationApplies && ' This has no effect unless the backend is Parakeet.'}
+              Choose unquantized fp32 if int8 produces garbled or truncated text on CPUs without VNNI (e.g., Intel Skylake). fp32 uses about 2.4 GB of disk and 3.1 GB of RAM.
             </p>
           </div>
         )}

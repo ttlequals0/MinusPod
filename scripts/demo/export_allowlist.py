@@ -354,7 +354,7 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     'gpu_transcribe_max_concurrent', 'whisper_device', 'whisper_cpu_threads',
     'whisper_pool_enabled', 'whisper_pool_max_requests',
     'whisper_pool_max_episodes', 'whisper_backend', 'whisper_api_model',
-    'whisper_compute_type',
+    'whisper_compute_type', 'parakeet_quantization',
     # LLM provider wiring, user agents, limits, yt-dlp state
     'omit_temperature', 'llm_json_schema_enabled', 'llm_provider', 'llm_pre_none_identity',
     'ad_detection_parallel_windows', 'ad_reviewer_parallel_ads',

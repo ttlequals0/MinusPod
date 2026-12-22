@@ -1867,7 +1867,6 @@ function Settings() {
         parakeetCpuWorkersApplies={settings?.parakeetCpuWorkersApplies ?? false}
         parakeetQuantization={parakeetQuantization}
         onParakeetQuantizationChange={setParakeetQuantization}
-        parakeetQuantizationApplies={settings?.parakeetQuantizationApplies ?? false}
         transcribeChunkOverlapSeconds={transcribeChunkOverlapSeconds}
         whisperApiTimeoutSeconds={whisperApiTimeoutSeconds}
         onWhisperApiTimeoutSecondsChange={setWhisperApiTimeoutSeconds}

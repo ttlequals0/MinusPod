@@ -547,3 +547,17 @@ def test_live_stale_handle_is_resubmitted_up_to_three_attempts(live, retiring_ca
         with pytest.raises(HelperRestartedError):
             pt.decode('x.wav', 'en', 1)
         assert len(calls) == 3
+
+
+@pytest.mark.parametrize('device,mode,expected', [
+    ('cpu', 'fp32', None),
+    ('cuda', 'int8', 'int8'),
+    ('cpu', 'auto', 'int8'),
+])
+def test_mark_if_moved_to_pin_reads_the_resolved_record(fake, monkeypatch, device, mode, expected):
+    fake.quantization_mode = mode
+    seen = []
+    monkeypatch.setattr(pt, '_read_record', lambda model_dir, q: seen.append(q) or None)
+    monkeypatch.setattr(Singleton, '_loaded_sha', 'a' * 40)
+    Singleton._mark_if_moved_to_pin(device)
+    assert seen == [expected]
