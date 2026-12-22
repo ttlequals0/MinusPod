@@ -10960,6 +10960,13 @@ paths:
                     enum: [stable, edge]
                   updateAvailable:
                     type: boolean
+                  macDownloadUrl:
+                    type: string
+                    format: uri
+                    description: >-
+                      Direct https download of the Mac app DMG for the announced release. Present only when the
+                      server was started by the Mac app and the release has its DMG attached. Under the Mac app a
+                      release without its DMG is not announced, so `updateAvailable` stays false until it is.
         '429':
           $ref: '#/components/responses/RateLimited'
         '502':
@@ -12033,6 +12040,81 @@ paths:
                   state:
                     type: string
                     description: Connection state; `disabled` while off, `unknown` when no worker reports
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /app/update:
+    get:
+      tags: [Setup]
+      summary: Update notice for the Mac app launcher
+      description: >-
+        Same guard as `/app/pairing`. Reads the same cached check as `GET /system/updates`, for the launcher's menu
+        item and notification. The version, release page and DMG URL are null when no update is announced.
+      operationId: getAppUpdate
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Update notice
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updateAvailable, version, releaseUrl, macDownloadUrl]
+                properties:
+                  updateAvailable: { type: boolean }
+                  version: { type: [string, 'null'] }
+                  releaseUrl: { type: [string, 'null'] }
+                  macDownloadUrl: { type: [string, 'null'] }
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          description: GitHub unreachable or fetch failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /app/processing:
+    get:
+      tags: [Setup]
+      summary: Episodes processing now (Mac app launcher)
+      description: >-
+        Same guard as `/app/pairing`. The launcher asks before quitting while this count is above zero.
+      operationId: getAppProcessing
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Processing count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count: { type: integer, minimum: 0 }
         '403':
           description: Peer is not loopback, or the launcher secret is missing or wrong
           content:

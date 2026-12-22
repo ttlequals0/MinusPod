@@ -58,6 +58,8 @@ Mac app pairing routes (404 unless the server was started by the macOS app). Non
 
 - `POST /api/v1/app/pairing` - Mint a 10-minute pairing token. Launcher only: the TCP peer must be loopback and `X-MinusPod-Launcher-Secret` must match, else 403. Returns 201 with `token`, `expiresAt` and `path` (`/pair/<token>`). Only a hash of the token is stored.
 - `GET /api/v1/app/pairing` - Same guard. Returns `ipPaired`, true once any phone reported that it uses the Mac's IP address.
+- `GET /api/v1/app/update` - Same guard. Returns `updateAvailable`, `version`, `releaseUrl` and `macDownloadUrl` (the last three null when no update is announced) from the same cached check as `GET /system/updates`. 502 if GitHub is unreachable.
+- `GET /api/v1/app/processing` - Same guard. Returns `count`, the episodes processing now, for the launcher's quit confirmation.
 - `GET /api/v1/app/pairing/{token}` - The token is the credential. Returns `ipBase`, `nameBase` (null when the app set no `.local` name), `healthPath`, `addPage`, `expiresAt`, and `feeds` (`slug`, `title`, `path`). `addPage` is true when Culvert is usable and the relay reports contract 0.2.0 or newer, so a phone can be sent to `https://<relay host>/add#<feed address>`. Paths are relative to a base and carry `?key=` while feed auth is on. While Culvert is on and usable, `ipBase` is the remote address, `nameBase` is null and the paths are the remote ones. 404 for an unknown or expired token.
 - `POST /api/v1/app/pairing/{token}/address` - Body `{"address": "ip"}` or `{"address": "name"}`. Returns 204. `ip` sets the flag that `ipPaired` reports; `name` never clears it. 400 for another body.
 - `GET /api/v1/app/culvert` - Same launcher guard. Returns `enabled` and the Culvert connection `state` (`disabled` while off, `unknown` when no worker reports).
@@ -493,7 +495,7 @@ Key endpoints:
   - Both count from `since`, the upgrade that added them. A vote queued at the upgrade counts when it sends.
 - `GET /api/v1/status` - Current processing status with an ETag; the browser polls every 2 seconds and backs off to 30 seconds after failures
 - `GET /api/v1/status/stream` - Authenticated SSE compatibility endpoint, limited to 30 seconds and bounded worker slots; an API token can open it and the stream ends if the token is revoked
-- `GET /api/v1/system/updates` - Latest stable and edge release info from GitHub Releases, cached 6 hours in-process. `?refresh=true` forces a live fetch, throttled to once per 30 seconds. Returns 502 if GitHub is unreachable.
+- `GET /api/v1/system/updates` - Latest stable and edge release info from GitHub Releases, cached 6 hours in-process. `?refresh=true` forces a live fetch, throttled to once per 30 seconds. Returns 502 if GitHub is unreachable. When the server was started by the Mac app, the payload also carries `macDownloadUrl`, the direct https link to that release's DMG, and a release without its DMG attached is not announced (`updateAvailable` stays false).
 - `GET /api/v1/system/token-usage` - LLM token usage and cost breakdown by model
 - `GET /api/v1/system/model-pricing` - All known LLM model pricing rates
 - `POST /api/v1/system/model-pricing/refresh` - Force refresh pricing from provider source; returns 409 `llm_disabled` while the LLM provider is none (the background refresh also makes no request then)
