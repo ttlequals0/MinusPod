@@ -1,7 +1,7 @@
 import { apiRequest, apiFileRequest } from './client';
 import { downloadBlob } from './history';
 import type { SavedAffectedRuns } from './providers';
-import { Settings, ClaudeModel, WhisperModel, SystemStatus, UpdateSettingsPayload, RetentionSettings, ProcessingTimeouts, ReplacementAudio, WhisperCapacity, ProviderSlot, QueueAdmission, PodpingCheck, ChangelogResponse, HealthResponse, SLOT_PRIMARY } from './types';
+import { Settings, ClaudeModel, WhisperModel, SystemStatus, UpdateSettingsPayload, RetentionSettings, ProcessingTimeouts, ReplacementAudio, WhisperCapacity, ProviderSlot, QueueAdmission, PodpingCheck, ChangelogResponse, HealthResponse, ReviewerAudioProbe, SLOT_PRIMARY } from './types';
 
 export async function getSettings(): Promise<Settings> {
   return apiRequest<Settings>('/settings');
@@ -19,6 +19,9 @@ export async function updateSettings(settings: UpdateSettingsPayload): Promise<U
     body: settings,
   });
 }
+
+export const testReviewerAudio = () =>
+  apiRequest<ReviewerAudioProbe>('/settings/reviewer-audio/test', { method: 'POST', body: {} });
 
 export async function resetSettings(): Promise<{ message: string }> {
   return apiRequest<{ message: string }>('/settings/ad-detection/reset', {

@@ -731,6 +731,27 @@ export interface EpisodeCorrection {
   origin?: 'user' | 'auto_pass2';
 }
 
+export type ReviewerAudioProbeState = 'heard' | 'deaf' | 'rejected' | 'error' | 'untested';
+
+export interface ReviewerAudioProbe {
+  state: ReviewerAudioProbeState;
+  checkedAt: string | null;
+  provider: string | null;
+  model: string | null;
+  message: string | null;
+}
+
+export type AudioReviewFailReason =
+  | 'extract_failed'
+  | 'rejected_at_runtime'
+  | 'provider_error'
+  | 'unparseable_response';
+
+export interface AudioReview {
+  state: 'used' | 'failed';
+  reason?: string;
+}
+
 export interface AdSegment {
   start: number;
   end: number;
@@ -762,6 +783,8 @@ export interface AdSegment {
     reason: string;
   };
   reviewer_model?: string;
+  // Present only when audio was attempted on this marker's last review.
+  audioReview?: AudioReview;
   source?: 'reviewer' | 'validator' | 'sponsorblock';
   // Set on SponsorBlock markers: the segment UUID, the recorded vote, and whether this instance submitted it.
   sb_uuid?: string;
@@ -1082,6 +1105,9 @@ export interface Settings {
   localUploadMaxMb: SettingValueNumber;
   adDetectionParallelWindows: SettingValueNumber;
   adReviewerParallelAds: SettingValueNumber;
+  reviewerAudioEnabled?: SettingValueBoolean;
+  reviewerAudioPaddingSeconds?: SettingValueRange;
+  reviewerAudioProbe?: ReviewerAudioProbe;
   localModelIdleUnloadSeconds: SettingValueNumber;
   transcribeMaxChunkSeconds: SettingValueNumber;
   transcribeConcurrentChunks: SettingValueNumber;
@@ -1510,6 +1536,8 @@ export interface UpdateSettingsPayload {
   localUploadMaxMb?: number;
   adDetectionParallelWindows?: number;
   adReviewerParallelAds?: number;
+  reviewerAudioEnabled?: boolean;
+  reviewerAudioPaddingSeconds?: number;
   localModelIdleUnloadSeconds?: number;
   transcribeMaxChunkSeconds?: number;
   transcribeConcurrentChunks?: number;
