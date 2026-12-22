@@ -19,7 +19,10 @@ the candidate to the request.
 - Capability is probed: MinusPod sends the configured reviewer provider and
   model a real, tiny audio request. There is no static model allowlist.
 - Any failure falls back to today's text-only review. A review is never
-  failed or skipped because of audio.
+  failed or skipped because of audio, and an audio failure never fails the
+  episode's pipeline run.
+- An audio failure is logged at ERROR, and the affected segment shows a note
+  in the UI that audio review failed and the text-only review was used.
 - Off by default. Audio leaves the instance; today only transcript text does.
 
 ## Goals and non-goals
@@ -174,7 +177,18 @@ without the paragraph before release.
 One INFO line per review call: `audio=attached clip=<start>-<end>s bytes=<n>`
 or `audio=none reason=<disabled|unsupported|no_original|episode_cap|extract_failed|rejected_at_runtime>`.
 One per-episode summary line: clips sent, seconds, bytes, text-only fallbacks.
-No episode-detail change in phase 1.
+
+Failures are separate from expected text-only reviews. `disabled`,
+`unsupported`, `no_original` and `episode_cap` stay at INFO. `extract_failed`,
+`rejected_at_runtime` and any provider error on a call that carried audio are
+logged at ERROR with the episode, the segment bounds and the redacted
+provider message. Every such failure is caught inside the review step: the
+call is repeated text only and the run continues.
+
+The marker stores the outcome as `audioReview` (`used`, `failed` or absent)
+with a short reason. The episode detail shows a note on a segment whose audio
+review failed. A segment reviewed without audio for an expected reason shows
+nothing.
 
 ### 8. Privacy and docs
 
