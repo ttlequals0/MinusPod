@@ -21,7 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var openWhenReady = false
     private var terminating = false
     private var confirmingQuit = false
-    private var skipQuitConfirmation = false
+    private var forceQuit = false
+    private var quitAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -52,13 +53,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             server.killNow()
             return .terminateNow
         }
-        if confirmingQuit { return .terminateLater }
+        // A repeat request while confirming skips the answer; the pending reply is sent once by the task below.
+        if confirmingQuit {
+            forceQuit = true
+            dismissQuitConfirmation()
+            return .terminateLater
+        }
         // A signal (logout, shutdown) never waits for an answer.
-        guard server.state == .running, !skipQuitConfirmation else { return shutDown() }
+        guard server.state == .running, !forceQuit else { return shutDown() }
         confirmingQuit = true
         Task { [self] in
             let count = await UpdateAPI.processingCount() ?? 0
-            let proceed = count == 0 || confirmQuit(episodes: count)
+            let proceed = forceQuit || count == 0 || confirmQuit(episodes: count) || forceQuit
             confirmingQuit = false
             if !proceed {
                 NSApp.reply(toApplicationShouldTerminate: false)
@@ -197,8 +203,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler { [weak self] in
-                self?.skipQuitConfirmation = true
-                NSApp.terminate(nil)
+                guard let self else { return }
+                forceQuit = true
+                if confirmingQuit {
+                    dismissQuitConfirmation()
+                } else {
+                    NSApp.terminate(nil)
+                }
             }
             source.resume()
             signalSources.append(source)
@@ -373,7 +384,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : "\(episodes) episodes are being processed. Quitting stops them."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Quit")
-        return present(alert) == .alertSecondButtonReturn
+        quitAlert = alert
+        let response = present(alert)
+        alert.window.orderOut(nil)
+        quitAlert = nil
+        return response == .alertSecondButtonReturn
+    }
+
+    // Ends an open quit dialog so the task that owns the pending terminate reply carries on.
+    private func dismissQuitConfirmation() {
+        if quitAlert != nil { NSApp.abortModal() }
     }
 
     private func showMessage(_ text: String) {
