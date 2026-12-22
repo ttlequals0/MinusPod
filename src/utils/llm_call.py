@@ -843,8 +843,7 @@ def _dispatch_on_failover(run_ladder, llm_kwargs, last_error, *, target, phase, 
         return None, last_error
     fo_kwargs = {**llm_kwargs, 'model': route.model_id,
                  'timeout': get_llm_timeout(route.provider_key, SLOT_FAILOVER)}
-    if not provider_encodes_audio(route.provider_key):
-        fo_kwargs['messages'] = strip_audio(llm_kwargs['messages'])
+    fo_kwargs['messages'] = strip_audio(llm_kwargs['messages'])
     if stage_tunable_prefix:
         stage_reasoning = resolve_stage_reasoning(
             stage_tunable_prefix, provider=route.provider_key, model=route.model_id)
@@ -904,8 +903,8 @@ def call_llm(
     """Return (response, last_error) after account-scoped retries and eligible standby dispatch.
     Pattern cleanup calls never trigger failover or touch the 429 streak.
     route_phase selects standby model; phase_key labels usage; is_window logs coverage loss.
-    audio clips ride in the user message when the route's provider encodes audio; a standby without an
-    encoder gets the text only.
+    audio clips ride in the user message when the provider encodes audio. That call is a single attempt:
+    no retries, no per-window rungs, no failover, so an audio failure never costs the primary provider.
     blank_json_is_failure rejects truncated empty JSON; cut_off_answer_is_failure rejects an answer
     cut off after mostly reasoning; provider/credential_slot scope the account."""
     provider_key = provider or get_effective_provider()
@@ -918,6 +917,9 @@ def call_llm(
             f"System One model '{model}' does not support the {effective_phase} phase")
 
     invoking_pass = _invoking_pass_from_name(pass_name)
+    audio_attempt = bool(audio) and provider_encodes_audio(provider_key)
+    if audio_attempt:
+        max_retries = 0
     llm_kwargs = dict(
         model=model,
         max_tokens=max_tokens,
@@ -1067,6 +1069,7 @@ def call_llm(
 
         if (not per_request_dispatch and response is None and last_error is not None
                 and _is_retryable(last_error)
+                and not audio_attempt
                 and not isinstance(last_error, ReasoningExhaustedError)
                 and not (max_retries == 0 and (isolated or llm_retries_disabled(credential_slot)))):
             # A CircuitBreakerOpen on the last fixed rung earns one more rung once
@@ -1139,7 +1142,7 @@ def call_llm(
 
     phase = route_phase or (phase_key if phase_key in PHASES else None)
     target = failover.llm_target_for_slot(credential_slot)
-    if (not isolated and last_error is not None and phase and target
+    if (not isolated and not audio_attempt and last_error is not None and phase and target
             and is_failover_trigger_error(last_error) and failover.is_configured(target)):
         try:
             response, last_error = _dispatch_on_failover(

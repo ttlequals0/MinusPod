@@ -14,7 +14,8 @@ AUDIO_TOKENS_PER_SECOND = 32
 MP3_BYTES_PER_SECOND = 4000
 AUDIO_PART_TYPE = 'input_audio'
 
-_STATUS_NOT_ABOUT_CONTENT = frozenset({401, 403, 404, 408, 429})
+_STATUS_NOT_ABOUT_CONTENT = frozenset({401, 403, 404, 408, 413, 429})
+_SIZE_WORDS = ('too large', 'too big', 'too long', 'payload', 'request size', 'exceed', 'maximum')
 _AUDIO_REJECTION_WORDS = ('audio', 'modalit', 'content part', 'content type', 'multimodal')
 
 
@@ -93,9 +94,11 @@ def content_chars_and_audio_tokens(content) -> tuple[int, int]:
 
 
 def is_audio_rejection(error: Exception) -> bool:
-    """True for a 4xx that names the audio or content part, so the request itself is refused."""
+    """True for a 4xx that names the audio or content part; a size error is per call, not a refusal."""
     status = getattr(error, 'status_code', None)
     if not isinstance(status, int) or not 400 <= status < 500 or status in _STATUS_NOT_ABOUT_CONTENT:
         return False
     text = str(error).lower()
+    if any(word in text for word in _SIZE_WORDS):
+        return False
     return any(word in text for word in _AUDIO_REJECTION_WORDS)

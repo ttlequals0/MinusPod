@@ -91,6 +91,8 @@ def _status_error(status, message):
     (404, 'audio route not found', False),
     (429, 'audio quota', False),
     (500, 'audio decoder crashed', False),
+    (413, 'audio payload too large', False),
+    (400, 'audio request size exceeds the limit', False),
 ])
 def test_is_audio_rejection(status, message, expected):
     assert is_audio_rejection(_status_error(status, message)) is expected
@@ -133,31 +135,69 @@ def test_call_llm_sends_text_only_on_a_provider_without_an_encoder():
     assert messages == [{'role': 'user', 'content': 'the prompt'}]
 
 
-@pytest.mark.parametrize('failover_provider,keeps_audio', [
-    (PROVIDER_ANTHROPIC, False), (PROVIDER_OPENROUTER, True)])
-def test_failover_route_without_an_encoder_gets_text_only(failover_provider, keeps_audio):
-    route = llm_route.Route(
-        phase='review', provider_key=failover_provider, model_id='fo-model',
+def _failover_route(provider):
+    return llm_route.Route(
+        phase='review', provider_key=provider, model_id='fo-model',
         base_url='http://127.0.0.1:11434/v1', slot='failover', credential_slot='failover',
-        account_id=llm_route.account_identity(failover_provider, 'http://127.0.0.1:11434/v1'))
+        account_id=llm_route.account_identity(provider, 'http://127.0.0.1:11434/v1'))
+
+
+def _outage():
+    return openai.APIConnectionError(request=httpx.Request('POST', 'http://example.com'))
+
+
+@pytest.mark.parametrize('failover_provider', [PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER])
+def test_failover_never_carries_audio(failover_provider):
     seen = []
 
-    def ledger(client, kwargs, model, **_):
-        seen.append((model, kwargs['messages']))
-        if model != 'fo-model':
-            raise openai.APIConnectionError(request=httpx.Request('POST', 'http://example.com'))
-        return {'content': 'ok'}
+    def ladder(client, model, kwargs, retries, slot, provider):
+        seen.append(kwargs['messages'])
+        return {'content': 'ok'}, None
 
-    with patch.object(failover, 'is_configured', return_value=True), \
-            patch.object(failover, 'trigger', return_value=True), \
-            patch.object(llm_call, '_failover_route', return_value=route), \
+    messages = [{'role': 'user', 'content': user_content('p', [CLIP], PROVIDER_OPENROUTER)}]
+    with patch.object(failover, 'trigger', return_value=True), \
+            patch.object(llm_call, '_failover_route', return_value=_failover_route(failover_provider)), \
             patch.object(llm_call, 'client_for_route', return_value=MagicMock()), \
-            patch.object(llm_call, '_sleep_before_retry', return_value=True), \
+            patch.object(llm_call, 'get_llm_timeout', return_value=1.0), \
+            patch.object(llm_call, 'get_llm_max_retries', return_value=0):
+        response, error = llm_call._dispatch_on_failover(
+            ladder, {'messages': messages}, _outage(), target='llm:primary', phase='review',
+            provider_key=PROVIDER_OPENROUTER, credential_slot='primary', model='m',
+            slug='example-podcast', episode_id='a1b2c3d4e5f6', call_label='t')
+    assert error is None and seen == [[{'role': 'user', 'content': 'p'}]]
+
+
+def _audio_call(ledger, retries=2, **overrides):
+    with patch.object(failover, 'is_configured', return_value=True), \
+            patch.object(failover, 'trigger', return_value=True) as trigger, \
+            patch.object(llm_call, '_failover_route', return_value=_failover_route(PROVIDER_OPENROUTER)), \
+            patch.object(llm_call, 'client_for_route', return_value=MagicMock()), \
+            patch.object(llm_call, '_sleep_before_retry', return_value=True) as sleep, \
             patch.object(llm_call, 'get_llm_timeout', return_value=1.0), \
             patch.object(llm_call, 'get_llm_max_retries', return_value=0), \
-            patch.object(llm_call, '_ledger_call_once', side_effect=ledger):
-        response, error = _call(MagicMock(), audio=[CLIP])
+            patch.object(llm_call, '_ledger_call_once', side_effect=ledger) as once:
+        result = _call(MagicMock(), max_retries=retries, **overrides)
+    return result, once, trigger, sleep
+
+
+def test_audio_attempt_is_one_dispatch_with_no_retry_or_failover():
+    def ledger(client, kwargs, model, **_):
+        raise _outage()
+
+    (response, error), once, trigger, sleep = _audio_call(ledger, audio=[CLIP])
+    assert response is None and error is not None
+    assert once.call_count == 1
+    trigger.assert_not_called()
+    sleep.assert_not_called()
+
+
+def test_text_only_call_keeps_retries_and_failover():
+    def ledger(client, kwargs, model, **_):
+        if model != 'fo-model':
+            raise _outage()
+        return {'content': 'ok'}
+
+    (response, error), once, trigger, _ = _audio_call(ledger)
     assert error is None and response == {'content': 'ok'}
-    primary_messages, failover_messages = seen[0][1], seen[-1][1]
-    assert isinstance(primary_messages[0]['content'], list)
-    assert isinstance(failover_messages[0]['content'], list) is keeps_audio
+    assert once.call_count > 3
+    trigger.assert_called_once()
