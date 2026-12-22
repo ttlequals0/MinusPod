@@ -40,7 +40,8 @@ class FakeAbs(RecordingFake):
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch, ac, (
             'list_podcast_libraries', 'list_library_feed_urls', 'create_podcast', 'get_item_episode_urls',
-            'get_queued_download_urls', 'download_episodes', 'update_feed_url', 'delete_item'))
+            'get_queued_download_urls', 'download_episodes', 'update_feed_url', 'update_max_episodes', 'delete_item',
+            'get_podcast_for_trim', 'delete_episode'))
         self.items = {}
         self.counter = 0
         self.libraries = [{'id': 'lib_p', 'name': 'Podcasts', 'folders': [{'id': 'fol_1', 'path': '/podcasts'}]}]
@@ -52,9 +53,10 @@ class FakeAbs(RecordingFake):
         return Result(True, 200, 'ok', '', [{'id': i, 'feedUrl': v['feed_url']} for i, v in self.items.items()])
 
     def _create_podcast(self, library_id, folder_id, path, metadata, keep=0):
+        """Audiobookshelf 3.0.0 starts every podcast with no limit, whatever the request asks for."""
         self.counter += 1
         item_id = f'li_{self.counter}'
-        self.items[item_id] = {'feed_url': metadata['feedUrl'], 'episodes': [], 'queued': [], 'path': path, 'keep': keep,
+        self.items[item_id] = {'feed_url': metadata['feedUrl'], 'episodes': [], 'queued': [], 'path': path, 'keep': 0,
                                'metadata': metadata}
         return Result(True, 200, 'ok', '', item_id)
 
@@ -83,8 +85,29 @@ class FakeAbs(RecordingFake):
         item['feed_url'] = feed_url
         return Result(True, 200, 'ok')
 
+    def _update_max_episodes(self, item_id, keep):
+        item = self._item(item_id)
+        if not item:
+            return Result(False, 404, 'not_found', 'x')
+        item['keep'] = keep
+        return Result(True, 200, 'ok')
+
     def _delete_item(self, item_id):
         return Result(True, 200, 'ok') if self.items.pop(item_id, None) else Result(False, 404, 'not_found', 'x')
+
+    def _get_podcast_for_trim(self, item_id):
+        item = self._item(item_id)
+        if not item:
+            return Result(False, 404, 'not_found', 'x')
+        return Result(True, 200, 'ok', '', {'limit': item['limit'], 'downloading': bool(item['queued']),
+                                            'episodes': [dict(e) for e in item['stored']]})
+
+    def _delete_episode(self, item_id, episode_id):
+        item = self._item(item_id)
+        if not item or episode_id not in stored(self, item_id):
+            return Result(False, 404, 'not_found', 'x')
+        item['stored'] = [e for e in item['stored'] if e['id'] != episode_id]
+        return Result(True, 200, 'ok')
 
     def pushed_urls(self):
         return [e['enclosure']['url'] for a in self.args('download_episodes') for e in a[1]]
@@ -671,6 +694,208 @@ def test_tick_with_work_takes_the_lock(db, abs_, monkeypatch):
     assert seen.locks == 1
 
 
+# ---- episode limit on existing podcasts ----
+
+def limit(db, keep, update=True):
+    db.set_setting('abs_max_episodes_to_keep', str(keep), is_default=False)
+    db.set_setting('abs_update_max_episodes', 'true' if update else 'false', is_default=False)
+
+
+def synced(db, abs_, slug=SLUG, eid=EP1, **kwargs):
+    """A feed with one episode handed over; returns its item id and forgets the calls made so far."""
+    feed(db, slug, **kwargs)
+    episode(db, eid, slug=slug)
+    assert sync.reconcile(db)['ok']
+    abs_.calls.clear()
+    return next(r['library_item_id'] for r in db.abs_podcast_rows() if r['slug'] == slug)
+
+
+def applied(db, slug=SLUG):
+    return next(r['max_episodes_to_keep'] for r in db.abs_podcast_rows() if r['slug'] == slug)
+
+
+def test_a_changed_limit_is_not_sent_while_the_switch_is_off(db, abs_):
+    synced(db, abs_)
+    limit(db, 5, update=False)
+    outcome = sync.reconcile(db)
+    assert abs_.calls == [] and outcome['updated'] == 0 and applied(db) is None
+
+
+def test_turning_the_switch_on_sends_the_limit_once_to_a_created_podcast(db, abs_):
+    limit(db, 5, update=False)
+    item_id = synced(db, abs_)
+    assert abs_.items[item_id]['keep'] == 0
+    limit(db, 5)
+    outcome = sync.reconcile(db)
+    assert abs_.calls == [('update_max_episodes', (item_id, 5))] and outcome['updated'] == 1
+    assert abs_.items[item_id]['keep'] == 5 and applied(db) == 5
+    abs_.calls.clear()
+    assert sync.reconcile(db)['updated'] == 0 and abs_.calls == []
+
+
+def test_a_podcast_created_while_the_switch_is_on_gets_the_limit_on_the_next_pass(db, abs_):
+    limit(db, 5)
+    item_id = synced(db, abs_)
+    sync.reconcile(db)
+    assert abs_.calls == [('update_max_episodes', (item_id, 5))]
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_an_adopted_podcast_gets_the_limit(db, abs_):
+    abs_.items['li_old'] = {'feed_url': f'{BASE}/{SLUG}', 'episodes': [], 'queued': [], 'keep': 40}
+    limit(db, 5)
+    assert synced(db, abs_) == 'li_old' and abs_.items['li_old']['keep'] == 40
+    sync.reconcile(db)
+    assert abs_.calls == [('update_max_episodes', ('li_old', 5))] and abs_.items['li_old']['keep'] == 5
+
+
+def test_a_changed_limit_is_sent_and_zero_removes_it(db, abs_):
+    item_id = synced(db, abs_)
+    for keep in (5, 8, 0):
+        limit(db, keep)
+        abs_.calls.clear()
+        assert sync.reconcile(db)['updated'] == 1
+        assert abs_.calls == [('update_max_episodes', (item_id, keep))] and applied(db) == keep
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_a_limit_set_in_audiobookshelf_stays_until_the_number_changes(db, abs_):
+    item_id = synced(db, abs_)
+    limit(db, 5)
+    sync.reconcile(db)
+    abs_.items[item_id]['keep'] = 99
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == [] and abs_.items[item_id]['keep'] == 99
+    limit(db, 6)
+    sync.reconcile(db)
+    assert abs_.items[item_id]['keep'] == 6
+
+
+def test_a_number_changed_while_the_switch_was_off_is_sent_when_it_is_on_again(db, abs_):
+    item_id = synced(db, abs_)
+    limit(db, 5)
+    sync.reconcile(db)
+    abs_.calls.clear()
+    limit(db, 5, update=False)
+    sync.reconcile(db)
+    limit(db, 5)
+    sync.reconcile(db)
+    assert abs_.calls == []
+    limit(db, 8, update=False)
+    sync.reconcile(db)
+    assert abs_.calls == []
+    limit(db, 8)
+    sync.reconcile(db)
+    assert abs_.calls == [('update_max_episodes', (item_id, 8))]
+
+
+def test_feeds_that_are_not_synced_keep_their_limit_until_they_are(db, abs_):
+    excluded = synced(db, abs_)
+    db.set_setting('abs_sync_local', 'true', is_default=False)
+    unticked = synced(db, abs_, slug=OTHER, eid=EP2, feed_type='local')
+    db.update_podcast(SLUG, abs_sync_excluded=1)
+    db.set_setting('abs_sync_local', 'false', is_default=False)
+    limit(db, 5)
+    outcome = sync.reconcile(db)
+    assert outcome['ok'] and abs_.calls == []
+    db.update_podcast(SLUG, abs_sync_excluded=0)
+    db.set_setting('abs_sync_local', 'true', is_default=False)
+    sync.reconcile(db)
+    assert sorted(abs_.args('update_max_episodes')) == sorted([(excluded, 5), (unticked, 5)])
+
+
+def test_a_feed_waiting_for_deletion_is_not_sent_the_limit(db, abs_):
+    synced(db, abs_)
+    conn = db.get_connection()
+    conn.execute("UPDATE podcasts SET deletion_requested_at = '2026-06-02T00:00:00Z' WHERE slug = ?", (SLUG,))
+    conn.commit()
+    limit(db, 5)
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_a_limit_update_for_a_vanished_item_forgets_it_and_the_next_episode_recreates_it(db, abs_):
+    synced(db, abs_)
+    abs_.items.clear()
+    limit(db, 5)
+    outcome = sync.reconcile(db)
+    assert outcome['ok'] and outcome['updated'] == 0 and db.abs_podcast_rows() == []
+    assert db.abs_counts()['episodes'] == 1
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == []
+    episode(db, EP2)
+    assert sync.reconcile(db)['created'] == 1
+    sync.reconcile(db)
+    assert abs_.items['li_2']['keep'] == 5
+
+
+def test_a_failed_limit_update_is_retried_and_does_not_block_other_feeds(db, abs_):
+    first = synced(db, abs_)
+    second = synced(db, abs_, slug=OTHER, eid=EP2, title='Other Podcast')
+    limit(db, 5)
+    abs_.fail['update_max_episodes'] = lambda a: Result(False, 500, 'retry', 'HTTP 500') if a[0] == first else None
+    sync.audiobookshelf_tick(db)
+    assert db.get_setting('abs_last_error') == f'server_unreachable:{SLUG}' and db.get_setting('abs_next_attempt_at')
+    assert (applied(db), applied(db, OTHER)) == (None, 5) and abs_.items[second]['keep'] == 5
+    abs_.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert abs_.calls == []
+    abs_.fail.clear()
+    db.set_setting('abs_next_attempt_at', (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), is_default=False)
+    sync.audiobookshelf_tick(db)
+    assert abs_.calls == [('update_max_episodes', (first, 5))] and applied(db) == 5
+    assert db.get_setting('abs_last_error') is None
+
+
+def test_an_auth_error_on_a_limit_update_stops_the_pass(db, abs_):
+    synced(db, abs_)
+    synced(db, abs_, slug=OTHER, eid=EP2, title='Other Podcast')
+    limit(db, 5)
+    abs_.fail['update_max_episodes'] = lambda a: Result(False, 403, 'auth', 'admin')
+    assert sync.reconcile(db)['detail'] == 'token_refused'
+    assert abs_.names() == ['update_max_episodes'] and db.get_setting('abs_next_attempt_at') is None
+
+
+def test_a_feed_url_and_a_limit_that_are_both_due_count_as_one_updated_podcast(db, abs_, monkeypatch):
+    item_id = synced(db, abs_)
+    monkeypatch.setenv('BASE_URL', 'https://moved.example.com')
+    limit(db, 5)
+    outcome = sync.reconcile(db)
+    assert abs_.names() == ['update_feed_url', 'update_max_episodes'] and outcome['updated'] == 1
+    assert abs_.items[item_id]['feed_url'] == f'https://moved.example.com/{SLUG}' and abs_.items[item_id]['keep'] == 5
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == []
+
+
+def test_a_limit_that_fails_after_the_feed_url_was_fixed_is_the_only_thing_retried(db, abs_, monkeypatch):
+    item_id = synced(db, abs_)
+    monkeypatch.setenv('BASE_URL', 'https://moved.example.com')
+    limit(db, 5)
+    abs_.fail['update_max_episodes'] = lambda a: Result(False, 500, 'retry', 'HTTP 500')
+    outcome = sync.reconcile(db)
+    assert not outcome['ok'] and outcome['updated'] == 1
+    abs_.fail.clear()
+    abs_.calls.clear()
+    sync.reconcile(db)
+    assert abs_.calls == [('update_max_episodes', (item_id, 5))]
+
+
+def test_a_vanished_item_gets_no_limit_request_after_its_feed_url_request(db, abs_, monkeypatch):
+    synced(db, abs_)
+    abs_.items.clear()
+    monkeypatch.setenv('BASE_URL', 'https://moved.example.com')
+    limit(db, 5)
+    assert sync.reconcile(db)['ok']
+    assert abs_.names() == ['update_feed_url'] and db.abs_podcast_rows() == []
+
+
 # ---- address: local or remote (Culvert) ----
 
 KEY = 'k' * 64
@@ -782,3 +1007,360 @@ def test_resetting_the_address_fixes_every_feed_url(db, abs_):
     episode(db, EP2)
     sync.reconcile(db)
     assert abs_.pushed_urls()[-1] == remote_episode(new, EP2)
+
+
+# ---- applying each podcast's episode limit ----
+
+DAY = 86_400_000
+T0 = 1_700_000_000_000
+
+
+@pytest.fixture
+def limited(db, abs_):
+    """Sync with the limit option on and one podcast at its limit of 3; the podcast's episodes are abs1 to abs3."""
+    db.set_setting('abs_enforce_episode_limit', 'true', is_default=False)
+    db.set_setting('abs_identity', f'{SERVER}\nlib_p', is_default=False)  # else the first pass forgets stock()'s history
+    feed(db)
+    stock(abs_, 'li_1', SLUG, limit=3, days=[1, 2, 3], sent_by=db)
+    return abs_
+
+
+def stock(abs_, item_id, slug, limit, days, sent_by=None):
+    """Old episodes abs<day>; with sent_by (the db) they carry MinusPod URLs and count as handed over, else a foreign URL."""
+    if sent_by:
+        sent_by.abs_record_pushed(slug, [f'old{day}' for day in days])
+    abs_.items[item_id] = {'feed_url': f'{BASE}/{slug}', 'episodes': [], 'queued': [], 'limit': limit, 'stored': [
+        {'id': f'abs{day}', 'title': f'Old {day}', 'published_at': T0 + day * DAY,
+         'url': url(f'old{day}', slug) if sent_by else f'https://cdn.example.com/{day}.mp3'} for day in days]}
+
+
+def arrive(abs_, item_id='li_1', day=9):
+    """Finish every queued download; the episodes get the publish day, or none for None."""
+    item = abs_.items[item_id]
+    for u in item['queued']:
+        item['episodes'].append(u)
+        item['stored'].append({'id': f'new-{sync.episode_key(u)[1]}', 'title': 'New', 'url': u,
+                               'published_at': None if day is None else T0 + day * DAY})
+    item['queued'] = []
+
+
+def stored(abs_, item_id='li_1'):
+    return [e['id'] for e in abs_.items[item_id]['stored']]
+
+
+def deliver(db, abs_, *eids, day=9, slug=SLUG, item_id='li_1'):
+    """One pass that sends the episodes, then their arrival in Audiobookshelf."""
+    for eid in eids:
+        episode(db, eid, slug=slug)
+    assert sync.reconcile(db)['pushed'] == len(eids)
+    arrive(abs_, item_id, day)
+
+
+def test_limit_option_off_deletes_nothing_and_reads_nothing(db, limited):
+    db.set_setting('abs_enforce_episode_limit', 'false', is_default=False)
+    deliver(db, limited, EP1)
+    limited.calls.clear()
+    assert sync.reconcile(db)['trimmed'] == 0
+    assert limited.calls == [] and len(stored(limited)) == 4
+
+
+def test_oldest_episode_goes_once_the_new_one_has_arrived(db, limited, caplog):
+    caplog.set_level(logging.INFO, logger='audiobookshelf_sync')
+    deliver(db, limited, EP1)
+    assert 'delete_episode' not in limited.names()
+    out = sync.reconcile(db)
+    assert out['ok'] and out['trimmed'] == 1
+    assert limited.args('delete_episode') == [('li_1', 'abs1')]
+    assert stored(limited) == ['abs2', 'abs3', f'new-{EP1}']
+    assert any('abs1' in r.getMessage() and SLUG in r.getMessage() and r.levelno == logging.INFO for r in caplog.records)
+
+
+def test_episodes_not_sent_by_minuspod_are_never_deleted(db, limited):
+    stock(limited, 'li_1', SLUG, limit=3, days=[1, 2, 3])  # foreign URLs
+    deliver(db, limited, EP1)
+    out = sync.reconcile(db)
+    assert out['ok'] and out['trimmed'] == 0
+    assert 'delete_episode' not in limited.names() and len(stored(limited)) == 4
+    assert db.abs_pending_trims(['subscribed']) == []
+
+
+def test_a_minuspod_shaped_url_that_was_never_recorded_as_sent_is_kept(db, limited):
+    stock(limited, 'li_1', SLUG, limit=3, days=[1, 2, 3], sent_by=db)
+    limited.items['li_1']['limit'] = 2
+    limited.items['li_1']['stored'][0]['url'] = url('f6a1b2c3d4e5')  # not in abs_pushed
+    deliver(db, limited, EP1)
+    sync.reconcile(db)
+    assert limited.args('delete_episode') == [('li_1', 'abs2')] and 'abs1' in stored(limited)
+
+
+def test_a_url_of_another_feed_does_not_make_an_episode_ours(db, limited):
+    db.abs_record_pushed(OTHER, ['f6a1b2c3d4e5'])
+    limited.items['li_1']['limit'] = 2
+    limited.items['li_1']['stored'][0]['url'] = url('f6a1b2c3d4e5', slug=OTHER)
+    db.abs_record_pushed(SLUG, ['f6a1b2c3d4e5'])
+    deliver(db, limited, EP1)
+    sync.reconcile(db)
+    assert 'abs1' in stored(limited) and 'abs2' not in stored(limited)
+
+
+def test_an_episode_minuspod_did_not_send_is_not_counted_and_not_deleted(db, limited):
+    limited.items['li_1']['limit'] = 1
+    limited.items['li_1']['stored'][0]['url'] = 'https://cdn.example.com/1.mp3'
+    deliver(db, limited, EP1)
+    assert sync.reconcile(db)['trimmed'] == 2
+    assert limited.args('delete_episode') == [('li_1', 'abs2'), ('li_1', 'abs3')]
+    assert stored(limited) == ['abs1', f'new-{EP1}'] and db.abs_pending_trims(['subscribed']) == []
+
+
+def foreign(abs_, *days, item_id='li_1'):
+    """Episodes Audiobookshelf got from elsewhere, one per day."""
+    abs_.items[item_id]['stored'].extend(
+        {'id': f'ext{day}', 'title': f'Ext {day}', 'published_at': T0 + day * DAY, 'url': f'https://cdn.example.com/e{day}.mp3'}
+        for day in days)
+
+
+def test_foreign_episodes_above_the_limit_do_not_cost_minuspod_its_episodes(db, limited):
+    limited.items['li_1']['limit'] = 4
+    limited.items['li_1']['stored'] = limited.items['li_1']['stored'][:2]  # abs1, abs2 sent by MinusPod
+    foreign(limited, 3, 4, 5, 6, 7)
+    deliver(db, limited, EP1, day=8)
+    assert sync.reconcile(db)['trimmed'] == 0
+    deliver(db, limited, EP2, day=9)
+    assert sync.reconcile(db)['trimmed'] == 0
+    assert 'delete_episode' not in limited.names() and len(stored(limited)) == 9
+    assert db.abs_pending_trims(['subscribed']) == []
+
+
+def test_only_the_excess_of_minuspod_episodes_goes_oldest_first_and_foreign_ones_stay(db, limited):
+    limited.items['li_1']['limit'] = 2
+    foreign(limited, 0, 2, 8)
+    deliver(db, limited, EP1, day=9)  # sent: abs1, abs2, abs3, new-EP1 -> excess 2
+    assert sync.reconcile(db)['trimmed'] == 2
+    assert limited.args('delete_episode') == [('li_1', 'abs1'), ('li_1', 'abs2')]
+    assert sorted(stored(limited)) == sorted(['abs3', f'new-{EP1}', 'ext0', 'ext2', 'ext8'])
+
+
+def test_the_newest_episode_counts_when_minuspod_sent_it_but_is_never_deleted(db, limited):
+    limited.items['li_1']['limit'] = 1
+    deliver(db, limited, EP1, day=0)  # sent: 4, so excess 3; the delivered one and the newest (abs3) are kept
+    assert sync.reconcile(db)['trimmed'] == 2
+    assert limited.args('delete_episode') == [('li_1', 'abs1'), ('li_1', 'abs2')]
+    assert stored(limited) == ['abs3', f'new-{EP1}']
+    limited.calls.clear()
+    sync.reconcile(db)
+    assert limited.calls == []
+
+
+def test_a_trim_with_nothing_eligible_is_cleared_and_not_retried(db, limited):
+    for ep in limited.items['li_1']['stored']:
+        ep['url'] = f'https://cdn.example.com/{ep["id"]}.mp3'
+    deliver(db, limited, EP1)
+    sync.reconcile(db)
+    assert db.abs_pending_trims(['subscribed']) == []
+    limited.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert limited.calls == []
+
+
+def test_a_trim_is_done_once_and_the_deleted_episode_is_not_sent_again(db, limited):
+    deliver(db, limited, EP1, day=4)
+    sync.reconcile(db)
+    deliver(db, limited, EP2, day=5)
+    sync.reconcile(db)
+    deliver(db, limited, EP3, day=6)
+    sync.reconcile(db)
+    limited.items['li_1']['limit'] = 1
+    episode(db, 'd4e5f6a1b2c3')
+    sync.reconcile(db)
+    arrive(limited, day=7)
+    sync.reconcile(db)
+    assert stored(limited) == ['new-d4e5f6a1b2c3']
+    limited.items['li_1']['episodes'] = [limited.pushed_urls()[-1]]
+    limited.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert limited.calls == [] and db.abs_counts()['episodes'] == 7
+
+
+@pytest.mark.parametrize('limit', [0, 4, 10])
+def test_no_limit_or_a_podcast_within_it_loses_nothing(db, limited, limit):
+    db.set_setting('abs_max_episodes_to_keep', '1', is_default=False)  # only the podcast's own limit counts
+    limited.items['li_1']['limit'] = limit
+    deliver(db, limited, EP1)
+    assert sync.reconcile(db)['trimmed'] == 0
+    assert 'delete_episode' not in limited.names() and db.abs_pending_trims(['subscribed']) == []
+
+
+def test_undated_episodes_are_neither_counted_nor_deleted(db, limited):
+    limited.items['li_1']['stored'].insert(0, {'id': 'undated', 'title': 'x', 'published_at': None, 'url': ''})
+    deliver(db, limited, EP1, day=None)
+    assert sync.reconcile(db)['trimmed'] == 0
+    deliver(db, limited, EP2)
+    assert sync.reconcile(db)['trimmed'] == 1
+    assert stored(limited) == ['undated', 'abs2', 'abs3', f'new-{EP1}', f'new-{EP2}']
+
+
+def test_a_just_delivered_old_episode_stays_until_the_next_delivery(db, limited):
+    deliver(db, limited, EP1, day=0)
+    sync.reconcile(db)
+    assert stored(limited) == ['abs2', 'abs3', f'new-{EP1}']
+    deliver(db, limited, EP2, day=9)
+    sync.reconcile(db)
+    assert stored(limited) == ['abs2', 'abs3', f'new-{EP2}']
+
+
+def test_a_batch_larger_than_the_limit_keeps_the_batch_and_the_newest_episode(db, limited):
+    limited.items['li_1']['limit'] = 2
+    deliver(db, limited, EP1, EP2, EP3, day=0)
+    sync.reconcile(db)
+    assert stored(limited) == ['abs3', f'new-{EP1}', f'new-{EP2}', f'new-{EP3}']
+    limited.calls.clear()
+    sync.reconcile(db)
+    assert limited.calls == []
+
+
+def test_nothing_is_deleted_while_downloads_are_pending_and_the_trim_survives_a_restart(db, limited):
+    limited.items['li_1']['limit'] = 2
+    episode(db, EP1)
+    sync.reconcile(db)
+    limited.items['li_1']['stored'].append({'id': 'abs8', 'title': 'x', 'published_at': T0 + 8 * DAY, 'url': ''})
+    for _ in range(2):
+        out = sync.reconcile(db)
+        assert out['ok'] and out['trimmed'] == 0
+    assert 'delete_episode' not in limited.names()
+    db.get_connection().close()
+    db._local.connection = None
+    arrive(limited)
+    assert sync.reconcile(db)['trimmed'] == 2
+    assert stored(limited) == ['abs3', 'abs8', f'new-{EP1}']
+
+
+def test_a_download_that_ends_during_the_read_is_seen_by_a_second_read(db, limited):
+    episode(db, EP1)
+    sync.reconcile(db)
+    first = limited._get_podcast_for_trim('li_1')
+    first.data['downloading'] = False
+    arrive(limited)
+    limited.fail['get_podcast_for_trim'] = lambda a: first if len(limited.args('get_podcast_for_trim')) == 1 else None
+    assert sync.reconcile(db)['trimmed'] == 1
+    assert len(limited.args('get_podcast_for_trim')) == 2
+
+
+def test_downloads_that_all_failed_trim_nothing(db, limited):
+    limited.items['li_1']['limit'] = 1
+    episode(db, EP1)
+    sync.reconcile(db)
+    limited.items['li_1']['queued'] = []
+    assert sync.reconcile(db)['trimmed'] == 0
+    assert len(stored(limited)) == 3 and db.abs_pending_trims(['subscribed']) == []
+
+
+def test_a_feed_that_was_just_sent_more_is_not_trimmed_in_that_pass(db, limited):
+    deliver(db, limited, EP1)
+    episode(db, EP2)
+    limited.calls.clear()
+    sync.reconcile(db)
+    assert limited.names() == ['get_item_episode_urls', 'get_queued_download_urls', 'download_episodes']
+
+
+def test_excluded_feed_and_unticked_kind_are_never_trimmed(db, limited):
+    deliver(db, limited, EP1)
+    limited.calls.clear()
+    db.update_podcast(SLUG, abs_sync_excluded=1)
+    sync.reconcile(db)
+    db.update_podcast(SLUG, abs_sync_excluded=0)
+    db.set_setting('abs_sync_subscribed', 'false', is_default=False)
+    sync.reconcile(db)
+    assert limited.calls == [] and len(stored(limited)) == 4
+
+
+def test_a_podcast_sync_does_not_manage_is_never_read_or_trimmed(db, limited):
+    stock(limited, 'li_foreign', 'foreign', limit=1, days=[1, 2, 3])
+    deliver(db, limited, EP1)
+    sync.reconcile(db)
+    assert {a[0] for a in limited.args('get_podcast_for_trim') + limited.args('delete_episode')} == {'li_1'}
+    assert len(stored(limited, 'li_foreign')) == 3
+
+
+def test_item_gone_drops_the_trim_without_an_error(db, limited):
+    deliver(db, limited, EP1)
+    limited.items.clear()
+    out = sync.reconcile(db)
+    assert out['ok'] and db.abs_pending_trims(['subscribed']) == []
+    assert db.abs_counts() == {'podcasts': 1, 'episodes': 4}
+
+
+def test_an_episode_that_is_already_gone_counts_as_done(db, limited):
+    deliver(db, limited, EP1)
+    limited.fail['delete_episode'] = lambda a: Result(False, 404, 'not_found', 'x')
+    out = sync.reconcile(db)
+    assert out['ok'] and out['trimmed'] == 0 and db.abs_pending_trims(['subscribed']) == []
+
+
+@pytest.mark.parametrize('call,result,code', [
+    ('delete_episode', Result(False, 500, 'retry', 'HTTP 500'), 'trim_failed'),
+    ('delete_episode', Result(False, None, 'retry', 'request failed'), 'trim_failed'),
+    ('delete_episode', Result(False, 403, 'auth', 'x'), 'trim_refused'),
+    ('get_podcast_for_trim', Result(False, 200, 'malformed', 'x'), 'trim_failed'),
+    ('get_podcast_for_trim', Result(False, None, 'retry', 'request failed'), 'trim_failed'),
+])
+def test_a_failed_trim_delays_only_its_own_podcast(db, limited, call, result, code):
+    feed(db, OTHER, title='Other Podcast')
+    stock(limited, 'li_2', OTHER, limit=3, days=[1, 2, 3], sent_by=db)
+    episode(db, EP1)
+    episode(db, EP2, slug=OTHER)
+    sync.reconcile(db)
+    arrive(limited)
+    arrive(limited, 'li_2')
+    limited.fail[call] = lambda a: result if a[0] == 'li_1' else None
+    out = sync.reconcile(db)
+    assert not out['ok'] and out['detail'] == f'{code}:{SLUG}' and out['trimmed'] == 1
+    assert len(stored(limited)) == 4 and len(stored(limited, 'li_2')) == 3
+    assert len(limited.args('delete_episode')) == (2 if call == 'delete_episode' else 1)
+    assert sync.status(db)['state'] == 'error' and sync.status(db)['lastError'] == f'{code}:{SLUG}'
+    assert db.get_setting('abs_next_attempt_at') is None and db.get_setting('abs_last_error') is None
+    limited.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert limited.calls == []  # waits for its retry
+    episode(db, EP3, slug=OTHER)
+    sync.audiobookshelf_tick(db)
+    assert limited.pushed_urls() == [url(EP3, slug=OTHER)]  # sending goes on meanwhile
+    limited.fail.clear()
+    sync.reconcile(db)  # a manual run ignores the retry delay
+    assert len(stored(limited)) == 3 and sync.status(db)['lastError'] is None
+
+
+def test_a_large_trim_is_split_and_the_podcast_is_read_again_between_batches(db, limited, monkeypatch):
+    monkeypatch.setattr(sync, 'TRIM_BATCH', 2)
+    stock(limited, 'li_1', SLUG, limit=2, days=[1, 2, 3, 4, 5], sent_by=db)
+    deliver(db, limited, EP1)
+    assert sync.reconcile(db)['trimmed'] == 2
+    limited.items['li_1']['limit'] = 3
+    assert sync.reconcile(db)['trimmed'] == 1
+    assert stored(limited) == ['abs4', 'abs5', f'new-{EP1}'] and db.abs_pending_trims(['subscribed']) == []
+
+
+def test_an_episode_found_in_the_queue_is_trimmed_for_as_well(db, limited):
+    """The answer to an earlier hand-over got lost, so the episode is found queued rather than sent."""
+    episode(db, EP1)
+    limited.items['li_1']['queued'] = [url(EP1)]
+    sync.reconcile(db)
+    arrive(limited)
+    assert sync.reconcile(db)['trimmed'] == 1
+
+
+def test_a_delivered_episode_is_recognised_under_its_remote_address(db, limited):
+    culvert_on(db)
+    db.set_setting('abs_address', 'remote', is_default=False)
+    limited.items['li_1']['feed_url'] = remote_feed(remote_address(db))
+    deliver(db, limited, EP1, day=0)
+    reset_identity(db)
+    sync.reconcile(db)
+    assert stored(limited) == ['abs2', 'abs3', f'new-{EP1}']
+
+
+def test_idle_tick_with_the_option_on_makes_no_requests(db, limited):
+    deliver(db, limited, EP1)
+    sync.reconcile(db)
+    limited.calls.clear()
+    sync.audiobookshelf_tick(db)
+    assert limited.calls == []

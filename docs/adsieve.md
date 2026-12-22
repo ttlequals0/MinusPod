@@ -66,7 +66,7 @@ does not return. Clicking outside it does nothing. An instance that already
 holds AdSieve patterns, or has synced before, sees a prompt saying AdSieve has a
 new server.
 
-You can change the choice later under Settings, AdSieve (Beta):
+You can change the choice later under Settings, AdSieve:
 
 - From Neither, or from no answer, to either receiving choice, the next sync
   downloads every pattern again.
@@ -337,7 +337,7 @@ or unreachable server does not fail a vote.
   submission the button is gone and the tab shows the result.
 - Header button by choice: with Receive and contribute it opens the flow. With
   Receive patterns, Neither, or no answer yet, it opens a short explanation with a
-  button to Settings, AdSieve (Beta).
+  button to Settings, AdSieve.
 - The Share tab appears only with Receive and contribute, for your own patterns
   and AdSieve patterns you edited.
 - Nothing is sent on its own. The header button only checks and opens the review;
@@ -347,7 +347,7 @@ or unreachable server does not fail a vote.
 
 ## Statistics
 
-The Stats page has an AdSieve (Beta) section, built from records on this
+The Stats page has an AdSieve section, built from records on this
 instance. Nothing is sent to compute it, and it ignores the date and podcast
 filters.
 

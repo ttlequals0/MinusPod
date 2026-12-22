@@ -7,7 +7,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('culvert_startup_test_', reset_storage=True)
+_test_data_dir = bootstrap('culvert_startup_test_')
 
 import culvert_lifecycle  # noqa: E402
 import main_app  # noqa: E402

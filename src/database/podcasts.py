@@ -683,7 +683,7 @@ class PodcastMixin:
             "(SELECT id FROM podcasts WHERE slug = ?)", (slug,))
 
         # An excluded feed's Audiobookshelf entry is not ours to remove: forget it with the feed.
-        for table in ('abs_podcasts', 'abs_pushed'):
+        for table in ('abs_podcasts', 'abs_pushed', 'abs_pending_trims'):
             conn.execute(
                 f"DELETE FROM {table} WHERE slug = ? AND EXISTS "  # noqa: S608
                 "(SELECT 1 FROM podcasts WHERE slug = ? AND abs_sync_excluded = 1)", (slug, slug))

@@ -16,8 +16,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap(
-    'segment_rerender_test_', passphrase='segment-rerender-test-passphrase',
-    reset_storage=True)
+    'segment_rerender_test_', passphrase='segment-rerender-test-passphrase')
 
 from audio_processor import AudioProcessor
 from werkzeug.security import generate_password_hash

@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "design:sync": "node scripts/sync-design-guide.mjs",
-    "design:check": "node scripts/sync-design-guide.mjs --check",
+    "design:check": "node scripts/sync-design-guide.mjs --check && node ../admin-dashboard/scripts/sync-themes.mjs --check",
     "test:browser": "playwright test"
   },
   "dependencies": {

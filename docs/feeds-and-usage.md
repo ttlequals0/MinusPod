@@ -93,7 +93,7 @@ Both variables apply to feed source URLs only (adding, editing, importing and re
 
 ### When episodes appear in the feed
 
-A subscribed feed lists an episode as soon as MinusPod discovers it, before it is processed. The enclosure points at MinusPod, so playing or downloading an episode that is not processed yet starts processing on demand, even on a feed with auto-process off. The app gets HTTP 503 with a `Retry-After` header until the cut is ready, then the file. See [How It Works > Processing Queue](how-it-works.md#processing-queue).
+A subscribed feed lists an episode as soon as MinusPod discovers it, before it is processed. The enclosure points at MinusPod, so playing or downloading an episode that is not processed yet starts processing on demand, even on a feed with auto-process off. The app gets HTTP 503 with a `Retry-After` header until the cut is ready, then the file. A pass-through episode usually skips the wait, because MinusPod streams the publisher's MP3 to the first request while it saves the file. [Workflows](workflows.md) lists the cases that still wait. See [How It Works > Processing Queue](how-it-works.md#processing-queue).
 
 | Setting | Where | Effect |
 |---|---|---|
@@ -164,6 +164,31 @@ A served feed keeps each episode's `itunes:episodeType` (`full`, `bonus` or
 `trailer`) from the source feed, so a player can tell a trailer from a full
 episode. A value outside those three is left out. The type is kept for episodes
 that have dropped out of the source feed.
+
+## Tags from the source feed
+
+A served feed keeps every source feed tag that MinusPod does not generate
+itself, on the channel and on each episode. That includes `itunes:season`,
+`itunes:title`, `podcast:season`, `podcast:person`, `dc:creator`, categories, custom
+namespaces and the rest, with their attributes and nested elements. A player can then group
+episodes by season and show the same credits as in the source feed.
+
+MinusPod writes some tags itself, so they are not copied. On the channel those are
+the title, link, description, language, artwork, build date, generator and
+`podcast:locked`. On an episode they are the title, link, description, `guid`,
+`pubDate`, enclosure, `content:encoded`, `itunes:summary`, `itunes:duration`,
+`itunes:episode`, `itunes:episodeType`, `itunes:explicit`, `itunes:image` and the
+transcript and chapters links. A `guid` keeps its `isPermaLink` attribute, so an ID
+that is not a URL is not served as a link.
+
+Tags that point at the original audio or at the original feed are removed, and so
+are tags from namespaces a browser would execute, such as XHTML and SVG.
+[Podcasting 2.0](podcasting-2.0.md#deliberately-stripped) lists them with the reasons.
+
+- An episode keeps at most 64 KiB of extra tags. A larger set is left out for that episode.
+- Episodes that have left the source feed keep the tags stored at the last refresh.
+- A refresh that sees an episode with no extra tags, or more than the limit, clears the tags stored for it.
+- An episode stored before this behavior shows no extra tags until the next refresh, and only gets them if it is still in the source feed.
 
 ## LLM Cost and Model-Usage Stats API
 

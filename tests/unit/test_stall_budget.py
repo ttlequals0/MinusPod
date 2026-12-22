@@ -18,9 +18,14 @@ TRUST = URLTrust.OPERATOR_CONFIGURED
 @pytest.fixture
 def stalled_session():
     release = threading.Event()
+
+    def block(*a, **k):
+        release.wait()  # unbounded: a timeout would free the host budget mid-test and hand late.close() a bool
+        return None
+
     with patch('utils.safe_http._RevalidatingSession') as session:
-        session.return_value.get.side_effect = lambda *a, **k: release.wait(5) and None
-        session.return_value.head.side_effect = lambda *a, **k: release.wait(5) and None
+        session.return_value.get.side_effect = block
+        session.return_value.head.side_effect = block
         yield release
     release.set()
 

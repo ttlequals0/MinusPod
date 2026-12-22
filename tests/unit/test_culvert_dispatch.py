@@ -10,7 +10,7 @@ from flask import Response, request
 from tests.app_bootstrap import bootstrap
 from utils.episode_paths import episode_relative_path
 
-_test_data_dir = bootstrap('culvert_dispatch_test_', reset_storage=True, passphrase='culvert-dispatch-pass')
+_test_data_dir = bootstrap('culvert_dispatch_test_', passphrase='culvert-dispatch-pass')
 
 import config  # noqa: E402
 import culvert_dispatch as cd  # noqa: E402
@@ -394,6 +394,15 @@ def test_generator_app_that_starts_its_response_lazily():
 
 # ---- access log -------------------------------------------------------------
 
+def test_access_line_redacts_credentials_before_truncation(caplog):
+    caplog.set_level(logging.INFO, logger='gunicorn.access')
+    body(call('/' + 'x' * 480 + KEY, headers={'user-agent': 'x' * 170 + KEY}))
+    lines = [r.getMessage() for r in caplog.records if r.name == 'gunicorn.access']
+    assert len(lines) == 1
+    assert KEY[:20] not in lines[0]
+    assert lines[0].count('[redacted-feed-key]') == 2
+
+
 def test_one_access_line_per_request_with_ip_and_no_key(caplog):
     caplog.set_level(logging.INFO, logger='gunicorn.access')
     cover = f'/{h(SLUG)}/cover-minuspod-{"d" * 8}-{KEY}.jpg'
@@ -495,3 +504,30 @@ def test_local_requests_are_unchanged(auth, public, name):
     expected = 200 if (not auth or valid) else 401
     assert feed.status_code == expected
     assert audio.status_code == expected
+
+
+def test_close_during_a_blocked_generator_body_closes_it_once_without_errors(caplog):
+    release, entered, closed = threading.Event(), threading.Event(), []
+
+    def body():
+        try:
+            entered.set()
+            release.wait(5)
+            yield b'late'
+        finally:
+            closed.append(1)
+
+    caplog.set_level(logging.DEBUG, logger='podcast.culvert')
+    resp = cd.DispatchResponse(200, source=(it := body()), iterable=it)
+    out = []
+    reader = threading.Thread(target=lambda: out.extend(resp))
+    reader.start()
+    assert entered.wait(5)
+    closer = threading.Thread(target=resp.close)
+    closer.start()
+    release.set()
+    closer.join(5)
+    reader.join(5)
+    assert not reader.is_alive() and not closer.is_alive()
+    assert closed == [1]
+    assert 'failed' not in caplog.text

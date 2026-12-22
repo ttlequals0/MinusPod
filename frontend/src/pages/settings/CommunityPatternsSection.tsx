@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
+import { Badge } from '../../components/Badge';
 import { SkeletonRows } from '../../components/Skeleton';
 import Checkbox from '../../components/Checkbox';
 import AdSieveConsentOptions from '../../components/AdSieveConsentOptions';
@@ -186,7 +187,13 @@ function CommunityPatternsSection() {
   const lastChanged = data?.lastChanged;
 
   return (
-    <CollapsibleSection title="AdSieve (Beta)" anchorId="adsieve">
+    <CollapsibleSection
+      title="AdSieve"
+      // Keeps the pre-badge title-derived key so stored collapse state survives.
+      storageKey="settings-section-adsieve-(beta)"
+      anchorId="adsieve"
+      headerRight={<Badge tone="primary">Beta</Badge>}
+    >
       {isLoading || !data ? (
         <SkeletonRows count={3} />
       ) : (

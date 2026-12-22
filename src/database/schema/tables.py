@@ -275,6 +275,8 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     chapters_regen_error TEXT,
     season_number INTEGER,
     episode_type TEXT,
+    itunes_explicit TEXT,
+    item_extras TEXT,
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,
@@ -1059,18 +1061,28 @@ TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
 )"""
 
 # Audiobookshelf sync: the podcast created per feed, and the episodes already handed over.
+# max_episodes_to_keep is the limit last sent to the existing podcast, NULL when none was.
 TABLE_DDL['abs_podcasts'] = """CREATE TABLE IF NOT EXISTS abs_podcasts (
     slug TEXT PRIMARY KEY,
     library_item_id TEXT NOT NULL,
     library_id TEXT NOT NULL,
     feed_url TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    max_episodes_to_keep INTEGER
 )"""
 TABLE_DDL['abs_pushed'] = """CREATE TABLE IF NOT EXISTS abs_pushed (
     slug TEXT NOT NULL,
     episode_id TEXT NOT NULL,
     pushed_at TEXT NOT NULL,
     PRIMARY KEY (slug, episode_id)
+)"""
+# Podcasts whose episode limit is still to be applied; episode_ids is the JSON list of episodes delivered since the last time.
+TABLE_DDL['abs_pending_trims'] = """CREATE TABLE IF NOT EXISTS abs_pending_trims (
+    slug TEXT PRIMARY KEY,
+    episode_ids TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT
 )"""
 
 # Cut ads a pattern matched, written once with the source at cut time; slug and episode are NULL after a delete.
@@ -1480,4 +1492,5 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['gpodder_pushed'] + """;
 """ + TABLE_DDL['abs_podcasts'] + """;
 """ + TABLE_DDL['abs_pushed'] + """;
+""" + TABLE_DDL['abs_pending_trims'] + """;
 """

@@ -12988,7 +12988,7 @@ paths:
       summary: Run an Audiobookshelf sync now
       description: >-
         Runs one pass: creates missing podcasts, hands over finished episodes, rewrites changed feed
-        URLs and handles deleted feeds. When sync is off or blocked the call returns 200 with ran
+        URLs, handles deleted feeds and, with enforceEpisodeLimit on, applies episode limits. When sync is off or blocked the call returns 200 with ran
         false and the reason in detail. Rate limited to 10 per minute.
       operationId: syncAudiobookshelfNow
       responses:
@@ -12998,7 +12998,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ran, ok, detail, created, pushed, updated, removed]
+                required: [ran, ok, detail, created, pushed, updated, removed, trimmed]
                 properties:
                   ran: { type: boolean }
                   ok: { type: boolean }
@@ -13009,6 +13009,7 @@ paths:
                   pushed: { type: integer, description: Episodes handed over for download. }
                   updated: { type: integer, description: Podcast feed URLs rewritten. }
                   removed: { type: integer, description: Library items removed for deleted feeds. }
+                  trimmed: { type: integer, description: Episodes deleted to apply an episode limit. }
               example:
                 ran: true
                 ok: true
@@ -13017,6 +13018,7 @@ paths:
                 pushed: 2
                 updated: 0
                 removed: 0
+                trimmed: 0
         '409':
           description: A sync is already running
           content:
@@ -17126,12 +17128,14 @@ components:
         syncSubscribed: { type: boolean }
         syncYoutube: { type: boolean }
         syncLocal: { type: boolean }
-        maxEpisodesToKeep: { type: integer, minimum: 0, maximum: 1000, description: '0 keeps every episode. Passed to Audiobookshelf when a podcast is created.' }
+        maxEpisodesToKeep: { type: integer, minimum: 0, maximum: 1000, description: '0 keeps every episode. Passed to Audiobookshelf when a podcast is created, where Audiobookshelf 3.0.0 ignores it. updateMaxEpisodes sends it to existing podcasts.' }
+        updateMaxEpisodes: { type: boolean, description: 'Send maxEpisodesToKeep to every synced podcast that was last sent another number, or none. It overwrites a limit set in Audiobookshelf.' }
+        enforceEpisodeLimit: { type: boolean, description: 'After synced episodes have arrived, delete the oldest episodes and their files from each podcast that is over the limit set on it in Audiobookshelf. The limit counts only episodes MinusPod sent. Other episodes are left alone and are not counted.' }
         removeOnDelete: { type: boolean, description: Remove the library item (never its files) when its feed is deleted in MinusPod. }
         address: { type: string, enum: [local, remote], description: 'Which feed addresses are pushed. remote pushes the Culvert addresses; while Culvert is not active nothing is created, fixed or removed and status.warning is culvert_inactive.' }
     AudiobookshelfSettings:
       type: object
-      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, removeOnDelete, address, feedAuthEnabled, status, defaults]
+      required: [enabled, serverUrl, libraryId, folderId, apiKeyConfigured, syncSubscribed, syncYoutube, syncLocal, maxEpisodesToKeep, updateMaxEpisodes, enforceEpisodeLimit, removeOnDelete, address, feedAuthEnabled, status, defaults]
       properties:
         enabled: { type: boolean }
         serverUrl: { type: string }
@@ -17142,6 +17146,8 @@ components:
         syncYoutube: { type: boolean }
         syncLocal: { type: boolean }
         maxEpisodesToKeep: { type: integer }
+        updateMaxEpisodes: { type: boolean }
+        enforceEpisodeLimit: { type: boolean }
         removeOnDelete: { type: boolean }
         address: { type: string, enum: [local, remote] }
         feedAuthEnabled:
@@ -17182,6 +17188,8 @@ components:
             syncYoutube: { type: boolean }
             syncLocal: { type: boolean }
             maxEpisodesToKeep: { type: integer }
+            updateMaxEpisodes: { type: boolean }
+            enforceEpisodeLimit: { type: boolean }
             removeOnDelete: { type: boolean }
             address: { type: string }
     CulvertSettings:
@@ -19965,6 +19973,12 @@ components:
         - $ref: '#/components/schemas/EpisodeSummary'
         - type: object
           properties:
+            episodeNumber:
+              type: [integer, 'null']
+              description: Episode number. Edited on a local feed; on a subscribed feed it is the source's itunes:episode, or null.
+            seasonNumber:
+              type: [integer, 'null']
+              description: Season number. Edited on a local feed; on a subscribed feed it is the source's itunes:season, or null.
             originalUrl:
               type: string
               format: uri

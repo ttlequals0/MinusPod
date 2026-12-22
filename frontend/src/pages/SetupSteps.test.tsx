@@ -23,8 +23,8 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ refreshStatus: mock
 
 vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light' }) }));
 vi.mock('../api/setup', () => ({ SETUP_STATE_QUERY_KEY: ['setup', 'state'], ...mocks }));
-vi.mock('../api/culvert', () => ({
-  CULVERT_QUERY_KEY: ['culvertSettings'],
+vi.mock('../api/culvert', async (orig) => ({
+  ...(await orig<typeof import('../api/culvert')>()),
   culvertRefetchInterval: () => false,
   getCulvertSettings: () => mocks.getCulvertSettings(),
   enableCulvert: () => mocks.enableCulvert(),
@@ -70,6 +70,37 @@ describe('SetupSteps', () => {
     expect(culvert.checked).toBe(true);
     expect(screen.getByRole('radio', { name: /Local network only/ })).toBeTruthy();
     expect(screen.getByText('Step 1 of 2')).toBeTruthy();
+  });
+
+  it('blocks Culvert while availability is pending', async () => {
+    mocks.getCulvertSettings.mockReturnValue(new Promise(() => {}));
+    renderSteps(state());
+    const option = screen.getByRole('radio', { name: /Culvert relay/ }) as HTMLInputElement;
+    expect(option.disabled).toBe(true);
+    await userEvent.click(option);
+    expect(screen.queryByRole('button', { name: 'Turn on Culvert and continue' })).toBeNull();
+    expect(mocks.enableCulvert).not.toHaveBeenCalled();
+    expect(screen.getByText('Checking availability...')).toBeTruthy();
+  });
+
+  it.each(['default', 'app'] as const)('reports availability errors without blaming encryption (%s)', async (source) => {
+    mocks.getCulvertSettings.mockRejectedValue(new Error('Unavailable'));
+    renderSteps(state({ baseUrl: { value: 'http://localhost:8000', source } }));
+    expect(await screen.findByText('Could not load Culvert settings. Reload to try again.')).toBeTruthy();
+    expect((screen.getByRole('radio', { name: /Culvert relay/ }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText(/Needs secret encryption/)).toBeNull();
+    expect(mocks.enableCulvert).not.toHaveBeenCalled();
+  });
+
+  it('invalidates cached addresses and settings after enabling Culvert', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    renderSteps(macState());
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on Culvert and continue' }));
+    await screen.findByRole('button', { name: 'Finish' });
+    for (const key of [['feeds'], ['feed'], ['settings'], ['episode'], ['status'], ['setup', 'state'], ['gpodderSettings'], ['audiobookshelfSettings']]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+    }
+    invalidate.mockRestore();
   });
 
   it('keeps the app address as the local address on the Mac', async () => {

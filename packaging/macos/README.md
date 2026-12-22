@@ -1,12 +1,16 @@
 # macOS app packaging
 
-Builds a self-contained Apple silicon (arm64, macOS 14 or later) `MinusPod.app` and a DMG. The app (`launcher/`) shows in the Dock and the menu bar and starts the bundled Python server on port 8000. The server binds all interfaces by default, and only `127.0.0.1` when "Allow Other Devices on My Network" is off. The web UI shows in the app's own window; clicking the Dock icon reopens it, and closing it leaves the server running. "Open in Browser" in the menu uses the default browser instead. When "Allow Other Devices on My Network" is off and Culvert is on, "Add to My Phone" opens the Feeds page in the default browser, where each feed has a QR button for its remote address. While Culvert is on, "Keep Mac Awake for Culvert" (on by default) holds off idle system sleep, never display sleep; the launcher polls the server for the Culvert state every 30 s and asks it to reconnect after a wake or a network change.
+Builds a self-contained Apple silicon app (arm64, macOS 14 or later) and DMG. `MinusPod.app` starts the bundled Python server on port 8000 and appears in the Dock and menu bar. The server binds all interfaces unless "Allow Other Devices on My Network" is off, when it binds `127.0.0.1`.
+
+The web UI opens in the app. Clicking the Dock icon reopens it; closing the window leaves the server running. Quitting stops it. "Open in Browser" uses the default browser. With network access off and Culvert on, "Add to My Phone" opens the web UI; open Feeds for remote-address QR buttons.
+
+"Keep Mac Awake for Culvert" is on by default. While Culvert is on, it prevents idle system sleep, but allows display sleep. It does not prevent forced sleep or serve feeds while the Mac is off. The launcher polls Culvert every 30 s and requests reconnect on wake or network changes. See [Culvert](../../docs/culvert.md) for setup, privacy, address rotation, backups and troubleshooting.
 
 ## Scripts
 
 | Script | What it does |
 |---|---|
-| `versions.env` | Pinned versions and SHA-256 checksums for every downloaded source and runtime |
+| `versions.env` | Pinned component versions and checksums; Deno and yt-dlp checksums come from their releases |
 | `build_ffmpeg.sh` | Builds static `ffmpeg` and `ffprobe` (LGPL) and a static libmp3lame into `dist/macos-cache/prefix` |
 | `build_chromaprint.sh` | Builds `libchromaprint.dylib` (vDSP FFT) and `fpcalc` linked against the static ffmpeg libraries |
 | `build_app.sh` | Assembles `dist/MinusPod.app`: Python runtime, dependencies, app files, frontend, tools, launcher, icon (built from `AppIcon.png`), `Info.plist` |

@@ -41,7 +41,7 @@ async function mockApi(page: Page, abs: object, opts: Opts = {}) {
     else if (p === '/settings/audiobookshelf/libraries') {
       if (opts.libraries === 'fail') return route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"Could not reach the server"}' });
       body = opts.libraries === 'empty' ? { libraries: [] } : libraries;
-    } else if (p === '/settings/audiobookshelf/sync') body = { ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0 };
+    } else if (p === '/settings/audiobookshelf/sync') body = { ran: true, ok: true, detail: 'ok', created: 2, pushed: 5, updated: 1, removed: 0, trimmed: 0 };
     else if (p === '/feeds/example-podcast' && req.method() === 'PATCH') {
       const patch = req.postDataJSON();
       opts.patches?.push(patch);
@@ -70,6 +70,7 @@ test('off by default', async ({ page }) => {
   await mockApi(page, audiobookshelfSettings);
   const section = await openSection(page);
   await expect(section.getByRole('switch', { name: 'Enable Audiobookshelf sync' })).toHaveAttribute('aria-checked', 'false');
+  await expect(section.getByRole('switch', { name: 'Apply the episode limit to synced episodes' })).toHaveAttribute('aria-checked', 'false');
   await expect(section.getByText('Save the server URL and API key first.')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Sync now' })).toBeDisabled();
   expect(await noOverflow(page)).toBe(true);
@@ -88,6 +89,21 @@ test('configured and idle with the library loaded', async ({ page }) => {
   await expectTargets(page, section);
   await capture(page, section, 'b-configured-top');
   await capture(page, section, 'b-configured-bottom', 'Feeds to sync');
+});
+
+test('the limit update switch sits under the episode limit', async ({ page }) => {
+  await mockApi(page, configured);
+  const section = await openSection(page);
+  const toggle = section.getByRole('switch', { name: 'Update the limit on existing podcasts' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await expect(section.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+  expect(await noOverflow(page)).toBe(true);
+  await expectTargets(page, section);
+  await capture(page, section, 'b-limit-switch', 'Update the limit on existing podcasts');
 });
 
 test('a library with several folders shows the folder select', async ({ page }) => {

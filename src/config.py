@@ -2028,7 +2028,8 @@ MLX_WHISPER_MODEL_REPOS = {
 
 PARAKEET_MODEL_NAME = 'nemo-parakeet-tdt-0.6b-v3'
 PARAKEET_MODEL_REPO = 'istupakov/parakeet-tdt-0.6b-v3-onnx'  # Hub repo onnx-asr maps the model name to
-PARAKEET_MODEL_RECHECK_SECONDS = 7 * 86400  # Online model check at most weekly
+# Commit of tag onnx-asr-v0.13; main's INT8 export garbles transcripts on some CPUs (onnx-asr#193)
+PARAKEET_MODEL_REVISION = '96a516af41686ac16739edcdf3f3292d8cab5789'
 PARAKEET_MODEL_RETRY_SECONDS = 3600  # Per-process wait after a failed check
 PARAKEET_MODEL_PROBE_TIMEOUT_SECONDS = 10
 PARAKEET_MODEL_DISK_MARGIN_BYTES = 256 * 1024 * 1024  # Free space beyond a second copy before an update

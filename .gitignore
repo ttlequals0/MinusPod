@@ -156,6 +156,7 @@ yarn-error.log*
 yarn.lock
 static/
 !frontend/demo/static/
+!admin-dashboard/static/
 
 
 # Sensitive files
@@ -214,3 +215,4 @@ superpowers/
 .worktrees/
 # Vendored AdSieve contract fixtures; "no_secret" names a server state, not a credential
 !tests/fixtures/adsieve/**
+!admin-dashboard/static/**/*.png

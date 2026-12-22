@@ -13,6 +13,7 @@ import { sortFeeds } from '../../utils/feedSort';
 import { getSettings, updateSettings, regenerateFeedKey } from '../../api/settings';
 import { feedsQueryOptions, regenerateAllFeeds } from '../../api/feeds';
 import { getApiErrorCode, getErrorMessage } from '../../api/client';
+import { CULVERT_QUERY_KEY } from '../../api/culvert';
 import { useCulvertSettings } from '../../hooks/useCulvertSettings';
 import { GPODDER_QUERY_KEY, getGpodderSettings } from '../../api/gpodder';
 import { ConfirmModal } from '../../components/Modal';
@@ -86,6 +87,8 @@ function AuthenticatedFeedsSection() {
     queryClient.invalidateQueries({ queryKey: ['settings'] });
     queryClient.invalidateQueries({ queryKey: ['feeds'] });
     queryClient.invalidateQueries({ queryKey: ['episode'] });
+    queryClient.invalidateQueries({ queryKey: ['feed'] });
+    queryClient.invalidateQueries({ queryKey: CULVERT_QUERY_KEY });
   };
 
   const toggleMutation = useMutation({

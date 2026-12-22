@@ -219,6 +219,8 @@ SEED_SNAPSHOT = {
     'abs_sync_youtube': 'true',
     'abs_sync_local': 'false',
     'abs_max_episodes_to_keep': '0',
+    'abs_update_max_episodes': 'false',
+    'abs_enforce_episode_limit': 'false',
     'abs_remove_on_delete': 'false',
     'abs_address': 'local',
     'culvert_enabled': 'false',

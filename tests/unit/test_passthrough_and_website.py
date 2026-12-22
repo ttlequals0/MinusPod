@@ -11,7 +11,7 @@ os.environ.setdefault('SECRET_KEY', 'test-secret')
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import main_app.feeds as feeds_mod
 import main_app.processing as processing
@@ -81,7 +81,7 @@ class TestPassthroughEpisode:
         transcriber.check_audio_availability.assert_called_once_with(
             'https://example.com/ep1.mp3', user_agent='Feed/2.0')
         transcriber.download_audio.assert_called_once_with(
-            'https://example.com/ep1.mp3', user_agent='Feed/2.0')
+            'https://example.com/ep1.mp3', user_agent='Feed/2.0', stream=ANY)
         transcriber.transcribe_chunked.assert_not_called()
         move.assert_called_once_with('/tmp/pt.mp3', '/data/pt/episodes/ep1.mp3')
         # Assets from any earlier interrupted run must not be served next
@@ -128,7 +128,7 @@ class TestPassthroughEpisode:
 
         assert result is True
         transcriber.download_audio.assert_called_once_with(
-            'https://example.com/ep1.mp3', user_agent='Feed/9')
+            'https://example.com/ep1.mp3', user_agent='Feed/9', stream=ANY)
         assert _run_passthrough.importer.call_args.kwargs['outcome'] == {
             'download_user_agent': 'Refused/1', 'fallback_user_agent': 'Feed/9'}
         chapters.assert_called_once_with(

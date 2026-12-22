@@ -6,7 +6,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-bootstrap('passthrough_assets_test_', reset_storage=True)
+bootstrap('passthrough_assets_test_')
 
 from main_app import db, storage  # noqa: E402
 from main_app.pipeline import passthrough_assets  # noqa: E402

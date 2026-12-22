@@ -35,17 +35,22 @@ final class ServerController {
         }
         // Stopping a leftover server takes seconds, so keep it off the main thread.
         cleaningUp = true
+        let cleanupGeneration = generation
         setState(.starting)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             Self.stopOrphanedServer(port: port)
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.finishCleanup(port: port) }
+                MainActor.assumeIsolated { self?.finishCleanup(port: port, generation: cleanupGeneration) }
             }
         }
     }
 
-    private func finishCleanup(port: Int) {
+    private func finishCleanup(port: Int, generation requestedGeneration: Int) {
         cleaningUp = false
+        guard generation == requestedGeneration else {
+            if !intentionalStop { start() }
+            return
+        }
         guard Self.portIsFree(port) else {
             setState(.stopped)
             onPortBusy?(port)
@@ -71,6 +76,7 @@ final class ServerController {
     func restart() {
         stop { [weak self] in
             self?.restartTimes.removeAll()
+            self?.intentionalStop = false
             self?.start()
         }
     }

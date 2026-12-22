@@ -14,7 +14,8 @@ URL = '/api/v1/settings/audiobookshelf'
 FULL = {
     'enabled': True, 'serverUrl': 'https://abs.example.com', 'libraryId': 'lib_p', 'folderId': 'fol_1',
     'syncSubscribed': False, 'syncYoutube': False, 'syncLocal': True,
-    'maxEpisodesToKeep': 25, 'removeOnDelete': True, 'address': 'remote',
+    'maxEpisodesToKeep': 25, 'updateMaxEpisodes': True, 'enforceEpisodeLimit': True, 'removeOnDelete': True,
+    'address': 'remote',
 }
 
 
@@ -55,6 +56,8 @@ def test_get_shape_defaults_and_conformance(app_client, db):
     body = resp.get_json()
     assert body['enabled'] is False and body['apiKeyConfigured'] is False
     assert body['syncSubscribed'] is True and body['syncLocal'] is False and body['maxEpisodesToKeep'] == 0
+    assert body['updateMaxEpisodes'] is False and body['defaults']['updateMaxEpisodes'] is False
+    assert body['enforceEpisodeLimit'] is False and body['defaults']['enforceEpisodeLimit'] is False
     assert body['removeOnDelete'] is False and body['feedAuthEnabled'] is False
     assert body['status']['state'] == 'off' and body['status']['counts'] == {'podcasts': 0, 'episodes': 0}
     assert body['defaults']['maxEpisodesToKeep'] == 0
@@ -113,7 +116,13 @@ def test_enabling_records_the_enable_time_only_on_the_transition(app_client, db)
 def test_put_clears_error_and_retry_delay(app_client, db):
     db.set_setting('abs_next_attempt_at', '2999-01-01T00:00:00Z')
     db.set_setting('abs_last_error', 'token_refused')
+    db.create_podcast('trim-podcast', 'https://example.com/trim.xml')
+    db.abs_save_podcast('trim-podcast', 'li_1', 'lib_p', 'https://x/trim-podcast')
+    db.abs_record_pushed('trim-podcast', ['e1'], trim=True)
+    db.abs_delay_trim('trim-podcast', 'trim_refused', '2999-01-01T00:00:00Z')
     assert _put(app_client, {'maxEpisodesToKeep': 9}).status_code == 200
+    trim = db.abs_pending_trims(['subscribed'])[0]
+    assert trim['next_attempt_at'] is None and trim['last_error'] is None and trim['episode_ids'] == {'e1'}
     assert db.get_setting('abs_next_attempt_at') is None and db.get_setting('abs_last_error') is None
 
 
@@ -128,6 +137,8 @@ def test_put_clears_error_and_retry_delay(app_client, db):
     ({'enabled': 'yes'}, 'enabled'),
     ({'syncLocal': 1}, 'syncLocal'),
     ({'removeOnDelete': 'no'}, 'removeOnDelete'),
+    ({'updateMaxEpisodes': 1}, 'updateMaxEpisodes'),
+    ({'enforceEpisodeLimit': 1}, 'enforceEpisodeLimit'),
     ({'maxEpisodesToKeep': True}, 'maxEpisodesToKeep'),
     ({'maxEpisodesToKeep': 1001}, 'maxEpisodesToKeep'),
     ({'maxEpisodesToKeep': -1}, 'maxEpisodesToKeep'),
@@ -249,7 +260,7 @@ def test_libraries_route(app_client, db, monkeypatch):
 
 
 def test_sync_route(app_client, db, monkeypatch):
-    out = {'ran': True, 'ok': True, 'detail': 'ok', 'created': 1, 'pushed': 2, 'updated': 0, 'removed': 0}
+    out = {'ran': True, 'ok': True, 'detail': 'ok', 'created': 1, 'pushed': 2, 'updated': 0, 'removed': 0, 'trimmed': 0}
     monkeypatch.setattr(audiobookshelf_sync, 'reconcile', lambda d: out)
     resp = _post(app_client, '/sync')
     assert resp.status_code == 200 and resp.get_json() == out
