@@ -25,7 +25,7 @@ export function audioProbeText(probe: ReviewerAudioProbe): string {
   const when = probe.checkedAt ? ` Checked ${formatDateTime(probe.checkedAt)}.` : '';
   switch (probe.state) {
     case 'heard': return `${who} heard the test clips.${when}`;
-    case 'deaf': return `${who} did not count the beeps in the test clips, so no audio is sent.${when}`;
+    case 'deaf': return `${who} did not tell silence from a tone in the test clips, so no audio is sent.${when}`;
     case 'rejected': return `${who} refused the test audio, so no audio is sent.${when}`;
     case 'error': return `The test could not finish for ${who}, so no audio is sent. Try again.${when}`;
     default: return 'Not tested for the current review model. Audio is sent only after a test passes.';

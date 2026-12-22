@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import random
 import wave
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -25,23 +26,12 @@ def _route(provider=PROVIDER_OPENROUTER, model='audio-model', base_url='https://
                  slot='primary', credential_slot='primary', account_id=None)
 
 
-def count_beeps(wav_b64):
-    """Count runs of loud samples in a base64 wav, like a model that hears."""
+def clip_kind(wav_b64):
+    """'tone' when the base64 wav has loud samples, else 'silent', like a model that hears."""
     with wave.open(io.BytesIO(base64.b64decode(wav_b64))) as w:
         frames = w.readframes(w.getnframes())
-    samples = [int.from_bytes(frames[i:i + 2], 'little', signed=True) for i in range(0, len(frames), 2)]
-    runs, loud_for, quiet_for = 0, 0, 10_000
-    for value in samples:
-        if abs(value) > 2000:
-            loud_for += 1
-            quiet_for = 0
-            if loud_for == 200:
-                runs += 1
-        else:
-            quiet_for += 1
-            if quiet_for > 400:
-                loud_for = 0
-    return runs
+    peak = max(abs(int.from_bytes(frames[i:i + 2], 'little', signed=True)) for i in range(0, len(frames), 2))
+    return 'tone' if peak > 2000 else 'silent'
 
 
 def _audio_data(kwargs):
@@ -50,14 +40,16 @@ def _audio_data(kwargs):
 
 
 class HearingClient:
-    def __init__(self, answer=None):
+    def __init__(self, answer=None, finish_reason=None):
         self.calls = []
         self.answer = answer
+        self.finish_reason = finish_reason
 
     def messages_create(self, **kwargs):
         self.calls.append(kwargs)
-        count = count_beeps(_audio_data(kwargs))
-        return MagicMock(content=self.answer if self.answer is not None else f'{count}')
+        kind = clip_kind(_audio_data(kwargs))
+        content = self.answer if self.answer is not None else kind.upper()
+        return MagicMock(content=content, finish_reason=self.finish_reason)
 
 
 @pytest.fixture
@@ -68,11 +60,23 @@ def db(preserve_setting):
     return database
 
 
-def test_generated_clips_hold_the_stated_number_of_beeps():
-    assert count_beeps(base64.b64encode(reviewer_audio._beep_wav(2))) == 2
-    assert count_beeps(base64.b64encode(reviewer_audio._beep_wav(3))) == 3
-    with wave.open(io.BytesIO(reviewer_audio._beep_wav(3))) as w:
-        assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (16000, 1, 16000)
+def test_generated_clips_are_silent_or_one_tone():
+    for kind in ('silent', 'tone'):
+        wav = reviewer_audio._probe_wav(kind.upper())
+        assert clip_kind(base64.b64encode(wav)) == kind
+        with wave.open(io.BytesIO(wav)) as w:
+            assert (w.getframerate(), w.getnchannels()) == (16000, 1)
+            assert 1.5 <= w.getnframes() / 16000 <= 1.8
+
+
+@pytest.mark.parametrize('seed', range(200))
+def test_the_trial_set_always_holds_both_kinds(seed):
+    kinds = reviewer_audio._probe_kinds(random.Random(seed))
+    assert len(kinds) == 3 and set(kinds) == {'SILENT', 'TONE'}
+
+
+def test_the_trial_set_varies_between_runs():
+    assert len({tuple(reviewer_audio._probe_kinds(random.Random(s))) for s in range(50)}) > 1
 
 
 def test_a_model_that_hears_is_heard_and_stored(db):
@@ -80,24 +84,77 @@ def test_a_model_that_hears_is_heard_and_stored(db):
     view = reviewer_audio.run_probe(db, _route(), client=client)
     assert view['state'] == 'heard' and view['provider'] == PROVIDER_OPENROUTER
     assert view['model'] == 'audio-model' and view['checkedAt']
-    assert sorted(count_beeps(_audio_data(c)) for c in client.calls) == [2, 3]
+    assert len(client.calls) == 3
+    kinds = {clip_kind(_audio_data(c)) for c in client.calls}
+    assert kinds == {'silent', 'tone'}
     assert all(c['messages'][0]['content'][0]['text'] == reviewer_audio.PROBE_PROMPT for c in client.calls)
+    assert all(c['max_tokens'] == 2048 for c in client.calls)
     assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')['state'] == 'heard'
 
 
-def test_a_wrong_count_is_deaf_and_stored(db):
-    view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='2'))
+def test_one_wrong_answer_is_deaf_and_stored(db):
+    class OneWrong(HearingClient):
+        def messages_create(self, **kwargs):
+            response = super().messages_create(**kwargs)
+            if len(self.calls) == 2:
+                response.content = 'TONE' if response.content == 'SILENT' else 'SILENT'
+            return response
+
+    view = reviewer_audio.run_probe(db, _route(), client=OneWrong())
     assert view['state'] == 'deaf'
     assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')['state'] == 'deaf'
 
 
-def test_an_answer_with_no_digit_is_deaf(db):
-    assert reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='no idea'))['state'] == 'deaf'
+@pytest.mark.parametrize('word', ['SILENT', 'TONE'])
+def test_a_model_that_always_gives_one_answer_is_deaf(db, word):
+    for seed in range(20):
+        with patch('reviewer_audio.random', random.Random(seed)):
+            view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer=word))
+        assert view['state'] == 'deaf'
+
+
+@pytest.mark.parametrize('answer,right', [
+    ('tone', 'TONE'), ('  Silent. ', 'SILENT'), ('**TONE**', 'TONE'),
+    ('The clip contains a tone.', 'TONE'), ('"silent"', 'SILENT'),
+    ('Silence.', 'SILENT'), ('silence', 'SILENT'), ('Tones', 'TONE'), ('TONE\n', 'TONE'),
+    ('It is silent', 'SILENT'),
+])
+def test_the_answer_is_parsed_leniently(answer, right):
+    assert reviewer_audio._parse_probe_answer(answer) == right
+
+
+@pytest.mark.parametrize('answer', [
+    'no idea', 'SILENT or TONE', 'tone and silent', '', '   ', 'toned',
+    'No tone', 'not silent', 'silent tone', 'I cannot hear audio', "It isn't silent", 'never a tone',
+])
+def test_an_unparseable_answer_is_no_answer(answer):
+    assert reviewer_audio._parse_probe_answer(answer) is None
+
+
+def test_an_unparseable_answer_is_an_error_and_not_stored(db):
+    view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='no idea'))
+    assert view['state'] == 'error'
+    assert view['message'] == "The model's answer was not SILENT or TONE"
+    assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model') is None
+
+
+def test_a_truncated_unparseable_answer_says_the_tokens_ran_out(db):
+    view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='Let me think', finish_reason='length'))
+    assert view['state'] == 'error'
+    assert view['message'] == 'The model ran out of output tokens before answering'
+    assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model') is None
 
 
 def test_an_empty_answer_is_an_error_and_not_stored(db):
     view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='  '))
+    assert view['state'] == 'error' and 'empty' in view['message']
+    assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model') is None
+
+
+def test_an_empty_answer_cut_off_by_length_says_the_tokens_ran_out(db):
+    view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='', finish_reason='length'))
     assert view['state'] == 'error'
+    assert view['message'] == 'The model ran out of output tokens before answering'
     assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model') is None
 
 
@@ -154,7 +211,7 @@ def test_ensure_probe_reuses_a_fresh_result_and_probes_when_missing(db):
     client = HearingClient()
     reviewer_audio.ensure_probe(db, _route(), client=client)
     first = len(client.calls)
-    assert first == 2
+    assert first == 3
     assert reviewer_audio.ensure_probe(db, _route(), client=client)['state'] == 'heard'
     assert len(client.calls) == first
 
@@ -164,7 +221,7 @@ def test_a_changed_model_or_base_url_misses_the_cache(db):
     reviewer_audio.ensure_probe(db, _route(), client=client)
     reviewer_audio.ensure_probe(db, _route(model='other-model'), client=client)
     reviewer_audio.ensure_probe(db, _route(base_url='https://other.example.com/v1'), client=client)
-    assert len(client.calls) == 6
+    assert len(client.calls) == 9
 
 
 def test_a_result_older_than_seven_days_probes_again(db):
@@ -176,7 +233,7 @@ def test_a_result_older_than_seven_days_probes_again(db):
         entry['checkedAt'] = stale
     db.set_setting(reviewer_audio.PROBE_SETTING, json.dumps(entries), is_default=False)
     reviewer_audio.ensure_probe(db, _route(), client=client)
-    assert len(client.calls) == 4
+    assert len(client.calls) == 6
 
 
 def test_probe_payload_is_untested_until_a_probe_ran(db):
@@ -210,4 +267,4 @@ def test_the_store_keeps_only_the_newest_entries(db):
 def test_an_openai_compatible_route_is_probed_like_openrouter(db):
     client = HearingClient()
     view = reviewer_audio.run_probe(db, _route(provider=PROVIDER_OPENAI_COMPATIBLE), client=client)
-    assert view['state'] == 'heard' and len(client.calls) == 2
+    assert view['state'] == 'heard' and len(client.calls) == 3

@@ -277,21 +277,21 @@ def test_a_cancellation_is_not_swallowed(env, original):
             _review(_reviewer(), original)
 
 
-# ---- expected text-only reasons: INFO, no marker field ----
+# ---- expected text-only reasons: no marker field; disabled and no_original log at DEBUG ----
 
-@pytest.mark.parametrize('setup,reason,path_ok', [
-    (lambda env: env.update(enabled=False), 'disabled', True),
-    (lambda env: env.update(probe='deaf'), 'unsupported', True),
-    (lambda env: None, 'no_original', False),
+@pytest.mark.parametrize('setup,reason,path_ok,level', [
+    (lambda env: env.update(enabled=False), 'disabled', True, logging.DEBUG),
+    (lambda env: env.update(probe='deaf'), 'unsupported', True, logging.INFO),
+    (lambda env: None, 'no_original', False, logging.DEBUG),
 ])
-def test_expected_reasons_log_at_info_and_store_nothing(env, original, caplog, setup, reason, path_ok):
+def test_expected_reasons_log_quietly_and_store_nothing(env, original, caplog, setup, reason, path_ok, level):
     setup(env)
     fake = _scripted((_resp(CONFIRMED), None))
-    with patch('ad_reviewer.call_llm_for_window', fake), caplog.at_level(logging.INFO):
+    with patch('ad_reviewer.call_llm_for_window', fake), caplog.at_level(logging.DEBUG):
         result = _review(_reviewer(), original if path_ok else None)
     assert result.verdicts[0].audio_review is None
     (line,) = _audio_records(caplog)
-    assert line.levelno == logging.INFO and f'audio=none reason={reason}' in line.message
+    assert line.levelno == level and f'audio=none reason={reason}' in line.message
     assert 'audio' not in fake.calls[0] and 'Audio:' not in fake.calls[0]['prompt']
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 

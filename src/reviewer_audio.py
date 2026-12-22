@@ -26,8 +26,14 @@ PROBE_SETTING = 'reviewer_audio_probe'
 PROBE_TTL_SECONDS = 7 * 24 * 3600
 PROBE_MAX_ENTRIES = 16
 PROBE_TIMEOUT_SECONDS = 60.0
-PROBE_PROMPT = 'How many separate beeps are in this clip? Answer with one digit.'
-PROBE_BEEP_COUNTS = (2, 3)
+PROBE_PROMPT = 'Is this audio clip SILENT or does it contain a TONE? Answer with one word: SILENT or TONE.'
+PROBE_TRIALS = 3
+PROBE_MAX_TOKENS = 2048
+PROBE_SILENT, PROBE_TONE = 'SILENT', 'TONE'
+PROBE_KINDS = (PROBE_SILENT, PROBE_TONE)
+PROBE_CLIP_SECONDS = 1.6
+PROBE_TONE_SECONDS = 0.8
+PROBE_PAD_SECONDS = (PROBE_CLIP_SECONDS - PROBE_TONE_SECONDS) / 2
 
 STATE_HEARD = 'heard'
 STATE_REJECTED = 'rejected'
@@ -49,10 +55,15 @@ REASON_REJECTED = 'rejected_at_runtime'
 REASON_EXTRACT_FAILED = 'extract_failed'
 REASON_PROVIDER_ERROR = 'provider_error'
 REASON_UNPARSEABLE = 'unparseable_response'
+REASON_DISABLED = 'disabled'
+REASON_NO_ORIGINAL = 'no_original'
+REASON_UNSUPPORTED = 'unsupported'
 
 _ffmpeg_slots = threading.BoundedSemaphore(MAX_FFMPEG_RUNS)
 _probe_lock = threading.Lock()
-_DIGIT_RE = re.compile(r'\d')
+_WORD_RE = re.compile(r"[a-z']+", re.IGNORECASE)
+_PROBE_WORDS = {'silent': PROBE_SILENT, 'silence': PROBE_SILENT, 'tone': PROBE_TONE, 'tones': PROBE_TONE}
+_NEGATORS = frozenset({'no', 'not', 'without', "isn't", 'isnt', 'never'})
 
 
 def route_parts(route, provider=None, model=None):
@@ -136,36 +147,52 @@ def probe_payload(db, route=None) -> dict:
     return _entry_view(entry, provider, model)
 
 
-def _beep_wav(count: int) -> bytes:
-    """One second of 16 kHz mono 16-bit audio holding `count` evenly spaced 200 ms, 880 Hz beeps."""
-    rate, beep = 16000, 3200
-    gap = (rate - count * beep) // (count + 1)
-    samples = bytearray()
-    for i in range(count):
-        samples += bytes(2 * gap)
-        for n in range(beep):
-            samples += int(12000 * math.sin(2 * math.pi * 880 * n / rate)).to_bytes(2, 'little', signed=True)
-    samples += bytes(2 * (rate - len(samples) // 2))
+def _probe_wav(kind: str) -> bytes:
+    """16 kHz mono 16-bit WAV: silence, or a centered 880 Hz tone between silent pads."""
+    rate = 16000
+    if kind == PROBE_TONE:
+        tone = b''.join(int(12000 * math.sin(2 * math.pi * 880 * n / rate)).to_bytes(2, 'little', signed=True)
+                        for n in range(int(PROBE_TONE_SECONDS * rate)))
+        pad = bytes(2 * int(PROBE_PAD_SECONDS * rate))
+        samples = pad + tone + pad
+    else:
+        samples = bytes(2 * int(PROBE_CLIP_SECONDS * rate))
     out = io.BytesIO()
     with wave.open(out, 'wb') as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
-        w.writeframes(bytes(samples))
+        w.writeframes(samples)
     return out.getvalue()
 
 
-def _ask_beeps(client, model, provider, count, timeout):
-    """The model's text answer for one beep clip."""
-    clip = AudioClip(_beep_wav(count), 'wav', 0.0, 1.0)
+def _probe_kinds(rng=random) -> list:
+    """Clip kinds for one probe run: at least one of each, so a constant answer cannot pass."""
+    kinds = list(PROBE_KINDS) + [rng.choice(PROBE_KINDS) for _ in range(PROBE_TRIALS - len(PROBE_KINDS))]
+    rng.shuffle(kinds)
+    return kinds
+
+
+def _parse_probe_answer(text: str):
+    """SILENT or TONE when the answer names exactly one kind and no negator, else None."""
+    words = [w.lower() for w in _WORD_RE.findall(text or '')]
+    found = {_PROBE_WORDS[w] for w in words if w in _PROBE_WORDS}
+    if len(found) != 1 or _NEGATORS.intersection(words):
+        return None
+    return found.pop()
+
+
+def _ask_probe(client, model, provider, kind, timeout):
+    """(text, finish_reason) the model gave for one probe clip."""
+    clip = AudioClip(_probe_wav(kind), 'wav', 0.0, PROBE_CLIP_SECONDS)
     response = client.messages_create(
-        model=model, max_tokens=256, system='', temperature=0.0, timeout=timeout,
+        model=model, max_tokens=PROBE_MAX_TOKENS, system='', temperature=0.0, timeout=timeout,
         messages=[{'role': 'user', 'content': user_content(PROBE_PROMPT, [clip], provider)}])
-    return getattr(response, 'content', '') or ''
+    return getattr(response, 'content', '') or '', getattr(response, 'finish_reason', None)
 
 
 def run_probe(db, route=None, client=None) -> dict:
-    """Send two tiny beep clips to the review route's model; store a heard, rejected or deaf result.
+    """Send three silent or tone clips to the review route's model; store a heard, rejected or deaf result.
 
     An error (timeout, 5xx, 429, network, auth, empty answer) is returned but never stored.
     """
@@ -185,13 +212,17 @@ def run_probe(db, route=None, client=None) -> dict:
     try:
         client = client or llm_route.client_for_route(route)
         timeout = min(get_llm_timeout(provider, _slot(route)), PROBE_TIMEOUT_SECONDS)
-        for count in random.sample(PROBE_BEEP_COUNTS, len(PROBE_BEEP_COUNTS)):
-            answer = _ask_beeps(client, model, provider, count, timeout)
-            digit = _DIGIT_RE.search(answer)
-            if digit is None and not answer.strip():
-                return finish(STATE_ERROR, 'The model returned an empty answer')
-            if digit is None or int(digit.group()) != count:
-                return finish(STATE_DEAF, 'The model answered but did not count the beeps')
+        for kind in _probe_kinds():
+            answer, finish_reason = _ask_probe(client, model, provider, kind, timeout)
+            parsed = _parse_probe_answer(answer)
+            if parsed is None:
+                if finish_reason in ('length', 'max_tokens'):
+                    return finish(STATE_ERROR, 'The model ran out of output tokens before answering')
+                if not answer.strip():
+                    return finish(STATE_ERROR, 'The model returned an empty answer')
+                return finish(STATE_ERROR, "The model's answer was not SILENT or TONE")
+            if parsed != kind:
+                return finish(STATE_DEAF, 'The model answered but did not tell silence from a tone')
     except STOP_EXCEPTIONS:
         raise
     except Exception as e:
@@ -389,17 +420,17 @@ class ReviewerAudioRun:
     def begin(self, route, provider, model, start, end) -> AudioAttempt:
         """Decide and build the clips for one candidate; never raises for an audio reason."""
         if not self.enabled:
-            return AudioAttempt(reason='disabled')
+            return AudioAttempt(reason=REASON_DISABLED)
         if not (self.original_path and os.path.exists(self.original_path)):
-            return AudioAttempt(reason='no_original')
+            return AudioAttempt(reason=REASON_NO_ORIGINAL)
         try:
             if not self._heard(route, provider, model):
-                return AudioAttempt(reason='unsupported')
+                return AudioAttempt(reason=REASON_UNSUPPORTED)
         except STOP_EXCEPTIONS:
             raise
         except Exception as e:
             logger.error('%s Reviewer audio capability check failed: %s', self._tag(), redact_error(e, 300))
-            return AudioAttempt(reason='unsupported')
+            return AudioAttempt(reason=REASON_UNSUPPORTED)
         try:
             ranges = plan_clips(start, end, self._padding, self._file_duration())
         except Exception as e:
@@ -460,7 +491,9 @@ class ReviewerAudioRun:
             logger.error('%s Reviewer audio=none reason=%s %s text-only review used; error: %s',
                          self._tag(), attempt.reason, seg, attempt.error or 'none')
         else:
-            logger.info('%s Reviewer audio=none reason=%s %s', self._tag(), attempt.reason, seg)
+            quiet = attempt.reason in (REASON_DISABLED, REASON_NO_ORIGINAL)
+            logger.log(logging.DEBUG if quiet else logging.INFO,
+                       '%s Reviewer audio=none reason=%s %s', self._tag(), attempt.reason, seg)
 
     def log_summary(self) -> None:
         if self.enabled:

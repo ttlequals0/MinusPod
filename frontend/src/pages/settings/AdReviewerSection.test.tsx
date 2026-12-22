@@ -192,7 +192,7 @@ describe('AdReviewerSection: audio review', () => {
 
   const states: [ReviewerAudioProbe['state'], RegExp][] = [
     ['heard', /^openai gpt-5 heard the test clips\. Checked /],
-    ['deaf', /^openai gpt-5 did not count the beeps in the test clips, so no audio is sent\. Checked /],
+    ['deaf', /^openai gpt-5 did not tell silence from a tone in the test clips, so no audio is sent\. Checked /],
     ['rejected', /^openai gpt-5 refused the test audio, so no audio is sent\. Checked /],
     ['error', /^The test could not finish for openai gpt-5, so no audio is sent\. Try again\. Checked /],
     ['untested', /^Not tested for the current review model\. Audio is sent only after a test passes\.$/],
