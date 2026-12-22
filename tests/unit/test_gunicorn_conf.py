@@ -222,3 +222,10 @@ def test_explicit_bind_only_on_feed_port_fails(monkeypatch):
 def test_explicit_bind_ignores_main_port_value(monkeypatch):
     binds = _bind_conf(monkeypatch, port="8010", feed="8010", bind="0.0.0.0:8000,0.0.0.0:8010").bind
     assert binds == ["0.0.0.0:8000", "0.0.0.0:8010"]
+
+
+@pytest.mark.parametrize("platform,expected", [("darwin", False), ("linux", None)])
+def test_sendfile_is_off_only_on_macos(monkeypatch, platform, expected):
+    monkeypatch.setattr(sys, "platform", platform)
+    mod = _load_conf(monkeypatch, 1, None)
+    assert getattr(mod, "sendfile", None) is expected
