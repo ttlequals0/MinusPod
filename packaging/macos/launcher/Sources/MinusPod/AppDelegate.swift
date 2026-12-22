@@ -9,15 +9,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pairingWindow = PairingWindowController()
     private let addressWatcher = AddressWatcher()
     private let culvert = CulvertMonitor()
+    private let updates = UpdateMonitor()
     private var statusItem: NSStatusItem?
     private var phoneItem = NSMenuItem()
     private let statusLine = NSMenuItem(title: "Starting...", action: nil, keyEquivalent: "")
+    private let updateItem = NSMenuItem(title: "Update available", action: nil, keyEquivalent: "")
     private let networkItem = NSMenuItem(title: "Allow Other Devices on My Network", action: #selector(toggleNetwork), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
     private let awakeItem = NSMenuItem(title: "Keep Mac Awake for Culvert", action: #selector(toggleKeepAwake), keyEquivalent: "")
     private var prefetchPercent: Int?
     private var openWhenReady = false
     private var terminating = false
+    private var confirmingQuit = false
+    private var skipQuitConfirmation = false
     private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.start()
         addressWatcher.start()
         culvert.start()
+        updates.start()
     }
 
     // Closing the window leaves the server running in the Dock and menu bar.
@@ -47,9 +52,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             server.killNow()
             return .terminateNow
         }
+        if confirmingQuit { return .terminateLater }
+        // A signal (logout, shutdown) never waits for an answer.
+        guard server.state == .running, !skipQuitConfirmation else { return shutDown() }
+        confirmingQuit = true
+        Task { [self] in
+            let count = await UpdateAPI.processingCount() ?? 0
+            let proceed = count == 0 || confirmQuit(episodes: count)
+            confirmingQuit = false
+            if !proceed {
+                NSApp.reply(toApplicationShouldTerminate: false)
+            } else if shutDown() == .terminateNow {
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+
+    private func shutDown() -> NSApplication.TerminateReply {
         terminating = true
         prefetch.cancel()
         culvert.stop()
+        updates.stop()
         guard server.isActive else { return .terminateNow }
         server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
         // Quit must finish even if the stop callback never runs.
@@ -69,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.onPortBusy = { [weak self] port in self?.showPortBusy(port) }
         server.onGaveUp = { [weak self] message in self?.showServerFailure(message) }
         culvert.onChange = { [weak self] in self?.refreshStatus() }
+        updates.onChange = { [weak self] in self?.refreshStatus() }
         addressWatcher.onPathChange = { [weak self] in self?.culvert.reconnect() }
         prefetch.onProgress = { [weak self] pct in
             self?.prefetchPercent = pct
@@ -132,6 +157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusLine.isEnabled = false
         menu.addItem(statusLine)
+        let updateMenu = NSMenu()
+        updateMenu.addItem(makeItem("Download update", #selector(downloadUpdate)))
+        updateMenu.addItem(makeItem("Release notes", #selector(openReleaseNotes)))
+        updateItem.submenu = updateMenu
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         menu.addItem(makeItem("Open MinusPod", #selector(openUI)))
         menu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
         phoneItem = makeItem("Add to My Phone...", #selector(addToPhone))
@@ -165,7 +196,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for sig in [SIGTERM, SIGINT, SIGHUP] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            source.setEventHandler { NSApp.terminate(nil) }
+            source.setEventHandler { [weak self] in
+                self?.skipQuitConfirmation = true
+                NSApp.terminate(nil)
+            }
             source.resume()
             signalSources.append(source)
         }
@@ -182,6 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refreshStatus() {
         culvert.serverRunning = server.state == .running
+        updates.serverRunning = server.state == .running
+        updateItem.isHidden = updates.notice == nil
+        if let update = updates.notice { updateItem.title = "Update available: \(update.version)" }
         var title: String
         if server.state == .running, let pct = prefetchPercent {
             title = "Downloading speech model \(pct)%"
@@ -313,6 +350,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 
+    @objc private func downloadUpdate() { updates.openDownload() }
+
+    @objc private func openReleaseNotes() { updates.openReleaseNotes() }
+
     @objc private func quit() { NSApp.terminate(nil) }
 
     // MARK: alerts
@@ -321,6 +362,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func present(_ alert: NSAlert) -> NSApplication.ModalResponse {
         NSApp.activate()
         return alert.runModal()
+    }
+
+    // Cancel is the default button so a stray Return does not stop jobs.
+    private func confirmQuit(episodes: Int) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Quit MinusPod?"
+        alert.informativeText = episodes == 1
+            ? "1 episode is being processed. Quitting stops it."
+            : "\(episodes) episodes are being processed. Quitting stops them."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit")
+        return present(alert) == .alertSecondButtonReturn
     }
 
     private func showMessage(_ text: String) {

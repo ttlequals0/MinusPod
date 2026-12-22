@@ -7,11 +7,11 @@ import UserNotifications
 enum PairingAPI {
     static let pairingPath = "/api/v1/app/pairing"
 
-    static func send(_ method: String, path: String = pairingPath) async -> (Data, Int)? {
+    static func send(_ method: String, path: String = pairingPath, timeout: TimeInterval = 5) async -> (Data, Int)? {
         guard let url = URL(string: "http://127.0.0.1:\(Settings.port)\(path)") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 5
+        request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(ServerEnvironment.launcherSecret, forHTTPHeaderField: "X-MinusPod-Launcher-Secret")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
@@ -107,13 +107,12 @@ final class PairingWindowController {
 
 // Warns when this Mac's IPv4 changes and a paired phone depends on the old one.
 @MainActor
-final class AddressWatcher: NSObject, UNUserNotificationCenterDelegate {
+final class AddressWatcher {
     private let monitor = NWPathMonitor()
     var onPathChange: (() -> Void)?
     private static let savedKey = "lastPrimaryIPv4"
 
     func start() {
-        UNUserNotificationCenter.current().delegate = self
         monitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor in
                 self?.onPathChange?()
@@ -139,10 +138,5 @@ final class AddressWatcher: NSObject, UNUserNotificationCenterDelegate {
         content.title = "MinusPod address changed"
         content.body = "This Mac's network address changed. Phones added with Add to My Phone need to scan the code again."
         try? await center.add(UNNotificationRequest(identifier: "ip-changed", content: content, trigger: nil))
-    }
-
-    // Without this a notification is silent while the app is frontmost.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner])
     }
 }
