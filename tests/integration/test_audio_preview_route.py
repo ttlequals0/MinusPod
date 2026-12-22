@@ -86,7 +86,7 @@ def test_preview_404_when_original_not_retained(app_client, fp_audio_pattern):
 
 
 def test_slice_is_capped_at_600_seconds(app_client, fp_feed, fp_audio_pattern, fp_audio_original, monkeypatch):
-    import api.patterns_audio as module
+    import utils.audio_slice as module
     fp_feed.create_audio_fingerprint(fp_audio_pattern, b'AQAA', 2000.0, source_podcast_slug=SLUG,
                                      source_episode_id=EPISODE, source_start=1.0, source_end=2001.0)
     seen = []
@@ -105,7 +105,7 @@ def test_slice_is_capped_at_600_seconds(app_client, fp_feed, fp_audio_pattern, f
 
 def test_ffmpeg_failure_is_a_500_without_stderr_and_leaves_no_temp(
         app_client, fp_audio_pattern, fp_audio_original, isolated_tmp, monkeypatch):
-    import api.patterns_audio as module
+    import utils.audio_slice as module
 
     def boom(cmd, **kw):
         raise subprocess.CalledProcessError(1, cmd, stderr=b'secret /srv/private/path.mp3: broken')
@@ -118,7 +118,7 @@ def test_ffmpeg_failure_is_a_500_without_stderr_and_leaves_no_temp(
 
 
 def test_ffmpeg_timeout_is_a_500(app_client, fp_audio_pattern, fp_audio_original, isolated_tmp, monkeypatch):
-    import api.patterns_audio as module
+    import utils.audio_slice as module
 
     def slow(cmd, **kw):
         assert kw['timeout'] > 0
@@ -129,7 +129,7 @@ def test_ffmpeg_timeout_is_a_500(app_client, fp_audio_pattern, fp_audio_original
 
 
 def test_empty_ffmpeg_output_is_a_500(app_client, fp_audio_pattern, fp_audio_original, isolated_tmp, monkeypatch):
-    import api.patterns_audio as module
+    import utils.audio_slice as module
     monkeypatch.setattr(module, 'tracked_run', lambda cmd, **kw: None)
     r = app_client.get(_url(fp_audio_pattern), headers=csrf(app_client))
     assert r.status_code == 500 and os.listdir(isolated_tmp) == []
