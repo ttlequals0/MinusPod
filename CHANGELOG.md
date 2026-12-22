@@ -8,6 +8,24 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.105.7] - 2026-12-22
+
+### Added
+
+- **Parakeet precision** in Settings > Transcription chooses the weights the local Parakeet backend loads: Auto (fp32 on CUDA, int8 on CPU), int8 or fp32. fp32 avoids garbled or truncated int8 text on CPUs without VNNI, and uses about 2.4 GB of disk and 3.1 GB of RAM. A change reloads Parakeet on the next transcription. The Mac app's model download step still fetches the int8 files, so fp32 files download on first use. Environment variable: `PARAKEET_QUANTIZATION`. API: `parakeetQuantization` and `parakeetQuantizationApplies` in `/api/v1/settings` (#1256, #1265).
+- Claude Opus 5.6 and Claude Sonnet 5.6 have built-in prices, the same as Opus 5.5 and Sonnet 5.5. Existing installs gain both price rows on upgrade, and earlier calls recorded at zero cost for these models are re-priced. Fetched prices and manual overrides are kept.
+
+### Changed
+
+- **Test audio support** sends three short clips, each either silent or one tone, and asks the model which it heard. The model passes only when all three answers are right, and every test has at least one clip of each kind. The earlier test asked the model to count beeps, and models that transcribe speech correctly miscounted them.
+- The audio test allows 2,048 output tokens, so a thinking model can finish its answer. A model that runs out of tokens first, or whose answer names neither kind, is reported as an error, and that result is not cached.
+- With reviewer audio off, or with no original audio to cut a clip from, the per-segment `Reviewer audio=none` log line is DEBUG instead of INFO.
+
+### Fixed
+
+- The API docs page no longer loads blank in the Mac app. The frontend build now copies the Swagger files, which only the Docker images had before.
+- In the Mac app, a link that opens in a new tab, such as **API docs**, opens in a separate window. It used to replace the main page and leave no way back.
+
 ## [2.105.6] - 2026-12-21
 
 ### Added

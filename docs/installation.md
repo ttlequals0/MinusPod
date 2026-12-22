@@ -63,6 +63,8 @@ The speech model downloads in the background on first run, and the menu bar stat
 
 To uninstall, quit the app and delete it from Applications. The data folder stays until you delete it. If the app is force-quit, the next launch stops the server it left behind.
 
+Links that open in a new tab in the browser, such as API docs in Settings, open in a separate window in the Mac app. Closing it returns to the main window.
+
 ### Updating the Mac app
 
 The app does not replace itself. When a newer release is out, the menu bar item gains an **Update available: `<version>`** entry, the Mac posts one notification per version, and the web UI banner offers **Download update**. A release is announced only once its DMG is attached, so the notice can arrive a little after the release page appears. It follows the update channel and the daily check in Settings.

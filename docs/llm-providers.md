@@ -428,7 +428,7 @@ Every LLM request carries text. With reviewer audio on, the review request also 
 
 Audio clips are mono 32 kbps mp3, about 240 KB per minute. A clip covers the reviewed span plus the padding (30 seconds each side by default). Past 150 seconds a candidate sends two clips, one at each edge. One episode sends at most 1800 seconds of audio. No whole episode is ever sent.
 
-The switch is off by default. Only the OpenAI-compatible and OpenRouter provider types can take audio; for every other provider the reviewer stays text only. **Test audio support** sends two tiny generated beep clips to the review model and keeps the result for 7 days per provider, base URL and model. A model that does not count the beeps is `deaf`, and one whose provider refuses the audio part is `rejected`; neither gets audio.
+The switch is off by default. Only the OpenAI-compatible and OpenRouter provider types can take audio; for every other provider the reviewer stays text only. **Test audio support** sends three tiny generated clips to the review model, each silent or one short tone, and asks whether each is silent or a tone. The result is kept for 7 days per provider, base URL and model. A model that names any clip wrongly is `deaf`, and one whose provider refuses the audio part is `rejected`; neither gets audio. An answer that is neither word, names both, or negates one is an `error` and is not kept.
 
 Audio tokens bill as normal input tokens unless the provider reports a cost. A model with a separate audio rate can make the estimated cost differ from the bill.
 

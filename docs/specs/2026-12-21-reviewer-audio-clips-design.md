@@ -61,21 +61,25 @@ the candidate to the request.
 
 ### 1. Probe
 
-- Payload: a generated 1 s WAV (16 kHz mono) of two 200 ms sine beeps
-  separated by silence, made with ffmpeg `sine` and `concat`. No third-party
-  audio ships. Prompt: "How many separate beeps are in this clip? Answer with
-  one digit." The number of beeps (2 or 3, chosen at random per probe) is the
-  checkable answer. A model that ignores the part guesses right half the
-  time, so each probe sends two clips with different counts and needs both
-  right (a blind guess passes 1 time in 4).
+- Payload: a generated WAV (16 kHz mono, about 1.6 s) that is either pure
+  silence or one 0.8 s 880 Hz sine tone between short silences. No
+  third-party audio ships. Prompt: "Is this audio clip SILENT or does it
+  contain a TONE? Answer with one word: SILENT or TONE." Each probe sends
+  three clips, chosen at random with at least one of each kind, and needs all
+  three answers right. A model that ignores the part, or gives the same word
+  every time, cannot pass. Answers are parsed leniently: case and punctuation
+  are ignored, and an answer holding exactly one of the two words counts. The
+  probe allows 2048 output tokens so a thinking model can finish. Beep
+  counting was dropped because models that transcribe speech word for word
+  miscounted pure beeps.
 - Outcomes:
 
 | Outcome | Meaning | Cached |
 |---|---|---|
-| `heard` | Accepted and both counts right | Yes |
-| `deaf` | Accepted, an answer, wrong count | Yes, treated as unsupported |
+| `heard` | Accepted and all three answers right | Yes |
+| `deaf` | Accepted, an answer, at least one wrong | Yes, treated as unsupported |
 | `rejected` | 4xx naming the audio or content part | Yes |
-| `error` | Timeout, 5xx, 429, network, auth | No, shown as unknown, retried next trigger |
+| `error` | Timeout, 5xx, 429, network, auth, or an answer that is not SILENT or TONE | No, shown as unknown, retried next trigger |
 
 - A provider with no audio encoder (see section 2) is `rejected` without a
   network call.
@@ -227,7 +231,7 @@ settings help.
    duration estimate above, label cost approximate, and revisit once the
    first model is measured.
 2. The probe costs billable tokens on a paid route.
-   Recommended: accept; two tiny calls per trigger and a 7 day TTL.
+   Recommended: accept; three tiny calls per trigger and a 7 day TTL.
 3. Reviewer calibration may shift with the prompt paragraph. Recommended: gate
    the release on the calibration replay, not on feel.
 4. Per-episode cap of 1800 s may be too low for a very long episode.
