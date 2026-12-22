@@ -22,6 +22,7 @@ from llm_capabilities import (
     requires_adaptive_thinking, supports_json_schema,
 )
 from llm_capabilities import systemone_supported_phases
+from llm_audio import AudioClip, content_chars_and_audio_tokens, provider_encodes_audio, strip_audio, user_content
 from llm_client import (
     is_retryable_error,
     is_connectivity_error,
@@ -235,10 +236,12 @@ def _reserved_tokens(llm_kwargs) -> int:
     """Tokens to reserve for one dispatch: a prompt estimate plus the whole
     output budget, so a TPM cap sees a large call before it is billed."""
     chars = len(llm_kwargs.get('system') or '')
+    audio_tokens = 0
     for message in llm_kwargs.get('messages') or []:
-        content = message.get('content')
-        chars += len(content if isinstance(content, str) else str(content))
-    return chars // CHARS_PER_TOKEN + int(llm_kwargs.get('max_tokens') or 0)
+        message_chars, message_audio = content_chars_and_audio_tokens(message.get('content'))
+        chars += message_chars
+        audio_tokens += message_audio
+    return chars // CHARS_PER_TOKEN + audio_tokens + int(llm_kwargs.get('max_tokens') or 0)
 
 
 def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass,
@@ -840,6 +843,8 @@ def _dispatch_on_failover(run_ladder, llm_kwargs, last_error, *, target, phase, 
         return None, last_error
     fo_kwargs = {**llm_kwargs, 'model': route.model_id,
                  'timeout': get_llm_timeout(route.provider_key, SLOT_FAILOVER)}
+    if not provider_encodes_audio(route.provider_key):
+        fo_kwargs['messages'] = strip_audio(llm_kwargs['messages'])
     if stage_tunable_prefix:
         stage_reasoning = resolve_stage_reasoning(
             stage_tunable_prefix, provider=route.provider_key, model=route.model_id)
@@ -894,10 +899,13 @@ def call_llm(
     is_window: bool = False,
     route_phase: str | None = None,
     stage_tunable_prefix: str | None = None,
+    audio: list[AudioClip] | None = None,
 ) -> tuple[object | None, Exception | None]:
     """Return (response, last_error) after account-scoped retries and eligible standby dispatch.
     Pattern cleanup calls never trigger failover or touch the 429 streak.
     route_phase selects standby model; phase_key labels usage; is_window logs coverage loss.
+    audio clips ride in the user message when the route's provider encodes audio; a standby without an
+    encoder gets the text only.
     blank_json_is_failure rejects truncated empty JSON; cut_off_answer_is_failure rejects an answer
     cut off after mostly reasoning; provider/credential_slot scope the account."""
     provider_key = provider or get_effective_provider()
@@ -915,7 +923,7 @@ def call_llm(
         max_tokens=max_tokens,
         temperature=temperature,
         system=system_prompt,
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": user_content(prompt, audio, provider_key)}],
         timeout=llm_timeout,
         response_format=response_format,
         reasoning_effort=reasoning_effort,
