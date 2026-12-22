@@ -424,7 +424,7 @@ Every LLM request carries text. With reviewer audio on, the review request also 
 |---|---|---|
 | Transcript text of the window or candidate ad | Detection, verification, review, chapters | Always |
 | Episode metadata: podcast and episode titles and descriptions, known sponsor names, detection notes | Detection, verification, review, chapters | Always |
-| Audio clips of a candidate ad, cut from the retained original, each with padding either side | Ad reviewer, pass 1 | Only when **Send audio clips to the reviewer** is on and the audio test reports `heard` for the review model |
+| Audio clips of a candidate ad, cut from the retained original, each with padding either side | Ad reviewer, pass 1 | Only when **Send audio to the ad reviewer** is on and the audio test reports `heard` for the review model |
 
 Audio clips are mono 32 kbps mp3, about 240 KB per minute. A clip covers the reviewed span plus the padding (30 seconds each side by default). Past 150 seconds a candidate sends two clips, one at each edge. One episode sends at most 1800 seconds of audio. No whole episode is ever sent.
 
