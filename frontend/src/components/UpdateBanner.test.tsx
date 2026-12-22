@@ -49,6 +49,22 @@ describe('UpdateBanner', () => {
     expect(await screen.findByText(/2\.75\.0 is available/i)).toBeTruthy();
   });
 
+  it('offers the Mac download next to the release notes when the status carries it', async () => {
+    const dmg = 'https://github.com/example/minuspod/releases/download/v2.75.0/MinusPod-2.75.0-arm64.dmg';
+    mockGetStatus.mockResolvedValue({ ...AVAILABLE, macDownloadUrl: dmg });
+    renderBanner();
+    const link = await screen.findByRole('link', { name: 'Download update' });
+    expect(link.getAttribute('href')).toBe(dmg);
+    expect(screen.getByRole('link', { name: 'release notes' })).toBeTruthy();
+  });
+
+  it('has no download link without a Mac download', async () => {
+    mockGetStatus.mockResolvedValue(AVAILABLE);
+    renderBanner();
+    await screen.findByText(/2\.75\.0 is available/i);
+    expect(screen.queryByRole('link', { name: 'Download update' })).toBeNull();
+  });
+
   it('dismiss hides it and persists per version', async () => {
     mockGetStatus.mockResolvedValue(AVAILABLE);
     renderBanner();

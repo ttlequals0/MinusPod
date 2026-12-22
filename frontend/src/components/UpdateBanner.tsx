@@ -36,6 +36,14 @@ export default function UpdateBanner() {
           </>
         ) : null}
         .
+        {status.macDownloadUrl ? (
+          <>
+            {' '}
+            <a href={status.macDownloadUrl} className={`font-medium underline ${focusRing}`}>
+              Download update
+            </a>
+          </>
+        ) : null}
       </span>
       <button
         type="button"
