@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/copy-swagger.mjs",
     "build:demo": "node scripts/demo-assemble.mjs && VITE_DEMO=1 tsc && VITE_DEMO=1 vite build",
     "dev:demo": "node scripts/demo-assemble.mjs && VITE_DEMO=1 vite",
     "preview": "vite preview",

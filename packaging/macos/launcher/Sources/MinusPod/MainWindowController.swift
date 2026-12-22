@@ -9,6 +9,8 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     private var allowedHosts: Set<String> = ["localhost", "127.0.0.1"]
     private(set) var hasLoadedOnce = false
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
+    private var popupWindow: NSWindow?
+    private var popupWebView: WKWebView?
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -110,11 +112,54 @@ final class MainWindowController: NSObject, WKNavigationDelegate, WKUIDelegate, 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let url = navigationAction.request.url else { return nil }
         switch route(for: url) {
-        case .inApp: webView.load(navigationAction.request)
+        case .inApp: return openPopup(for: navigationAction.request, configuration: configuration)
         case .external: NSWorkspace.shared.open(url)
         case .blocked: break
         }
         return nil
+    }
+
+    // target=_blank pages (such as the API docs) get their own window so the main page keeps its state.
+    private func openPopup(for request: URLRequest, configuration: WKWebViewConfiguration) -> WKWebView? {
+        if let win = popupWindow, let web = popupWebView {
+            web.load(request)
+            win.makeKeyAndOrderFront(nil)
+            return nil
+        }
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.allowsBackForwardNavigationGestures = true
+        web.isInspectable = webView.isInspectable
+        web.navigationDelegate = self
+        web.uiDelegate = self
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1000, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "MinusPod"
+        win.isReleasedWhenClosed = false
+        win.contentView = web
+        win.delegate = self
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        popupWindow = win
+        popupWebView = web
+        return web
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === popupWindow else { return }
+        closing.contentView = nil
+        closing.delegate = nil
+        popupWindow = nil
+        popupWebView = nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === popupWebView, let title = webView.title, !title.isEmpty else { return }
+        popupWindow?.title = title
     }
 
     // MARK: load state
