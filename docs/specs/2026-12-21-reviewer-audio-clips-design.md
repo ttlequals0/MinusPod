@@ -1,6 +1,6 @@
 # Reviewer audio clips: design
 
-Issue #1255. Status: not built. Builds on the Ad Reviewer stage
+Issue #1255. Status: built. Builds on the Ad Reviewer stage
 (`src/ad_reviewer.py`).
 
 ## Intent

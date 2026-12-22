@@ -1,6 +1,6 @@
 # Mac app update notice: design
 
-Status: built, not shipped yet. Builds on the update check in
+Status: built. Builds on the update check in
 `src/update_checker.py` and the Mac launcher in `packaging/macos/launcher/`.
 
 ## Intent
