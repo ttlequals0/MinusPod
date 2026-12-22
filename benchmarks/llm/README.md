@@ -97,7 +97,7 @@ benchmark run --dry-run                    # preview what would run, no API call
 benchmark run --retry-errors               # also retry calls recorded with error
 ```
 
-`benchmark run` always reads `[[models]]` from `benchmark.toml` and `data/corpus/` for episodes. To restrict scope, edit the config (set `deprecated = true`) or move episode directories. There are no `--model` or `--episode` filters.
+`benchmark run` always reads `[[models]]` from `benchmark.toml` and `data/corpus/` for episodes. To restrict scope, edit the config (set `deprecated = true`; `router = true` labels a router row `(router)` in the report) or move episode directories. There are no `--model` or `--episode` filters.
 
 ### Score a live instance end to end
 
@@ -192,6 +192,8 @@ A `[providers.<name>.systemone]` table overrides the app's default tuning profil
 
 OpenRouter serves decision models from several vendors on one System One endpoint. Set `base_url = "https://openrouter.ai/api/v1"` and pick model ids from `GET /api/v1/models?output_modalities=decisions`. `benchmark.toml.example` has a provider block and one model per vendor.
 
+The `openrouter/free` row is an OpenRouter router that picks a random free model for each request, and the benchmark leaves it unpinned to measure what a user of that id gets. It is marked `router = true` in the config and shown as `openrouter/free (router)` in every table and chart, so its numbers read as a measure of the free pool and will not reproduce exactly on a rerun. The "Routed Models" section lists its calls per served model. Every call record stores the model that answered in `served_model` (null when the provider does not report one). The `:free` twin of a paid row is priced at zero.
+
 Only Jev has been run through the adapter so far, so try any other decision model on one short episode before a full run.
 
 The cost of these rows comes from the adapter's own accounting (the cost a response reports, or TypeSafe's known Jev price), not from the pricing snapshot.
@@ -219,7 +221,7 @@ that call's record, so it works unmodified for either mode.
 
 Costs are recomputed from token counts at report time using the latest pricing snapshot in `data/pricing_snapshots/`. The `*_at_runtime` fields in `calls.jsonl` preserve actual spend.
 
-The example roster is 32 models. On the 15-episode corpus that is 29,120 calls at 5 trials. A chat model reads about 5.5 million input tokens over the full corpus, so a row costs roughly 5.5 times its input price per million tokens, plus output. At December 2026 OpenRouter prices the 23 OpenRouter chat rows come to about $206 on input, and the two rows priced at $8 per million account for $88 of that. Decision models are priced at $0.02 to $0.24 per million input tokens. Use `--dry-run` first to see the call count.
+The example roster is 41 models. On the 19-episode corpus that is 45,510 calls at 5 trials. A chat model reads about 6.7 million input tokens over the full corpus, so a row costs roughly 6.7 times its input price per million tokens, plus output. At December 2026 OpenRouter prices the 32 OpenRouter chat rows come to about $265 on input, and the two rows priced at $8 per million account for $107 of that. Two of the rows are free. Decision models are priced at $0.02 to $0.24 per million input tokens. Use `--dry-run` first to see the call count.
 
 ## Schema versions
 

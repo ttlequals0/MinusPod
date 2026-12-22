@@ -33,6 +33,7 @@ class ModelConfig:
     id: str
     provider: str
     deprecated: bool = False
+    router: bool = False
 
 
 def _default_max_tokens() -> int:
@@ -134,7 +135,8 @@ def _parse(raw: dict[str, Any], base_dir: Path) -> BenchmarkConfig:
         provider = _require(body, "provider", f"models[{i}]")
         if provider not in providers:
             raise ConfigError(f"models[{i}].provider {provider!r} not declared in [providers.*]")
-        models.append(ModelConfig(id=model_id, provider=provider, deprecated=bool(body.get("deprecated", False))))
+        models.append(ModelConfig(id=model_id, provider=provider, deprecated=bool(body.get("deprecated", False)),
+                                  router=bool(body.get("router", False))))
 
     run_raw = raw.get("run", {})
     run = RunConfig(

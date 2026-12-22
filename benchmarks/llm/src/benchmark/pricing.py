@@ -38,6 +38,10 @@ class PricingSnapshot:
         self._index = {e.match_key: e for e in self.entries}
 
     def lookup(self, model_id: str) -> ModelPrice | None:
+        # The :free twin shares a match key with the paid row; price it at zero.
+        # Only :free is repriced here; other suffixes such as :batch keep the standard price.
+        if model_id.lower().endswith(":free"):
+            return ModelPrice(normalize_model_key(model_id), model_id, 0.0, 0.0)
         return self._index.get(normalize_model_key(model_id))
 
 

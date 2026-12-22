@@ -225,6 +225,15 @@ class _Extras:
             },
             detection_buckets={mid: v for mid, v in self.detection_buckets.items() if mid not in model_ids},
         )
+
+    def relabeled(self, labels: dict[str, str]) -> "_Extras":
+        def lab(m: str) -> str:
+            return labels.get(m, m)
+        return _Extras(
+            calibration={lab(m): v for m, v in self.calibration.items()},
+            agreement={key: {lab(m): v for m, v in per_model.items()} for key, per_model in self.agreement.items()},
+            detection_buckets={lab(m): v for m, v in self.detection_buckets.items()},
+        )
     # detection_buckets[model][bucket_kind][bucket_label] -> list of bool (was each truth-ad in this bucket detected?)
 
 

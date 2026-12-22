@@ -310,6 +310,7 @@ async def run(
             underlying_provider = unit.provider_name
             stop_reason: str | None = None
             native_accounting = None
+            served_model = None
             cancelled = None
             parsed_ads: list[dict] = []
             extraction_method: str | None = None
@@ -336,6 +337,7 @@ async def run(
                 underlying_provider = resp.underlying_provider
                 stop_reason = resp.stop_reason
                 native_accounting = resp.native_accounting
+                served_model = resp.served_model
             except asyncio.CancelledError as e:
                 cancelled = e
                 error_payload = sanitize_error(e)
@@ -375,6 +377,7 @@ async def run(
                 "model": unit.model_id,
                 "provider_config": unit.provider_name,
                 "underlying_provider": underlying_provider,
+                "served_model": served_model,
                 "episode_id": unit.episode_id,
                 "trial": unit.trial,
                 "window_index": unit.window_index,

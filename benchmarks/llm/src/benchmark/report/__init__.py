@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from pathlib import Path
 
@@ -49,6 +50,7 @@ from .sections import (
     _render_per_episode_detail,
     _render_per_model_detail,
     _render_quick_comparison,
+    _render_routed_models,
     _render_run_metadata,
     _render_tldr,
     _render_token_efficiency,
@@ -103,6 +105,7 @@ def render(
 
     by_model, extras = _aggregate(calls, episodes, pricing_snapshot=pricing_snapshot)
     deprecated_ids = {m.id for m in cfg.models if m.deprecated}
+    router_ids = {m.id for m in cfg.models if m.router}
     active = {mid: s for mid, s in by_model.items() if mid not in deprecated_ids}
     if include_jev:
         try:
@@ -114,6 +117,13 @@ def render(
 
     extras_active = extras.without(deprecated_ids)
     calls_active = calls if not deprecated_ids else [r for r in calls if r["model"] not in deprecated_ids]
+
+    # Display-only relabel, after aggregation and pricing, so router rows carry a marker everywhere.
+    labels = {mid: f"{mid} (router)" for mid in router_ids if mid in active}
+    if labels:
+        active = {labels.get(mid, mid): replace(s, model=labels.get(mid, mid)) for mid, s in active.items()}
+        extras_active = extras_active.relabeled(labels)
+        calls_active = [{**r, "model": labels[r["model"]]} if r["model"] in labels else r for r in calls_active]
 
     stale = sum(1 for r in calls_active if r.get("windows_stale"))
     if stale:
@@ -143,6 +153,7 @@ def render(
         _render_per_model_detail(active),
         _render_per_episode_detail(active, episodes),
         _render_parser_stress(active),
+        _render_routed_models(calls_active, set(labels.values())),
     ]
     if deprecated:
         sections.append(_render_deprecated(deprecated))

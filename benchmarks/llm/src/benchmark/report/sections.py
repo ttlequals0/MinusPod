@@ -484,6 +484,28 @@ def _render_parser_stress(stats: dict[str, ModelStats]) -> str:
     return "\n".join(lines)
 
 
+def _render_routed_models(calls: list[dict], routers: set[str]) -> str:
+    """Calls per served model for the relabelled router rows present in the data."""
+    present = {r["model"] for r in calls} & routers
+    if not present:
+        return ""
+    lines = [
+        "### Routed Models",
+        "",
+        "Rows marked (router) are routers, not single models. Each call went to whichever backing model the router picked, so a row measures the pool as a whole: what a user of that id gets on a random draw. Its numbers will not reproduce exactly on a rerun.",
+    ]
+    served: dict[str, Counter] = defaultdict(Counter)
+    for r in calls:
+        if r["model"] in present and r.get("served_model"):
+            served[r["model"]][r["served_model"]] += 1
+    if served:
+        lines.append("")
+    for model in sorted(served):
+        counts = ", ".join(f"`{k}`: {v}" for k, v in sorted(served[model].items(), key=lambda kv: (-kv[1], kv[0])))
+        lines.append(f"- `{model}`: {counts}")
+    return "\n".join(lines)
+
+
 def _render_deprecated(stats: dict[str, ModelStats]) -> str:
     lines = ["### Deprecated Models", ""]
     lines.append("Historical data preserved; excluded from headline rankings.")

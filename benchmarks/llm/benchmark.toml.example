@@ -35,8 +35,9 @@ api_key_env = "OPENROUTER_API_KEY"
 
 # --- Models ---
 # Roster refreshed 2026-12-22. OpenRouter slugs verified against the live
-# catalog (GET /api/v1/models). Nine LLM vendors, one to four models each,
-# plus eight decision models and one anchor row carried over from the previous run.
+# catalog (GET /api/v1/models). Eleven LLM vendors, one to six models each,
+# plus eight decision models, one anchor row carried over from the previous run
+# and one free-model router.
 
 # Anchor: top of the 2026-08 report. Same id and provider as before so the
 # new report has one row that ties back to the old one.
@@ -128,6 +129,18 @@ provider = "openrouter"
 id = "google/gemini-3.8-flash"
 provider = "openrouter"
 
+[[models]]
+id = "google/gemini-3.5-flash-lite"
+provider = "openrouter"
+
+[[models]]
+id = "google/gemma-4-31b-it"
+provider = "openrouter"
+
+[[models]]
+id = "google/gemma-4-26b-a4b-it"
+provider = "openrouter"
+
 # Qwen
 [[models]]
 id = "qwen/qwen4-max"
@@ -181,6 +194,36 @@ provider = "openrouter"
 [[models]]
 id = "thinkingmachines/inkling-2-mini"
 provider = "openrouter"
+
+# Meta
+[[models]]
+id = "meta/muse-spark-1.3"
+provider = "openrouter"
+
+[[models]]
+id = "meta/muse-ember-1.1"
+provider = "openrouter"
+
+# NVIDIA
+[[models]]
+id = "nvidia/nemotron-3.5-super-vl"
+provider = "openrouter"
+
+[[models]]
+id = "nvidia/nemotron-3.5-lightning"
+provider = "openrouter"
+
+# Free twin of the paid row above, rate limited
+[[models]]
+id = "nvidia/nemotron-3.5-lightning:free"
+provider = "openrouter"
+
+# A router that picks a random free model per request. router = true marks the
+# row in the report as a measure of the free pool; served_model records each answer.
+[[models]]
+id = "openrouter/free"
+provider = "openrouter"
+router = true
 
 # Microsoft MAI-Thinking-1 is skipped for now: it is on Foundry only, not on
 # OpenRouter.
