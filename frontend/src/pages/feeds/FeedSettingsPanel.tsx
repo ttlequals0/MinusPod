@@ -18,9 +18,13 @@ import ToggleSwitch from '../../components/ToggleSwitch';
 import TriStateSelect from '../../components/TriStateSelect';
 import SegmentedToggle from '../../components/SegmentedToggle';
 import SegmentActionToggle from '../../components/SegmentActionToggle';
+import SegmentOverrideToggle from '../../components/SegmentOverrideToggle';
+import { subHeading } from '../../components/pageStyles';
 import {
   SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, SEGMENT_ACTION_LABELS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
-  type SegmentCategory, type SegmentAction,
+  SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_LABELS, SEGMENT_OVERRIDE_DESCRIPTIONS, SEGMENT_OVERRIDE_ACTION_LABELS,
+  DEFAULT_SEGMENT_OVERRIDE_ACTIONS,
+  type SegmentCategory, type SegmentAction, type SegmentOverrideKey, type SegmentOverrideAction,
 } from '../../utils/segmentCategory';
 import { WHISPER_LANGUAGES, labelForLanguage } from '../../utils/whisperLanguages';
 import { useSyncFromQuery } from '../../hooks/useSyncFromQuery';
@@ -175,6 +179,9 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   // so building from a stale prop between edits would drop the earlier one.
   const [segmentOverrides, setSegmentOverrides] =
     useState<Partial<Record<SegmentCategory, SegmentAction>>>(feed.segmentCategoryActions ?? {});
+  // Same contract for the override rows' per-feed map.
+  const [overrideRowOverrides, setOverrideRowOverrides] =
+    useState<Partial<Record<SegmentOverrideKey, SegmentOverrideAction>>>(feed.segmentOverrideActions ?? {});
 
   const { data: networks } = useQuery({
     queryKey: ['networks'],
@@ -295,6 +302,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
       setDetectionNotesError(null);
     }
     setSegmentOverrides(f.segmentCategoryActions ?? {});
+    setOverrideRowOverrides(f.segmentOverrideActions ?? {});
   });
 
   const updateMutation = useMutation({
@@ -303,7 +311,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
       // Surface a newly-typed custom network in every other feed's dropdown.
       queryClient.invalidateQueries({ queryKey: ['networks'] });
       setIsEditingNetwork(false);
-      if (variables && 'segmentCategoryActions' in variables) {
+      if (variables && ('segmentCategoryActions' in variables || 'segmentOverrideActions' in variables)) {
         setSegmentActionError(null);
       }
     },
@@ -363,6 +371,28 @@ function FeedSettingsPanel({ feed, slug }: Props) {
     }, {
       onError: (e) => {
         setSegmentOverrides(prev);
+        setSegmentActionError(getErrorMessage(e, 'Could not update the segment action.'));
+      },
+    });
+  };
+
+  // Full-map PATCH of the override rows, built from overrideRowOverrides like the category map above.
+  const updateOverrideRow = (key: SegmentOverrideKey, choice: SegmentOverrideAction | 'inherit') => {
+    const prev = overrideRowOverrides;
+    const next = { ...overrideRowOverrides };
+    if (choice === 'inherit') {
+      if (!(key in next)) return;
+      delete next[key];
+    } else {
+      next[key] = choice;
+    }
+    setOverrideRowOverrides(next);
+    setSegmentActionError(null);
+    updateMutation.mutate({
+      segmentOverrideActions: Object.keys(next).length > 0 ? next : null,
+    }, {
+      onError: (e) => {
+        setOverrideRowOverrides(prev);
         setSegmentActionError(getErrorMessage(e, 'Could not update the segment action.'));
       },
     });
@@ -1748,6 +1778,49 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     </div>
                   );
                 })}
+              </div>
+              <div className="pt-2 border-t border-border">
+                <h4 className={subHeading}>Overrides</h4>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Apply only when a segment's category is set to Keep or Mark. Category leaves the category's action.
+                </p>
+                <div className="mt-2 space-y-2">
+                  {SEGMENT_OVERRIDE_KEYS.map((key) => {
+                    const override = overrideRowOverrides[key];
+                    const globalValue = settings?.segmentOverrideActions?.value?.[key] ?? DEFAULT_SEGMENT_OVERRIDE_ACTIONS[key];
+                    const globalLabel = settingsReady ? SEGMENT_OVERRIDE_ACTION_LABELS[globalValue] : undefined;
+                    return (
+                      <div key={key} className={`${SEGMENT_ROW_GRID} text-sm`}>
+                        <div className="min-w-0">
+                          <span className="text-muted-foreground block">{SEGMENT_OVERRIDE_LABELS[key]}</span>
+                          <span className="text-xs text-muted-foreground/70 block">{SEGMENT_OVERRIDE_DESCRIPTIONS[key]}</span>
+                        </div>
+                        <div className="flex flex-col items-start gap-1">
+                          <SegmentOverrideToggle
+                            value={override ?? 'inherit'}
+                            inherit={{
+                              label: (
+                                <>
+                                  Inherit
+                                  {globalLabel && <span className="hidden sm:inline"> ({globalLabel})</span>}
+                                </>
+                              ),
+                              ariaLabel: inheritLabel('Inherit global', globalLabel),
+                            }}
+                            disabled={updateMutation.isPending}
+                            ariaLabel={`${SEGMENT_OVERRIDE_LABELS[key]} action`}
+                            onChange={(choice: SegmentOverrideAction | 'inherit') => updateOverrideRow(key, choice)}
+                          />
+                          {override === undefined && globalLabel && (
+                            <p className="sm:hidden text-xs text-muted-foreground">
+                              Following the global setting (currently {globalLabel}).
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
               {segmentActionError && <p className="text-xs text-destructive">{segmentActionError}</p>}
 

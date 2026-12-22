@@ -729,13 +729,13 @@ class TestChaptersOnlyDecisions:
         pattern_ad = dict(CUT_AD, pattern_defined=True)
         assert chapters_only_decisions(
             [pattern_ad], self.CUTS, 1800.0, actions={'sponsor': 'keep'},
-            keep_override=lambda m: bool(m.get('pattern_defined'))) is True
+            keep_override=lambda m, action: 'remove' if m.get('pattern_defined') else action) is True
 
     def test_true_when_a_mark_override_still_cuts_the_marker(self):
         pattern_ad = dict(CUT_AD, pattern_defined=True)
         assert chapters_only_decisions(
             [pattern_ad], self.CUTS, 1800.0, actions={'sponsor': 'mark'},
-            keep_override=lambda m: bool(m.get('pattern_defined'))) is True
+            keep_override=lambda m, action: 'remove' if m.get('pattern_defined') else action) is True
 
     def test_false_when_boundaries_moved(self):
         moved = dict(CUT_AD, start=310.0)

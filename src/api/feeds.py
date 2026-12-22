@@ -36,7 +36,7 @@ from config import (
     FEED_REFRESH_FAILURE_ALERT_THRESHOLD,
     PODPING_HOST_ACTIVE_DAYS,
     VALID_CHAPTERS_MODES, SETTING_CONSTRAINTS,
-    SEGMENT_CATEGORIES, SEGMENT_ACTIONS,
+    SEGMENT_CATEGORIES, SEGMENT_ACTIONS, SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS,
     differential_fetch_effective,
     apply_ad_chapter_compat, ad_chapter_compat_view,
     resolve_differential_fetch_mode, resolve_show_notes_chapters,
@@ -504,6 +504,24 @@ def _normalize_segment_category_actions(value):
             return None, f"segmentCategoryActions: unknown category '{cat}'"
         if action not in SEGMENT_ACTIONS:
             return None, f"segmentCategoryActions: unknown action '{action}' for '{cat}'"
+    return json.dumps(value), None
+
+
+def _normalize_segment_override_actions(value):
+    """Validate a per-feed segmentOverrideActions override.
+
+    None clears it (stored NULL). Keys must be known override rows and values known override
+    actions; the partial map is stored as-is and unset rows fall through to the global setting.
+    """
+    if value is None:
+        return None, None
+    if not isinstance(value, dict):
+        return None, 'segmentOverrideActions must be an object or null'
+    for key, action in value.items():
+        if key not in SEGMENT_OVERRIDE_KEYS:
+            return None, f"segmentOverrideActions: unknown override '{key}'"
+        if action not in SEGMENT_OVERRIDE_ACTIONS:
+            return None, f"segmentOverrideActions: unknown action '{action}' for '{key}'"
     return json.dumps(value), None
 
 
@@ -980,6 +998,8 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'maxDurationSeconds': podcast.get('max_duration_seconds'),
         'segmentCategoryActions': _deserialize_json_map(
             podcast.get('segment_category_actions')),
+        'segmentOverrideActions': _deserialize_json_map(
+            podcast.get('segment_override_actions')),
         'processingMode': resolve_feed_processing_mode(podcast),
         'cueOnlySafety': podcast.get('cue_only_safety'),
         **_cue_override_fields(podcast),
@@ -1095,7 +1115,7 @@ def get_feeds_export_list(db) -> list[dict]:
     """All feeds with override fields, unpaginated, for GET /system/config-export."""
     feed_auth_key = get_feed_auth_key(db)
     podping = _podping_context(db)
-    global_actions = resolve_segment_category_actions_map(db.get_setting('segment_category_actions'))
+    global_actions = db.resolve_global_segment_actions()
     dormant_days = resolve_dormant_feed_days(db)
     feeds = []
     for podcast in db.get_all_podcasts():
@@ -1248,7 +1268,7 @@ def list_feeds():
 
     feed_auth_key = get_feed_auth_key(db)
     podping = _podping_context(db)
-    global_actions = resolve_segment_category_actions_map(db.get_setting('segment_category_actions'))
+    global_actions = db.resolve_global_segment_actions()
 
     include_latest = request.args.get('includeLatestEpisodes', '').lower() == 'true'
     episodes_per_feed = min(
@@ -2383,6 +2403,13 @@ def update_feed(slug):
         if actions_err:
             return error_response(actions_err, 400)
         updates['segment_category_actions'] = actions_val
+
+    if 'segmentOverrideActions' in data:
+        overrides_val, overrides_err = _normalize_segment_override_actions(
+            data['segmentOverrideActions'])
+        if overrides_err:
+            return error_response(overrides_err, 400)
+        updates['segment_override_actions'] = overrides_val
 
     # Compatibility fields (spec 1.4): translate against whatever override
     # this request is about to store (the segmentCategoryActions write

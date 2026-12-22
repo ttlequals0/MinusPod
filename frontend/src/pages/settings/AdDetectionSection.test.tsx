@@ -29,7 +29,6 @@ interface TunablesState {
   learningMaxPatternDuration: number;
   differentialMeasuredCorrMax: number;
   differentialHoldMinSeconds: number;
-  daiDifferentialOverridesKeep: boolean;
   spliceVetoEnabled: boolean;
   audioAnalysisEnabled: boolean;
   spliceEvidenceEnabled: boolean;
@@ -54,7 +53,6 @@ function defaultState(): TunablesState {
     learningMaxPatternDuration: 120,
     differentialMeasuredCorrMax: 0.6,
     differentialHoldMinSeconds: 10,
-    daiDifferentialOverridesKeep: true,
     spliceVetoEnabled: true,
     audioAnalysisEnabled: true,
     spliceEvidenceEnabled: true,
@@ -106,8 +104,6 @@ function Harness({ onCommit, llmEnabled = true }: { onCommit: (payload: Tunables
         onDifferentialMeasuredCorrMaxChange={patch('differentialMeasuredCorrMax')}
         differentialHoldMinSeconds={state.differentialHoldMinSeconds}
         onDifferentialHoldMinSecondsChange={patch('differentialHoldMinSeconds')}
-        daiDifferentialOverridesKeep={state.daiDifferentialOverridesKeep}
-        onDaiDifferentialOverridesKeepChange={patch('daiDifferentialOverridesKeep')}
         holdForReview={holdForReview}
         onHoldForReviewChange={setHoldForReview}
         spliceVetoEnabled={state.spliceVetoEnabled}
@@ -166,20 +162,11 @@ describe('AdDetectionSection: autocut toggle', () => {
   });
 });
 
-describe('AdDetectionSection: kept-category override toggle', () => {
-  it('is on by default, so an inserted ad in a kept category is still cut', () => {
+describe('AdDetectionSection: inserted ads in kept categories', () => {
+  it('has no switch of its own and points to Segment actions', () => {
     render(<Harness onCommit={() => {}} />);
-    const toggle = screen.getByRole('switch', { name: 'Cut inserted ads in kept categories' });
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('switches off and reports the change to the parent', async () => {
-    let committed: TunablesState | null = null;
-    render(<Harness onCommit={(payload) => { committed = payload; }} />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('switch', { name: 'Cut inserted ads in kept categories' }));
-    await user.click(screen.getByText('Commit'));
-    expect(committed!.daiDifferentialOverridesKeep).toBe(false);
+    expect(screen.queryByRole('switch', { name: 'Cut inserted ads in kept categories' })).toBeNull();
+    expect(screen.getByText(/Segment actions sets what happens to one whose category is set to Keep or Mark/)).toBeDefined();
   });
 });
 
@@ -333,7 +320,6 @@ describe('AdDetectionSection: commit fires the batched save payload with camelCa
       learningMaxPatternDuration: 300,
       differentialMeasuredCorrMax: 0.4,
       differentialHoldMinSeconds: 20,
-      daiDifferentialOverridesKeep: true,
       spliceVetoEnabled: true,
       audioAnalysisEnabled: true,
       spliceEvidenceEnabled: true,

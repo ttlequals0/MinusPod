@@ -206,8 +206,9 @@ so it skips episodes that have none.
 </picture>
 
 Every pattern carries its own confirmation and false-positive counts. One you
-created or confirmed always cuts what it matches; one the system learned on its
-own follows the category actions set for the feed.
+created or confirmed cuts what it matches even in a category set to Keep or
+Mark, unless you change the Known ad patterns override; one the system learned
+on its own follows the category actions set for the feed.
 
 Sharing is opt-in: nothing local is published unless you submit it.
 

@@ -88,6 +88,7 @@ from config import (
     PASS2_AUTOAPPROVE_SNIPPET_PREFIX, count_pending_review, env_backed_value_set,
     RSS_REFRESH_MINUTES_DEFAULT, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
     SEGMENT_CATEGORIES, SEGMENT_ACTIONS, resolve_segment_category_actions_map,
+    SEGMENT_OVERRIDE_CATEGORY, coerce_bool_setting, resolve_segment_override_actions_map,
 )
 from utils.markers import EDGE_TOLERANCE, collapse_duplicate_markers
 from utils.text import extract_text_in_range
@@ -799,6 +800,10 @@ class SchemaMixin(DeferredUpgradeMixin):
             # JSON map of category -> action, merged over the global
             # segment_category_actions setting at resolve time.
             ('segment_category_actions', 'TEXT'),
+            # Per-feed segment action override rows: partial JSON map of
+            # known_pattern/inserted_ad -> action, merged over the global
+            # segment_override_actions setting at resolve time.
+            ('segment_override_actions', 'TEXT'),
             # Per-feed opt-in for show-segment (intro/outro/recap) detection
             # (issue #565); NULL = inherit the detect_show_segments global
             # setting, 0 = explicit off, 1 = explicit on.
@@ -2836,6 +2841,14 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.rollback()
             logger.error(f"mark action from ad chapters migration failed: {e}")
 
+        # Fold the retired dai_differential_overrides_keep switch into the
+        # Inserted ads row of segment_override_actions.
+        try:
+            self._run_segment_override_actions_from_differential_migration(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"segment override actions from differential migration failed: {e}")
+
         try:
             self._run_sponsorblock_terminal_clear_next_check(conn)
         except Exception as e:
@@ -3441,6 +3454,41 @@ class SchemaMixin(DeferredUpgradeMixin):
                 "override on %d feed(s)",
                 len(promoted), 'y' if len(promoted) == 1 else 'ies',
                 feeds_marked, feeds_kept)
+
+    def _run_segment_override_actions_from_differential_migration(self, conn):
+        """One-shot: a stored dai_differential_overrides_keep of false becomes the Inserted ads row
+        'category' in the global segment_override_actions; writes only when needed.
+
+        The switch had no per-feed form, so feeds are left alone. On or unset matches the row's
+        default, remove.
+        """
+        gate = 'segment_override_actions_from_differential_v1'
+        if conn.execute(
+                "SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        if not self._table_exists(conn, 'settings'):
+            return
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'dai_differential_overrides_keep'").fetchone()
+        switched_off = row is not None and not coerce_bool_setting(row['value'])
+        if switched_off:
+            current = conn.execute(
+                "SELECT value FROM settings WHERE key = 'segment_override_actions'").fetchone()
+            overrides = resolve_segment_override_actions_map(current['value'] if current else None)
+            overrides['inserted_ad'] = SEGMENT_OVERRIDE_CATEGORY
+            conn.execute(
+                """INSERT INTO settings (key, value, is_default, updated_at)
+                   VALUES ('segment_override_actions', ?, 0,
+                           strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                   ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                     is_default = 0, updated_at = excluded.updated_at""",
+                (json.dumps(overrides),))
+        conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (gate,))
+        conn.commit()
+        if switched_off:
+            logger.info(
+                "Migration: dai_differential_overrides_keep was off; set the Inserted ads "
+                "segment action override to 'category'")
 
     def _run_correct_opus48_token_cost(self, conn):
         """One-time correction of recorded Opus 4.8 (`claudeopus48`) token cost.

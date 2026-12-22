@@ -1,6 +1,6 @@
 import type { DetectionStage } from '../utils/detectionStage';
 import type { CorroborationSource } from '../utils/corroboration';
-import type { SegmentCategory, SegmentAction } from '../utils/segmentCategory';
+import type { SegmentCategory, SegmentAction, SegmentOverrideKey, SegmentOverrideAction } from '../utils/segmentCategory';
 import type { FailoverOverview } from './failover';
 import type { CulvertStatus } from './culvert';
 
@@ -214,6 +214,9 @@ export interface Feed {
   // categories are present (others inherit the global map); null/absent
   // means there are no per-feed overrides at all.
   segmentCategoryActions?: Partial<Record<SegmentCategory, SegmentAction>> | null;
+  // Per-feed override rows for keep/mark categories: only overridden rows are
+  // present (others inherit the global rows); null/absent means none.
+  segmentOverrideActions?: Partial<Record<SegmentOverrideKey, SegmentOverrideAction>> | null;
   // Also detect intro/outro/recap/housekeeping segments. Null inherits the
   // global detectShowSegments default.
   detectShowSegments?: boolean | null;
@@ -1063,6 +1066,7 @@ export interface Settings {
   queueBulkBoost: SettingValueNumber;
   queueOrder?: { value: QueueOrder; isDefault: boolean; options?: QueueOrder[] };
   segmentCategoryActions: { value: Record<SegmentCategory, SegmentAction>; isDefault: boolean };
+  segmentOverrideActions?: { value: Record<SegmentOverrideKey, SegmentOverrideAction>; isDefault: boolean };
   onlyExposeProcessedDefault: SettingValueBoolean;
   feedItunesBlock: SettingValueBoolean;
   requireManualApprovalDefault?: SettingValueBoolean;
@@ -1177,7 +1181,8 @@ export interface Settings {
   heldWidenSeconds: SettingValueNumber;
   cutEdgePauseDropDb: SettingValueNumber;
   cutEdgeCrossfadeMs: SettingValueNumber;
-  daiDifferentialOverridesKeep: SettingValueBoolean;
+  // Deprecated: derived from segmentOverrideActions.inserted_ad.
+  daiDifferentialOverridesKeep?: SettingValueBoolean;
   spliceVetoEnabled: SettingValueBoolean;
   audioAnalysisEnabled: SettingValueBoolean;
   spliceEvidenceEnabled: SettingValueBoolean;
@@ -1307,6 +1312,7 @@ export interface Settings {
     adaptiveRefreshMaxMinutes: number;
     dormantFeedDays: number;
     segmentCategoryActions: Record<SegmentCategory, SegmentAction>;
+    segmentOverrideActions?: Record<SegmentOverrideKey, SegmentOverrideAction>;
     onlyExposeProcessedDefault: boolean;
     requireManualApprovalDefault?: boolean;
     whatsNewOnUpgrade?: boolean;
@@ -1441,7 +1447,6 @@ export interface Settings {
     heldWidenSeconds: number;
     cutEdgePauseDropDb: number;
     cutEdgeCrossfadeMs: number;
-    daiDifferentialOverridesKeep: boolean;
     spliceVetoEnabled: boolean;
     audioAnalysisEnabled: boolean;
     spliceEvidenceEnabled: boolean;
@@ -1495,6 +1500,8 @@ export interface UpdateSettingsPayload {
   // backend merges this over the stored global map (unlike the per-feed
   // PATCH, which replaces the stored map outright).
   segmentCategoryActions?: Partial<Record<SegmentCategory, SegmentAction>>;
+  // Partial map of override rows, merged over the stored global rows.
+  segmentOverrideActions?: Partial<Record<SegmentOverrideKey, SegmentOverrideAction>>;
   onlyExposeProcessedDefault?: boolean;
   feedItunesBlock?: boolean;
   requireManualApprovalDefault?: boolean;
@@ -1603,7 +1610,6 @@ export interface UpdateSettingsPayload {
   heldWidenSeconds?: number;
   cutEdgePauseDropDb?: number;
   cutEdgeCrossfadeMs?: number;
-  daiDifferentialOverridesKeep?: boolean;
   spliceVetoEnabled?: boolean;
   audioAnalysisEnabled?: boolean;
   spliceEvidenceEnabled?: boolean;

@@ -463,6 +463,24 @@ Resolution order: a per-feed override wins; otherwise the global default; otherw
 - Global API: `segmentCategoryActions` on `PUT /api/v1/settings/ad-detection` (a partial map, merged over the stored map).
 - Per-feed API: `segmentCategoryActions` on `PATCH /api/v1/feeds/{slug}` (replaces the stored override map outright; `null` clears every override).
 
+#### Overrides for Keep and Mark
+
+Two override rows under the categories, on the same cards, decide what happens to a marker whose category resolves to Keep or Mark when the marker is one of these:
+
+| Row | Applies to | Default |
+|---|---|---|
+| Known ad patterns | A match of a defined pattern: one you created or confirmed, or an AdSieve pattern | Remove |
+| Inserted ads | A marker overlapping a region the [cross-fetch differential](how-it-works.md#cross-fetch-differential) measured as different between two downloads | Remove |
+
+Each row is one of **Category** (use the category's action), Remove, Beep, Mark or Keep. Remove and Beep cut the marker the way a category set to that action would, and Mark gives it an ad chapter like a Mark category. A row never applies to a marker whose category is set to Remove or Beep. When both rows apply to one marker, Known ad patterns decides unless it is set to Category.
+
+The defaults cut both kinds of marker, whatever the category says. A feed's rows start inherited, like its categories.
+
+- Global API: `segmentOverrideActions` on `PUT /api/v1/settings/ad-detection`, a partial map with the keys `known_pattern` and `inserted_ad` and the values `category`, `remove`, `beep`, `mark` and `keep`, merged over the stored rows.
+- Per-feed API: `segmentOverrideActions` on `PATCH /api/v1/feeds/{slug}` (replaces the stored map outright; `null` clears every override).
+- The older `daiDifferentialOverridesKeep` field (the **Cut inserted ads in kept categories** switch) is still accepted and sets Inserted ads: `true` to Remove, `false` to Category. `GET /api/v1/settings` still reports it, derived from the row. An install that had the switch off gets Inserted ads set to Category on upgrade, and importing an older configuration export does the same.
+- Changing a row does not touch processed episodes; re-render them as for a category change. A row that only switches between Keep and Mark takes effect on the next chapter rebuild.
+
 Show-segments detection (whether intro, outro, and recap markers are produced at all) has its own global default on the **Segment actions** card (Default: off). It saves immediately when toggled.
 
 - A feed inherits it until it sets its own value. The feed settings page has an explicit **Inherit / On / Off** choice (`detectShowSegments` on `PATCH /api/v1/feeds/{slug}`; `null` means inherit). It shows the effective value while inheriting.
