@@ -4,7 +4,6 @@ import io
 import logging
 import math
 import os
-import tempfile
 import threading
 
 from flask import abort, request, send_file
@@ -23,15 +22,14 @@ from audio_fingerprinter import (
     clamped_fingerprint_setting, decode_fingerprint_ints, fingerprint_is_matchable,
 )
 from brand_matchers import normalize_aliases
-from config import FFMPEG_SHORT_TIMEOUT, is_queued
+from config import is_queued
 from database.podcasts import effective_dai_platform
 from storage import PathContainmentError
 from text_pattern_matcher import plausible_ad_length
-from utils.ffmpeg_run import SAFE_MEDIA_INPUT_ARGS
+from utils.audio_slice import slice_to_mp3
 from utils.markers import displayed_span, episode_markers, is_rejected_marker, own_marker_span, usable_span
 from utils.language import get_pattern_language
 from utils.pattern_catalog import pattern_catalog_scope
-from utils.subprocess_registry import tracked_run
 from utils.time import overlap_seconds
 
 logger = logging.getLogger('podcast.api')
@@ -278,28 +276,6 @@ def _match_id_arg():
     return int(raw)
 
 
-def _slice_to_mp3(path, start, end):
-    """Encode [start, end] of an audio file as mp3 bytes; the temp file never outlives the call."""
-    fd, tmp_path = tempfile.mkstemp(suffix='.mp3')
-    os.close(fd)
-    try:
-        tracked_run(
-            ['ffmpeg', *SAFE_MEDIA_INPUT_ARGS, '-y', '-v', 'error',
-             '-ss', f'{start:.3f}', '-i', str(path), '-t', f'{end - start:.3f}',
-             '-vn', '-c:a', 'libmp3lame', '-q:a', '4', '-f', 'mp3', tmp_path],
-            capture_output=True, timeout=FFMPEG_SHORT_TIMEOUT, check=True)
-        with open(tmp_path, 'rb') as f:
-            data = f.read()
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-    if not data:
-        raise RuntimeError('ffmpeg produced no audio')
-    return data
-
-
 def _slice_key(path, start, end):
     """Cache key that changes whenever the file or the span does."""
     stat = os.stat(path)
@@ -315,7 +291,7 @@ def _encode_slice(path, start, end, pattern_id):
     if not _preview_slots.acquire(blocking=False):
         return None
     try:
-        data = _slice_to_mp3(path, start, end)
+        data = slice_to_mp3(path, start, end)
     finally:
         _preview_slots.release()
     preview_cache.remember_slice(key, data, pattern_id)

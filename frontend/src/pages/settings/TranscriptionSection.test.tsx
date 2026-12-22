@@ -51,7 +51,7 @@ function renderSection(
     tailRetranscribeMaxSeconds: 600, onTailRetranscribeMaxSecondsChange: noop,
     skipSecondPass: false, onSkipSecondPassChange: noop,
     parakeetCpuWorkers: 4, onParakeetCpuWorkersChange: noop, parakeetCpuWorkersApplies: true,
-    parakeetQuantization: 'auto', onParakeetQuantizationChange: noop, parakeetQuantizationApplies: true,
+    parakeetQuantization: 'auto', onParakeetQuantizationChange: noop,
     transcribeChunkOverlapSeconds: 30, onTranscribeChunkOverlapSecondsChange: noop,
     whisperApiTimeoutSeconds: 600, onWhisperApiTimeoutSecondsChange: noop,
     whisperMaxAttempts: 2, onWhisperMaxAttemptsChange: noop,
@@ -372,7 +372,7 @@ describe('TranscriptionSection Parakeet quantization', () => {
   });
 
   it('hides Parakeet precision when faster-whisper is selected', () => {
-    renderSection({ whisperBackend: 'local', parakeetQuantizationApplies: false });
+    renderSection({ whisperBackend: 'local' });
     expect(screen.queryByLabelText('Parakeet precision')).toBeNull();
   });
 });

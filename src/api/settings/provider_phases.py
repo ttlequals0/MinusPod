@@ -819,11 +819,7 @@ def _apply_whisper_fields(db, data):
         logger.info(f"Updated whisper compute type to: {ct_val}")
 
     if 'parakeetQuantization' in data:
-        pq_val = str(data['parakeetQuantization']).strip().lower()
-        if pq_val not in PARAKEET_QUANTIZATIONS:
-            return json_response(
-                {'error': f'parakeetQuantization must be one of: {", ".join(PARAKEET_QUANTIZATIONS)}'}, 400
-            )
+        pq_val = str(data['parakeetQuantization']).strip().lower()  # validated up front
         db.set_setting('parakeet_quantization', pq_val, is_default=False)
         common.after_commit(_mark_whisper_for_reload)
         logger.info(f"Updated parakeet quantization to: {pq_val}")

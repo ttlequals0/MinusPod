@@ -67,7 +67,7 @@ def _anthropic_cache_read_multiplier(model_id: str | None) -> Decimal:
     if model_name.endswith('-latest'):
         model_name = model_name[:-7]
     model_key = normalize_model_key(model_name)
-    if model_key in ('claudeopus55', 'claudesonnet55'):
+    if model_key in ('claudeopus55', 'claudesonnet55', 'claudeopus56', 'claudesonnet56'):
         return Decimal('0.05')
     if model_key in ('claudefable51', 'claudemythos51'):
         return Decimal('0.025')

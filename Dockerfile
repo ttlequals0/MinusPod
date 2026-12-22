@@ -24,14 +24,6 @@ COPY frontend/ ./
 # Build frontend
 RUN npm run build
 
-# Copy Swagger UI assets into the built static dir so the /docs route
-# can serve them locally (no third-party CDN).
-RUN mkdir -p /app/static/ui/swagger \
-    && cp node_modules/swagger-ui-dist/swagger-ui.css \
-          node_modules/swagger-ui-dist/swagger-ui-bundle.js \
-          node_modules/swagger-ui-dist/swagger-ui-standalone-preset.js \
-          /app/static/ui/swagger/
-
 # Stage 2: Patched security packages (published image, or stock-package stub)
 FROM ${SECURITY_PACKAGES_IMAGE} AS security-image
 FROM ${BASE_APP_IMAGE} AS security-stub-tree

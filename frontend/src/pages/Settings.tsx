@@ -5,7 +5,7 @@ import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useSyncFromQuery } from '../hooks/useSyncFromQuery';
 import { useLocation } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getSettings, updateSettings, resetSettings, resetPrompts, resetPrompt, getWhisperModels, getSystemStatus, runCleanup, getRetention, updateRetention, getProcessingTimeouts, updateProcessingTimeouts, getAudioSettings, updateAudioSettings } from '../api/settings';
+import { getSettings, updateSettings, resetSettings, resetPrompts, resetPrompt, getWhisperModels, getSystemStatus, runCleanup, getRetention, updateRetention, getProcessingTimeouts, updateProcessingTimeouts, getAudioSettings, updateAudioSettings, testReviewerAudio } from '../api/settings';
 import type { PromptName, UpdateSettingsResult } from '../api/settings';
 import { useModelCatalog } from '../hooks/useModelCatalog';
 import { useModelsRefresh } from '../hooks/useModelsRefresh';
@@ -249,6 +249,8 @@ function Settings() {
     reviewPromptOverride: '',
     resurrectPromptOverride: '',
     parallelAds: 0,
+    audioEnabled: false,
+    audioPadding: 30,
     // From the separate /settings/reviewer endpoint (reviewerSettings query),
     // merged into this section so the page Save persists everything together.
     updatePatterns: true,
@@ -959,6 +961,8 @@ function Settings() {
     { key: 'reviewProvider', kind: 'str', useDefault: true, value: reviewer.provider, obj: 'reviewer', prop: 'provider' },
     { key: 'reviewMaxBoundaryShift', kind: 'val', useDefault: true, value: reviewer.maxShift, obj: 'reviewer', prop: 'maxShift' },
     { key: 'adReviewerParallelAds', kind: 'val', useDefault: true, value: reviewer.parallelAds, obj: 'reviewer', prop: 'parallelAds' },
+    { key: 'reviewerAudioEnabled', kind: 'val', literal: false, value: reviewer.audioEnabled, obj: 'reviewer', prop: 'audioEnabled' },
+    { key: 'reviewerAudioPaddingSeconds', kind: 'val', literal: 30, value: reviewer.audioPadding, obj: 'reviewer', prop: 'audioPadding' },
     // Models
     { key: 'claudeModel', kind: 'str', value: selectedModel, set: setSelectedModel, preserveExplicitBlank: true },
     { key: 'verificationModel', kind: 'str', value: verificationModel, set: setVerificationModel, preserveExplicitBlank: true },
@@ -1863,7 +1867,6 @@ function Settings() {
         parakeetCpuWorkersApplies={settings?.parakeetCpuWorkersApplies ?? false}
         parakeetQuantization={parakeetQuantization}
         onParakeetQuantizationChange={setParakeetQuantization}
-        parakeetQuantizationApplies={settings?.parakeetQuantizationApplies ?? false}
         transcribeChunkOverlapSeconds={transcribeChunkOverlapSeconds}
         whisperApiTimeoutSeconds={whisperApiTimeoutSeconds}
         onWhisperApiTimeoutSecondsChange={setWhisperApiTimeoutSeconds}
@@ -1963,6 +1966,13 @@ function Settings() {
       <AdReviewerSection
         reviewer={reviewer}
         onChange={handleReviewerChange}
+        audioProbe={settings?.reviewerAudioProbe}
+        audioTestDisabled={hasChanges}
+        onTestAudio={async () => {
+          const probe = await testReviewerAudio();
+          queryClient.invalidateQueries({ queryKey: ['settings'] });
+          return probe;
+        }}
         needsLlm={settings?.reviewerNeedsLlm ?? false}
         reviewerCanRun={status?.llm?.reviewer.canRun === true}
         runsOn={describeReviewRoute(reviewProviders, reviewModels, LLM_PROVIDER_LABELS)}

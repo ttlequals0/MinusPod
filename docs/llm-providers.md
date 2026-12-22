@@ -14,6 +14,7 @@
 - [Using MartLLM](#using-martllm)
 - [Using LLMTR](#using-llmtr)
 - [Using System One](#using-system-one)
+- [What is sent to the LLM provider](#what-is-sent-to-the-llm-provider)
 - [Running without an LLM](#running-without-an-llm)
 - [Per-Stage Providers](#per-stage-providers)
 - [LLM Pricing](#llm-pricing)
@@ -414,6 +415,24 @@ System One tuning keeps four profiles: TypeSafe and compatible settings for each
 - **Concurrency**: maximum concurrent operations (Default: 4) is counted per process, not per cluster. Operations sharing a normalized endpoint and credential share capacity across slots and provider types, and conflicting profile limits use the stricter one. A local queue timeout sends no HTTP request and does not trigger the provider circuit breaker or chat failover.
 
 System One ignores saved temperature, thinking budgets, token caps, JSON-schema settings, and Ollama context settings, but retains them for later chat routes. Use the System One controls for adapter tuning. Caller prompts, policy, and context pass through in its structured questions.
+
+## What is sent to the LLM provider
+
+Every LLM request carries text. With reviewer audio on, the review request also carries audio.
+
+| Sent | Where | When |
+|---|---|---|
+| Transcript text of the window or candidate ad | Detection, verification, review, chapters | Always |
+| Episode metadata: podcast and episode titles and descriptions, known sponsor names, detection notes | Detection, verification, review, chapters | Always |
+| Audio clips of a candidate ad, cut from the retained original, each with padding either side | Ad reviewer, pass 1 | Only when **Send audio to the ad reviewer** is on and the audio test reports `heard` for the review model |
+
+Audio clips are mono 32 kbps mp3, about 240 KB per minute. A clip covers the reviewed span plus the padding (30 seconds each side by default). Past 150 seconds a candidate sends two clips, one at each edge. One episode sends at most 1800 seconds of audio. No whole episode is ever sent.
+
+The switch is off by default. Only the OpenAI-compatible and OpenRouter provider types can take audio; for every other provider the reviewer stays text only. **Test audio support** sends three tiny generated clips to the review model, each silent or one short tone, and asks whether each is silent or a tone. The result is kept for 7 days per provider, base URL and model. A model that names any clip wrongly is `deaf`, and one whose provider refuses the audio part is `rejected`; neither gets audio. An answer that is neither word, names both, or negates one is an `error` and is not kept.
+
+Audio tokens bill as normal input tokens unless the provider reports a cost. A model with a separate audio rate can make the estimated cost differ from the bill.
+
+If a clip cannot be cut, or the provider fails or refuses a request that carried audio, the server logs an error and repeats the same review from text alone. The review and the episode are not failed. See [Ad Reviewer](configuration.md#ad-reviewer) and the `REVIEWER_AUDIO_ENABLED` entry in [Environment variables](environment-variables.md).
 
 ## Running without an LLM
 

@@ -1,5 +1,6 @@
 """Core settings routes: /settings, community pattern sync and /networks."""
 
+import logging
 import os
 from flask import request
 import transcriber
@@ -9,10 +10,14 @@ from api import (
 )
 from utils import preview_cache
 import community_consent
+import reviewer_audio
+from database.error_text import redact_error
+from utils.time import utc_now_iso
 import community_sync_engine
 from utils.gpu import cuda_available
 from utils.community_tags import PATTERN_SOURCE_COMMUNITY
 from config import (
+    reviewer_audio_enabled,
     OPENROUTER_BASE_URL, FINGERPRINT_SETTING_RANGES, DEFAULT_AUDIO_BITRATE,
     DEFAULT_AUDIO_ENCODER_COMPRESSION_LEVEL,
     AD_DETECTION_PARALLEL_WINDOWS_DEFAULT,
@@ -56,6 +61,9 @@ from youtube import settings as yt_settings
 
 
 # ========== Settings Endpoints ==========
+
+logger = logging.getLogger(__name__)
+
 
 def _display_setting(settings, key):
     return common._setting_value(settings, key, registry_default(key))
@@ -457,6 +465,8 @@ def _build_settings_payload():
         ceiling=MAX_ARTWORK_BYTES_MAX, settings=settings)
     session_lifetime_hours = get_env_backed_int('session_lifetime_hours', settings=settings)
     session_remember_days = get_env_backed_int('session_remember_days', settings=settings)
+    audio_enabled = reviewer_audio_enabled(settings)
+    audio_padding = get_env_backed_int('reviewer_audio_padding_seconds', settings=settings)
     max_rss_bytes = get_env_backed_int(
         'max_rss_bytes', floor=MAX_RSS_BYTES_MIN, settings=settings)
     max_audio_download_mb = get_env_backed_int(
@@ -700,6 +710,9 @@ def _build_settings_payload():
         'downloadUserAgent': _sv('download_user_agent', download_user_agent),
         'feedUserAgent': _sv('feed_user_agent', feed_user_agent),
         'logDownloadQuery': _sv('log_download_query', log_download_query),
+        'reviewerAudioEnabled': _sv('reviewer_audio_enabled', audio_enabled),
+        'reviewerAudioPaddingSeconds': _sv('reviewer_audio_padding_seconds', audio_padding),
+        'reviewerAudioProbe': reviewer_audio.probe_payload(db),
         'feedAuthEnabled': _sv('feed_auth_enabled', feed_auth_enabled),
         'downloadHistoryEnabled': _sv(
             'download_history_enabled', download_history_enabled),
@@ -971,6 +984,19 @@ def _build_settings_payload():
 def get_settings():
     """Get all settings."""
     return json_response(_build_settings_payload())
+
+
+@api.route('/settings/reviewer-audio/test', methods=['POST'])
+@limiter.limit('10 per hour')
+@log_request
+def test_reviewer_audio():
+    """Probe the review route's model with three silent or tone clips and return the reviewerAudioProbe object."""
+    try:
+        probe = reviewer_audio.run_probe(get_database())
+    except Exception as e:
+        logger.error('Reviewer audio probe failed to run: %s', redact_error(e, 300))
+        probe = reviewer_audio.probe_view('error', None, None, utc_now_iso(), redact_error(e, 300))
+    return json_response(probe)
 
 
 def _search_provider_setting(settings):

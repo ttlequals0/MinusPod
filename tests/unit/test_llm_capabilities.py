@@ -10,6 +10,7 @@ from llm_capabilities import (
     PASS_REVIEWER_2,
     clear_fallback,
     get_pass_defaults,
+    anthropic_model_allows_disabled_thinking,
     anthropic_model_requires_adaptive_thinking,
     anthropic_model_supports_forced_tools,
     is_fallback_eligible_error,
@@ -355,3 +356,10 @@ class TestSupportsJsonSchema:
     @pytest.mark.parametrize("provider", [None, ""])
     def test_empty_provider_unsupported(self, provider):
         assert supports_json_schema(provider) is False
+
+
+@pytest.mark.parametrize("model", ["claude-opus-5-6", "claude-sonnet-5-6"])
+def test_56_models_are_adaptive_only_without_forced_tools(model):
+    assert anthropic_model_requires_adaptive_thinking(model)
+    assert not anthropic_model_allows_disabled_thinking(model)
+    assert not anthropic_model_supports_forced_tools(model)

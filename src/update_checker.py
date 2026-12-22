@@ -9,8 +9,10 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from config import HTTP_TIMEOUT_API
+import pairing_tokens
 from utils.app_version import APP_VERSION as __version__, app_user_agent
 from utils.community_tags import GITHUB_REPO
 from utils.safe_http import URLTrust, get_capped
@@ -18,6 +20,8 @@ from utils.safe_http import URLTrust, get_capped
 logger = logging.getLogger('update_checker')
 
 NOTES_MAX_CHARS = 2000
+MAC_DMG_ARCH = 'arm64'
+MAC_DMG_HOSTS = frozenset({'github.com', 'objects.githubusercontent.com'})
 
 
 def parse_version(text):
@@ -43,10 +47,33 @@ def _release_info(release):
     }
 
 
-def build_status(releases, channel, current_version=__version__):
+def mac_download_url(release):
+    """The https URL of the release's Mac DMG asset, else None.
+
+    The name is the one macos-app.yml uploads: MinusPod-<version>-arm64.dmg.
+    """
+    version = (release.get('tag_name') or '').lstrip('v')
+    if not version:
+        return None
+    wanted = f'MinusPod-{version}-{MAC_DMG_ARCH}.dmg'
+    for asset in release.get('assets') or []:
+        if not isinstance(asset, dict) or asset.get('name') != wanted or asset.get('state') != 'uploaded':
+            continue
+        url = asset.get('browser_download_url')
+        if not isinstance(url, str):
+            continue
+        parts = urlsplit(url)
+        if (parts.scheme == 'https' and parts.hostname in MAC_DMG_HOSTS
+                and parts.port is None and not parts.username):
+            return url
+    return None
+
+
+def build_status(releases, channel, current_version=__version__, mac_app=False):
     """Assemble the /system/updates payload from a GitHub releases list.
 
-    The releases list is newest-first, as GitHub returns it.
+    The releases list is newest-first, as GitHub returns it. Under the Mac app
+    an update is announced only once its DMG is attached, and carries its URL.
     """
     published = [r for r in releases if not r.get('draft')]
     stable = next((r for r in published if not r.get('prerelease')), None)
@@ -73,6 +100,13 @@ def build_status(releases, channel, current_version=__version__):
         remote = parse_version(target['version'])
         if remote and remote > cur:
             status['updateAvailable'] = True
+    if mac_app and status['updateAvailable']:
+        source = stable if channel == 'stable' else edge
+        dmg = mac_download_url(source)
+        if dmg:
+            status['macDownloadUrl'] = dmg
+        else:
+            status['updateAvailable'] = False
     return status
 
 
@@ -144,6 +178,7 @@ def get_releases(force=False):
 
 def get_update_status(db, force=False):
     """The /system/updates payload for this instance's channel setting."""
+    mac_app = pairing_tokens.launcher_secret() is not None
     channel = db.get_setting('update_channel') or 'stable'
     if channel not in ('stable', 'edge'):
         channel = 'stable'
@@ -151,8 +186,8 @@ def get_update_status(db, force=False):
         # Checks are off: answer from the cache, never the network.
         with _cache_lock:
             releases = _cache['releases'] or []
-        return build_status(releases, channel)
-    return build_status(get_releases(force=force), channel)
+        return build_status(releases, channel, mac_app=mac_app)
+    return build_status(get_releases(force=force), channel, mac_app=mac_app)
 
 
 CHECK_INTERVAL_S = 24 * 3600

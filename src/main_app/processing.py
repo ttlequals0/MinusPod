@@ -950,6 +950,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                         keep_ads=keep_ads,
                         user_rejects=pass1_user_rejects,
                         detection_notes=detection_notes,
+                        audio_path=audio_path,
                     )
             _check_cancel(cancel_event, slug, episode_id)
             # Standing reviewer rejects bar the render and restore, as on recut, except where the user confirmed.

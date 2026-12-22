@@ -208,6 +208,40 @@ describe('Held rows: hold badge', () => {
   });
 });
 
+describe('Held rows: audio review note', () => {
+  const REASONS: Record<string, string> = {
+    extract_failed: 'the audio clip could not be cut',
+    rejected_at_runtime: 'the provider refused the audio',
+    provider_error: 'the provider returned an error',
+    unparseable_response: 'the provider answer could not be read',
+  };
+
+  for (const [reason, phrase] of Object.entries(REASONS)) {
+    it(`explains ${reason} on a held row`, async () => {
+      renderDetail(makeEpisode({ pendingReviewMarkers: [{ ...heldMarker, audioReview: { state: 'failed', reason } }] }));
+      const note = await screen.findByTestId('audio-review-note');
+      expect(note.textContent).toBe(`Audio review failed: ${phrase}. The text-only review was used.`);
+    });
+  }
+
+  it('shows the note on a kept row', async () => {
+    renderDetail(makeEpisode({
+      pendingReviewMarkers: [],
+      keptMarkers: [{ start: 10, end: 40, confidence: 0.9, actionApplied: 'keep', audioReview: { state: 'failed', reason: 'provider_error' } }],
+    }));
+    expect((await screen.findByTestId('audio-review-note')).textContent).toContain('the provider returned an error');
+  });
+
+  it('shows nothing when audio was used or absent', async () => {
+    renderDetail(makeEpisode({ pendingReviewMarkers: [
+      { ...heldMarker, audioReview: { state: 'used', reason: '' } },
+      { ...heldMarker, start: 500, end: 600 },
+    ] }));
+    await screen.findByTestId('held-for-review-section');
+    expect(screen.queryByTestId('audio-review-note')).toBeNull();
+  });
+});
+
 describe('Held rows: untrusted markup', () => {
   it('shows an ad card sponsor and match reason as literal text', async () => {
     renderDetail(makeEpisode({ pendingReviewMarkers: [

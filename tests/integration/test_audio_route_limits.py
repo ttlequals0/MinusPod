@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 import api.patterns_audio as module
+import utils.audio_slice as audio_slice
 from utils import preview_cache
 from pattern_audio import store_pattern_audio
 from tests.integration.fingerprint_helpers import EPISODE, SLUG, csrf  # noqa: E402
@@ -146,12 +147,12 @@ def test_preview_is_never_stored_by_clients(app_client, fp_audio_pattern, fp_aud
 @pytest.fixture
 def spy(monkeypatch):
     calls = []
-    real = module.tracked_run
+    real = audio_slice.tracked_run
 
     def run(cmd, **kw):
         calls.append(cmd)
         return real(cmd, **kw)
-    monkeypatch.setattr(module, 'tracked_run', run)
+    monkeypatch.setattr(audio_slice, 'tracked_run', run)
     return calls
 
 
@@ -241,7 +242,7 @@ def test_preview_success_headers_match_the_spec(app_client, fp_audio_pattern, fp
 def test_failed_encode_frees_its_slot_and_caches_nothing(app_client, fp_audio_pattern, fp_audio_original, monkeypatch):
     def boom(cmd, **kw):
         raise subprocess.CalledProcessError(1, cmd, stderr=b'x')
-    monkeypatch.setattr(module, 'tracked_run', boom)
+    monkeypatch.setattr(audio_slice, 'tracked_run', boom)
     for _ in range(3):
         assert _preview(app_client, fp_audio_pattern).status_code == 500
     assert len(preview_cache._slice_cache) == 0

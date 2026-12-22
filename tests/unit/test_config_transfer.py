@@ -650,12 +650,17 @@ def test_exported_typed_configuration_round_trips_through_preview_and_apply(
     db.set_setting('review_provider', 'secondary')
     db.set_setting('reviewer_reasoning_budget', '8192')
     db.set_setting('reviewer_reasoning_level', 'high')
+    db.set_setting('reviewer_audio_enabled', 'true')
+    db.set_setting('reviewer_audio_padding_seconds', '45')
     db.set_setting('min_trim_threshold', '20.0')
     db.set_setting('system_prompt_override', '{"keep":"this prompt as text"}')
     exported = config_transfer.export_config(db, '2.98.2')
     assert exported['settings']['min_trim_threshold'] == 20.0
     assert exported['settings']['system_prompt_override'] == '{"keep":"this prompt as text"}'
     assert exported['settings']['audio_cue_freq_max_hz'] == 8000
+    assert exported['settings']['reviewer_audio_enabled'] is True
+    assert exported['settings']['reviewer_audio_padding_seconds'] == 45
+    assert 'reviewer_audio_probe' not in exported['settings']
     preview = config_transfer.build_preview(db, exported, 'global')
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
 
@@ -664,6 +669,23 @@ def test_exported_typed_configuration_round_trips_through_preview_and_apply(
 
     after = config_transfer.export_config(db, '2.98.2')
     assert after['settings'] == exported['settings']
+
+
+@pytest.mark.parametrize('key,value', [
+    ('reviewer_audio_padding_seconds', 4), ('reviewer_audio_padding_seconds', 61),
+    ('reviewer_audio_padding_seconds', 'wide'), ('reviewer_audio_enabled', 'yes'),
+])
+def test_import_rejects_invalid_reviewer_audio_settings(key, value):
+    with pytest.raises(ConfigTransferError, match=key):
+        config_transfer._validate_setting_value(key, value)
+
+
+@pytest.mark.parametrize('key,value', [
+    ('reviewer_audio_padding_seconds', 5), ('reviewer_audio_padding_seconds', 60),
+    ('reviewer_audio_enabled', True), ('reviewer_audio_enabled', False),
+])
+def test_import_accepts_valid_reviewer_audio_settings(key, value):
+    config_transfer._validate_setting_value(key, value)
 
 
 def test_unavailable_crypto_rejects_secret_import_before_any_write(temp_db, monkeypatch):

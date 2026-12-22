@@ -9676,6 +9676,20 @@ paths:
                     enclosure query string regularly carries a signed CDN token or a
                     listener tracking id, and logs outlive both. The path and redirect
                     chain are logged either way.
+                reviewerAudioEnabled:
+                  type: boolean
+                  description: >-
+                    Let the ad reviewer attach short audio clips of each candidate ad to its
+                    review request. Off by default. When on, audio excerpts of candidate ads are
+                    sent to the configured review provider, and only after the audio probe
+                    reports `heard` for the review model. Seeded by REVIEWER_AUDIO_ENABLED.
+                reviewerAudioPaddingSeconds:
+                  type: integer
+                  minimum: 5
+                  maximum: 60
+                  description: >-
+                    Seconds of audio before and after the reviewed span included in each clip
+                    (default 30). Seeded by REVIEWER_AUDIO_PADDING_SECONDS.
                 feedAuthEnabled:
                   type: boolean
                   description: Require the global feed auth key on all public feed and episode URLs. Enabling generates the key if absent. New installs start with it on. Turning it off while Culvert is on is a 409 with code feed_auth_required_by_culvert.
@@ -10477,6 +10491,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /settings/reviewer-audio/test:
+    post:
+      tags:
+        - Settings
+      summary: Test whether the review model hears audio
+      description: >-
+        Sends three tiny generated clips to the model the reviewer would use now, each silent or
+        one short tone, and checks that it names each one correctly. Every run includes at least
+        one silent and one tone clip. A heard, rejected or deaf result is stored for 7 days and keyed
+        by provider, base URL and model; an error result (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) is
+        returned but not stored. A provider type with no audio encoder is rejected without a
+        network call. The call is billed as normal input on a paid route. Limited to 10 per hour.
+      operationId: testReviewerAudio
+      responses:
+        '200':
+          description: The probe result, in every state including error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewerAudioProbe'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /settings/ad-detection/reset:
     post:
       tags:
@@ -10960,6 +10997,13 @@ paths:
                     enum: [stable, edge]
                   updateAvailable:
                     type: boolean
+                  macDownloadUrl:
+                    type: string
+                    format: uri
+                    description: >-
+                      Direct https download of the Mac app DMG for the announced release. Present only when the
+                      server was started by the Mac app and the release has its DMG attached. Under the Mac app a
+                      release without its DMG is not announced, so `updateAvailable` stays false until it is.
         '429':
           $ref: '#/components/responses/RateLimited'
         '502':
@@ -12033,6 +12077,81 @@ paths:
                   state:
                     type: string
                     description: Connection state; `disabled` while off, `unknown` when no worker reports
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /app/update:
+    get:
+      tags: [Setup]
+      summary: Update notice for the Mac app launcher
+      description: >-
+        Same guard as `/app/pairing`. Reads the same cached check as `GET /system/updates`, for the launcher's menu
+        item and notification. The version, release page and DMG URL are null when no update is announced.
+      operationId: getAppUpdate
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Update notice
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updateAvailable, version, releaseUrl, macDownloadUrl]
+                properties:
+                  updateAvailable: { type: boolean }
+                  version: { type: [string, 'null'] }
+                  releaseUrl: { type: [string, 'null'] }
+                  macDownloadUrl: { type: [string, 'null'] }
+        '403':
+          description: Peer is not loopback, or the launcher secret is missing or wrong
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '502':
+          description: GitHub unreachable or fetch failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /app/processing:
+    get:
+      tags: [Setup]
+      summary: Episodes processing now (Mac app launcher)
+      description: >-
+        Same guard as `/app/pairing`. The launcher asks before quitting while this count is above zero.
+      operationId: getAppProcessing
+      security: []
+      parameters:
+        - name: X-MinusPod-Launcher-Secret
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Processing count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count: { type: integer, minimum: 0 }
         '403':
           description: Peer is not loopback, or the launcher secret is missing or wrong
           content:
@@ -21272,6 +21391,35 @@ components:
         not_distinctive means the span has too little distinctive audio to reach the
         minimum coverage setting, so it could never be matched, and a forced rebuild
         does not bypass it. fingerprint_failed means the audio could not be fingerprinted.
+    ReviewerAudioProbe:
+      type: object
+      readOnly: true
+      description: >-
+        Whether the model the reviewer would use now hears audio. `heard` means it named all
+        three probe clips correctly as silent or a tone; `deaf` means at least one answer was wrong; `rejected` means
+        the provider refused the audio part, or the provider type has no audio encoder; `error`
+        means the probe could not finish (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) and is not stored;
+        `untested` means no fresh result exists for the current provider, base URL and model.
+        Audio leaves the instance only when the switch is on and the state is `heard`.
+      required: [state, checkedAt, provider, model, message]
+      properties:
+        state:
+          type: string
+          enum: [heard, rejected, deaf, error, untested]
+        checkedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the probe ran; null while untested.
+        provider:
+          type: [string, 'null']
+          description: Provider type of the review route; null when the route could not be resolved.
+        model:
+          type: [string, 'null']
+          description: Model of the review route; null when the route could not be resolved.
+        message:
+          type: [string, 'null']
+          description: The provider's error text, redacted; null when there is none.
+
     AdMarker:
       type: object
       properties:
@@ -21377,6 +21525,23 @@ components:
         reviewer_reasoning:
           type: [string, 'null']
           description: Reviewer explanation when the reviewer evaluated this marker.
+        audioReview:
+          type: object
+          description: >-
+            How audio played into this marker's last review. Absent when the review was text only
+            for an expected reason (switch off, no audio-capable model, no retained original,
+            episode audio cap). `used` means clips were attached and the answer came from them;
+            `failed` means audio was attempted, the call failed, and the same review was repeated
+            text only.
+          properties:
+            state:
+              type: string
+              enum: [used, failed]
+            reason:
+              type: string
+              description: >-
+                Short note. For `used`, the clip count and seconds. For `failed`, one of
+                extract_failed, rejected_at_runtime, provider_error, unparseable_response.
         reviewer_verdict:
           type: string
           enum: [confirmed, adjust, reject, resurrect, inconclusive, failure]
@@ -23191,6 +23356,32 @@ components:
               description: Whether download logs include URL query strings.
             isDefault:
               type: boolean
+        reviewerAudioEnabled:
+          type: object
+          description: Whether the ad reviewer attaches audio clips of candidate ads to its requests (default false).
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        reviewerAudioPaddingSeconds:
+          type: object
+          description: Seconds of padding either side of a reviewed span in its audio clip (5 to 60, default 30).
+          properties:
+            value:
+              type: integer
+              minimum: 5
+              maximum: 60
+            isDefault:
+              type: boolean
+            min:
+              type: integer
+              description: Lowest accepted value.
+            max:
+              type: integer
+              description: Highest accepted value.
+        reviewerAudioProbe:
+          $ref: '#/components/schemas/ReviewerAudioProbe'
         feedAuthEnabled:
           type: object
           properties:
@@ -24210,6 +24401,10 @@ components:
               type: string
             logDownloadQuery:
               type: boolean
+            reviewerAudioEnabled:
+              type: boolean
+            reviewerAudioPaddingSeconds:
+              type: integer
             feedAuthEnabled:
               type: boolean
             allowPublicProcessing:

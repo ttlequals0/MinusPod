@@ -222,6 +222,7 @@
 | Install as an app | Installs the interface on phones, tablets and desktops | [Install as an app](web-interface.md#install-as-an-app) |
 | What's new dialog | Shows changelog sections after an update | [What's new dialog](web-interface.md#whats-new-dialog) |
 | Update checks | Checks daily for a newer Stable or Edge release and fires Update Available | [Update checks](web-interface.md#update-checks) |
+| Mac app update notice | Shows a menu bar item and one notification when a newer Mac app release with its DMG is out, offers the download, and asks before quitting while episodes process | [Updating the Mac app](installation.md#updating-the-mac-app) |
 | Date and time format | Sets date format, time format and first day of the week | [Date and time](web-interface.md#date-and-time) |
 | Settings categories | Groups settings into General, AI and transcription, Detection, Output and Data and security | [Settings categories](web-interface.md#settings-categories) |
 | System health | Rolls transcriber, Podping, feed refresh and failover into one status badge | [System health](web-interface.md#system-health) |

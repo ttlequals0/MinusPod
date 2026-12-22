@@ -238,6 +238,7 @@ TOKEN_ALLOWED = frozenset({
     'api.list_gpodder_devices',
     'api.sync_audiobookshelf_now',
     'api.test_audiobookshelf_connection',
+    'api.test_reviewer_audio',
     'api.list_audiobookshelf_libraries',
     'api.serve_openapi',
     'api.serve_original_audio',

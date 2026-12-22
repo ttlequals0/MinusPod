@@ -229,6 +229,7 @@ def clock(monkeypatch):
     monkeypatch.setattr(pt, '_rechecks_running', set())
     monkeypatch.setattr(pt, '_recheck_runner', lambda work: work())
     monkeypatch.setattr(pt, '_free_bytes', lambda path: 1 << 50)
+    monkeypatch.setattr(pt, '_resolve_quantization', lambda device: None if device == 'cuda' else 'int8')
     monkeypatch.setattr(pt, '_updates_off', set())
     monkeypatch.setattr(pt, '_downloads_started', {})
     monkeypatch.delenv('HF_HUB_OFFLINE', raising=False)

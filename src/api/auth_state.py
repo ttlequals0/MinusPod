@@ -34,10 +34,11 @@ LAST_USED_REFRESH_SECONDS = 60
 CLOCK_SKEW_SECONDS = 60
 # Probes answer without the session check so a database failure cannot turn them into a 500.
 AUTH_HOOK_EXEMPT_ENDPOINTS = frozenset({'api.health_live', 'api.health_check'})
-# Pairing and launcher Culvert routes answer to the launcher secret or a pairing token, never a session.
+# Pairing and launcher routes answer to the launcher secret or a pairing token, never a session.
 APP_PAIRING_ENDPOINTS = frozenset({
     'api.app_pairing_create', 'api.app_pairing_state', 'api.app_pairing_feeds', 'api.app_pairing_address',
     'api.app_culvert_state', 'api.app_culvert_reconnect',
+    'api.app_update_state', 'api.app_processing_count',
 })
 # Routes an API token can never call: credential and session management, config import, secret reveal.
 SESSION_ONLY_ENDPOINTS = frozenset({

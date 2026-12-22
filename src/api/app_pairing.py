@@ -1,4 +1,4 @@
-"""Mac app routes: pairing, plus the launcher's Culvert state and reconnect."""
+"""Mac app routes: pairing, plus the launcher's Culvert state, reconnect, update notice and active episode count."""
 import logging
 import re
 
@@ -7,7 +7,8 @@ from flask import Response, request
 import config
 import culvert_status_store
 import pairing_tokens
-from api import api, error_response, get_database, get_feed_auth_key, json_response, limiter, log_request
+import update_checker
+from api import api, error_response, get_database, get_feed_auth_key, get_status_service, json_response, limiter, log_request
 from base_url import local_name_base_url, served_base_url
 from culvert_urls import remote_address
 from utils.culvert_defaults import culvert_enabled
@@ -99,6 +100,46 @@ def app_culvert_reconnect():
         return _private(json_response({'requested': False}))
     culvert_status_store.request_reconnect(db)
     return _private(json_response({'requested': True}, 202))
+
+
+@api.route('/app/update', methods=['GET'])
+@limiter.limit('60 per minute')
+@log_request
+def app_update_state():
+    """The update notice for the launcher: the channel's newer release and its DMG. Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    try:
+        status = update_checker.get_update_status(get_database())
+    except Exception as e:
+        logger.warning(f"Update check failed: {e}")
+        return _private(error_response('Update check failed; GitHub may be unreachable', 502))
+    target = (status['stable'] if status['channel'] == 'stable' else status['edge']) or {}
+    available = bool(status['updateAvailable'])
+    return _private(json_response({
+        'updateAvailable': available,
+        'version': target.get('version') if available else None,
+        'releaseUrl': target.get('url') if available else None,
+        'macDownloadUrl': status.get('macDownloadUrl') if available else None,
+    }))
+
+
+@api.route('/app/processing', methods=['GET'])
+@limiter.limit('60 per minute')
+@log_request
+def app_processing_count():
+    """How many episodes are processing now, for the launcher's quit confirmation. Launcher only."""
+    error = _launcher_error()
+    if error is not None:
+        return error
+    db = get_database()
+    rows = db.get_connection().execute(
+        "SELECT p.slug, e.episode_id FROM episodes e JOIN podcasts p ON e.podcast_id = p.id "
+        "WHERE e.status = 'processing'").fetchall()
+    active = {(r['slug'], r['episode_id']) for r in rows}
+    active.update((j.slug, j.episode_id) for j in get_status_service().get_status().jobs)
+    return _private(json_response({'count': len(active)}))
 
 
 @api.route('/app/pairing/<token>', methods=['GET'])

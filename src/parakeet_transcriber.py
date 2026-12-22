@@ -582,7 +582,7 @@ class ParakeetModelSingleton(HelperModelSingleton):
         loaded = cls._loaded_sha
         if loaded is None or loaded == PARAKEET_MODEL_REVISION:
             return
-        record = _read_record(_default_model_dir(), None if device == 'cuda' else 'int8')
+        record = _read_record(_default_model_dir(), _resolve_quantization(device))
         if not _off_pin(record):
             cls._mark_reload()
 

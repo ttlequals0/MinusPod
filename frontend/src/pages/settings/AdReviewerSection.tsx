@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfirmResetButton from './ConfirmResetButton';
 import ToggleSwitch from '../../components/ToggleSwitch';
@@ -5,10 +6,31 @@ import PromptField from './PromptField';
 import NumberInput from '../../components/NumberInput';
 import { Link } from 'react-router';
 import { labelBase, focusRing } from '../../components/fieldStyles';
-import { touchTarget } from '../../components/buttonStyles';
+import { btnBase, btnOutline, touchTarget } from '../../components/buttonStyles';
+import ExternalLink from '../../components/ExternalLink';
+import { DemoExplainer } from '../../components/DemoExplainer';
+import { IS_DEMO } from '../../demo/flag';
+import { ApiError, getErrorMessage } from '../../api/client';
+import type { ReviewerAudioProbe } from '../../api/types';
+import { formatDateTime } from '../../utils/format';
 import { LlmGate } from './LlmGate';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
 import { InfoNotice, REVIEWER_DOCS_URL } from '../../components/InfoNotice';
+
+const AUDIO_DOCS_URL = 'https://minuspod.app/docs/llm-providers/#what-is-sent-to-the-llm-provider';
+
+// One sentence per probe state; the provider's own message shows beneath it.
+export function audioProbeText(probe: ReviewerAudioProbe): string {
+  const who = [probe.provider, probe.model].filter(Boolean).join(' ') || 'The review model';
+  const when = probe.checkedAt ? ` Checked ${formatDateTime(probe.checkedAt)}.` : '';
+  switch (probe.state) {
+    case 'heard': return `${who} heard the test clips.${when}`;
+    case 'deaf': return `${who} did not tell silence from a tone in the test clips, so no audio is sent.${when}`;
+    case 'rejected': return `${who} refused the test audio, so no audio is sent.${when}`;
+    case 'error': return `The test could not finish for ${who}, so no audio is sent. Try again.${when}`;
+    default: return 'Not tested for the current review model. Audio is sent only after a test passes.';
+  }
+}
 
 export interface ReviewerState {
   enabled: boolean;
@@ -22,6 +44,8 @@ export interface ReviewerState {
   reviewPromptOverride: string;
   resurrectPromptOverride: string;
   parallelAds: number;
+  audioEnabled: boolean;
+  audioPadding: number;
   updatePatterns: boolean;
   minTrimThreshold: number;
 }
@@ -29,6 +53,10 @@ export interface ReviewerState {
 interface AdReviewerSectionProps {
   reviewer: ReviewerState;
   onChange: (next: ReviewerState) => void;
+  audioProbe?: ReviewerAudioProbe;
+  // True while the form holds unsaved edits; the probe tests the saved route.
+  audioTestDisabled?: boolean;
+  onTestAudio?: () => Promise<ReviewerAudioProbe>;
   onResetPrompts: () => void;
   resetIsPending: boolean;
   // Resolved provider and model the reviewer runs on, chosen under AI models.
@@ -48,6 +76,9 @@ interface AdReviewerSectionProps {
 function AdReviewerSection({
   reviewer,
   onChange,
+  audioProbe,
+  audioTestDisabled = false,
+  onTestAudio,
   onResetPrompts,
   resetIsPending,
   runsOn,
@@ -60,6 +91,32 @@ function AdReviewerSection({
 }: AdReviewerSectionProps) {
   const llmEnabled = useLlmEnabled();
   const recommend = reviewerCanRun && !reviewer.enabled && !needsLlm;
+  const [tested, setTested] = useState<ReviewerAudioProbe | null>(null);
+  const [seenProbe, setSeenProbe] = useState(audioProbe);
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
+  // A fresh probe from the server replaces the one this session ran.
+  if (audioProbe !== seenProbe) {
+    setSeenProbe(audioProbe);
+    setTested(null);
+  }
+  const probe = tested ?? audioProbe;
+
+  async function handleTestAudio() {
+    if (!onTestAudio) return;
+    setTesting(true);
+    setTestError(null);
+    try {
+      setTested(await onTestAudio());
+    } catch (e) {
+      setTestError(e instanceof ApiError && e.status === 429
+        ? 'Too many audio tests. Try again in an hour.'
+        : getErrorMessage(e, 'Could not test audio support.'));
+    } finally {
+      setTesting(false);
+    }
+  }
+
   const update = <K extends keyof ReviewerState>(key: K, value: ReviewerState[K]) =>
     onChange({ ...reviewer, [key]: value });
 
@@ -150,6 +207,81 @@ function AdReviewerSection({
               Higher values increase provider load.
             </p>
           </div>
+        </div>
+
+        {/* Audio review */}
+        <div className="pt-6 border-t border-border space-y-6" data-testid="ad-reviewer-audio">
+          <div>
+            <label className="flex items-center gap-3 cursor-pointer">
+              <ToggleSwitch
+                checked={reviewer.audioEnabled}
+                onChange={(v) => update('audioEnabled', v)}
+                ariaLabel="Send audio to the ad reviewer"
+              />
+              <span className="text-sm font-medium text-foreground">
+                Send audio to the ad reviewer
+              </span>
+            </label>
+            <p className="mt-2 text-sm text-muted-foreground ml-14">
+              Enabling this sends audio excerpts of candidate ads to the configured LLM provider. Needs a review model that hears audio, which the test below checks.
+            </p>
+            <div className="ml-14">
+              <ExternalLink href={AUDIO_DOCS_URL} className={`${touchTarget} text-sm text-primary hover:underline ${focusRing}`}>
+                What is sent to the LLM provider
+              </ExternalLink>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="reviewerAudioPadding" className={labelBase}>
+              Audio padding
+            </label>
+            <div className="flex items-center gap-3">
+              <NumberInput
+                id="reviewerAudioPadding"
+                value={reviewer.audioPadding}
+                min={5}
+                max={60}
+                step={1}
+                fallback={30}
+                parse={(s) => parseInt(s, 10)}
+                onCommit={(v) => update('audioPadding', v)}
+              />
+              <span className="text-sm text-muted-foreground">seconds (5-60)</span>
+            </div>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Audio included before and after each reviewed ad.
+            </p>
+          </div>
+
+          {IS_DEMO ? (
+            <DemoExplainer title="Audio support test">
+              The demo has no live providers to test. Run MinusPod to check whether your review model hears audio.
+            </DemoExplainer>
+          ) : (
+            <div>
+              <button
+                type="button"
+                disabled={testing || audioTestDisabled || !onTestAudio}
+                onClick={handleTestAudio}
+                title={audioTestDisabled ? 'Save your changes before testing.' : undefined}
+                className={`${btnBase} ${btnOutline}`}
+              >
+                {testing ? 'Testing...' : 'Test audio support'}
+              </button>
+              {testError && (
+                <p className="mt-2 text-sm text-destructive" role="status" data-testid="reviewer-audio-test-error">{testError}</p>
+              )}
+              {probe && (
+                <div className="mt-2 text-sm min-w-0 break-words" role="status" data-testid="reviewer-audio-probe" data-state={probe.state}>
+                  <p className={probe.state === 'heard' ? 'text-success' : probe.state === 'untested' ? 'text-muted-foreground' : 'text-warning'}>
+                    {audioProbeText(probe)}
+                  </p>
+                  {probe.message && <p className="mt-1 text-muted-foreground">{probe.message}</p>}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Pattern learning */}

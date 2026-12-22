@@ -354,7 +354,7 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     'gpu_transcribe_max_concurrent', 'whisper_device', 'whisper_cpu_threads',
     'whisper_pool_enabled', 'whisper_pool_max_requests',
     'whisper_pool_max_episodes', 'whisper_backend', 'whisper_api_model',
-    'whisper_compute_type',
+    'whisper_compute_type', 'parakeet_quantization',
     # LLM provider wiring, user agents, limits, yt-dlp state
     'omit_temperature', 'llm_json_schema_enabled', 'llm_provider', 'llm_pre_none_identity',
     'ad_detection_parallel_windows', 'ad_reviewer_parallel_ads',
@@ -376,7 +376,8 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     'verification_max_tokens', 'verification_reasoning_budget',
     'verification_reasoning_level', 'reviewer_temperature',
     'reviewer_max_tokens', 'reviewer_reasoning_budget',
-    'reviewer_reasoning_level', 'chapter_boundary_temperature',
+    'reviewer_reasoning_level', 'reviewer_audio_enabled',
+    'reviewer_audio_padding_seconds', 'chapter_boundary_temperature',
     'chapter_boundary_max_tokens', 'chapter_boundary_reasoning_budget',
     'chapter_boundary_reasoning_level', 'chapter_title_temperature',
     'chapter_title_max_tokens', 'chapter_title_reasoning_budget',
