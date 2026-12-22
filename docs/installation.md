@@ -52,6 +52,7 @@ The speech model downloads in the background on first run, and the menu bar stat
 | Allow Other Devices on My Network | Default: on. Turn it off to make the server reachable from this Mac only |
 | Open at Login | Starts the app when you log in |
 | Show Log, Open Data Folder | Opens the log file or the data folder |
+| Update available: `<version>` | Appears only while an update is available. Choose **Download update** or **Release notes** |
 | Restart Server | Restarts the bundled server |
 | Quit | Stops the server and frees the port |
 
@@ -61,6 +62,17 @@ The speech model downloads in the background on first run, and the menu bar stat
 | Logs | `~/Library/Logs/MinusPod` |
 
 To uninstall, quit the app and delete it from Applications. The data folder stays until you delete it. If the app is force-quit, the next launch stops the server it left behind.
+
+### Updating the Mac app
+
+The app does not replace itself. When a newer release is out, the menu bar item gains an **Update available: `<version>`** entry, the Mac posts one notification per version, and the web UI banner offers **Download update**. A release is announced only once its DMG is attached, so the notice can arrive a little after the release page appears. It follows the update channel and the daily check in Settings.
+
+1. Choose **Download update** in the menu bar item, in the banner or in the notification. The DMG downloads in the browser. **Release notes** opens the release page.
+2. Quit MinusPod. If episodes are being processed, the app asks first, because quitting stops them. An interrupted episode is reset to pending with no retry penalty.
+3. Open the DMG and drag MinusPod to Applications, replacing the old copy.
+4. Open MinusPod again.
+
+Settings, the database, the encryption key and audio live in `~/Library/Application Support/MinusPod`, outside the app, so replacing the app keeps them.
 
 ## Requirements
 
