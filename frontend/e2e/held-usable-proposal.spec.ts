@@ -107,3 +107,20 @@ test('held rows show the usable proposal button', async ({ page }, info) => {
   }
   await shoot(page, `held-proposal-${info.project.name}`);
 });
+
+test('a held row whose audio review failed shows the text-only note', async ({ page }, info) => {
+  const failed = { ...held(120, 180, null), audioReview: { state: 'failed', reason: 'rejected_at_runtime' } };
+  const used = { ...held(900, 990, null), audioReview: { state: 'used', reason: '' } };
+  await mockApi(page, { ...episode, pendingReviewMarkers: [failed, used, held(1400, 1460, null)] });
+  await page.goto(`feeds/${SLUG}/episodes/${EPISODE_ID}`);
+
+  const note = page.getByTestId('audio-review-note');
+  await expect(note).toHaveCount(1);
+  await expect(note).toHaveText('Audio review failed: the provider refused the audio. The text-only review was used.');
+  await note.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const box = (await note.boundingBox())!;
+  console.log(`${info.project.name} audio note: ${box.width}x${box.height}px`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await shoot(page, `audio-review-failed-${info.project.name}`);
+});
