@@ -109,6 +109,9 @@ interface TranscriptionSectionProps {
   parakeetCpuWorkers: number;
   onParakeetCpuWorkersChange: (value: number) => void;
   parakeetCpuWorkersApplies: boolean;
+  parakeetQuantization: string;
+  onParakeetQuantizationChange: (value: string) => void;
+  parakeetQuantizationApplies: boolean;
   transcribeChunkOverlapSeconds: number;
   whisperApiTimeoutSeconds: number;
   onWhisperApiTimeoutSecondsChange: (value: number) => void;
@@ -183,6 +186,9 @@ function TranscriptionSection({
   parakeetCpuWorkers,
   onParakeetCpuWorkersChange,
   parakeetCpuWorkersApplies,
+  parakeetQuantization,
+  onParakeetQuantizationChange,
+  parakeetQuantizationApplies,
   transcribeChunkOverlapSeconds,
   onTranscribeChunkOverlapSecondsChange,
   whisperApiTimeoutSeconds,
@@ -334,6 +340,29 @@ function TranscriptionSection({
             </select>
             <p id="whisperComputeType-help" className="mt-1 text-sm text-muted-foreground">
               Older GPUs (Pascal, Maxwell) cannot run float16. On init failure the server retries int8_float16, then int8, then float32 automatically. See the README &quot;GPU Compute Type&quot; section for a per-GPU table.
+            </p>
+          </div>
+        )}
+
+        {whisperBackend === WHISPER_BACKENDS.PARAKEET && (
+          <div className="pt-2 border-t border-border">
+            <label htmlFor="parakeetQuantization" className={labelBase}>
+              Parakeet precision
+            </label>
+            <select
+              id="parakeetQuantization"
+              value={parakeetQuantization || 'auto'}
+              onChange={(e) => onParakeetQuantizationChange(e.target.value)}
+              className={`w-full ${selectBase}`}
+              aria-describedby="parakeetQuantization-help"
+            >
+              <option value="auto">Auto (fp32 on CUDA, int8 on CPU)</option>
+              <option value="int8">int8 (smaller download, lower RAM)</option>
+              <option value="fp32">fp32 (unquantized; fixes garbled int8 on older AVX2-only CPUs)</option>
+            </select>
+            <p id="parakeetQuantization-help" className="mt-1 text-sm text-muted-foreground">
+              Choose unquantized fp32 if int8 outputs garbled or truncated text on CPUs without VNNI (e.g., Intel Skylake). fp32 uses about 2.4 GB of disk and 3.1 GB of RAM.
+              {!parakeetQuantizationApplies && ' This has no effect unless the backend is Parakeet.'}
             </p>
           </div>
         )}

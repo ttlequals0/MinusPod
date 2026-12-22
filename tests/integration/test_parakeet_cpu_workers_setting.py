@@ -145,3 +145,44 @@ def test_whisper_cpu_threads_roundtrip_applies_and_reloads(app_client, monkeypat
     monkeypatch.setattr(settings_core, 'resolve_whisper_device', lambda: 'cuda')
     assert app_client.get('/api/v1/settings').get_json()['whisperCpuThreadsApplies'] is False
     assert _put_tail(app_client, hdr, whisperCpuThreads=0).status_code == 200
+
+
+def test_parakeet_quantization_default_roundtrip_and_reload(app_client, monkeypatch):
+    from api.settings import provider_phases
+    hdr = _csrf(app_client)
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['parakeetQuantization']['value'] == 'auto'
+    assert body['parakeetQuantization']['isDefault'] is True
+    marked = []
+    monkeypatch.setattr(provider_phases, '_mark_whisper_for_reload', lambda: marked.append(1))
+    assert _put_tail(app_client, hdr, parakeetQuantization='fp32').status_code == 200
+    assert marked == [1]
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['parakeetQuantization']['value'] == 'fp32'
+    assert body['parakeetQuantization']['isDefault'] is False
+    assert _put_tail(app_client, hdr, parakeetQuantization='auto').status_code == 200
+
+
+@pytest.mark.parametrize('value', ['fp16', 'q4', 'invalid', ''])
+def test_parakeet_quantization_rejects_invalid_values(app_client, value):
+    hdr = _csrf(app_client)
+    resp = _put_tail(app_client, hdr, parakeetQuantization=value)
+    assert resp.status_code == 400
+    assert resp.get_json()['error'].startswith('parakeetQuantization must be')
+
+
+@pytest.mark.parametrize('backend,expected', [('parakeet', True), ('local', False), ('openai-api', False)])
+def test_parakeet_quantization_applies_only_for_parakeet(app_client, backend, expected):
+    hdr = _csrf(app_client)
+    assert _put_tail(app_client, hdr, whisperBackend=backend).status_code == 200
+    body = app_client.get('/api/v1/settings').get_json()
+    assert body['parakeetQuantizationApplies'] is expected
+
+
+@pytest.mark.parametrize('env,expected', [('fp32', 'fp32'), ('int8', 'int8'), ('auto', 'auto'), ('bad', 'auto')])
+def test_parakeet_quantization_env_fallback(monkeypatch, env, expected):
+    from transcriber import settings as transcriber_settings
+    import database
+    monkeypatch.setenv('PARAKEET_QUANTIZATION', env)
+    monkeypatch.setattr(database.Database, 'get_setting', lambda self, key: None)
+    assert transcriber_settings.parakeet_quantization() == expected

@@ -10,6 +10,7 @@ import transcriber
 from config import (
     WHISPER_BACKENDS, WHISPER_LOCAL_BACKENDS,
     WHISPER_COMPUTE_TYPES,
+    PARAKEET_QUANTIZATIONS,
     PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA,
     SYSTEMONE_PROVIDERS,
     WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX,
@@ -447,6 +448,9 @@ def _validate_failover_settings_payload(data, db=None):
     if ('whisperComputeType' in data
             and str(data['whisperComputeType']).strip() not in WHISPER_COMPUTE_TYPES):
         return f'whisperComputeType must be one of: {", ".join(WHISPER_COMPUTE_TYPES)}', 400
+    if ('parakeetQuantization' in data
+            and str(data['parakeetQuantization']).strip().lower() not in PARAKEET_QUANTIZATIONS):
+        return f'parakeetQuantization must be one of: {", ".join(PARAKEET_QUANTIZATIONS)}', 400
     return None
 
 
@@ -813,6 +817,16 @@ def _apply_whisper_fields(db, data):
         db.set_setting('whisper_compute_type', ct_val, is_default=False)
         common.after_commit(_mark_whisper_for_reload)
         logger.info(f"Updated whisper compute type to: {ct_val}")
+
+    if 'parakeetQuantization' in data:
+        pq_val = str(data['parakeetQuantization']).strip().lower()
+        if pq_val not in PARAKEET_QUANTIZATIONS:
+            return json_response(
+                {'error': f'parakeetQuantization must be one of: {", ".join(PARAKEET_QUANTIZATIONS)}'}, 400
+            )
+        db.set_setting('parakeet_quantization', pq_val, is_default=False)
+        common.after_commit(_mark_whisper_for_reload)
+        logger.info(f"Updated parakeet quantization to: {pq_val}")
 
     if 'whisperDevice' in data:
         # The value is persisted and validated with the constrained settings; only the reload is here.

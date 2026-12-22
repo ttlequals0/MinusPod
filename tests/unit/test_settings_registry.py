@@ -27,7 +27,7 @@ from database.settings import (
 _SEED_ENV_VARS = (
     'RETENTION_PERIOD', 'PROCESSING_SOFT_TIMEOUT', 'PROCESSING_HARD_TIMEOUT',
     'WHISPER_MODEL', 'WHISPER_LANGUAGE', 'WHISPER_BACKEND',
-    'WHISPER_API_BASE_URL', 'WHISPER_API_MODEL', 'WHISPER_COMPUTE_TYPE',
+    'WHISPER_API_BASE_URL', 'WHISPER_API_MODEL', 'WHISPER_COMPUTE_TYPE', 'PARAKEET_QUANTIZATION',
     'LLM_PROVIDER', 'OPENAI_MODEL', 'OPENAI_BASE_URL', 'SYSTEMONE_BASE_URL',
     'AUDIO_BITRATE', 'SKIP_FLAC_COMPRESSION',
     'AD_DETECTION_PARALLEL_WINDOWS', 'AD_REVIEWER_PARALLEL_ADS',
@@ -163,6 +163,7 @@ SEED_SNAPSHOT = {
     'transcribe_chunk_overlap_seconds': '30',
     'transcribe_concurrent_chunks': '4',
     'parakeet_cpu_workers': '1',
+    'parakeet_quantization': 'auto',
     'community_snapshots_keep': '3',
     'community_sync_frequency': 'daily',
     'whisper_api_timeout_seconds': '600',
@@ -260,7 +261,7 @@ EXPECTED_AD_RESET_KEYS = {
     'audio_replacement_sound_enabled', 'audio_mp3_stream_copy_enabled',
     'whisper_api_timeout_seconds', 'local_model_idle_unload_seconds',
     'transcribe_max_chunk_seconds', 'transcribe_concurrent_chunks',
-    'transcribe_chunk_overlap_seconds', 'parakeet_cpu_workers',
+    'transcribe_chunk_overlap_seconds', 'parakeet_cpu_workers', 'parakeet_quantization',
     'tail_retranscribe_min_seconds', 'tail_retranscribe_max_seconds',
     'gpu_transcribe_max_concurrent', 'whisper_device', 'whisper_cpu_threads',
     'whisper_pool_enabled', 'whisper_pool_max_requests', 'whisper_pool_max_episodes',
@@ -567,6 +568,7 @@ class TestGetDefaults:
             'transcribeConcurrentChunks': 4,
             'transcribeChunkOverlapSeconds': 30,
             'parakeetCpuWorkers': 1,
+            'parakeetQuantization': 'auto',
             'gpuTranscribeMaxConcurrent': 1,
             'whisperCpuThreads': 0,
             'whisperDevice': 'cpu',
@@ -604,7 +606,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 217
+        assert len(payload_keys) == 218
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

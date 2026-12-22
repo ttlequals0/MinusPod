@@ -126,7 +126,7 @@ Other Settings > Transcription controls for both local backends:
 
 The standby transcriber stays in the Failover section.
 
-The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. CPU uses int8 weights; CUDA uses the unquantized export. Download sizes, RAM guidance, and the resource-measurement procedure are in [Installation > Parakeet sizing](installation.md#parakeet-sizing).
+The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. By default (`PARAKEET_QUANTIZATION=auto`), CPU uses int8 weights and CUDA uses the unquantized fp32 export. Set **Parakeet precision** in Settings > Transcription (`parakeetQuantization` / `PARAKEET_QUANTIZATION`) to `fp32` if int8 produces garbled or truncated output on older AVX2-only CPUs without VNNI (e.g., Intel Skylake), or `int8` to force quantized weights. Download sizes, RAM guidance, and the resource-measurement procedure are in [Installation > Parakeet sizing](installation.md#parakeet-sizing).
 
 `python -m transcribe_helper --prefetch-parakeet [--quantization int8|fp32]` downloads the model ahead of time and prints one JSON progress event per line. If the directory holds a different revision, it also switches to the pinned one before it finishes. When the switch cannot run (offline, low disk space, no lock support), it logs a warning and still succeeds because a usable model is on disk.
 

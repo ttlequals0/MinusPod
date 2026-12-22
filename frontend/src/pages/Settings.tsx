@@ -451,6 +451,7 @@ function Settings() {
   const [transcribeConcurrentChunks, setTranscribeConcurrentChunks] = useState(4);
   const [transcribeChunkOverlapSeconds, setTranscribeChunkOverlapSeconds] = useState(30);
   const [parakeetCpuWorkers, setParakeetCpuWorkers] = useState(1);
+  const [parakeetQuantization, setParakeetQuantization] = useState('auto');
   const [gpuTranscribeMaxConcurrent, setGpuTranscribeMaxConcurrent] = useState(1);
   const [whisperCpuThreads, setWhisperCpuThreads] = useState(0);
   const [tailRetranscribeMinSeconds, setTailRetranscribeMinSeconds] = useState(10);
@@ -1027,6 +1028,7 @@ function Settings() {
     { key: 'tailRetranscribeMinSeconds', kind: 'val', useDefault: true, literal: 10, value: tailRetranscribeMinSeconds, set: setTailRetranscribeMinSeconds },
     { key: 'tailRetranscribeMaxSeconds', kind: 'val', useDefault: true, literal: 600, value: tailRetranscribeMaxSeconds, set: setTailRetranscribeMaxSeconds },
     { key: 'parakeetCpuWorkers', kind: 'val', useDefault: true, literal: 1, value: parakeetCpuWorkers, set: setParakeetCpuWorkers },
+    { key: 'parakeetQuantization', kind: 'str', useDefault: true, value: parakeetQuantization, set: setParakeetQuantization },
     { key: 'transcribeChunkOverlapSeconds', kind: 'val', useDefault: true, literal: 30, value: transcribeChunkOverlapSeconds, set: setTranscribeChunkOverlapSeconds },
     { key: 'whisperApiTimeoutSeconds', kind: 'val', useDefault: true, literal: 600, value: whisperApiTimeoutSeconds, set: setWhisperApiTimeoutSeconds },
     { key: 'whisperMaxAttempts', kind: 'val', useDefault: true, literal: 2, value: whisperMaxAttempts, set: setWhisperMaxAttempts },
@@ -1859,6 +1861,9 @@ function Settings() {
         parakeetCpuWorkers={parakeetCpuWorkers}
         onParakeetCpuWorkersChange={setParakeetCpuWorkers}
         parakeetCpuWorkersApplies={settings?.parakeetCpuWorkersApplies ?? false}
+        parakeetQuantization={parakeetQuantization}
+        onParakeetQuantizationChange={setParakeetQuantization}
+        parakeetQuantizationApplies={settings?.parakeetQuantizationApplies ?? false}
         transcribeChunkOverlapSeconds={transcribeChunkOverlapSeconds}
         whisperApiTimeoutSeconds={whisperApiTimeoutSeconds}
         onWhisperApiTimeoutSecondsChange={setWhisperApiTimeoutSeconds}

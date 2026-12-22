@@ -34,6 +34,7 @@ from config import (
     SYSTEMONE_PROVIDERS,
     WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_API, WHISPER_BACKEND_PARAKEET, WHISPER_BACKEND_MLX,
     WHISPER_COMPUTE_TYPE_DEFAULT,
+    PARAKEET_QUANTIZATIONS, PARAKEET_QUANTIZATION_DEFAULT,
     AD_DETECTION_PARALLEL_WINDOWS_DEFAULT,
     AD_REVIEWER_PARALLEL_ADS_DEFAULT,
     SETTING_CONSTRAINTS, SettingConstraint, COMMUNITY_SNAPSHOTS_KEEP_MAX,
@@ -893,6 +894,11 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='1', seeded=True, in_ad_reset=True,
         payload_key='parakeetCpuWorkers', payload_kind='int',
         constraint=SETTING_CONSTRAINTS['parakeet_cpu_workers']),
+    'parakeet_quantization': SettingSpec(
+        default=PARAKEET_QUANTIZATION_DEFAULT, env='PARAKEET_QUANTIZATION',
+        seeded=True, in_ad_reset=True,
+        payload_key='parakeetQuantization',
+        validator=_one_of(*PARAKEET_QUANTIZATIONS)),
 
     # Whisper pool (parallel processing against a remote backend)
     'whisper_cpu_threads': SettingSpec(

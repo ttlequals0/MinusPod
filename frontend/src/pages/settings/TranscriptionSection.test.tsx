@@ -51,6 +51,7 @@ function renderSection(
     tailRetranscribeMaxSeconds: 600, onTailRetranscribeMaxSecondsChange: noop,
     skipSecondPass: false, onSkipSecondPassChange: noop,
     parakeetCpuWorkers: 4, onParakeetCpuWorkersChange: noop, parakeetCpuWorkersApplies: true,
+    parakeetQuantization: 'auto', onParakeetQuantizationChange: noop, parakeetQuantizationApplies: true,
     transcribeChunkOverlapSeconds: 30, onTranscribeChunkOverlapSecondsChange: noop,
     whisperApiTimeoutSeconds: 600, onWhisperApiTimeoutSecondsChange: noop,
     whisperMaxAttempts: 2, onWhisperMaxAttemptsChange: noop,
@@ -359,6 +360,20 @@ describe('TranscriptionSection parallel decode workers', () => {
     renderSection({ whisperBackend: 'local', parakeetCpuWorkersApplies: false });
     expect(screen.getByText(/no effect unless the backend is Parakeet running on CPU/)).toBeTruthy();
     expect(screen.getByLabelText('Parallel decode workers')).toBeTruthy();
+  });
+});
+
+describe('TranscriptionSection Parakeet quantization', () => {
+  it('commits a selected precision on the Parakeet backend', () => {
+    const onParakeetQuantizationChange = vi.fn();
+    renderSection({ whisperBackend: 'parakeet', parakeetQuantization: 'auto', onParakeetQuantizationChange });
+    fireEvent.change(screen.getByLabelText('Parakeet precision'), { target: { value: 'fp32' } });
+    expect(onParakeetQuantizationChange).toHaveBeenCalledWith('fp32');
+  });
+
+  it('hides Parakeet precision when faster-whisper is selected', () => {
+    renderSection({ whisperBackend: 'local', parakeetQuantizationApplies: false });
+    expect(screen.queryByLabelText('Parakeet precision')).toBeNull();
   });
 });
 
