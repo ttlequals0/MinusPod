@@ -209,7 +209,8 @@ jobs:
         run: pip install pip-audit
 
       - name: Audit requirements
-        run: pip-audit --requirement requirements.txt --strict
+        # Pillow ImageMath crash, no fixed release yet and ImageMath is unused here. Remove once Pillow ships a fix.
+        run: pip-audit --requirement requirements.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   npm-audit:
     name: npm audit
