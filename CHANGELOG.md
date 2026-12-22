@@ -8,6 +8,17 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.105.8] - 2026-12-22
+
+### Changed
+
+- A Full Analysis reprocess that you start yourself always transcribes the audio. On a YouTube feed, where it is named **Reprocess with AI**, it used to reuse the video's captions whenever **Use YouTube captions as the transcript** was on. On a feed that uses publisher transcripts it used to reuse the publisher's copy. Reprocess, first-time processing and automatic reruns still use captions and publisher transcripts.
+- On a YouTube feed, that run does not download captions, so its SponsorBlock marks are named from their category.
+
+### Fixed
+
+- An episode whose transcript came from YouTube captions reports `transcriptSource` as `youtube_captions` in the API. It used to report `whisper`. Episodes processed before this release keep the old value until they are processed again.
+
 ## [2.105.7] - 2026-12-22
 
 ### Added

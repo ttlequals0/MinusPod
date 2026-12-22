@@ -399,9 +399,10 @@ def _download_and_transcribe(slug, episode_id, episode_url,
             storage.save_original_transcript(slug, episode_id, transcript_text)
             storage.save_original_segments(slug, episode_id, segments)
             db.add_repair_holes(slug, episode_id, empty_holes, replace=True)
-            # The one write of the source; a Whisper fallback clears a stale 'upstream'.
+            # The one write of the source; a Whisper fallback clears a stale 'upstream' or 'youtube_captions'.
+            source = 'upstream' if publisher_segments else 'youtube_captions' if preloaded_segments else None
             db.save_processing_assets(
-                slug, episode_id, {'transcript_source': 'upstream' if publisher_segments else None,
+                slug, episode_id, {'transcript_source': source,
                                    'transcript_source_url': current_url if publisher_segments else None})
 
         return audio_path, segments

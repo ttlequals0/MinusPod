@@ -2852,7 +2852,9 @@ paths:
         the saved transcript until fresh transcription begins.
         Supports four modes:
         - `reprocess` (default): Uses learned patterns from the pattern database plus AI analysis
-        - `full`: Skips the pattern database entirely for a fresh AI-only analysis
+        - `full`: Skips the pattern database entirely for a fresh AI-only analysis.
+          Always transcribes the audio: YouTube captions and a publisher
+          transcript are not used as the transcript, whatever the feed settings say.
         - `llm`: Re-runs ad detection and re-cut using the SAVED transcript,
           skipping re-transcription. Returns 400 if no Whisper transcript is
           saved; a publisher transcript does not count, so use `full` instead.
@@ -3383,6 +3385,8 @@ paths:
       description: |
         Legacy URL for the mode-aware reprocess endpoint. Accepts the same modes
         as `/episodes/{slug}/{episode_id}/reprocess`; the default is `reprocess`.
+        A `full` reprocess always transcribes the audio and does not use YouTube
+        captions or a publisher transcript.
         On a pass-through feed the episode is processed, not relayed again.
       operationId: reprocessEpisodeLegacy
       parameters:
@@ -20254,8 +20258,12 @@ components:
               type:
                 - string
                 - 'null'
-              enum: [whisper, upstream, null]
-              description: Where the transcript came from; null when there is none
+              enum: [whisper, upstream, youtube_captions, null]
+              description: >-
+                Where the transcript came from: whisper (the audio was transcribed),
+                upstream (the publisher's transcript) or youtube_captions (YouTube
+                captions used in place of transcribing); null when there is none.
+                Episodes saved before youtube_captions existed report whisper.
             chaptersRegenerating:
               type: boolean
               description: A chapter regeneration started by regenerate-chapters is still running

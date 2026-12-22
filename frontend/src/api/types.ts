@@ -451,7 +451,7 @@ export interface EpisodeDetail extends Episode {
   originalTranscriptAvailable?: boolean;
   // A saved Whisper transcript Re-detect can reuse; false for a publisher transcript.
   transcriptAvailable?: boolean;
-  transcriptSource?: 'whisper' | 'upstream' | null;
+  transcriptSource?: 'whisper' | 'upstream' | 'youtube_captions' | null;
   transcriptVttAvailable?: boolean;
   transcriptVttUrl?: string;
   chaptersAvailable?: boolean;

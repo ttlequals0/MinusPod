@@ -28,7 +28,7 @@ SEGMENTS = [{'start': 0.0, 'end': 5.0, 'text': 'hello'},
 
 
 def _run_pipeline(skip_ad_detection, use_publisher_assets=None, download_outcome=None,
-                  memory=None):
+                  memory=None, episode_row=None):
     podcast_row = {'id': 1, 'slug': 'skip-feed', 'description': None,
                    'dai_platform': None,
                    'passthrough_enabled': None,
@@ -72,7 +72,7 @@ def _run_pipeline(skip_ad_detection, use_publisher_assets=None, download_outcome
         p(processing.os, 'unlink')
         p(processing.os.path, 'exists', return_value=False)
 
-        db.get_episode.return_value = {}
+        db.get_episode.return_value = episode_row or {}
         db.get_podcast_by_slug.return_value = podcast_row
         db.get_podcast_row.return_value = podcast_row
         db.get_setting.return_value = 'false'
@@ -104,6 +104,19 @@ class TestPublisherAssetsOption:
 
         assert m['download'].call_args.kwargs['publisher_transcript'] is False
         assert m['generate_assets'].call_args.kwargs['prefer_publisher_chapters'] is False
+
+    def test_user_full_reprocess_does_not_use_the_publisher_transcript(self):
+        m = _run_pipeline(skip_ad_detection=1, use_publisher_assets='on',
+                          episode_row={'reprocess_mode': 'full', 'reprocess_source': None})
+
+        assert m['download'].call_args.kwargs['publisher_transcript'] is False
+        assert m['generate_assets'].call_args.kwargs['prefer_publisher_chapters'] is True
+
+    def test_automatic_and_plain_reprocess_keep_the_publisher_transcript(self):
+        for row in ({'reprocess_mode': 'full', 'reprocess_source': 'policy'},
+                    {'reprocess_mode': 'reprocess', 'reprocess_source': None}):
+            m = _run_pipeline(skip_ad_detection=1, use_publisher_assets='on', episode_row=row)
+            assert m['download'].call_args.kwargs['publisher_transcript'] is True
 
     def test_standard_mode_ignores_the_option(self):
         m = _run_pipeline(skip_ad_detection=None, use_publisher_assets='on')

@@ -156,12 +156,14 @@ def _add_note(note, tag) -> str:
     return f'{note},{tag}' if note else tag
 
 
-def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode) -> YouTubeRun:
+def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode,
+            transcribe_audio=False) -> YouTubeRun:
     """Get the audio, captions and SponsorBlock marks, and pick the run mode."""
     resolved = yt_settings.resolve_feed(db, podcast)
     video_id = _record_video_id(slug, episode_id, episode_url, episode_data)
     language = (podcast or {}).get('language_override')
-    want_captions = resolved.captions_as_transcript and (
+    # Captions are skipped outright when the run must transcribe, so marks are named from their category.
+    want_captions = resolved.captions_as_transcript and not transcribe_audio and (
         reprocess_mode in FORCE_TRANSCRIBE_MODES or not storage.get_transcript(slug, episode_id))
 
     manual = bool(reprocess_mode) or (episode_data or {}).get('reprocess_source') is not None

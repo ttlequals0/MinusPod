@@ -57,7 +57,7 @@ from transcriber.segments import find_loop_runs
 import failover
 import run_context
 from reprocess_modes import (
-    FORCE_TRANSCRIBE_MODES, clear_episode_for_mode,
+    FORCE_TRANSCRIBE_MODES, clear_episode_for_mode, transcribes_audio_on_request,
 )
 
 from utils.constants import (
@@ -529,6 +529,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             and not transcribe._forced_transcription_already_done(
                 slug, episode_id,
                 (episode_data or {}).get('reprocess_requested_at')))
+        transcribe_audio = transcribes_audio_on_request(
+            reprocess_mode, (episode_data or {}).get('reprocess_source'))
         # Reset first: last_transcription_stats is a shared-singleton field (see
         # transcriber.Transcriber.__init__), so a stale value from an earlier
         # episode must not read as this run's outcome when transcription is skipped
@@ -538,7 +540,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         yt_run = None
         if is_youtube_feed(podcast_settings):
             yt_run = sb_stage.acquire(slug, episode_id, episode_url, podcast_settings,
-                                      episode_data, reprocess_mode)
+                                      episode_data, reprocess_mode, transcribe_audio)
             run_stats['sponsorblock'] = {'mode': yt_run.mode, 'segments': len(yt_run.markers),
                                          'note': yt_run.note}
             if yt_run.mode == 'sponsorblock' and not yt_run.segments:
@@ -583,7 +585,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 preacquired_audio=yt_run.audio_path if yt_run else None,
                 preloaded_segments=yt_run.segments if yt_run else None,
                 sparse=precise_cut_edges,
-                publisher_transcript=publisher_assets)
+                publisher_transcript=publisher_assets and not transcribe_audio)
         finally:
             # Recorded even when _download_and_transcribe raises (OOM exhaustion),
             # so the failure handler's history row keeps the batch/retry/device

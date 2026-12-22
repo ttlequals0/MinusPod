@@ -36,6 +36,11 @@ FORCE_TRANSCRIBE_MODES = frozenset(
 DETECTION_REPROCESS_MODES = frozenset({'reprocess', 'full', 'llm'})
 
 
+def transcribes_audio_on_request(mode, source):
+    """True for a person's 'full' reprocess: the transcript always comes from the audio, never captions or a publisher copy."""
+    return mode == 'full' and source is None
+
+
 def user_request_columns(mode):
     """Episode columns an explicit reprocess in ``mode`` writes: passthrough_enabled 0 forces processing."""
     if mode in DETECTION_REPROCESS_MODES:
