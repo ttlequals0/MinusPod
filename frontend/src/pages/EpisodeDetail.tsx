@@ -193,6 +193,11 @@ function toOriginalAd(segment: AdSegment) {
   };
 }
 
+function audioReviewLine(review: AdSegment['audioReview']) {
+  const note = audioReviewNote(review);
+  return note && <p className="text-sm text-warning mt-1" data-testid="audio-review-note">{note}</p>;
+}
+
 // This row is one piece of a detection the render split.
 function CarvedFromHint({ segment }: { segment: AdSegment }) {
   if (!segment.carved_from) return null;
@@ -1131,11 +1136,7 @@ function EpisodeDetail() {
         </p>
       )}
       <CarvedFromHint segment={segment} />
-      {audioReviewNote(segment.audioReview) && (
-        <p className="text-sm text-warning mt-1" data-testid="audio-review-note">
-          {audioReviewNote(segment.audioReview)}
-        </p>
-      )}
+      {audioReviewLine(segment.audioReview)}
       {!segment.reason && sbVoteButtons && (
         <div className="mt-2 flex justify-end">
           {sbVoteButtons}
@@ -2111,11 +2112,7 @@ function EpisodeDetail() {
                     </p>
                   )}
                   <CarvedFromHint segment={segment} />
-                  {audioReviewNote(segment.audioReview) && (
-                    <p className="text-sm text-warning mt-1" data-testid="audio-review-note">
-                      {audioReviewNote(segment.audioReview)}
-                    </p>
-                  )}
+                  {audioReviewLine(segment.audioReview)}
                   {segment.reason && (
                     <p className="text-sm text-muted-foreground mt-1">
                       <span className="font-medium">Match:</span>{' '}
@@ -2292,11 +2289,7 @@ function EpisodeDetail() {
                     <SegmentCategoryBadge category={segment.category} />
                     <KeptBadge actionApplied={segment.actionApplied} />
                   </div>
-                  {audioReviewNote(segment.audioReview) && (
-                    <p className="text-sm text-warning mt-1" data-testid="audio-review-note">
-                      {audioReviewNote(segment.audioReview)}
-                    </p>
-                  )}
+                  {audioReviewLine(segment.audioReview)}
                 </div>
               ))}
             </div>
@@ -2390,11 +2383,7 @@ function EpisodeDetail() {
                         </p>
                       )}
                       <CarvedFromHint segment={segment} />
-                      {audioReviewNote(segment.audioReview) && (
-                        <p className="text-sm text-warning mt-1" data-testid="audio-review-note">
-                          {audioReviewNote(segment.audioReview)}
-                        </p>
-                      )}
+                      {audioReviewLine(segment.audioReview)}
                       {segment.reason && (
                         <ExpandableText
                           label="match"
