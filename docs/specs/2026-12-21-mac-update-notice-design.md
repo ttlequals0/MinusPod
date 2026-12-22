@@ -8,9 +8,9 @@ Status: built, not shipped yet. Builds on the update check in
 The Mac app had no updater. The server checks GitHub Releases about every 24
 hours and the web UI banner links to the release page, but the user then had
 to find the DMG, quit the app and drag the new copy into Applications. With
-the window closed nothing announced an update, quitting stopped running jobs
-without a warning, and a release could show as available before its DMG was
-attached, because the Mac build runs after the release is published.
+the window closed nothing announced an update, and quitting stopped running
+jobs without a warning. A release could also show as available before its DMG
+was attached, because the Mac build runs after publishing.
 
 ## Approaches considered
 
