@@ -43,7 +43,7 @@ graceful_timeout = int(os.environ.get("GUNICORN_GRACEFUL_TIMEOUT", "330"))
 keepalive = int(os.environ.get("GUNICORN_KEEPALIVE", "5"))
 
 worker_class = "gthread"
-# macOS: sendfile() on a reused non-loopback connection sends a response clients cannot parse.
+# On some Macs a sendfile() response on a reused non-loopback connection arrives malformed.
 if sys.platform == "darwin":
     sendfile = False
 accesslog = os.environ.get("GUNICORN_ACCESS_LOG", "-") or None

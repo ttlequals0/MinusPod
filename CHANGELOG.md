@@ -25,7 +25,7 @@ release notes.
 
 - The API docs page no longer loads blank in the Mac app. The frontend build now copies the Swagger files, which only the Docker images had before.
 - In the Mac app, a link that opens in a new tab, such as **API docs**, opens in a separate window. It used to replace the main page and leave no way back.
-- On macOS, the web UI loads in a browser that reaches the server by its network address. Files sent on a reused connection arrived malformed there, so the page stayed blank. The server no longer uses `sendfile` on macOS.
+- On some Macs, the web UI stayed blank in a browser that reached the server by its network address, because files sent on a reused connection arrived malformed. The server no longer uses `sendfile` on macOS.
 
 ## [2.105.6] - 2026-12-21
 
