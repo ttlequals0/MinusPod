@@ -57,11 +57,17 @@ from llm_route import (
     live_route_from, resolve_review_route, resolve_route,
 )
 from run_context import route_for_phase, run_in_worker_thread
+from llm_audio import is_audio_rejection
 from llm_client import (
     get_effective_provider,
     is_rate_limit_error,
     ProviderRateLimitedError,
     StructuralRateLimitError,
+)
+from database.error_text import redact_error
+from reviewer_audio import (
+    AudioAttempt, REASON_PROVIDER_ERROR, REASON_REJECTED, REASON_UNPARSEABLE, ReviewerAudioRun,
+    audio_prompt_note,
 )
 from utils.http import redact_log_text
 from utils.llm_call import call_llm, call_llm_for_window, schema_format_for
@@ -420,6 +426,10 @@ def stamp_reviewer_fields(ad: dict, verdict: "ReviewVerdict", replace: bool = Fa
         ad['reviewer_confidence'] = verdict.confidence
     if replace or verdict.model_used:
         ad['reviewer_model'] = verdict.model_used
+    if verdict.audio_review:
+        ad['audioReview'] = dict(verdict.audio_review)
+    else:
+        ad.pop('audioReview', None)
     if verdict.verdict == 'failure' and not verdict.inconclusive_hold:
         flags = ad.setdefault('validation', {}).setdefault('flags', [])
         if REVIEWER_FAILED_SUPPORTED_FLAG not in flags:
@@ -1023,6 +1033,8 @@ class ReviewVerdict:
     # Audio the clamp rules put back after the reviewer trimmed it, held instead of cut; the flag covers a whole-span hold.
     overruled_spans: tuple = ()
     overruled_trim: bool = False
+    # audioReview for the marker: {'state': 'used'|'failed', 'reason': str}; None when audio played no part.
+    audio_review: dict | None = None
 
 
 @dataclass
@@ -1468,6 +1480,7 @@ class AdReviewer:
         self.db = db
         self._llm_client_override = llm_client
         self._active_route = None
+        self._audio_run = None
         self.sponsor_service = sponsor_service
         self._sponsor_history_provider = sponsor_history_provider
 
@@ -1493,6 +1506,7 @@ class AdReviewer:
         pass_model: str,
         pass_provider: str | None = None,
         open_edge_ads: list[dict] | None = None,
+        original_audio_path: str | None = None,
     ) -> ReviewResult:
         """Run reviewer over both pools; returns ReviewResult (post-reviewer accepted list plus audit trail).
 
@@ -1502,11 +1516,14 @@ class AdReviewer:
         (omitted callers use the global effective provider). On catastrophic failure each accepted ad gets a
         synthetic failure verdict and the per-ad failure rule.
         open_edge_ads are held one-edge pattern matches, reviewed like accepted ads but never cut here.
+        original_audio_path is the retained original in the ads' coordinates; with the audio switch on it
+        supplies the clips attached to each review call.
         """
         try:
             return self._review_inner(
                 accepted_ads, resurrection_eligible, segments,
                 episode_meta, pass_num, pass_model, pass_provider, open_edge_ads,
+                original_audio_path,
             )
         except (ProviderRateLimitedError, *STOP_EXCEPTIONS):
             raise
@@ -1575,6 +1592,7 @@ class AdReviewer:
         pass_model: str,
         pass_provider: str | None = None,
         open_edge_ads: list[dict] | None = None,
+        original_audio_path: str | None = None,
     ) -> ReviewResult:
         open_edge_ads = open_edge_ads or []
         if not accepted_ads and not resurrection_eligible and not open_edge_ads:
@@ -1583,6 +1601,9 @@ class AdReviewer:
         max_shift = resolve_max_boundary_shift(self.db)
         self._active_route = self._resolve_route(pass_provider, pass_model, pass_num)
         model = self._active_route.model_id
+        self._audio_run = ReviewerAudioRun(
+            self.db, slug=episode_meta.get('slug'), episode_id=episode_meta.get('episode_id'),
+            original_path=original_audio_path)
         review_sponsor_block, resurrect_sponsor_block = self._sponsor_blocks()
         short_asks = bool(episode_meta.get('snip_short_asks'))
         review_prompt = self._render_review_prompt(
@@ -1840,6 +1861,7 @@ class AdReviewer:
                 result.accepted_after_review.append(marked)
 
         self._flush_log(result.verdicts, episode_meta)
+        self._audio_run.log_summary()
         return result
 
     def _run_review_batch(self, ads, *, pool, pass_num, segments,
@@ -1886,7 +1908,53 @@ class AdReviewer:
                     raise
         return ordered
 
-    def _review_single(
+    def _review_single(self, *, ad: dict, model: str, **kwargs) -> tuple[ReviewVerdict, dict]:
+        """Review one ad, with audio clips attached when the run allows them.
+
+        Always returns (verdict, ad); the verdict carries the audioReview outcome for the marker.
+        """
+        run = self._audio_run or ReviewerAudioRun.off()
+        start, end = float(ad.get("start", 0.0)), float(ad.get("end", 0.0))
+        live = live_route_from(self._live_route(), model)
+        attempt = run.begin(live.route, live.provider, live.model, start, end)
+        try:
+            verdict, updated = self._judge_single(
+                ad=ad, model=model, audio=attempt, live=live, **kwargs)
+        finally:
+            attempt.close()
+        attempt.succeed()
+        if attempt.reason == REASON_REJECTED:
+            run.mark_rejected(live.route, live.provider, live.model, attempt.error)
+        run.log_call(attempt, start, end)
+        verdict.audio_review = attempt.marker_value()
+        return verdict, updated
+
+    def _dispatch_review(self, call, user_prompt, audio, slug, episode_id):
+        """The review LLM call. With clips attached, any audio failure repeats the same review text only."""
+        if not audio.attached:
+            return call_llm_for_window(prompt=user_prompt, **call)
+        reason, message = None, None
+        try:
+            response, error = call_llm_for_window(
+                prompt=f"{user_prompt}\n\n{audio_prompt_note(audio.clips)}", audio=audio.clips, **call)
+        except (ProviderRateLimitedError, *STOP_EXCEPTIONS):
+            raise
+        except Exception as e:
+            response, error = None, e
+        if response is not None:
+            text = self._extract_response_text(response)
+            if extract_json_ads_array(text, slug=slug, episode_id=episode_id)[0] is not None:
+                return response, None
+            reason = REASON_UNPARSEABLE
+        elif isinstance(error, ProviderRateLimitedError):
+            return response, error
+        else:
+            reason = REASON_REJECTED if is_audio_rejection(error) else REASON_PROVIDER_ERROR
+            message = redact_error(error, 300)
+        audio.fail(reason, message)
+        return call_llm_for_window(prompt=user_prompt, **call)
+
+    def _judge_single(
         self,
         *,
         ad: dict,
@@ -1897,6 +1965,8 @@ class AdReviewer:
         system_prompt: str,
         model: str,
         max_shift: int,
+        audio: AudioAttempt,
+        live,
         transcript_units=None,
     ) -> tuple[ReviewVerdict, dict]:
         """Review one ad. Always returns (verdict, ad). On failure or
@@ -1918,16 +1988,14 @@ class AdReviewer:
         window_label = f"reviewer-pass{pass_num}-{pool}"
 
         pass_name = PASS_REVIEWER_1 if pass_num == 1 else PASS_REVIEWER_2
-        live = live_route_from(self._live_route(), model)
         provider, credential_slot, model = live.provider, live.credential_slot, live.model
         max_tokens, temperature, reasoning = resolve_stage_tunables(
             'reviewer', provider=provider, model=model)
         t0 = time.monotonic()
-        response, error = call_llm_for_window(
+        call = dict(
             llm_client=self._client_for(live.route),
             model=model,
             system_prompt=system_prompt,
-            prompt=user_prompt,
             llm_timeout=live.timeout,
             max_retries=live.max_retries,
             max_tokens=max_tokens,
@@ -1945,6 +2013,7 @@ class AdReviewer:
                 model, 'ad_review', AD_REVIEW_JSON_SCHEMA,
                 'Review verdicts for the candidate ad.', provider=provider),
         )
+        response, error = self._dispatch_review(call, user_prompt, audio, slug, episode_id)
         latency_ms = int((time.monotonic() - t0) * 1000)
 
         if response is None:

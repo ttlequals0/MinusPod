@@ -825,11 +825,12 @@ def _run_ad_reviewer(slug, episode_id, podcast_id, ads_to_remove,
                      min_cut_confidence, pass_num, pass_model, pass_provider=None,
                      audio_analysis=None, cue_gate_enabled=False,
                      segment_actions=None, keep_ads=(), user_rejects=(),
-                     detection_notes=None):
+                     detection_notes=None, audio_path=None):
     """Run the LLM ad reviewer over the cut list and resurrection-eligible rejects.
 
     Returns updated ``(ads_to_remove, all_ads_with_validation)``.
     ``keep_ads`` and ``user_rejects`` are hard barriers the reviewer may not cross.
+    ``audio_path`` is the original audio the reviewer cuts audio clips from when that switch is on.
     A reviewer failure holds unsupported cuts as reviewer_failed; skips entirely
     when ``enable_ad_review`` is false.
 
@@ -882,6 +883,7 @@ def _run_ad_reviewer(slug, episode_id, podcast_id, ads_to_remove,
         pass_num=pass_num,
         pass_model=pass_model,
         pass_provider=pass_provider,
+        original_audio_path=audio_path,
     )
 
     new_ads_to_remove = list(result.accepted_after_review)
