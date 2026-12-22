@@ -386,6 +386,12 @@ def show_prompt_cmd(
         raise typer.Exit(1) from e
     system_prompt, prompt_source = _resolve_prompt(snapshot)
     system_prompt = _with_id_mode_section(system_prompt, record_mode)
+    record_provider = cfg.providers.get(rec.get("provider_config", ""))
+    system_prompt = runner_mod.effective_system_prompt(
+        system_prompt,
+        client=record_provider.client if record_provider else None,
+        envelope=bool(rec.get("json_object_envelope", False)),
+    )
     recomputed = hash_prompt(
         system_prompt=system_prompt,
         user_prompt=user_prompt,

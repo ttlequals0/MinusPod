@@ -44,7 +44,7 @@ def _episode(ep_id: str, *, n_windows: int, no_ad: bool, duration: float = 600.0
             index=i,
             start=i * (duration / max(n_windows, 1)),
             end=(i + 1) * (duration / max(n_windows, 1)),
-            transcript_lines=[f"[{i*100}.0s - {i*100+5}.0s] line {i}"],
+            transcript_lines=[f"[{i*100}.0-{i*100+5}.0] line {i}"],
         )
         for i in range(n_windows)
     ]

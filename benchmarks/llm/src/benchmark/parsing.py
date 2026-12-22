@@ -16,6 +16,10 @@ from ad_detector import (  # type: ignore[import-not-found]
     deduplicate_window_ads,
     SEGMENT_ID_SYSTEM_SECTION,
 )
+from ad_detector.prompts import JSON_OBJECT_ADS_INSTRUCTION  # type: ignore[import-not-found]
+from llm_client import (  # type: ignore[import-not-found]
+    _JSON_FORMAT_SYSTEM_INSTRUCTION as ANTHROPIC_JSON_FORMAT_INSTRUCTION,
+)
 
 __all__ = [
     "extract_json_ads_array",
@@ -27,6 +31,8 @@ __all__ = [
     "deduplicate_window_ads",
     "resolve_system_prompt",
     "SEGMENT_ID_SYSTEM_SECTION",
+    "JSON_OBJECT_ADS_INSTRUCTION",
+    "ANTHROPIC_JSON_FORMAT_INSTRUCTION",
 ]
 
 

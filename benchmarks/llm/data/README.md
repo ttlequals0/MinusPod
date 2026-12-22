@@ -64,7 +64,7 @@ These rules mirror MinusPod's ad-detection prompt, so ground truth and predictio
 
 ## Re-running with a new windowing config
 
-If MinusPod's `create_windows` parameters change (window size, overlap), `windows.json` becomes stale. Regenerate per episode:
+If MinusPod's `create_windows` parameters change (window size, overlap), or the app changes the transcript line format, `windows.json` becomes stale. Regenerate per episode:
 
 ```sh
 benchmark regenerate-windows <ep-id> --force

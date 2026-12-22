@@ -171,9 +171,34 @@ MinusPod uses Flask sessions. `benchmark capture` reads the password from `MINUS
 
 Every `(model, episode, trial, window_index)` combination computes a `prompt_hash` over the system prompt, user prompt, model id, and temperature. The runner skips any tuple whose hash already appears in `calls.jsonl`. Editing windows (via `regenerate-windows --force`) changes the hash and forces a re-run for affected windows.
 
+## JSON output mode
+
+Production sends chat models `response_format: json_object` and appends a short instruction to each window prompt that asks for the ad array under an `ads` key. Without the instruction, json_object mode makes some models return one ad object and drop the rest. The benchmark sends the same instruction, imported from the app's code, whenever `[run] response_format` is `json_object`. Models on the `anthropic` client also get the `<output_format>` block that the app's Anthropic client adds to the system prompt.
+
+Each record in `calls.jsonl` stores `json_object_envelope`. `show-prompt` reads it, so calls made before the instruction existed still reconstruct. On calls that carry the instruction, a response shaped `{"ads": [...]}` scores 1.0 for JSON compliance. On older calls the same wrapper scores 0.85, because those prompts asked for a bare array.
+
+The app can also send a JSON schema to OpenAI-compatible and Ollama endpoints (`llm_json_schema_enabled`, off by default). The benchmark does not run that mode.
+
+## System One decision models
+
+Decision models answer one yes or no question per transcript line and return no JSON. The benchmark runs them through the app's System One adapter, for detection only. Two provider clients reach them:
+
+| Client | Endpoint | Settings |
+|---|---|---|
+| `typesafe` | TypeSafe's fixed endpoint | `api_key_env` |
+| `systemone_compatible` | `<base_url>/systemone` | `base_url` (required), `api_key_env` (optional) |
+
+A `[providers.<name>.systemone]` table overrides the app's default tuning profile for that provider.
+
+OpenRouter serves decision models from several vendors on one System One endpoint. Set `base_url = "https://openrouter.ai/api/v1"` and pick model ids from `GET /api/v1/models?output_modalities=decisions`. `benchmark.toml.example` has a provider block and one model per vendor.
+
+Only Jev has been run through the adapter so far, so try any other decision model on one short episode before a full run.
+
+The cost of these rows comes from the adapter's own accounting (the cost a response reports, or TypeSafe's known Jev price), not from the pricing snapshot.
+
 ## Addressing-mode A/B
 
-MinusPod 2.91.0 added an experimental segment-ID addressing mode alongside the default timestamps mode. The transcript is a numbered list (`[7] text`) instead of `[12.3s - 18.0s] text` lines, and the model reports integer `start_id`/`end_id` instead of timestamps. The benchmark can run either mode so the two can be compared.
+MinusPod 2.91.0 added an experimental segment-ID addressing mode alongside the default timestamps mode. The transcript is a numbered list (`[7] text`) instead of `[12.3-18.0] text` lines, and the model reports integer `start_id`/`end_id` instead of timestamps. The benchmark can run either mode so the two can be compared.
 
 ```sh
 benchmark run                                    # timestamps mode (default)
@@ -194,7 +219,7 @@ that call's record, so it works unmodified for either mode.
 
 Costs are recomputed from token counts at report time using the latest pricing snapshot in `data/pricing_snapshots/`. The `*_at_runtime` fields in `calls.jsonl` preserve actual spend.
 
-A full sweep across the recommended 32-model list and 7-episode corpus is roughly $80-$300 depending on model mix. Use `--dry-run` first to see the call count.
+The example roster is 32 models. On the 15-episode corpus that is 29,120 calls at 5 trials. A chat model reads about 5.5 million input tokens over the full corpus, so a row costs roughly 5.5 times its input price per million tokens, plus output. At December 2026 OpenRouter prices the 23 OpenRouter chat rows come to about $206 on input, and the two rows priced at $8 per million account for $88 of that. Decision models are priced at $0.02 to $0.24 per million input tokens. Use `--dry-run` first to see the call count.
 
 ## Schema versions
 

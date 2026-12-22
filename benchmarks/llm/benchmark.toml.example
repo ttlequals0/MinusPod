@@ -20,381 +20,584 @@ base_url = "http://localhost:11434/v1"
 # base_url = "http://host.docker.internal:11434/v1"
 api_key_env = "OLLAMA_API_KEY"
 
+# System One decision models (detection only; they cannot run the reviewer).
+[providers.typesafe]
+client = "typesafe"
+api_key_env = "TYPESAFE_API_KEY"
+
+# OpenRouter serves decision models from many vendors on one System One
+# endpoint (<base_url>/systemone), listed at
+# GET /api/v1/models?output_modalities=decisions.
+[providers.openrouter_systemone]
+client = "systemone_compatible"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
 # --- Models ---
-# Roster refreshed 2026-08-03, extended 2026-08-12. Slugs verified against
-# the live OpenRouter catalog (GET /api/v1/models) and the current Anthropic
-# model list.
+# Roster refreshed 2026-12-22. OpenRouter slugs verified against the live
+# catalog (GET /api/v1/models). Nine LLM vendors, one to four models each,
+# plus eight decision models and one anchor row carried over from the previous run.
 
-# Ollama
-# - https://ollama.com/download
-# - Install a model: `ollama pull <model-id>`
-# - Ollama's configured context length must be large enough for prompt and reply (~16-32K)
-[[models]]
-# https://ollama.com/library/gemma4:e4b - 8B params, ~3.5GB VRAM, free
-id = "gemma4:e4b"
-provider = "ollama"
-
-# Anthropic - direct provider
-[[models]]
-id = "claude-opus-5"
-provider = "anthropic_direct"
-
-[[models]]
-id = "claude-fable-5"
-provider = "anthropic_direct"
-
-[[models]]
-id = "claude-sonnet-5"
-provider = "anthropic_direct"
-
-[[models]]
-id = "claude-opus-4-8"
-provider = "anthropic_direct"
-
-[[models]]
-id = "claude-opus-4-7"
-provider = "anthropic_direct"
-
-[[models]]
-id = "claude-sonnet-4-6"
-provider = "anthropic_direct"
-
+# Anchor: top of the 2026-08 report. Same id and provider as before so the
+# new report has one row that ties back to the old one.
 [[models]]
 id = "claude-haiku-4-5-20251001"
 provider = "anthropic_direct"
 
+# Decision models. Jev runs on the native TypeSafe provider, the path
+# MinusPod uses in production. The rest go through OpenRouter's System One
+# endpoint; slugs verified against its decisions catalog on 2026-12-22.
+# Smoke-test each one before a full run: only Jev is known to work with the
+# adapter, and microsoft-decision-1.1 has a 32K context.
+[[models]]
+id = "jev-latest"
+provider = "typesafe"
+
+[[models]]
+id = "perplexity/pplx-decider-v1.2"
+provider = "openrouter_systemone"
+
+[[models]]
+id = "google/gemini-decision-2"
+provider = "openrouter_systemone"
+
+[[models]]
+id = "liquid/d1.3"
+provider = "openrouter_systemone"
+
+[[models]]
+id = "microsoft/microsoft-decision-1.1"
+provider = "openrouter_systemone"
+
+[[models]]
+id = "openai/gpt-6-luna-decisions"
+provider = "openrouter_systemone"
+
+[[models]]
+id = "baseten/bison-1"
+provider = "openrouter_systemone"
+
+[[models]]
+id = "cloudflare/clef-2"
+provider = "openrouter_systemone"
+
+# Anthropic
+[[models]]
+id = "anthropic/claude-fable-5.2"
+provider = "openrouter"
+
+[[models]]
+id = "anthropic/claude-opus-5.6"
+provider = "openrouter"
+
+[[models]]
+id = "anthropic/claude-sonnet-5.6"
+provider = "openrouter"
+
+[[models]]
+id = "anthropic/claude-haiku-5.5"
+provider = "openrouter"
+
 # OpenAI
 [[models]]
-id = "openai/gpt-5.6-sol"
+id = "openai/gpt-6.3-astra"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-5.6-terra"
+id = "openai/gpt-6.2-sol"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-5.6-luna"
+id = "openai/gpt-6.1-terra"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-5.5"
+id = "openai/gpt-6-luna"
+provider = "openrouter"
+
+# Google
+[[models]]
+id = "google/gemini-4-neon"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-5.4"
+id = "google/gemini-helium"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-5.4-mini"
+id = "google/gemini-3.8-flash"
+provider = "openrouter"
+
+# Qwen
+[[models]]
+id = "qwen/qwen4-max"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-oss-120b"
+id = "qwen/qwen4-35b-a3b"
 provider = "openrouter"
 
 [[models]]
-id = "openai/gpt-oss-20b"
+id = "qwen/qwen3.8-flash"
 provider = "openrouter"
 
-# DeepSeek
+# Mistral
 [[models]]
-id = "deepseek/deepseek-v4-pro-0813"
-provider = "openrouter"
-
-[[models]]
-id = "deepseek/deepseek-v4-flash-0731"
+id = "mistralai/mistral-large-4-0"
 provider = "openrouter"
 
 [[models]]
-id = "deepseek/deepseek-v4-flash"
+id = "mistralai/mistral-5-flash"
 provider = "openrouter"
 
+# xAI
 [[models]]
-id = "deepseek/deepseek-v4-pro"
-provider = "openrouter"
-
-[[models]]
-id = "deepseek/deepseek-v3.2"
-provider = "openrouter"
-
-# Mistral - note: namespace is "mistralai/" not "mistral/"
-[[models]]
-id = "mistralai/mistral-medium-3-5"
-provider = "openrouter"
-
-[[models]]
-id = "mistralai/mistral-large-2512"
-provider = "openrouter"
-
-[[models]]
-id = "mistralai/mistral-medium-3.1"
-provider = "openrouter"
-
-[[models]]
-id = "mistralai/mistral-small-2603"
-provider = "openrouter"
-
-# Microsoft Phi
-[[models]]
-id = "microsoft/phi-4"
-provider = "openrouter"
-
-# Moonshot Kimi
-[[models]]
-id = "moonshotai/kimi-k3"
-provider = "openrouter"
-
-[[models]]
-id = "moonshotai/kimi-k2.6"
-provider = "openrouter"
-
-# Qwen - note: dated suffix on the 3.5 line
-[[models]]
-id = "qwen/qwen3.8-max"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.8-27b"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.8-2.4t-a95b"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.7-max"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.7-plus"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.7-flash"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.5-plus-02-15"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3-235b-a22b-2507"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.6-plus"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.6-flash"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3-8b"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3-14b"
-provider = "openrouter"
-
-[[models]]
-id = "qwen/qwen3.5-27b"
-provider = "openrouter"
-
-# xAI Grok
-[[models]]
-id = "x-ai/grok-4.6"
-provider = "openrouter"
-
-[[models]]
-id = "x-ai/grok-4.5"
-provider = "openrouter"
-
-[[models]]
-id = "x-ai/grok-4.3"
+id = "x-ai/grok-4.7"
 provider = "openrouter"
 
 # Z.ai
 [[models]]
-id = "z-ai/glm-5.2"
-provider = "openrouter"
-
-# Xiaomi MiMo - #2 by weekly tokens on OpenRouter as of 2026-08-03
-[[models]]
-id = "xiaomi/mimo-v2.5-pro"
+id = "z-ai/glm-5.4"
 provider = "openrouter"
 
 [[models]]
-id = "xiaomi/mimo-v2.5"
+id = "z-ai/glm-5.3-flash"
 provider = "openrouter"
 
-# ByteDance Seed
+# DeepSeek
 [[models]]
-id = "bytedance-seed/seed-2-1-turbo"
+id = "deepseek/deepseek-v4.1-flash-1214"
 provider = "openrouter"
 
-# Tencent
 [[models]]
-id = "tencent/hy3"
-provider = "openrouter"
-
-# StepFun
-[[models]]
-id = "stepfun/step-3.7-flash"
-provider = "openrouter"
-
-# MiniMax
-[[models]]
-id = "minimax/minimax-m3"
-provider = "openrouter"
-
-# InclusionAI
-[[models]]
-id = "inclusionai/ring-2.6-1t"
+id = "deepseek/deepseek-v4-pro-0813"
 provider = "openrouter"
 
 # Thinking Machines
 [[models]]
+id = "thinkingmachines/inkling-2-small"
+provider = "openrouter"
+
+[[models]]
+id = "thinkingmachines/inkling-2-mini"
+provider = "openrouter"
+
+# Microsoft MAI-Thinking-1 is skipped for now: it is on Foundry only, not on
+# OpenRouter.
+
+# --- Previous roster ---
+# Kept as deprecated so `benchmark run` skips them and `benchmark report`
+# moves their stored results to the Deprecated section instead of the main
+# tables. Delete this block once results/raw is archived.
+[[models]]
+id = "gemma4:e4b"
+provider = "ollama"
+deprecated = true
+
+[[models]]
+id = "claude-opus-5"
+provider = "anthropic_direct"
+deprecated = true
+
+[[models]]
+id = "claude-fable-5"
+provider = "anthropic_direct"
+deprecated = true
+
+[[models]]
+id = "claude-sonnet-5"
+provider = "anthropic_direct"
+deprecated = true
+
+[[models]]
+id = "claude-opus-4-8"
+provider = "anthropic_direct"
+deprecated = true
+
+[[models]]
+id = "claude-opus-4-7"
+provider = "anthropic_direct"
+deprecated = true
+
+[[models]]
+id = "claude-sonnet-4-6"
+provider = "anthropic_direct"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-5.6-sol"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-5.6-terra"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-5.6-luna"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-5.5"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-5.4"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-5.4-mini"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-oss-120b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "openai/gpt-oss-20b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "deepseek/deepseek-v4-flash-0731"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "deepseek/deepseek-v4-flash"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "deepseek/deepseek-v4-pro"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "deepseek/deepseek-v3.2"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "mistralai/mistral-medium-3-5"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "mistralai/mistral-large-2512"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "mistralai/mistral-medium-3.1"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "mistralai/mistral-small-2603"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "microsoft/phi-4"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "moonshotai/kimi-k3"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "moonshotai/kimi-k2.6"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.8-max"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.8-27b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.8-2.4t-a95b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.7-max"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.7-plus"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.7-flash"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.5-plus-02-15"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3-235b-a22b-2507"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.6-plus"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.6-flash"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3-8b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3-14b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "qwen/qwen3.5-27b"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "x-ai/grok-4.6"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "x-ai/grok-4.5"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "x-ai/grok-4.3"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "z-ai/glm-5.2"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "xiaomi/mimo-v2.5-pro"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "xiaomi/mimo-v2.5"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "bytedance-seed/seed-2-1-turbo"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "tencent/hy3"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "stepfun/step-3.7-flash"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "minimax/minimax-m3"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "inclusionai/ring-2.6-1t"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
 id = "thinkingmachines/inkling"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "thinkingmachines/inkling-small"
 provider = "openrouter"
+deprecated = true
 
-# Meituan
 [[models]]
 id = "meituan/longcat-2.0"
 provider = "openrouter"
+deprecated = true
 
-# Google Gemma - paid endpoint exists on OpenRouter, no Together needed
 [[models]]
 id = "google/gemma-4-31b-it"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemma-4-26b-a4b-it"
 provider = "openrouter"
+deprecated = true
 
-# Google Gemini frontier
 [[models]]
 id = "google/gemini-3.1-pro-preview"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-3.7-flash"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-3.6-flash"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-3.5-flash"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-3.5-flash-lite"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-3.1-flash-lite"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-2.5-pro"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-2.5-flash"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "google/gemini-2.5-flash-lite"
 provider = "openrouter"
+deprecated = true
 
-# Meta
 [[models]]
 id = "meta/muse-glimmer-30b"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "meta/muse-spark-1.1"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "meta-llama/llama-4-maverick"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "meta-llama/llama-4-scout"
 provider = "openrouter"
+deprecated = true
 
-# Open-weights baseline tier
 [[models]]
 id = "meta-llama/llama-3.3-70b-instruct"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "meta-llama/llama-3.1-8b-instruct"
 provider = "openrouter"
+deprecated = true
 
-# Code-model control (expected to underperform on prose ad detection)
 [[models]]
 id = "mistralai/codestral-2508"
 provider = "openrouter"
+deprecated = true
 
-# OpenAI reasoning models
 [[models]]
 id = "openai/o3"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "openai/o4-mini"
 provider = "openrouter"
+deprecated = true
 
-# Legacy baseline
 [[models]]
 id = "openai/gpt-3.5-turbo"
 provider = "openrouter"
+deprecated = true
 
-# Cohere (known for structured-output reliability)
 [[models]]
 id = "cohere/command-a"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "cohere/command-r-plus-08-2024"
 provider = "openrouter"
+deprecated = true
 
-# DeepSeek reasoning variants (does deliberate thinking help?)
 [[models]]
 id = "deepseek/deepseek-r1"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "deepseek/deepseek-r1-0528"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "deepseek/deepseek-r1-distill-llama-70b"
 provider = "openrouter"
+deprecated = true
 
-# NVIDIA Nemotron family
 [[models]]
 id = "nvidia/nemotron-3.5-lightning"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "nvidia/nemotron-3-ultra-550b-a55b"
 provider = "openrouter"
+deprecated = true
 
 [[models]]
 id = "nvidia/nemotron-3-super-120b-a12b"
 provider = "openrouter"
-
-# --- Retired: slug no longer resolves on OpenRouter as of 2026-08-03. ---
-# Kept so historical rows still render under "Deprecated Models" in the report.
+deprecated = true
 
 [[models]]
 id = "nvidia/nemotron-nano-9b-v2"
@@ -411,14 +614,10 @@ id = "mistralai/mistral-7b-instruct-v0.1"
 provider = "openrouter"
 deprecated = true
 
-# Stealth / cloaked listings. Slugs are temporary by design: an unannounced
-# model published under a placeholder name, usually free while it is cloaked.
-# Expect tight rate limits and provider-side prompt logging, and expect the
-# slug to disappear when the model ships under its real name.
-
 [[models]]
 id = "stealth/ox-alpha"
 provider = "openrouter"
+deprecated = true
 
 [run]
 trials = 5
