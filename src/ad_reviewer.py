@@ -428,7 +428,7 @@ def stamp_reviewer_fields(ad: dict, verdict: "ReviewVerdict", replace: bool = Fa
         ad['reviewer_model'] = verdict.model_used
     if verdict.audio_review:
         ad['audioReview'] = dict(verdict.audio_review)
-    else:
+    elif verdict.pass_num == 1:
         ad.pop('audioReview', None)
     if verdict.verdict == 'failure' and not verdict.inconclusive_hold:
         flags = ad.setdefault('validation', {}).setdefault('flags', [])
@@ -1909,10 +1909,7 @@ class AdReviewer:
         return ordered
 
     def _review_single(self, *, ad: dict, model: str, **kwargs) -> tuple[ReviewVerdict, dict]:
-        """Review one ad, with audio clips attached when the run allows them.
-
-        Always returns (verdict, ad); the verdict carries the audioReview outcome for the marker.
-        """
+        """Review one ad, with audio clips when the run allows; the verdict carries the audioReview outcome."""
         run = self._audio_run or ReviewerAudioRun.off()
         start, end = float(ad.get("start", 0.0)), float(ad.get("end", 0.0))
         live = live_route_from(self._live_route(), model)

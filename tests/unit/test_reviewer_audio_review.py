@@ -138,6 +138,13 @@ def test_the_marker_gets_audio_review_and_a_text_only_rerun_clears_it():
     assert 'audioReview' not in ad
 
 
+def test_a_pass_2_stamp_leaves_the_pass_1_audio_note_alone():
+    ad = {'start': 120.0, 'end': 180.0, 'audioReview': {'state': 'failed', 'reason': 'provider_error'}}
+    stamp_reviewer_fields(ad, ReviewVerdict(pool='accepted', pass_num=2, verdict='confirmed',
+                                            original_start=120.0, original_end=180.0))
+    assert ad['audioReview'] == {'state': 'failed', 'reason': 'provider_error'}
+
+
 def test_a_failed_audio_review_reaches_the_marker_and_survives_a_hold():
     ad = {'start': 120.0, 'end': 180.0}
     verdict = ReviewVerdict(pool='accepted', pass_num=1, verdict='reject', original_start=120.0,
