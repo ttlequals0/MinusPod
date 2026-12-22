@@ -3105,6 +3105,11 @@ class SettingConstraint:
         return fields
 
 
+REVIEWER_AUDIO_PADDING_MIN = 5
+REVIEWER_AUDIO_PADDING_MAX = 60
+REVIEWER_AUDIO_PADDING_DEFAULT = 30
+
+
 # To constrain an older setting: add its key here and give its SettingSpec
 # constraint=SETTING_CONSTRAINTS[key].
 SETTING_CONSTRAINTS = {
@@ -3138,6 +3143,9 @@ SETTING_CONSTRAINTS = {
     'tail_retranscribe_min_seconds': SettingConstraint('float', 0.0, 7200.0),
     'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),
     'whisper_device': SettingConstraint('choice', options=WHISPER_DEVICE_CHOICES),
+    'reviewer_audio_enabled': SettingConstraint('bool'),
+    'reviewer_audio_padding_seconds': SettingConstraint(
+        'int', REVIEWER_AUDIO_PADDING_MIN, REVIEWER_AUDIO_PADDING_MAX),
 }
 
 
@@ -3201,6 +3209,16 @@ def log_download_query_enabled() -> bool:
     if raw is None or str(raw).strip() == '':
         raw = resolve_env_backed_default('log_download_query')
     return coerce_bool_setting(raw)
+
+
+def reviewer_audio_enabled(settings: dict = None) -> bool:
+    """Whether the reviewer may attach audio clips; off unless an operator or env turned it on."""
+    return coerce_bool_setting(_stored_or_env('reviewer_audio_enabled', settings))
+
+
+def reviewer_audio_padding_seconds(settings: dict = None) -> int:
+    """Seconds of padding either side of a reviewed span in its audio clip."""
+    return get_env_backed_int('reviewer_audio_padding_seconds', settings=settings)
 
 
 def _customized_value(key: str, settings: dict = None):
@@ -3317,6 +3335,11 @@ ENV_BACKED_SETTINGS = (
     ('artwork_badge_position', 'ARTWORK_BADGE_POSITION', 'bottom-right', _validate_badge_position),
     # Gates the reviewer calibration self-test auto-run on review_model change.
     ('reviewer_calibration_on_change', 'REVIEWER_CALIBRATION_ON_CHANGE', 'true', _validate_bool_string),
+    # Off by default: on, the reviewer sends audio clips of candidate ads to the LLM provider.
+    ('reviewer_audio_enabled', 'REVIEWER_AUDIO_ENABLED', 'false', _validate_bool_string),
+    ('reviewer_audio_padding_seconds', 'REVIEWER_AUDIO_PADDING_SECONDS',
+     str(REVIEWER_AUDIO_PADDING_DEFAULT),
+     lambda value: SETTING_CONSTRAINTS['reviewer_audio_padding_seconds'].stored_valid(value)),
     # Automatic response to a low-ad-yield pipeline run; per-feed overridable.
     ('low_ad_yield_action', 'LOW_AD_YIELD_ACTION', LOW_AD_YIELD_ACTION_NOTHING,
      _validate_low_ad_yield_action),

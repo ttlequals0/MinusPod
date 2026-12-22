@@ -143,8 +143,13 @@ The switch and behavior settings are under Settings > Detection > Ad reviewer. P
 - **Ad reviewer model** (AI models) - used only when Ad reviewer provider is not `Same as pass`. `Same as pass model` reuses the pass-1 detection model on pass-1 review and the verification model on pass-2 review. You can override it with one model for both reviewer passes
 - **Runs on** (read-only) - the provider and model the reviewer resolves to, with a link to AI models
 - **Max boundary shift** (Default: 60 seconds) - caps how far the reviewer can move start or end timestamps when it adjusts. Enforced regardless of the prompt
+- **Send audio clips to the reviewer** (Default: off) - attaches a short audio clip of each candidate ad to its review request, so the reviewer can use what it hears, such as a sung lyric or music under an untranscribed trailer. Audio excerpts of candidate ads are sent to the configured review provider. Clips are cut from the retained original, so pass 1 only. Audio is sent only when the switch is on and **Test audio support** reports `heard` for the review model. Seeded by `REVIEWER_AUDIO_ENABLED`. See [What is sent to the LLM provider](llm-providers.md#what-is-sent-to-the-llm-provider)
+- **Audio padding** (Default: 30 seconds, 5 to 60) - seconds of audio before and after the reviewed span in each clip. A span whose clip would pass 150 seconds sends two clips instead, covering the first and last 30 seconds of the span with the padding. One episode sends at most 1800 seconds of audio; later candidates are reviewed from text. Seeded by `REVIEWER_AUDIO_PADDING_SECONDS`
+- **Test audio support** - sends two tiny generated beep clips to the review model and checks that it counts them. The result is `heard`, `deaf`, `rejected`, `error` or `untested`, with the provider message under it, and is kept for 7 days per provider, base URL and model. Only the OpenAI-compatible and OpenRouter provider types can take audio; other types report `rejected` without a request
 - **Review prompt** - system prompt for the confirm/adjust/reject reviewer
 - **Resurrect prompt** - system prompt for the resurrect/reject reviewer over rejected detections
+
+An audio failure never fails a review or an episode. If a clip cannot be cut, or the provider refuses or fails the request that carried audio, the server logs an error and repeats the same review from text alone. The marker then carries `audioReview` with state `failed` and the episode detail shows a note on that segment. A text-only review for an expected reason (switch off, model not tested as hearing audio, no retained original, episode audio cap) shows no note.
 
 Reviewer activity surfaces in two places:
 

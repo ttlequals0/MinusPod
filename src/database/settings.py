@@ -267,6 +267,10 @@ def _payload_session_remember_days() -> int:
     return get_env_backed_int('session_remember_days', settings={})
 
 
+def _payload_reviewer_audio_padding() -> int:
+    return get_env_backed_int('reviewer_audio_padding_seconds', settings={})
+
+
 def _payload_max_rss_bytes() -> int:
     return get_env_backed_int('max_rss_bytes', floor=MAX_RSS_BYTES_MIN,
                               settings={})
@@ -1099,6 +1103,13 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         env_backed=True, payload_key='feedUserAgent'),
     'log_download_query': SettingSpec(
         env_backed=True, payload_key='logDownloadQuery', payload_kind='bool'),
+    'reviewer_audio_enabled': SettingSpec(
+        env_backed=True, payload_key='reviewerAudioEnabled', payload_kind='bool',
+        constraint=SETTING_CONSTRAINTS['reviewer_audio_enabled']),
+    'reviewer_audio_padding_seconds': SettingSpec(
+        env_backed=True, payload_key='reviewerAudioPaddingSeconds',
+        payload_factory=_payload_reviewer_audio_padding,
+        constraint=SETTING_CONSTRAINTS['reviewer_audio_padding_seconds']),
     'session_lifetime_hours': SettingSpec(
         env_backed=True, payload_key='sessionLifetimeHours',
         payload_factory=_payload_session_lifetime_hours,
