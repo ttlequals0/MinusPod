@@ -11,7 +11,7 @@ from PIL import Image
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('refresh_artwork_test_', reset_storage=True)
+_test_data_dir = bootstrap('refresh_artwork_test_')
 import main_app.feeds as mf
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"

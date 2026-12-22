@@ -13,9 +13,8 @@ Notes:
 - Once main_app is imported, later module collection reuses its data directory.
   Resetting the Database singleton while imported modules retain the original
   database object splits one test across two database files.
-- reset_storage=True also clears the Storage singleton so the next Storage() is
-  rooted at the new data dir. Off by default so modules that never re-instantiate
-  Storage keep the instance an earlier main_app import created.
+- A fresh bootstrap clears both the Database and Storage singletons so Storage
+  is rooted at the new data dir and shares the new Database.
 - model_env sets OPENAI_MODEL so a seeded DB gets a model (first bootstrap() call
   wins, like SECRET_KEY). Pass model_env=None to opt out; the env var may persist
   from an earlier module regardless.
@@ -32,7 +31,7 @@ _SRC_DIR = os.path.abspath(
 
 
 def bootstrap(prefix, secret_key='test-secret', passphrase=None,
-              reset_storage=False, model_env='test-model'):
+              model_env='test-model'):
     """Create a temp data dir and point the app singletons at it; returns the path.
 
     Env (SECRET_KEY, DATA_DIR, OPENAI_MODEL, optionally MINUSPOD_MASTER_PASSPHRASE)
@@ -63,8 +62,7 @@ def bootstrap(prefix, secret_key='test-secret', passphrase=None,
     import storage as storage_mod
 
     database.Database._instance = None
-    if reset_storage:
-        storage_mod.Storage._instance = None
+    storage_mod.Storage._instance = None
 
     atexit.register(shutil.rmtree, data_dir, ignore_errors=True)
     return data_dir

@@ -5,7 +5,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-bootstrap('youtube_serve_test_', reset_storage=True)
+bootstrap('youtube_serve_test_')
 
 from main_app import app, db, storage  # noqa: E402
 

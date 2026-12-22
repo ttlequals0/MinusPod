@@ -8,15 +8,24 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.105.5] - 2026-12-21
+
+### Fixed
+
+- With **Apply the episode limit to synced episodes** on, a podcast that already held more than its limit in episodes MinusPod did not send lost each episode MinusPod sent on a later sync. The limit now counts only episodes MinusPod sent. Other episodes are left alone and are not counted.
+
+## [2.105.4] - 2026-12-21
 
 ### Added
 
 - Audiobookshelf sync has an **Update the limit on existing podcasts** switch (off by default). It sends **Max episodes to keep in Audiobookshelf** to the podcasts sync already manages, once when turned on and again when the number changes. Before, the number was only part of the request that creates a podcast, where Audiobookshelf 3.0.0 ignores it. Sending the number overwrites a limit set for a podcast in Audiobookshelf; a limit changed there afterwards stays until the number changes in MinusPod. API: `updateMaxEpisodes` in `/api/v1/settings/audiobookshelf`.
-- Audiobookshelf sync has an **Apply the episode limit to synced episodes** option, off by default. Audiobookshelf applies a podcast's episode limit only to episodes its own feed check downloads, so podcasts filled by sync grew past it. With the option on, MinusPod deletes the oldest episodes over the limit set on each podcast in Audiobookshelf, with their files, once the episodes it sent have arrived. Just-delivered episodes and the newest one are kept. API: `enforceEpisodeLimit` in `/api/v1/settings/audiobookshelf`, and `trimmed` in the answer of `POST /api/v1/settings/audiobookshelf/sync`.
+- Audiobookshelf sync has an **Apply the episode limit to synced episodes** option, off by default. Audiobookshelf applies a podcast's episode limit only to episodes its own feed check downloads, so podcasts filled by sync grew past it. With the option on, MinusPod deletes the oldest episodes over the limit set on each podcast in Audiobookshelf, with their files, once the episodes it sent have arrived. Only episodes MinusPod sent are deleted. Just-delivered episodes and the newest one are kept. API: `enforceEpisodeLimit` in `/api/v1/settings/audiobookshelf`, and `trimmed` in the answer of `POST /api/v1/settings/audiobookshelf/sync`.
 
 ### Fixed
 
+- A change to the LLM provider settings could be ignored by a running job. With more than one server worker, a worker could rebuild its LLM client from the old values within a few seconds of a Settings page load. It then kept that client until the next save or a restart. Ollama calls kept failing against the old context window (for example 8192) after it was raised in Settings, and the endpoint address and API keys could be affected the same way. Each worker now reads the settings fresh whenever it builds a client.
+- The Ollama error for a truncated prompt now says its prompt size is a rough estimate from the character count and that the real token count is usually higher. Before, an estimate just under the context window read as if the prompt should have fit.
+- A source feed with a description tag nested thousands of levels deep (for example `itunes:summary`) could make serving that feed fail. The deeply nested part is now dropped and the rest of the tag is kept.
 - The Audiobookshelf sync guide no longer says that Audiobookshelf applies the episode limit to synced episodes.
 
 ## [2.105.3] - 2026-12-21

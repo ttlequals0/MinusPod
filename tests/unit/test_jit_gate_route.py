@@ -5,7 +5,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('jit_gate_route_test_', reset_storage=True)
+_test_data_dir = bootstrap('jit_gate_route_test_')
 from main_app import app, db, storage  # noqa: E402
 
 EP = {'url': 'https://cdn.example.com/ep1.mp3', 'title': 'Ep 1',

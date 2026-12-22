@@ -200,3 +200,12 @@ def test_invalid_names_are_dropped():
     elem = ET.Element('{https://example.com/ns}good', {'ok': '1', 'bad attr': '2', 'xmlns': 'x', 'a:b': '3'})
     out = fp.serialize_element(elem, fp.NamespaceRegistry(), 'item')
     assert out.endswith(' ok="1" />') and 'bad attr' not in out and 'xmlns' not in out and 'a:b' not in out
+
+
+def test_deeply_nested_html_child_is_dropped_without_recursion_error():
+    deep = '<b>' * 5000 + 'deep' + '</b>' * 5000
+    elem = ET.fromstring(
+        f'<itunes:summary xmlns:itunes="{fp.ITUNES_NS}">kept <i>fine</i>{deep} tail</itunes:summary>')
+    out = fp.serialize_element(elem, fp.NamespaceRegistry(), 'item')
+    assert 'kept' in out and 'fine' in out and 'tail' in out
+    assert 'deep' not in out

@@ -2,7 +2,7 @@
 from tests.app_bootstrap import bootstrap
 from tests.segment_helpers import timed_segment
 
-bootstrap('fingerprint_correction_test_', reset_storage=True)
+bootstrap('fingerprint_correction_test_')
 
 SLUG = 'fingerprint-correction-feed'
 EPISODE = 'a1b2c3d4e5f6'

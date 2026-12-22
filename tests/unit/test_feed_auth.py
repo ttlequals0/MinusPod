@@ -5,7 +5,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_test_data_dir = bootstrap('feed_auth_test_', reset_storage=True)
+_test_data_dir = bootstrap('feed_auth_test_')
 from flask import Flask
 
 from main_app import db

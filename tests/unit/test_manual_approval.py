@@ -5,7 +5,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-bootstrap('manual_approval_test_', reset_storage=True)
+bootstrap('manual_approval_test_')
 
 from main_app import app, db  # noqa: E402
 import config_transfer  # noqa: E402

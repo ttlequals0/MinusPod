@@ -293,6 +293,7 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
           <p className="text-sm text-muted-foreground">
             Audiobookshelf applies a podcast&apos;s limit only to episodes it finds itself. Turn this on to delete the oldest
             episodes and their files from Audiobookshelf after sync adds new ones, using the limit set on each podcast there.
+            The limit counts only episodes MinusPod sent. Other episodes are left alone and are not counted.
           </p>
         </div>
         <div className="space-y-1">

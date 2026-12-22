@@ -146,25 +146,35 @@ def _trim_due(row: dict) -> bool:
     return next_attempt is None or datetime.now(timezone.utc) >= next_attempt
 
 
-def _delivered_in(podcast: dict, episode_ids: set[str]) -> dict[str, str]:
-    """Audiobookshelf episode id to MinusPod episode id, for the given episodes the podcast has."""
+def _episode_keys(podcast: dict) -> dict[str, tuple]:
+    """Audiobookshelf episode id to the (slug, episode id) its URL names, for MinusPod URLs only."""
     keys = {ep['id']: episode_key(ep['url']) for ep in podcast['episodes']}
-    return {abs_id: key[1] for abs_id, key in keys.items() if key and key[1] in episode_ids}
+    return {abs_id: key for abs_id, key in keys.items() if key}
 
 
-def episodes_over_limit(podcast: dict, delivered: set[str]) -> list[dict]:
+def _delivered_in(keys: dict[str, tuple], episode_ids: set[str]) -> dict[str, str]:
+    """Audiobookshelf episode id to MinusPod episode id, for the given episodes the podcast has."""
+    return {abs_id: key[1] for abs_id, key in keys.items() if key[1] in episode_ids}
+
+
+def _sent_by_minuspod(keys: dict[str, tuple], slugs: set[str], pushed: set[str]) -> set[str]:
+    """Audiobookshelf ids of the episodes whose URL names one of the slugs and an episode MinusPod recorded as sent."""
+    return {abs_id for abs_id, key in keys.items() if key[0] in slugs and key[1] in pushed}
+
+
+def episodes_over_limit(podcast: dict, delivered: set[str], sent: set[str]) -> list[dict]:
     """The episodes to delete, oldest first, to bring the podcast down to its limit.
 
-    Episodes without a publish date are neither counted nor returned. Delivered episodes and the newest one are
-    counted but never returned, so the podcast can stay above its limit.
+    Only episodes in sent (Audiobookshelf ids MinusPod handed over) count toward the limit or can be returned.
+    The newest dated episode and delivered ones are kept. Undated episodes are ignored.
     """
     dated = sorted((ep for ep in podcast['episodes'] if ep['published_at']), key=lambda ep: ep['published_at'])
-    excess = len(dated) - podcast['limit']
+    excess = sum(1 for ep in dated if ep['id'] in sent) - podcast['limit']
     if not podcast['limit'] or excess <= 0:
         return []
     # Audiobookshelf's feed check downloads what is newer than the newest episode it has, so deleting that one
     # would bring it straight back.
-    return [ep for ep in dated[:-1] if ep['id'] not in delivered][:excess]
+    return [ep for ep in dated[:-1] if ep['id'] in sent and ep['id'] not in delivered][:excess]
 
 
 def _episode_payload(ep: dict, enclosure_url: str) -> dict:
@@ -365,14 +375,20 @@ class _Pass:
         """Apply the podcast's own episode limit, once nothing is left to download for it."""
         slug, item_id = row['slug'], row['library_item_id']
         podcast = self._podcast_for_trim(item_id)
-        if podcast and not podcast['downloading'] and set(_delivered_in(podcast, row['episode_ids']).values()) != row['episode_ids']:
+        keys = _episode_keys(podcast) if podcast else {}
+        if podcast and not podcast['downloading'] and set(_delivered_in(keys, row['episode_ids']).values()) != row['episode_ids']:
             # A download that ends while Audiobookshelf answers shows up neither as an episode nor as a download.
             podcast = self._podcast_for_trim(item_id)
+            keys = _episode_keys(podcast) if podcast else {}
         if podcast and podcast['downloading']:
             return
-        delivered = _delivered_in(podcast, row['episode_ids']) if podcast else {}
+        delivered = _delivered_in(keys, row['episode_ids'])
         # Downloads that all failed added nothing, so there is nothing to make room for.
-        doomed = episodes_over_limit(podcast, set(delivered)) if delivered else []
+        doomed = []
+        if delivered:
+            slugs = {slug, self.url_slug(slug, 'serve_episode')}
+            sent = _sent_by_minuspod(keys, slugs, self.db.abs_pushed_episode_ids(slug)) | set(delivered)
+            doomed = episodes_over_limit(podcast, set(delivered), sent)
         for ep in doomed[:TRIM_BATCH]:
             result = audiobookshelf_client.delete_episode(self.server, self.token, item_id, ep['id'])
             if result.ok:
@@ -429,7 +445,7 @@ def _identity(snap) -> str:
 
 
 def _limit_due(snap, live: list[dict], kinds: set[str]) -> set[str]:
-    """Slugs of synced feeds whose podcast was last sent another episode limit, or none; empty while the switch is off."""
+    """Synced feeds whose last-sent limit differs from the setting; empty while the switch is off."""
     if not registry_bool(snap, 'abs_update_max_episodes'):
         return set()
     keep = registry_int(snap, 'abs_max_episodes_to_keep')

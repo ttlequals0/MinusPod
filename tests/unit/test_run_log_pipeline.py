@@ -11,7 +11,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-_data_dir = bootstrap('run_log_pipeline_test_', reset_storage=True)
+_data_dir = bootstrap('run_log_pipeline_test_')
 
 import main_app.processing as processing  # noqa: E402
 from main_app.pipeline import finalize
