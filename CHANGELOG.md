@@ -8,6 +8,16 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.106.0] - 2026-12-21
+
+### Added
+
+- The ad reviewer can listen to a candidate ad. With the **Send audio to the ad reviewer** switch on (off by default, under Settings > Detection > Ad reviewer), the first review pass gets a short clip of each candidate ad, cut from the retained original. Music, a sung lyric or an untranscribed trailer that the transcript misses can now count in the verdict. **Audio padding** sets how many seconds of audio come before and after the ad, from 5 to 60 (30 by default). A long ad sends its first and last stretch instead of the whole span, and one episode sends at most 30 minutes of audio. The second review pass is text only (#1255).
+- Audio goes to the configured LLM provider, so it is sent only when the switch is on and **Test audio support** has shown that the review model heard two generated test clips. The OpenAI-compatible and OpenRouter provider types can take audio, and every other type stays text only. A failover provider never receives audio. The test result is kept for 7 days per provider, base URL and model. A real review call that the provider refuses for its audio turns audio off for that model for 7 days.
+- Any audio failure falls back to the same review on text alone. It never fails the episode and never costs the primary provider a failover. The failure is logged as an error, and the segment in the episode view shows a note that the text-only review was used. API: `reviewerAudioEnabled`, `reviewerAudioPaddingSeconds` and `reviewerAudioProbe` in `/api/v1/settings`, `POST /api/v1/settings/reviewer-audio/test` (10 tests per hour), and `audioReview` on a marker.
+- The Mac app announces updates. When a newer release is available, the menu bar shows **Update available** with the version number, a submenu with **Download update** and **Release notes**, and one notification appears for each new version. The update banner in the Mac app also has a **Download update** link. The Mac app announces an update only once its download is attached to the release, so the link never points at a missing file. API: `macDownloadUrl` on `GET /api/v1/system/updates`.
+- Quitting the Mac app while episodes are processing asks for confirmation first, and says how many episodes the quit stops. A logout, shutdown or termination signal skips the question and stops the server as before.
+
 ## [2.105.5] - 2026-12-21
 
 ### Fixed
