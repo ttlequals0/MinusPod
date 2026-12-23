@@ -80,7 +80,8 @@ def _reliability_flags(s: ModelStats) -> str:
     return " ".join(flags)
 
 
-def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
+def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode],
+                 free_variants: frozenset[str] = frozenset()) -> str:
     cis = {s.model: _ci_half_width(list(s.f05_per_episode.values())) for s in stats.values()}
 
     accuracy_rows = sorted(stats.values(), key=lambda s: s.avg_f05, reverse=True)
@@ -90,7 +91,9 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
     value_rows = sorted((s for s in paid_rows
                          if s.total_episode_cost > 0 and not s.native_unknown_cost_requests),
                         key=lambda s: s.avg_f05 / s.total_episode_cost, reverse=True)
-    free_by_f05 = sorted(free_rows, key=lambda s: s.avg_f05, reverse=True)
+    # Free-variant rows keep their paid cost elsewhere but also rank in the free table.
+    free_variant_rows = [s for s in paid_rows if s.model in free_variants]
+    free_by_f05 = sorted(free_rows + free_variant_rows, key=lambda s: s.avg_f05, reverse=True)
 
     lines = ["## TL;DR", "", "### Best Accuracy (F0.5 @ IoU >= 0.5)", ""]
     lines.append(
@@ -116,6 +119,8 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
 
     lines += ["", "### Best Value (F0.5 per dollar)", ""]
     free_note = ("; they are ranked under Best Free-Tier below" if free_rows
+                 else " (none in this roster cost $0.00; rows with a free variant are also listed "
+                      "under Best Free-Tier below)" if free_variant_rows
                  else " (none in this roster cost $0.00)")
     lines.append(
         "Paid-tier only, ranked by F0.5 per dollar. Free-tier models are excluded because F0.5 / 0 is "
@@ -139,6 +144,8 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
             "comparable to one in Best Accuracy. Free-tier eligibility on OpenRouter depends on the "
             "attribution headers the benchmark sends (`HTTP-Referer`, `X-Title`); without them a model "
             "shown as free may bill on your deployment."
+            + (" Rows marked (free variant available) were measured on the paid route; the free route "
+               "has daily request limits and was slower in testing." if free_variant_rows else "")
         )
         lines.append("")
         lines.append("| Tier | Model | F0.5 | 95% CI | Precision | Recall | F1 | p50 latency | JSON compliance | Flags |")
@@ -701,7 +708,8 @@ def _render_run_metadata(
     failed = total_calls - successful
     # Tokens share the spend line's basis (every row ever billed, superseded included).
     billed = raw_calls or calls
-    lifetime_actual = sum(float(c.get("total_cost_usd_at_runtime", 0.0)) for c in billed)
+    # Decision providers store None when a call's cost is unknown.
+    lifetime_actual = sum(float(c.get("total_cost_usd_at_runtime") or 0.0) for c in billed)
     in_tokens = sum(int(c.get("input_tokens") or 0) for c in billed)
     out_tokens = sum(int(c.get("output_tokens") or 0) for c in billed)
     lines = [

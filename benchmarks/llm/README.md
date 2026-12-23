@@ -192,9 +192,9 @@ A `[providers.<name>.systemone]` table overrides the app's default tuning profil
 
 OpenRouter serves decision models from several vendors on one System One endpoint. Set `base_url = "https://openrouter.ai/api/v1"` and pick model ids from `GET /api/v1/models?output_modalities=decisions`. `benchmark.toml.example` has a provider block and one model per vendor.
 
-The `openrouter/free` row is an OpenRouter router that picks a random free model for each request, and the benchmark leaves it unpinned to measure what a user of that id gets. It is marked `router = true` in the config and shown as `openrouter/free (router)` in every table and chart, so its numbers read as a measure of the free pool and will not reproduce exactly on a rerun. The "Routed Models" section lists its calls per served model. Every call record stores the model that answered in `served_model` (null when the provider does not report one). The `:free` twin of a paid row is priced at zero.
+A row marked `router = true` is an OpenRouter router id, such as `openrouter/free`, that picks a model for each request. The report labels it `(router)` in every table and chart and lists its calls per served model under "Routed Models". Its numbers measure the pool and will not reproduce exactly on a rerun. The example roster has no router row: `openrouter/free` shares one limit of 1,000 free requests per day with every `:free` model, and a row needs 1,110. Every call record stores the model that answered in `served_model` (null when the provider does not report one). The `:free` twin of a paid row is priced at zero. A row with `free_variant = true` was run on its paid route; the report marks it `(free variant available)` and also lists it under Best Free-Tier, and its measured cost stays in the other tables.
 
-Only Jev has been run through the adapter so far, so try any other decision model on one short episode before a full run.
+Some decision models reject a request that carries too many transcript lines (HTTP 422). The adapter sends a whole window in one request by default. `benchmark.toml.example` gives three models their own provider block with `maxQuestionsPerRequest` set to 64, 128 or 200, which splits a long window into several requests. Try a new decision model on one short episode before a full run.
 
 The cost of these rows comes from the adapter's own accounting (the cost a response reports, or TypeSafe's known Jev price), not from the pricing snapshot.
 
@@ -221,7 +221,7 @@ that call's record, so it works unmodified for either mode.
 
 Costs are recomputed from token counts at report time using the latest pricing snapshot in `data/pricing_snapshots/`. The `*_at_runtime` fields in `calls.jsonl` preserve actual spend.
 
-The example roster is 41 models. On the 19-episode corpus that is 45,510 calls at 5 trials. A chat model reads about 6.7 million input tokens over the full corpus, so a row costs roughly 6.7 times its input price per million tokens, plus output. At December 2026 OpenRouter prices the 32 OpenRouter chat rows come to about $265 on input, and the two rows priced at $8 per million account for $107 of that. Two of the rows are free. Decision models are priced at $0.02 to $0.24 per million input tokens. Use `--dry-run` first to see the call count.
+The example roster is 39 models. On the 19-episode corpus that is 43,290 calls at 5 trials. A chat model reads 6.9 to 11.1 million input tokens over the full run, depending on its tokenizer. The December 2026 run cost $474.19 at runtime prices: $309.70 for the 28 OpenRouter chat rows, $156.10 for the three rows on the Anthropic API, $7.94 for the seven decision models on OpenRouter and $0.44 for Jev. `claude-fable-5-2` alone was $100.92. Use `--dry-run` first to see the call count.
 
 ## Schema versions
 

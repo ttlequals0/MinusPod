@@ -33,11 +33,33 @@ client = "systemone_compatible"
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 
+# Some decision models reject a request with too many transcript lines (HTTP 422).
+# These providers split a window into several requests under each model's limit.
+[providers.openrouter_systemone_q64]
+client = "systemone_compatible"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+[providers.openrouter_systemone_q64.systemone]
+maxQuestionsPerRequest = 64
+
+[providers.openrouter_systemone_q128]
+client = "systemone_compatible"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+[providers.openrouter_systemone_q128.systemone]
+maxQuestionsPerRequest = 128
+
+[providers.openrouter_systemone_q200]
+client = "systemone_compatible"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+[providers.openrouter_systemone_q200.systemone]
+maxQuestionsPerRequest = 200
+
 # --- Models ---
 # Roster refreshed 2026-12-22. OpenRouter slugs verified against the live
 # catalog (GET /api/v1/models). Eleven LLM vendors, one to six models each,
-# plus eight decision models, one anchor row carried over from the previous run
-# and one free-model router.
+# plus eight decision models and one anchor row carried over from the previous run.
 
 # Anchor: top of the 2026-08 report. Same id and provider as before so the
 # new report has one row that ties back to the old one.
@@ -64,7 +86,7 @@ provider = "openrouter_systemone"
 
 [[models]]
 id = "liquid/d1.3"
-provider = "openrouter_systemone"
+provider = "openrouter_systemone_q128"
 
 [[models]]
 id = "microsoft/microsoft-decision-1.1"
@@ -72,7 +94,7 @@ provider = "openrouter_systemone"
 
 [[models]]
 id = "openai/gpt-6-luna-decisions"
-provider = "openrouter_systemone"
+provider = "openrouter_systemone_q200"
 
 [[models]]
 id = "baseten/bison-1"
@@ -80,16 +102,17 @@ provider = "openrouter_systemone"
 
 [[models]]
 id = "cloudflare/clef-2"
-provider = "openrouter_systemone"
+provider = "openrouter_systemone_q64"
 
-# Anthropic
+# Anthropic. Fable and Opus run on the Anthropic API, the path MinusPod's own
+# Anthropic client uses; Sonnet and Haiku run through OpenRouter.
 [[models]]
-id = "anthropic/claude-fable-5.2"
-provider = "openrouter"
+id = "claude-fable-5-2"
+provider = "anthropic_direct"
 
 [[models]]
-id = "anthropic/claude-opus-5.6"
-provider = "openrouter"
+id = "claude-opus-5-6"
+provider = "anthropic_direct"
 
 [[models]]
 id = "anthropic/claude-sonnet-5.6"
@@ -212,21 +235,27 @@ provider = "openrouter"
 [[models]]
 id = "nvidia/nemotron-3.5-lightning"
 provider = "openrouter"
+free_variant = true
 
-# Free twin of the paid row above, rate limited
+# Free twin of the paid row above, rate limited; deprecated, the report marks the paid row instead
 [[models]]
 id = "nvidia/nemotron-3.5-lightning:free"
 provider = "openrouter"
-
-# A router that picks a random free model per request. router = true marks the
-# row in the report as a measure of the free pool; served_model records each answer.
-[[models]]
-id = "openrouter/free"
-provider = "openrouter"
-router = true
+deprecated = true
 
 # Microsoft MAI-Thinking-1 is skipped for now: it is on Foundry only, not on
 # OpenRouter.
+
+# Fable and Opus through OpenRouter: superseded by the anthropic_direct rows above.
+[[models]]
+id = "anthropic/claude-fable-5.2"
+provider = "openrouter"
+deprecated = true
+
+[[models]]
+id = "anthropic/claude-opus-5.6"
+provider = "openrouter"
+deprecated = true
 
 # --- Previous roster ---
 # Kept as deprecated so `benchmark run` skips them and `benchmark report`
@@ -498,16 +527,6 @@ provider = "openrouter"
 deprecated = true
 
 [[models]]
-id = "google/gemma-4-31b-it"
-provider = "openrouter"
-deprecated = true
-
-[[models]]
-id = "google/gemma-4-26b-a4b-it"
-provider = "openrouter"
-deprecated = true
-
-[[models]]
 id = "google/gemini-3.1-pro-preview"
 provider = "openrouter"
 deprecated = true
@@ -524,11 +543,6 @@ deprecated = true
 
 [[models]]
 id = "google/gemini-3.5-flash"
-provider = "openrouter"
-deprecated = true
-
-[[models]]
-id = "google/gemini-3.5-flash-lite"
 provider = "openrouter"
 deprecated = true
 
@@ -624,11 +638,6 @@ deprecated = true
 
 [[models]]
 id = "deepseek/deepseek-r1-distill-llama-70b"
-provider = "openrouter"
-deprecated = true
-
-[[models]]
-id = "nvidia/nemotron-3.5-lightning"
 provider = "openrouter"
 deprecated = true
 

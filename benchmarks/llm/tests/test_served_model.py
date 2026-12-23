@@ -110,6 +110,22 @@ def test_router_marked_in_every_table(tmp_path, router_cfg, make_episode, pricin
     assert text.index("### Parser stress test") < text.index("### Routed Models")
 
 
+def test_free_variant_row_in_free_tier_and_accuracy(tmp_path, minimal_cfg, make_episode, pricing_snapshot):
+    cfg = replace(minimal_cfg, models=[*minimal_cfg.models,
+                                       ModelConfig(id="fv", provider="openrouter", free_variant=True)])
+    pricing_snapshot.entries.append(ModelPrice("fv", "fv", 3.0, 15.0))
+    pricing_snapshot._index["fv"] = pricing_snapshot.entries[-1]
+    text = _render(tmp_path, cfg, make_episode, pricing_snapshot, [("m1", None), ("fv", "a/x")])
+    free = _section(text, "### Best Free-Tier (F0.5)")
+    assert "`fv (free variant available)`" in free
+    assert "Rows marked (free variant available) were measured on the paid route;" in free
+    assert "`fv (free variant available)`" in _section(text, "### Best Accuracy (F0.5 @ IoU >= 0.5)")
+    value = _section(text, "### Best Value (F0.5 per dollar)")
+    assert "`fv (free variant available)`" in value
+    assert "rows with a free variant are also listed under Best Free-Tier below" in value
+    assert "### Routed Models" not in text
+
+
 def test_unflagged_model_with_varying_served_model_not_marked(tmp_path, minimal_cfg, make_episode, pricing_snapshot):
     text = _render(tmp_path, minimal_cfg, make_episode, pricing_snapshot,
                    [("m1", "a/x"), ("m1", "a/x"), ("m1", "b/y")])
@@ -141,3 +157,12 @@ def test_free_variant_is_priced_at_zero_even_with_paid_twin():
     assert (free.input_cost_per_mtok, free.output_cost_per_mtok) == (0.0, 0.0)
     assert snap.lookup("nvidia/nemotron-3.5-lightning").input_cost_per_mtok == 1.0
     assert snap.lookup("openrouter/free") is None
+
+
+def test_report_renders_when_a_call_has_no_runtime_cost(tmp_path, minimal_cfg, make_episode, pricing_snapshot):
+    calls = tmp_path / "calls.jsonl"
+    append_jsonl(calls, {**CALL_RECORD_TEMPLATE, "call_id": "c0", "total_cost_usd_at_runtime": None})
+    out = tmp_path / "report.md"
+    report.render(cfg=minimal_cfg, episodes=[make_episode(n_windows=1)], calls_path=calls,
+                  pricing_snapshot=pricing_snapshot, output_path=out, assets_dir=tmp_path / "assets")
+    assert out.read_text()

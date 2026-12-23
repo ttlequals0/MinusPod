@@ -106,6 +106,7 @@ def render(
     by_model, extras = _aggregate(calls, episodes, pricing_snapshot=pricing_snapshot)
     deprecated_ids = {m.id for m in cfg.models if m.deprecated}
     router_ids = {m.id for m in cfg.models if m.router}
+    free_variant_ids = {m.id for m in cfg.models if m.free_variant}
     active = {mid: s for mid, s in by_model.items() if mid not in deprecated_ids}
     if include_jev:
         try:
@@ -119,7 +120,13 @@ def render(
     calls_active = calls if not deprecated_ids else [r for r in calls if r["model"] not in deprecated_ids]
 
     # Display-only relabel, after aggregation and pricing, so router rows carry a marker everywhere.
-    labels = {mid: f"{mid} (router)" for mid in router_ids if mid in active}
+    labels = {}
+    for mid in active:
+        suffix = (" (router)" if mid in router_ids else "") + (
+            " (free variant available)" if mid in free_variant_ids else "")
+        if suffix:
+            labels[mid] = mid + suffix
+    free_variant_labels = frozenset(labels[mid] for mid in free_variant_ids if mid in labels)
     if labels:
         active = {labels.get(mid, mid): replace(s, model=labels.get(mid, mid)) for mid, s in active.items()}
         extras_active = extras_active.relabeled(labels)
@@ -135,7 +142,7 @@ def render(
 
     sections = [
         _render_how_to_read(episodes),
-        _render_tldr(active, episodes),
+        _render_tldr(active, episodes, free_variant_labels),
         _render_charts_section(active),
         _render_failures(calls_active),
         _render_accuracy_breakdown(active),
@@ -153,7 +160,7 @@ def render(
         _render_per_model_detail(active),
         _render_per_episode_detail(active, episodes),
         _render_parser_stress(active),
-        _render_routed_models(calls_active, set(labels.values())),
+        _render_routed_models(calls_active, {labels[mid] for mid in router_ids if mid in labels}),
     ]
     if deprecated:
         sections.append(_render_deprecated(deprecated))
