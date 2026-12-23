@@ -51,7 +51,8 @@ carry curated, operator-facing notes.
    promoted to stable.
    Hosted macOS runners are sometimes unavailable, and a build that never
    gets one is cancelled. The workflow also runs every 6 hours and builds
-   the DMG for the newest release if it has none. To start it by hand, run
+   the DMG for the newest release if it has none and was published between
+   3 and 48 hours ago. To start it by hand, run
    the workflow with the release tag as its `tag` input.
 
 The GPU image is amd64-only. The CPU workflow publishes one manifest for
