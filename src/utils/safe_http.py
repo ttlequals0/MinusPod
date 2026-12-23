@@ -34,6 +34,7 @@ from typing import Protocol
 from urllib.parse import urlparse
 
 import requests
+from urllib3.exceptions import DecodeError, ProtocolError, ReadTimeoutError, SSLError as Urllib3SSLError
 
 from config import HTTP_MAX_REDIRECTS_API, HTTP_MAX_REDIRECTS_FEED, HTTP_TIMEOUT_API, HTTP_TIMEOUT_FETCH
 from utils.http import safe_url_for_log
@@ -82,7 +83,17 @@ def _iter_bounded(response, chunk_size: int, deadline: float | None):
         yield from response.iter_content(chunk_size=chunk_size)
         return
     while True:
-        chunk = read1(chunk_size, decode_content=True)
+        # Mirror requests' iter_content error mapping so callers see requests exceptions.
+        try:
+            chunk = read1(chunk_size, decode_content=True)
+        except ProtocolError as e:
+            raise requests.exceptions.ChunkedEncodingError(e) from e
+        except DecodeError as e:
+            raise requests.exceptions.ContentDecodingError(e) from e
+        except ReadTimeoutError as e:
+            raise requests.exceptions.ConnectionError(e) from e
+        except Urllib3SSLError as e:
+            raise requests.exceptions.SSLError(e) from e
         if not chunk:
             return
         yield chunk

@@ -161,3 +161,11 @@ def test_gzip_retry_records_the_retry_response_headers(url):
         result = RSSParser().fetch_feed_conditional(url, meta=meta)
     assert result[0] == BODY.decode()
     assert meta['max_age'] == 900
+
+
+def test_a_corrupt_gzip_body_read_via_read1_is_handled_not_raised(url):
+    from urllib3.exceptions import DecodeError
+    resp = _response()
+    resp.raw.read1.side_effect = DecodeError('bad gzip')
+    with patch('rss_parser.safe_get', return_value=resp):
+        assert RSSParser().fetch_feed(url) is None
