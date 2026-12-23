@@ -19,6 +19,10 @@ release notes.
 
 - An episode whose transcript came from YouTube captions reports `transcriptSource` as `youtube_captions` in the API. It used to report `whisper`. Episodes processed before this release keep the old value until they are processed again.
 
+### Security
+
+- `es-toolkit`, which the charts library depends on, is updated from 1.46.0 to 1.54.0. Versions before 1.53.1 have a code injection flaw in the `template` function.
+
 ## [2.105.7] - 2026-12-22
 
 ### Added
