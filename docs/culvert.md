@@ -32,6 +32,11 @@ Some podcast apps, such as Pocket Casts, Overcast and Castro, fetch feeds from t
 
 Culvert gives a MinusPod server with no inbound access a public feed address from one setting. MinusPod opens a connection out to a relay server and keeps it open. A podcast app requests a feed at the relay's address, the relay passes the request down that connection, MinusPod answers it, and the relay passes the answer back. No port needs opening on your network.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/culvert-flow-dark.svg">
+  <img alt="A podcast app asks the Culvert relay for a feed. The relay checks the address and passes the request down a connection your MinusPod opened, then returns the answer. Feeds and episodes are reachable; the web interface and API are not" src="images/culvert-flow-light.svg">
+</picture>
+
 The official relay is `culvert.minuspod.app`. The relay is a separate open-source project, [Culvert](https://github.com/ttlequals0/Culvert).
 
 Culvert adds a second address next to the one MinusPod already has, so existing subscriptions keep their address unless enabling Culvert also turns on Authenticated feeds.

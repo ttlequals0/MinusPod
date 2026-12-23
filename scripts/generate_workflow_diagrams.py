@@ -987,6 +987,50 @@ def d_adsieve_tiers(t):
     return c.render()
 
 
+def d_culvert_flow(t):
+    """Culvert: an app asks the relay, which passes the request down a connection MinusPod opened."""
+    c = Canvas(t, 1180, 370, "A podcast app requests a feed from the Culvert relay, which passes it down a connection MinusPod opened and returns the answer")
+    pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
+    hdr(c, 20, 34, "Podcast app")
+    hdr(c, 420, 34, "Culvert relay")
+    hdr(c, 900, 34, "Your network")
+    c.card(20, 46, 220, 212)
+    c.text(36, 78, "Podcast app", 14, weight=500)
+    c.text(36, 98, "Pocket Casts, Overcast, Castro", 12, fill=mut)
+    c.card(420, 46, 260, 212, fill=tint(pri, t["tintBase"], 0.06), stroke=pri)
+    c.text(438, 78, "Relay server", 15, fill=pri, weight=600)
+    c.text(438, 98, "culvert.minuspod.app", 12, fill=mut)
+    for i, (a, b) in enumerate((("Checks the address", "unknown addresses are refused"),
+                                ("Passes it through", "keeps no copy of feeds or audio"))):
+        y = 116 + i * 70
+        c.card(436, y, 228, 56)
+        c.text(452, y + 24, a, 14, weight=500)
+        c.text(452, y + 43, b, 12, fill=mut)
+    c.card(900, 46, 260, 212)
+    c.text(916, 78, "Your MinusPod", 14, weight=500)
+    c.card(916, 100, 228, 58, fill=tint(ok, t["tintBase"], 0.12), stroke=ok, r=6)
+    c.text(928, 124, "Feeds and episodes", 12, fill=ok, weight=500)
+    c.text(928, 144, "audio, artwork, transcripts, chapters", 11, fill=mut)
+    c.card(916, 176, 228, 58, fill=t["muted"], stroke=t["border"], r=6)
+    c.card(916, 176, 228, 58, fill="url(#hatchq)", stroke="none", r=6, sw=0)
+    c.text(928, 200, "Web interface and API", 12, weight=500)
+    c.text(928, 220, "never reachable through the relay", 11, fill=mut)
+    c.arrow(900, 146, 680, 146, color=pri)
+    label(c, 790, 120, "1. opens a connection out", col=pri)
+    label(c, 790, 134, "and keeps it open", col=pri)
+    c.arrow(680, 222, 900, 222)
+    label(c, 790, 196, "3. passes the request")
+    label(c, 790, 210, "down the connection")
+    c.arrow(240, 146, 420, 146)
+    label(c, 330, 134, "2. requests a feed or episode")
+    c.arrow(420, 222, 240, 222)
+    label(c, 330, 210, "4. returns MinusPod's answer")
+    note(c, 20, 274, 1140, ["Nothing connects in to your network. MinusPod makes the only connection, outward.",
+                            "While your server is off, the relay has nothing to serve."],
+         col=ok, badge="NO OPEN PORT")
+    return c.render()
+
+
 DIAGRAMS = [
     ("wf-overview", d_hero),
     ("wf-arrival", d_arrive),
@@ -1003,6 +1047,7 @@ DIAGRAMS = [
     ("adsieve-share", d_adsieve_share),
     ("adsieve-sync", d_adsieve_sync),
     ("adsieve-tiers", d_adsieve_tiers),
+    ("culvert-flow", d_culvert_flow),
 ]
 
 if __name__ == "__main__":
