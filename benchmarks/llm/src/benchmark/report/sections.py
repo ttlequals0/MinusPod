@@ -65,10 +65,14 @@ def _moderation_pct(s: ModelStats) -> float:
     return s.moderation_blocked / s.attempted_count
 
 
+def _compliance_cell(s: ModelStats) -> str:
+    return "n/a" if s.decision else f"{s.json_compliance_mean:.2f}"
+
+
 def _reliability_flags(s: ModelStats) -> str:
     """Flags that caveat a ranking without reordering it."""
     flags: list[str] = []
-    if s.json_compliance_mean < 0.90:
+    if s.json_compliance_mean < 0.90 and not s.decision:
         flags.append("(!) brittle JSON")
     if s.no_ad_pass and not all(s.no_ad_pass.values()):
         flags.append("(!) fails no-ad control")
@@ -80,7 +84,8 @@ def _reliability_flags(s: ModelStats) -> str:
     return " ".join(flags)
 
 
-def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
+def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode],
+                 free_variants: frozenset[str] = frozenset()) -> str:
     cis = {s.model: _ci_half_width(list(s.f05_per_episode.values())) for s in stats.values()}
 
     accuracy_rows = sorted(stats.values(), key=lambda s: s.avg_f05, reverse=True)
@@ -90,7 +95,9 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
     value_rows = sorted((s for s in paid_rows
                          if s.total_episode_cost > 0 and not s.native_unknown_cost_requests),
                         key=lambda s: s.avg_f05 / s.total_episode_cost, reverse=True)
-    free_by_f05 = sorted(free_rows, key=lambda s: s.avg_f05, reverse=True)
+    # Free-variant rows keep their paid cost elsewhere but also rank in the free table.
+    free_variant_rows = [s for s in paid_rows if s.model in free_variants]
+    free_by_f05 = sorted(free_rows + free_variant_rows, key=lambda s: s.avg_f05, reverse=True)
 
     lines = ["## TL;DR", "", "### Best Accuracy (F0.5 @ IoU >= 0.5)", ""]
     lines.append(
@@ -111,11 +118,13 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
             f"| {tier} | `{s.model}` | {s.avg_f05:.3f} | +/-{cis[s.model]:.3f} | "
             f"{s.avg_precision:.3f} | {s.avg_recall:.3f} | {s.avg_f1:.3f} | "
             f"{_cost_label(s)} | {s.p50_call_latency_ms / 1000:.1f}s | "
-            f"{s.json_compliance_mean:.2f} | {_reliability_flags(s)} |"
+            f"{_compliance_cell(s)} | {_reliability_flags(s)} |"
         )
 
     lines += ["", "### Best Value (F0.5 per dollar)", ""]
     free_note = ("; they are ranked under Best Free-Tier below" if free_rows
+                 else " (none in this roster cost $0.00; rows with a free variant are also listed "
+                      "under Best Free-Tier below)" if free_variant_rows
                  else " (none in this roster cost $0.00)")
     lines.append(
         "Paid-tier only, ranked by F0.5 per dollar. Free-tier models are excluded because F0.5 / 0 is "
@@ -139,6 +148,8 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
             "comparable to one in Best Accuracy. Free-tier eligibility on OpenRouter depends on the "
             "attribution headers the benchmark sends (`HTTP-Referer`, `X-Title`); without them a model "
             "shown as free may bill on your deployment."
+            + (" Rows marked (free variant available) were measured on the paid route; the free route "
+               "has daily request limits and was slower in testing." if free_variant_rows else "")
         )
         lines.append("")
         lines.append("| Tier | Model | F0.5 | 95% CI | Precision | Recall | F1 | p50 latency | JSON compliance | Flags |")
@@ -147,7 +158,7 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode]) -> str:
             lines.append(
                 f"| {tier} | `{s.model}` | {s.avg_f05:.3f} | +/-{cis[s.model]:.3f} | "
                 f"{s.avg_precision:.3f} | {s.avg_recall:.3f} | {s.avg_f1:.3f} | "
-                f"{s.p50_call_latency_ms / 1000:.1f}s | {s.json_compliance_mean:.2f} | {_reliability_flags(s)} |"
+                f"{s.p50_call_latency_ms / 1000:.1f}s | {_compliance_cell(s)} | {_reliability_flags(s)} |"
             )
 
     return "\n".join(lines)
@@ -203,7 +214,7 @@ def _render_how_to_read(episodes: list[Episode]) -> str:
         "| **Cost / episode** | USD | lower is better | Average dollars per episode at the current pricing snapshot. Recomputed from token counts so all rows compare at the same prices regardless of when the call ran. |\n"
         "| **F1 / $** | ratio | higher is better | F1 divided by cost-per-episode. Cheap accurate models score highest. Free-tier models (when the roster has any) are rank-listed separately because the ratio is undefined. |\n"
         "| **p50 / p95 latency** | seconds | lower is better, with caveats | Median (p50) and tail (p95) wall-clock response time. **Note**: for models routed through OpenRouter (everything except `claude-*`), this includes OpenRouter's queueing and upstream-provider latency, not just the model itself. Treat as a load/availability indicator, not a model-quality signal. |\n"
-        "| **JSON compliance** | 0 to 1 | higher is better | Fraction of responses that parsed as a clean JSON array matching the requested schema. 1.0 = always clean; lower = used object wrappers (`{ads: [...]}`), markdown fences, extra fields like `sponsor`, or required regex fallback to extract. |\n"
+        "| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. Calls made in json_object mode ask for `{\"ads\": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |\n"
         f"| **No-ad episode** | PASS / FAIL | PASS desired | Negative-control test on the {len(no_ad)} episode(s) verified to contain no ads ({no_ad_names}). PASS = zero predictions across all {no_ad_windows} of their windows. FAIL = the model false-positived on a non-ad segment, with the FP count shown. |\n"
         f"| **F1 stdev** | 0 to 1 | lower means more consistent | Standard deviation of F1 across the {n_ad_bearing} ad-bearing episodes. High stdev = inconsistent across content types. |\n"
         "| **Moderation blocked** | 0 to 100% | 0 desired | Share of attempted calls the provider refused on content grounds. Refused windows never reach scoring, so any non-zero value means that model's F1 was computed on a subset of the corpus and is not comparable to an unblocked row. |\n"
@@ -211,7 +222,7 @@ def _render_how_to_read(episodes: list[Episode]) -> str:
         "### Glossary\n\n"
         "- **IoU (intersection over union)**: how much two time ranges overlap, `(overlap) / (union)`. 0 is no overlap, 1 is identical ranges. IoU >= 0.5 is the threshold for a predicted ad to match a truth ad.\n- **Per-break canonicalization**: before matching, predicted and truth spans less than 15 seconds apart are merged, so one span is one contiguous ad break. This mirrors the detection prompt's merge rule, so a model that reports one break as several adjacent spots isn't penalized.\n"
         "- **Trial**: each (model, episode) pair runs 5 trials at temperature 0.0 to surface non-determinism. Tables show F1 averaged across trials.\n"
-        "- **Window**: each episode is split into ~85-second sliding windows, and the model judges each window independently. Window predictions are stitched together for episode-level scoring.\n"
+        "- **Window**: each episode is split into 10-minute sliding windows that overlap by 3 minutes, and the model judges each window independently. Window predictions are stitched together for episode-level scoring.\n"
         "- **Schema violations**: number of responses with a missing required field, wrong type, or extra key. This doesn't tank F1 but signals brittleness.\n"
         "- **Extraction method**: the route the parser took to recover the ad list. `json_array_direct` is the cleanest; `regex_*` methods mean the JSON itself was malformed and the parser fell back to text matching.\n"
     )
@@ -302,6 +313,16 @@ def _render_failures(calls: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _chat_only_chart(stats: dict[str, ModelStats], alt: str, name: str, *, parsed_only: bool = False) -> str:
+    # The chart leaves decision rows out and writes no file when nothing is left to plot.
+    chat = [s for s in stats.values() if not s.decision]
+    if not chat:
+        return "Not applicable: every model in this roster is a decision model."
+    if parsed_only and not any(s.extraction_method_counts for s in chat):
+        return "Not applicable: no response was parsed."
+    return f"![{alt}](report_assets/{name})"
+
+
 def _render_charts_section(stats: dict[str, ModelStats]) -> str:
     pareto_sources = "Source data: [Best Accuracy](#best-accuracy-f05--iou--05), [Best Value](#best-value-f05-per-dollar)"
     if any(_is_free_tier(s) for s in stats.values()):
@@ -317,8 +338,8 @@ def _render_charts_section(stats: dict[str, ModelStats]) -> str:
         "![Accuracy vs latency by model](report_assets/accuracy_latency.svg)\n\n"
         "Source data: [Best Accuracy](#best-accuracy-f05--iou--05) (F0.5), [Latency tail](#latency-tail) (p50)\n\n"
         "### JSON schema compliance\n\n"
-        "Fraction of each model's responses that parsed as a clean JSON array. Below 1.0, the parser had to recover from markdown fences, object wrappers, or extra fields.\n\n"
-        "![JSON compliance per model](report_assets/compliance.svg)\n\n"
+        "How cleanly each model's responses parsed. Below 1.0, the parser had to recover from markdown fences, unrequested object wrappers, or extra fields.\n\n"
+        f"{_chat_only_chart(stats, 'JSON compliance per model', 'compliance.svg')}\n\n"
         "Source data: [Per-Model Detail](#per-model-detail) (`JSON compliance` field)\n\n"
         "### F1 by episode (heatmap)\n\n"
         "F1 score for each (model, episode) pair. Greener is more accurate. The no-ad episodes are excluded because they are PASS/FAIL negative controls with no F1.\n\n"
@@ -370,7 +391,7 @@ def _render_charts_section(stats: dict[str, ModelStats]) -> str:
         "Source data: [Detection rate by ad characteristic > By ad position](#by-ad-position) table\n\n"
         "### Parser stress (extraction-method usage)\n\n"
         "Heatmap of model (row) vs extraction method (column); each cell is the number of responses parsed that way. Columns are ordered by total usage. `json_array_direct` is the clean path; everything else is a recovery path taken because the model added markdown fences, wrapped the array in an object, or returned malformed JSON. Models near the top use the clean path most often and are easier to consume operationally.\n\n"
-        "![Parser stress heatmap](report_assets/parser_stress.svg)\n\n"
+        f"{_chat_only_chart(stats, 'Parser stress heatmap', 'parser_stress.svg', parsed_only=True)}\n\n"
         "Source data: [Parser stress test](#parser-stress-test) table\n"
     )
 
@@ -379,7 +400,7 @@ def _render_per_model_detail(stats: dict[str, ModelStats]) -> str:
     lines = [
         "### Per-Model Detail",
         "",
-        "Full per-model profile: F1 averaged across episodes, total cost per episode at current pricing, p50 / p95 latency, JSON compliance, parse-failure rate, extraction-method distribution, and verbosity / truncation telemetry. `json_array_direct` is the cleanest extraction method; the rest are recovery paths. The verbosity row flags models that emit long `reason` fields or run out of token budget mid-response. Ordered by F1 descending.",
+        "Full per-model profile: F1 averaged across episodes, total cost per episode at current pricing, p50 / p95 latency, JSON compliance, parse-failure rate, extraction-method distribution, and verbosity / truncation telemetry. `json_array_direct` and, on json_object calls, `json_object_ads_key` are the clean extraction methods; the rest are recovery paths. The verbosity row flags models that emit long `reason` fields or run out of token budget mid-response. Ordered by F1 descending.",
         "",
     ]
     for s in sorted(stats.values(), key=lambda s: _avg_f1(s), reverse=True):
@@ -392,7 +413,7 @@ def _render_per_model_detail(stats: dict[str, ModelStats]) -> str:
             lines.append(f'- Native usage: {s.native_request_count} requests; '
                          f'{s.native_unknown_usage_requests} requests with unknown tokens')
         lines.append(f"- p50 / p95 latency: {s.p50_call_latency_ms / 1000:.2f}s / {s.p95_call_latency_ms / 1000:.2f}s")
-        lines.append(f"- JSON compliance: {s.json_compliance_mean:.2f}")
+        lines.append(f"- JSON compliance: {_compliance_cell(s)}")
         lines.append(
             f"- JSON mode: {s.json_format_primary} "
             f"({s.json_format_native_pct:.0%} native, "
@@ -472,6 +493,7 @@ def _render_parser_stress(stats: dict[str, ModelStats]) -> str:
         "How each model's responses were parsed. Columns are extraction methods in alphabetical order; rows are models sorted by parse-failure rate, cleanest on top. `json_array_direct` is the happy path: a bare JSON array that `json.loads` handles directly. `markdown_code_block` means the triple-backtick fences were stripped first. `json_object_*` means the model wrapped the array in an outer object and the parser had to find the array key. `regex_*` are last-resort recovery paths. A model that needs anything but `json_array_direct` for most calls is fragile: it works today, but a small prompt change can break the parser.",
         "",
     ]
+    stats = {k: s for k, s in stats.items() if not s.decision}
     methods = sorted({m for s in stats.values() for m in s.extraction_method_counts})
     if not methods:
         return "\n".join(lines + ["No data."])
@@ -481,6 +503,28 @@ def _render_parser_stress(stats: dict[str, ModelStats]) -> str:
     for s in sorted(stats.values(), key=lambda s: s.parse_failure_rate):
         cells = [f"`{s.model}`"] + [str(s.extraction_method_counts.get(m, 0)) for m in methods]
         lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def _render_routed_models(calls: list[dict], routers: set[str]) -> str:
+    """Calls per served model for the relabelled router rows present in the data."""
+    present = {r["model"] for r in calls} & routers
+    if not present:
+        return ""
+    lines = [
+        "### Routed Models",
+        "",
+        "Rows marked (router) are routers, not single models. Each call went to whichever backing model the router picked, so a row measures the pool as a whole: what a user of that id gets on a random draw. Its numbers will not reproduce exactly on a rerun.",
+    ]
+    served: dict[str, Counter] = defaultdict(Counter)
+    for r in calls:
+        if r["model"] in present and r.get("served_model"):
+            served[r["model"]][r["served_model"]] += 1
+    if served:
+        lines.append("")
+    for model in sorted(served):
+        counts = ", ".join(f"`{k}`: {v}" for k, v in sorted(served[model].items(), key=lambda kv: (-kv[1], kv[0])))
+        lines.append(f"- `{model}`: {counts}")
     return "\n".join(lines)
 
 
@@ -501,7 +545,7 @@ def _render_methodology(cfg, episodes, *, pricing_snapshot: pricing.PricingSnaps
         "",
         f"- Trials per (model, episode): **{cfg.run.trials}**, temperature {cfg.run.temperature}",
         "- max_tokens: 4096 (matches MinusPod production)",
-        f"- response_format: {cfg.run.response_format} (with prompt-injection fallback when provider rejects native)",
+        f"- response_format: {cfg.run.response_format} (with prompt-injection fallback when provider rejects native). In json_object mode chat models also get production's list instruction, which asks for the array under an `ads` key",
         "- Window size: 10 min, overlap: 3 min (imported from MinusPod's create_windows)",
         f"- Pricing snapshot: {pricing_snapshot.captured_at}",
         f"- Corpus episodes: {len(episodes)}",
@@ -679,7 +723,8 @@ def _render_run_metadata(
     failed = total_calls - successful
     # Tokens share the spend line's basis (every row ever billed, superseded included).
     billed = raw_calls or calls
-    lifetime_actual = sum(float(c.get("total_cost_usd_at_runtime", 0.0)) for c in billed)
+    # Decision providers store None when a call's cost is unknown.
+    lifetime_actual = sum(float(c.get("total_cost_usd_at_runtime") or 0.0) for c in billed)
     in_tokens = sum(int(c.get("input_tokens") or 0) for c in billed)
     out_tokens = sum(int(c.get("output_tokens") or 0) for c in billed)
     lines = [
@@ -855,7 +900,7 @@ def _render_token_efficiency(stats: dict[str, ModelStats]) -> str:
     lines = [
         "## Output token efficiency",
         "",
-        "Output tokens spent per detected ad. Lower is more concise: the model finds an ad and returns the JSON. Higher means text the parser discards, which costs money whether or not the answer is right.",
+        "Output tokens spent per detected ad. Lower is more concise: the model finds an ad and returns the JSON. Higher means text the parser discards, which costs money whether or not the answer is right. Cost / TP is the cost of one pass over the corpus divided by the true positives found in that pass.",
         "",
         "| Model | Total output tokens | Ads detected | Tokens / ad | Cost / TP |",
         "|---|---:|---:|---:|---:|",

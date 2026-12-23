@@ -42,6 +42,8 @@ class LLMResponse:
     # Flags chatty models that hit max_tokens; None when the provider omits it.
     stop_reason: str | None = None
     native_accounting: dict | None = None
+    # Model that actually served the call; differs from the requested id on routers.
+    served_model: str | None = None
 
 
 class LLMTransientError(RuntimeError):
@@ -179,6 +181,7 @@ async def _call_anthropic(
         json_format_used="prompt_injection",
         underlying_provider="Anthropic",
         stop_reason=getattr(msg, "stop_reason", None),
+        served_model=getattr(msg, "model", None),
     )
 
 
@@ -278,6 +281,7 @@ async def _call_openai_compatible(
         json_format_used=json_format_used,
         underlying_provider=underlying,
         stop_reason=getattr(choice, "finish_reason", None),
+        served_model=msg.model or None,
     )
 
 

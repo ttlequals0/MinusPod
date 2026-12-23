@@ -11,7 +11,11 @@ import pytest
 
 from benchmark import config, llm, runner, systemone
 from benchmark.storage import read_jsonl
-from tests.test_jev import contiguous
+
+
+def contiguous(n: int, *, length: float = 10.0, start: float = 0.0) -> list[dict]:
+    return [{'sid': i, 'start': start + i * length, 'end': start + (i + 1) * length, 'text': 'words'}
+            for i in range(n)]
 
 
 def _provider(kind='typesafe', **settings):

@@ -180,7 +180,7 @@ def _render_compliance(stats: dict[str, ModelStats], path: Path) -> None:
     """Horizontal bar chart of JSON-array compliance, sorted descending."""
     plt = _plt()
 
-    rows = sorted(stats.values(), key=lambda s: s.json_compliance_mean)
+    rows = sorted((s for s in stats.values() if not s.decision), key=lambda s: s.json_compliance_mean)
     if not rows:
         return
     labels = [s.model for s in rows]
@@ -677,6 +677,7 @@ def _render_parser_stress_chart(stats: dict[str, ModelStats], path: Path) -> Non
     plt = _plt()
     import numpy as np
 
+    stats = {k: s for k, s in stats.items() if not s.decision}
     methods_global: dict[str, int] = {}
     for s in stats.values():
         for m, n in s.extraction_method_counts.items():

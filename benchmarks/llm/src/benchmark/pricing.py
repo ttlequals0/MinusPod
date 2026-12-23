@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,10 @@ class PricingSnapshot:
         self._index = {e.match_key: e for e in self.entries}
 
     def lookup(self, model_id: str) -> ModelPrice | None:
+        # The :free twin shares a match key with the paid row; price it at zero.
+        # Only :free is repriced here; other suffixes such as :batch keep the standard price.
+        if model_id.lower().endswith(":free"):
+            return ModelPrice(normalize_model_key(model_id), model_id, 0.0, 0.0)
         return self._index.get(normalize_model_key(model_id))
 
 
@@ -45,13 +50,12 @@ class PricingSnapshot:
 # normalize_model_key strips punctuation (`claude-opus-5` and `claude-opus-5:batch`
 # both become `claudeopus5`). Batch is 50% of standard, so a variant winning a
 # collision silently halves cost. Bedrock `...-v2:0` ids are real models, so match
-# the suffix, not any colon.
-_PRICING_VARIANT_SUFFIXES = (":batch", ":free", ":extended", ":thinking")
+# the alphabetic suffix normalize_model_key strips (:batch, :free, :tee), not any colon.
+_PRICING_VARIANT_RE = re.compile(r":[a-zA-Z]+$")
 
 
 def _is_pricing_variant(raw_model_id: str) -> bool:
-    low = (raw_model_id or "").lower()
-    return any(low.endswith(sfx) for sfx in _PRICING_VARIANT_SUFFIXES)
+    return bool(_PRICING_VARIANT_RE.search(raw_model_id or ""))
 
 
 def fetch_current() -> PricingSnapshot:

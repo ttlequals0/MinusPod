@@ -188,9 +188,21 @@ def no_ad_score(per_window_predictions: list[list[tuple[float, float]]]) -> NoAd
     return NoAdResult(false_positive_count=fp_count, hallucinated_window_fraction=fraction, passed=(fp_count == 0))
 
 
-def compliance_score(extraction_method: str | None) -> float:
+# The shape production's json_object list instruction asks for.
+ENVELOPE_METHOD = "json_object_ads_key"
+
+
+def compliance_score(extraction_method: str | None, *, envelope_requested: bool = False) -> float:
+    """Score how cleanly a response parsed.
+
+    ``envelope_requested`` marks a call that carried production's json_object list
+    instruction. There ``{"ads": [...]}`` is the requested shape and scores 1.0; without
+    the instruction the same wrapper is a deviation from the bare array the prompt asks for.
+    """
     if extraction_method is None:
         return 0.0
+    if envelope_requested and extraction_method == ENVELOPE_METHOD:
+        return 1.0
     if extraction_method in EXACT_METHOD_SCORES:
         return EXACT_METHOD_SCORES[extraction_method]
     for prefix, score in PREFIX_METHOD_SCORES:
