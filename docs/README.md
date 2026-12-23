@@ -9,7 +9,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [MinusPod on Apple Silicon](apple-silicon.md) - untested guide to the CPU image on a Mac with Parakeet transcription running natively on the Mac
 - [Environment Variables](environment-variables.md) - every env var, grouped by use
 - [LLM Providers](llm-providers.md) - Claude Code wrapper, Ollama (local/cloud), OpenRouter, recommended models, pricing, and [running without an LLM](llm-providers.md#running-without-an-llm)
-- [LLM Benchmark Report](../benchmarks/llm/results/report.md) - per-model accuracy, JSON compliance, latency and cost on human-verified episodes
+- [Model Benchmark](../benchmarks/llm/results/report.md) - per-model accuracy, JSON compliance, latency and cost on human-verified episodes
 - [Transcription](transcription.md) - faster-whisper (default) and Parakeet (recommended local) backends, choosing between them, GPU compute types, remote APIs (whisper.cpp, Groq, OpenAI, OpenRouter), language, the transcription helper process, timeouts
 - [Finding Feeds & Usage](feeds-and-usage.md) - podcast search, finding RSS feeds, when episodes appear in the feed, Audiobookshelf
 - [Web Interface](web-interface.md) - the management UI, ad editor workflow, screenshots
