@@ -177,11 +177,13 @@ Ranking is by F0.5, which weights precision twice as heavily as recall, because 
 
 **With a higher detection token limit.** At the default limit of 4,096 output tokens, fourteen models were cut off on 5% to 72% of calls, mostly while reasoning, and a cut-off call finds no ads. Those calls were rerun at 16,384 tokens, and the report marks the rows `max_tokens 16384`. Three of the fourteen reach the top tier. To use one, set **Max tokens** for ad detection to 16384 in Settings, or set `DETECTION_MAX_TOKENS=16384`.
 
-| Model | F0.5 | F1 | Cost / episode | p50 latency | Calls that needed the higher limit |
-|---|---:|---:|---:|---:|---:|
-| `nvidia/nemotron-3.5-super-vl` (via OpenRouter) | 0.892 | 0.895 | $0.029 | 4.3s | 28% |
-| `google/gemini-4-neon` (via OpenRouter) | 0.884 | 0.896 | $0.49 | 10.1s | 8% |
-| `meta/muse-spark-1.3` (via OpenRouter) | 0.874 | 0.880 | $0.17 | 6.4s | 5% |
+| Model | F0.5 | F1 | Cost / episode | p50 latency | Calls that needed the higher limit | p50 latency on those calls |
+|---|---:|---:|---:|---:|---:|---:|
+| `nvidia/nemotron-3.5-super-vl` (via OpenRouter) | 0.892 | 0.895 | $0.029 | 4.3s | 28% | 11.0s |
+| `google/gemini-4-neon` (via OpenRouter) | 0.884 | 0.896 | $0.49 | 10.1s | 8% | 38.1s |
+| `meta/muse-spark-1.3` (via OpenRouter) | 0.874 | 0.880 | $0.17 | 6.4s | 5% | 20.8s |
+
+`nvidia/nemotron-3.5-super-vl` is still cut off on about 1% of calls at 16,384 tokens.
 
 Avoid `nvidia/nemotron-3.5-lightning` and `thinkingmachines/inkling-2-mini` for ad detection. At 16,384 tokens Lightning is still cut off on 26% of calls and ranks last (F0.5 0.480), and Inkling 2 Mini is cut off on 8%.
 
