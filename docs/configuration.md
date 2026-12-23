@@ -670,7 +670,7 @@ A YouTube feed can override the delay, probe attempts, probe interval, LLM fallb
 `STREAM_JIT_ENABLED` (default `false`): when `true`, requests for unprocessed
 episodes hold the requesting HTTP session open and send cut (processed,
 ad-free) audio as it becomes ready, instead of returning 503. See
-[How it works > Streaming JIT](/how-it-works/#streaming-jit). Chunk size,
+[How it works > Streaming JIT](how-it-works.md#streaming-jit). Chunk size,
 lookahead and the stream bitrate are operator settings under Settings >
 Streaming; the streamed file becomes the episode's processed audio when the
 run finishes.
