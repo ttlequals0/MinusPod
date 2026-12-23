@@ -1,10 +1,18 @@
 name: macOS app
 
 # A pre-release published by scripts/publish_release.sh gets the signed DMG attached.
+# The schedule backfills a release whose build never got a runner.
 on:
   release:
     types: [prereleased]
+  schedule:
+    - cron: "23 */6 * * *"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach, e.g. v2.105.8 (empty: the newest release if it has no DMG, else build this ref)"
+        required: false
+        default: ""
   pull_request:
     paths:
       - "packaging/macos/**"
@@ -13,18 +21,64 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: macos-app-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - name: Pick the release tag to build
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG=""
+          SHAPE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          if [ "$EVENT" = "release" ]; then
+            TAG="$RELEASE_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
+            # Newest non-draft release only. A scheduled run waits 3 h for the release build and gives up after 48 h.
+            MIN_AGE=0
+            MAX_AGE=999999999
+            if [ "$EVENT" = "schedule" ]; then MIN_AGE=10800; MAX_AGE=172800; fi
+            CANDIDATE=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=10" | jq -r \
+              --argjson min "$MIN_AGE" --argjson max "$MAX_AGE" '
+                [.[] | select(.draft | not)][0] // empty
+                | (now - (.published_at | fromdateiso8601)) as $age
+                | select($age >= $min and $age <= $max)
+                | ("MinusPod-" + (.tag_name | ltrimstr("v")) + "-arm64.dmg") as $dmg
+                | select([.assets[].name] | index($dmg) | not)
+                | .tag_name')
+            if [[ "$CANDIDATE" =~ $SHAPE ]]; then TAG="$CANDIDATE"; fi
+          fi
+          if [ -n "$TAG" ] && ! [[ "$TAG" =~ $SHAPE ]]; then
+            echo "Refusing tag with an unexpected shape" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: resolve
+    # A schedule run with nothing to backfill has no Mac build to do.
+    if: github.event_name != 'schedule' || needs.resolve.outputs.tag != ''
     runs-on: macos-latest
     timeout-minutes: 90
+    # One build per tag; PRs fall back to the ref.
+    concurrency:
+      group: macos-app-${{ needs.resolve.outputs.tag || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.resolve.outputs.tag }}
 
       - name: Set up Node 22 (frontend build)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
@@ -68,7 +122,7 @@ jobs:
           fi
 
       - name: Refuse an unsigned release build
-        if: github.event_name == 'release' && steps.cert.outputs.present != 'true'
+        if: needs.resolve.outputs.tag != '' && steps.cert.outputs.present != 'true'
         run: |
           echo "A release DMG must be signed; the signing secrets are missing" >&2
           exit 1
@@ -120,8 +174,8 @@ jobs:
           if-no-files-found: error
 
   attach:
-    if: github.event_name == 'release'
-    needs: build
+    if: needs.resolve.outputs.tag != ''
+    needs: [resolve, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -134,7 +188,7 @@ jobs:
       - name: Attach the DMG to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           DMG="dist/MinusPod-${TAG#v}-arm64.dmg"
           if [ ! -f "$DMG" ]; then
