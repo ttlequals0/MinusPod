@@ -19,6 +19,7 @@ release notes.
 
 - An episode whose transcript came from YouTube captions reports `transcriptSource` as `youtube_captions` in the API. It used to report `whisper`. Episodes processed before this release keep the old value until they are processed again.
 - A System One request that the provider rejects for carrying too many questions is split in half and sent again. An episode with many short transcript segments no longer fails on a decision model that limits questions per request. The size that works is remembered for an hour. **Questions per API request** still sets an upper bound.
+- MP3 stream copy no longer re-encodes an episode because a cut overlaps a held span, or because rounding a cut edge to the nearest frame would reach into kept or held audio. That edge snaps inward instead.
 
 ### Security
 

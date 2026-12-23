@@ -814,7 +814,7 @@ Stream copy tries compatible, unprotected MPEG-1 Layer III MP3 cuts, preserving 
 
 - When replacement sound is on, its clip is encoded to match the source.
 - The copy path repairs frame packing around joins and validates the output before publishing.
-- Ordinary cut edges snap to the nearest MP3 frame. A word-timed, quote-aligned, reviewer-locked or confirmed edge snaps inward instead, so kept audio is never shortened and at most one frame of the ad remains.
+- Ordinary cut edges snap to the nearest MP3 frame. An edge that is word-timed, quote-aligned, reviewer-locked, confirmed or would move into kept or held audio snaps inward instead, so kept audio is never shortened and at most one frame of the ad remains.
 - Cuts at the start or end of the file are copied too. Chapters and transcript timing use the actual cuts and the encoded replacement duration.
 - Validation uses temporary decoded-audio files, limited to 4 GiB each, and checks free disk space.
 - Unsupported headers or gapless tags, protected boundaries and failed resource checks fall back to re-encoding.
