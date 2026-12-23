@@ -517,9 +517,9 @@ def d_rerun(t):
     steps = ["Download", "Transcribe", "Detect", "Validate", "Cut", "Publish"]
     modes = [
         ("Reprocess", "The routine option",
-         ["reuse", "reuse", "run", "run", "run", "run"], None),
+         ["reuse", "run", "run", "run", "run", "run"], None),
         ("Full analysis", "Asks the model with a clean slate",
-         ["reuse", "reuse", "run", "run", "run", "run"], "IGNORES LEARNED PATTERNS"),
+         ["reuse", "run", "run", "run", "run", "run"], "IGNORES LEARNED PATTERNS"),
         ("Re-detect ads", "Iterate on a model or a setting",
          ["reuse", "reuse", "run", "run", "run", "run"], "NEEDS A SAVED TRANSCRIPT"),
         ("Recut audio", "After editing the ad list by hand",
@@ -530,7 +530,7 @@ def d_rerun(t):
     c = Canvas(t, 1180, H, "Where each re-run mode enters the pipeline")
     sx, sw_, sg = 560, 92, 6
     hdr(c, 20, 32, "Re-run mode")
-    groups = [("Saved work", 0, 1), ("Analysis", 2, 3), ("Edit and serve", 4, 5)]
+    groups = [("Audio and transcript", 0, 1), ("Analysis", 2, 3), ("Edit and serve", 4, 5)]
     for name, a, b in groups:
         gx = sx + a * (sw_ + sg)
         gw = (b - a + 1) * sw_ + (b - a) * sg
@@ -562,9 +562,9 @@ def d_rerun(t):
     note(c, 20, y + 6, 370, ["MinusPod keeps each episode's original",
                              "audio, so a correction is a re-cut."], col=pri,
          badge="ORIGINAL KEPT")
-    note(c, 410, y + 6, 370, ["Reprocess and full analysis reuse the saved",
-                              "transcript, or transcribe again without one."],
-         badge="SAVED TRANSCRIPT")
+    note(c, 410, y + 6, 370, ["Reprocess and full analysis transcribe again;",
+                              "the saved transcript is replaced once done."],
+         badge="FRESH TRANSCRIPT")
     note(c, 800, y + 6, 360, ["Re-detect ads always needs one,",
                               "so it skips episodes that have none."],
          badge="NEEDS A TRANSCRIPT")

@@ -55,7 +55,7 @@ TypeSafe and System One compatible providers are never offered as a chat failove
 
 ## How detection is scored
 
-One detection window becomes one System One request. Each transcript line in the window gets one yes or no question. Questions per API request only sets how many questions share a request. Windows overlap by the detection overlap setting, and the overlap is scored twice.
+One detection window becomes one System One request. Each transcript line in the window gets one yes or no question. Questions per API request sets the most questions that share a request. The adapter sends fewer when the provider rejects a request as too large (see [Automatic request splitting](#automatic-request-splitting)). Windows overlap by the detection overlap setting, and the overlap is scored twice.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-systemone-dark.svg">

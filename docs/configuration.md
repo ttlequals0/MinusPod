@@ -153,7 +153,7 @@ An audio failure never fails a review or an episode. If a clip cannot be cut, or
 
 Reviewer activity surfaces in two places:
 
-- The episode detail page shows the original timestamps on top and a `Reviewer: MM:SS - MM:SS` line beneath when the reviewer adjusted boundaries. Reviewer-rejected ads carry a `Source: Reviewer` tag in the rejected detections list.
+- The episode detail page shows the original timestamps on top and a `Reviewer: MM:SS - MM:SS` line beneath when the reviewer adjusted boundaries. After you confirm or adjust that ad yourself, the row shows and plays the span that is cut and reads `Confirmed by you: MM:SS - MM:SS`. It notes the reviewer's earlier times when they differ and drops the Reviewer: adjusted badge. Reviewer-rejected ads carry a `Source: Reviewer` tag in the rejected detections list.
 - The Stats page shows an Ad Reviewer Stats card with verdict counts (confirmed, adjusted, rejected, resurrected, failed), pass-1 and pass-2 adjustment counts, average boundary shift in seconds, and resurrection count. The card hides when the reviewer has not run.
 
 ### Text recurrence hints
