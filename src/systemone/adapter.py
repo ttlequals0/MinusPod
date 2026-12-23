@@ -22,7 +22,7 @@ from systemone.protocol import (
     MAX_QUESTIONS_PER_REQUEST,
     MAX_REQUEST_BYTES,
     TYPESAFE_MAX_CHOICE_OPTIONS,
-    _CONTEXT_OVERFLOW_RE,
+    CONTEXT_OVERFLOW_RE,
     build_payload,
     jev_ask,
     jev_category,
@@ -329,7 +329,7 @@ def _ask_window(
             return ask(segments)
         except APIStatusError as exc:
             server_text = f"{exc} {exc.body or ''}".strip()
-            if exc.status_code != 400 or not _CONTEXT_OVERFLOW_RE.search(server_text):
+            if exc.status_code != 400 or not CONTEXT_OVERFLOW_RE.search(server_text):
                 raise
             logger.warning(
                 "detection: context overflow at depth %d, estimated %d tokens, server said: %s",

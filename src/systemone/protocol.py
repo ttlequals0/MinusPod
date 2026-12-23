@@ -22,7 +22,7 @@ MAX_REQUEST_BYTES = None
 REQUEST_SHAPE_STATUSES = frozenset({400, 413, 422})
 MAX_QUESTION_HALVINGS = 4  # 1,024 questions -> 64, the lowest documented provider limit
 LEARNED_CAP_TTL_SECONDS = 3600
-_CONTEXT_OVERFLOW_RE = re.compile(
+CONTEXT_OVERFLOW_RE = re.compile(
     r"context size|context_length|too many tokens|exceeds the available context|prompt is too long",
     re.IGNORECASE,
 )
@@ -214,27 +214,29 @@ def _is_request_shape_error(error):
     if not isinstance(error, APIStatusError) or getattr(error, "status_code", None) not in REQUEST_SHAPE_STATUSES:
         return False
     # Context overflow depends on the window, not the question count; the adapter splits the window.
-    return not _CONTEXT_OVERFLOW_RE.search(f"{error} {error.body or ''}")
+    return not CONTEXT_OVERFLOW_RE.search(f"{error} {error.body or ''}")
 
 
 def _now():
     return time.monotonic()
 
 
+def _live_cap(key):
+    entry = _learned_caps.get(key)
+    if entry is not None and _now() - entry[1] >= LEARNED_CAP_TTL_SECONDS:
+        del _learned_caps[key]
+        return None
+    return entry[0] if entry else None
+
+
 def _learned_cap(key):
     with _learned_caps_lock:
-        entry = _learned_caps.get(key)
-        if entry is None:
-            return None
-        if _now() - entry[1] >= LEARNED_CAP_TTL_SECONDS:
-            del _learned_caps[key]
-            return None
-        return entry[0]
+        return _live_cap(key)
 
 
 def _remember_cap(key, cap):
-    known = _learned_cap(key)
     with _learned_caps_lock:
+        known = _live_cap(key)
         if known is None or cap < known:
             _learned_caps[key] = (cap, _now())
 
