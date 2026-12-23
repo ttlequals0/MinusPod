@@ -143,7 +143,7 @@ function SystemOneTunablesSection({ connections, profiles, defaults, isDefault, 
                 {field === 'maxChoiceOptions' && provider === 'typesafe' && <p className="mt-1 text-xs text-muted-foreground">TypeSafe has a fixed maximum of 255.</p>}
                 {nullable && <p className="mt-1 text-xs text-muted-foreground">
                   {field === 'maxQuestionsPerRequest'
-                    ? 'Blank removes the limit. Set below what the endpoint accepts (Bespoke Labs Nimble: 64 questions).'
+                    ? 'Blank means no limit. This is an upper bound: a request the provider rejects as too large is split and sent again, and the size that works is remembered for an hour.'
                     : field === 'maxRequestBytes'
                       ? 'Blank removes the request-size limit.'
                       : field === 'maxPromptTokens'

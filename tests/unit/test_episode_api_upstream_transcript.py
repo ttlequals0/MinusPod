@@ -96,3 +96,15 @@ def test_transcript_source_values(app_client, seeded):
     db.save_processing_assets(SLUG, episode_id, {
         'transcript_text': 'publisher words', 'transcript_source': 'upstream'})
     assert _detail(app_client, episode_id)['transcriptSource'] == 'upstream'
+
+
+def test_caption_transcript_reports_youtube_captions_and_a_later_whisper_run_resets_it(app_client, seeded):
+    db, episode_id = seeded
+    db.save_processing_assets(SLUG, episode_id, {
+        'transcript_text': 'caption words', 'transcript_source': 'youtube_captions'})
+    detail = _detail(app_client, episode_id)
+    assert detail['transcriptSource'] == 'youtube_captions'
+    assert detail['transcriptAvailable'] is True
+    db.save_processing_assets(SLUG, episode_id, {
+        'transcript_text': 'whisper words', 'transcript_source': None})
+    assert _detail(app_client, episode_id)['transcriptSource'] == 'whisper'

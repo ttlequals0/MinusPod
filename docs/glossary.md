@@ -65,7 +65,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Cache hit rate** - Share of input tokens served from the prompt cache, computed as cache reads over input tokens. Shown on the Stats page per model, run and call; raw counts appear on hover. [Web Interface > LLM cost ledger](web-interface.md#llm-cost-ledger)
 
-**Captions as transcript** - Using the video's own caption track as the episode transcript instead of running Whisper. Creator captions win over auto-generated ones, in the feed's language, and a global setting plus a per-feed override turn it on or off. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
+**Captions as transcript** - Using the video's own caption track as the episode transcript instead of running Whisper. Creator captions win over auto-generated ones, in the feed's language, and a global setting plus a per-feed override turn it on or off. A Reprocess with AI that you start yourself ignores captions and transcribes the audio. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
 
 **Chapters** - Chapter markers MinusPod preserves or generates for the processed audio, served as Podcasting 2.0 JSON and embedded in the MP3 as ID3 frames. [How It Works > Chapter Generation](how-it-works.md#chapter-generation)
 
@@ -339,7 +339,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Reprocess modes** - *Reprocess* (the default, learned patterns plus LLM), *Full reprocess* (LLM only, called Full Analysis in Configuration, and Reprocess with AI on a YouTube feed with an LLM), *Re-detect ads* (reuse the saved transcript), and *Recut audio*. [Configuration > Reprocessing](configuration.md#reprocessing)
 
-**Reprocess with AI** - The name of Full reprocess (API mode `full`) on a YouTube feed with an LLM configured. It runs AI detection once even when SponsorBlock marks exist, skips learned patterns for that run, and still cuts the marks. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
+**Reprocess with AI** - The name of Full reprocess (API mode `full`) on a YouTube feed with an LLM configured. It runs AI detection once even when SponsorBlock marks exist, skips learned patterns for that run, and still cuts the marks. When you start it yourself it transcribes the audio and does not use captions. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
 
 **Remove cue with ad** - A cue-template option, on by default, that includes a matched ad-break cue in the cut. Programme cues remain protected. [Audio Cues > Remove cue with ad](audio-cues.md#remove-cue-with-ad)
 

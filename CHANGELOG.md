@@ -8,11 +8,25 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.105.8] - 2026-12-23
+
+### Changed
+
+- A Full Analysis reprocess that you start yourself always transcribes the audio. On a YouTube feed, where it is named **Reprocess with AI**, it used to reuse the video's captions whenever **Use YouTube captions as the transcript** was on. On a feed that uses publisher transcripts it used to reuse the publisher's copy. Reprocess, first-time processing and automatic reruns still use captions and publisher transcripts.
+- On a YouTube feed, that run does not download captions, so its SponsorBlock marks are named from their category.
 
 ### Fixed
 
+- An episode whose transcript came from YouTube captions reports `transcriptSource` as `youtube_captions` in the API. It used to report `whisper`. Episodes processed before this release keep the old value until they are processed again.
+- A System One request that the provider rejects for carrying too many questions is split in half and sent again. An episode with many short transcript segments no longer fails on a decision model that limits questions per request. The size that works is remembered for an hour. **Questions per API request** still sets an upper bound.
+- On the episode page, an ad that the reviewer adjusted and you then corrected shows and plays the span that is cut. It used to show and play the span from before the review, and it labelled your times as the reviewer's. The row now reads **Confirmed by you** and notes the reviewer's earlier times.
 - MP3 stream copy no longer re-encodes an episode because a cut overlaps a held span, or because rounding a cut edge to the nearest frame would reach into kept or held audio. That edge snaps inward instead.
+- A feed host that sends a corrupt gzip response no longer makes an episode request fail with a 500. The feed is fetched again without compression, and if that fails too, the episode is served from the address saved at discovery.
+- The reviewer audio test no longer marks a model as unable to hear after one wrong answer. It asks a second round first, and a "cannot hear" result is now rechecked after 1 day (was 7 days).
+
+### Security
+
+- `es-toolkit`, which the charts library depends on, is updated from 1.46.0 to 1.54.0. Versions before 1.53.1 have a code injection flaw in the `template` function.
 
 ## [2.105.7] - 2026-12-22
 

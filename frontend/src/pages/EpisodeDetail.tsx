@@ -440,9 +440,15 @@ function safeDecode(value: string): string {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
-// The span a marker row shows: the pre-trim range for reviewer-adjusted markers.
+// A person confirmed or adjusted this marker; the server reports it as validation.confirmed_span.
+function isUserConfirmed(segment: AdSegment): boolean {
+  return !!segment.validation?.confirmed_span;
+}
+
+// The span a marker row shows: the pre-trim range for reviewer-adjusted markers a person has not corrected.
 function displayedSpan(segment: AdSegment): { start: number; end: number } {
   const adjusted = segment.reviewer_verdict === 'adjust'
+    && !isUserConfirmed(segment)
     && segment.reviewer_original_start !== undefined
     && segment.reviewer_original_end !== undefined;
   return adjusted
@@ -1047,7 +1053,7 @@ function EpisodeDetail() {
                 Reviewer: confirmed
               </span>
             )}
-            {segment.reviewer_verdict === 'adjust' && (
+            {segment.reviewer_verdict === 'adjust' && !isUserConfirmed(segment) && (
               <span className={`${badgeBase} ${tint.teal}`} title={segment.reviewer_reasoning || 'Boundaries adjusted by reviewer'}>
                 Reviewer: adjusted
               </span>
@@ -1130,11 +1136,28 @@ function EpisodeDetail() {
           <PatternLink reason={segment.reason} />
         </ExpandableText>
       ) : null}
-      {segment.reviewer_verdict === 'adjust' && (
-        <p className="text-sm text-c-teal mt-1 font-mono">
-          Reviewer: {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
-        </p>
-      )}
+      {segment.reviewer_verdict === 'adjust' && (() => {
+        const confirmed = segment.validation?.confirmed_span;
+        if (!confirmed) {
+          return (
+            <p className="text-sm text-c-teal mt-1 font-mono">
+              Reviewer: {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
+            </p>
+          );
+        }
+        const rStart = segment.reviewer_locked_start ?? segment.reviewer_original_start;
+        const rEnd = segment.reviewer_locked_end ?? segment.reviewer_original_end;
+        const differs = rStart !== undefined && rEnd !== undefined
+          && (Math.abs(rStart - confirmed.start) > 0.05 || Math.abs(rEnd - confirmed.end) > 0.05);
+        return (
+          <p className="text-sm text-c-teal mt-1 font-mono">
+            Confirmed by you: <span className="whitespace-nowrap">{formatTimestamp(confirmed.start)} - {formatTimestamp(confirmed.end)}</span>
+            {differs && (
+              <span className="text-muted-foreground"> Reviewer had <span className="whitespace-nowrap">{formatTimestamp(rStart!)} - {formatTimestamp(rEnd!)}</span>.</span>
+            )}
+          </p>
+        );
+      })()}
       <CarvedFromHint segment={segment} />
       {audioReviewLine(segment.audioReview)}
       {!segment.reason && sbVoteButtons && (

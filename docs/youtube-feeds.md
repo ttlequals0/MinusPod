@@ -155,7 +155,7 @@ Three suffixes can follow:
 
 ## Transcripts and chapters
 
-- **Captions first.** When **Use YouTube captions as the transcript** is on (Default: on, per-feed override), yt-dlp downloads the captions in a separate step after the audio. That way a caption failure cannot cost the audio. The captions become the transcript and Whisper is skipped. Speaker-change markers (`>>`) and bracketed sound cues such as `[Music]` are removed.
+- **Captions first.** When **Use YouTube captions as the transcript** is on (Default: on, per-feed override), yt-dlp downloads the captions in a separate step after the audio. That way a caption failure cannot cost the audio. The captions become the transcript and Whisper is skipped. Speaker-change markers (`>>`) and bracketed sound cues such as `[Music]` are removed. A Reprocess with AI (the `full` mode) that you start yourself ignores the captions and transcribes the audio.
   - Language: the feed's language override, else the video's own original language, else the global transcription language. Only that language is requested, the original auto track first and the plain track as a fallback.
   - The episode is transcribed instead of using a track in another language if no track matches. It is also transcribed if the language is unknown and the video has several caption tracks (as an auto-dubbed video does).
 - **Caption fetch failures.** When the caption download is rate limited (HTTP 429) or otherwise fails, the run continues as if the video had no captions and a warning is logged. It transcribes only if **Transcribe when captions are missing** is on. [Cookies](#cookies) can help with rate limits.

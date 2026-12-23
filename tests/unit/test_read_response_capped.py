@@ -4,7 +4,11 @@ A connection truncated mid-body ends iter_content without raising, so the helper
 read as well as one above max_bytes.
 """
 
+import time
+
 import pytest
+import requests
+from urllib3.exceptions import DecodeError, ProtocolError, ReadTimeoutError, SSLError
 
 from tests.app_bootstrap import bootstrap
 
@@ -109,3 +113,24 @@ class TestContentEncoding:
         r = FakeResponse([b'a' * 10], {'Content-Encoding': 'gzip'})
         with pytest.raises(ResponseTooLargeError):
             read_response_capped(r, 5)
+
+
+class Read1Response:
+    def __init__(self, error):
+        self.headers = {}
+        self.raw = type('Raw', (), {'read1': lambda _self, size, decode_content=True: (_ for _ in ()).throw(error)})()
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize('urllib3_error,requests_type', [
+    (ProtocolError('broken'), requests.exceptions.ChunkedEncodingError),
+    (DecodeError('bad gzip'), requests.exceptions.ContentDecodingError),
+    (ReadTimeoutError(None, None, 'slow'), requests.exceptions.ConnectionError),
+    (SSLError('handshake'), requests.exceptions.SSLError),
+])
+def test_read1_urllib3_errors_become_requests_errors(urllib3_error, requests_type):
+    with pytest.raises(requests_type) as info:
+        read_response_capped(Read1Response(urllib3_error), 1000, deadline=time.monotonic() + 30)
+    assert info.value.__cause__ is urllib3_error

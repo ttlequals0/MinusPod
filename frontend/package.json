@@ -42,6 +42,7 @@
     "brace-expansion": ">=5.0.12",
     "postcss": ">=8.5.23",
     "terser": ">=5.51.3",
+    "es-toolkit": ">=1.53.1",
     "workbox-build": {
       "glob": ">=14.0.2"
     }
