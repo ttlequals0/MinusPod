@@ -1,0 +1,46 @@
+name: CodeQL (Swift)
+
+# Nightly and on Mac app changes only: the hosted macOS pool is often starved.
+on:
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/macos/**"
+      - ".github/workflows/codeql-swift.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (swift)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: swift
+          build-mode: manual
+
+      - name: Build the launcher
+        working-directory: packaging/macos/launcher
+        run: swift build -c release --arch arm64
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: "/language:swift"
