@@ -17511,7 +17511,7 @@ components:
           - 'null'
           minimum: 1
           default: null
-          description: Null disables the configured question-count cap.
+          description: Null means no configured question-count cap. A request the provider rejects as too large is split automatically.
         maxRequestBytes:
           type:
           - integer

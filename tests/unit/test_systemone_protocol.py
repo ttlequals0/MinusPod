@@ -3,8 +3,11 @@ import os
 import subprocess
 import sys
 
+import httpx
 import pytest
+from openai import APIStatusError, AuthenticationError, RateLimitError, UnprocessableEntityError
 
+from systemone import protocol
 from systemone.protocol import (
     JevReviewValidationError,
     RequestLimitError,
@@ -170,3 +173,147 @@ def test_cold_import_orders_do_not_create_cycles_or_require_runtime_setup(order)
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(filter(None, ["src", env.get("PYTHONPATH", "")]))
     subprocess.run([sys.executable, "-c", order], check=True, env=env, timeout=20)
+
+
+@pytest.fixture(autouse=True)
+def _reset_learned_caps():
+    protocol._learned_caps.clear()
+    yield
+    protocol._learned_caps.clear()
+
+
+def _status_error(cls, status):
+    request = httpx.Request("POST", "https://example.com/v1")
+    return cls(f"HTTP {status}", response=httpx.Response(status, request=request), body=None)
+
+
+class _Fetcher:
+    """Rejects any request above `limit` questions with `error_factory()`."""
+
+    url = "https://example.com/v1"
+
+    def __init__(self, limit, error_factory):
+        self.limit = limit
+        self.error_factory = error_factory
+        self.sizes = []
+
+    def __call__(self, payload, **kwargs):
+        self.sizes.append(len(payload["questions"]))
+        if len(payload["questions"]) > self.limit:
+            raise self.error_factory()
+        return {"answers": {key: {"noul": 0.1} for key in payload["questions"]}}
+
+
+def _segments(count):
+    return [{"sid": sid, "text": f"line {sid}"} for sid in range(1, count + 1)]
+
+
+@pytest.mark.parametrize("error_factory", [
+    lambda: _status_error(UnprocessableEntityError, 422),
+    lambda: _status_error(APIStatusError, 400),
+    lambda: _status_error(APIStatusError, 413),
+])
+def test_rejected_request_is_halved_until_accepted(error_factory):
+    fetcher = _Fetcher(64, error_factory)
+    result = jev_ask(_segments(200), model="m", fetcher=fetcher)
+    assert sorted(result["probabilities"]) == sorted(f"s{sid}" for sid in range(1, 201))
+    assert fetcher.sizes == [200, 100, 50, 50, 50, 50]
+
+
+def test_single_question_rejection_raises_original_error():
+    error = _status_error(UnprocessableEntityError, 422)
+    fetcher = _Fetcher(0, lambda: error)
+    with pytest.raises(UnprocessableEntityError) as caught:
+        jev_ask(_segments(1), model="m", fetcher=fetcher)
+    assert caught.value is error
+    assert fetcher.sizes == [1]
+
+
+def test_always_rejected_payload_stops_after_four_halvings_and_learns_nothing():
+    error = _status_error(UnprocessableEntityError, 422)
+    fetcher = _Fetcher(0, lambda: error)
+    with pytest.raises(UnprocessableEntityError) as caught:
+        jev_ask(_segments(200), model="m", fetcher=fetcher)
+    assert caught.value is error
+    assert fetcher.sizes == [200, 100, 50, 25, 12]
+    assert protocol._learned_caps == {}
+
+
+@pytest.mark.parametrize("cls,status", [(RateLimitError, 429), (AuthenticationError, 401)])
+def test_other_statuses_are_not_split(cls, status):
+    fetcher = _Fetcher(0, lambda: _status_error(cls, status))
+    with pytest.raises(cls):
+        jev_ask(_segments(10), model="m", fetcher=fetcher)
+    assert fetcher.sizes == [10]
+
+
+def test_learned_cap_is_reused_by_later_calls():
+    first = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
+    jev_ask(_segments(200), model="m", fetcher=first)
+    second = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
+    jev_ask(_segments(200), model="m", fetcher=second)
+    assert second.sizes == [50, 50, 50, 50]
+
+
+def test_configured_lower_cap_wins_over_learned_cap():
+    protocol._learned_caps[("https://example.com/v1", "m")] = (50, protocol._now())
+    fetcher = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
+    jev_ask(_segments(60), model="m", fetcher=fetcher, max_questions=20)
+    assert fetcher.sizes == [20, 20, 20]
+
+
+def test_context_overflow_400_is_not_split_by_questions():
+    def overflow():
+        request = httpx.Request("POST", "https://example.com/v1")
+        return APIStatusError("request exceeds the available context size",
+                              response=httpx.Response(400, request=request), body=None)
+    fetcher = _Fetcher(0, overflow)
+    with pytest.raises(APIStatusError):
+        jev_ask(_segments(10), model="m", fetcher=fetcher)
+    assert fetcher.sizes == [10]
+
+
+def test_limit_needing_more_than_four_halvings_raises():
+    fetcher = _Fetcher(5, lambda: _status_error(UnprocessableEntityError, 422))
+    with pytest.raises(UnprocessableEntityError):
+        jev_ask(_segments(200), model="m", fetcher=fetcher)
+    assert fetcher.sizes == [200, 100, 50, 25, 12]
+    assert protocol._learned_caps == {}
+
+
+def test_learned_cap_expires_after_an_hour(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(protocol, "_now", lambda: clock[0])
+    first = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
+    jev_ask(_segments(200), model="m", fetcher=first)
+    clock[0] += protocol.LEARNED_CAP_TTL_SECONDS - 1
+    within = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
+    jev_ask(_segments(200), model="m", fetcher=within)
+    assert within.sizes == [50, 50, 50, 50]
+    clock[0] += protocol.LEARNED_CAP_TTL_SECONDS
+    after = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
+    jev_ask(_segments(200), model="m", fetcher=after)
+    assert after.sizes == [200, 100, 50, 50, 50, 50]
+
+
+class _LabelFetcher(_Fetcher):
+    def __init__(self, limit):
+        super().__init__(limit, lambda: _status_error(UnprocessableEntityError, 422))
+        self.labels = []
+
+    def __call__(self, payload, **kwargs):
+        self.labels.append(kwargs.get("window_label"))
+        return super().__call__(payload, **kwargs)
+
+
+def test_labels_unchanged_without_rechunk():
+    fetcher = _LabelFetcher(1000)
+    jev_ask(_segments(60), model="m", fetcher=fetcher, max_questions=20, window_label="w")
+    assert fetcher.labels == ["w:1/3", "w:2/3", "w:3/3"]
+
+
+def test_labels_carry_generation_after_rechunk_and_never_repeat():
+    fetcher = _LabelFetcher(64)
+    jev_ask(_segments(200), model="m", fetcher=fetcher, window_label="w")
+    assert fetcher.labels == ["w", "w:r1:1/2", "w:r2:1/4", "w:r2:2/4", "w:r2:3/4", "w:r2:4/4"]
+    assert len(set(fetcher.labels)) == len(fetcher.labels)

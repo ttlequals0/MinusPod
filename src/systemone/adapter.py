@@ -22,6 +22,7 @@ from systemone.protocol import (
     MAX_QUESTIONS_PER_REQUEST,
     MAX_REQUEST_BYTES,
     TYPESAFE_MAX_CHOICE_OPTIONS,
+    _CONTEXT_OVERFLOW_RE,
     build_payload,
     jev_ask,
     jev_category,
@@ -44,10 +45,6 @@ _TRANSCRIPT_HEADING = re.compile(r"(?m)^Transcript(?: \(with [^\)\n]+?\))?:[ \t\
 
 _EVIDENCE_MAX_CHARS = 400
 _MAX_OVERFLOW_SPLIT_DEPTH = 3
-_CONTEXT_OVERFLOW_RE = re.compile(
-    r"context size|context_length|too many tokens|exceeds the available context|prompt is too long",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True)

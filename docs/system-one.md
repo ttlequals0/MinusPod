@@ -80,7 +80,7 @@ System One tuneables are under Settings > AI and transcription and show one prof
 | Neighboring segments for category context | 2 | 2 | Transcript segments included on either side for category classification. |
 | Default ad category | Sponsor | Sponsor | Category used when the category pass is disabled. |
 | Logical request deadline | 75 seconds | 75 seconds | One total budget for all stages of a logical adapter call. Each HTTP request also has the common slot timeout. The deadline applies per request and overrides a longer provider timeout. Local prefill on a 16k context can exceed 75 seconds, so raise it for slow local backends. |
-| Questions per API request | No limit | No limit | Optional protocol cap. Requests are split in order when a cap is set. Uncapped requests can carry several hundred questions (one per transcript segment in the window). Some third-party endpoints reject large requests (Bespoke Labs Nimble accepts 64), so set the cap below that limit. |
+| Questions per API request | No limit | No limit | Optional protocol cap. Requests are split in order when a cap is set. Uncapped requests can carry several hundred questions (one per transcript segment in the window). Some third-party endpoints reject large requests (Bespoke Labs Nimble accepts 64). The cap is a manual upper bound; see Automatic request splitting. |
 | Prompt token budget | No limit | No limit | Optional budget in estimated tokens (4 characters per token) for one detection request. A window above it is split into the fewest equal parts that fit, sent separately, and the answers are merged. Set it a little under the model's context, for example about 7000 for an 8k model. Blank sends each window whole. The category pass is not split. |
 | Request size limit | No limit | No limit | Optional serialized JSON request-body cap. |
 | Maximum Choice options | 255 | No limit | TypeSafe's fixed limit is 255; compatible endpoints can use an operator-set limit. |
@@ -107,6 +107,11 @@ Retries and cost:
 - Each actual POST attempt has its own request usage record. Missing token usage stays unknown, not zero.
 - TypeSafe's known Jev price is $0.042 USD per 1 million input tokens, with free output tokens. Compatible endpoint costs use provider-reported costs or configured pricing, otherwise they stay unknown.
 - Caller prompts, policy, and context are translated into the adapter's questions. Saved temperature, thinking budgets, token caps, JSON-schema controls, and Ollama context settings are kept but ignored on System One routes.
+
+
+## Automatic request splitting
+
+Some decision models reject a request that carries too many questions, and the limit is rarely published. When the provider answers HTTP 400, 413 or 422 to a request with more than one question, the adapter retries with half as many questions per request and keeps the answers it already has. It remembers the working size for an hour, so later windows start at that size. The adapter halves at most four times per request and then reports the provider's error. A request with one question that is rejected fails as before. The Questions per API request setting stays a manual upper bound, and the lower of the two applies.
 
 ## Statistics
 
