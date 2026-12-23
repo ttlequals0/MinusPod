@@ -14,7 +14,7 @@ from utils.prompt import scrub_description
 from . import llm, parsing, pricing
 from .config import BenchmarkConfig
 from .corpus import Episode, load_episode, stamp_id_windows
-from .metrics import compliance_score, schema_audit
+from .metrics import compliance_score, refine_extraction_method, schema_audit
 from .storage import (
     SCHEMA_VERSION,
     append_jsonl,
@@ -356,6 +356,7 @@ async def run(
                     parsed_ads, extraction_method, id_contract_miss = _parse_id_response(response_text, id_segments)
                 else:
                     parsed_ads, extraction_method = _parse_response(response_text)
+                extraction_method = refine_extraction_method(extraction_method, response_text)
                 comp = compliance_score(extraction_method, envelope_requested=envelope)
                 cost_lookup = pricing_snapshot.lookup(unit.model_id)
                 if cost_lookup is not None and native_accounting is None:

@@ -260,6 +260,7 @@ def run(
         assets_dir=assets,
         prompt_source=prompt_source,
         addressing_mode=addressing_mode,
+        responses_dir=paths.responses_dir,
     )
     typer.echo(f"report written: {output}")
 
@@ -297,6 +298,7 @@ def report(
         assets_dir=assets,
         prompt_source=prompt_source,
         addressing_mode=addressing_mode,
+        responses_dir=paths.responses_dir,
     )
     typer.echo(f"report written: {output}")
 

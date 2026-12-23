@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from .. import metrics, parsing, pricing
 from ..corpus import Episode
+from ..storage import read_jsonl, response_shard
 
 
 DEFAULT_IOU_THRESHOLD = 0.5
@@ -116,7 +117,13 @@ class ModelStats:
     p95_call_latency_ms: float = 0.0
     p99_call_latency_ms: float = 0.0
     max_call_latency_ms: float = 0.0
+    # Mean over responses that finished. A response cut off at max_tokens is counted in
+    # truncated_count; scoring it 0 here would blame the JSON for a token budget.
     json_compliance_mean: float = 0.0
+    # The same mean without fenced responses, and how many were fenced. Together they
+    # tell a model that only adds a code fence from one whose JSON is broken.
+    json_compliance_unfenced_mean: float = 1.0
+    fenced_count: int = 0
     decision: bool = False  # yes/no per line, no JSON; compliance not applicable
     # JSON request-mode telemetry: `json_format_used` is "native" (provider accepted
     # response_format=json_object) or "prompt_injection" (fell back to asking in the
@@ -186,6 +193,44 @@ def _json_format_summary(counts: dict[str, int]) -> tuple[str, float]:
     return "mixed", native_pct
 
 
+def relabel_fenced(calls: list[dict], responses_dir) -> list[dict]:
+    """Apply ``metrics.refine_extraction_method`` to stored calls.
+
+    Calls recorded before the runner made that distinction carry ``regex_json_array``
+    for a fenced object. Only those rows need their response body, so only their
+    shards are read. Returns new dicts for changed rows; calls.jsonl is not rewritten.
+    """
+    if responses_dir is None:
+        return calls
+    wanted: dict[str, set[str]] = defaultdict(set)
+    for rec in calls:
+        if rec.get("extraction_method") == "regex_json_array" and rec.get("call_id"):
+            wanted[rec["model"]].add(rec["call_id"])
+    bodies: dict[str, str] = {}
+    for model, call_ids in wanted.items():
+        shard = response_shard(responses_dir, model)
+        if not shard.exists():
+            continue
+        for row in read_jsonl(shard):
+            if row.get("call_id") in call_ids:
+                bodies[row["call_id"]] = row.get("body") or ""
+    if not bodies:
+        return calls
+    out: list[dict] = []
+    for rec in calls:
+        body = bodies.get(rec.get("call_id"))
+        method = metrics.refine_extraction_method(rec.get("extraction_method"), body)
+        if method != rec.get("extraction_method"):
+            rec = {
+                **rec,
+                "extraction_method": method,
+                "compliance_score": metrics.compliance_score(
+                    method, envelope_requested=bool(rec.get("json_object_envelope", False))),
+            }
+        out.append(rec)
+    return out
+
+
 def _dedup_last_write_wins(calls: list[dict]) -> list[dict]:
     """Dedup `calls.jsonl` (append-only) per (model, episode_id, trial, window_index), keeping the last row.
 
@@ -251,6 +296,7 @@ def _aggregate(
     response_times_per_model: dict[str, list[int]] = defaultdict(list)
     method_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     compliance_values_per_model: dict[str, list[float]] = defaultdict(list)
+    unfenced_compliance_per_model: dict[str, list[float]] = defaultdict(list)
     parse_failures_per_model: dict[str, int] = defaultdict(int)
     parse_total_per_model: dict[str, int] = defaultdict(int)
     id_contract_miss_per_model: dict[str, int] = defaultdict(int)
@@ -289,7 +335,11 @@ def _aggregate(
         parse_total_per_model[rec["model"]] += 1
         if rec.get("id_contract_miss"):
             id_contract_miss_per_model[rec["model"]] += 1
-        compliance_values_per_model[rec["model"]].append(float(rec.get("compliance_score", 0.0)))
+        if not rec.get("truncated"):
+            comp = float(rec.get("compliance_score", 0.0))
+            compliance_values_per_model[rec["model"]].append(comp)
+            if method != metrics.FENCED_METHOD:
+                unfenced_compliance_per_model[rec["model"]].append(comp)
         sv = rec.get("schema_violations") or {}
         schema_totals_per_model[rec["model"]] += int(sv.get("missing_required", 0)) + int(sv.get("wrong_type", 0)) + int(sv.get("extra_keys", 0)) + int(sv.get("out_of_range", 0))
         category_present_per_model[rec["model"]] += int(sv.get("category_present", 0))
@@ -478,6 +528,9 @@ def _aggregate(
             ms.max_call_latency_ms = float(max(rts))
         comps = compliance_values_per_model[model]
         ms.json_compliance_mean = statistics.fmean(comps) if comps else 0.0
+        unfenced = unfenced_compliance_per_model[model]
+        ms.json_compliance_unfenced_mean = statistics.fmean(unfenced) if unfenced else 1.0
+        ms.fenced_count = method_counts[model].get(metrics.FENCED_METHOD, 0)
         if parse_total_per_model[model]:
             ms.parse_failure_rate = parse_failures_per_model[model] / parse_total_per_model[model]
         ms.id_contract_misses = id_contract_miss_per_model[model]

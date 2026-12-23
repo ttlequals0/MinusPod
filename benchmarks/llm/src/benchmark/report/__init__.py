@@ -12,6 +12,7 @@ from ..storage import read_jsonl
 from .aggregate import (
     _aggregate,
     _dedup_last_write_wins,
+    relabel_fenced,
     campaign_mixing,
     _json_format_summary,
 )
@@ -72,6 +73,7 @@ def render(
     assets_dir: Path,
     prompt_source: str = "live",
     addressing_mode: str = "timestamps",
+    responses_dir: Path | None = None,
 ) -> None:
     """Render results/report.md from calls.jsonl.
 
@@ -99,7 +101,7 @@ def render(
             "`benchmark rotate-raw` between campaigns.",
             sum(mixed.values()), len(mixed),
         )
-    calls = _dedup_last_write_wins(raw_calls)
+    calls = relabel_fenced(_dedup_last_write_wins(raw_calls), responses_dir)
 
     by_model, extras = _aggregate(calls, episodes, pricing_snapshot=pricing_snapshot)
     deprecated_ids = {m.id for m in cfg.models if m.deprecated}

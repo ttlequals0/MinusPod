@@ -29,7 +29,7 @@
 | **Cost / episode** | USD | lower is better | Average dollars per episode at the current pricing snapshot. Recomputed from token counts so all rows compare at the same prices regardless of when the call ran. |
 | **F1 / $** | ratio | higher is better | F1 divided by cost-per-episode. Cheap accurate models score highest. Free-tier models (when the roster has any) are rank-listed separately because the ratio is undefined. |
 | **p50 / p95 latency** | seconds | lower is better, with caveats | Median (p50) and tail (p95) wall-clock response time. **Note**: for models routed through OpenRouter (everything except `claude-*`), this includes OpenRouter's queueing and upstream-provider latency, not just the model itself. Treat as a load/availability indicator, not a model-quality signal. |
-| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. Calls made in json_object mode ask for `{"ads": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |
+| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. A response cut off at max_tokens is left out of this score and counted under the truncated flag. Calls made in json_object mode ask for `{"ads": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |
 | **No-ad episode** | PASS / FAIL | PASS desired | Negative-control test on the 2 episode(s) verified to contain no ads (`ep-ai-cloud-essentials-e8dc897fbd6b`, `ep-oxide-and-friends-ce789ff5b62e`). PASS = zero predictions across all 16 of their windows. FAIL = the model false-positived on a non-ad segment, with the FP count shown. |
 | **F1 stdev** | 0 to 1 | lower means more consistent | Standard deviation of F1 across the 17 ad-bearing episodes. High stdev = inconsistent across content types. |
 | **Moderation blocked** | 0 to 100% | 0 desired | Share of attempted calls the provider refused on content grounds. Refused windows never reach scoring, so any non-zero value means that model's F1 was computed on a subset of the corpus and is not comparable to an unblocked row. |
@@ -49,49 +49,49 @@
 
 ### Best Accuracy (F0.5 @ IoU >= 0.5)
 
-Models ranked by F0.5 (precision weighted 2x recall) against human-verified ground truth. MinusPod cuts what it flags, so a false positive (cutting real content) costs more than a false negative (leaving an ad in), and F0.5 penalizes it more. A model shares the tier above it unless it scores consistently lower across the same episodes (paired one-sided t-test, 95%). Models that trade wins episode to episode share a tier, so order within a tier is not meaningful on this 17-episode corpus. Flags caveat a model without changing its rank.
+Models ranked by F0.5 (precision weighted 2x recall) against human-verified ground truth. MinusPod cuts what it flags, so a false positive (cutting real content) costs more than a false negative (leaving an ad in), and F0.5 penalizes it more. A model shares the tier above it unless it scores consistently lower across the same episodes (paired one-sided t-test, 95%). Models that trade wins episode to episode share a tier, so order within a tier is not meaningful on this 17-episode corpus. Flags caveat a model without changing its rank. `truncated N%` is the share of calls cut off at max_tokens, which score as no ads found. `fenced JSON` and `brittle JSON` both mean JSON compliance is under 0.90. Fenced means the only fault is a markdown code fence around valid JSON, which the parser reads. Brittle covers every other kind of recovery.
 
 | Tier | Model | F0.5 | 95% CI | Precision | Recall | F1 | Cost / episode | p50 latency | JSON compliance | Flags |
 |------|-------|------|--------|-----------|--------|----|----------------|-------------|-----------------|-------|
 | A | `claude-opus-5-6` | 0.920 | +/-0.082 | 0.917 | 0.967 | 0.929 | $0.4879 | 1.0s | 1.00 |  |
 | A | `anthropic/claude-sonnet-5.6` | 0.883 | +/-0.098 | 0.882 | 0.923 | 0.889 | $0.2601 | 2.5s | 1.00 |  |
 | A | `claude-fable-5-2` | 0.878 | +/-0.092 | 0.874 | 0.929 | 0.889 | $1.0624 | 1.8s | 1.00 |  |
-| B | `claude-haiku-4-5-20251001` | 0.864 | +/-0.101 | 0.855 | 0.950 | 0.882 | $0.0928 | 0.5s | 0.40 | (!) brittle JSON |
-| B | `google/gemini-helium` | 0.859 | +/-0.111 | 0.859 | 0.890 | 0.864 | $0.2317 | 6.6s | 0.98 |  |
+| B | `claude-haiku-4-5-20251001` | 0.864 | +/-0.101 | 0.855 | 0.950 | 0.882 | $0.0928 | 0.5s | 0.60 | (!) fenced JSON |
+| B | `google/gemini-helium` | 0.859 | +/-0.111 | 0.859 | 0.890 | 0.864 | $0.2317 | 6.6s | 1.00 |  |
 | B | `google/gemini-3.8-flash` | 0.854 | +/-0.097 | 0.852 | 0.891 | 0.861 | $0.1270 | 7.1s | 1.00 |  |
-| B | `google/gemini-4-neon` | 0.851 | +/-0.128 | 0.862 | 0.830 | 0.839 | $0.4799 | 10.1s | 0.93 |  |
-| B | `qwen/qwen4-35b-a3b` | 0.840 | +/-0.105 | 0.833 | 0.916 | 0.856 | $0.0025 | 1.4s | 0.99 |  |
+| B | `google/gemini-4-neon` | 0.851 | +/-0.128 | 0.862 | 0.830 | 0.839 | $0.4799 | 10.1s | 1.00 | (!) truncated 8% |
+| B | `qwen/qwen4-35b-a3b` | 0.840 | +/-0.105 | 0.833 | 0.916 | 0.856 | $0.0025 | 1.4s | 1.00 |  |
 | B | `anthropic/claude-haiku-5.5` | 0.838 | +/-0.107 | 0.826 | 0.934 | 0.860 | $0.0144 | 2.2s | 1.00 |  |
 | B | `google/gemini-3.5-flash-lite` | 0.837 | +/-0.108 | 0.831 | 0.916 | 0.852 | $0.0259 | 0.9s | 1.00 |  |
 | B | `qwen/qwen4-max` | 0.834 | +/-0.108 | 0.823 | 0.924 | 0.856 | $0.1337 | 3.3s | 1.00 |  |
 | B | `openai/gpt-6.3-astra` | 0.831 | +/-0.123 | 0.816 | 0.933 | 0.858 | $0.6104 | 2.2s | 1.00 | (!) fails no-ad control |
-| B | `meta/muse-spark-1.3` | 0.830 | +/-0.125 | 0.848 | 0.799 | 0.813 | $0.1694 | 6.4s | 0.95 |  |
+| B | `meta/muse-spark-1.3` | 0.830 | +/-0.125 | 0.848 | 0.799 | 0.813 | $0.1694 | 6.4s | 1.00 |  |
 | B | `openai/gpt-6.2-sol` | 0.828 | +/-0.110 | 0.817 | 0.919 | 0.851 | $0.1535 | 1.4s | 1.00 |  |
 | B | `openai/gpt-6-luna` | 0.826 | +/-0.120 | 0.813 | 0.930 | 0.851 | $0.0095 | 3.4s | 1.00 |  |
 | B | `google/gemma-4-31b-it` | 0.822 | +/-0.134 | 0.810 | 0.904 | 0.845 | $0.0162 | 0.9s | 1.00 | (!) fails no-ad control |
 | B | `openai/gpt-6.1-terra` | 0.813 | +/-0.117 | 0.801 | 0.899 | 0.835 | $0.0806 | 2.4s | 1.00 | (!) fails no-ad control |
 | B | `x-ai/grok-4.7` | 0.799 | +/-0.120 | 0.788 | 0.892 | 0.822 | $0.4359 | 19.4s | 1.00 | (!) fails no-ad control |
-| B | `z-ai/glm-5.4` | 0.791 | +/-0.121 | 0.794 | 0.837 | 0.796 | $0.1776 | 3.5s | 0.93 |  |
+| B | `z-ai/glm-5.4` | 0.791 | +/-0.121 | 0.794 | 0.837 | 0.796 | $0.1776 | 3.5s | 1.00 | (!) truncated 8% |
 | B | `jev-latest (decision)` | 0.788 | +/-0.148 | 0.849 | 0.678 | 0.733 | $0.0047 | 0.5s | n/a |  |
-| C | `mistralai/mistral-5-flash` | 0.787 | +/-0.135 | 0.787 | 0.813 | 0.791 | $0.0093 | 2.6s | 0.94 |  |
+| C | `mistralai/mistral-5-flash` | 0.787 | +/-0.135 | 0.787 | 0.813 | 0.791 | $0.0093 | 2.6s | 1.00 | (!) truncated 6% |
 | C | `google/gemini-decision-2 (decision)` | 0.779 | +/-0.142 | 0.826 | 0.672 | 0.729 | $0.0119 | 2.0s | n/a |  |
 | C | `openai/gpt-6-luna-decisions (decision)` | 0.752 | +/-0.144 | 0.773 | 0.703 | 0.728 | $0.0169 | 1.7s | n/a |  |
 | C | `liquid/d1.3 (decision)` | 0.749 | +/-0.154 | 0.789 | 0.648 | 0.703 | unknown | 2.7s | n/a |  |
 | C | `perplexity/pplx-decider-v1.2 (decision)` | 0.748 | +/-0.157 | 0.770 | 0.685 | 0.721 | unknown | 3.0s | n/a |  |
-| C | `deepseek/deepseek-v4-pro-0813` | 0.746 | +/-0.109 | 0.776 | 0.717 | 0.722 | $0.0770 | 3.4s | 0.84 | (!) brittle JSON |
-| D | `deepseek/deepseek-v4.1-flash-1214` | 0.743 | +/-0.133 | 0.733 | 0.842 | 0.766 | $0.0172 | 1.7s | 0.94 |  |
+| C | `deepseek/deepseek-v4-pro-0813` | 0.746 | +/-0.109 | 0.776 | 0.717 | 0.722 | $0.0770 | 3.4s | 1.00 | (!) truncated 16% |
+| D | `deepseek/deepseek-v4.1-flash-1214` | 0.743 | +/-0.133 | 0.733 | 0.842 | 0.766 | $0.0172 | 1.7s | 1.00 | (!) truncated 6% |
 | D | `cloudflare/clef-2 (decision)` | 0.741 | +/-0.145 | 0.777 | 0.649 | 0.699 | $0.0384 | 2.3s | n/a |  |
-| D | `z-ai/glm-5.3-flash` | 0.727 | +/-0.134 | 0.767 | 0.660 | 0.690 | $0.0189 | 4.6s | 0.86 | (!) brittle JSON (!) fails no-ad control |
+| D | `z-ai/glm-5.3-flash` | 0.727 | +/-0.134 | 0.767 | 0.660 | 0.690 | $0.0189 | 4.6s | 1.00 | (!) truncated 14% (!) fails no-ad control |
 | D | `baseten/bison-1 (decision)` | 0.720 | +/-0.171 | 0.745 | 0.665 | 0.693 | unknown | 10.2s | n/a |  |
-| D | `meta/muse-ember-1.1` | 0.713 | +/-0.193 | 0.741 | 0.638 | 0.679 | $0.0135 | 3.5s | 0.84 | (!) brittle JSON |
+| D | `meta/muse-ember-1.1` | 0.713 | +/-0.193 | 0.741 | 0.638 | 0.679 | $0.0135 | 3.5s | 1.00 | (!) truncated 16% |
 | D | `google/gemma-4-26b-a4b-it` | 0.708 | +/-0.099 | 0.678 | 0.922 | 0.761 | $0.0052 | 0.6s | 1.00 | (!) fails no-ad control |
-| D | `thinkingmachines/inkling-2-small` | 0.700 | +/-0.135 | 0.755 | 0.609 | 0.652 | $0.0247 | 4.1s | 0.78 | (!) brittle JSON |
-| E | `qwen/qwen3.8-flash` | 0.641 | +/-0.163 | 0.691 | 0.541 | 0.589 | $0.0224 | 16.5s | 0.77 | (!) brittle JSON (!) fails no-ad control |
+| D | `thinkingmachines/inkling-2-small` | 0.700 | +/-0.135 | 0.755 | 0.609 | 0.652 | $0.0247 | 4.1s | 1.00 | (!) truncated 22% |
+| E | `qwen/qwen3.8-flash` | 0.641 | +/-0.163 | 0.691 | 0.541 | 0.589 | $0.0224 | 16.5s | 1.00 | (!) truncated 23% (!) fails no-ad control |
 | E | `microsoft/microsoft-decision-1.1 (decision)` | 0.583 | +/-0.194 | 0.647 | 0.458 | 0.521 | $0.0042 | 1.6s | n/a |  |
-| F | `nvidia/nemotron-3.5-super-vl` | 0.503 | +/-0.182 | 0.590 | 0.362 | 0.429 | $0.0247 | 4.4s | 0.73 | (!) brittle JSON |
-| F | `thinkingmachines/inkling-2-mini` | 0.496 | +/-0.141 | 0.585 | 0.374 | 0.428 | $0.0048 | 7.9s | 0.69 | (!) brittle JSON |
-| F | `mistralai/mistral-large-4-0` | 0.457 | +/-0.195 | 0.575 | 0.297 | 0.370 | $0.1078 | 12.0s | 0.68 | (!) brittle JSON |
-| G | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.033 | +/-0.032 | 0.047 | 0.016 | 0.023 | $0.0063 | 11.7s | 0.28 | (!) brittle JSON |
+| F | `nvidia/nemotron-3.5-super-vl` | 0.503 | +/-0.182 | 0.590 | 0.362 | 0.429 | $0.0247 | 4.4s | 1.00 | (!) truncated 28% |
+| F | `thinkingmachines/inkling-2-mini` | 0.496 | +/-0.141 | 0.585 | 0.374 | 0.428 | $0.0048 | 7.9s | 1.00 | (!) truncated 32% |
+| F | `mistralai/mistral-large-4-0` | 0.457 | +/-0.195 | 0.575 | 0.297 | 0.370 | $0.1078 | 12.0s | 1.00 | (!) truncated 32% |
+| G | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.033 | +/-0.032 | 0.047 | 0.016 | 0.023 | $0.0063 | 11.7s | 1.00 | (!) truncated 72% |
 
 ### Best Value (F0.5 per dollar)
 
@@ -103,36 +103,36 @@ Paid-tier only, ranked by F0.5 per dollar. Free-tier models are excluded because
 | 2 | `jev-latest (decision)` | 168.46 | 0.788 | 0.733 | $0.0047 |  |
 | 3 | `microsoft/microsoft-decision-1.1 (decision)` | 137.70 | 0.583 | 0.521 | $0.0042 |  |
 | 4 | `google/gemma-4-26b-a4b-it` | 135.16 | 0.708 | 0.761 | $0.0052 | (!) fails no-ad control |
-| 5 | `thinkingmachines/inkling-2-mini` | 103.73 | 0.496 | 0.428 | $0.0048 | (!) brittle JSON |
+| 5 | `thinkingmachines/inkling-2-mini` | 103.73 | 0.496 | 0.428 | $0.0048 | (!) truncated 32% |
 | 6 | `openai/gpt-6-luna` | 86.79 | 0.826 | 0.851 | $0.0095 |  |
-| 7 | `mistralai/mistral-5-flash` | 84.78 | 0.787 | 0.791 | $0.0093 |  |
+| 7 | `mistralai/mistral-5-flash` | 84.78 | 0.787 | 0.791 | $0.0093 | (!) truncated 6% |
 | 8 | `google/gemini-decision-2 (decision)` | 65.23 | 0.779 | 0.729 | $0.0119 |  |
 | 9 | `anthropic/claude-haiku-5.5` | 58.30 | 0.838 | 0.860 | $0.0144 |  |
-| 10 | `meta/muse-ember-1.1` | 52.83 | 0.713 | 0.679 | $0.0135 | (!) brittle JSON |
+| 10 | `meta/muse-ember-1.1` | 52.83 | 0.713 | 0.679 | $0.0135 | (!) truncated 16% |
 | 11 | `google/gemma-4-31b-it` | 50.79 | 0.822 | 0.845 | $0.0162 | (!) fails no-ad control |
 | 12 | `openai/gpt-6-luna-decisions (decision)` | 44.41 | 0.752 | 0.728 | $0.0169 |  |
-| 13 | `deepseek/deepseek-v4.1-flash-1214` | 43.16 | 0.743 | 0.766 | $0.0172 |  |
-| 14 | `z-ai/glm-5.3-flash` | 38.39 | 0.727 | 0.690 | $0.0189 | (!) brittle JSON (!) fails no-ad control |
+| 13 | `deepseek/deepseek-v4.1-flash-1214` | 43.16 | 0.743 | 0.766 | $0.0172 | (!) truncated 6% |
+| 14 | `z-ai/glm-5.3-flash` | 38.39 | 0.727 | 0.690 | $0.0189 | (!) truncated 14% (!) fails no-ad control |
 | 15 | `google/gemini-3.5-flash-lite` | 32.32 | 0.837 | 0.852 | $0.0259 |  |
-| 16 | `qwen/qwen3.8-flash` | 28.57 | 0.641 | 0.589 | $0.0224 | (!) brittle JSON (!) fails no-ad control |
-| 17 | `thinkingmachines/inkling-2-small` | 28.34 | 0.700 | 0.652 | $0.0247 | (!) brittle JSON |
-| 18 | `nvidia/nemotron-3.5-super-vl` | 20.36 | 0.503 | 0.429 | $0.0247 | (!) brittle JSON |
+| 16 | `qwen/qwen3.8-flash` | 28.57 | 0.641 | 0.589 | $0.0224 | (!) truncated 23% (!) fails no-ad control |
+| 17 | `thinkingmachines/inkling-2-small` | 28.34 | 0.700 | 0.652 | $0.0247 | (!) truncated 22% |
+| 18 | `nvidia/nemotron-3.5-super-vl` | 20.36 | 0.503 | 0.429 | $0.0247 | (!) truncated 28% |
 | 19 | `cloudflare/clef-2 (decision)` | 19.28 | 0.741 | 0.699 | $0.0384 |  |
 | 20 | `openai/gpt-6.1-terra` | 10.09 | 0.813 | 0.835 | $0.0806 | (!) fails no-ad control |
-| 21 | `deepseek/deepseek-v4-pro-0813` | 9.70 | 0.746 | 0.722 | $0.0770 | (!) brittle JSON |
-| 22 | `claude-haiku-4-5-20251001` | 9.31 | 0.864 | 0.882 | $0.0928 | (!) brittle JSON |
+| 21 | `deepseek/deepseek-v4-pro-0813` | 9.70 | 0.746 | 0.722 | $0.0770 | (!) truncated 16% |
+| 22 | `claude-haiku-4-5-20251001` | 9.31 | 0.864 | 0.882 | $0.0928 | (!) fenced JSON |
 | 23 | `google/gemini-3.8-flash` | 6.72 | 0.854 | 0.861 | $0.1270 |  |
 | 24 | `qwen/qwen4-max` | 6.23 | 0.834 | 0.856 | $0.1337 |  |
 | 25 | `openai/gpt-6.2-sol` | 5.40 | 0.828 | 0.851 | $0.1535 |  |
-| 26 | `nvidia/nemotron-3.5-lightning (free variant available)` | 5.25 | 0.033 | 0.023 | $0.0063 | (!) brittle JSON |
+| 26 | `nvidia/nemotron-3.5-lightning (free variant available)` | 5.25 | 0.033 | 0.023 | $0.0063 | (!) truncated 72% |
 | 27 | `meta/muse-spark-1.3` | 4.90 | 0.830 | 0.813 | $0.1694 |  |
-| 28 | `z-ai/glm-5.4` | 4.46 | 0.791 | 0.796 | $0.1776 |  |
-| 29 | `mistralai/mistral-large-4-0` | 4.24 | 0.457 | 0.370 | $0.1078 | (!) brittle JSON |
+| 28 | `z-ai/glm-5.4` | 4.46 | 0.791 | 0.796 | $0.1776 | (!) truncated 8% |
+| 29 | `mistralai/mistral-large-4-0` | 4.24 | 0.457 | 0.370 | $0.1078 | (!) truncated 32% |
 | 30 | `google/gemini-helium` | 3.71 | 0.859 | 0.864 | $0.2317 |  |
 | 31 | `anthropic/claude-sonnet-5.6` | 3.40 | 0.883 | 0.889 | $0.2601 |  |
 | 32 | `claude-opus-5-6` | 1.89 | 0.920 | 0.929 | $0.4879 |  |
 | 33 | `x-ai/grok-4.7` | 1.83 | 0.799 | 0.822 | $0.4359 | (!) fails no-ad control |
-| 34 | `google/gemini-4-neon` | 1.77 | 0.851 | 0.839 | $0.4799 |  |
+| 34 | `google/gemini-4-neon` | 1.77 | 0.851 | 0.839 | $0.4799 | (!) truncated 8% |
 | 35 | `openai/gpt-6.3-astra` | 1.36 | 0.831 | 0.858 | $0.6104 | (!) fails no-ad control |
 | 36 | `claude-fable-5-2` | 0.83 | 0.878 | 0.889 | $1.0624 |  |
 
@@ -142,7 +142,7 @@ Models that cost $0.00, ranked by F0.5 with the same CI and flags as Best Accura
 
 | Tier | Model | F0.5 | 95% CI | Precision | Recall | F1 | p50 latency | JSON compliance | Flags |
 |------|-------|------|--------|-----------|--------|----|-------------|-----------------|-------|
-| A | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.033 | +/-0.032 | 0.047 | 0.016 | 0.023 | 11.7s | 0.28 | (!) brittle JSON |
+| A | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.033 | +/-0.032 | 0.047 | 0.016 | 0.023 | 11.7s | 1.00 | (!) truncated 72% |
 
 ## Charts
 
@@ -920,10 +920,10 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.882**
 - Total cost / episode: **$0.0928**
 - p50 / p95 latency: 0.49s / 4.62s
-- JSON compliance: 0.40
+- JSON compliance: 0.60
 - JSON mode: prompt-inject (0% native, 1110 calls)
 - Parse failure rate: 0.0%
-- Extraction methods: `regex_json_array`: 1110
+- Extraction methods: `markdown_code_block`: 1110
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 1210/1210 detections (100%); the rest stay uncategorized (resolver: production)
 
@@ -932,7 +932,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.864**
 - Total cost / episode: **$0.2317**
 - p50 / p95 latency: 6.59s / 19.30s
-- JSON compliance: 0.98
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 2.3%
 - Extraction methods: `json_object_ads_key`: 1082, `json_object_single_ad_truncated`: 3, `parse_failure`: 25
@@ -980,7 +980,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.856**
 - Total cost / episode: **$0.0025**
 - p50 / p95 latency: 1.41s / 9.38s
-- JSON compliance: 0.99
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 0.5%
 - Extraction methods: `json_object_ads_key`: 1104, `parse_failure`: 6
@@ -1052,7 +1052,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.839**
 - Total cost / episode: **$0.4799**
 - p50 / p95 latency: 10.11s / 37.05s
-- JSON compliance: 0.93
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 7.2%
 - Extraction methods: `json_object_ads_key`: 1024, `json_object_single_ad_truncated`: 6, `parse_failure`: 80
@@ -1088,7 +1088,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.813**
 - Total cost / episode: **$0.1694**
 - p50 / p95 latency: 6.36s / 22.68s
-- JSON compliance: 0.95
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 4.7%
 - Extraction methods: `json_object_ads_key`: 1056, `json_object_single_ad_truncated`: 2, `parse_failure`: 52
@@ -1100,7 +1100,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.796**
 - Total cost / episode: **$0.1776**
 - p50 / p95 latency: 3.47s / 15.94s
-- JSON compliance: 0.93
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 7.3%
 - Extraction methods: `json_object_ads_key`: 1025, `json_object_single_ad_truncated`: 4, `parse_failure`: 81
@@ -1112,7 +1112,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.791**
 - Total cost / episode: **$0.0093**
 - p50 / p95 latency: 2.57s / 22.13s
-- JSON compliance: 0.94
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 6.1%
 - Extraction methods: `json_object_ads_key`: 1038, `json_object_single_ad_truncated`: 4, `parse_failure`: 68
@@ -1124,7 +1124,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.766**
 - Total cost / episode: **$0.0172**
 - p50 / p95 latency: 1.68s / 15.58s
-- JSON compliance: 0.94
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 5.5%
 - Extraction methods: `json_object_ads_key`: 1048, `json_object_single_ad_truncated`: 1, `parse_failure`: 61
@@ -1190,7 +1190,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.722**
 - Total cost / episode: **$0.0770**
 - p50 / p95 latency: 3.39s / 41.90s
-- JSON compliance: 0.84
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 15.8%
 - Extraction methods: `json_object_ads_key`: 933, `json_object_single_ad_truncated`: 2, `parse_failure`: 175
@@ -1258,7 +1258,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.690**
 - Total cost / episode: **$0.0189**
 - p50 / p95 latency: 4.60s / 21.17s
-- JSON compliance: 0.86
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 13.9%
 - Extraction methods: `json_object_ads_key`: 926, `json_object_no_ads`: 22, `json_object_single_ad`: 7, `json_object_single_ad_truncated`: 1, `parse_failure`: 154
@@ -1270,7 +1270,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.679**
 - Total cost / episode: **$0.0135**
 - p50 / p95 latency: 3.49s / 10.85s
-- JSON compliance: 0.84
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 15.9%
 - Extraction methods: `json_object_ads_key`: 934, `parse_failure`: 176
@@ -1282,7 +1282,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.652**
 - Total cost / episode: **$0.0247**
 - p50 / p95 latency: 4.10s / 16.50s
-- JSON compliance: 0.78
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 21.5%
 - Extraction methods: `json_object_ads_key`: 865, `json_object_single_ad_truncated`: 6, `parse_failure`: 239
@@ -1294,7 +1294,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.589**
 - Total cost / episode: **$0.0224**
 - p50 / p95 latency: 16.52s / 63.91s
-- JSON compliance: 0.77
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 22.5%
 - Extraction methods: `json_object_ads_key`: 857, `json_object_single_ad_truncated`: 3, `parse_failure`: 250
@@ -1320,7 +1320,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.429**
 - Total cost / episode: **$0.0247**
 - p50 / p95 latency: 4.40s / 15.90s
-- JSON compliance: 0.73
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 27.2%
 - Extraction methods: `json_object_ads_key`: 802, `json_object_single_ad_truncated`: 6, `parse_failure`: 302
@@ -1332,7 +1332,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.428**
 - Total cost / episode: **$0.0048**
 - p50 / p95 latency: 7.89s / 32.40s
-- JSON compliance: 0.69
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 31.1%
 - Extraction methods: `json_object_ads_key`: 760, `json_object_single_ad_truncated`: 5, `parse_failure`: 345
@@ -1344,7 +1344,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.370**
 - Total cost / episode: **$0.1078**
 - p50 / p95 latency: 11.96s / 32.79s
-- JSON compliance: 0.68
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 32.0%
 - Extraction methods: `json_object_ads_key`: 751, `json_object_single_ad_truncated`: 4, `parse_failure`: 355
@@ -1356,7 +1356,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.023**
 - Total cost / episode: **$0.0063**
 - p50 / p95 latency: 11.74s / 13.74s
-- JSON compliance: 0.28
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 71.5%
 - Extraction methods: `json_object_ads_key`: 315, `json_object_single_ad_truncated`: 1, `parse_failure`: 794
@@ -2285,39 +2285,39 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 
 How each model's responses were parsed. Columns are extraction methods in alphabetical order; rows are models sorted by parse-failure rate, cleanest on top. `json_array_direct` is the happy path: a bare JSON array that `json.loads` handles directly. `markdown_code_block` means the triple-backtick fences were stripped first. `json_object_*` means the model wrapped the array in an outer object and the parser had to find the array key. `regex_*` are last-resort recovery paths. A model that needs anything but `json_array_direct` for most calls is fragile: it works today, but a small prompt change can break the parser.
 
-| Model | json_array_direct | json_object_ads_key | json_object_no_ads | json_object_single_ad | json_object_single_ad_truncated | parse_failure | regex_json_array |
-|---|---|---|---|---|---|---|---|
-| `anthropic/claude-haiku-5.5` | 39 | 1071 | 0 | 0 | 0 | 0 | 0 |
-| `anthropic/claude-sonnet-5.6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `claude-fable-5-2` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `claude-haiku-4-5-20251001` | 0 | 0 | 0 | 0 | 0 | 0 | 1110 |
-| `claude-opus-5-6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `google/gemini-3.5-flash-lite` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `google/gemma-4-26b-a4b-it` | 0 | 1109 | 0 | 0 | 1 | 0 | 0 |
-| `google/gemma-4-31b-it` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `openai/gpt-6-luna` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `openai/gpt-6.1-terra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `openai/gpt-6.2-sol` | 0 | 942 | 167 | 1 | 0 | 0 | 0 |
-| `openai/gpt-6.3-astra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `x-ai/grok-4.7` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `google/gemini-3.8-flash` | 0 | 1097 | 0 | 0 | 11 | 1 | 1 |
-| `qwen/qwen4-max` | 0 | 1108 | 0 | 0 | 0 | 2 | 0 |
-| `qwen/qwen4-35b-a3b` | 0 | 1104 | 0 | 0 | 0 | 6 | 0 |
-| `google/gemini-helium` | 0 | 1082 | 0 | 0 | 3 | 25 | 0 |
-| `meta/muse-spark-1.3` | 0 | 1056 | 0 | 0 | 2 | 52 | 0 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0 | 1048 | 0 | 0 | 1 | 61 | 0 |
-| `mistralai/mistral-5-flash` | 0 | 1038 | 0 | 0 | 4 | 68 | 0 |
-| `google/gemini-4-neon` | 0 | 1024 | 0 | 0 | 6 | 80 | 0 |
-| `z-ai/glm-5.4` | 0 | 1025 | 0 | 0 | 4 | 81 | 0 |
-| `z-ai/glm-5.3-flash` | 0 | 926 | 22 | 7 | 1 | 154 | 0 |
-| `deepseek/deepseek-v4-pro-0813` | 0 | 933 | 0 | 0 | 2 | 175 | 0 |
-| `meta/muse-ember-1.1` | 0 | 934 | 0 | 0 | 0 | 176 | 0 |
-| `thinkingmachines/inkling-2-small` | 0 | 865 | 0 | 0 | 6 | 239 | 0 |
-| `qwen/qwen3.8-flash` | 0 | 857 | 0 | 0 | 3 | 250 | 0 |
-| `nvidia/nemotron-3.5-super-vl` | 0 | 802 | 0 | 0 | 6 | 302 | 0 |
-| `thinkingmachines/inkling-2-mini` | 0 | 760 | 0 | 0 | 5 | 345 | 0 |
-| `mistralai/mistral-large-4-0` | 0 | 751 | 0 | 0 | 4 | 355 | 0 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0 | 315 | 0 | 0 | 1 | 794 | 0 |
+| Model | json_array_direct | json_object_ads_key | json_object_no_ads | json_object_single_ad | json_object_single_ad_truncated | markdown_code_block | parse_failure | regex_json_array |
+|---|---|---|---|---|---|---|---|---|
+| `anthropic/claude-haiku-5.5` | 39 | 1071 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `anthropic/claude-sonnet-5.6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `claude-fable-5-2` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `claude-haiku-4-5-20251001` | 0 | 0 | 0 | 0 | 0 | 1110 | 0 | 0 |
+| `claude-opus-5-6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemini-3.5-flash-lite` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemma-4-26b-a4b-it` | 0 | 1109 | 0 | 0 | 1 | 0 | 0 | 0 |
+| `google/gemma-4-31b-it` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6-luna` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6.1-terra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6.2-sol` | 0 | 942 | 167 | 1 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6.3-astra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `x-ai/grok-4.7` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemini-3.8-flash` | 0 | 1097 | 0 | 0 | 11 | 0 | 1 | 1 |
+| `qwen/qwen4-max` | 0 | 1108 | 0 | 0 | 0 | 0 | 2 | 0 |
+| `qwen/qwen4-35b-a3b` | 0 | 1104 | 0 | 0 | 0 | 0 | 6 | 0 |
+| `google/gemini-helium` | 0 | 1082 | 0 | 0 | 3 | 0 | 25 | 0 |
+| `meta/muse-spark-1.3` | 0 | 1056 | 0 | 0 | 2 | 0 | 52 | 0 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0 | 1048 | 0 | 0 | 1 | 0 | 61 | 0 |
+| `mistralai/mistral-5-flash` | 0 | 1038 | 0 | 0 | 4 | 0 | 68 | 0 |
+| `google/gemini-4-neon` | 0 | 1024 | 0 | 0 | 6 | 0 | 80 | 0 |
+| `z-ai/glm-5.4` | 0 | 1025 | 0 | 0 | 4 | 0 | 81 | 0 |
+| `z-ai/glm-5.3-flash` | 0 | 926 | 22 | 7 | 1 | 0 | 154 | 0 |
+| `deepseek/deepseek-v4-pro-0813` | 0 | 933 | 0 | 0 | 2 | 0 | 175 | 0 |
+| `meta/muse-ember-1.1` | 0 | 934 | 0 | 0 | 0 | 0 | 176 | 0 |
+| `thinkingmachines/inkling-2-small` | 0 | 865 | 0 | 0 | 6 | 0 | 239 | 0 |
+| `qwen/qwen3.8-flash` | 0 | 857 | 0 | 0 | 3 | 0 | 250 | 0 |
+| `nvidia/nemotron-3.5-super-vl` | 0 | 802 | 0 | 0 | 6 | 0 | 302 | 0 |
+| `thinkingmachines/inkling-2-mini` | 0 | 760 | 0 | 0 | 5 | 0 | 345 | 0 |
+| `mistralai/mistral-large-4-0` | 0 | 751 | 0 | 0 | 4 | 0 | 355 | 0 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0 | 315 | 0 | 0 | 1 | 0 | 794 | 0 |
 
 ### Deprecated Models
 
@@ -2567,7 +2567,7 @@ The `initial_prompt` seeded a sponsor vocabulary so Whisper spelled sponsors con
 
 ## Run Metadata
 
-- Report generated: 2026-12-23T04:14:35Z
+- Report generated: 2026-12-23T16:11:09Z
 - Unique work units (current state, last-write-wins after retries): 46530
 - Raw rows in calls.jsonl: 47311 (781 superseded by later retries; kept for audit)
 - Successful: 45303
