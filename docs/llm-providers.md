@@ -168,16 +168,19 @@ Ranking is by F0.5, which weights precision twice as heavily as recall, because 
 
 | Use case | Model | F0.5 | F1 | Cost / episode | Why |
 |---|---|---:|---:|---:|---|
-| Best accuracy overall | `claude-haiku-4-5` (Anthropic direct) | 0.908 | 0.920 | $1.08 | Tops the table with perfect JSON compliance and a clean pass on both no-ad controls. p50 latency is 24.2s: fine offline, too slow for interactive use. The top tier also holds `qwen/qwen3.5-plus-02-15`, `google/gemini-3.5-flash-lite`, `claude-sonnet-4-6`, the Gemini Flash line, the Grok line, and `mistralai/mistral-medium-3-5`. They trade wins across episodes, so pick on speed and cost. Gemini Flash 3.7 ($0.64 per episode) is statistically tied with 3.6 ($1.44), so there is no reason to pick 3.6. |
-| Fast and reliable | `google/gemini-3.5-flash-lite` (via OpenRouter) | 0.860 | 0.851 | $0.36 | p50 0.7s, perfect JSON compliance, clean on both no-ad controls, and third overall, inside the top tier at a tenth of the frontier price. The pick for speed and low cost without giving up accuracy. |
-| Best Anthropic-direct at low latency | `claude-sonnet-4-6` | 0.859 | 0.866 | $3.24 | Fourth overall, p50 4.1s versus Haiku's 24.2s, perfect JSON compliance, clean on both no-ad controls. For Anthropic-key users who want faster turnaround than Haiku 4.5. Opus 4.8 ($5.37/episode) and Opus 5 ($5.38/episode) score lower. |
-| Cheapest viable | `qwen/qwen3.7-flash` (via OpenRouter) | 0.767 | 0.774 | $0.07 | Best F0.5 per dollar (10.58) among models with no reliability flags. JSON compliance 0.96, clean on both no-ad controls, p50 10.1s. A few cheaper models rank higher on raw F0.5/$, but all of them either false-positive on the no-ad controls or return brittle JSON. |
+| Best accuracy overall | `claude-opus-5-6` (Anthropic direct) | 0.920 | 0.929 | $0.49 | Tops the table with perfect JSON compliance, a clean pass on both no-ad controls and a p50 latency of 1.0s. The top tier also holds `anthropic/claude-sonnet-5.6` and `claude-fable-5-2`. Fable costs $1.06 per episode and scores lower, so there is no reason to pick it for this job. |
+| Top tier at half the price | `anthropic/claude-sonnet-5.6` (via OpenRouter) | 0.883 | 0.889 | $0.26 | Second overall, statistically tied with Opus 5.6, perfect JSON compliance, clean on both no-ad controls, p50 2.5s. |
+| Fast and reliable | `google/gemini-3.5-flash-lite` (via OpenRouter) | 0.837 | 0.852 | $0.026 | p50 0.9s, perfect JSON compliance, clean on both no-ad controls. `anthropic/claude-haiku-5.5` scores the same (0.838) at $0.014 per episode with a p50 of 2.2s. |
+| Cheapest viable | `qwen/qwen4-35b-a3b` (via OpenRouter) | 0.840 | 0.856 | $0.0025 | Best F0.5 per dollar in the run (338.32) and eighth on raw accuracy. JSON compliance 0.99, clean on both no-ad controls, p50 1.4s. An open-weight model, so it can also be self-hosted. |
+| Decision model | `jev-latest` (TypeSafe, System One) | 0.788 | 0.733 | $0.0047 | The best of the eight decision models tested, and the fastest at p50 0.5s. Precision is 0.849 and recall 0.678: it rarely cuts content but misses more ads than the chat models above. See [Using System One](#using-system-one). |
 
 
 Caveats:
 - Corpus size, trial counts, statistical tiering, and scoring are in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md).
-- The sweep used a frozen system prompt, `benchmarks/llm/prompts/2026-08.txt`, not the live one. Reproducing the numbers needs that file, via `benchmark run --snapshot`.
-- Provider-side content moderation can put episodes out of a model's reach. One roster model was refused on 15.2% of its calls because the provider's filter blocked explicit transcripts, losing a quarter of the ads in the two affected episodes. If your library includes explicit shows, check [`benchmarks/llm/results/parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) before picking a model.
+- Cost per episode is the mean over the 19 corpus episodes for one detection pass, at December 2026 prices.
+- Three of the eight decision models reject a request with too many questions. They were run with **Questions per API request** set to 64, 128 and 200.
+- The run used a frozen system prompt, `benchmarks/llm/prompts/2026-12.txt`, not the live one. Reproducing the numbers needs that file, via `benchmark run --snapshot`.
+- Provider-side content moderation can put episodes out of a model's reach. In this run one call was refused by a provider's content filter and passed on retry. In the August 2026 sweep one model was refused on 15.2% of its calls because the provider's filter blocked explicit transcripts, losing a quarter of the ads in the two affected episodes. If your library includes explicit shows, check [`benchmarks/llm/results/parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md), written from that sweep, before picking a model.
 
 #### Local Ollama Models (by VRAM tier)
 
@@ -292,7 +295,7 @@ Failure modes:
 
 When a window fails to parse, its ads are silently missed. There is no UI error, and the episode processes with gaps in coverage.
 
-Cloud models vary widely. Benchmark JSON compliance ranges from 0.07 (`openai/o4-mini`, which buries JSON in reasoning chains) and 0.10 (`qwen/qwen3-8b`, which answers in prose). The range tops out at 1.00 (the Claude line, the Gemini 3.5 and 3.6 Flash models, Grok, Mistral Medium). See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md), and [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) for what the failures actually look like.
+Cloud models vary widely. Benchmark JSON compliance ranges from 0.28 (`nvidia/nemotron-3.5-lightning`, which runs out of output tokens before it answers on most calls) to 1.00 (the Claude 5 line, the GPT-6 line, Gemini 3.8 Flash and 3.5 Flash Lite, Grok). `claude-haiku-4-5` scores 0.40 because it wraps every answer in a Markdown code fence, which the parser recovers. Decision models return no JSON, so the measure does not apply to them. See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) shows what the failures looked like in the August 2026 sweep.
 
 Reducing the risk for local runs:
 
