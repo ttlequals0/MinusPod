@@ -66,7 +66,8 @@ the candidate to the request.
   third-party audio ships. Prompt: "Is this audio clip SILENT or does it
   contain a TONE? Answer with one word: SILENT or TONE." Each probe sends
   three clips, chosen at random with at least one of each kind, and needs all
-  three answers right. A model that ignores the part, or gives the same word
+  three answers right. A wrong answer starts one more round of three, and
+  deaf is stored only when both rounds have a wrong answer. A model that ignores the part, or gives the same word
   every time, cannot pass. Answers are parsed leniently: case and punctuation
   are ignored, and an answer holding exactly one of the two words counts. The
   probe allows 2048 output tokens so a thinking model can finish. Beep

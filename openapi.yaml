@@ -10503,7 +10503,7 @@ paths:
       description: >-
         Sends three tiny generated clips to the model the reviewer would use now, each silent or
         one short tone, and checks that it names each one correctly. Every run includes at least
-        one silent and one tone clip. A heard, rejected or deaf result is stored for 7 days and keyed
+        one silent and one tone clip; a wrong answer starts a second round. A heard or rejected result is stored for 7 days and a deaf result for 1 day, keyed
         by provider, base URL and model; an error result (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) is
         returned but not stored. A provider type with no audio encoder is rejected without a
         network call. The call is billed as normal input on a paid route. Limited to 10 per hour.
@@ -21404,7 +21404,7 @@ components:
       readOnly: true
       description: >-
         Whether the model the reviewer would use now hears audio. `heard` means it named all
-        three probe clips correctly as silent or a tone; `deaf` means at least one answer was wrong; `rejected` means
+        three probe clips correctly as silent or a tone; `deaf` means an answer was wrong in both of two rounds; `rejected` means
         the provider refused the audio part, or the provider type has no audio encoder; `error`
         means the probe could not finish (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) and is not stored;
         `untested` means no fresh result exists for the current provider, base URL and model.
