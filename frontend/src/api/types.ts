@@ -719,6 +719,8 @@ interface AdValidation {
   original_confidence?: number;
   flags: string[];
   corrections?: string[];
+  // Present when a person confirmed or adjusted this marker; the span that is cut.
+  confirmed_span?: { start: number; end: number };
 }
 
 export interface EpisodeCorrection {
@@ -770,6 +772,8 @@ export interface AdSegment {
   reviewer_verdict?: 'confirmed' | 'adjust' | 'reject' | 'resurrect' | 'failure' | 'inconclusive';
   reviewer_original_start?: number;
   reviewer_original_end?: number;
+  reviewer_locked_start?: number;
+  reviewer_locked_end?: number;
   reviewer_reasoning?: string;
   // Set by pattern stages; reviewer-moved spans keep it.
   pattern_id?: number | null;
