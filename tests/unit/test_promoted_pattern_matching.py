@@ -79,6 +79,10 @@ def _promote(db, duration):
             scope='podcast', text_template=READ + ' ok' * index, podcast_id=show,
             sponsor_id=sponsor_id, intro_variants=[INTRO], outro_variants=[OUTRO],
             duration=duration)
+    # Promotion copies the highest-count source; equal counts fall to created_at order, which flips on a clock tick.
+    conn = db.get_connection()
+    conn.execute("UPDATE ad_patterns SET confirmation_count = 5 WHERE podcast_id = 'show-a'")
+    conn.commit()
     assert PatternService(db=db).auto_promote_sponsor_patterns('Acmezon') == 1
     [promoted] = db.get_ad_patterns(scope='global')
     return promoted
