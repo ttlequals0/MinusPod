@@ -188,3 +188,8 @@ def test_decision_row_marked_and_compliance_not_applicable(tmp_path, minimal_cfg
     assert "| n/a |" in dec_row and "0.85" not in dec_row and "brittle JSON" not in dec_row
     assert "| 0.85 |" in chat_row and "(!) brittle JSON" in chat_row
     assert "Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them." in text
+    assert "report_assets/compliance.svg" in text
+
+    only = _render(tmp_path / "only", _decision_cfg(minimal_cfg, client), make_episode, pricing_snapshot, [("dm", None)])
+    assert "report_assets/compliance.svg" not in only and "report_assets/parser_stress.svg" not in only
+    assert "every model in this roster is a decision model" in only

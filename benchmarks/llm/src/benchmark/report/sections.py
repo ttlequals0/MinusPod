@@ -313,6 +313,13 @@ def _render_failures(calls: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _chat_only_chart(stats: dict[str, ModelStats], alt: str, name: str) -> str:
+    # The chart leaves decision rows out, so an all-decision roster writes no file.
+    if all(s.decision for s in stats.values()):
+        return "Not applicable: every model in this roster is a decision model."
+    return f"![{alt}](report_assets/{name})"
+
+
 def _render_charts_section(stats: dict[str, ModelStats]) -> str:
     pareto_sources = "Source data: [Best Accuracy](#best-accuracy-f05--iou--05), [Best Value](#best-value-f05-per-dollar)"
     if any(_is_free_tier(s) for s in stats.values()):
@@ -329,7 +336,7 @@ def _render_charts_section(stats: dict[str, ModelStats]) -> str:
         "Source data: [Best Accuracy](#best-accuracy-f05--iou--05) (F0.5), [Latency tail](#latency-tail) (p50)\n\n"
         "### JSON schema compliance\n\n"
         "How cleanly each model's responses parsed. Below 1.0, the parser had to recover from markdown fences, unrequested object wrappers, or extra fields.\n\n"
-        "![JSON compliance per model](report_assets/compliance.svg)\n\n"
+        f"{_chat_only_chart(stats, 'JSON compliance per model', 'compliance.svg')}\n\n"
         "Source data: [Per-Model Detail](#per-model-detail) (`JSON compliance` field)\n\n"
         "### F1 by episode (heatmap)\n\n"
         "F1 score for each (model, episode) pair. Greener is more accurate. The no-ad episodes are excluded because they are PASS/FAIL negative controls with no F1.\n\n"
@@ -381,7 +388,7 @@ def _render_charts_section(stats: dict[str, ModelStats]) -> str:
         "Source data: [Detection rate by ad characteristic > By ad position](#by-ad-position) table\n\n"
         "### Parser stress (extraction-method usage)\n\n"
         "Heatmap of model (row) vs extraction method (column); each cell is the number of responses parsed that way. Columns are ordered by total usage. `json_array_direct` is the clean path; everything else is a recovery path taken because the model added markdown fences, wrapped the array in an object, or returned malformed JSON. Models near the top use the clean path most often and are easier to consume operationally.\n\n"
-        "![Parser stress heatmap](report_assets/parser_stress.svg)\n\n"
+        f"{_chat_only_chart(stats, 'Parser stress heatmap', 'parser_stress.svg')}\n\n"
         "Source data: [Parser stress test](#parser-stress-test) table\n"
     )
 
