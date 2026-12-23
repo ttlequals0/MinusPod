@@ -531,6 +531,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 (episode_data or {}).get('reprocess_requested_at')))
         transcribe_audio = transcribes_audio_on_request(
             reprocess_mode, (episode_data or {}).get('reprocess_source'))
+        use_publisher_transcript = publisher_assets and not transcribe_audio
         # Reset first: last_transcription_stats is a shared-singleton field (see
         # transcriber.Transcriber.__init__), so a stale value from an earlier
         # episode must not read as this run's outcome when transcription is skipped
@@ -540,7 +541,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         yt_run = None
         if is_youtube_feed(podcast_settings):
             yt_run = sb_stage.acquire(slug, episode_id, episode_url, podcast_settings,
-                                      episode_data, reprocess_mode, transcribe_audio)
+                                      episode_data, reprocess_mode)
             run_stats['sponsorblock'] = {'mode': yt_run.mode, 'segments': len(yt_run.markers),
                                          'note': yt_run.note}
             if yt_run.mode == 'sponsorblock' and not yt_run.segments:
@@ -585,7 +586,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 preacquired_audio=yt_run.audio_path if yt_run else None,
                 preloaded_segments=yt_run.segments if yt_run else None,
                 sparse=precise_cut_edges,
-                publisher_transcript=publisher_assets and not transcribe_audio)
+                publisher_transcript=use_publisher_transcript)
         finally:
             # Recorded even when _download_and_transcribe raises (OOM exhaustion),
             # so the failure handler's history row keeps the batch/retry/device
@@ -602,7 +603,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             run_stats['audio_analysis_skipped'] = True
         run_stats['transcript_source'] = transcribe_outcome.get(
             'transcript_source', 'none' if skip_transcription_active else 'whisper')
-        if publisher_assets and 'upstream_transcript' in transcribe_outcome:
+        if use_publisher_transcript and 'upstream_transcript' in transcribe_outcome:
             run_stats['upstream_transcript'] = transcribe_outcome['upstream_transcript']
         _check_cancel(cancel_event, slug, episode_id)
 

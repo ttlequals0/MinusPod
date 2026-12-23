@@ -236,7 +236,7 @@ def test_always_rejected_payload_stops_after_four_halvings_and_learns_nothing():
         jev_ask(_segments(200), model="m", fetcher=fetcher)
     assert caught.value is error
     assert fetcher.sizes == [200, 100, 50, 25, 12]
-    assert protocol._learned_caps == {}
+    assert protocol._learned_caps.get(("https://example.com/v1", "m")) is None
 
 
 @pytest.mark.parametrize("cls,status", [(RateLimitError, 429), (AuthenticationError, 401)])
@@ -256,7 +256,7 @@ def test_learned_cap_is_reused_by_later_calls():
 
 
 def test_configured_lower_cap_wins_over_learned_cap():
-    protocol._learned_caps[("https://example.com/v1", "m")] = (50, protocol._now())
+    protocol._learned_caps.set(("https://example.com/v1", "m"), 50)
     fetcher = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
     jev_ask(_segments(60), model="m", fetcher=fetcher, max_questions=20)
     assert fetcher.sizes == [20, 20, 20]
@@ -278,12 +278,12 @@ def test_limit_needing_more_than_four_halvings_raises():
     with pytest.raises(UnprocessableEntityError):
         jev_ask(_segments(200), model="m", fetcher=fetcher)
     assert fetcher.sizes == [200, 100, 50, 25, 12]
-    assert protocol._learned_caps == {}
+    assert protocol._learned_caps.get(("https://example.com/v1", "m")) is None
 
 
 def test_learned_cap_expires_after_an_hour(monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(protocol, "_now", lambda: clock[0])
+    monkeypatch.setattr(protocol._learned_caps, "_clock", lambda: clock[0])
     first = _Fetcher(64, lambda: _status_error(UnprocessableEntityError, 422))
     jev_ask(_segments(200), model="m", fetcher=first)
     clock[0] += protocol.LEARNED_CAP_TTL_SECONDS - 1

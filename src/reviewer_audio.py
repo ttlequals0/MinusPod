@@ -194,6 +194,22 @@ def _ask_probe(client, model, provider, kind, timeout):
     return getattr(response, 'content', '') or '', getattr(response, 'finish_reason', None)
 
 
+def _probe_round(client, model, provider, timeout):
+    """(heard, error): heard is False at the first wrong answer; error is set for an unusable answer."""
+    for kind in _probe_kinds():
+        answer, finish_reason = _ask_probe(client, model, provider, kind, timeout)
+        parsed = _parse_probe_answer(answer)
+        if parsed is None:
+            if finish_reason in ('length', 'max_tokens'):
+                return False, 'The model ran out of output tokens before answering'
+            if not answer.strip():
+                return False, 'The model returned an empty answer'
+            return False, "The model's answer was not SILENT or TONE"
+        if parsed != kind:
+            return False, None
+    return True, None
+
+
 def run_probe(db, route=None, client=None) -> dict:
     """Send silent or tone clips to the review route's model; store a heard, rejected or deaf result.
 
@@ -217,20 +233,10 @@ def run_probe(db, route=None, client=None) -> dict:
         client = client or llm_route.client_for_route(route)
         timeout = min(get_llm_timeout(provider, _slot(route)), PROBE_TIMEOUT_SECONDS)
         for round_no in range(1, PROBE_ROUNDS + 1):
-            mismatch = False
-            for kind in _probe_kinds():
-                answer, finish_reason = _ask_probe(client, model, provider, kind, timeout)
-                parsed = _parse_probe_answer(answer)
-                if parsed is None:
-                    if finish_reason in ('length', 'max_tokens'):
-                        return finish(STATE_ERROR, 'The model ran out of output tokens before answering')
-                    if not answer.strip():
-                        return finish(STATE_ERROR, 'The model returned an empty answer')
-                    return finish(STATE_ERROR, "The model's answer was not SILENT or TONE")
-                if parsed != kind:
-                    mismatch = True
-                    break
-            if not mismatch:
+            heard, error = _probe_round(client, model, provider, timeout)
+            if error:
+                return finish(STATE_ERROR, error)
+            if heard:
                 return finish(STATE_HEARD)
             if round_no < PROBE_ROUNDS:
                 logger.info('Reviewer audio probe: provider=%s model=%s mismatch in round %d, retrying',

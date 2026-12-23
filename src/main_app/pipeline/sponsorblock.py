@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from main_app.pipeline import common, keep_rules
 from main_app.pipeline.shared import audio_processor, db, sponsor_service, storage
-from reprocess_modes import FORCE_TRANSCRIBE_MODES
+from reprocess_modes import FORCE_TRANSCRIBE_MODES, transcribes_audio_on_request
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError
 from utils.json_fields import load_json_list
 from utils.language import get_pattern_language
@@ -156,13 +156,13 @@ def _add_note(note, tag) -> str:
     return f'{note},{tag}' if note else tag
 
 
-def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode,
-            transcribe_audio=False) -> YouTubeRun:
+def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode) -> YouTubeRun:
     """Get the audio, captions and SponsorBlock marks, and pick the run mode."""
     resolved = yt_settings.resolve_feed(db, podcast)
     video_id = _record_video_id(slug, episode_id, episode_url, episode_data)
     language = (podcast or {}).get('language_override')
     # Captions are skipped outright when the run must transcribe, so marks are named from their category.
+    transcribe_audio = transcribes_audio_on_request(reprocess_mode, (episode_data or {}).get('reprocess_source'))
     want_captions = resolved.captions_as_transcript and not transcribe_audio and (
         reprocess_mode in FORCE_TRANSCRIBE_MODES or not storage.get_transcript(slug, episode_id))
 

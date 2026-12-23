@@ -5,13 +5,13 @@ import logging
 import math
 import re
 import threading
-import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from openai import APIStatusError
 
 from systemone.spans import spans_from_probabilities
+from utils.ttl_cache import TTLCache
 
 INPUT_COST_PER_MTOK = 0.042
 CHOICE_PROBABILITY_SUM_TOLERANCE = 0.01
@@ -28,8 +28,8 @@ CONTEXT_OVERFLOW_RE = re.compile(
 )
 
 logger = logging.getLogger(__name__)
-_learned_caps: dict[tuple[str | None, str | None], tuple[int, float]] = {}
-_learned_caps_lock = threading.Lock()  # episodes run on several threads
+_learned_caps = TTLCache(LEARNED_CAP_TTL_SECONDS)
+_learned_caps_lock = threading.Lock()  # makes remember's read-then-write atomic across episode threads
 
 GUIDANCE = (
     "Each line of `transcript` is one segment of a podcast episode, prefixed "
@@ -210,35 +210,22 @@ def _request_chunks(payload: dict[str, Any], *, max_questions: int | None,
     return chunks
 
 
+def is_context_overflow(error):
+    return bool(CONTEXT_OVERFLOW_RE.search(f"{error} {error.body or ''}"))
+
+
 def _is_request_shape_error(error):
     if not isinstance(error, APIStatusError) or getattr(error, "status_code", None) not in REQUEST_SHAPE_STATUSES:
         return False
     # Context overflow depends on the window, not the question count; the adapter splits the window.
-    return not CONTEXT_OVERFLOW_RE.search(f"{error} {error.body or ''}")
-
-
-def _now():
-    return time.monotonic()
-
-
-def _live_cap(key):
-    entry = _learned_caps.get(key)
-    if entry is not None and _now() - entry[1] >= LEARNED_CAP_TTL_SECONDS:
-        del _learned_caps[key]
-        return None
-    return entry[0] if entry else None
-
-
-def _learned_cap(key):
-    with _learned_caps_lock:
-        return _live_cap(key)
+    return not is_context_overflow(error)
 
 
 def _remember_cap(key, cap):
     with _learned_caps_lock:
-        known = _live_cap(key)
+        known = _learned_caps.get(key)
         if known is None or cap < known:
-            _learned_caps[key] = (cap, _now())
+            _learned_caps.set(key, cap)
 
 
 def _call_chunks(payload, fetcher, *, request_kind, window_label, max_questions, max_request_bytes,
@@ -246,15 +233,14 @@ def _call_chunks(payload, fetcher, *, request_kind, window_label, max_questions,
     if fetcher is None:
         raise RuntimeError("a System One fetcher is required")
     cap_key = (getattr(fetcher, "url", None), payload.get("model"))
-    caps = [cap for cap in (max_questions, _learned_cap(cap_key)) if cap is not None]
+    caps = [cap for cap in (max_questions, _learned_caps.get(cap_key)) if cap is not None]
     cap = min(caps) if caps else None
 
     def chunk_questions(questions):
         return _request_chunks({**payload, "questions": questions}, max_questions=cap,
                                max_request_bytes=max_request_bytes, max_choice_options=max_choice_options)
 
-    chunks = _request_chunks(payload, max_questions=cap, max_request_bytes=max_request_bytes,
-                             max_choice_options=max_choice_options)
+    chunks = chunk_questions(payload.get("questions"))
     answers = {}
     input_usage = []
     output_usage = []
@@ -272,10 +258,9 @@ def _call_chunks(payload, fetcher, *, request_kind, window_label, max_questions,
         if deadline_at is not None:
             kwargs["deadline_at"] = deadline_at
         if window_label is not None:
-            if halvings:
-                kwargs["window_label"] = f"{window_label}:r{halvings}:{index + 1}/{len(chunks)}"  # unique per re-chunk
-            else:
-                kwargs["window_label"] = f"{window_label}:{index + 1}/{len(chunks)}" if len(chunks) > 1 else window_label
+            generation = f":r{halvings}" if halvings else ""  # unique per re-chunk
+            kwargs["window_label"] = (f"{window_label}{generation}:{index + 1}/{len(chunks)}"
+                                      if halvings or len(chunks) > 1 else window_label)
         try:
             body = fetcher(chunk, **kwargs)
         except APIStatusError as error:
