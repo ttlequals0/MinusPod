@@ -2319,14 +2319,14 @@ Historical data preserved; excluded from headline rankings.
 
 - `anthropic/claude-fable-5.2`: F1 0.908, cost $0.9581/ep
 - `anthropic/claude-opus-5.6`: F1 0.896, cost $0.5266/ep
-- `nvidia/nemotron-3.5-lightning:free`: F1 0.000, cost $0.0000/ep
+- `nvidia/nemotron-3.5-lightning:free`: F1 0.000, cost $0.0000/ep (!) truncated 68%
 
 ## Methodology
 
 Settings for reproducing this run. The benchmark sends the same prompts MinusPod sends in production (same system prompt, sponsor list, and windowing), so the F1 numbers apply to production accuracy decisions. Cost is recomputed at report time from token counts against the active pricing snapshot, so all rows compare at the same prices.
 
 - Trials per (model, episode): **5**, temperature 0.0
-- max_tokens: 4096 (matches MinusPod production)
+- max_tokens: 4096 (matches MinusPod production). Rows flagged `max_tokens N` had their cut-off calls rerun at N
 - response_format: json_object (with prompt-injection fallback when provider rejects native). In json_object mode chat models also get production's list instruction, which asks for the array under an `ads` key
 - Window size: 10 min, overlap: 3 min (imported from MinusPod's create_windows)
 - Pricing snapshot: 2026-12-22T20:31:15.372341Z
@@ -2561,7 +2561,7 @@ The `initial_prompt` seeded a sponsor vocabulary so Whisper spelled sponsors con
 
 ## Run Metadata
 
-- Report generated: 2026-12-23T18:51:49Z
+- Report generated: 2026-12-23T19:12:34Z
 - Unique work units (current state, last-write-wins after retries): 46530
 - Raw rows in calls.jsonl: 50489 (3959 superseded by later retries; kept for audit)
 - Successful: 45303

@@ -4,7 +4,7 @@ from __future__ import annotations
 from benchmark import report
 from benchmark.metrics import FENCED_METHOD, refine_extraction_method
 from benchmark.report.aggregate import ModelStats, relabel_fenced
-from benchmark.report.sections import _compliance_cell, _reliability_flags
+from benchmark.report.sections import _compliance_cell, _reliability_flags, _render_deprecated
 from benchmark.storage import append_jsonl, append_response
 
 CALL_RECORD_TEMPLATE = {
@@ -187,3 +187,8 @@ def test_rerun_row_replaces_the_truncated_row_in_the_report(tmp_path, minimal_cf
     after = _row(_render(tmp_path / "b", minimal_cfg, ep, pricing_snapshot, rows + rerun), "thinker")
     assert "(!) truncated 25%" in after
     assert "(!) max_tokens 16384 on 100% of calls" in after
+
+
+def test_deprecated_line_carries_the_truncated_flag():
+    out = _render_deprecated({"m": _stats(model="m", call_count=100, truncated_count=68)})
+    assert "(!) truncated 68%" in out

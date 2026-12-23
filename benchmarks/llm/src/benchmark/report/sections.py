@@ -550,7 +550,8 @@ def _render_deprecated(stats: dict[str, ModelStats]) -> str:
     lines.append("Historical data preserved; excluded from headline rankings.")
     lines.append("")
     for s in stats.values():
-        lines.append(f"- `{s.model}`: F1 {_avg_f1(s):.3f}, cost {_cost_label(s)}/ep")
+        flags = _reliability_flags(s)
+        lines.append(f"- `{s.model}`: F1 {_avg_f1(s):.3f}, cost {_cost_label(s)}/ep" + (f" {flags}" if flags else ""))
     return "\n".join(lines)
 
 
@@ -561,7 +562,7 @@ def _render_methodology(cfg, episodes, *, pricing_snapshot: pricing.PricingSnaps
         "Settings for reproducing this run. The benchmark sends the same prompts MinusPod sends in production (same system prompt, sponsor list, and windowing), so the F1 numbers apply to production accuracy decisions. Cost is recomputed at report time from token counts against the active pricing snapshot, so all rows compare at the same prices.",
         "",
         f"- Trials per (model, episode): **{cfg.run.trials}**, temperature {cfg.run.temperature}",
-        "- max_tokens: 4096 (matches MinusPod production)",
+        "- max_tokens: 4096 (matches MinusPod production). Rows flagged `max_tokens N` had their cut-off calls rerun at N",
         f"- response_format: {cfg.run.response_format} (with prompt-injection fallback when provider rejects native). In json_object mode chat models also get production's list instruction, which asks for the array under an `ads` key",
         "- Window size: 10 min, overlap: 3 min (imported from MinusPod's create_windows)",
         f"- Pricing snapshot: {pricing_snapshot.captured_at}",
