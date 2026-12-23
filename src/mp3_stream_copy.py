@@ -569,13 +569,16 @@ def copy_mp3(source_path, output_path, cuts, barriers=(), replacement_path=None,
             indices = []
             for edge, edge_locked in (('start', start_locked), ('end', end_locked)):
                 sample = cut[edge] * stream.rate
+                inward = (bisect.bisect_left(boundaries, sample) if edge == 'start'
+                          else bisect.bisect_right(boundaries, sample) - 1)
                 if edge_locked:
-                    indices.append(bisect.bisect_left(boundaries, sample) if edge == 'start'
-                                   else bisect.bisect_right(boundaries, sample) - 1)
+                    indices.append(inward)
                     continue
                 upper = bisect.bisect_left(boundaries, sample)
                 candidates = range(max(0, upper - 1), min(len(boundaries), upper + 1))
-                indices.append(min(candidates, key=lambda i: abs(boundaries[i] - sample)))
+                nearest = min(candidates, key=lambda i: abs(boundaries[i] - sample))
+                moved = sorted((cut[edge], boundaries[nearest] / stream.rate))
+                indices.append(inward if overlaps_any_span(barriers, *moved) else nearest)
             lo, hi = indices
             if hi <= lo and (start_locked or end_locked):
                 raise CopyUnavailable('Locked MP3 cut shorter than a frame')
@@ -587,8 +590,6 @@ def copy_mp3(source_path, output_path, cuts, barriers=(), replacement_path=None,
                 raise CopyUnavailable('Short kept MP3 span')
             start = boundaries[lo] / stream.rate
             end = (stream.decoded_samples if hi == count else boundaries[hi]) / stream.rate
-            if overlaps_any_span(barriers, start, end):
-                raise CopyUnavailable('Snapped MP3 cut crosses protected audio')
             snapped.append(dict(cut, start=start, end=end, replacement_duration=0.0))
             intervals.append((lo + first, hi + first))
             previous = hi
@@ -601,7 +602,7 @@ def copy_mp3(source_path, output_path, cuts, barriers=(), replacement_path=None,
                 raise CopyUnavailable('Insufficient final retained audio')
             trailing = stream.decoded_samples - boundaries[previous]
             tail_end = stream.decoded_samples / stream.rate
-            if overlaps_any_span(barriers, snapped[-1]['start'], tail_end):
+            if cuts[-1]['end'] < tail_end and overlaps_any_span(barriers, cuts[-1]['end'], tail_end):
                 raise CopyUnavailable('Snapped MP3 cut crosses protected audio')
             lo_f, _hi_f = intervals[-1]
             intervals[-1] = (lo_f, len(stream.frames))

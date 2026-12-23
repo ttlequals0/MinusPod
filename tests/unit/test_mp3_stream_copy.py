@@ -102,15 +102,25 @@ def test_failed_payload_proof_leaves_requested_cuts_and_output_unchanged(source,
     assert output.read_bytes() == existing
 
 
-def test_snapped_cut_cannot_cross_protected_audio(source, tmp_path):
+def test_cut_snaps_inward_beside_protected_audio(source, tmp_path):
     output = tmp_path / 'output.mp3'
     stream = _scan(source)
     index = round((20 * stream.rate + stream.skip) / stream.samples)
     snapped = (index * stream.samples - stream.skip) / stream.rate
     requested = snapped - .002
-    assert copy_mp3(str(source), str(output), [{'start': 10, 'end': requested}],
-                    barriers=[{'start': requested + .001, 'end': requested + 1}]) is None
-    assert not output.exists()
+    applied = copy_mp3(str(source), str(output), [{'start': 10, 'end': requested}],
+                       barriers=[{'start': requested + .001, 'end': requested + 1}])
+    assert applied[0]['end'] == pytest.approx(snapped - stream.samples / stream.rate)
+    requested = snapped + .002
+    applied = copy_mp3(str(source), str(output), [{'start': requested, 'end': 30}],
+                       barriers=[{'start': requested - 1, 'end': requested - .001}])
+    assert applied[0]['start'] == pytest.approx(snapped + stream.samples / stream.rate)
+
+
+@pytest.mark.parametrize('end,hold', [(30, (22, 28)), (30, (25, 40)), (90, (80, 91))])
+def test_cut_overlapping_a_held_span_is_copied(source, tmp_path, end, hold):
+    assert copy_mp3(str(source), str(tmp_path / 'output.mp3'), [{'start': 20, 'end': end}],
+                    barriers=[{'start': hold[0], 'end': hold[1]}]) is not None
 
 
 def test_crc_known_vector():
@@ -395,6 +405,13 @@ def test_final_cut_with_locked_end_short_of_the_stream_is_still_refused(source, 
     assert copy_mp3(str(source), str(output), [{'start': 60, 'end': _end_two_frames_short(source)}],
                     locked=[(False, True)]) is None
     assert output.read_bytes() == existing
+
+
+def test_held_span_inside_the_final_cut_allows_the_extension(source, tmp_path):
+    applied = copy_mp3(str(source), str(tmp_path / 'output.mp3'),
+                       [{'start': 60, 'end': _end_two_frames_short(source)}], barriers=[{'start': 65, 'end': 70}])
+    stream = _scan(source)
+    assert applied[0]['end'] == stream.decoded_samples / stream.rate
 
 
 def test_barrier_in_the_trailing_sub_warmup_tail_refuses_the_extension(source, tmp_path):

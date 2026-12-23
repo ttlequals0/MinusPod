@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- MP3 stream copy no longer re-encodes an episode because a cut overlaps a held span, or because rounding a cut edge to the nearest frame would reach into kept or held audio. That edge snaps inward instead.
+
 ## [2.105.7] - 2026-12-22
 
 ### Added
