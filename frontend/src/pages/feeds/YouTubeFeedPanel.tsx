@@ -203,7 +203,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             title={demoTitle}
             onChange={setBool('ytCaptionsOverride')}
           >
-            Use YouTube captions instead of transcribing the audio when they exist.
+            Use YouTube captions instead of transcribing the audio when they exist. Reprocess with AI always transcribes the audio.
           </GlobalOverrideRow>
           <GlobalOverrideRow
             label="Private"

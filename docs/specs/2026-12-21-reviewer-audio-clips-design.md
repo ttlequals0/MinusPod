@@ -66,7 +66,8 @@ the candidate to the request.
   third-party audio ships. Prompt: "Is this audio clip SILENT or does it
   contain a TONE? Answer with one word: SILENT or TONE." Each probe sends
   three clips, chosen at random with at least one of each kind, and needs all
-  three answers right. A model that ignores the part, or gives the same word
+  three answers right. A wrong answer starts one more round of three, and
+  deaf is stored only when both rounds have a wrong answer. A model that ignores the part, or gives the same word
   every time, cannot pass. Answers are parsed leniently: case and punctuation
   are ignored, and an answer holding exactly one of the two words counts. The
   probe allows 2048 output tokens so a thinking model can finish. Beep
@@ -77,7 +78,7 @@ the candidate to the request.
 | Outcome | Meaning | Cached |
 |---|---|---|
 | `heard` | Accepted and all three answers right | Yes |
-| `deaf` | Accepted, an answer, at least one wrong | Yes, treated as unsupported |
+| `deaf` | Accepted, and a wrong answer in both of two rounds | Yes, treated as unsupported |
 | `rejected` | 4xx naming the audio or content part | Yes |
 | `error` | Timeout, 5xx, 429, network, auth, or an answer that is not SILENT or TONE | No, shown as unknown, retried next trigger |
 
@@ -87,8 +88,8 @@ the candidate to the request.
   model, the Test action, and lazily before the first use after a restart.
   Never per episode.
 - Stored in the settings table as one JSON value, keyed by provider, base URL
-  and model, with `checkedAt` and a 7 day TTL, after which the next use
-  re-probes. Cost: two calls of about 1 s of audio each, a few hundred input
+  and model, with `checkedAt` and a 7 day TTL (1 day for `deaf`), after which the next use
+  re-probes. Cost: three clips of about 1.6 s each per round, at most two rounds, a few hundred input
   tokens, billed as normal input.
 - Runtime: a real call rejected with a 4xx naming the audio part is retried
   once as text only, the key is marked `rejected`, and later candidates in the
@@ -231,7 +232,7 @@ settings help.
    duration estimate above, label cost approximate, and revisit once the
    first model is measured.
 2. The probe costs billable tokens on a paid route.
-   Recommended: accept; three tiny calls per trigger and a 7 day TTL.
+   Recommended: accept; three tiny calls per round, at most two rounds, and a 7 day TTL (1 day for deaf).
 3. Reviewer calibration may shift with the prompt paragraph. Recommended: gate
    the release on the calibration replay, not on feel.
 4. Per-episode cap of 1800 s may be too low for a very long episode.

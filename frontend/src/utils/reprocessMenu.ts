@@ -17,7 +17,7 @@ const DEFAULT_COPY: ReprocessMenuCopy = {
   },
   full: {
     subtitle: 'Skip patterns, AI only',
-    tooltip: 'Skip patterns; AI analyzes everything fresh',
+    tooltip: 'Skip patterns and transcribe the audio again; AI analyzes everything fresh',
   },
   redetect: {
     subtitle: 'Keep transcript, re-cut',
@@ -33,7 +33,7 @@ const YOUTUBE_COPY: ReprocessMenuCopy = {
   full: {
     title: 'Reprocess with AI',
     subtitle: 'Marks + AI, skip patterns',
-    tooltip: 'Run AI detection on this episode even when SponsorBlock has marks. Learned patterns are skipped and the marks are still cut.',
+    tooltip: 'Run AI detection on this episode even when SponsorBlock has marks. The audio is transcribed again and captions are not used. Learned patterns are skipped and the marks are still cut.',
   },
   redetect: {
     subtitle: 'Keep transcript, add AI detection',

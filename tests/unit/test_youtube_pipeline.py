@@ -47,7 +47,8 @@ def _pass_through_ads(slug, episode_id, ads_to_remove, *a, **k):
 
 def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, episode_row=None, captions=True,
          saved_transcript=False, download_error=None, fetch_result=..., info=None, transcribe_fallback=True,
-         retained=False, caption_file=None, reprocess_mode=None, pattern_hits=()):
+         retained=False, caption_file=None, reprocess_mode=None, pattern_hits=(), reprocess_source=None,
+         forced_done=False):
     """Drive process_episode for a YouTube feed; extra mocks land in _run.extras."""
     podcast = dict(PODCAST, yt_llm_on_top_override=1 if llm_on_top else None)
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-test-')
@@ -62,7 +63,8 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, epis
             db.get_episode.return_value = episode_row or {'episode_id': 'ep1', 'status': 'pending',
                                                            'sb_state': 'probing',
                                                            'youtube_video_id': 'vid000000001',
-                                                           'reprocess_mode': reprocess_mode}
+                                                           'reprocess_mode': reprocess_mode,
+                                                           'reprocess_source': reprocess_source}
             db.get_podcast_cue_settings_overrides.return_value = {}
             db.get_setting.side_effect = lambda key: 'false'
             db.get_setting_bool.side_effect = lambda key, default=False: key == 'youtube_ytdlp_auto_update'
@@ -97,6 +99,7 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, epis
                        side_effect=lambda slug, ep, path, segs, *a, **k: (segs, [], []))
             fetch_captions = p(sb_stage.download, 'fetch_captions', return_value=caption_file)
             p(sb_stage, 'get_pattern_language', return_value='en')
+            p(transcribe, '_forced_transcription_already_done', return_value=forced_done)
             p(common, '_copy_retained_original_to_temp', return_value=audio)
             p(sb_stage.captions, 'load_segments', return_value=SEGMENTS if captions else [])
             p(sb_stage.sponsorblock, 'is_unreachable', return_value=False)
@@ -977,3 +980,75 @@ def test_youtube_passthrough_settles_exactly_once_through_process_episode():
         assert processing.process_episode('yt-feed', 'ep1', 'https://www.youtube.com/watch?v=vid000000001') is True
     assert pt.call_args.kwargs['preacquired_audio'] == '/a.mp3'
     after.assert_called_once()
+
+
+def _saved_source(db):
+    return db.save_processing_assets.call_args.args[2]['transcript_source']
+
+
+def test_caption_run_stores_youtube_captions_as_the_transcript_source():
+    ok, whisper, *_ = _run([], reprocess_mode='reprocess')
+    assert ok is True
+    whisper.assert_not_called()
+    assert _saved_source(_run.extras['db']) == 'youtube_captions'
+
+
+@pytest.mark.parametrize('transcribe_fallback', [True, False])
+def test_user_full_reprocess_transcribes_the_audio_instead_of_using_captions(transcribe_fallback):
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='full', transcribe_fallback=transcribe_fallback)
+    assert ok is True
+    whisper.assert_called_once()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is False
+    assert _saved_source(_run.extras['db']) is None
+
+
+def test_user_full_reprocess_with_retained_audio_does_not_fetch_captions():
+    ok, whisper, *_ = _run([], reprocess_mode='full', retained=True, caption_file='/tmp/c.json3')
+    assert ok is True
+    _run.extras['fetch_captions'].assert_not_called()
+    whisper.assert_called_once()
+
+
+def test_user_full_reprocess_with_no_marks_and_fallback_off_still_transcribes():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run(
+        [], reprocess_mode='full', transcribe_fallback=False)
+    assert ok is True
+    whisper.assert_called_once()
+    assert after.call_args.args[2].mode == 'llm'
+
+
+def test_reprocess_mode_still_uses_captions_on_a_youtube_feed():
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='reprocess')
+    assert ok is True
+    whisper.assert_not_called()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is True
+
+
+@pytest.mark.parametrize('source', ['policy', 'jit', 'degraded'])
+def test_automatic_full_rerun_still_uses_captions(source):
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='full', reprocess_source=source)
+    assert ok is True
+    whisper.assert_not_called()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is True
+    assert _saved_source(_run.extras['db']) == 'youtube_captions'
+
+
+def test_retry_of_a_user_full_request_reuses_the_saved_transcript():
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='full', saved_transcript=True, forced_done=True,
+                           episode_row={'episode_id': 'ep1', 'status': 'pending', 'sb_state': 'probing',
+                                        'youtube_video_id': 'vid000000001', 'reprocess_mode': 'full',
+                                        'reprocess_source': None, 'reprocess_requested_at': '2026-01-01T00:00:00Z'})
+    assert ok is True
+    whisper.assert_not_called()
+    _run.extras['db'].clear_episode_details.assert_not_called()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is False
+
+
+def test_llm_reprocess_over_a_caption_transcript_is_still_accepted():
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='llm', saved_transcript=True, retained=True,
+                           episode_row={'episode_id': 'ep1', 'status': 'pending', 'sb_state': 'probing',
+                                        'youtube_video_id': 'vid000000001', 'reprocess_mode': 'llm',
+                                        'transcript_source': 'youtube_captions'})
+    assert ok is True
+    whisper.assert_not_called()
+    _run.extras['db'].clear_episode_details.assert_not_called()

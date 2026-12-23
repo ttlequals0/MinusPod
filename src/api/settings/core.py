@@ -990,7 +990,7 @@ def get_settings():
 @limiter.limit('10 per hour')
 @log_request
 def test_reviewer_audio():
-    """Probe the review route's model with three silent or tone clips and return the reviewerAudioProbe object."""
+    """Probe the review route's model with silent or tone clips, up to two rounds of three, and return the reviewerAudioProbe object."""
     try:
         probe = reviewer_audio.run_probe(get_database())
     except Exception as e:
