@@ -12,6 +12,7 @@ import pytest
 from benchmark import llm, report, runner
 from benchmark.config import ModelConfig, ProviderConfig
 from benchmark.pricing import ModelPrice, PricingSnapshot
+from benchmark.report.aggregate import _aggregate
 from benchmark.storage import append_jsonl, read_jsonl
 
 from .test_report import CALL_RECORD_TEMPLATE
@@ -193,3 +194,14 @@ def test_decision_row_marked_and_compliance_not_applicable(tmp_path, minimal_cfg
     only = _render(tmp_path / "only", _decision_cfg(minimal_cfg, client), make_episode, pricing_snapshot, [("dm", None)])
     assert "report_assets/compliance.svg" not in only and "report_assets/parser_stress.svg" not in only
     assert "every model in this roster is a decision model" in only
+
+
+def test_cost_per_episode_is_a_mean_over_episodes(tmp_path, minimal_cfg, make_episode, pricing_snapshot):
+    calls = tmp_path / "calls.jsonl"
+    for i, ep in enumerate(("ep-001", "ep-002", "ep-003")):
+        append_jsonl(calls, {**CALL_RECORD_TEMPLATE, "call_id": f"c{i}", "episode_id": ep,
+                             "input_tokens": 1_000_000, "output_tokens": 0})
+    by_model, _ = _aggregate(list(read_jsonl(calls)), [make_episode(ep, n_windows=1) for ep in ("ep-001", "ep-002", "ep-003")],
+                             pricing_snapshot=pricing_snapshot)
+    assert by_model["m1"].total_episode_cost == pytest.approx(3.0)
+    assert by_model["m1"].corpus_pass_cost == pytest.approx(9.0)

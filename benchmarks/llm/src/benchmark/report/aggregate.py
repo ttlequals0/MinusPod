@@ -109,6 +109,8 @@ class ModelStats:
     no_ad_pass: dict[str, bool] = field(default_factory=dict)
     no_ad_fp_count: dict[str, int] = field(default_factory=dict)
     total_episode_cost: float = 0.0
+    corpus_pass_cost: float = 0.0  # one trial over every episode
+    tp_per_pass: float = 0.0
     p50_call_latency_ms: float = 0.0
     p90_call_latency_ms: float = 0.0
     p95_call_latency_ms: float = 0.0
@@ -158,7 +160,7 @@ class ModelStats:
 
     @property
     def cost_per_tp(self) -> float | None:
-        return self.total_episode_cost / self.tp_total if self.tp_total > 0 else None
+        return self.corpus_pass_cost / self.tp_per_pass if self.tp_per_pass > 0 else None
 
     @property
     def tokens_per_detected_ad(self) -> float | None:
@@ -401,6 +403,7 @@ def _aggregate(
     models_seen: set[str] = set(me_by_model) | set(response_times_per_model) | native_models
     for model in sorted(models_seen):
         ms = ModelStats(model=model)
+        priced_episodes = 0
         all_start_maes: list[float] = []
         all_end_maes: list[float] = []
         all_start_biases: list[float] = []
@@ -416,6 +419,8 @@ def _aggregate(
             if s.trial_recalls:
                 ms.recall_per_episode[ep_id] = statistics.fmean(s.trial_recalls)
             ms.tp_total += sum(s.trial_tps)
+            if s.trial_tps:
+                ms.tp_per_pass += statistics.fmean(s.trial_tps)
             ms.fp_total += sum(s.trial_fps)
             ms.fn_total += sum(s.trial_fns)
             all_start_maes.extend(s.trial_start_maes)
@@ -431,6 +436,13 @@ def _aggregate(
                 ms.input_episode_cost += in_mean
                 ms.output_episode_cost += out_mean
                 ms.total_episode_cost += in_mean + out_mean
+                priced_episodes += 1
+        # The loop summed episode means; divide so the figure is per episode, as labelled.
+        if priced_episodes:
+            ms.corpus_pass_cost = ms.total_episode_cost
+            ms.input_episode_cost /= priced_episodes
+            ms.output_episode_cost /= priced_episodes
+            ms.total_episode_cost /= priced_episodes
         if all_start_maes:
             ms.boundary_start_mae = statistics.fmean(all_start_maes)
             ms.boundary_end_mae = statistics.fmean(all_end_maes)
@@ -453,6 +465,7 @@ def _aggregate(
                 by_episode[episode_id].append(float(cost))
             ms.total_episode_cost = statistics.fmean(
                 statistics.fmean(costs) for costs in by_episode.values())
+            ms.corpus_pass_cost = ms.total_episode_cost * len(by_episode)
             if all(row['native_accounting']['cost_source'] == 'estimated' for row in native_records):
                 ms.input_episode_cost = ms.total_episode_cost
                 ms.output_episode_cost = 0.0
