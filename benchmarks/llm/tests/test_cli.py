@@ -115,3 +115,20 @@ def test_preview_honors_include_errored(tmp_path, minimal_cfg, make_episode):
 
     units, skipped = cli._preview(minimal_cfg, [ep], paths=paths, system_prompt="S", include_errored=True)
     assert (len(units), skipped) == (1, 1)
+
+
+def test_preview_honors_include_truncated(tmp_path, minimal_cfg, make_episode):
+    ep = make_episode(n_windows=1)
+    hashes = runner_mod.precompute_prompt_hashes(minimal_cfg, [ep], system_prompt="S")
+    calls = tmp_path / "calls.jsonl"
+    with calls.open("w") as f:
+        for trial in (0, 1):
+            h = hashes[("m1", ep.ep_id, trial, 0)]
+            rec = _call_record("m1", ep.ep_id, trial, 0, h, error=False)
+            f.write(json.dumps({**rec, "truncated": trial == 0}) + "\n")
+    paths = runner_mod.RunPaths(
+        calls_jsonl=calls, episode_results_jsonl=tmp_path / "e.jsonl",
+        responses_dir=tmp_path / "responses", prompts_dir=tmp_path / "prompts",
+    )
+    units, skipped = cli._preview(minimal_cfg, [ep], paths=paths, system_prompt="S", include_truncated=True)
+    assert (len(units), skipped) == (1, 1)

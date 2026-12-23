@@ -1,6 +1,8 @@
 """Accuracy + JSON compliance metrics for benchmark calls."""
 from __future__ import annotations
 
+import json
+import re
 import statistics
 from dataclasses import dataclass, field
 
@@ -190,6 +192,33 @@ def no_ad_score(per_window_predictions: list[list[tuple[float, float]]]) -> NoAd
 
 # The shape production's json_object list instruction asks for.
 ENVELOPE_METHOD = "json_object_ads_key"
+
+# Valid JSON wrapped in a markdown code fence.
+FENCED_METHOD = "markdown_code_block"
+
+# A whole response that is one fenced block: optional "json" tag, closing fence last.
+_WHOLE_FENCE_RE = re.compile(r"\A\s*```(?:json)?[ \t]*\n?(.*?)\s*```\s*\Z", re.DOTALL)
+
+
+def refine_extraction_method(extraction_method: str | None, response_text: str | None) -> str | None:
+    """Label a fenced JSON object as a fence, not as a regex rescue.
+
+    The app's parser only recognises a fence around a bare array. A fenced
+    ``{"ads": [...]}``, the shape the json_object instruction asks for, falls through to
+    its array scan and comes back as ``regex_json_array``, the label for JSON dug out of
+    surrounding prose. When the whole response is one fenced block of valid JSON, the
+    response was clean apart from the fence.
+    """
+    if extraction_method != "regex_json_array" or not response_text:
+        return extraction_method
+    match = _WHOLE_FENCE_RE.match(response_text)
+    if not match:
+        return extraction_method
+    try:
+        json.loads(match.group(1))
+    except ValueError:
+        return extraction_method
+    return FENCED_METHOD
 
 
 def compliance_score(extraction_method: str | None, *, envelope_requested: bool = False) -> float:

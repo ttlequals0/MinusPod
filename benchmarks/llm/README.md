@@ -95,7 +95,10 @@ benchmark refresh-pricing                  # fetch a fresh pricing snapshot
 benchmark run                              # auto-fill all gaps, regenerate report
 benchmark run --dry-run                    # preview what would run, no API calls
 benchmark run --retry-errors               # also retry calls recorded with error
+benchmark run --retry-truncated            # also rerun calls cut off at max_tokens
 ```
+
+`--retry-truncated` reruns a unit only while its latest record is truncated, and `max_tokens` under `[run]` sets the output cap for the rerun. Each new call records the cap it ran with, and the report flags models whose calls ran above the app default. The two retry switches can be combined.
 
 `benchmark run` always reads `[[models]]` from `benchmark.toml` and `data/corpus/` for episodes. To restrict scope, edit the config (set `deprecated = true`; `router = true` labels a router row `(router)` in the report) or move episode directories. There are no `--model` or `--episode` filters.
 

@@ -29,7 +29,7 @@
 | **Cost / episode** | USD | lower is better | Average dollars per episode at the current pricing snapshot. Recomputed from token counts so all rows compare at the same prices regardless of when the call ran. |
 | **F1 / $** | ratio | higher is better | F1 divided by cost-per-episode. Cheap accurate models score highest. Free-tier models (when the roster has any) are rank-listed separately because the ratio is undefined. |
 | **p50 / p95 latency** | seconds | lower is better, with caveats | Median (p50) and tail (p95) wall-clock response time. **Note**: for models routed through OpenRouter (everything except `claude-*`), this includes OpenRouter's queueing and upstream-provider latency, not just the model itself. Treat as a load/availability indicator, not a model-quality signal. |
-| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. Calls made in json_object mode ask for `{"ads": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |
+| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. A response cut off at max_tokens is left out of this score and counted under the truncated flag. Calls made in json_object mode ask for `{"ads": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |
 | **No-ad episode** | PASS / FAIL | PASS desired | Negative-control test on the 2 episode(s) verified to contain no ads (`ep-ai-cloud-essentials-e8dc897fbd6b`, `ep-oxide-and-friends-ce789ff5b62e`). PASS = zero predictions across all 16 of their windows. FAIL = the model false-positived on a non-ad segment, with the FP count shown. |
 | **F1 stdev** | 0 to 1 | lower means more consistent | Standard deviation of F1 across the 17 ad-bearing episodes. High stdev = inconsistent across content types. |
 | **Moderation blocked** | 0 to 100% | 0 desired | Share of attempted calls the provider refused on content grounds. Refused windows never reach scoring, so any non-zero value means that model's F1 was computed on a subset of the corpus and is not comparable to an unblocked row. |
@@ -49,49 +49,49 @@
 
 ### Best Accuracy (F0.5 @ IoU >= 0.5)
 
-Models ranked by F0.5 (precision weighted 2x recall) against human-verified ground truth. MinusPod cuts what it flags, so a false positive (cutting real content) costs more than a false negative (leaving an ad in), and F0.5 penalizes it more. A model shares the tier above it unless it scores consistently lower across the same episodes (paired one-sided t-test, 95%). Models that trade wins episode to episode share a tier, so order within a tier is not meaningful on this 17-episode corpus. Flags caveat a model without changing its rank.
+Models ranked by F0.5 (precision weighted 2x recall) against human-verified ground truth. MinusPod cuts what it flags, so a false positive (cutting real content) costs more than a false negative (leaving an ad in), and F0.5 penalizes it more. A model shares the tier above it unless it scores consistently lower across the same episodes (paired one-sided t-test, 95%). Models that trade wins episode to episode share a tier, so order within a tier is not meaningful on this 17-episode corpus. Flags caveat a model without changing its rank. `truncated N%` is the share of calls cut off at max_tokens, which score as no ads found. `fenced JSON` and `brittle JSON` both mean JSON compliance is under 0.90. Fenced means the only fault is a markdown code fence around valid JSON, which the parser reads. Brittle covers every other kind of recovery. `max_tokens N on P% of calls` means those calls were cut off and rerun with a higher output cap than the app's default. The row describes an install that raises the detection token limit.
 
 | Tier | Model | F0.5 | 95% CI | Precision | Recall | F1 | Cost / episode | p50 latency | JSON compliance | Flags |
 |------|-------|------|--------|-----------|--------|----|----------------|-------------|-----------------|-------|
 | A | `claude-opus-5-6` | 0.920 | +/-0.082 | 0.917 | 0.967 | 0.929 | $0.4879 | 1.0s | 1.00 |  |
+| A | `nvidia/nemotron-3.5-super-vl` | 0.892 | +/-0.070 | 0.893 | 0.911 | 0.895 | $0.0294 | 4.3s | 1.00 | (!) max_tokens 16384 on 28% of calls |
+| A | `google/gemini-4-neon` | 0.884 | +/-0.094 | 0.879 | 0.939 | 0.896 | $0.4879 | 10.1s | 1.00 | (!) max_tokens 16384 on 8% of calls |
 | A | `anthropic/claude-sonnet-5.6` | 0.883 | +/-0.098 | 0.882 | 0.923 | 0.889 | $0.2601 | 2.5s | 1.00 |  |
 | A | `claude-fable-5-2` | 0.878 | +/-0.092 | 0.874 | 0.929 | 0.889 | $1.0624 | 1.8s | 1.00 |  |
-| B | `claude-haiku-4-5-20251001` | 0.864 | +/-0.101 | 0.855 | 0.950 | 0.882 | $0.0928 | 0.5s | 0.40 | (!) brittle JSON |
-| B | `google/gemini-helium` | 0.859 | +/-0.111 | 0.859 | 0.890 | 0.864 | $0.2317 | 6.6s | 0.98 |  |
+| A | `meta/muse-spark-1.3` | 0.874 | +/-0.099 | 0.872 | 0.906 | 0.880 | $0.1705 | 6.4s | 1.00 | (!) max_tokens 16384 on 5% of calls |
+| B | `claude-haiku-4-5-20251001` | 0.864 | +/-0.101 | 0.855 | 0.950 | 0.882 | $0.0928 | 0.5s | 0.60 | (!) fenced JSON |
+| B | `google/gemini-helium` | 0.859 | +/-0.111 | 0.859 | 0.890 | 0.864 | $0.2317 | 6.6s | 1.00 |  |
 | B | `google/gemini-3.8-flash` | 0.854 | +/-0.097 | 0.852 | 0.891 | 0.861 | $0.1270 | 7.1s | 1.00 |  |
-| B | `google/gemini-4-neon` | 0.851 | +/-0.128 | 0.862 | 0.830 | 0.839 | $0.4799 | 10.1s | 0.93 |  |
-| B | `qwen/qwen4-35b-a3b` | 0.840 | +/-0.105 | 0.833 | 0.916 | 0.856 | $0.0025 | 1.4s | 0.99 |  |
+| B | `qwen/qwen4-35b-a3b` | 0.840 | +/-0.105 | 0.833 | 0.916 | 0.856 | $0.0025 | 1.4s | 1.00 |  |
 | B | `anthropic/claude-haiku-5.5` | 0.838 | +/-0.107 | 0.826 | 0.934 | 0.860 | $0.0144 | 2.2s | 1.00 |  |
 | B | `google/gemini-3.5-flash-lite` | 0.837 | +/-0.108 | 0.831 | 0.916 | 0.852 | $0.0259 | 0.9s | 1.00 |  |
+| B | `mistralai/mistral-large-4-0` | 0.836 | +/-0.099 | 0.829 | 0.905 | 0.852 | $0.1274 | 11.9s | 1.00 | (!) max_tokens 16384 on 32% of calls |
 | B | `qwen/qwen4-max` | 0.834 | +/-0.108 | 0.823 | 0.924 | 0.856 | $0.1337 | 3.3s | 1.00 |  |
+| B | `meta/muse-ember-1.1` | 0.833 | +/-0.112 | 0.823 | 0.919 | 0.853 | $0.0148 | 3.5s | 1.00 | (!) max_tokens 16384 on 16% of calls |
 | B | `openai/gpt-6.3-astra` | 0.831 | +/-0.123 | 0.816 | 0.933 | 0.858 | $0.6104 | 2.2s | 1.00 | (!) fails no-ad control |
-| B | `meta/muse-spark-1.3` | 0.830 | +/-0.125 | 0.848 | 0.799 | 0.813 | $0.1694 | 6.4s | 0.95 |  |
 | B | `openai/gpt-6.2-sol` | 0.828 | +/-0.110 | 0.817 | 0.919 | 0.851 | $0.1535 | 1.4s | 1.00 |  |
 | B | `openai/gpt-6-luna` | 0.826 | +/-0.120 | 0.813 | 0.930 | 0.851 | $0.0095 | 3.4s | 1.00 |  |
 | B | `google/gemma-4-31b-it` | 0.822 | +/-0.134 | 0.810 | 0.904 | 0.845 | $0.0162 | 0.9s | 1.00 | (!) fails no-ad control |
+| B | `z-ai/glm-5.3-flash` | 0.814 | +/-0.100 | 0.815 | 0.873 | 0.821 | $0.0206 | 4.3s | 1.00 | (!) max_tokens 16384 on 14% of calls (!) fails no-ad control |
+| B | `z-ai/glm-5.4` | 0.813 | +/-0.113 | 0.800 | 0.921 | 0.839 | $0.1799 | 3.5s | 1.00 | (!) max_tokens 16384 on 8% of calls |
 | B | `openai/gpt-6.1-terra` | 0.813 | +/-0.117 | 0.801 | 0.899 | 0.835 | $0.0806 | 2.4s | 1.00 | (!) fails no-ad control |
+| B | `mistralai/mistral-5-flash` | 0.803 | +/-0.115 | 0.791 | 0.903 | 0.828 | $0.0095 | 2.6s | 1.00 | (!) max_tokens 16384 on 6% of calls |
+| B | `deepseek/deepseek-v4-pro-0813` | 0.802 | +/-0.110 | 0.790 | 0.906 | 0.826 | $0.0815 | 2.7s | 1.00 | (!) max_tokens 16384 on 16% of calls (!) fails no-ad control |
 | B | `x-ai/grok-4.7` | 0.799 | +/-0.120 | 0.788 | 0.892 | 0.822 | $0.4359 | 19.4s | 1.00 | (!) fails no-ad control |
-| B | `z-ai/glm-5.4` | 0.791 | +/-0.121 | 0.794 | 0.837 | 0.796 | $0.1776 | 3.5s | 0.93 |  |
 | B | `jev-latest (decision)` | 0.788 | +/-0.148 | 0.849 | 0.678 | 0.733 | $0.0047 | 0.5s | n/a |  |
-| C | `mistralai/mistral-5-flash` | 0.787 | +/-0.135 | 0.787 | 0.813 | 0.791 | $0.0093 | 2.6s | 0.94 |  |
-| C | `google/gemini-decision-2 (decision)` | 0.779 | +/-0.142 | 0.826 | 0.672 | 0.729 | $0.0119 | 2.0s | n/a |  |
+| B | `google/gemini-decision-2 (decision)` | 0.779 | +/-0.142 | 0.826 | 0.672 | 0.729 | $0.0119 | 2.0s | n/a |  |
+| C | `thinkingmachines/inkling-2-small` | 0.777 | +/-0.115 | 0.760 | 0.912 | 0.810 | $0.0289 | 4.0s | 1.00 | (!) max_tokens 16384 on 22% of calls |
+| C | `qwen/qwen3.8-flash` | 0.772 | +/-0.120 | 0.754 | 0.910 | 0.806 | $0.0255 | 16.2s | 1.00 | (!) max_tokens 16384 on 23% of calls (!) fails no-ad control |
+| C | `thinkingmachines/inkling-2-mini` | 0.767 | +/-0.120 | 0.774 | 0.813 | 0.770 | $0.0064 | 7.4s | 1.00 | (!) truncated 8% (!) max_tokens 16384 on 32% of calls |
+| C | `deepseek/deepseek-v4.1-flash-1214` | 0.762 | +/-0.120 | 0.738 | 0.936 | 0.807 | $0.0169 | 1.7s | 1.00 | (!) max_tokens 16384 on 6% of calls |
 | C | `openai/gpt-6-luna-decisions (decision)` | 0.752 | +/-0.144 | 0.773 | 0.703 | 0.728 | $0.0169 | 1.7s | n/a |  |
 | C | `liquid/d1.3 (decision)` | 0.749 | +/-0.154 | 0.789 | 0.648 | 0.703 | unknown | 2.7s | n/a |  |
 | C | `perplexity/pplx-decider-v1.2 (decision)` | 0.748 | +/-0.157 | 0.770 | 0.685 | 0.721 | unknown | 3.0s | n/a |  |
-| C | `deepseek/deepseek-v4-pro-0813` | 0.746 | +/-0.109 | 0.776 | 0.717 | 0.722 | $0.0770 | 3.4s | 0.84 | (!) brittle JSON |
-| D | `deepseek/deepseek-v4.1-flash-1214` | 0.743 | +/-0.133 | 0.733 | 0.842 | 0.766 | $0.0172 | 1.7s | 0.94 |  |
-| D | `cloudflare/clef-2 (decision)` | 0.741 | +/-0.145 | 0.777 | 0.649 | 0.699 | $0.0384 | 2.3s | n/a |  |
-| D | `z-ai/glm-5.3-flash` | 0.727 | +/-0.134 | 0.767 | 0.660 | 0.690 | $0.0189 | 4.6s | 0.86 | (!) brittle JSON (!) fails no-ad control |
-| D | `baseten/bison-1 (decision)` | 0.720 | +/-0.171 | 0.745 | 0.665 | 0.693 | unknown | 10.2s | n/a |  |
-| D | `meta/muse-ember-1.1` | 0.713 | +/-0.193 | 0.741 | 0.638 | 0.679 | $0.0135 | 3.5s | 0.84 | (!) brittle JSON |
+| C | `cloudflare/clef-2 (decision)` | 0.741 | +/-0.145 | 0.777 | 0.649 | 0.699 | $0.0384 | 2.3s | n/a |  |
+| C | `baseten/bison-1 (decision)` | 0.720 | +/-0.171 | 0.745 | 0.665 | 0.693 | unknown | 10.2s | n/a |  |
 | D | `google/gemma-4-26b-a4b-it` | 0.708 | +/-0.099 | 0.678 | 0.922 | 0.761 | $0.0052 | 0.6s | 1.00 | (!) fails no-ad control |
-| D | `thinkingmachines/inkling-2-small` | 0.700 | +/-0.135 | 0.755 | 0.609 | 0.652 | $0.0247 | 4.1s | 0.78 | (!) brittle JSON |
-| E | `qwen/qwen3.8-flash` | 0.641 | +/-0.163 | 0.691 | 0.541 | 0.589 | $0.0224 | 16.5s | 0.77 | (!) brittle JSON (!) fails no-ad control |
-| E | `microsoft/microsoft-decision-1.1 (decision)` | 0.583 | +/-0.194 | 0.647 | 0.458 | 0.521 | $0.0042 | 1.6s | n/a |  |
-| F | `nvidia/nemotron-3.5-super-vl` | 0.503 | +/-0.182 | 0.590 | 0.362 | 0.429 | $0.0247 | 4.4s | 0.73 | (!) brittle JSON |
-| F | `thinkingmachines/inkling-2-mini` | 0.496 | +/-0.141 | 0.585 | 0.374 | 0.428 | $0.0048 | 7.9s | 0.69 | (!) brittle JSON |
-| F | `mistralai/mistral-large-4-0` | 0.457 | +/-0.195 | 0.575 | 0.297 | 0.370 | $0.1078 | 12.0s | 0.68 | (!) brittle JSON |
-| G | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.033 | +/-0.032 | 0.047 | 0.016 | 0.023 | $0.0063 | 11.7s | 0.28 | (!) brittle JSON |
+| D | `microsoft/microsoft-decision-1.1 (decision)` | 0.583 | +/-0.194 | 0.647 | 0.458 | 0.521 | $0.0042 | 1.6s | n/a |  |
+| E | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.480 | +/-0.163 | 0.549 | 0.381 | 0.423 | $0.0123 | 25.6s | 1.00 | (!) truncated 26% (!) max_tokens 16384 on 72% of calls |
 
 ### Best Value (F0.5 per dollar)
 
@@ -103,36 +103,36 @@ Paid-tier only, ranked by F0.5 per dollar. Free-tier models are excluded because
 | 2 | `jev-latest (decision)` | 168.46 | 0.788 | 0.733 | $0.0047 |  |
 | 3 | `microsoft/microsoft-decision-1.1 (decision)` | 137.70 | 0.583 | 0.521 | $0.0042 |  |
 | 4 | `google/gemma-4-26b-a4b-it` | 135.16 | 0.708 | 0.761 | $0.0052 | (!) fails no-ad control |
-| 5 | `thinkingmachines/inkling-2-mini` | 103.73 | 0.496 | 0.428 | $0.0048 | (!) brittle JSON |
+| 5 | `thinkingmachines/inkling-2-mini` | 120.56 | 0.767 | 0.770 | $0.0064 | (!) truncated 8% (!) max_tokens 16384 on 32% of calls |
 | 6 | `openai/gpt-6-luna` | 86.79 | 0.826 | 0.851 | $0.0095 |  |
-| 7 | `mistralai/mistral-5-flash` | 84.78 | 0.787 | 0.791 | $0.0093 |  |
+| 7 | `mistralai/mistral-5-flash` | 84.42 | 0.803 | 0.828 | $0.0095 | (!) max_tokens 16384 on 6% of calls |
 | 8 | `google/gemini-decision-2 (decision)` | 65.23 | 0.779 | 0.729 | $0.0119 |  |
 | 9 | `anthropic/claude-haiku-5.5` | 58.30 | 0.838 | 0.860 | $0.0144 |  |
-| 10 | `meta/muse-ember-1.1` | 52.83 | 0.713 | 0.679 | $0.0135 | (!) brittle JSON |
+| 10 | `meta/muse-ember-1.1` | 56.27 | 0.833 | 0.853 | $0.0148 | (!) max_tokens 16384 on 16% of calls |
 | 11 | `google/gemma-4-31b-it` | 50.79 | 0.822 | 0.845 | $0.0162 | (!) fails no-ad control |
-| 12 | `openai/gpt-6-luna-decisions (decision)` | 44.41 | 0.752 | 0.728 | $0.0169 |  |
-| 13 | `deepseek/deepseek-v4.1-flash-1214` | 43.16 | 0.743 | 0.766 | $0.0172 |  |
-| 14 | `z-ai/glm-5.3-flash` | 38.39 | 0.727 | 0.690 | $0.0189 | (!) brittle JSON (!) fails no-ad control |
-| 15 | `google/gemini-3.5-flash-lite` | 32.32 | 0.837 | 0.852 | $0.0259 |  |
-| 16 | `qwen/qwen3.8-flash` | 28.57 | 0.641 | 0.589 | $0.0224 | (!) brittle JSON (!) fails no-ad control |
-| 17 | `thinkingmachines/inkling-2-small` | 28.34 | 0.700 | 0.652 | $0.0247 | (!) brittle JSON |
-| 18 | `nvidia/nemotron-3.5-super-vl` | 20.36 | 0.503 | 0.429 | $0.0247 | (!) brittle JSON |
-| 19 | `cloudflare/clef-2 (decision)` | 19.28 | 0.741 | 0.699 | $0.0384 |  |
-| 20 | `openai/gpt-6.1-terra` | 10.09 | 0.813 | 0.835 | $0.0806 | (!) fails no-ad control |
-| 21 | `deepseek/deepseek-v4-pro-0813` | 9.70 | 0.746 | 0.722 | $0.0770 | (!) brittle JSON |
-| 22 | `claude-haiku-4-5-20251001` | 9.31 | 0.864 | 0.882 | $0.0928 | (!) brittle JSON |
-| 23 | `google/gemini-3.8-flash` | 6.72 | 0.854 | 0.861 | $0.1270 |  |
-| 24 | `qwen/qwen4-max` | 6.23 | 0.834 | 0.856 | $0.1337 |  |
-| 25 | `openai/gpt-6.2-sol` | 5.40 | 0.828 | 0.851 | $0.1535 |  |
-| 26 | `nvidia/nemotron-3.5-lightning (free variant available)` | 5.25 | 0.033 | 0.023 | $0.0063 | (!) brittle JSON |
-| 27 | `meta/muse-spark-1.3` | 4.90 | 0.830 | 0.813 | $0.1694 |  |
-| 28 | `z-ai/glm-5.4` | 4.46 | 0.791 | 0.796 | $0.1776 |  |
-| 29 | `mistralai/mistral-large-4-0` | 4.24 | 0.457 | 0.370 | $0.1078 | (!) brittle JSON |
+| 12 | `deepseek/deepseek-v4.1-flash-1214` | 45.14 | 0.762 | 0.807 | $0.0169 | (!) max_tokens 16384 on 6% of calls |
+| 13 | `openai/gpt-6-luna-decisions (decision)` | 44.41 | 0.752 | 0.728 | $0.0169 |  |
+| 14 | `z-ai/glm-5.3-flash` | 39.47 | 0.814 | 0.821 | $0.0206 | (!) max_tokens 16384 on 14% of calls (!) fails no-ad control |
+| 15 | `nvidia/nemotron-3.5-lightning (free variant available)` | 39.20 | 0.480 | 0.423 | $0.0123 | (!) truncated 26% (!) max_tokens 16384 on 72% of calls |
+| 16 | `google/gemini-3.5-flash-lite` | 32.32 | 0.837 | 0.852 | $0.0259 |  |
+| 17 | `nvidia/nemotron-3.5-super-vl` | 30.38 | 0.892 | 0.895 | $0.0294 | (!) max_tokens 16384 on 28% of calls |
+| 18 | `qwen/qwen3.8-flash` | 30.29 | 0.772 | 0.806 | $0.0255 | (!) max_tokens 16384 on 23% of calls (!) fails no-ad control |
+| 19 | `thinkingmachines/inkling-2-small` | 26.89 | 0.777 | 0.810 | $0.0289 | (!) max_tokens 16384 on 22% of calls |
+| 20 | `cloudflare/clef-2 (decision)` | 19.28 | 0.741 | 0.699 | $0.0384 |  |
+| 21 | `openai/gpt-6.1-terra` | 10.09 | 0.813 | 0.835 | $0.0806 | (!) fails no-ad control |
+| 22 | `deepseek/deepseek-v4-pro-0813` | 9.84 | 0.802 | 0.826 | $0.0815 | (!) max_tokens 16384 on 16% of calls (!) fails no-ad control |
+| 23 | `claude-haiku-4-5-20251001` | 9.31 | 0.864 | 0.882 | $0.0928 | (!) fenced JSON |
+| 24 | `google/gemini-3.8-flash` | 6.72 | 0.854 | 0.861 | $0.1270 |  |
+| 25 | `mistralai/mistral-large-4-0` | 6.56 | 0.836 | 0.852 | $0.1274 | (!) max_tokens 16384 on 32% of calls |
+| 26 | `qwen/qwen4-max` | 6.23 | 0.834 | 0.856 | $0.1337 |  |
+| 27 | `openai/gpt-6.2-sol` | 5.40 | 0.828 | 0.851 | $0.1535 |  |
+| 28 | `meta/muse-spark-1.3` | 5.13 | 0.874 | 0.880 | $0.1705 | (!) max_tokens 16384 on 5% of calls |
+| 29 | `z-ai/glm-5.4` | 4.52 | 0.813 | 0.839 | $0.1799 | (!) max_tokens 16384 on 8% of calls |
 | 30 | `google/gemini-helium` | 3.71 | 0.859 | 0.864 | $0.2317 |  |
 | 31 | `anthropic/claude-sonnet-5.6` | 3.40 | 0.883 | 0.889 | $0.2601 |  |
 | 32 | `claude-opus-5-6` | 1.89 | 0.920 | 0.929 | $0.4879 |  |
 | 33 | `x-ai/grok-4.7` | 1.83 | 0.799 | 0.822 | $0.4359 | (!) fails no-ad control |
-| 34 | `google/gemini-4-neon` | 1.77 | 0.851 | 0.839 | $0.4799 |  |
+| 34 | `google/gemini-4-neon` | 1.81 | 0.884 | 0.896 | $0.4879 | (!) max_tokens 16384 on 8% of calls |
 | 35 | `openai/gpt-6.3-astra` | 1.36 | 0.831 | 0.858 | $0.6104 | (!) fails no-ad control |
 | 36 | `claude-fable-5-2` | 0.83 | 0.878 | 0.889 | $1.0624 |  |
 
@@ -142,7 +142,7 @@ Models that cost $0.00, ranked by F0.5 with the same CI and flags as Best Accura
 
 | Tier | Model | F0.5 | 95% CI | Precision | Recall | F1 | p50 latency | JSON compliance | Flags |
 |------|-------|------|--------|-----------|--------|----|-------------|-----------------|-------|
-| A | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.033 | +/-0.032 | 0.047 | 0.016 | 0.023 | 11.7s | 0.28 | (!) brittle JSON |
+| A | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.480 | +/-0.163 | 0.549 | 0.381 | 0.423 | 25.6s | 1.00 | (!) truncated 26% (!) max_tokens 16384 on 72% of calls |
 
 ## Charts
 
@@ -299,44 +299,44 @@ High precision with low recall means the model is cautious: it rarely flags a no
 | Model | Precision | Recall | TP | FP | FN |
 |---|---:|---:|---:|---:|---:|
 | `claude-opus-5-6` | 0.917 | 0.967 | 313 | 29 | 12 |
+| `google/gemini-4-neon` | 0.879 | 0.939 | 306 | 43 | 19 |
+| `nvidia/nemotron-3.5-super-vl` | 0.893 | 0.911 | 292 | 48 | 33 |
 | `anthropic/claude-sonnet-5.6` | 0.882 | 0.923 | 301 | 39 | 24 |
 | `claude-fable-5-2` | 0.874 | 0.929 | 302 | 44 | 23 |
 | `claude-haiku-4-5-20251001` | 0.855 | 0.950 | 305 | 65 | 20 |
+| `meta/muse-spark-1.3` | 0.872 | 0.906 | 295 | 46 | 30 |
 | `google/gemini-helium` | 0.859 | 0.890 | 293 | 52 | 32 |
 | `google/gemini-3.8-flash` | 0.852 | 0.891 | 292 | 54 | 33 |
 | `anthropic/claude-haiku-5.5` | 0.826 | 0.934 | 305 | 72 | 20 |
 | `openai/gpt-6.3-astra` | 0.816 | 0.933 | 305 | 80 | 20 |
 | `qwen/qwen4-35b-a3b` | 0.833 | 0.916 | 298 | 60 | 27 |
 | `qwen/qwen4-max` | 0.823 | 0.924 | 302 | 76 | 23 |
+| `meta/muse-ember-1.1` | 0.823 | 0.919 | 303 | 76 | 22 |
+| `mistralai/mistral-large-4-0` | 0.829 | 0.905 | 294 | 68 | 31 |
 | `google/gemini-3.5-flash-lite` | 0.831 | 0.916 | 295 | 74 | 30 |
 | `openai/gpt-6-luna` | 0.813 | 0.930 | 304 | 85 | 21 |
 | `openai/gpt-6.2-sol` | 0.817 | 0.919 | 300 | 75 | 25 |
 | `google/gemma-4-31b-it` | 0.810 | 0.904 | 304 | 78 | 21 |
-| `google/gemini-4-neon` | 0.862 | 0.830 | 273 | 47 | 52 |
+| `z-ai/glm-5.4` | 0.800 | 0.921 | 300 | 86 | 25 |
 | `openai/gpt-6.1-terra` | 0.801 | 0.899 | 293 | 82 | 32 |
+| `mistralai/mistral-5-flash` | 0.791 | 0.903 | 297 | 89 | 28 |
+| `deepseek/deepseek-v4-pro-0813` | 0.790 | 0.906 | 298 | 85 | 27 |
 | `x-ai/grok-4.7` | 0.788 | 0.892 | 292 | 84 | 33 |
-| `meta/muse-spark-1.3` | 0.848 | 0.799 | 268 | 47 | 57 |
-| `z-ai/glm-5.4` | 0.794 | 0.837 | 262 | 80 | 63 |
-| `mistralai/mistral-5-flash` | 0.787 | 0.813 | 270 | 76 | 55 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.733 | 0.842 | 276 | 118 | 49 |
+| `z-ai/glm-5.3-flash` | 0.815 | 0.873 | 285 | 75 | 40 |
+| `thinkingmachines/inkling-2-small` | 0.760 | 0.912 | 295 | 115 | 30 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.738 | 0.936 | 306 | 122 | 19 |
+| `qwen/qwen3.8-flash` | 0.754 | 0.910 | 294 | 116 | 31 |
+| `thinkingmachines/inkling-2-mini` | 0.774 | 0.813 | 265 | 86 | 60 |
 | `google/gemma-4-26b-a4b-it` | 0.678 | 0.922 | 298 | 161 | 27 |
 | `jev-latest (decision)` | 0.849 | 0.678 | 219 | 31 | 106 |
 | `google/gemini-decision-2 (decision)` | 0.826 | 0.672 | 215 | 35 | 110 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.773 | 0.703 | 220 | 80 | 105 |
-| `deepseek/deepseek-v4-pro-0813` | 0.776 | 0.717 | 226 | 66 | 99 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.770 | 0.685 | 215 | 65 | 110 |
 | `liquid/d1.3 (decision)` | 0.789 | 0.648 | 205 | 55 | 120 |
 | `cloudflare/clef-2 (decision)` | 0.777 | 0.649 | 204 | 62 | 121 |
 | `baseten/bison-1 (decision)` | 0.745 | 0.665 | 210 | 60 | 115 |
-| `z-ai/glm-5.3-flash` | 0.767 | 0.660 | 216 | 62 | 109 |
-| `meta/muse-ember-1.1` | 0.741 | 0.638 | 224 | 39 | 101 |
-| `thinkingmachines/inkling-2-small` | 0.755 | 0.609 | 193 | 67 | 132 |
-| `qwen/qwen3.8-flash` | 0.691 | 0.541 | 170 | 70 | 155 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.647 | 0.458 | 140 | 50 | 185 |
-| `nvidia/nemotron-3.5-super-vl` | 0.590 | 0.362 | 113 | 39 | 212 |
-| `thinkingmachines/inkling-2-mini` | 0.585 | 0.374 | 113 | 69 | 212 |
-| `mistralai/mistral-large-4-0` | 0.575 | 0.297 | 88 | 24 | 237 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.047 | 0.016 | 4 | 4 | 321 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.549 | 0.381 | 112 | 76 | 213 |
 
 ## Boundary accuracy
 
@@ -346,44 +346,44 @@ MAE is the size of the miss; bias is its direction (mean of predicted minus trut
 
 | Model | Start MAE (s) | End MAE (s) | Start bias (s) | End bias (s) |
 |---|---:|---:|---:|---:|
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.02 | 0.01 | +0.02 | -0.01 |
-| `google/gemini-4-neon` | 1.91 | 1.46 | +1.05 | +0.09 |
-| `thinkingmachines/inkling-2-mini` | 3.14 | 1.39 | +0.40 | -0.54 |
+| `google/gemini-4-neon` | 2.89 | 1.60 | -0.47 | +0.82 |
 | `anthropic/claude-sonnet-5.6` | 3.25 | 1.62 | -0.38 | +0.62 |
-| `thinkingmachines/inkling-2-small` | 3.45 | 1.52 | -0.44 | -0.88 |
 | `baseten/bison-1 (decision)` | 4.58 | 0.57 | -0.54 | +0.54 |
 | `claude-fable-5-2` | 3.77 | 1.49 | -1.32 | +0.71 |
 | `openai/gpt-6-luna-decisions (decision)` | 1.90 | 3.69 | +1.33 | -2.88 |
 | `google/gemini-decision-2 (decision)` | 2.29 | 3.67 | +0.92 | -1.07 |
-| `deepseek/deepseek-v4.1-flash-1214` | 3.11 | 3.14 | -0.98 | -2.69 |
-| `meta/muse-ember-1.1` | 3.52 | 2.76 | -0.82 | -1.24 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 5.05 | 1.36 | +2.85 | +1.32 |
-| `mistralai/mistral-large-4-0` | 4.58 | 1.90 | -1.38 | -1.34 |
-| `z-ai/glm-5.4` | 4.61 | 2.05 | +0.58 | -1.03 |
 | `qwen/qwen4-max` | 4.62 | 2.10 | -0.87 | -0.58 |
+| `z-ai/glm-5.4` | 4.36 | 2.37 | -0.73 | -1.22 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 5.21 | 1.54 | -1.74 | -1.00 |
 | `google/gemini-helium` | 4.30 | 2.47 | -1.85 | -0.82 |
-| `deepseek/deepseek-v4-pro-0813` | 4.53 | 2.31 | +0.15 | -1.85 |
-| `qwen/qwen3.8-flash` | 3.95 | 2.92 | -1.31 | -2.69 |
-| `mistralai/mistral-5-flash` | 4.70 | 2.25 | -0.93 | -1.05 |
+| `deepseek/deepseek-v4-pro-0813` | 4.47 | 2.56 | -0.97 | -1.76 |
+| `deepseek/deepseek-v4.1-flash-1214` | 4.77 | 2.53 | -2.92 | -1.55 |
 | `liquid/d1.3 (decision)` | 4.14 | 3.19 | +1.61 | -1.53 |
+| `thinkingmachines/inkling-2-small` | 4.58 | 2.76 | -0.76 | +0.10 |
 | `google/gemini-3.8-flash` | 5.08 | 2.46 | -2.39 | -1.10 |
-| `meta/muse-spark-1.3` | 5.13 | 2.41 | -1.18 | -1.78 |
 | `claude-opus-5-6` | 6.01 | 1.58 | -3.39 | +1.39 |
 | `qwen/qwen4-35b-a3b` | 5.82 | 1.88 | +2.48 | -0.16 |
-| `z-ai/glm-5.3-flash` | 5.29 | 2.64 | -0.38 | -1.86 |
+| `mistralai/mistral-5-flash` | 5.41 | 2.30 | +0.10 | -0.72 |
+| `meta/muse-ember-1.1` | 5.82 | 1.98 | -4.09 | -0.62 |
 | `jev-latest (decision)` | 4.43 | 3.63 | +0.88 | -3.21 |
 | `cloudflare/clef-2 (decision)` | 3.37 | 4.77 | +1.62 | -3.75 |
+| `mistralai/mistral-large-4-0` | 5.76 | 2.54 | +1.33 | -1.63 |
 | `x-ai/grok-4.7` | 5.69 | 2.64 | -2.96 | -1.44 |
-| `nvidia/nemotron-3.5-super-vl` | 6.64 | 1.94 | +2.82 | -1.15 |
+| `nvidia/nemotron-3.5-super-vl` | 5.75 | 2.60 | -1.24 | -1.53 |
+| `qwen/qwen3.8-flash` | 6.01 | 2.66 | -0.04 | -1.75 |
 | `openai/gpt-6.3-astra` | 6.34 | 2.59 | -5.19 | -0.31 |
+| `meta/muse-spark-1.3` | 6.45 | 2.48 | -3.51 | -1.48 |
 | `openai/gpt-6.1-terra` | 6.30 | 2.73 | -6.28 | -0.62 |
 | `openai/gpt-6.2-sol` | 6.23 | 2.99 | -5.07 | -0.66 |
 | `google/gemini-3.5-flash-lite` | 6.49 | 2.82 | +4.02 | -1.56 |
 | `anthropic/claude-haiku-5.5` | 7.46 | 1.99 | +2.56 | -0.31 |
 | `google/gemma-4-31b-it` | 5.88 | 3.68 | -1.55 | -0.17 |
+| `thinkingmachines/inkling-2-mini` | 6.27 | 3.33 | +1.99 | -0.82 |
 | `openai/gpt-6-luna` | 7.23 | 2.65 | -5.36 | -1.33 |
+| `z-ai/glm-5.3-flash` | 7.72 | 2.78 | -2.59 | -1.58 |
 | `claude-haiku-4-5-20251001` | 8.21 | 2.84 | +3.09 | -1.70 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 3.06 | 8.02 | +0.72 | -7.29 |
 | `google/gemma-4-26b-a4b-it` | 4.90 | 9.69 | +1.62 | -8.14 |
 
 ## Confidence calibration
@@ -399,38 +399,38 @@ Models report a `confidence` on each detected ad. A well-calibrated model is rig
 | `claude-haiku-4-5-20251001` | -- | 0.00 (n=10) | 0.54 (n=65) | 0.92 (n=295) | -- | 370 |
 | `claude-opus-5-6` | 0.40 (n=10) | 0.29 (n=17) | 0.00 (n=5) | 0.98 (n=302) | 1.00 (n=8) | 342 |
 | `cloudflare/clef-2 (decision)` | -- | -- | -- | 0.72 (n=152) | 0.83 (n=114) | 266 |
-| `deepseek/deepseek-v4-pro-0813` | 0.00 (n=1) | 0.00 (n=9) | 0.12 (n=8) | 0.80 (n=226) | 0.94 (n=48) | 292 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.07 (n=42) | 0.16 (n=31) | 0.06 (n=16) | 0.84 (n=225) | 0.96 (n=80) | 394 |
+| `deepseek/deepseek-v4-pro-0813` | 0.00 (n=2) | 0.04 (n=23) | 0.18 (n=11) | 0.83 (n=283) | 0.92 (n=66) | 385 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.07 (n=44) | 0.15 (n=33) | 0.21 (n=19) | 0.87 (n=247) | 0.94 (n=85) | 428 |
 | `google/gemini-3.5-flash-lite` | -- | 0.00 (n=1) | 0.00 (n=2) | 0.79 (n=316) | 0.92 (n=50) | 369 |
 | `google/gemini-3.8-flash` | -- | 0.00 (n=13) | 0.00 (n=2) | 0.79 (n=153) | 0.96 (n=178) | 346 |
-| `google/gemini-4-neon` | 1.00 (n=1) | 0.12 (n=16) | 0.14 (n=7) | 0.82 (n=95) | 0.95 (n=201) | 320 |
+| `google/gemini-4-neon` | -- | 0.26 (n=19) | 0.00 (n=11) | 0.92 (n=108) | 0.96 (n=211) | 349 |
 | `google/gemini-decision-2 (decision)` | -- | -- | -- | 0.67 (n=15) | 0.87 (n=235) | 250 |
 | `google/gemini-helium` | -- | 0.00 (n=16) | 0.13 (n=15) | 0.87 (n=118) | 0.96 (n=196) | 345 |
 | `google/gemma-4-26b-a4b-it` | 0.00 (n=1) | 0.00 (n=22) | 0.07 (n=57) | 0.74 (n=241) | 0.81 (n=143) | 464 |
 | `google/gemma-4-31b-it` | -- | 0.00 (n=3) | 0.19 (n=26) | 0.72 (n=145) | 0.91 (n=213) | 387 |
 | `jev-latest (decision)` | -- | -- | -- | 0.87 (n=236) | 0.93 (n=14) | 250 |
 | `liquid/d1.3 (decision)` | -- | -- | -- | 0.70 (n=50) | 0.81 (n=210) | 260 |
-| `meta/muse-ember-1.1` | -- | 0.00 (n=9) | 0.00 (n=4) | 0.90 (n=242) | 0.88 (n=8) | 263 |
-| `meta/muse-spark-1.3` | -- | 0.00 (n=5) | 0.00 (n=10) | 0.89 (n=300) | -- | 315 |
+| `meta/muse-ember-1.1` | 0.00 (n=2) | 0.09 (n=44) | 0.00 (n=10) | 0.94 (n=311) | 0.58 (n=12) | 379 |
+| `meta/muse-spark-1.3` | -- | 0.00 (n=5) | 0.00 (n=11) | 0.91 (n=325) | -- | 341 |
 | `microsoft/microsoft-decision-1.1 (decision)` | -- | -- | -- | 0.74 (n=190) | -- | 190 |
-| `mistralai/mistral-5-flash` | 0.00 (n=1) | 0.08 (n=13) | 0.00 (n=9) | 0.24 (n=33) | 0.90 (n=290) | 346 |
-| `mistralai/mistral-large-4-0` | 1.00 (n=1) | -- | 0.00 (n=2) | 0.79 (n=96) | 0.85 (n=13) | 112 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | -- | -- | 0.00 (n=1) | 0.57 (n=7) | -- | 8 |
-| `nvidia/nemotron-3.5-super-vl` | -- | 1.00 (n=1) | 0.40 (n=5) | 0.75 (n=146) | -- | 152 |
+| `mistralai/mistral-5-flash` | 0.00 (n=2) | 0.12 (n=24) | 0.00 (n=11) | 0.28 (n=32) | 0.90 (n=317) | 386 |
+| `mistralai/mistral-large-4-0` | -- | 0.00 (n=10) | 0.00 (n=11) | 0.85 (n=276) | 0.91 (n=65) | 362 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | -- | 0.00 (n=4) | 0.17 (n=6) | 0.62 (n=178) | -- | 188 |
+| `nvidia/nemotron-3.5-super-vl` | 0.00 (n=1) | 0.00 (n=6) | 0.45 (n=11) | 0.89 (n=318) | 1.00 (n=4) | 340 |
 | `openai/gpt-6-luna` | 0.00 (n=6) | 0.11 (n=38) | 0.38 (n=13) | 0.84 (n=90) | 0.90 (n=242) | 389 |
 | `openai/gpt-6-luna-decisions (decision)` | -- | -- | -- | 0.00 (n=5) | 0.75 (n=295) | 300 |
 | `openai/gpt-6.1-terra` | 0.00 (n=1) | 0.03 (n=30) | 0.00 (n=14) | 0.44 (n=16) | 0.90 (n=315) | 376 |
 | `openai/gpt-6.2-sol` | -- | 0.00 (n=9) | 0.00 (n=11) | 0.26 (n=27) | 0.89 (n=328) | 375 |
 | `openai/gpt-6.3-astra` | -- | 0.21 (n=19) | 0.10 (n=10) | 0.19 (n=26) | 0.88 (n=335) | 390 |
 | `perplexity/pplx-decider-v1.2 (decision)` | -- | -- | -- | 0.50 (n=20) | 0.79 (n=260) | 280 |
-| `qwen/qwen3.8-flash` | 0.00 (n=5) | 0.00 (n=21) | 0.00 (n=6) | 0.79 (n=187) | 0.96 (n=23) | 242 |
+| `qwen/qwen3.8-flash` | 0.00 (n=21) | 0.08 (n=48) | 0.36 (n=11) | 0.85 (n=308) | 0.93 (n=27) | 415 |
 | `qwen/qwen4-35b-a3b` | 0.00 (n=15) | 0.00 (n=19) | 0.56 (n=16) | 0.94 (n=295) | 0.92 (n=13) | 358 |
 | `qwen/qwen4-max` | 0.06 (n=35) | 0.05 (n=22) | 0.12 (n=8) | 0.95 (n=313) | -- | 378 |
-| `thinkingmachines/inkling-2-mini` | -- | 0.00 (n=13) | 0.10 (n=20) | 0.74 (n=149) | -- | 182 |
-| `thinkingmachines/inkling-2-small` | 0.12 (n=8) | 0.04 (n=26) | 0.24 (n=17) | 0.89 (n=209) | -- | 260 |
+| `thinkingmachines/inkling-2-mini` | 0.00 (n=4) | 0.04 (n=24) | 0.30 (n=40) | 0.89 (n=283) | -- | 351 |
+| `thinkingmachines/inkling-2-small` | 0.08 (n=26) | 0.02 (n=44) | 0.39 (n=46) | 0.93 (n=294) | -- | 410 |
 | `x-ai/grok-4.7` | 0.00 (n=2) | 0.00 (n=25) | 0.40 (n=35) | 0.89 (n=309) | 0.33 (n=6) | 377 |
-| `z-ai/glm-5.3-flash` | 0.00 (n=10) | 0.00 (n=16) | 0.11 (n=9) | 0.88 (n=238) | 1.00 (n=6) | 279 |
-| `z-ai/glm-5.4` | 0.00 (n=14) | 0.10 (n=21) | 0.00 (n=9) | 0.87 (n=289) | 1.00 (n=9) | 342 |
+| `z-ai/glm-5.3-flash` | 0.00 (n=17) | 0.00 (n=26) | 0.40 (n=15) | 0.92 (n=297) | 1.00 (n=6) | 361 |
+| `z-ai/glm-5.4` | 0.00 (n=19) | 0.00 (n=29) | 0.00 (n=10) | 0.91 (n=319) | 1.00 (n=9) | 386 |
 
 See `report_assets/calibration.svg` for the reliability diagram.
 
@@ -449,7 +449,7 @@ Median latency hides outliers. p99 and max determine queue depth and worst-case 
 | `openai/gpt-6.2-sol` | 1.37s | 3.55s | 4.45s | 6.28s | 9.48s |
 | `qwen/qwen4-35b-a3b` | 1.41s | 6.23s | 9.38s | 19.31s | 46.46s |
 | `microsoft/microsoft-decision-1.1 (decision)` | 1.58s | 2.25s | 2.36s | 2.56s | 2.68s |
-| `deepseek/deepseek-v4.1-flash-1214` | 1.68s | 11.42s | 15.58s | 21.39s | 55.03s |
+| `deepseek/deepseek-v4.1-flash-1214` | 1.68s | 9.61s | 12.86s | 25.85s | 55.03s |
 | `openai/gpt-6-luna-decisions (decision)` | 1.71s | 2.22s | 2.40s | 2.81s | 3.23s |
 | `claude-fable-5-2` | 1.81s | 7.77s | 9.09s | 12.93s | 181.97s |
 | `google/gemini-decision-2 (decision)` | 2.02s | 2.69s | 2.85s | 3.52s | 5.01s |
@@ -458,27 +458,27 @@ Median latency hides outliers. p99 and max determine queue depth and worst-case 
 | `cloudflare/clef-2 (decision)` | 2.29s | 3.09s | 3.31s | 8.37s | 18.51s |
 | `openai/gpt-6.1-terra` | 2.43s | 6.41s | 9.49s | 23.53s | 75.82s |
 | `anthropic/claude-sonnet-5.6` | 2.45s | 4.84s | 6.07s | 7.58s | 9.96s |
-| `mistralai/mistral-5-flash` | 2.57s | 18.25s | 22.13s | 25.70s | 31.07s |
+| `mistralai/mistral-5-flash` | 2.57s | 17.36s | 22.43s | 50.77s | 80.96s |
 | `liquid/d1.3 (decision)` | 2.65s | 4.27s | 4.85s | 6.06s | 10.91s |
+| `deepseek/deepseek-v4-pro-0813` | 2.73s | 39.28s | 82.53s | 146.37s | 243.79s |
 | `perplexity/pplx-decider-v1.2 (decision)` | 2.96s | 4.73s | 5.48s | 7.13s | 12.13s |
 | `qwen/qwen4-max` | 3.33s | 13.49s | 17.53s | 27.41s | 59.17s |
-| `deepseek/deepseek-v4-pro-0813` | 3.39s | 36.72s | 41.90s | 59.04s | 110.16s |
 | `openai/gpt-6-luna` | 3.45s | 10.10s | 12.39s | 16.77s | 25.07s |
-| `z-ai/glm-5.4` | 3.47s | 13.27s | 15.94s | 28.77s | 55.87s |
-| `meta/muse-ember-1.1` | 3.49s | 8.55s | 10.85s | 12.91s | 18.36s |
-| `thinkingmachines/inkling-2-small` | 4.10s | 11.39s | 16.50s | 20.25s | 29.80s |
-| `nvidia/nemotron-3.5-super-vl` | 4.40s | 12.03s | 15.90s | 21.38s | 51.52s |
-| `z-ai/glm-5.3-flash` | 4.60s | 18.25s | 21.17s | 27.87s | 42.02s |
-| `meta/muse-spark-1.3` | 6.36s | 16.75s | 22.68s | 38.07s | 54.17s |
+| `z-ai/glm-5.4` | 3.45s | 11.99s | 17.33s | 35.14s | 79.12s |
+| `meta/muse-ember-1.1` | 3.49s | 11.68s | 15.11s | 27.57s | 43.69s |
+| `thinkingmachines/inkling-2-small` | 4.00s | 18.51s | 27.66s | 43.71s | 83.31s |
+| `nvidia/nemotron-3.5-super-vl` | 4.28s | 14.83s | 20.02s | 35.44s | 54.60s |
+| `z-ai/glm-5.3-flash` | 4.33s | 20.12s | 34.13s | 80.37s | 188.66s |
+| `meta/muse-spark-1.3` | 6.36s | 17.81s | 25.32s | 39.31s | 82.43s |
 | `google/gemini-helium` | 6.59s | 15.71s | 19.30s | 23.98s | 26.61s |
 | `google/gemini-3.8-flash` | 7.12s | 21.11s | 27.24s | 31.69s | 37.95s |
-| `thinkingmachines/inkling-2-mini` | 7.89s | 26.64s | 32.40s | 42.76s | 52.07s |
-| `google/gemini-4-neon` | 10.11s | 30.84s | 37.05s | 40.75s | 46.97s |
+| `thinkingmachines/inkling-2-mini` | 7.36s | 34.97s | 59.14s | 81.83s | 127.73s |
+| `google/gemini-4-neon` | 10.11s | 29.53s | 36.23s | 59.94s | 102.99s |
 | `baseten/bison-1 (decision)` | 10.22s | 18.46s | 22.32s | 28.75s | 36.33s |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 11.74s | 13.27s | 13.74s | 15.14s | 66.18s |
-| `mistralai/mistral-large-4-0` | 11.96s | 31.13s | 32.79s | 37.27s | 55.24s |
-| `qwen/qwen3.8-flash` | 16.52s | 46.88s | 63.91s | 71.32s | 79.95s |
+| `mistralai/mistral-large-4-0` | 11.90s | 55.63s | 67.88s | 95.09s | 120.04s |
+| `qwen/qwen3.8-flash` | 16.25s | 63.11s | 92.61s | 160.88s | 217.41s |
 | `x-ai/grok-4.7` | 19.39s | 119.25s | 156.91s | 224.50s | 403.34s |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 25.57s | 52.24s | 53.81s | 58.88s | 406.62s |
 
 ## Output token efficiency
 
@@ -503,24 +503,24 @@ Output tokens spent per detected ad. Lower is more concise: the model finds an a
 | `qwen/qwen4-max` | 463,324 | 612 | 757 | $0.0421 |
 | `qwen/qwen4-35b-a3b` | 569,638 | 675 | 844 | $0.0008 |
 | `anthropic/claude-haiku-5.5` | 538,248 | 616 | 874 | $0.0045 |
-| `deepseek/deepseek-v4.1-flash-1214` | 906,338 | 587 | 1544 | $0.0059 |
-| `deepseek/deepseek-v4-pro-0813` | 1,263,868 | 638 | 1981 | $0.0324 |
-| `mistralai/mistral-5-flash` | 1,139,350 | 492 | 2316 | $0.0033 |
+| `deepseek/deepseek-v4.1-flash-1214` | 855,757 | 705 | 1214 | $0.0052 |
+| `deepseek/deepseek-v4-pro-0813` | 1,481,839 | 882 | 1680 | $0.0260 |
+| `mistralai/mistral-5-flash` | 1,233,950 | 610 | 2023 | $0.0030 |
+| `z-ai/glm-5.4` | 1,600,496 | 655 | 2444 | $0.0570 |
 | `jev-latest (decision)` | 841,436 | 334 | 2519 | $0.0020 |
 | `google/gemini-helium` | 1,424,342 | 564 | 2525 | $0.0751 |
 | `google/gemini-3.8-flash` | 1,429,578 | 531 | 2692 | $0.0413 |
-| `z-ai/glm-5.4` | 1,551,804 | 514 | 3019 | $0.0644 |
-| `google/gemini-4-neon` | 1,528,168 | 466 | 3279 | $0.1670 |
-| `meta/muse-spark-1.3` | 1,727,079 | 456 | 3787 | $0.0600 |
-| `z-ai/glm-5.3-flash` | 1,682,697 | 411 | 4094 | $0.0083 |
-| `meta/muse-ember-1.1` | 2,264,346 | 364 | 6221 | $0.0057 |
-| `thinkingmachines/inkling-2-small` | 2,314,394 | 358 | 6465 | $0.0122 |
+| `google/gemini-4-neon` | 1,579,150 | 573 | 2756 | $0.1515 |
+| `z-ai/glm-5.3-flash` | 1,950,130 | 609 | 3202 | $0.0069 |
+| `meta/muse-spark-1.3` | 1,751,892 | 538 | 3256 | $0.0549 |
+| `meta/muse-ember-1.1` | 2,619,164 | 630 | 4157 | $0.0046 |
+| `mistralai/mistral-large-4-0` | 3,332,513 | 785 | 4245 | $0.0412 |
+| `qwen/qwen3.8-flash` | 2,738,619 | 630 | 4347 | $0.0082 |
+| `thinkingmachines/inkling-2-small` | 3,109,390 | 686 | 4533 | $0.0093 |
+| `nvidia/nemotron-3.5-super-vl` | 3,497,754 | 726 | 4818 | $0.0096 |
+| `thinkingmachines/inkling-2-mini` | 4,118,317 | 638 | 6455 | $0.0023 |
 | `x-ai/grok-4.7` | 4,101,834 | 613 | 6691 | $0.1418 |
-| `qwen/qwen3.8-flash` | 2,121,456 | 312 | 6800 | $0.0125 |
-| `thinkingmachines/inkling-2-mini` | 2,604,858 | 237 | 10991 | $0.0040 |
-| `nvidia/nemotron-3.5-super-vl` | 2,553,249 | 201 | 12703 | $0.0208 |
-| `mistralai/mistral-large-4-0` | 2,443,848 | 141 | 17332 | $0.1163 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 4,045,046 | 34 | 118972 | $0.1488 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 9,736,889 | 365 | 26676 | $0.0104 |
 | `cloudflare/clef-2 (decision)` | 0 | 352 | 0 | $0.0179 |
 | `google/gemini-decision-2 (decision)` | 0 | 340 | 0 | $0.0053 |
 | `liquid/d1.3 (decision)` | 0 | 350 | 0 | $0.0011 |
@@ -534,34 +534,34 @@ Where each model's per-episode dollars go, at the same pricing snapshot as every
 |---|---:|---:|---:|---:|
 | `claude-fable-5-2` | $1.0624 | $0.9356 | $0.1268 | 12% |
 | `openai/gpt-6.3-astra` | $0.6104 | $0.5825 | $0.0279 | 5% |
+| `google/gemini-4-neon` | $0.4879 | $0.2386 | $0.2493 | 51% |
 | `claude-opus-5-6` | $0.4879 | $0.4678 | $0.0201 | 4% |
-| `google/gemini-4-neon` | $0.4799 | $0.2386 | $0.2413 | 50% |
 | `x-ai/grok-4.7` | $0.4359 | $0.1769 | $0.2591 | 59% |
 | `anthropic/claude-sonnet-5.6` | $0.2601 | $0.2308 | $0.0292 | 11% |
 | `google/gemini-helium` | $0.2317 | $0.1193 | $0.1124 | 49% |
-| `z-ai/glm-5.4` | $0.1776 | $0.1057 | $0.0719 | 40% |
-| `meta/muse-spark-1.3` | $0.1694 | $0.0921 | $0.0773 | 46% |
+| `z-ai/glm-5.4` | $0.1799 | $0.1057 | $0.0741 | 41% |
+| `meta/muse-spark-1.3` | $0.1705 | $0.0921 | $0.0784 | 46% |
 | `openai/gpt-6.2-sol` | $0.1535 | $0.1456 | $0.0078 | 5% |
 | `qwen/qwen4-max` | $0.1337 | $0.1129 | $0.0208 | 16% |
+| `mistralai/mistral-large-4-0` | $0.1274 | $0.0537 | $0.0737 | 58% |
 | `google/gemini-3.8-flash` | $0.1270 | $0.0649 | $0.0621 | 49% |
-| `mistralai/mistral-large-4-0` | $0.1078 | $0.0537 | $0.0540 | 50% |
 | `claude-haiku-4-5-20251001` | $0.0928 | $0.0861 | $0.0067 | 7% |
+| `deepseek/deepseek-v4-pro-0813` | $0.0815 | $0.0506 | $0.0309 | 38% |
 | `openai/gpt-6.1-terra` | $0.0806 | $0.0728 | $0.0078 | 10% |
-| `deepseek/deepseek-v4-pro-0813` | $0.0770 | $0.0507 | $0.0263 | 34% |
+| `nvidia/nemotron-3.5-super-vl` | $0.0294 | $0.0121 | $0.0173 | 59% |
+| `thinkingmachines/inkling-2-small` | $0.0289 | $0.0125 | $0.0164 | 57% |
 | `google/gemini-3.5-flash-lite` | $0.0259 | $0.0236 | $0.0023 | 9% |
-| `thinkingmachines/inkling-2-small` | $0.0247 | $0.0125 | $0.0122 | 49% |
-| `nvidia/nemotron-3.5-super-vl` | $0.0247 | $0.0121 | $0.0126 | 51% |
-| `qwen/qwen3.8-flash` | $0.0224 | $0.0119 | $0.0105 | 47% |
-| `z-ai/glm-5.3-flash` | $0.0189 | $0.0083 | $0.0106 | 56% |
-| `deepseek/deepseek-v4.1-flash-1214` | $0.0172 | $0.0115 | $0.0057 | 33% |
+| `qwen/qwen3.8-flash` | $0.0255 | $0.0119 | $0.0135 | 53% |
+| `z-ai/glm-5.3-flash` | $0.0206 | $0.0083 | $0.0123 | 60% |
+| `deepseek/deepseek-v4.1-flash-1214` | $0.0169 | $0.0115 | $0.0054 | 32% |
 | `google/gemma-4-31b-it` | $0.0162 | $0.0158 | $0.0004 | 2% |
+| `meta/muse-ember-1.1` | $0.0148 | $0.0051 | $0.0096 | 65% |
 | `anthropic/claude-haiku-5.5` | $0.0144 | $0.0115 | $0.0028 | 20% |
-| `meta/muse-ember-1.1` | $0.0135 | $0.0051 | $0.0083 | 62% |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | $0.0123 | $0.0020 | $0.0102 | 84% |
 | `openai/gpt-6-luna` | $0.0095 | $0.0073 | $0.0022 | 24% |
-| `mistralai/mistral-5-flash` | $0.0093 | $0.0064 | $0.0029 | 31% |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | $0.0063 | $0.0020 | $0.0043 | 68% |
+| `mistralai/mistral-5-flash` | $0.0095 | $0.0064 | $0.0031 | 33% |
+| `thinkingmachines/inkling-2-mini` | $0.0064 | $0.0021 | $0.0043 | 67% |
 | `google/gemma-4-26b-a4b-it` | $0.0052 | $0.0050 | $0.0002 | 4% |
-| `thinkingmachines/inkling-2-mini` | $0.0048 | $0.0021 | $0.0027 | 57% |
 | `jev-latest (decision)` | $0.0047 | $0.0047 | $0.0000 | 0% |
 | `qwen/qwen4-35b-a3b` | $0.0025 | $0.0016 | $0.0009 | 36% |
 
@@ -572,44 +572,44 @@ All trials run at temperature 0.0, so a stable model should show F1 stdev near z
 | Model | Mean F1 stdev across episodes | Highest single-episode stdev |
 |---|---:|---:|
 | `claude-opus-5-6` | 0.0130 | 0.0894 |
+| `google/gemini-4-neon` | 0.0161 | 0.2236 |
+| `nvidia/nemotron-3.5-super-vl` | 0.0644 | 0.2236 |
 | `anthropic/claude-sonnet-5.6` | 0.0077 | 0.0820 |
 | `claude-fable-5-2` | 0.0216 | 0.2236 |
 | `claude-haiku-4-5-20251001` | 0.0000 | 0.0000 |
+| `meta/muse-spark-1.3` | 0.0015 | 0.0263 |
 | `google/gemini-helium` | 0.0389 | 0.2739 |
 | `google/gemini-3.8-flash` | 0.0305 | 0.2981 |
 | `anthropic/claude-haiku-5.5` | 0.0241 | 0.1491 |
 | `openai/gpt-6.3-astra` | 0.0000 | 0.0000 |
 | `qwen/qwen4-35b-a3b` | 0.0386 | 0.1071 |
 | `qwen/qwen4-max` | 0.0292 | 0.1196 |
+| `meta/muse-ember-1.1` | 0.0306 | 0.1789 |
+| `mistralai/mistral-large-4-0` | 0.0199 | 0.2173 |
 | `google/gemini-3.5-flash-lite` | 0.0593 | 0.3194 |
 | `openai/gpt-6-luna` | 0.0316 | 0.1697 |
 | `openai/gpt-6.2-sol` | 0.0254 | 0.1536 |
 | `google/gemma-4-31b-it` | 0.0257 | 0.2022 |
-| `google/gemini-4-neon` | 0.0666 | 0.4472 |
+| `z-ai/glm-5.4` | 0.0132 | 0.0609 |
 | `openai/gpt-6.1-terra` | 0.0339 | 0.1789 |
+| `mistralai/mistral-5-flash` | 0.0405 | 0.1921 |
+| `deepseek/deepseek-v4-pro-0813` | 0.0671 | 0.1946 |
 | `x-ai/grok-4.7` | 0.0381 | 0.2074 |
-| `meta/muse-spark-1.3` | 0.0557 | 0.2981 |
-| `z-ai/glm-5.4` | 0.0573 | 0.2295 |
-| `mistralai/mistral-5-flash` | 0.0509 | 0.2107 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.0699 | 0.2022 |
+| `z-ai/glm-5.3-flash` | 0.0779 | 0.2042 |
+| `thinkingmachines/inkling-2-small` | 0.0503 | 0.1732 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.0331 | 0.1536 |
+| `qwen/qwen3.8-flash` | 0.0396 | 0.1536 |
+| `thinkingmachines/inkling-2-mini` | 0.0955 | 0.2724 |
 | `google/gemma-4-26b-a4b-it` | 0.0803 | 0.2236 |
 | `jev-latest (decision)` | 0.0355 | 0.1565 |
 | `google/gemini-decision-2 (decision)` | 0.0000 | 0.0000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.0000 | 0.0000 |
-| `deepseek/deepseek-v4-pro-0813` | 0.1409 | 0.3416 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.0000 | 0.0000 |
 | `liquid/d1.3 (decision)` | 0.0000 | 0.0000 |
 | `cloudflare/clef-2 (decision)` | 0.0134 | 0.0934 |
 | `baseten/bison-1 (decision)` | 0.0000 | 0.0000 |
-| `z-ai/glm-5.3-flash` | 0.1343 | 0.3651 |
-| `meta/muse-ember-1.1` | 0.0525 | 0.2981 |
-| `thinkingmachines/inkling-2-small` | 0.1275 | 0.3651 |
-| `qwen/qwen3.8-flash` | 0.1150 | 0.3651 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.0000 | 0.0000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.1539 | 0.4714 |
-| `thinkingmachines/inkling-2-mini` | 0.1889 | 0.3651 |
-| `mistralai/mistral-large-4-0` | 0.0949 | 0.2385 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.0517 | 0.2981 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.1619 | 0.4714 |
 
 ## Cross-model agreement
 
@@ -620,35 +620,29 @@ For each of the 222 (episode, window, trial-equivalent) entries, how many of the
 | 0 of 39 | 90 | 40.5% |
 | 1 of 39 | 18 | 8.1% |
 | 2 of 39 | 3 | 1.4% |
-| 3 of 39 | 2 | 0.9% |
 | 4 of 39 | 1 | 0.5% |
-| 6 of 39 | 1 | 0.5% |
-| 7 of 39 | 1 | 0.5% |
-| 8 of 39 | 1 | 0.5% |
-| 13 of 39 | 1 | 0.5% |
-| 14 of 39 | 3 | 1.4% |
-| 15 of 39 | 2 | 0.9% |
-| 16 of 39 | 2 | 0.9% |
-| 17 of 39 | 1 | 0.5% |
-| 20 of 39 | 1 | 0.5% |
-| 21 of 39 | 3 | 1.4% |
-| 22 of 39 | 1 | 0.5% |
-| 24 of 39 | 1 | 0.5% |
-| 25 of 39 | 1 | 0.5% |
-| 26 of 39 | 2 | 0.9% |
-| 27 of 39 | 4 | 1.8% |
-| 28 of 39 | 4 | 1.8% |
-| 29 of 39 | 6 | 2.7% |
-| 30 of 39 | 5 | 2.3% |
-| 31 of 39 | 2 | 0.9% |
-| 32 of 39 | 3 | 1.4% |
-| 33 of 39 | 4 | 1.8% |
-| 34 of 39 | 8 | 3.6% |
-| 35 of 39 | 8 | 3.6% |
+| 6 of 39 | 2 | 0.9% |
+| 8 of 39 | 2 | 0.9% |
+| 10 of 39 | 1 | 0.5% |
+| 14 of 39 | 2 | 0.9% |
+| 15 of 39 | 1 | 0.5% |
+| 16 of 39 | 1 | 0.5% |
+| 17 of 39 | 2 | 0.9% |
+| 18 of 39 | 1 | 0.5% |
+| 19 of 39 | 2 | 0.9% |
+| 21 of 39 | 1 | 0.5% |
+| 26 of 39 | 1 | 0.5% |
+| 29 of 39 | 1 | 0.5% |
+| 30 of 39 | 7 | 3.2% |
+| 31 of 39 | 12 | 5.4% |
+| 32 of 39 | 4 | 1.8% |
+| 33 of 39 | 1 | 0.5% |
+| 34 of 39 | 1 | 0.5% |
+| 35 of 39 | 3 | 1.4% |
 | 36 of 39 | 7 | 3.2% |
-| 37 of 39 | 23 | 10.4% |
-| 38 of 39 | 10 | 4.5% |
-| 39 of 39 | 3 | 1.4% |
+| 37 of 39 | 4 | 1.8% |
+| 38 of 39 | 27 | 12.2% |
+| 39 of 39 | 27 | 12.2% |
 
 Rows near the top are windows where the field disagrees (most models said no, a few said yes, usually false positives). Rows near the bottom are windows where the field broadly agrees (typical of clear sponsor reads).
 
@@ -667,43 +661,43 @@ Alignment rate is `(with-yes + with-no) / total`. Low alignment means the model 
 |---|---:|---:|---:|---:|---:|
 | `anthropic/claude-sonnet-5.6` | 95 | 126 | 0 | 1 | 99.5% |
 | `claude-haiku-4-5-20251001` | 95 | 125 | 1 | 1 | 99.1% |
+| `google/gemini-4-neon` | 95 | 125 | 1 | 1 | 99.1% |
 | `openai/gpt-6.2-sol` | 95 | 124 | 2 | 1 | 98.6% |
 | `claude-fable-5-2` | 95 | 123 | 3 | 1 | 98.2% |
 | `claude-opus-5-6` | 95 | 123 | 3 | 1 | 98.2% |
 | `google/gemini-helium` | 94 | 124 | 2 | 2 | 98.2% |
 | `meta/muse-spark-1.3` | 93 | 125 | 1 | 3 | 98.2% |
+| `mistralai/mistral-large-4-0` | 95 | 123 | 3 | 1 | 98.2% |
+| `meta/muse-ember-1.1` | 96 | 121 | 5 | 0 | 97.7% |
+| `nvidia/nemotron-3.5-super-vl` | 93 | 124 | 2 | 3 | 97.7% |
 | `qwen/qwen4-35b-a3b` | 96 | 121 | 5 | 0 | 97.7% |
 | `google/gemini-3.5-flash-lite` | 94 | 122 | 4 | 2 | 97.3% |
 | `openai/gpt-6.1-terra` | 95 | 121 | 5 | 1 | 97.3% |
-| `google/gemini-4-neon` | 90 | 125 | 1 | 6 | 96.8% |
 | `google/gemma-4-31b-it` | 96 | 119 | 7 | 0 | 96.8% |
+| `mistralai/mistral-5-flash` | 96 | 119 | 7 | 0 | 96.8% |
 | `openai/gpt-6-luna` | 96 | 119 | 7 | 0 | 96.8% |
 | `openai/gpt-6.3-astra` | 95 | 120 | 6 | 1 | 96.8% |
+| `z-ai/glm-5.4` | 96 | 119 | 7 | 0 | 96.8% |
+| `thinkingmachines/inkling-2-mini` | 96 | 118 | 8 | 0 | 96.4% |
 | `anthropic/claude-haiku-5.5` | 96 | 117 | 9 | 0 | 95.9% |
 | `google/gemini-3.8-flash` | 94 | 119 | 7 | 2 | 95.9% |
-| `mistralai/mistral-5-flash` | 92 | 121 | 5 | 4 | 95.9% |
+| `deepseek/deepseek-v4-pro-0813` | 96 | 116 | 10 | 0 | 95.5% |
 | `qwen/qwen4-max` | 95 | 117 | 9 | 1 | 95.5% |
+| `thinkingmachines/inkling-2-small` | 96 | 116 | 10 | 0 | 95.5% |
 | `x-ai/grok-4.7` | 96 | 116 | 10 | 0 | 95.5% |
-| `z-ai/glm-5.4` | 93 | 119 | 7 | 3 | 95.5% |
-| `deepseek/deepseek-v4-pro-0813` | 92 | 118 | 8 | 4 | 94.6% |
-| `z-ai/glm-5.3-flash` | 91 | 116 | 10 | 5 | 93.2% |
-| `deepseek/deepseek-v4.1-flash-1214` | 94 | 112 | 14 | 2 | 92.8% |
-| `meta/muse-ember-1.1` | 76 | 124 | 2 | 20 | 90.1% |
+| `z-ai/glm-5.3-flash` | 96 | 116 | 10 | 0 | 95.5% |
+| `qwen/qwen3.8-flash` | 96 | 113 | 13 | 0 | 94.1% |
+| `deepseek/deepseek-v4.1-flash-1214` | 96 | 112 | 14 | 0 | 93.7% |
 | `openai/gpt-6-luna-decisions (decision)` | 74 | 126 | 0 | 22 | 90.1% |
-| `thinkingmachines/inkling-2-small` | 81 | 118 | 8 | 15 | 89.6% |
 | `perplexity/pplx-decider-v1.2 (decision)` | 69 | 126 | 0 | 27 | 87.8% |
 | `jev-latest (decision)` | 67 | 126 | 0 | 29 | 86.9% |
-| `qwen/qwen3.8-flash` | 76 | 117 | 9 | 20 | 86.9% |
 | `cloudflare/clef-2 (decision)` | 66 | 126 | 0 | 30 | 86.5% |
 | `google/gemma-4-26b-a4b-it` | 96 | 96 | 30 | 0 | 86.5% |
 | `liquid/d1.3 (decision)` | 66 | 126 | 0 | 30 | 86.5% |
 | `baseten/bison-1 (decision)` | 66 | 125 | 1 | 30 | 86.0% |
 | `google/gemini-decision-2 (decision)` | 65 | 126 | 0 | 31 | 86.0% |
-| `nvidia/nemotron-3.5-super-vl` | 62 | 126 | 0 | 34 | 84.7% |
-| `thinkingmachines/inkling-2-mini` | 64 | 119 | 7 | 32 | 82.4% |
-| `mistralai/mistral-large-4-0` | 49 | 126 | 0 | 47 | 78.8% |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 62 | 115 | 11 | 34 | 79.7% |
 | `microsoft/microsoft-decision-1.1 (decision)` | 44 | 124 | 2 | 52 | 75.7% |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 4 | 122 | 4 | 92 | 56.8% |
 
 ### Windows flagged with no truth ad
 
@@ -711,21 +705,21 @@ The other side of the histogram: windows the ground truth marks ad-free, ranked 
 
 | Episode | Window | Span | Models flagging |
 |---|---:|---|---:|
-| `ep-my-brother-my-brother-and-me-690c2661afc2` | 8 | 3360-3520s | 28 of 39 |
-| `ep-my-brother-my-brother-and-me-690c2661afc2` | 7 | 2940-3520s | 27 of 39 |
+| `ep-my-brother-my-brother-and-me-690c2661afc2` | 8 | 3360-3520s | 31 of 39 |
+| `ep-my-brother-my-brother-and-me-690c2661afc2` | 7 | 2940-3520s | 30 of 39 |
+| `ep-the-brilliant-idiots-0bb9bf634c8e` | 10 | 4200-4800s | 26 of 39 |
 | `ep-my-brother-my-brother-and-me-690c2661afc2` | 6 | 2520-3120s | 21 of 39 |
-| `ep-the-brilliant-idiots-0bb9bf634c8e` | 10 | 4200-4800s | 20 of 39 |
-| `ep-on-air-with-dan-and-alex2-574e4f303730` | 5 | 2100-2700s | 16 of 39 |
-| `ep-on-air-with-dan-and-alex2-574e4f303730` | 6 | 2520-3120s | 16 of 39 |
-| `ep-drink-champs-30c9a2d49f13` | 12 | 5040-5640s | 15 of 39 |
-| `ep-drink-champs-30c9a2d49f13` | 35 | 14700-15300s | 15 of 39 |
-| `ep-crime-junkie-8ce498f299d7` | 1 | 420-1020s | 14 of 39 |
+| `ep-on-air-with-dan-and-alex2-574e4f303730` | 6 | 2520-3120s | 19 of 39 |
+| `ep-on-air-with-dan-and-alex2-574e4f303730` | 5 | 2100-2700s | 18 of 39 |
+| `ep-drink-champs-30c9a2d49f13` | 12 | 5040-5640s | 17 of 39 |
+| `ep-the-brilliant-idiots-0bb9bf634c8e` | 9 | 3780-4380s | 17 of 39 |
+| `ep-drink-champs-30c9a2d49f13` | 35 | 14700-15300s | 16 of 39 |
+| `ep-crime-junkie-8ce498f299d7` | 1 | 420-1020s | 15 of 39 |
+| `ep-daily-gist-chicago-70a82fe93a5c` | 2 | 840-1271s | 14 of 39 |
 | `ep-daily-gist-chicago-70a82fe93a5c` | 3 | 1260-1271s | 14 of 39 |
-| `ep-the-brilliant-idiots-0bb9bf634c8e` | 9 | 3780-4380s | 14 of 39 |
-| `ep-daily-gist-chicago-70a82fe93a5c` | 2 | 840-1271s | 13 of 39 |
-| `ep-ai-cloud-essentials-e8dc897fbd6b` (no-ad control) | 0 | 0-600s | 7 of 39 |
-| `ep-my-brother-my-brother-and-me-690c2661afc2` | 5 | 2100-2700s | 4 of 39 |
-| `ep-on-air-with-dan-and-alex2-574e4f303730` | 2 | 840-1440s | 3 of 39 |
+| `ep-ai-cloud-essentials-e8dc897fbd6b` (no-ad control) | 0 | 0-600s | 8 of 39 |
+| `ep-my-brother-my-brother-and-me-690c2661afc2` | 5 | 2100-2700s | 6 of 39 |
+| `ep-on-air-with-dan-and-alex2-574e4f303730` | 2 | 840-1440s | 6 of 39 |
 
 ... and 4 more with 2+ votes.
 
@@ -746,38 +740,38 @@ Truth ads bucketed by duration: short (<30s), medium (30-90s), long (>=90s). Cel
 | `claude-haiku-4-5-20251001` | 0.95 (n=195) | 0.95 (n=105) | 0.80 (n=25) |
 | `claude-opus-5-6` | 0.97 (n=195) | 0.99 (n=105) | 0.80 (n=25) |
 | `cloudflare/clef-2 (decision)` | 0.48 (n=195) | 0.90 (n=105) | 0.60 (n=25) |
-| `deepseek/deepseek-v4-pro-0813` | 0.68 (n=195) | 0.74 (n=105) | 0.60 (n=25) |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.83 (n=195) | 0.90 (n=105) | 0.80 (n=25) |
+| `deepseek/deepseek-v4-pro-0813` | 0.93 (n=195) | 0.95 (n=105) | 0.64 (n=25) |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.93 (n=195) | 1.00 (n=105) | 0.80 (n=25) |
 | `google/gemini-3.5-flash-lite` | 0.92 (n=195) | 0.90 (n=105) | 0.84 (n=25) |
 | `google/gemini-3.8-flash` | 0.94 (n=195) | 0.89 (n=105) | 0.60 (n=25) |
-| `google/gemini-4-neon` | 0.81 (n=195) | 0.93 (n=105) | 0.68 (n=25) |
+| `google/gemini-4-neon` | 0.95 (n=195) | 1.00 (n=105) | 0.64 (n=25) |
 | `google/gemini-decision-2 (decision)` | 0.54 (n=195) | 0.90 (n=105) | 0.60 (n=25) |
 | `google/gemini-helium` | 0.91 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
 | `google/gemma-4-26b-a4b-it` | 0.92 (n=195) | 0.94 (n=105) | 0.80 (n=25) |
 | `google/gemma-4-31b-it` | 0.94 (n=195) | 0.95 (n=105) | 0.80 (n=25) |
 | `jev-latest (decision)` | 0.57 (n=195) | 0.88 (n=105) | 0.60 (n=25) |
 | `liquid/d1.3 (decision)` | 0.49 (n=195) | 0.90 (n=105) | 0.60 (n=25) |
-| `meta/muse-ember-1.1` | 0.73 (n=195) | 0.69 (n=105) | 0.40 (n=25) |
-| `meta/muse-spark-1.3` | 0.83 (n=195) | 0.88 (n=105) | 0.60 (n=25) |
+| `meta/muse-ember-1.1` | 0.94 (n=195) | 0.99 (n=105) | 0.60 (n=25) |
+| `meta/muse-spark-1.3` | 0.92 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.38 (n=195) | 0.48 (n=105) | 0.60 (n=25) |
-| `mistralai/mistral-5-flash` | 0.81 (n=195) | 0.92 (n=105) | 0.60 (n=25) |
-| `mistralai/mistral-large-4-0` | 0.17 (n=195) | 0.47 (n=105) | 0.20 (n=25) |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.00 (n=195) | 0.02 (n=105) | 0.08 (n=25) |
-| `nvidia/nemotron-3.5-super-vl` | 0.29 (n=195) | 0.45 (n=105) | 0.40 (n=25) |
+| `mistralai/mistral-5-flash` | 0.91 (n=195) | 0.99 (n=105) | 0.60 (n=25) |
+| `mistralai/mistral-large-4-0` | 0.92 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.22 (n=195) | 0.52 (n=105) | 0.56 (n=25) |
+| `nvidia/nemotron-3.5-super-vl` | 0.90 (n=195) | 0.92 (n=105) | 0.76 (n=25) |
 | `openai/gpt-6-luna` | 0.93 (n=195) | 1.00 (n=105) | 0.68 (n=25) |
 | `openai/gpt-6-luna-decisions (decision)` | 0.51 (n=195) | 0.95 (n=105) | 0.80 (n=25) |
 | `openai/gpt-6.1-terra` | 0.91 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
 | `openai/gpt-6.2-sol` | 0.92 (n=195) | 1.00 (n=105) | 0.60 (n=25) |
 | `openai/gpt-6.3-astra` | 0.92 (n=195) | 1.00 (n=105) | 0.80 (n=25) |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.51 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
-| `qwen/qwen3.8-flash` | 0.48 (n=195) | 0.61 (n=105) | 0.48 (n=25) |
+| `qwen/qwen3.8-flash` | 0.90 (n=195) | 0.96 (n=105) | 0.68 (n=25) |
 | `qwen/qwen4-35b-a3b` | 0.94 (n=195) | 0.94 (n=105) | 0.60 (n=25) |
 | `qwen/qwen4-max` | 0.95 (n=195) | 0.97 (n=105) | 0.60 (n=25) |
-| `thinkingmachines/inkling-2-mini` | 0.26 (n=195) | 0.45 (n=105) | 0.60 (n=25) |
-| `thinkingmachines/inkling-2-small` | 0.59 (n=195) | 0.61 (n=105) | 0.52 (n=25) |
+| `thinkingmachines/inkling-2-mini` | 0.82 (n=195) | 0.88 (n=105) | 0.56 (n=25) |
+| `thinkingmachines/inkling-2-small` | 0.90 (n=195) | 0.97 (n=105) | 0.68 (n=25) |
 | `x-ai/grok-4.7` | 0.91 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
-| `z-ai/glm-5.3-flash` | 0.66 (n=195) | 0.70 (n=105) | 0.56 (n=25) |
-| `z-ai/glm-5.4` | 0.80 (n=195) | 0.87 (n=105) | 0.60 (n=25) |
+| `z-ai/glm-5.3-flash` | 0.90 (n=195) | 0.90 (n=105) | 0.60 (n=25) |
+| `z-ai/glm-5.4` | 0.95 (n=195) | 0.95 (n=105) | 0.60 (n=25) |
 
 ### By ad position
 
@@ -792,38 +786,38 @@ Truth ads bucketed by where they fall in the episode: pre-roll (first 10%), mid-
 | `claude-haiku-4-5-20251001` | 1.00 (n=90) | 0.97 (n=165) | 0.79 (n=70) |
 | `claude-opus-5-6` | 1.00 (n=90) | 0.97 (n=165) | 0.90 (n=70) |
 | `cloudflare/clef-2 (decision)` | 0.87 (n=90) | 0.52 (n=165) | 0.59 (n=70) |
-| `deepseek/deepseek-v4-pro-0813` | 0.78 (n=90) | 0.70 (n=165) | 0.57 (n=70) |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.96 (n=90) | 0.86 (n=165) | 0.69 (n=70) |
+| `deepseek/deepseek-v4-pro-0813` | 1.00 (n=90) | 0.93 (n=165) | 0.79 (n=70) |
+| `deepseek/deepseek-v4.1-flash-1214` | 1.00 (n=90) | 0.95 (n=165) | 0.86 (n=70) |
 | `google/gemini-3.5-flash-lite` | 0.94 (n=90) | 0.95 (n=165) | 0.77 (n=70) |
 | `google/gemini-3.8-flash` | 0.92 (n=90) | 0.93 (n=165) | 0.79 (n=70) |
-| `google/gemini-4-neon` | 0.99 (n=90) | 0.81 (n=165) | 0.73 (n=70) |
+| `google/gemini-4-neon` | 1.00 (n=90) | 0.95 (n=165) | 0.86 (n=70) |
 | `google/gemini-decision-2 (decision)` | 0.89 (n=90) | 0.52 (n=165) | 0.71 (n=70) |
 | `google/gemini-helium` | 1.00 (n=90) | 0.90 (n=165) | 0.77 (n=70) |
 | `google/gemma-4-26b-a4b-it` | 0.97 (n=90) | 0.95 (n=165) | 0.77 (n=70) |
 | `google/gemma-4-31b-it` | 1.00 (n=90) | 0.95 (n=165) | 0.81 (n=70) |
 | `jev-latest (decision)` | 0.81 (n=90) | 0.56 (n=165) | 0.77 (n=70) |
 | `liquid/d1.3 (decision)` | 0.83 (n=90) | 0.52 (n=165) | 0.64 (n=70) |
-| `meta/muse-ember-1.1` | 0.79 (n=90) | 0.70 (n=165) | 0.53 (n=70) |
-| `meta/muse-spark-1.3` | 0.97 (n=90) | 0.80 (n=165) | 0.70 (n=70) |
+| `meta/muse-ember-1.1` | 1.00 (n=90) | 0.93 (n=165) | 0.84 (n=70) |
+| `meta/muse-spark-1.3` | 1.00 (n=90) | 0.91 (n=165) | 0.79 (n=70) |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.56 (n=90) | 0.30 (n=165) | 0.57 (n=70) |
-| `mistralai/mistral-5-flash` | 0.97 (n=90) | 0.79 (n=165) | 0.74 (n=70) |
-| `mistralai/mistral-large-4-0` | 0.28 (n=90) | 0.27 (n=165) | 0.26 (n=70) |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.01 (n=90) | 0.01 (n=165) | 0.01 (n=70) |
-| `nvidia/nemotron-3.5-super-vl` | 0.27 (n=90) | 0.38 (n=165) | 0.39 (n=70) |
+| `mistralai/mistral-5-flash` | 0.99 (n=90) | 0.90 (n=165) | 0.84 (n=70) |
+| `mistralai/mistral-large-4-0` | 1.00 (n=90) | 0.90 (n=165) | 0.79 (n=70) |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.46 (n=90) | 0.30 (n=165) | 0.30 (n=70) |
+| `nvidia/nemotron-3.5-super-vl` | 0.96 (n=90) | 0.92 (n=165) | 0.79 (n=70) |
 | `openai/gpt-6-luna` | 1.00 (n=90) | 0.93 (n=165) | 0.86 (n=70) |
 | `openai/gpt-6-luna-decisions (decision)` | 0.89 (n=90) | 0.58 (n=165) | 0.64 (n=70) |
 | `openai/gpt-6.1-terra` | 0.99 (n=90) | 0.91 (n=165) | 0.77 (n=70) |
 | `openai/gpt-6.2-sol` | 0.99 (n=90) | 0.92 (n=165) | 0.86 (n=70) |
 | `openai/gpt-6.3-astra` | 1.00 (n=90) | 0.94 (n=165) | 0.86 (n=70) |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.89 (n=90) | 0.58 (n=165) | 0.57 (n=70) |
-| `qwen/qwen3.8-flash` | 0.62 (n=90) | 0.52 (n=165) | 0.40 (n=70) |
+| `qwen/qwen3.8-flash` | 1.00 (n=90) | 0.90 (n=165) | 0.80 (n=70) |
 | `qwen/qwen4-35b-a3b` | 1.00 (n=90) | 0.92 (n=165) | 0.81 (n=70) |
 | `qwen/qwen4-max` | 0.99 (n=90) | 0.94 (n=165) | 0.83 (n=70) |
-| `thinkingmachines/inkling-2-mini` | 0.40 (n=90) | 0.35 (n=165) | 0.29 (n=70) |
-| `thinkingmachines/inkling-2-small` | 0.66 (n=90) | 0.59 (n=165) | 0.53 (n=70) |
+| `thinkingmachines/inkling-2-mini` | 0.87 (n=90) | 0.87 (n=165) | 0.61 (n=70) |
+| `thinkingmachines/inkling-2-small` | 1.00 (n=90) | 0.90 (n=165) | 0.81 (n=70) |
 | `x-ai/grok-4.7` | 0.98 (n=90) | 0.90 (n=165) | 0.79 (n=70) |
-| `z-ai/glm-5.3-flash` | 0.81 (n=90) | 0.64 (n=165) | 0.54 (n=70) |
-| `z-ai/glm-5.4` | 0.96 (n=90) | 0.79 (n=165) | 0.64 (n=70) |
+| `z-ai/glm-5.3-flash` | 0.99 (n=90) | 0.87 (n=165) | 0.74 (n=70) |
+| `z-ai/glm-5.4` | 1.00 (n=90) | 0.94 (n=165) | 0.79 (n=70) |
 
 ## Quick Comparison
 
@@ -832,44 +826,44 @@ One row per model, one column per episode. The headline columns (`F1`, `Cost/ep`
 | Model | F1 | Cost/ep | p50 | ep-andy-and-ari-e774e8022fab | ep-crime-junkie-8ce498f299d7 | ep-daily-gist-chicago-70a82fe93a5c | ep-daily-tech-news-show-b576979e1fe8 | ep-daily-tech-news-show-c1904b8605f7 | ep-drink-champs-30c9a2d49f13 | ep-glt1412515089-373d5ba5007b | ep-it-s-a-thing-e339179dfad6 | ep-john-kiriakou-s-dead-drop-5815bfd00dc9 | ep-mrballen-podcast-strange-dark-mysterious-stories-ff4fc96fbd7f | ep-my-brother-my-brother-and-me-690c2661afc2 | ep-on-air-with-dan-and-alex2-574e4f303730 | ep-security-now-audio-2850b24903b2 | ep-the-brilliant-idiots-0bb9bf634c8e | ep-the-tim-dillon-show-f62bd5fa1cfe | ep-tosh-show-5f6894439bb6 | ep-two-hot-takes-d403ba318094 | ep-ai-cloud-essentials-e8dc897fbd6b (no-ad) | ep-oxide-and-friends-ce789ff5b62e (no-ad) | F1 stdev | Moderation blocked |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `claude-opus-5-6` | 0.929 | $0.4879 | 1.0s | 1.000 | 0.978 | 1.000 | 1.000 | 0.750 | 1.000 | 0.857 | 1.000 | 1.000 | 0.960 | 0.500 | 1.000 | 0.897 | 0.857 | 1.000 | 1.000 | 1.000 | PASS | PASS | 0.013 | - |
+| `google/gemini-4-neon` | 0.896 | $0.4879 | 10.1s | 1.000 | 1.000 | 0.600 | 1.000 | 0.750 | 1.000 | 0.857 | 1.000 | 1.000 | 1.000 | 0.500 | 1.000 | 0.750 | 0.857 | 1.000 | 0.911 | 1.000 | PASS | PASS | 0.016 | - |
+| `nvidia/nemotron-3.5-super-vl` | 0.895 | $0.0294 | 4.3s | 0.960 | 1.000 | 0.900 | 1.000 | 0.667 | 0.916 | 0.786 | 0.933 | 1.000 | 0.853 | 0.867 | 0.960 | 0.800 | 1.000 | 0.971 | 0.600 | 1.000 | PASS | PASS | 0.064 | - |
 | `anthropic/claude-sonnet-5.6` | 0.889 | $0.2601 | 2.5s | 1.000 | 1.000 | 0.500 | 1.000 | 0.750 | 1.000 | 0.857 | 1.000 | 1.000 | 0.889 | 0.500 | 1.000 | 0.787 | 0.857 | 1.000 | 0.978 | 1.000 | PASS | PASS | 0.008 | - |
 | `claude-fable-5-2` | 0.889 | $1.0624 | 1.8s | 1.000 | 1.000 | 0.600 | 1.000 | 0.750 | 1.000 | 0.857 | 1.000 | 1.000 | 0.800 | 0.500 | 1.000 | 0.787 | 0.857 | 1.000 | 0.956 | 1.000 | PASS | PASS | 0.022 | - |
 | `claude-haiku-4-5-20251001` | 0.882 | $0.0928 | 0.5s | 0.909 | 1.000 | 1.000 | 0.889 | 0.667 | 1.000 | 0.857 | 1.000 | 1.000 | 0.800 | 0.333 | 1.000 | 0.800 | 0.857 | 1.000 | 0.889 | 1.000 | PASS | PASS | 0.000 | - |
+| `meta/muse-spark-1.3` | 0.880 | $0.1705 | 6.4s | 1.000 | 1.000 | 0.500 | 1.000 | 0.667 | 0.988 | 0.857 | 1.000 | 1.000 | 0.889 | 0.667 | 1.000 | 0.800 | 1.000 | 1.000 | 0.600 | 1.000 | PASS | PASS | 0.002 | - |
 | `google/gemini-helium` | 0.864 | $0.2317 | 6.6s | 1.000 | 0.956 | 0.500 | 1.000 | 0.717 | 0.920 | 0.857 | 1.000 | 1.000 | 0.860 | 0.300 | 1.000 | 0.750 | 0.943 | 1.000 | 0.889 | 1.000 | PASS | PASS | 0.039 | - |
 | `google/gemini-3.8-flash` | 0.861 | $0.1270 | 7.1s | 1.000 | 0.911 | 0.500 | 1.000 | 0.683 | 0.910 | 0.857 | 1.000 | 1.000 | 0.889 | 0.533 | 0.773 | 0.717 | 1.000 | 1.000 | 0.857 | 1.000 | PASS | PASS | 0.031 | - |
 | `anthropic/claude-haiku-5.5` | 0.860 | $0.0144 | 2.2s | 1.000 | 0.978 | 0.500 | 0.933 | 0.733 | 0.843 | 1.000 | 1.000 | 1.000 | 0.800 | 0.357 | 0.800 | 0.827 | 0.857 | 1.000 | 1.000 | 1.000 | PASS | PASS | 0.024 | - |
 | `openai/gpt-6.3-astra` | 0.858 | $0.6104 | 2.2s | 1.000 | 1.000 | 0.400 | 1.000 | 0.667 | 1.000 | 1.000 | 1.000 | 1.000 | 0.909 | 0.500 | 1.000 | 0.706 | 0.857 | 1.000 | 0.545 | 1.000 | FAIL (1 FP) | PASS | 0.000 | - |
 | `qwen/qwen4-35b-a3b` | 0.856 | $0.0025 | 1.4s | 1.000 | 1.000 | 0.460 | 1.000 | 0.717 | 0.926 | 0.814 | 1.000 | 1.000 | 0.827 | 0.407 | 0.800 | 0.843 | 0.893 | 1.000 | 0.866 | 1.000 | PASS | PASS | 0.039 | - |
 | `qwen/qwen4-max` | 0.856 | $0.1337 | 3.3s | 1.000 | 0.933 | 0.440 | 1.000 | 0.717 | 0.881 | 0.857 | 1.000 | 1.000 | 0.923 | 0.533 | 1.000 | 0.750 | 0.622 | 1.000 | 0.889 | 1.000 | PASS | PASS | 0.029 | - |
+| `meta/muse-ember-1.1` | 0.853 | $0.0148 | 3.5s | 1.000 | 1.000 | 0.500 | 1.000 | 0.683 | 0.843 | 0.857 | 1.000 | 1.000 | 0.960 | 0.320 | 0.813 | 0.750 | 0.886 | 1.000 | 0.889 | 1.000 | PASS | PASS | 0.031 | - |
+| `mistralai/mistral-large-4-0` | 0.852 | $0.1274 | 11.9s | 1.000 | 1.000 | 0.500 | 1.000 | 0.667 | 0.917 | 0.857 | 1.000 | 1.000 | 0.889 | 0.633 | 0.800 | 0.750 | 0.886 | 1.000 | 0.589 | 1.000 | PASS | PASS | 0.020 | - |
 | `google/gemini-3.5-flash-lite` | 0.852 | $0.0259 | 0.9s | 0.857 | 1.000 | 0.933 | 0.933 | 0.667 | 0.922 | 0.893 | 0.960 | 1.000 | 0.889 | 0.387 | 1.000 | 0.800 | 0.500 | 0.956 | 0.787 | 1.000 | PASS | PASS | 0.059 | - |
 | `openai/gpt-6-luna` | 0.851 | $0.0095 | 3.4s | 1.000 | 1.000 | 0.400 | 1.000 | 0.640 | 0.880 | 0.914 | 1.000 | 1.000 | 0.927 | 0.400 | 0.960 | 0.732 | 0.914 | 1.000 | 0.705 | 1.000 | PASS | PASS | 0.032 | - |
 | `openai/gpt-6.2-sol` | 0.851 | $0.1535 | 1.4s | 1.000 | 1.000 | 0.480 | 1.000 | 0.627 | 0.941 | 0.857 | 0.880 | 1.000 | 0.964 | 0.500 | 1.000 | 0.744 | 0.857 | 1.000 | 0.614 | 1.000 | PASS | PASS | 0.025 | - |
 | `google/gemma-4-31b-it` | 0.845 | $0.0162 | 0.9s | 1.000 | 1.000 | 0.400 | 0.978 | 0.667 | 0.953 | 1.000 | 1.000 | 1.000 | 0.800 | 0.147 | 1.000 | 0.823 | 0.793 | 1.000 | 0.800 | 1.000 | FAIL (1 FP) | PASS | 0.026 | - |
-| `google/gemini-4-neon` | 0.839 | $0.4799 | 10.1s | 0.978 | 1.000 | 0.700 | 1.000 | 0.679 | 0.723 | 0.857 | 1.000 | 1.000 | 0.814 | 0.000 | 1.000 | 0.717 | 0.943 | 1.000 | 0.856 | 1.000 | PASS | PASS | 0.067 | - |
+| `z-ai/glm-5.4` | 0.839 | $0.1799 | 3.5s | 1.000 | 0.956 | 0.420 | 1.000 | 0.667 | 0.834 | 0.857 | 1.000 | 1.000 | 0.771 | 0.400 | 0.800 | 0.750 | 0.857 | 1.000 | 0.956 | 1.000 | PASS | PASS | 0.013 | - |
 | `openai/gpt-6.1-terra` | 0.835 | $0.0806 | 2.4s | 1.000 | 1.000 | 0.320 | 0.971 | 0.667 | 0.907 | 0.886 | 1.000 | 1.000 | 0.785 | 0.600 | 0.800 | 0.715 | 0.971 | 1.000 | 0.578 | 1.000 | FAIL (1 FP) | PASS | 0.034 | - |
+| `mistralai/mistral-5-flash` | 0.828 | $0.0095 | 2.6s | 0.978 | 1.000 | 0.500 | 1.000 | 0.683 | 0.889 | 0.793 | 1.000 | 1.000 | 0.978 | 0.327 | 0.800 | 0.765 | 0.836 | 0.933 | 0.596 | 1.000 | PASS | PASS | 0.040 | - |
+| `deepseek/deepseek-v4-pro-0813` | 0.826 | $0.0815 | 2.7s | 1.000 | 0.978 | 0.500 | 0.949 | 0.653 | 0.884 | 0.914 | 0.827 | 1.000 | 0.870 | 0.307 | 0.800 | 0.797 | 0.776 | 1.000 | 0.796 | 1.000 | FAIL (1 FP) | PASS | 0.067 | - |
 | `x-ai/grok-4.7` | 0.822 | $0.4359 | 19.4s | 1.000 | 1.000 | 0.440 | 1.000 | 0.653 | 0.929 | 0.857 | 0.920 | 1.000 | 0.785 | 0.360 | 0.800 | 0.790 | 0.886 | 1.000 | 0.545 | 1.000 | FAIL (1 FP) | PASS | 0.038 | - |
-| `meta/muse-spark-1.3` | 0.813 | $0.1694 | 6.4s | 0.911 | 1.000 | 0.500 | 1.000 | 0.667 | 0.828 | 0.857 | 0.800 | 0.914 | 0.833 | 0.133 | 1.000 | 0.800 | 1.000 | 0.943 | 0.627 | 1.000 | PASS | PASS | 0.056 | - |
-| `z-ai/glm-5.4` | 0.796 | $0.1776 | 3.5s | 1.000 | 0.956 | 0.420 | 0.943 | 0.667 | 0.457 | 0.857 | 1.000 | 1.000 | 0.667 | 0.360 | 0.800 | 0.750 | 0.943 | 0.971 | 0.746 | 1.000 | PASS | PASS | 0.057 | - |
-| `mistralai/mistral-5-flash` | 0.791 | $0.0093 | 2.6s | 0.978 | 1.000 | 0.500 | 1.000 | 0.631 | 0.673 | 0.836 | 1.000 | 1.000 | 0.878 | 0.000 | 0.800 | 0.765 | 0.836 | 0.933 | 0.622 | 1.000 | PASS | PASS | 0.051 | - |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.766 | $0.0172 | 1.7s | 0.978 | 0.898 | 0.400 | 0.914 | 0.600 | 0.617 | 1.000 | 0.893 | 0.956 | 0.812 | 0.147 | 0.747 | 0.810 | 0.717 | 0.971 | 0.556 | 1.000 | PASS | PASS | 0.070 | - |
+| `z-ai/glm-5.3-flash` | 0.821 | $0.0206 | 4.3s | 0.960 | 0.978 | 0.460 | 0.876 | 0.700 | 0.796 | 0.857 | 0.867 | 0.971 | 0.853 | 0.440 | 0.800 | 0.823 | 0.881 | 0.950 | 0.748 | 1.000 | FAIL (1 FP) | PASS | 0.078 | - |
+| `thinkingmachines/inkling-2-small` | 0.810 | $0.0289 | 4.0s | 1.000 | 0.950 | 0.500 | 0.978 | 0.657 | 0.746 | 0.886 | 0.960 | 1.000 | 0.800 | 0.400 | 0.800 | 0.750 | 0.805 | 1.000 | 0.545 | 1.000 | PASS | PASS | 0.050 | - |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.807 | $0.0169 | 1.7s | 1.000 | 0.898 | 0.400 | 1.000 | 0.600 | 0.842 | 1.000 | 0.920 | 0.956 | 0.909 | 0.400 | 0.747 | 0.741 | 0.700 | 1.000 | 0.614 | 1.000 | PASS | PASS | 0.033 | - |
+| `qwen/qwen3.8-flash` | 0.806 | $0.0255 | 16.2s | 1.000 | 0.978 | 0.400 | 1.000 | 0.640 | 0.739 | 0.871 | 0.960 | 1.000 | 0.793 | 0.387 | 0.800 | 0.733 | 0.793 | 1.000 | 0.614 | 1.000 | FAIL (1 FP) | PASS | 0.040 | - |
+| `thinkingmachines/inkling-2-mini` | 0.770 | $0.0064 | 7.4s | 0.809 | 0.906 | 0.320 | 0.813 | 0.607 | 0.720 | 0.836 | 0.933 | 0.933 | 0.770 | 0.247 | 0.800 | 0.790 | 0.836 | 1.000 | 0.773 | 1.000 | PASS | PASS | 0.095 | - |
 | `google/gemma-4-26b-a4b-it` | 0.761 | $0.0052 | 0.6s | 0.894 | 1.000 | 0.640 | 0.933 | 0.687 | 0.826 | 0.594 | 0.900 | 0.933 | 0.756 | 0.264 | 0.720 | 0.667 | 0.717 | 0.853 | 0.720 | 0.840 | FAIL (1 FP) | PASS | 0.080 | - |
 | `jev-latest (decision)` | 0.733 | $0.0047 | 0.5s | 0.747 | 0.857 | 0.667 | 1.000 | 1.000 | 0.458 | 0.857 | 1.000 | 0.814 | 0.622 | 0.000 | 1.000 | 0.923 | 0.500 | 0.171 | 0.850 | 1.000 | PASS | PASS | 0.036 | - |
 | `google/gemini-decision-2 (decision)` | 0.729 | $0.0119 | 2.0s | 0.800 | 0.857 | 0.667 | 1.000 | 0.750 | 0.364 | 0.667 | 1.000 | 0.857 | 0.667 | 0.000 | 1.000 | 0.923 | 0.800 | 0.286 | 0.750 | 1.000 | PASS | PASS | 0.000 | - |
 | `openai/gpt-6-luna-decisions (decision)` | 0.728 | $0.0169 | 1.7s | 0.600 | 0.857 | 1.000 | 1.000 | 0.750 | 0.500 | 0.857 | 1.000 | 0.600 | 0.667 | 0.000 | 1.000 | 0.714 | 0.800 | 0.286 | 0.750 | 1.000 | PASS | PASS | 0.000 | - |
-| `deepseek/deepseek-v4-pro-0813` | 0.722 | $0.0770 | 3.4s | 0.771 | 0.950 | 0.500 | 0.778 | 0.517 | 0.538 | 0.886 | 0.613 | 1.000 | 0.739 | 0.367 | 0.840 | 0.708 | 0.800 | 0.876 | 0.397 | 1.000 | PASS | PASS | 0.141 | - |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.721 | unknown | 3.0s | 0.600 | 0.857 | 1.000 | 1.000 | 0.750 | 0.308 | 0.857 | 1.000 | 0.857 | 0.667 | 0.000 | 1.000 | 0.923 | 0.400 | 0.286 | 0.750 | 1.000 | PASS | PASS | 0.000 | - |
 | `liquid/d1.3 (decision)` | 0.703 | unknown | 2.7s | 0.444 | 0.857 | 0.667 | 1.000 | 0.750 | 0.286 | 0.667 | 1.000 | 0.857 | 0.667 | 0.000 | 1.000 | 0.923 | 0.800 | 0.286 | 0.750 | 1.000 | PASS | PASS | 0.000 | - |
 | `cloudflare/clef-2 (decision)` | 0.699 | $0.0384 | 2.3s | 0.600 | 0.857 | 0.667 | 1.000 | 0.750 | 0.308 | 0.590 | 1.000 | 0.857 | 0.667 | 0.000 | 1.000 | 0.756 | 0.800 | 0.286 | 0.750 | 1.000 | PASS | PASS | 0.013 | - |
 | `baseten/bison-1 (decision)` | 0.693 | unknown | 10.2s | 0.800 | 0.857 | 0.667 | 1.000 | 0.750 | 0.154 | 0.857 | 1.000 | 0.750 | 0.667 | 0.000 | 0.800 | 0.923 | 0.800 | 0.000 | 0.750 | 1.000 | PASS | PASS | 0.000 | - |
-| `z-ai/glm-5.3-flash` | 0.690 | $0.0189 | 4.6s | 0.843 | 0.886 | 0.360 | 0.728 | 0.612 | 0.414 | 0.857 | 0.600 | 0.848 | 0.602 | 0.000 | 0.800 | 0.772 | 0.843 | 0.950 | 0.622 | 1.000 | FAIL (1 FP) | PASS | 0.134 | - |
-| `meta/muse-ember-1.1` | 0.679 | $0.0135 | 3.5s | 0.813 | 1.000 | 0.000 | 0.819 | 0.543 | 0.739 | 0.857 | 0.133 | 1.000 | 0.714 | 0.000 | 1.000 | 0.898 | 1.000 | 0.857 | 0.171 | 1.000 | PASS | PASS | 0.052 | - |
-| `thinkingmachines/inkling-2-small` | 0.652 | $0.0247 | 4.1s | 0.876 | 0.757 | 0.480 | 0.760 | 0.542 | 0.273 | 0.819 | 0.567 | 0.886 | 0.476 | 0.000 | 0.880 | 0.676 | 0.746 | 0.857 | 0.499 | 1.000 | PASS | PASS | 0.127 | - |
-| `qwen/qwen3.8-flash` | 0.589 | $0.0224 | 16.5s | 0.556 | 0.855 | 0.320 | 0.705 | 0.500 | 0.067 | 0.781 | 0.267 | 0.848 | 0.579 | 0.000 | 0.800 | 0.721 | 0.740 | 0.914 | 0.367 | 1.000 | FAIL (1 FP) | PASS | 0.115 | - |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.521 | $0.0042 | 1.6s | 0.500 | 0.000 | 0.667 | 1.000 | 0.571 | 0.000 | 0.667 | 1.000 | 0.571 | 0.286 | 0.000 | 0.500 | 0.923 | 0.500 | 0.000 | 0.667 | 1.000 | PASS | PASS | 0.000 | - |
-| `nvidia/nemotron-3.5-super-vl` | 0.429 | $0.0247 | 4.4s | 0.317 | 0.651 | 0.333 | 0.507 | 0.283 | 0.036 | 0.623 | 0.000 | 0.705 | 0.267 | 0.000 | 0.733 | 0.709 | 0.820 | 0.314 | 0.000 | 1.000 | PASS | PASS | 0.154 | - |
-| `thinkingmachines/inkling-2-mini` | 0.428 | $0.0048 | 7.9s | 0.150 | 0.516 | 0.440 | 0.427 | 0.217 | 0.103 | 0.819 | 0.267 | 0.583 | 0.229 | 0.000 | 0.620 | 0.610 | 0.500 | 0.544 | 0.323 | 0.933 | PASS | PASS | 0.189 | - |
-| `mistralai/mistral-large-4-0` | 0.370 | $0.1078 | 12.0s | 0.327 | 0.613 | 0.000 | 0.373 | 0.000 | 0.000 | 0.613 | 0.000 | 0.507 | 0.452 | 0.000 | 0.867 | 0.493 | 0.720 | 0.328 | 0.000 | 1.000 | PASS | PASS | 0.095 | - |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.023 | $0.0063 | 11.7s | 0.000 | 0.000 | 0.000 | 0.080 | 0.000 | 0.000 | 0.080 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.100 | 0.000 | 0.000 | 0.133 | PASS | PASS | 0.052 | - |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.423 | $0.0123 | 25.6s | 0.130 | 0.876 | 0.333 | 0.667 | 0.067 | 0.029 | 0.762 | 0.400 | 0.526 | 0.329 | 0.000 | 0.720 | 0.511 | 0.620 | 0.190 | 0.246 | 0.787 | PASS | PASS | 0.162 | - |
 
 ---
 
@@ -890,6 +884,30 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Extraction methods: `json_object_ads_key`: 1110
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 577/577 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `google/gemini-4-neon`
+
+- F1 (avg across episodes): **0.896**
+- Total cost / episode: **$0.4879**
+- p50 / p95 latency: 10.11s / 36.23s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 0.0%
+- Extraction methods: `json_object_ads_key`: 1110
+- Verbosity: 511/1110 calls over 1024 output tokens (46.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 573/573 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `nvidia/nemotron-3.5-super-vl`
+
+- F1 (avg across episodes): **0.895**
+- Total cost / episode: **$0.0294**
+- p50 / p95 latency: 4.28s / 20.02s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 1.1%
+- Extraction methods: `json_object_ads_key`: 1097, `json_object_single_ad_truncated`: 1, `parse_failure`: 12
+- Verbosity: 929/1110 calls over 1024 output tokens (83.7%); 12 hit max_tokens (1.1%); 1 salvaged from truncated JSON (0.1%)
+- Segment category named on 725/726 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `anthropic/claude-sonnet-5.6`
 
@@ -920,19 +938,31 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.882**
 - Total cost / episode: **$0.0928**
 - p50 / p95 latency: 0.49s / 4.62s
-- JSON compliance: 0.40
+- JSON compliance: 0.60
 - JSON mode: prompt-inject (0% native, 1110 calls)
 - Parse failure rate: 0.0%
-- Extraction methods: `regex_json_array`: 1110
+- Extraction methods: `markdown_code_block`: 1110
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 1210/1210 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `meta/muse-spark-1.3`
+
+- F1 (avg across episodes): **0.880**
+- Total cost / episode: **$0.1705**
+- p50 / p95 latency: 6.36s / 25.32s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 0.0%
+- Extraction methods: `json_object_ads_key`: 1110
+- Verbosity: 614/1110 calls over 1024 output tokens (55.3%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 538/538 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `google/gemini-helium`
 
 - F1 (avg across episodes): **0.864**
 - Total cost / episode: **$0.2317**
 - p50 / p95 latency: 6.59s / 19.30s
-- JSON compliance: 0.98
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 2.3%
 - Extraction methods: `json_object_ads_key`: 1082, `json_object_single_ad_truncated`: 3, `parse_failure`: 25
@@ -980,7 +1010,7 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - F1 (avg across episodes): **0.856**
 - Total cost / episode: **$0.0025**
 - p50 / p95 latency: 1.41s / 9.38s
-- JSON compliance: 0.99
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
 - Parse failure rate: 0.5%
 - Extraction methods: `json_object_ads_key`: 1104, `parse_failure`: 6
@@ -998,6 +1028,30 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Extraction methods: `json_object_ads_key`: 1108, `parse_failure`: 2
 - Verbosity: 132/1110 calls over 1024 output tokens (11.9%); 1 hit max_tokens (0.1%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 612/612 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `meta/muse-ember-1.1`
+
+- F1 (avg across episodes): **0.853**
+- Total cost / episode: **$0.0148**
+- p50 / p95 latency: 3.49s / 15.11s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 0.0%
+- Extraction methods: `json_object_ads_key`: 1110
+- Verbosity: 734/1110 calls over 1024 output tokens (66.1%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 630/630 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `mistralai/mistral-large-4-0`
+
+- F1 (avg across episodes): **0.852**
+- Total cost / episode: **$0.1274**
+- p50 / p95 latency: 11.90s / 67.88s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 0.1%
+- Extraction methods: `json_object_ads_key`: 1109, `parse_failure`: 1
+- Verbosity: 672/1110 calls over 1024 output tokens (60.5%); 1 hit max_tokens (0.1%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 785/785 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `google/gemini-3.5-flash-lite`
 
@@ -1047,17 +1101,17 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 1233/1233 detections (100%); the rest stay uncategorized (resolver: production)
 
-#### `google/gemini-4-neon`
+#### `z-ai/glm-5.4`
 
 - F1 (avg across episodes): **0.839**
-- Total cost / episode: **$0.4799**
-- p50 / p95 latency: 10.11s / 37.05s
-- JSON compliance: 0.93
+- Total cost / episode: **$0.1799**
+- p50 / p95 latency: 3.45s / 17.33s
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 7.2%
-- Extraction methods: `json_object_ads_key`: 1024, `json_object_single_ad_truncated`: 6, `parse_failure`: 80
-- Verbosity: 511/1110 calls over 1024 output tokens (46.0%); 86 hit max_tokens (7.7%); 6 salvaged from truncated JSON (0.5%)
-- Segment category named on 461/466 detections (99%); the rest stay uncategorized (resolver: production)
+- Parse failure rate: 0.0%
+- Extraction methods: `json_object_ads_key`: 1110
+- Verbosity: 492/1110 calls over 1024 output tokens (44.3%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 655/655 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `openai/gpt-6.1-terra`
 
@@ -1071,6 +1125,30 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Verbosity: 5/1110 calls over 1024 output tokens (0.5%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 569/569 detections (100%); the rest stay uncategorized (resolver: production)
 
+#### `mistralai/mistral-5-flash`
+
+- F1 (avg across episodes): **0.828**
+- Total cost / episode: **$0.0095**
+- p50 / p95 latency: 2.57s / 22.43s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 0.0%
+- Extraction methods: `json_object_ads_key`: 1110
+- Verbosity: 379/1110 calls over 1024 output tokens (34.1%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 610/610 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `deepseek/deepseek-v4-pro-0813`
+
+- F1 (avg across episodes): **0.826**
+- Total cost / episode: **$0.0815**
+- p50 / p95 latency: 2.73s / 82.53s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 1.1%
+- Extraction methods: `json_object_ads_key`: 1098, `parse_failure`: 12
+- Verbosity: 302/1110 calls over 1024 output tokens (27.2%); 12 hit max_tokens (1.1%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 882/882 detections (100%); the rest stay uncategorized (resolver: production)
+
 #### `x-ai/grok-4.7`
 
 - F1 (avg across episodes): **0.822**
@@ -1083,53 +1161,65 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Verbosity: 731/1110 calls over 1024 output tokens (65.9%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 613/613 detections (100%); the rest stay uncategorized (resolver: production)
 
-#### `meta/muse-spark-1.3`
+#### `z-ai/glm-5.3-flash`
 
-- F1 (avg across episodes): **0.813**
-- Total cost / episode: **$0.1694**
-- p50 / p95 latency: 6.36s / 22.68s
-- JSON compliance: 0.95
+- F1 (avg across episodes): **0.821**
+- Total cost / episode: **$0.0206**
+- p50 / p95 latency: 4.33s / 34.13s
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 4.7%
-- Extraction methods: `json_object_ads_key`: 1056, `json_object_single_ad_truncated`: 2, `parse_failure`: 52
-- Verbosity: 614/1110 calls over 1024 output tokens (55.3%); 54 hit max_tokens (4.9%); 2 salvaged from truncated JSON (0.2%)
-- Segment category named on 454/456 detections (100%); the rest stay uncategorized (resolver: production)
+- Parse failure rate: 0.5%
+- Extraction methods: `json_array_direct`: 2, `json_object_ads_key`: 1060, `json_object_no_ads`: 33, `json_object_single_ad`: 8, `json_object_single_ad_truncated`: 2, `parse_failure`: 5
+- Verbosity: 469/1110 calls over 1024 output tokens (42.3%); 7 hit max_tokens (0.6%); 2 salvaged from truncated JSON (0.2%)
+- Segment category named on 607/609 detections (100%); the rest stay uncategorized (resolver: production)
 
-#### `z-ai/glm-5.4`
+#### `thinkingmachines/inkling-2-small`
 
-- F1 (avg across episodes): **0.796**
-- Total cost / episode: **$0.1776**
-- p50 / p95 latency: 3.47s / 15.94s
-- JSON compliance: 0.93
+- F1 (avg across episodes): **0.810**
+- Total cost / episode: **$0.0289**
+- p50 / p95 latency: 4.00s / 27.66s
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 7.3%
-- Extraction methods: `json_object_ads_key`: 1025, `json_object_single_ad_truncated`: 4, `parse_failure`: 81
-- Verbosity: 494/1110 calls over 1024 output tokens (44.5%); 85 hit max_tokens (7.7%); 4 salvaged from truncated JSON (0.4%)
-- Segment category named on 510/514 detections (99%); the rest stay uncategorized (resolver: production)
-
-#### `mistralai/mistral-5-flash`
-
-- F1 (avg across episodes): **0.791**
-- Total cost / episode: **$0.0093**
-- p50 / p95 latency: 2.57s / 22.13s
-- JSON compliance: 0.94
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 6.1%
-- Extraction methods: `json_object_ads_key`: 1038, `json_object_single_ad_truncated`: 4, `parse_failure`: 68
-- Verbosity: 379/1110 calls over 1024 output tokens (34.1%); 72 hit max_tokens (6.5%); 4 salvaged from truncated JSON (0.4%)
-- Segment category named on 488/492 detections (99%); the rest stay uncategorized (resolver: production)
+- Parse failure rate: 1.4%
+- Extraction methods: `json_object_ads_key`: 1094, `parse_failure`: 16
+- Verbosity: 709/1110 calls over 1024 output tokens (63.9%); 16 hit max_tokens (1.4%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 686/686 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `deepseek/deepseek-v4.1-flash-1214`
 
-- F1 (avg across episodes): **0.766**
-- Total cost / episode: **$0.0172**
-- p50 / p95 latency: 1.68s / 15.58s
-- JSON compliance: 0.94
+- F1 (avg across episodes): **0.807**
+- Total cost / episode: **$0.0169**
+- p50 / p95 latency: 1.68s / 12.86s
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 5.5%
-- Extraction methods: `json_object_ads_key`: 1048, `json_object_single_ad_truncated`: 1, `parse_failure`: 61
-- Verbosity: 288/1110 calls over 1024 output tokens (25.9%); 62 hit max_tokens (5.6%); 1 salvaged from truncated JSON (0.1%)
-- Segment category named on 586/587 detections (100%); the rest stay uncategorized (resolver: production)
+- Parse failure rate: 0.0%
+- Extraction methods: `json_object_ads_key`: 1110
+- Verbosity: 278/1110 calls over 1024 output tokens (25.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 705/705 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `qwen/qwen3.8-flash`
+
+- F1 (avg across episodes): **0.806**
+- Total cost / episode: **$0.0255**
+- p50 / p95 latency: 16.25s / 92.61s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 0.8%
+- Extraction methods: `json_object_ads_key`: 1101, `parse_failure`: 9
+- Verbosity: 621/1110 calls over 1024 output tokens (55.9%); 9 hit max_tokens (0.8%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 630/630 detections (100%); the rest stay uncategorized (resolver: production)
+
+#### `thinkingmachines/inkling-2-mini`
+
+- F1 (avg across episodes): **0.770**
+- Total cost / episode: **$0.0064**
+- p50 / p95 latency: 7.36s / 59.14s
+- JSON compliance: 1.00
+- JSON mode: native (100% native, 1110 calls)
+- Parse failure rate: 8.2%
+- Extraction methods: `json_object_ads_key`: 1019, `parse_failure`: 91
+- Verbosity: 685/1110 calls over 1024 output tokens (61.7%); 91 hit max_tokens (8.2%); 0 salvaged from truncated JSON (0.0%)
+- Segment category named on 638/638 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `google/gemma-4-26b-a4b-it`
 
@@ -1184,18 +1274,6 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Extraction methods: `json_object_ads_key`: 1110
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 410/410 detections (100%); the rest stay uncategorized (resolver: production)
-
-#### `deepseek/deepseek-v4-pro-0813`
-
-- F1 (avg across episodes): **0.722**
-- Total cost / episode: **$0.0770**
-- p50 / p95 latency: 3.39s / 41.90s
-- JSON compliance: 0.84
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 15.8%
-- Extraction methods: `json_object_ads_key`: 933, `json_object_single_ad_truncated`: 2, `parse_failure`: 175
-- Verbosity: 352/1110 calls over 1024 output tokens (31.7%); 177 hit max_tokens (15.9%); 2 salvaged from truncated JSON (0.2%)
-- Segment category named on 636/638 detections (100%); the rest stay uncategorized (resolver: production)
 
 #### `perplexity/pplx-decider-v1.2 (decision)`
 
@@ -1253,54 +1331,6 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 355/355 detections (100%); the rest stay uncategorized (resolver: production)
 
-#### `z-ai/glm-5.3-flash`
-
-- F1 (avg across episodes): **0.690**
-- Total cost / episode: **$0.0189**
-- p50 / p95 latency: 4.60s / 21.17s
-- JSON compliance: 0.86
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 13.9%
-- Extraction methods: `json_object_ads_key`: 926, `json_object_no_ads`: 22, `json_object_single_ad`: 7, `json_object_single_ad_truncated`: 1, `parse_failure`: 154
-- Verbosity: 496/1110 calls over 1024 output tokens (44.7%); 155 hit max_tokens (14.0%); 1 salvaged from truncated JSON (0.1%)
-- Segment category named on 410/411 detections (100%); the rest stay uncategorized (resolver: production)
-
-#### `meta/muse-ember-1.1`
-
-- F1 (avg across episodes): **0.679**
-- Total cost / episode: **$0.0135**
-- p50 / p95 latency: 3.49s / 10.85s
-- JSON compliance: 0.84
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 15.9%
-- Extraction methods: `json_object_ads_key`: 934, `parse_failure`: 176
-- Verbosity: 734/1110 calls over 1024 output tokens (66.1%); 176 hit max_tokens (15.9%); 0 salvaged from truncated JSON (0.0%)
-- Segment category named on 364/364 detections (100%); the rest stay uncategorized (resolver: production)
-
-#### `thinkingmachines/inkling-2-small`
-
-- F1 (avg across episodes): **0.652**
-- Total cost / episode: **$0.0247**
-- p50 / p95 latency: 4.10s / 16.50s
-- JSON compliance: 0.78
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 21.5%
-- Extraction methods: `json_object_ads_key`: 865, `json_object_single_ad_truncated`: 6, `parse_failure`: 239
-- Verbosity: 710/1110 calls over 1024 output tokens (64.0%); 245 hit max_tokens (22.1%); 6 salvaged from truncated JSON (0.5%)
-- Segment category named on 352/358 detections (98%); the rest stay uncategorized (resolver: production)
-
-#### `qwen/qwen3.8-flash`
-
-- F1 (avg across episodes): **0.589**
-- Total cost / episode: **$0.0224**
-- p50 / p95 latency: 16.52s / 63.91s
-- JSON compliance: 0.77
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 22.5%
-- Extraction methods: `json_object_ads_key`: 857, `json_object_single_ad_truncated`: 3, `parse_failure`: 250
-- Verbosity: 624/1110 calls over 1024 output tokens (56.2%); 253 hit max_tokens (22.8%); 3 salvaged from truncated JSON (0.3%)
-- Segment category named on 309/312 detections (99%); the rest stay uncategorized (resolver: production)
-
 #### `microsoft/microsoft-decision-1.1 (decision)`
 
 - F1 (avg across episodes): **0.521**
@@ -1315,53 +1345,17 @@ Full per-model profile: F1 averaged across episodes, total cost per episode at c
 - Verbosity: 0/1110 calls over 1024 output tokens (0.0%); 0 hit max_tokens (0.0%); 0 salvaged from truncated JSON (0.0%)
 - Segment category named on 235/235 detections (100%); the rest stay uncategorized (resolver: production)
 
-#### `nvidia/nemotron-3.5-super-vl`
-
-- F1 (avg across episodes): **0.429**
-- Total cost / episode: **$0.0247**
-- p50 / p95 latency: 4.40s / 15.90s
-- JSON compliance: 0.73
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 27.2%
-- Extraction methods: `json_object_ads_key`: 802, `json_object_single_ad_truncated`: 6, `parse_failure`: 302
-- Verbosity: 932/1110 calls over 1024 output tokens (84.0%); 307 hit max_tokens (27.7%); 6 salvaged from truncated JSON (0.5%)
-- Segment category named on 196/201 detections (98%); the rest stay uncategorized (resolver: production)
-
-#### `thinkingmachines/inkling-2-mini`
-
-- F1 (avg across episodes): **0.428**
-- Total cost / episode: **$0.0048**
-- p50 / p95 latency: 7.89s / 32.40s
-- JSON compliance: 0.69
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 31.1%
-- Extraction methods: `json_object_ads_key`: 760, `json_object_single_ad_truncated`: 5, `parse_failure`: 345
-- Verbosity: 688/1110 calls over 1024 output tokens (62.0%); 350 hit max_tokens (31.5%); 5 salvaged from truncated JSON (0.5%)
-- Segment category named on 232/237 detections (98%); the rest stay uncategorized (resolver: production)
-
-#### `mistralai/mistral-large-4-0`
-
-- F1 (avg across episodes): **0.370**
-- Total cost / episode: **$0.1078**
-- p50 / p95 latency: 11.96s / 32.79s
-- JSON compliance: 0.68
-- JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 32.0%
-- Extraction methods: `json_object_ads_key`: 751, `json_object_single_ad_truncated`: 4, `parse_failure`: 355
-- Verbosity: 673/1110 calls over 1024 output tokens (60.6%); 360 hit max_tokens (32.4%); 4 salvaged from truncated JSON (0.4%)
-- Segment category named on 137/141 detections (97%); the rest stay uncategorized (resolver: production)
-
 #### `nvidia/nemotron-3.5-lightning (free variant available)`
 
-- F1 (avg across episodes): **0.023**
-- Total cost / episode: **$0.0063**
-- p50 / p95 latency: 11.74s / 13.74s
-- JSON compliance: 0.28
+- F1 (avg across episodes): **0.423**
+- Total cost / episode: **$0.0123**
+- p50 / p95 latency: 25.57s / 53.81s
+- JSON compliance: 1.00
 - JSON mode: native (100% native, 1110 calls)
-- Parse failure rate: 71.5%
-- Extraction methods: `json_object_ads_key`: 315, `json_object_single_ad_truncated`: 1, `parse_failure`: 794
-- Verbosity: 1099/1110 calls over 1024 output tokens (99.0%); 795 hit max_tokens (71.6%); 1 salvaged from truncated JSON (0.1%)
-- Segment category named on 33/34 detections (97%); the rest stay uncategorized (resolver: production)
+- Parse failure rate: 25.9%
+- Extraction methods: `json_object_ads_key`: 821, `json_object_no_ads`: 1, `json_object_single_ad_truncated`: 1, `parse_failure`: 287
+- Verbosity: 1090/1110 calls over 1024 output tokens (98.2%); 288 hit max_tokens (25.9%); 1 salvaged from truncated JSON (0.1%)
+- Segment category named on 364/365 detections (100%); the rest stay uncategorized (resolver: production)
 
 
 ### Per-Episode Detail
@@ -1383,7 +1377,6 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `claude-haiku-4-5-20251001` | PASS | 0 |
 | `claude-opus-5-6` | PASS | 0 |
 | `cloudflare/clef-2 (decision)` | PASS | 0 |
-| `deepseek/deepseek-v4-pro-0813` | PASS | 0 |
 | `deepseek/deepseek-v4.1-flash-1214` | PASS | 0 |
 | `google/gemini-3.5-flash-lite` | PASS | 0 |
 | `google/gemini-3.8-flash` | PASS | 0 |
@@ -1408,6 +1401,7 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `thinkingmachines/inkling-2-mini` | PASS | 0 |
 | `thinkingmachines/inkling-2-small` | PASS | 0 |
 | `z-ai/glm-5.4` | PASS | 0 |
+| `deepseek/deepseek-v4-pro-0813` | FAIL | 1 |
 | `google/gemma-4-26b-a4b-it` | FAIL | 1 |
 | `google/gemma-4-31b-it` | FAIL | 1 |
 | `openai/gpt-6.1-terra` | FAIL | 1 |
@@ -1428,41 +1422,41 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `anthropic/claude-sonnet-5.6` | 1.000 | 0.000 |
 | `claude-fable-5-2` | 1.000 | 0.000 |
 | `claude-opus-5-6` | 1.000 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 1.000 | 0.000 |
+| `deepseek/deepseek-v4.1-flash-1214` | 1.000 | 0.000 |
 | `google/gemini-3.8-flash` | 1.000 | 0.000 |
+| `google/gemini-4-neon` | 1.000 | 0.000 |
 | `google/gemini-helium` | 1.000 | 0.000 |
 | `google/gemma-4-31b-it` | 1.000 | 0.000 |
+| `meta/muse-ember-1.1` | 1.000 | 0.000 |
+| `meta/muse-spark-1.3` | 1.000 | 0.000 |
+| `mistralai/mistral-large-4-0` | 1.000 | 0.000 |
 | `openai/gpt-6-luna` | 1.000 | 0.000 |
 | `openai/gpt-6.1-terra` | 1.000 | 0.000 |
 | `openai/gpt-6.2-sol` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
+| `qwen/qwen3.8-flash` | 1.000 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 1.000 | 0.000 |
 | `qwen/qwen4-max` | 1.000 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 1.000 | 0.000 |
 | `x-ai/grok-4.7` | 1.000 | 0.000 |
 | `z-ai/glm-5.4` | 1.000 | 0.000 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.978 | 0.050 |
-| `google/gemini-4-neon` | 0.978 | 0.050 |
 | `mistralai/mistral-5-flash` | 0.978 | 0.050 |
-| `meta/muse-spark-1.3` | 0.911 | 0.145 |
+| `nvidia/nemotron-3.5-super-vl` | 0.960 | 0.089 |
+| `z-ai/glm-5.3-flash` | 0.960 | 0.089 |
 | `claude-haiku-4-5-20251001` | 0.909 | 0.000 |
 | `google/gemma-4-26b-a4b-it` | 0.894 | 0.116 |
-| `thinkingmachines/inkling-2-small` | 0.876 | 0.083 |
 | `google/gemini-3.5-flash-lite` | 0.857 | 0.319 |
-| `z-ai/glm-5.3-flash` | 0.843 | 0.151 |
-| `meta/muse-ember-1.1` | 0.813 | 0.119 |
+| `thinkingmachines/inkling-2-mini` | 0.809 | 0.091 |
 | `baseten/bison-1 (decision)` | 0.800 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.800 | 0.000 |
-| `deepseek/deepseek-v4-pro-0813` | 0.771 | 0.081 |
 | `jev-latest (decision)` | 0.747 | 0.073 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.600 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.600 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.600 | 0.091 |
-| `qwen/qwen3.8-flash` | 0.556 | 0.104 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.500 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.444 | 0.000 |
-| `mistralai/mistral-large-4-0` | 0.327 | 0.069 |
-| `nvidia/nemotron-3.5-super-vl` | 0.317 | 0.071 |
-| `thinkingmachines/inkling-2-mini` | 0.150 | 0.137 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.130 | 0.180 |
 
 #### `ep-crime-junkie-8ce498f299d7`: MISSING: Christopher “Cole” Thomas
 
@@ -1482,6 +1476,8 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `meta/muse-ember-1.1` | 1.000 | 0.000 |
 | `meta/muse-spark-1.3` | 1.000 | 0.000 |
 | `mistralai/mistral-5-flash` | 1.000 | 0.000 |
+| `mistralai/mistral-large-4-0` | 1.000 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 1.000 | 0.000 |
 | `openai/gpt-6-luna` | 1.000 | 0.000 |
 | `openai/gpt-6.1-terra` | 1.000 | 0.000 |
 | `openai/gpt-6.2-sol` | 1.000 | 0.000 |
@@ -1490,13 +1486,17 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `x-ai/grok-4.7` | 1.000 | 0.000 |
 | `anthropic/claude-haiku-5.5` | 0.978 | 0.050 |
 | `claude-opus-5-6` | 0.978 | 0.050 |
+| `deepseek/deepseek-v4-pro-0813` | 0.978 | 0.050 |
+| `qwen/qwen3.8-flash` | 0.978 | 0.050 |
+| `z-ai/glm-5.3-flash` | 0.978 | 0.050 |
 | `google/gemini-helium` | 0.956 | 0.061 |
 | `z-ai/glm-5.4` | 0.956 | 0.061 |
-| `deepseek/deepseek-v4-pro-0813` | 0.950 | 0.112 |
+| `thinkingmachines/inkling-2-small` | 0.950 | 0.112 |
 | `qwen/qwen4-max` | 0.933 | 0.061 |
 | `google/gemini-3.8-flash` | 0.911 | 0.050 |
+| `thinkingmachines/inkling-2-mini` | 0.906 | 0.103 |
 | `deepseek/deepseek-v4.1-flash-1214` | 0.898 | 0.100 |
-| `z-ai/glm-5.3-flash` | 0.886 | 0.064 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.876 | 0.137 |
 | `baseten/bison-1 (decision)` | 0.857 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.857 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.857 | 0.000 |
@@ -1504,13 +1504,7 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `liquid/d1.3 (decision)` | 0.857 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.857 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.857 | 0.000 |
-| `qwen/qwen3.8-flash` | 0.855 | 0.149 |
-| `thinkingmachines/inkling-2-small` | 0.757 | 0.117 |
-| `nvidia/nemotron-3.5-super-vl` | 0.651 | 0.163 |
-| `mistralai/mistral-large-4-0` | 0.613 | 0.119 |
-| `thinkingmachines/inkling-2-mini` | 0.516 | 0.337 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
 
 #### `ep-daily-gist-chicago-70a82fe93a5c`: Suburban apartment market heats up
 
@@ -1525,7 +1519,7 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `openai/gpt-6-luna-decisions (decision)` | 1.000 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 1.000 | 0.000 |
 | `google/gemini-3.5-flash-lite` | 0.933 | 0.149 |
-| `google/gemini-4-neon` | 0.700 | 0.447 |
+| `nvidia/nemotron-3.5-super-vl` | 0.900 | 0.224 |
 | `baseten/bison-1 (decision)` | 0.667 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.667 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.667 | 0.000 |
@@ -1534,31 +1528,31 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.667 | 0.000 |
 | `google/gemma-4-26b-a4b-it` | 0.640 | 0.219 |
 | `claude-fable-5-2` | 0.600 | 0.224 |
+| `google/gemini-4-neon` | 0.600 | 0.224 |
 | `anthropic/claude-haiku-5.5` | 0.500 | 0.000 |
 | `anthropic/claude-sonnet-5.6` | 0.500 | 0.000 |
 | `deepseek/deepseek-v4-pro-0813` | 0.500 | 0.000 |
 | `google/gemini-3.8-flash` | 0.500 | 0.000 |
 | `google/gemini-helium` | 0.500 | 0.000 |
+| `meta/muse-ember-1.1` | 0.500 | 0.000 |
 | `meta/muse-spark-1.3` | 0.500 | 0.000 |
 | `mistralai/mistral-5-flash` | 0.500 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.500 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.500 | 0.173 |
 | `openai/gpt-6.2-sol` | 0.480 | 0.045 |
-| `thinkingmachines/inkling-2-small` | 0.480 | 0.356 |
 | `qwen/qwen4-35b-a3b` | 0.460 | 0.055 |
+| `z-ai/glm-5.3-flash` | 0.460 | 0.055 |
 | `qwen/qwen4-max` | 0.440 | 0.055 |
-| `thinkingmachines/inkling-2-mini` | 0.440 | 0.288 |
 | `x-ai/grok-4.7` | 0.440 | 0.055 |
 | `z-ai/glm-5.4` | 0.420 | 0.045 |
 | `deepseek/deepseek-v4.1-flash-1214` | 0.400 | 0.000 |
 | `google/gemma-4-31b-it` | 0.400 | 0.000 |
 | `openai/gpt-6-luna` | 0.400 | 0.000 |
 | `openai/gpt-6.3-astra` | 0.400 | 0.000 |
-| `z-ai/glm-5.3-flash` | 0.360 | 0.207 |
-| `nvidia/nemotron-3.5-super-vl` | 0.333 | 0.471 |
+| `qwen/qwen3.8-flash` | 0.400 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.333 | 0.471 |
 | `openai/gpt-6.1-terra` | 0.320 | 0.179 |
-| `qwen/qwen3.8-flash` | 0.320 | 0.179 |
-| `meta/muse-ember-1.1` | 0.000 | 0.000 |
-| `mistralai/mistral-large-4-0` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
+| `thinkingmachines/inkling-2-mini` | 0.320 | 0.179 |
 
 #### `ep-daily-tech-news-show-b576979e1fe8`: Motorola Razr Fold is a Noble Competitor to the Galaxy Z Fold 7 - DTNS 5269
 
@@ -1573,40 +1567,40 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `claude-fable-5-2` | 1.000 | 0.000 |
 | `claude-opus-5-6` | 1.000 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 1.000 | 0.000 |
+| `deepseek/deepseek-v4.1-flash-1214` | 1.000 | 0.000 |
 | `google/gemini-3.8-flash` | 1.000 | 0.000 |
 | `google/gemini-4-neon` | 1.000 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 1.000 | 0.000 |
 | `google/gemini-helium` | 1.000 | 0.000 |
 | `jev-latest (decision)` | 1.000 | 0.000 |
 | `liquid/d1.3 (decision)` | 1.000 | 0.000 |
+| `meta/muse-ember-1.1` | 1.000 | 0.000 |
 | `meta/muse-spark-1.3` | 1.000 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 1.000 | 0.000 |
 | `mistralai/mistral-5-flash` | 1.000 | 0.000 |
+| `mistralai/mistral-large-4-0` | 1.000 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 1.000 | 0.000 |
 | `openai/gpt-6-luna` | 1.000 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 1.000 | 0.000 |
 | `openai/gpt-6.2-sol` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 1.000 | 0.000 |
+| `qwen/qwen3.8-flash` | 1.000 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 1.000 | 0.000 |
 | `qwen/qwen4-max` | 1.000 | 0.000 |
 | `x-ai/grok-4.7` | 1.000 | 0.000 |
+| `z-ai/glm-5.4` | 1.000 | 0.000 |
 | `google/gemma-4-31b-it` | 0.978 | 0.050 |
+| `thinkingmachines/inkling-2-small` | 0.978 | 0.050 |
 | `openai/gpt-6.1-terra` | 0.971 | 0.064 |
-| `z-ai/glm-5.4` | 0.943 | 0.078 |
+| `deepseek/deepseek-v4-pro-0813` | 0.949 | 0.070 |
 | `google/gemini-3.5-flash-lite` | 0.933 | 0.061 |
 | `google/gemma-4-26b-a4b-it` | 0.933 | 0.061 |
 | `anthropic/claude-haiku-5.5` | 0.933 | 0.149 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.914 | 0.078 |
 | `claude-haiku-4-5-20251001` | 0.889 | 0.000 |
-| `meta/muse-ember-1.1` | 0.819 | 0.085 |
-| `deepseek/deepseek-v4-pro-0813` | 0.778 | 0.157 |
-| `thinkingmachines/inkling-2-small` | 0.760 | 0.095 |
-| `z-ai/glm-5.3-flash` | 0.728 | 0.201 |
-| `qwen/qwen3.8-flash` | 0.705 | 0.085 |
-| `nvidia/nemotron-3.5-super-vl` | 0.507 | 0.146 |
-| `thinkingmachines/inkling-2-mini` | 0.427 | 0.273 |
-| `mistralai/mistral-large-4-0` | 0.373 | 0.239 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.080 | 0.179 |
+| `z-ai/glm-5.3-flash` | 0.876 | 0.137 |
+| `thinkingmachines/inkling-2-mini` | 0.813 | 0.272 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.667 | 0.000 |
 
 #### `ep-daily-tech-news-show-c1904b8605f7`: Switch 2 Prices Rise, Forecast Drops - DTNS 5265
 
@@ -1622,6 +1616,7 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `claude-fable-5-2` | 0.750 | 0.000 |
 | `claude-opus-5-6` | 0.750 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.750 | 0.000 |
+| `google/gemini-4-neon` | 0.750 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.750 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.750 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.750 | 0.000 |
@@ -1630,31 +1625,30 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `google/gemini-helium` | 0.717 | 0.046 |
 | `qwen/qwen4-35b-a3b` | 0.717 | 0.046 |
 | `qwen/qwen4-max` | 0.717 | 0.046 |
+| `z-ai/glm-5.3-flash` | 0.700 | 0.046 |
 | `google/gemma-4-26b-a4b-it` | 0.687 | 0.064 |
 | `google/gemini-3.8-flash` | 0.683 | 0.037 |
-| `google/gemini-4-neon` | 0.679 | 0.098 |
+| `meta/muse-ember-1.1` | 0.683 | 0.037 |
+| `mistralai/mistral-5-flash` | 0.683 | 0.037 |
 | `claude-haiku-4-5-20251001` | 0.667 | 0.000 |
 | `google/gemini-3.5-flash-lite` | 0.667 | 0.000 |
 | `google/gemma-4-31b-it` | 0.667 | 0.000 |
 | `meta/muse-spark-1.3` | 0.667 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.667 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 0.667 | 0.000 |
 | `openai/gpt-6.1-terra` | 0.667 | 0.000 |
 | `openai/gpt-6.3-astra` | 0.667 | 0.000 |
 | `z-ai/glm-5.4` | 0.667 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.657 | 0.062 |
+| `deepseek/deepseek-v4-pro-0813` | 0.653 | 0.030 |
 | `x-ai/grok-4.7` | 0.653 | 0.030 |
 | `openai/gpt-6-luna` | 0.640 | 0.037 |
-| `mistralai/mistral-5-flash` | 0.631 | 0.097 |
+| `qwen/qwen3.8-flash` | 0.640 | 0.037 |
 | `openai/gpt-6.2-sol` | 0.627 | 0.037 |
-| `z-ai/glm-5.3-flash` | 0.612 | 0.097 |
+| `thinkingmachines/inkling-2-mini` | 0.607 | 0.068 |
 | `deepseek/deepseek-v4.1-flash-1214` | 0.600 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.571 | 0.000 |
-| `meta/muse-ember-1.1` | 0.543 | 0.039 |
-| `thinkingmachines/inkling-2-small` | 0.542 | 0.099 |
-| `deepseek/deepseek-v4-pro-0813` | 0.517 | 0.303 |
-| `qwen/qwen3.8-flash` | 0.500 | 0.124 |
-| `nvidia/nemotron-3.5-super-vl` | 0.283 | 0.310 |
-| `thinkingmachines/inkling-2-mini` | 0.217 | 0.204 |
-| `mistralai/mistral-large-4-0` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.067 | 0.149 |
 
 #### `ep-drink-champs-30c9a2d49f13`: Episode 501 w/ Warren Sapp
 
@@ -1668,41 +1662,41 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `claude-fable-5-2` | 1.000 | 0.000 |
 | `claude-haiku-4-5-20251001` | 1.000 | 0.000 |
 | `claude-opus-5-6` | 1.000 | 0.000 |
+| `google/gemini-4-neon` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
+| `meta/muse-spark-1.3` | 0.988 | 0.026 |
 | `google/gemma-4-31b-it` | 0.953 | 0.026 |
 | `openai/gpt-6.2-sol` | 0.941 | 0.000 |
 | `x-ai/grok-4.7` | 0.929 | 0.128 |
 | `qwen/qwen4-35b-a3b` | 0.926 | 0.053 |
 | `google/gemini-3.5-flash-lite` | 0.922 | 0.049 |
 | `google/gemini-helium` | 0.920 | 0.073 |
+| `mistralai/mistral-large-4-0` | 0.917 | 0.033 |
+| `nvidia/nemotron-3.5-super-vl` | 0.916 | 0.089 |
 | `google/gemini-3.8-flash` | 0.910 | 0.029 |
 | `openai/gpt-6.1-terra` | 0.907 | 0.032 |
+| `mistralai/mistral-5-flash` | 0.889 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 0.884 | 0.059 |
 | `qwen/qwen4-max` | 0.881 | 0.041 |
 | `openai/gpt-6-luna` | 0.880 | 0.021 |
 | `anthropic/claude-haiku-5.5` | 0.843 | 0.031 |
-| `meta/muse-spark-1.3` | 0.828 | 0.052 |
+| `meta/muse-ember-1.1` | 0.843 | 0.031 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.842 | 0.000 |
+| `z-ai/glm-5.4` | 0.834 | 0.019 |
 | `google/gemma-4-26b-a4b-it` | 0.826 | 0.036 |
-| `meta/muse-ember-1.1` | 0.739 | 0.059 |
-| `google/gemini-4-neon` | 0.723 | 0.123 |
-| `mistralai/mistral-5-flash` | 0.673 | 0.211 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.617 | 0.110 |
-| `deepseek/deepseek-v4-pro-0813` | 0.538 | 0.199 |
+| `z-ai/glm-5.3-flash` | 0.796 | 0.067 |
+| `thinkingmachines/inkling-2-small` | 0.746 | 0.077 |
+| `qwen/qwen3.8-flash` | 0.739 | 0.055 |
+| `thinkingmachines/inkling-2-mini` | 0.720 | 0.101 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.500 | 0.000 |
 | `jev-latest (decision)` | 0.458 | 0.080 |
-| `z-ai/glm-5.4` | 0.457 | 0.112 |
-| `z-ai/glm-5.3-flash` | 0.414 | 0.140 |
 | `google/gemini-decision-2 (decision)` | 0.364 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.308 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.308 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.286 | 0.000 |
-| `thinkingmachines/inkling-2-small` | 0.273 | 0.128 |
 | `baseten/bison-1 (decision)` | 0.154 | 0.000 |
-| `thinkingmachines/inkling-2-mini` | 0.103 | 0.094 |
-| `qwen/qwen3.8-flash` | 0.067 | 0.092 |
-| `nvidia/nemotron-3.5-super-vl` | 0.036 | 0.081 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.029 | 0.064 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.000 | 0.000 |
-| `mistralai/mistral-large-4-0` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
 
 #### `ep-glt1412515089-373d5ba5007b`: #2496 - Julia Mossbridge
 
@@ -1716,10 +1710,12 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `deepseek/deepseek-v4.1-flash-1214` | 1.000 | 0.000 |
 | `google/gemma-4-31b-it` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 0.914 | 0.078 |
 | `openai/gpt-6-luna` | 0.914 | 0.078 |
 | `google/gemini-3.5-flash-lite` | 0.893 | 0.107 |
-| `deepseek/deepseek-v4-pro-0813` | 0.886 | 0.064 |
 | `openai/gpt-6.1-terra` | 0.886 | 0.064 |
+| `thinkingmachines/inkling-2-small` | 0.886 | 0.064 |
+| `qwen/qwen3.8-flash` | 0.871 | 0.089 |
 | `anthropic/claude-sonnet-5.6` | 0.857 | 0.000 |
 | `baseten/bison-1 (decision)` | 0.857 | 0.000 |
 | `claude-fable-5-2` | 0.857 | 0.000 |
@@ -1731,6 +1727,7 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `jev-latest (decision)` | 0.857 | 0.000 |
 | `meta/muse-ember-1.1` | 0.857 | 0.000 |
 | `meta/muse-spark-1.3` | 0.857 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.857 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.857 | 0.000 |
 | `openai/gpt-6.2-sol` | 0.857 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.857 | 0.000 |
@@ -1738,19 +1735,16 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `x-ai/grok-4.7` | 0.857 | 0.000 |
 | `z-ai/glm-5.3-flash` | 0.857 | 0.000 |
 | `z-ai/glm-5.4` | 0.857 | 0.000 |
-| `mistralai/mistral-5-flash` | 0.836 | 0.048 |
-| `thinkingmachines/inkling-2-mini` | 0.819 | 0.085 |
-| `thinkingmachines/inkling-2-small` | 0.819 | 0.085 |
+| `thinkingmachines/inkling-2-mini` | 0.836 | 0.048 |
 | `qwen/qwen4-35b-a3b` | 0.814 | 0.059 |
-| `qwen/qwen3.8-flash` | 0.781 | 0.104 |
+| `mistralai/mistral-5-flash` | 0.793 | 0.059 |
+| `nvidia/nemotron-3.5-super-vl` | 0.786 | 0.160 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.762 | 0.135 |
 | `google/gemini-decision-2 (decision)` | 0.667 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.667 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.667 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.623 | 0.248 |
-| `mistralai/mistral-large-4-0` | 0.613 | 0.119 |
 | `google/gemma-4-26b-a4b-it` | 0.594 | 0.158 |
 | `cloudflare/clef-2 (decision)` | 0.590 | 0.043 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.080 | 0.179 |
 
 #### `ep-it-s-a-thing-e339179dfad6`: SOUP shots - It's a Thing 418
 
@@ -1774,8 +1768,11 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `google/gemma-4-31b-it` | 1.000 | 0.000 |
 | `jev-latest (decision)` | 1.000 | 0.000 |
 | `liquid/d1.3 (decision)` | 1.000 | 0.000 |
+| `meta/muse-ember-1.1` | 1.000 | 0.000 |
+| `meta/muse-spark-1.3` | 1.000 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 1.000 | 0.000 |
 | `mistralai/mistral-5-flash` | 1.000 | 0.000 |
+| `mistralai/mistral-large-4-0` | 1.000 | 0.000 |
 | `openai/gpt-6-luna` | 1.000 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 1.000 | 0.000 |
 | `openai/gpt-6.1-terra` | 1.000 | 0.000 |
@@ -1785,20 +1782,17 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `qwen/qwen4-max` | 1.000 | 0.000 |
 | `z-ai/glm-5.4` | 1.000 | 0.000 |
 | `google/gemini-3.5-flash-lite` | 0.960 | 0.089 |
+| `qwen/qwen3.8-flash` | 0.960 | 0.089 |
+| `thinkingmachines/inkling-2-small` | 0.960 | 0.089 |
+| `nvidia/nemotron-3.5-super-vl` | 0.933 | 0.149 |
+| `thinkingmachines/inkling-2-mini` | 0.933 | 0.149 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.920 | 0.110 |
 | `x-ai/grok-4.7` | 0.920 | 0.110 |
 | `google/gemma-4-26b-a4b-it` | 0.900 | 0.224 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.893 | 0.153 |
 | `openai/gpt-6.2-sol` | 0.880 | 0.110 |
-| `meta/muse-spark-1.3` | 0.800 | 0.183 |
-| `deepseek/deepseek-v4-pro-0813` | 0.613 | 0.119 |
-| `z-ai/glm-5.3-flash` | 0.600 | 0.365 |
-| `thinkingmachines/inkling-2-small` | 0.567 | 0.365 |
-| `qwen/qwen3.8-flash` | 0.267 | 0.365 |
-| `thinkingmachines/inkling-2-mini` | 0.267 | 0.365 |
-| `meta/muse-ember-1.1` | 0.133 | 0.298 |
-| `mistralai/mistral-large-4-0` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.000 | 0.000 |
+| `z-ai/glm-5.3-flash` | 0.867 | 0.183 |
+| `deepseek/deepseek-v4-pro-0813` | 0.827 | 0.167 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.400 | 0.365 |
 
 #### `ep-john-kiriakou-s-dead-drop-5815bfd00dc9`: S3E11 An Enemy Within: The Merchant of Menace
 
@@ -1820,33 +1814,33 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `google/gemini-helium` | 1.000 | 0.000 |
 | `google/gemma-4-31b-it` | 1.000 | 0.000 |
 | `meta/muse-ember-1.1` | 1.000 | 0.000 |
+| `meta/muse-spark-1.3` | 1.000 | 0.000 |
 | `mistralai/mistral-5-flash` | 1.000 | 0.000 |
+| `mistralai/mistral-large-4-0` | 1.000 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 1.000 | 0.000 |
 | `openai/gpt-6-luna` | 1.000 | 0.000 |
 | `openai/gpt-6.1-terra` | 1.000 | 0.000 |
 | `openai/gpt-6.2-sol` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
+| `qwen/qwen3.8-flash` | 1.000 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 1.000 | 0.000 |
 | `qwen/qwen4-max` | 1.000 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 1.000 | 0.000 |
 | `x-ai/grok-4.7` | 1.000 | 0.000 |
 | `z-ai/glm-5.4` | 1.000 | 0.000 |
+| `z-ai/glm-5.3-flash` | 0.971 | 0.064 |
 | `deepseek/deepseek-v4.1-flash-1214` | 0.956 | 0.061 |
 | `google/gemma-4-26b-a4b-it` | 0.933 | 0.061 |
-| `meta/muse-spark-1.3` | 0.914 | 0.078 |
-| `thinkingmachines/inkling-2-small` | 0.886 | 0.064 |
+| `thinkingmachines/inkling-2-mini` | 0.933 | 0.149 |
 | `cloudflare/clef-2 (decision)` | 0.857 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.857 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.857 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.857 | 0.000 |
-| `qwen/qwen3.8-flash` | 0.848 | 0.119 |
-| `z-ai/glm-5.3-flash` | 0.848 | 0.119 |
 | `jev-latest (decision)` | 0.814 | 0.059 |
 | `baseten/bison-1 (decision)` | 0.750 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.705 | 0.085 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.600 | 0.000 |
-| `thinkingmachines/inkling-2-mini` | 0.583 | 0.250 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.571 | 0.000 |
-| `mistralai/mistral-large-4-0` | 0.507 | 0.146 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.526 | 0.200 |
 
 #### `ep-mrballen-podcast-strange-dark-mysterious-stories-ff4fc96fbd7f`: The Other Side of the Wall (PODCAST EXCLUSIVE EPISODE)
 
@@ -1856,30 +1850,36 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 
 | Model | F1 | F1 stdev |
 |-------|----|----------|
+| `google/gemini-4-neon` | 1.000 | 0.000 |
+| `mistralai/mistral-5-flash` | 0.978 | 0.050 |
 | `openai/gpt-6.2-sol` | 0.964 | 0.050 |
 | `claude-opus-5-6` | 0.960 | 0.089 |
+| `meta/muse-ember-1.1` | 0.960 | 0.089 |
 | `openai/gpt-6-luna` | 0.927 | 0.041 |
 | `qwen/qwen4-max` | 0.923 | 0.120 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.909 | 0.000 |
 | `openai/gpt-6.3-astra` | 0.909 | 0.000 |
 | `anthropic/claude-sonnet-5.6` | 0.889 | 0.000 |
 | `google/gemini-3.5-flash-lite` | 0.889 | 0.000 |
 | `google/gemini-3.8-flash` | 0.889 | 0.000 |
-| `mistralai/mistral-5-flash` | 0.878 | 0.125 |
+| `meta/muse-spark-1.3` | 0.889 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.889 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 0.870 | 0.120 |
 | `google/gemini-helium` | 0.860 | 0.129 |
-| `meta/muse-spark-1.3` | 0.833 | 0.076 |
+| `nvidia/nemotron-3.5-super-vl` | 0.853 | 0.049 |
+| `z-ai/glm-5.3-flash` | 0.853 | 0.049 |
 | `qwen/qwen4-35b-a3b` | 0.827 | 0.097 |
-| `google/gemini-4-neon` | 0.814 | 0.185 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.812 | 0.133 |
 | `anthropic/claude-haiku-5.5` | 0.800 | 0.000 |
 | `claude-fable-5-2` | 0.800 | 0.000 |
 | `claude-haiku-4-5-20251001` | 0.800 | 0.000 |
 | `google/gemma-4-31b-it` | 0.800 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.800 | 0.100 |
+| `qwen/qwen3.8-flash` | 0.793 | 0.075 |
 | `openai/gpt-6.1-terra` | 0.785 | 0.033 |
 | `x-ai/grok-4.7` | 0.785 | 0.033 |
+| `z-ai/glm-5.4` | 0.771 | 0.040 |
+| `thinkingmachines/inkling-2-mini` | 0.770 | 0.027 |
 | `google/gemma-4-26b-a4b-it` | 0.756 | 0.040 |
-| `deepseek/deepseek-v4-pro-0813` | 0.739 | 0.179 |
-| `meta/muse-ember-1.1` | 0.714 | 0.080 |
-| `z-ai/glm-5.4` | 0.667 | 0.099 |
 | `baseten/bison-1 (decision)` | 0.667 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.667 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.667 | 0.000 |
@@ -1887,14 +1887,8 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `openai/gpt-6-luna-decisions (decision)` | 0.667 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.667 | 0.000 |
 | `jev-latest (decision)` | 0.622 | 0.099 |
-| `z-ai/glm-5.3-flash` | 0.602 | 0.356 |
-| `qwen/qwen3.8-flash` | 0.579 | 0.102 |
-| `thinkingmachines/inkling-2-small` | 0.476 | 0.130 |
-| `mistralai/mistral-large-4-0` | 0.452 | 0.135 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.329 | 0.096 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.286 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.267 | 0.279 |
-| `thinkingmachines/inkling-2-mini` | 0.229 | 0.239 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
 
 #### `ep-my-brother-my-brother-and-me-690c2661afc2`: MBMBaM 823: Seasonably Effective
 
@@ -1904,45 +1898,45 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 
 | Model | F1 | F1 stdev |
 |-------|----|----------|
+| `nvidia/nemotron-3.5-super-vl` | 0.867 | 0.183 |
+| `meta/muse-spark-1.3` | 0.667 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.633 | 0.217 |
 | `openai/gpt-6.1-terra` | 0.600 | 0.091 |
 | `google/gemini-3.8-flash` | 0.533 | 0.298 |
 | `qwen/qwen4-max` | 0.533 | 0.075 |
 | `anthropic/claude-sonnet-5.6` | 0.500 | 0.000 |
 | `claude-fable-5-2` | 0.500 | 0.000 |
 | `claude-opus-5-6` | 0.500 | 0.000 |
+| `google/gemini-4-neon` | 0.500 | 0.000 |
 | `openai/gpt-6.2-sol` | 0.500 | 0.000 |
 | `openai/gpt-6.3-astra` | 0.500 | 0.000 |
+| `z-ai/glm-5.3-flash` | 0.440 | 0.055 |
 | `qwen/qwen4-35b-a3b` | 0.407 | 0.060 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.400 | 0.000 |
 | `openai/gpt-6-luna` | 0.400 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.400 | 0.000 |
+| `z-ai/glm-5.4` | 0.400 | 0.000 |
 | `google/gemini-3.5-flash-lite` | 0.387 | 0.030 |
-| `deepseek/deepseek-v4-pro-0813` | 0.367 | 0.342 |
+| `qwen/qwen3.8-flash` | 0.387 | 0.030 |
 | `x-ai/grok-4.7` | 0.360 | 0.207 |
-| `z-ai/glm-5.4` | 0.360 | 0.207 |
 | `anthropic/claude-haiku-5.5` | 0.357 | 0.082 |
 | `claude-haiku-4-5-20251001` | 0.333 | 0.000 |
+| `mistralai/mistral-5-flash` | 0.327 | 0.192 |
+| `meta/muse-ember-1.1` | 0.320 | 0.179 |
+| `deepseek/deepseek-v4-pro-0813` | 0.307 | 0.174 |
 | `google/gemini-helium` | 0.300 | 0.274 |
 | `google/gemma-4-26b-a4b-it` | 0.264 | 0.020 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.147 | 0.202 |
+| `thinkingmachines/inkling-2-mini` | 0.247 | 0.233 |
 | `google/gemma-4-31b-it` | 0.147 | 0.202 |
-| `meta/muse-spark-1.3` | 0.133 | 0.298 |
 | `baseten/bison-1 (decision)` | 0.000 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.000 | 0.000 |
-| `google/gemini-4-neon` | 0.000 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.000 | 0.000 |
 | `jev-latest (decision)` | 0.000 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.000 | 0.000 |
-| `meta/muse-ember-1.1` | 0.000 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.000 | 0.000 |
-| `mistralai/mistral-5-flash` | 0.000 | 0.000 |
-| `mistralai/mistral-large-4-0` | 0.000 | 0.000 |
 | `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.000 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.000 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.000 | 0.000 |
-| `qwen/qwen3.8-flash` | 0.000 | 0.000 |
-| `thinkingmachines/inkling-2-mini` | 0.000 | 0.000 |
-| `thinkingmachines/inkling-2-small` | 0.000 | 0.000 |
-| `z-ai/glm-5.3-flash` | 0.000 | 0.000 |
 
 #### `ep-on-air-with-dan-and-alex2-574e4f303730`: Ryanair Wants Alcohol Bans, Emirates' $6.8B Record Profit & Buying Spirit Airlines?!
 
@@ -1964,33 +1958,33 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `google/gemma-4-31b-it` | 1.000 | 0.000 |
 | `jev-latest (decision)` | 1.000 | 0.000 |
 | `liquid/d1.3 (decision)` | 1.000 | 0.000 |
-| `meta/muse-ember-1.1` | 1.000 | 0.000 |
 | `meta/muse-spark-1.3` | 1.000 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 1.000 | 0.000 |
 | `openai/gpt-6.2-sol` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 1.000 | 0.000 |
 | `qwen/qwen4-max` | 1.000 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 0.960 | 0.089 |
 | `openai/gpt-6-luna` | 0.960 | 0.089 |
-| `thinkingmachines/inkling-2-small` | 0.880 | 0.110 |
-| `mistralai/mistral-large-4-0` | 0.867 | 0.183 |
-| `deepseek/deepseek-v4-pro-0813` | 0.840 | 0.089 |
+| `meta/muse-ember-1.1` | 0.813 | 0.119 |
 | `anthropic/claude-haiku-5.5` | 0.800 | 0.000 |
 | `baseten/bison-1 (decision)` | 0.800 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 0.800 | 0.000 |
 | `mistralai/mistral-5-flash` | 0.800 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.800 | 0.000 |
 | `openai/gpt-6.1-terra` | 0.800 | 0.000 |
 | `qwen/qwen3.8-flash` | 0.800 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 0.800 | 0.000 |
+| `thinkingmachines/inkling-2-mini` | 0.800 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.800 | 0.000 |
 | `x-ai/grok-4.7` | 0.800 | 0.000 |
 | `z-ai/glm-5.3-flash` | 0.800 | 0.000 |
 | `z-ai/glm-5.4` | 0.800 | 0.000 |
 | `google/gemini-3.8-flash` | 0.773 | 0.060 |
 | `deepseek/deepseek-v4.1-flash-1214` | 0.747 | 0.073 |
-| `nvidia/nemotron-3.5-super-vl` | 0.733 | 0.149 |
 | `google/gemma-4-26b-a4b-it` | 0.720 | 0.073 |
-| `thinkingmachines/inkling-2-mini` | 0.620 | 0.164 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.720 | 0.073 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.500 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
 
 #### `ep-oxide-and-friends-ce789ff5b62e`: Mechanical Engineering at Oxide [chapter images]
 
@@ -2054,39 +2048,39 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `liquid/d1.3 (decision)` | 0.923 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.923 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.923 | 0.000 |
-| `meta/muse-ember-1.1` | 0.898 | 0.055 |
 | `claude-opus-5-6` | 0.897 | 0.082 |
 | `qwen/qwen4-35b-a3b` | 0.843 | 0.085 |
 | `anthropic/claude-haiku-5.5` | 0.827 | 0.060 |
 | `google/gemma-4-31b-it` | 0.823 | 0.100 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.810 | 0.104 |
+| `z-ai/glm-5.3-flash` | 0.823 | 0.100 |
 | `claude-haiku-4-5-20251001` | 0.800 | 0.000 |
 | `google/gemini-3.5-flash-lite` | 0.800 | 0.000 |
 | `meta/muse-spark-1.3` | 0.800 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 0.800 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 0.797 | 0.079 |
+| `thinkingmachines/inkling-2-mini` | 0.790 | 0.022 |
 | `x-ai/grok-4.7` | 0.790 | 0.022 |
 | `anthropic/claude-sonnet-5.6` | 0.787 | 0.082 |
 | `claude-fable-5-2` | 0.787 | 0.082 |
-| `z-ai/glm-5.3-flash` | 0.772 | 0.124 |
 | `mistralai/mistral-5-flash` | 0.765 | 0.078 |
 | `cloudflare/clef-2 (decision)` | 0.756 | 0.093 |
+| `google/gemini-4-neon` | 0.750 | 0.000 |
 | `google/gemini-helium` | 0.750 | 0.000 |
+| `meta/muse-ember-1.1` | 0.750 | 0.000 |
+| `mistralai/mistral-large-4-0` | 0.750 | 0.000 |
 | `qwen/qwen4-max` | 0.750 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.750 | 0.000 |
 | `z-ai/glm-5.4` | 0.750 | 0.000 |
 | `openai/gpt-6.2-sol` | 0.744 | 0.037 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.741 | 0.020 |
+| `qwen/qwen3.8-flash` | 0.733 | 0.037 |
 | `openai/gpt-6-luna` | 0.732 | 0.024 |
-| `qwen/qwen3.8-flash` | 0.721 | 0.182 |
 | `google/gemini-3.8-flash` | 0.717 | 0.046 |
-| `google/gemini-4-neon` | 0.717 | 0.046 |
 | `openai/gpt-6.1-terra` | 0.715 | 0.020 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.714 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.709 | 0.097 |
-| `deepseek/deepseek-v4-pro-0813` | 0.708 | 0.081 |
 | `openai/gpt-6.3-astra` | 0.706 | 0.000 |
-| `thinkingmachines/inkling-2-small` | 0.676 | 0.123 |
 | `google/gemma-4-26b-a4b-it` | 0.667 | 0.000 |
-| `thinkingmachines/inkling-2-mini` | 0.610 | 0.149 |
-| `mistralai/mistral-large-4-0` | 0.493 | 0.180 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.511 | 0.168 |
 
 #### `ep-the-brilliant-idiots-0bb9bf634c8e`: Class Rank
 
@@ -2097,44 +2091,44 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | Model | F1 | F1 stdev |
 |-------|----|----------|
 | `google/gemini-3.8-flash` | 1.000 | 0.000 |
-| `meta/muse-ember-1.1` | 1.000 | 0.000 |
 | `meta/muse-spark-1.3` | 1.000 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 1.000 | 0.000 |
 | `openai/gpt-6.1-terra` | 0.971 | 0.064 |
-| `google/gemini-4-neon` | 0.943 | 0.078 |
 | `google/gemini-helium` | 0.943 | 0.078 |
-| `z-ai/glm-5.4` | 0.943 | 0.078 |
 | `openai/gpt-6-luna` | 0.914 | 0.078 |
 | `qwen/qwen4-35b-a3b` | 0.893 | 0.107 |
+| `meta/muse-ember-1.1` | 0.886 | 0.064 |
+| `mistralai/mistral-large-4-0` | 0.886 | 0.064 |
 | `x-ai/grok-4.7` | 0.886 | 0.064 |
+| `z-ai/glm-5.3-flash` | 0.881 | 0.115 |
 | `anthropic/claude-haiku-5.5` | 0.857 | 0.000 |
 | `anthropic/claude-sonnet-5.6` | 0.857 | 0.000 |
 | `claude-fable-5-2` | 0.857 | 0.000 |
 | `claude-haiku-4-5-20251001` | 0.857 | 0.000 |
 | `claude-opus-5-6` | 0.857 | 0.000 |
+| `google/gemini-4-neon` | 0.857 | 0.000 |
 | `openai/gpt-6.2-sol` | 0.857 | 0.000 |
 | `openai/gpt-6.3-astra` | 0.857 | 0.000 |
-| `z-ai/glm-5.3-flash` | 0.843 | 0.151 |
+| `z-ai/glm-5.4` | 0.857 | 0.000 |
+| `thinkingmachines/inkling-2-mini` | 0.836 | 0.120 |
 | `mistralai/mistral-5-flash` | 0.836 | 0.048 |
-| `nvidia/nemotron-3.5-super-vl` | 0.820 | 0.205 |
+| `thinkingmachines/inkling-2-small` | 0.805 | 0.128 |
 | `baseten/bison-1 (decision)` | 0.800 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.800 | 0.000 |
-| `deepseek/deepseek-v4-pro-0813` | 0.800 | 0.296 |
 | `google/gemini-decision-2 (decision)` | 0.800 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.800 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.800 | 0.000 |
 | `google/gemma-4-31b-it` | 0.793 | 0.059 |
-| `thinkingmachines/inkling-2-small` | 0.746 | 0.207 |
-| `qwen/qwen3.8-flash` | 0.740 | 0.134 |
-| `mistralai/mistral-large-4-0` | 0.720 | 0.217 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.717 | 0.046 |
+| `qwen/qwen3.8-flash` | 0.793 | 0.059 |
+| `deepseek/deepseek-v4-pro-0813` | 0.776 | 0.195 |
 | `google/gemma-4-26b-a4b-it` | 0.717 | 0.046 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.700 | 0.046 |
 | `qwen/qwen4-max` | 0.622 | 0.099 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.620 | 0.164 |
 | `google/gemini-3.5-flash-lite` | 0.500 | 0.000 |
 | `jev-latest (decision)` | 0.500 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.500 | 0.000 |
-| `thinkingmachines/inkling-2-mini` | 0.500 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.400 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.100 | 0.224 |
 
 #### `ep-the-tim-dillon-show-f62bd5fa1cfe`: 495 - Hantavirus Cruise & iPad Babies
 
@@ -2149,40 +2143,40 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `claude-fable-5-2` | 1.000 | 0.000 |
 | `claude-haiku-4-5-20251001` | 1.000 | 0.000 |
 | `claude-opus-5-6` | 1.000 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 1.000 | 0.000 |
+| `deepseek/deepseek-v4.1-flash-1214` | 1.000 | 0.000 |
 | `google/gemini-3.8-flash` | 1.000 | 0.000 |
 | `google/gemini-4-neon` | 1.000 | 0.000 |
 | `google/gemini-helium` | 1.000 | 0.000 |
 | `google/gemma-4-31b-it` | 1.000 | 0.000 |
+| `meta/muse-ember-1.1` | 1.000 | 0.000 |
+| `meta/muse-spark-1.3` | 1.000 | 0.000 |
+| `mistralai/mistral-large-4-0` | 1.000 | 0.000 |
 | `openai/gpt-6-luna` | 1.000 | 0.000 |
 | `openai/gpt-6.1-terra` | 1.000 | 0.000 |
 | `openai/gpt-6.2-sol` | 1.000 | 0.000 |
 | `openai/gpt-6.3-astra` | 1.000 | 0.000 |
+| `qwen/qwen3.8-flash` | 1.000 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 1.000 | 0.000 |
 | `qwen/qwen4-max` | 1.000 | 0.000 |
+| `thinkingmachines/inkling-2-mini` | 1.000 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 1.000 | 0.000 |
 | `x-ai/grok-4.7` | 1.000 | 0.000 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.971 | 0.064 |
-| `z-ai/glm-5.4` | 0.971 | 0.064 |
+| `z-ai/glm-5.4` | 1.000 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 0.971 | 0.064 |
 | `google/gemini-3.5-flash-lite` | 0.956 | 0.061 |
 | `z-ai/glm-5.3-flash` | 0.950 | 0.112 |
-| `meta/muse-spark-1.3` | 0.943 | 0.078 |
 | `mistralai/mistral-5-flash` | 0.933 | 0.061 |
-| `qwen/qwen3.8-flash` | 0.914 | 0.078 |
-| `deepseek/deepseek-v4-pro-0813` | 0.876 | 0.137 |
-| `meta/muse-ember-1.1` | 0.857 | 0.000 |
-| `thinkingmachines/inkling-2-small` | 0.857 | 0.000 |
 | `google/gemma-4-26b-a4b-it` | 0.853 | 0.049 |
-| `thinkingmachines/inkling-2-mini` | 0.544 | 0.176 |
-| `mistralai/mistral-large-4-0` | 0.328 | 0.207 |
-| `nvidia/nemotron-3.5-super-vl` | 0.314 | 0.312 |
 | `cloudflare/clef-2 (decision)` | 0.286 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.286 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.286 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.286 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.286 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.190 | 0.175 |
 | `jev-latest (decision)` | 0.171 | 0.156 |
 | `baseten/bison-1 (decision)` | 0.000 | 0.000 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
 
 #### `ep-tosh-show-5f6894439bb6`: My Mom - Emergency Pod
 
@@ -2196,41 +2190,41 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `claude-opus-5-6` | 1.000 | 0.000 |
 | `anthropic/claude-sonnet-5.6` | 0.978 | 0.050 |
 | `claude-fable-5-2` | 0.956 | 0.061 |
+| `z-ai/glm-5.4` | 0.956 | 0.061 |
+| `google/gemini-4-neon` | 0.911 | 0.050 |
 | `claude-haiku-4-5-20251001` | 0.889 | 0.000 |
 | `google/gemini-helium` | 0.889 | 0.000 |
+| `meta/muse-ember-1.1` | 0.889 | 0.000 |
 | `qwen/qwen4-max` | 0.889 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 0.866 | 0.096 |
 | `google/gemini-3.8-flash` | 0.857 | 0.000 |
-| `google/gemini-4-neon` | 0.856 | 0.107 |
 | `jev-latest (decision)` | 0.850 | 0.137 |
 | `google/gemma-4-31b-it` | 0.800 | 0.000 |
+| `deepseek/deepseek-v4-pro-0813` | 0.796 | 0.118 |
 | `google/gemini-3.5-flash-lite` | 0.787 | 0.142 |
+| `thinkingmachines/inkling-2-mini` | 0.773 | 0.060 |
 | `baseten/bison-1 (decision)` | 0.750 | 0.000 |
 | `cloudflare/clef-2 (decision)` | 0.750 | 0.000 |
 | `google/gemini-decision-2 (decision)` | 0.750 | 0.000 |
 | `liquid/d1.3 (decision)` | 0.750 | 0.000 |
 | `openai/gpt-6-luna-decisions (decision)` | 0.750 | 0.000 |
 | `perplexity/pplx-decider-v1.2 (decision)` | 0.750 | 0.000 |
-| `z-ai/glm-5.4` | 0.746 | 0.229 |
+| `z-ai/glm-5.3-flash` | 0.748 | 0.204 |
 | `google/gemma-4-26b-a4b-it` | 0.720 | 0.110 |
 | `openai/gpt-6-luna` | 0.705 | 0.170 |
 | `microsoft/microsoft-decision-1.1 (decision)` | 0.667 | 0.000 |
-| `meta/muse-spark-1.3` | 0.627 | 0.037 |
-| `mistralai/mistral-5-flash` | 0.622 | 0.148 |
-| `z-ai/glm-5.3-flash` | 0.622 | 0.196 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0.614 | 0.154 |
 | `openai/gpt-6.2-sol` | 0.614 | 0.154 |
+| `qwen/qwen3.8-flash` | 0.614 | 0.154 |
+| `meta/muse-spark-1.3` | 0.600 | 0.000 |
+| `nvidia/nemotron-3.5-super-vl` | 0.600 | 0.000 |
+| `mistralai/mistral-5-flash` | 0.596 | 0.114 |
+| `mistralai/mistral-large-4-0` | 0.589 | 0.024 |
 | `openai/gpt-6.1-terra` | 0.578 | 0.030 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0.556 | 0.014 |
 | `openai/gpt-6.3-astra` | 0.545 | 0.000 |
+| `thinkingmachines/inkling-2-small` | 0.545 | 0.000 |
 | `x-ai/grok-4.7` | 0.545 | 0.000 |
-| `thinkingmachines/inkling-2-small` | 0.499 | 0.206 |
-| `deepseek/deepseek-v4-pro-0813` | 0.397 | 0.235 |
-| `qwen/qwen3.8-flash` | 0.367 | 0.137 |
-| `thinkingmachines/inkling-2-mini` | 0.323 | 0.301 |
-| `meta/muse-ember-1.1` | 0.171 | 0.156 |
-| `mistralai/mistral-large-4-0` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.000 | 0.000 |
-| `nvidia/nemotron-3.5-super-vl` | 0.000 | 0.000 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.246 | 0.238 |
 
 #### `ep-two-hot-takes-d403ba318094`: Baby Drama! Reddit Stories Ft. Jen Hamilton || Two Hot Takes Podcast
 
@@ -2272,52 +2266,52 @@ One subsection per episode, showing how every model performed on it. Ad-bearing 
 | `qwen/qwen3.8-flash` | 1.000 | 0.000 |
 | `qwen/qwen4-35b-a3b` | 1.000 | 0.000 |
 | `qwen/qwen4-max` | 1.000 | 0.000 |
+| `thinkingmachines/inkling-2-mini` | 1.000 | 0.000 |
 | `thinkingmachines/inkling-2-small` | 1.000 | 0.000 |
 | `x-ai/grok-4.7` | 1.000 | 0.000 |
 | `z-ai/glm-5.3-flash` | 1.000 | 0.000 |
 | `z-ai/glm-5.4` | 1.000 | 0.000 |
-| `thinkingmachines/inkling-2-mini` | 0.933 | 0.149 |
 | `google/gemma-4-26b-a4b-it` | 0.840 | 0.089 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.133 | 0.298 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0.787 | 0.137 |
 
 
 ### Parser stress test
 
 How each model's responses were parsed. Columns are extraction methods in alphabetical order; rows are models sorted by parse-failure rate, cleanest on top. `json_array_direct` is the happy path: a bare JSON array that `json.loads` handles directly. `markdown_code_block` means the triple-backtick fences were stripped first. `json_object_*` means the model wrapped the array in an outer object and the parser had to find the array key. `regex_*` are last-resort recovery paths. A model that needs anything but `json_array_direct` for most calls is fragile: it works today, but a small prompt change can break the parser.
 
-| Model | json_array_direct | json_object_ads_key | json_object_no_ads | json_object_single_ad | json_object_single_ad_truncated | parse_failure | regex_json_array |
-|---|---|---|---|---|---|---|---|
-| `anthropic/claude-haiku-5.5` | 39 | 1071 | 0 | 0 | 0 | 0 | 0 |
-| `anthropic/claude-sonnet-5.6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `claude-fable-5-2` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `claude-haiku-4-5-20251001` | 0 | 0 | 0 | 0 | 0 | 0 | 1110 |
-| `claude-opus-5-6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `google/gemini-3.5-flash-lite` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `google/gemma-4-26b-a4b-it` | 0 | 1109 | 0 | 0 | 1 | 0 | 0 |
-| `google/gemma-4-31b-it` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `openai/gpt-6-luna` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `openai/gpt-6.1-terra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `openai/gpt-6.2-sol` | 0 | 942 | 167 | 1 | 0 | 0 | 0 |
-| `openai/gpt-6.3-astra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `x-ai/grok-4.7` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 |
-| `google/gemini-3.8-flash` | 0 | 1097 | 0 | 0 | 11 | 1 | 1 |
-| `qwen/qwen4-max` | 0 | 1108 | 0 | 0 | 0 | 2 | 0 |
-| `qwen/qwen4-35b-a3b` | 0 | 1104 | 0 | 0 | 0 | 6 | 0 |
-| `google/gemini-helium` | 0 | 1082 | 0 | 0 | 3 | 25 | 0 |
-| `meta/muse-spark-1.3` | 0 | 1056 | 0 | 0 | 2 | 52 | 0 |
-| `deepseek/deepseek-v4.1-flash-1214` | 0 | 1048 | 0 | 0 | 1 | 61 | 0 |
-| `mistralai/mistral-5-flash` | 0 | 1038 | 0 | 0 | 4 | 68 | 0 |
-| `google/gemini-4-neon` | 0 | 1024 | 0 | 0 | 6 | 80 | 0 |
-| `z-ai/glm-5.4` | 0 | 1025 | 0 | 0 | 4 | 81 | 0 |
-| `z-ai/glm-5.3-flash` | 0 | 926 | 22 | 7 | 1 | 154 | 0 |
-| `deepseek/deepseek-v4-pro-0813` | 0 | 933 | 0 | 0 | 2 | 175 | 0 |
-| `meta/muse-ember-1.1` | 0 | 934 | 0 | 0 | 0 | 176 | 0 |
-| `thinkingmachines/inkling-2-small` | 0 | 865 | 0 | 0 | 6 | 239 | 0 |
-| `qwen/qwen3.8-flash` | 0 | 857 | 0 | 0 | 3 | 250 | 0 |
-| `nvidia/nemotron-3.5-super-vl` | 0 | 802 | 0 | 0 | 6 | 302 | 0 |
-| `thinkingmachines/inkling-2-mini` | 0 | 760 | 0 | 0 | 5 | 345 | 0 |
-| `mistralai/mistral-large-4-0` | 0 | 751 | 0 | 0 | 4 | 355 | 0 |
-| `nvidia/nemotron-3.5-lightning (free variant available)` | 0 | 315 | 0 | 0 | 1 | 794 | 0 |
+| Model | json_array_direct | json_object_ads_key | json_object_no_ads | json_object_single_ad | json_object_single_ad_truncated | markdown_code_block | parse_failure | regex_json_array |
+|---|---|---|---|---|---|---|---|---|
+| `anthropic/claude-haiku-5.5` | 39 | 1071 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `anthropic/claude-sonnet-5.6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `claude-fable-5-2` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `claude-haiku-4-5-20251001` | 0 | 0 | 0 | 0 | 0 | 1110 | 0 | 0 |
+| `claude-opus-5-6` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `deepseek/deepseek-v4.1-flash-1214` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemini-3.5-flash-lite` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemini-4-neon` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemma-4-26b-a4b-it` | 0 | 1109 | 0 | 0 | 1 | 0 | 0 | 0 |
+| `google/gemma-4-31b-it` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `meta/muse-ember-1.1` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `meta/muse-spark-1.3` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `mistralai/mistral-5-flash` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6-luna` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6.1-terra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6.2-sol` | 0 | 942 | 167 | 1 | 0 | 0 | 0 | 0 |
+| `openai/gpt-6.3-astra` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `x-ai/grok-4.7` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `z-ai/glm-5.4` | 0 | 1110 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `google/gemini-3.8-flash` | 0 | 1097 | 0 | 0 | 11 | 0 | 1 | 1 |
+| `mistralai/mistral-large-4-0` | 0 | 1109 | 0 | 0 | 0 | 0 | 1 | 0 |
+| `qwen/qwen4-max` | 0 | 1108 | 0 | 0 | 0 | 0 | 2 | 0 |
+| `z-ai/glm-5.3-flash` | 2 | 1060 | 33 | 8 | 2 | 0 | 5 | 0 |
+| `qwen/qwen4-35b-a3b` | 0 | 1104 | 0 | 0 | 0 | 0 | 6 | 0 |
+| `qwen/qwen3.8-flash` | 0 | 1101 | 0 | 0 | 0 | 0 | 9 | 0 |
+| `deepseek/deepseek-v4-pro-0813` | 0 | 1098 | 0 | 0 | 0 | 0 | 12 | 0 |
+| `nvidia/nemotron-3.5-super-vl` | 0 | 1097 | 0 | 0 | 1 | 0 | 12 | 0 |
+| `thinkingmachines/inkling-2-small` | 0 | 1094 | 0 | 0 | 0 | 0 | 16 | 0 |
+| `google/gemini-helium` | 0 | 1082 | 0 | 0 | 3 | 0 | 25 | 0 |
+| `thinkingmachines/inkling-2-mini` | 0 | 1019 | 0 | 0 | 0 | 0 | 91 | 0 |
+| `nvidia/nemotron-3.5-lightning (free variant available)` | 0 | 821 | 1 | 0 | 1 | 0 | 287 | 0 |
 
 ### Deprecated Models
 
@@ -2325,14 +2319,14 @@ Historical data preserved; excluded from headline rankings.
 
 - `anthropic/claude-fable-5.2`: F1 0.908, cost $0.9581/ep
 - `anthropic/claude-opus-5.6`: F1 0.896, cost $0.5266/ep
-- `nvidia/nemotron-3.5-lightning:free`: F1 0.000, cost $0.0000/ep
+- `nvidia/nemotron-3.5-lightning:free`: F1 0.000, cost $0.0000/ep (!) truncated 68%
 
 ## Methodology
 
 Settings for reproducing this run. The benchmark sends the same prompts MinusPod sends in production (same system prompt, sponsor list, and windowing), so the F1 numbers apply to production accuracy decisions. Cost is recomputed at report time from token counts against the active pricing snapshot, so all rows compare at the same prices.
 
 - Trials per (model, episode): **5**, temperature 0.0
-- max_tokens: 4096 (matches MinusPod production)
+- max_tokens: 4096 (matches MinusPod production). Rows flagged `max_tokens N` had their cut-off calls rerun at N
 - response_format: json_object (with prompt-injection fallback when provider rejects native). In json_object mode chat models also get production's list instruction, which asks for the array under an `ads` key
 - Window size: 10 min, overlap: 3 min (imported from MinusPod's create_windows)
 - Pricing snapshot: 2026-12-22T20:31:15.372341Z
@@ -2567,13 +2561,13 @@ The `initial_prompt` seeded a sponsor vocabulary so Whisper spelled sponsors con
 
 ## Run Metadata
 
-- Report generated: 2026-12-23T04:14:35Z
+- Report generated: 2026-12-23T19:12:34Z
 - Unique work units (current state, last-write-wins after retries): 46530
-- Raw rows in calls.jsonl: 47311 (781 superseded by later retries; kept for audit)
+- Raw rows in calls.jsonl: 50489 (3959 superseded by later retries; kept for audit)
 - Successful: 45303
 - Failed: 1227
-- Lifetime list-price cost (sum of at-runtime costs, includes superseded rows): $535.1136
-- Lifetime tokens (same basis): 358,588,043 in + 43,310,580 out = 401,898,623
+- Lifetime list-price cost (sum of at-runtime costs, includes superseded rows): $562.3200
+- Lifetime tokens (same basis): 379,548,424 in + 67,859,216 out = 447,407,640
 - Note: every input token is priced at list rate. Providers that cache repeated prompts bill less, and the harness does not record cache hits, so a real invoice will come in under the figure above.
 - Active pricing snapshot: 2026-12-22T20:31:15.372341Z
 - Addressing mode: timestamps

@@ -66,14 +66,26 @@ def _moderation_pct(s: ModelStats) -> float:
 
 
 def _compliance_cell(s: ModelStats) -> str:
-    return "n/a" if s.decision else f"{s.json_compliance_mean:.2f}"
+    return "n/a" if s.decision or s.json_compliance_mean is None else f"{s.json_compliance_mean:.2f}"
+
+
+# Share of calls cut off at max_tokens from which a model carries the truncated flag.
+TRUNCATION_FLAG_THRESHOLD = 0.05
 
 
 def _reliability_flags(s: ModelStats) -> str:
     """Flags that caveat a ranking without reordering it."""
     flags: list[str] = []
-    if s.json_compliance_mean < 0.90 and not s.decision:
-        flags.append("(!) brittle JSON")
+    if not s.decision:
+        truncated = s.truncated_count / s.call_count if s.call_count else 0.0
+        if truncated >= TRUNCATION_FLAG_THRESHOLD:
+            flags.append(f"(!) truncated {truncated:.0%}")
+        if s.raised_cap_count:
+            share = max(s.raised_cap_count / s.call_count, 0.01)
+            flags.append(f"(!) max_tokens {s.max_cap_seen} on {share:.0%} of calls")
+        if s.json_compliance_mean is not None and s.json_compliance_mean < 0.90:
+            fence_only = s.fenced_count > 0 and s.json_compliance_unfenced_mean >= 0.90
+            flags.append("(!) fenced JSON" if fence_only else "(!) brittle JSON")
     if s.no_ad_pass and not all(s.no_ad_pass.values()):
         flags.append("(!) fails no-ad control")
     # A blocked window never reaches scoring, so the score above it is computed
@@ -107,7 +119,12 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode],
         "unless it scores consistently lower across the same episodes (paired one-sided t-test, 95%). "
         "Models that trade wins episode to episode share a tier, so order within a tier is not meaningful on this "
         f"{sum(1 for e in episodes if not e.truth.is_no_ad_episode)}-episode corpus. Flags caveat a model "
-        "without changing its rank."
+        "without changing its rank. `truncated N%` is the share of calls cut off at max_tokens, which score as "
+        "no ads found. `fenced JSON` and `brittle JSON` both mean JSON compliance is under 0.90. "
+        "Fenced means the only fault is a markdown code fence around valid JSON, which the parser reads. "
+        "Brittle covers every other kind of recovery. "
+        "`max_tokens N on P% of calls` means those calls were cut off and rerun with a higher output cap than "
+        "the app's default. The row describes an install that raises the detection token limit."
         + (" Cost includes free-tier models (shown at $0.00)." if free_rows else "")
     )
     lines.append("")
@@ -214,7 +231,7 @@ def _render_how_to_read(episodes: list[Episode]) -> str:
         "| **Cost / episode** | USD | lower is better | Average dollars per episode at the current pricing snapshot. Recomputed from token counts so all rows compare at the same prices regardless of when the call ran. |\n"
         "| **F1 / $** | ratio | higher is better | F1 divided by cost-per-episode. Cheap accurate models score highest. Free-tier models (when the roster has any) are rank-listed separately because the ratio is undefined. |\n"
         "| **p50 / p95 latency** | seconds | lower is better, with caveats | Median (p50) and tail (p95) wall-clock response time. **Note**: for models routed through OpenRouter (everything except `claude-*`), this includes OpenRouter's queueing and upstream-provider latency, not just the model itself. Treat as a load/availability indicator, not a model-quality signal. |\n"
-        "| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. Calls made in json_object mode ask for `{\"ads\": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |\n"
+        "| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. A response cut off at max_tokens is left out of this score and counted under the truncated flag. Calls made in json_object mode ask for `{\"ads\": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |\n"
         f"| **No-ad episode** | PASS / FAIL | PASS desired | Negative-control test on the {len(no_ad)} episode(s) verified to contain no ads ({no_ad_names}). PASS = zero predictions across all {no_ad_windows} of their windows. FAIL = the model false-positived on a non-ad segment, with the FP count shown. |\n"
         f"| **F1 stdev** | 0 to 1 | lower means more consistent | Standard deviation of F1 across the {n_ad_bearing} ad-bearing episodes. High stdev = inconsistent across content types. |\n"
         "| **Moderation blocked** | 0 to 100% | 0 desired | Share of attempted calls the provider refused on content grounds. Refused windows never reach scoring, so any non-zero value means that model's F1 was computed on a subset of the corpus and is not comparable to an unblocked row. |\n"
@@ -533,7 +550,8 @@ def _render_deprecated(stats: dict[str, ModelStats]) -> str:
     lines.append("Historical data preserved; excluded from headline rankings.")
     lines.append("")
     for s in stats.values():
-        lines.append(f"- `{s.model}`: F1 {_avg_f1(s):.3f}, cost {_cost_label(s)}/ep")
+        flags = _reliability_flags(s)
+        lines.append(f"- `{s.model}`: F1 {_avg_f1(s):.3f}, cost {_cost_label(s)}/ep" + (f" {flags}" if flags else ""))
     return "\n".join(lines)
 
 
@@ -544,7 +562,7 @@ def _render_methodology(cfg, episodes, *, pricing_snapshot: pricing.PricingSnaps
         "Settings for reproducing this run. The benchmark sends the same prompts MinusPod sends in production (same system prompt, sponsor list, and windowing), so the F1 numbers apply to production accuracy decisions. Cost is recomputed at report time from token counts against the active pricing snapshot, so all rows compare at the same prices.",
         "",
         f"- Trials per (model, episode): **{cfg.run.trials}**, temperature {cfg.run.temperature}",
-        "- max_tokens: 4096 (matches MinusPod production)",
+        "- max_tokens: 4096 (matches MinusPod production). Rows flagged `max_tokens N` had their cut-off calls rerun at N",
         f"- response_format: {cfg.run.response_format} (with prompt-injection fallback when provider rejects native). In json_object mode chat models also get production's list instruction, which asks for the array under an `ads` key",
         "- Window size: 10 min, overlap: 3 min (imported from MinusPod's create_windows)",
         f"- Pricing snapshot: {pricing_snapshot.captured_at}",
