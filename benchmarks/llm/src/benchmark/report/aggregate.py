@@ -115,6 +115,7 @@ class ModelStats:
     p99_call_latency_ms: float = 0.0
     max_call_latency_ms: float = 0.0
     json_compliance_mean: float = 0.0
+    decision: bool = False  # yes/no per line, no JSON; compliance not applicable
     # JSON request-mode telemetry: `json_format_used` is "native" (provider accepted
     # response_format=json_object) or "prompt_injection" (fell back to asking in the
     # prompt). Explains compliance variance: a low score on a prompt_injection model

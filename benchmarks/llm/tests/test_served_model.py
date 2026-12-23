@@ -166,3 +166,25 @@ def test_report_renders_when_a_call_has_no_runtime_cost(tmp_path, minimal_cfg, m
     report.render(cfg=minimal_cfg, episodes=[make_episode(n_windows=1)], calls_path=calls,
                   pricing_snapshot=pricing_snapshot, output_path=out, assets_dir=tmp_path / "assets")
     assert out.read_text()
+
+
+def _decision_cfg(minimal_cfg, client="typesafe"):
+    providers = {**minimal_cfg.providers, "dec": ProviderConfig(name="dec", client=client, api_key_env="K", base_url="http://x")}
+    models = [*minimal_cfg.models, ModelConfig(id="dm", provider="dec")]
+    return replace(minimal_cfg, providers=providers, models=models)
+
+
+@pytest.mark.parametrize("client", ["typesafe", "systemone_compatible"])
+def test_decision_row_marked_and_compliance_not_applicable(tmp_path, minimal_cfg, make_episode, pricing_snapshot, monkeypatch, client):
+    monkeypatch.setitem(CALL_RECORD_TEMPLATE, "compliance_score", 0.85)
+    for mid in ("dm", "m1"):
+        pricing_snapshot.entries.append(ModelPrice(mid, mid, 3.0, 15.0))
+        pricing_snapshot._index[mid] = pricing_snapshot.entries[-1]
+    text = _render(tmp_path, _decision_cfg(minimal_cfg, client), make_episode, pricing_snapshot,
+                   [("m1", None), ("dm", None)])
+    acc = _section(text, "### Best Accuracy (F0.5 @ IoU >= 0.5)")
+    dec_row = next(l for l in acc.splitlines() if "`dm (decision)`" in l)
+    chat_row = next(l for l in acc.splitlines() if "`m1`" in l)
+    assert "| n/a |" in dec_row and "0.85" not in dec_row and "brittle JSON" not in dec_row
+    assert "| 0.85 |" in chat_row and "(!) brittle JSON" in chat_row
+    assert "Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them." in text

@@ -107,6 +107,8 @@ def render(
     deprecated_ids = {m.id for m in cfg.models if m.deprecated}
     router_ids = {m.id for m in cfg.models if m.router}
     free_variant_ids = {m.id for m in cfg.models if m.free_variant}
+    decision_ids = {m.id for m in cfg.models
+                    if cfg.providers[m.provider].client in ("typesafe", "systemone_compatible")}
     active = {mid: s for mid, s in by_model.items() if mid not in deprecated_ids}
     if include_jev:
         try:
@@ -123,12 +125,14 @@ def render(
     labels = {}
     for mid in active:
         suffix = (" (router)" if mid in router_ids else "") + (
+            " (decision)" if mid in decision_ids else "") + (
             " (free variant available)" if mid in free_variant_ids else "")
         if suffix:
             labels[mid] = mid + suffix
     free_variant_labels = frozenset(labels[mid] for mid in free_variant_ids if mid in labels)
     if labels:
-        active = {labels.get(mid, mid): replace(s, model=labels.get(mid, mid)) for mid, s in active.items()}
+        active = {labels.get(mid, mid): replace(s, model=labels.get(mid, mid), decision=mid in decision_ids)
+                  for mid, s in active.items()}
         extras_active = extras_active.relabeled(labels)
         calls_active = [{**r, "model": labels[r["model"]]} if r["model"] in labels else r for r in calls_active]
 

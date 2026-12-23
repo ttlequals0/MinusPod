@@ -65,10 +65,14 @@ def _moderation_pct(s: ModelStats) -> float:
     return s.moderation_blocked / s.attempted_count
 
 
+def _compliance_cell(s: ModelStats) -> str:
+    return "n/a" if s.decision else f"{s.json_compliance_mean:.2f}"
+
+
 def _reliability_flags(s: ModelStats) -> str:
     """Flags that caveat a ranking without reordering it."""
     flags: list[str] = []
-    if s.json_compliance_mean < 0.90:
+    if s.json_compliance_mean < 0.90 and not s.decision:
         flags.append("(!) brittle JSON")
     if s.no_ad_pass and not all(s.no_ad_pass.values()):
         flags.append("(!) fails no-ad control")
@@ -114,7 +118,7 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode],
             f"| {tier} | `{s.model}` | {s.avg_f05:.3f} | +/-{cis[s.model]:.3f} | "
             f"{s.avg_precision:.3f} | {s.avg_recall:.3f} | {s.avg_f1:.3f} | "
             f"{_cost_label(s)} | {s.p50_call_latency_ms / 1000:.1f}s | "
-            f"{s.json_compliance_mean:.2f} | {_reliability_flags(s)} |"
+            f"{_compliance_cell(s)} | {_reliability_flags(s)} |"
         )
 
     lines += ["", "### Best Value (F0.5 per dollar)", ""]
@@ -154,7 +158,7 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode],
             lines.append(
                 f"| {tier} | `{s.model}` | {s.avg_f05:.3f} | +/-{cis[s.model]:.3f} | "
                 f"{s.avg_precision:.3f} | {s.avg_recall:.3f} | {s.avg_f1:.3f} | "
-                f"{s.p50_call_latency_ms / 1000:.1f}s | {s.json_compliance_mean:.2f} | {_reliability_flags(s)} |"
+                f"{s.p50_call_latency_ms / 1000:.1f}s | {_compliance_cell(s)} | {_reliability_flags(s)} |"
             )
 
     return "\n".join(lines)
@@ -210,7 +214,7 @@ def _render_how_to_read(episodes: list[Episode]) -> str:
         "| **Cost / episode** | USD | lower is better | Average dollars per episode at the current pricing snapshot. Recomputed from token counts so all rows compare at the same prices regardless of when the call ran. |\n"
         "| **F1 / $** | ratio | higher is better | F1 divided by cost-per-episode. Cheap accurate models score highest. Free-tier models (when the roster has any) are rank-listed separately because the ratio is undefined. |\n"
         "| **p50 / p95 latency** | seconds | lower is better, with caveats | Median (p50) and tail (p95) wall-clock response time. **Note**: for models routed through OpenRouter (everything except `claude-*`), this includes OpenRouter's queueing and upstream-provider latency, not just the model itself. Treat as a load/availability indicator, not a model-quality signal. |\n"
-        "| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. Calls made in json_object mode ask for `{\"ads\": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. |\n"
+        "| **JSON compliance** | 0 to 1 | higher is better | How cleanly responses parsed, averaged over calls. 1.0 = always the requested shape; lower = an unrequested object wrapper, markdown fences, extra fields like `sponsor`, or a regex fallback to extract. Calls made in json_object mode ask for `{\"ads\": [...]}`, so that wrapper scores 1.0 there and counts as a deviation only on older calls that asked for a bare array. Rows marked (decision) are decision models: they answer yes or no per transcript line and return no JSON, so JSON compliance does not apply to them. |\n"
         f"| **No-ad episode** | PASS / FAIL | PASS desired | Negative-control test on the {len(no_ad)} episode(s) verified to contain no ads ({no_ad_names}). PASS = zero predictions across all {no_ad_windows} of their windows. FAIL = the model false-positived on a non-ad segment, with the FP count shown. |\n"
         f"| **F1 stdev** | 0 to 1 | lower means more consistent | Standard deviation of F1 across the {n_ad_bearing} ad-bearing episodes. High stdev = inconsistent across content types. |\n"
         "| **Moderation blocked** | 0 to 100% | 0 desired | Share of attempted calls the provider refused on content grounds. Refused windows never reach scoring, so any non-zero value means that model's F1 was computed on a subset of the corpus and is not comparable to an unblocked row. |\n"
@@ -399,7 +403,7 @@ def _render_per_model_detail(stats: dict[str, ModelStats]) -> str:
             lines.append(f'- Native usage: {s.native_request_count} requests; '
                          f'{s.native_unknown_usage_requests} requests with unknown tokens')
         lines.append(f"- p50 / p95 latency: {s.p50_call_latency_ms / 1000:.2f}s / {s.p95_call_latency_ms / 1000:.2f}s")
-        lines.append(f"- JSON compliance: {s.json_compliance_mean:.2f}")
+        lines.append(f"- JSON compliance: {_compliance_cell(s)}")
         lines.append(
             f"- JSON mode: {s.json_format_primary} "
             f"({s.json_format_native_pct:.0%} native, "
@@ -479,6 +483,7 @@ def _render_parser_stress(stats: dict[str, ModelStats]) -> str:
         "How each model's responses were parsed. Columns are extraction methods in alphabetical order; rows are models sorted by parse-failure rate, cleanest on top. `json_array_direct` is the happy path: a bare JSON array that `json.loads` handles directly. `markdown_code_block` means the triple-backtick fences were stripped first. `json_object_*` means the model wrapped the array in an outer object and the parser had to find the array key. `regex_*` are last-resort recovery paths. A model that needs anything but `json_array_direct` for most calls is fragile: it works today, but a small prompt change can break the parser.",
         "",
     ]
+    stats = {k: s for k, s in stats.items() if not s.decision}
     methods = sorted({m for s in stats.values() for m in s.extraction_method_counts})
     if not methods:
         return "\n".join(lines + ["No data."])
