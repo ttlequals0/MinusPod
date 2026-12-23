@@ -482,7 +482,7 @@ Median latency hides outliers. p99 and max determine queue depth and worst-case 
 
 ## Output token efficiency
 
-Output tokens spent per detected ad. Lower is more concise: the model finds an ad and returns the JSON. Higher means text the parser discards, which costs money whether or not the answer is right.
+Output tokens spent per detected ad. Lower is more concise: the model finds an ad and returns the JSON. Higher means text the parser discards, which costs money whether or not the answer is right. Cost / TP is the cost of one pass over the corpus divided by the true positives found in that pass.
 
 | Model | Total output tokens | Ads detected | Tokens / ad | Cost / TP |
 |---|---:|---:|---:|---:|
@@ -2567,7 +2567,7 @@ The `initial_prompt` seeded a sponsor vocabulary so Whisper spelled sponsors con
 
 ## Run Metadata
 
-- Report generated: 2026-12-23T04:01:59Z
+- Report generated: 2026-12-23T04:14:35Z
 - Unique work units (current state, last-write-wins after retries): 46530
 - Raw rows in calls.jsonl: 47311 (781 superseded by later retries; kept for audit)
 - Successful: 45303

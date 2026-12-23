@@ -313,10 +313,13 @@ def _render_failures(calls: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _chat_only_chart(stats: dict[str, ModelStats], alt: str, name: str) -> str:
-    # The chart leaves decision rows out, so an all-decision roster writes no file.
-    if all(s.decision for s in stats.values()):
+def _chat_only_chart(stats: dict[str, ModelStats], alt: str, name: str, *, parsed_only: bool = False) -> str:
+    # The chart leaves decision rows out and writes no file when nothing is left to plot.
+    chat = [s for s in stats.values() if not s.decision]
+    if not chat:
         return "Not applicable: every model in this roster is a decision model."
+    if parsed_only and not any(s.extraction_method_counts for s in chat):
+        return "Not applicable: no response was parsed."
     return f"![{alt}](report_assets/{name})"
 
 
@@ -388,7 +391,7 @@ def _render_charts_section(stats: dict[str, ModelStats]) -> str:
         "Source data: [Detection rate by ad characteristic > By ad position](#by-ad-position) table\n\n"
         "### Parser stress (extraction-method usage)\n\n"
         "Heatmap of model (row) vs extraction method (column); each cell is the number of responses parsed that way. Columns are ordered by total usage. `json_array_direct` is the clean path; everything else is a recovery path taken because the model added markdown fences, wrapped the array in an object, or returned malformed JSON. Models near the top use the clean path most often and are easier to consume operationally.\n\n"
-        f"{_chat_only_chart(stats, 'Parser stress heatmap', 'parser_stress.svg')}\n\n"
+        f"{_chat_only_chart(stats, 'Parser stress heatmap', 'parser_stress.svg', parsed_only=True)}\n\n"
         "Source data: [Parser stress test](#parser-stress-test) table\n"
     )
 
@@ -897,7 +900,7 @@ def _render_token_efficiency(stats: dict[str, ModelStats]) -> str:
     lines = [
         "## Output token efficiency",
         "",
-        "Output tokens spent per detected ad. Lower is more concise: the model finds an ad and returns the JSON. Higher means text the parser discards, which costs money whether or not the answer is right.",
+        "Output tokens spent per detected ad. Lower is more concise: the model finds an ad and returns the JSON. Higher means text the parser discards, which costs money whether or not the answer is right. Cost / TP is the cost of one pass over the corpus divided by the true positives found in that pass.",
         "",
         "| Model | Total output tokens | Ads detected | Tokens / ad | Cost / TP |",
         "|---|---:|---:|---:|---:|",
