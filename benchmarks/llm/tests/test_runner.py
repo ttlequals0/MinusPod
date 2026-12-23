@@ -3,12 +3,13 @@ out of scope offline)."""
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
 from benchmark import corpus, runner
 from benchmark.llm import LLMResponse
-from benchmark.storage import read_jsonl
+from benchmark.storage import read_jsonl, scan_call_state
 
 
 def test_build_user_prompt_uses_minuspod_format(make_episode):
@@ -155,3 +156,65 @@ def test_parse_response_valid_array():
     parsed, method = runner._parse_response(text)
     assert method is not None
     assert isinstance(parsed, list)
+
+
+def _truncated_setup(minimal_cfg, make_episode):
+    ep = make_episode(n_windows=1)
+    hashes = runner.precompute_prompt_hashes(minimal_cfg, [ep], system_prompt="S")
+    key0 = ("m1", "ep-001", 0, 0, hashes[("m1", "ep-001", 0, 0)])
+    key1 = ("m1", "ep-001", 1, 0, hashes[("m1", "ep-001", 1, 0)])
+    return ep, hashes, key0, key1
+
+
+def test_retry_truncated_reruns_only_truncated_units(minimal_cfg, make_episode):
+    ep, hashes, key0, key1 = _truncated_setup(minimal_cfg, make_episode)
+    units, skipped = runner.build_work_list(
+        minimal_cfg, [ep], completed={key0, key1}, prompt_hashes=hashes,
+        include_truncated=True, truncated_keys={key0},
+    )
+    assert [(u.trial, u.window_index) for u in units] == [(0, 0)]
+    assert skipped == 1
+    units, skipped = runner.build_work_list(
+        minimal_cfg, [ep], completed={key0, key1}, prompt_hashes=hashes, truncated_keys={key0},
+    )
+    assert (len(units), skipped) == (0, 2)
+
+
+def test_retry_truncated_combines_with_retry_errors(minimal_cfg, make_episode):
+    ep, hashes, key0, key1 = _truncated_setup(minimal_cfg, make_episode)
+    units, _ = runner.build_work_list(
+        minimal_cfg, [ep], completed={key0, key1}, prompt_hashes=hashes,
+        include_errored=True, error_keys={key1}, include_truncated=True, truncated_keys={key0},
+    )
+    assert sorted(u.trial for u in units) == [0, 1]
+
+
+def test_scan_call_state_truncated_is_last_row_wins(tmp_path, minimal_cfg, make_episode):
+    ep, hashes, key0, key1 = _truncated_setup(minimal_cfg, make_episode)
+    calls = tmp_path / "calls.jsonl"
+
+    def row(key, **extra):
+        _, _, trial, window, ph = key
+        return {"model": "m1", "episode_id": "ep-001", "trial": trial, "window_index": window,
+                "prompt_hash": ph, "error": None, **extra}
+
+    with calls.open("w") as f:
+        for rec in (row(key0, truncated=True), row(key1, truncated=True),
+                    row(key1, truncated=False, max_tokens=16384)):
+            f.write(json.dumps(rec) + "\n")
+    completed, _, truncated = scan_call_state(calls)
+    assert completed == {key0, key1}
+    assert truncated == {key0}
+
+
+def test_run_records_the_output_cap(tmp_path, minimal_cfg, make_episode, pricing_snapshot, monkeypatch):
+    async def fake_call(**kwargs):
+        return LLMResponse(text="[]", input_tokens=1, output_tokens=1, json_format_used="native",
+                           underlying_provider="openrouter", stop_reason="stop")
+
+    monkeypatch.setattr(runner.llm, "call_with_retry", fake_call)
+    paths = runner.RunPaths.for_root(tmp_path)
+    asyncio.run(runner.run(minimal_cfg, [make_episode(n_windows=1)], paths=paths,
+                           pricing_snapshot=pricing_snapshot, system_prompt="S"))
+    caps = {rec["max_tokens"] for rec in read_jsonl(paths.calls_jsonl)}
+    assert caps == {minimal_cfg.run.max_tokens}

@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import shutil
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +20,7 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parents[2] / ".env", override=F
 from . import auth, capture as capture_mod, corpus as corpus_mod, e2e as e2e_mod, migrate as migrate_mod, parsing, pricing, report as report_mod, runner as runner_mod
 from .config import BenchmarkConfig, load as load_config
 from .runner import build_work_list, precompute_prompt_hashes
-from .storage import find_call, hash_prompt, read_response, scan_calls
+from .storage import find_call, hash_prompt, read_response, scan_call_state
 
 app = typer.Typer(
     add_completion=False,
@@ -194,6 +195,11 @@ def refresh_pricing_cmd(
 def run(
     config_path: Path = typer.Option(Path("benchmark.toml"), "--config"),
     retry_errors: bool = typer.Option(False, "--retry-errors"),
+    retry_truncated: bool = typer.Option(
+        False, "--retry-truncated",
+        help="Also rerun calls whose latest record was cut off at the output cap. "
+        "Set max_tokens under [run] to raise the cap for the rerun.",
+    ),
     force: bool = typer.Option(False, "--force"),
     dry_run: bool = typer.Option(False, "--dry-run"),
     no_report_on_failure: bool = typer.Option(False, "--no-report-on-failure"),
@@ -234,14 +240,18 @@ def run(
     if dry_run:
         units, skipped = _preview(
             cfg, episodes, paths=paths, system_prompt=system_prompt,
-            include_errored=retry_errors, addressing_mode=addressing_mode,
+            include_errored=retry_errors, include_truncated=retry_truncated,
+            addressing_mode=addressing_mode,
         )
         typer.echo(f"dry-run: {len(units)} calls would execute, {skipped} skipped (already done)")
+        for model_id, n in sorted(Counter(u.model_id for u in units).items()):
+            typer.echo(f"  {model_id}: {n}")
         raise typer.Exit(0)
 
     stats = asyncio.run(runner_mod.run(
         cfg, episodes, paths=paths, pricing_snapshot=snap, system_prompt=system_prompt,
-        include_errored=retry_errors, addressing_mode=addressing_mode,
+        include_errored=retry_errors, include_truncated=retry_truncated,
+        addressing_mode=addressing_mode,
     ))
     typer.echo(f"run complete: total={stats.total_units} skipped={stats.skipped} completed={stats.completed} errored={stats.errored}")
 
@@ -477,12 +487,14 @@ def rotate_raw_cmd(
     typer.echo(f"rotated {size_mb:.0f} MB to {dst}" + (" (original kept)" if keep else ""))
 
 
-def _preview(cfg, episodes, *, paths, system_prompt, include_errored=False, addressing_mode="timestamps"):
+def _preview(cfg, episodes, *, paths, system_prompt, include_errored=False,
+             include_truncated=False, addressing_mode="timestamps"):
     hashes = precompute_prompt_hashes(cfg, episodes, system_prompt=system_prompt, addressing_mode=addressing_mode)
-    completed, err_keys = scan_calls(paths.calls_jsonl)
+    completed, err_keys, trunc_keys = scan_call_state(paths.calls_jsonl)
     units, skipped = build_work_list(
         cfg, episodes, completed=completed, prompt_hashes=hashes,
         include_errored=include_errored, error_keys=err_keys,
+        include_truncated=include_truncated, truncated_keys=trunc_keys,
     )
     return units, skipped
 

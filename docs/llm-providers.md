@@ -168,12 +168,22 @@ Ranking is by F0.5, which weights precision twice as heavily as recall, because 
 
 | Use case | Model | F0.5 | F1 | Cost / episode | Why |
 |---|---|---:|---:|---:|---|
-| Best accuracy overall | `claude-opus-5-6` (Anthropic direct) | 0.920 | 0.929 | $0.49 | Tops the table with perfect JSON compliance, a clean pass on both no-ad controls and a p50 latency of 1.0s. The top tier also holds `anthropic/claude-sonnet-5.6` and `claude-fable-5-2`. Fable costs $1.06 per episode and scores lower, so there is no reason to pick it for this job. |
-| Top tier at half the price | `anthropic/claude-sonnet-5.6` (via OpenRouter) | 0.883 | 0.889 | $0.26 | Second overall, statistically tied with Opus 5.6, perfect JSON compliance, clean on both no-ad controls, p50 2.5s. |
+| Best accuracy overall | `claude-opus-5-6` (Anthropic direct) | 0.920 | 0.929 | $0.49 | Tops the table with perfect JSON compliance, a clean pass on both no-ad controls and a p50 latency of 1.0s. The top tier also holds `anthropic/claude-sonnet-5.6`, `claude-fable-5-2` and three models that need a higher token limit (see below). Fable costs $1.06 per episode and scores lower, so there is no reason to pick it for this job. |
+| Top tier at half the price | `anthropic/claude-sonnet-5.6` (via OpenRouter) | 0.883 | 0.889 | $0.26 | Statistically tied with Opus 5.6, perfect JSON compliance, clean on both no-ad controls, p50 2.5s. |
 | Fast and reliable | `google/gemini-3.5-flash-lite` (via OpenRouter) | 0.837 | 0.852 | $0.026 | p50 0.9s, perfect JSON compliance, clean on both no-ad controls. `anthropic/claude-haiku-5.5` scores the same (0.838) at $0.014 per episode with a p50 of 2.2s. |
-| Cheapest viable | `qwen/qwen4-35b-a3b` (via OpenRouter) | 0.840 | 0.856 | $0.0025 | Best F0.5 per dollar in the run (338.32) and eighth on raw accuracy. JSON compliance 0.99, clean on both no-ad controls, p50 1.4s. An open-weight model, so it can also be self-hosted. |
+| Cheapest viable | `qwen/qwen4-35b-a3b` (via OpenRouter) | 0.840 | 0.856 | $0.0025 | Best F0.5 per dollar in the run (338.32) and tenth on raw accuracy. Perfect JSON compliance, clean on both no-ad controls, p50 1.4s. An open-weight model, so it can also be self-hosted. |
 | Decision model | `jev-latest` (TypeSafe, System One) | 0.788 | 0.733 | $0.0047 | The best of the eight decision models tested, and the fastest at p50 0.5s. Precision is 0.849 and recall 0.678: it rarely cuts content but misses more ads than the chat models above. See [Using System One](#using-system-one). |
 
+
+**With a higher detection token limit.** At the default limit of 4,096 output tokens, fourteen models were cut off on 5% to 72% of calls, mostly while reasoning, and a cut-off call finds no ads. Those calls were rerun at 16,384 tokens, and the report marks the rows `max_tokens 16384`. Three of the fourteen reach the top tier. To use one, set **Max tokens** for ad detection to 16384 in Settings, or set `DETECTION_MAX_TOKENS=16384`.
+
+| Model | F0.5 | F1 | Cost / episode | p50 latency | Calls that needed the higher limit |
+|---|---:|---:|---:|---:|---:|
+| `nvidia/nemotron-3.5-super-vl` (via OpenRouter) | 0.892 | 0.895 | $0.029 | 4.3s | 28% |
+| `google/gemini-4-neon` (via OpenRouter) | 0.884 | 0.896 | $0.49 | 10.1s | 8% |
+| `meta/muse-spark-1.3` (via OpenRouter) | 0.874 | 0.880 | $0.17 | 6.4s | 5% |
+
+Avoid `nvidia/nemotron-3.5-lightning` and `thinkingmachines/inkling-2-mini` for ad detection. At 16,384 tokens Lightning is still cut off on 26% of calls and ranks last (F0.5 0.480), and Inkling 2 Mini is cut off on 8%.
 
 Caveats:
 - Corpus size, trial counts, statistical tiering, and scoring are in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md).
@@ -295,7 +305,7 @@ Failure modes:
 
 When a window fails to parse, its ads are silently missed. There is no UI error, and the episode processes with gaps in coverage.
 
-Cloud models vary widely. Benchmark JSON compliance ranges from 0.28 (`nvidia/nemotron-3.5-lightning`, which runs out of output tokens before it answers on most calls) to 1.00 (the Claude 5 line, the GPT-6 line, Gemini 3.8 Flash and 3.5 Flash Lite, Grok). `claude-haiku-4-5` scores 0.40 because it wraps every answer in a Markdown code fence, which the parser recovers. Decision models return no JSON, so the measure does not apply to them. See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) shows what the failures looked like in the August 2026 sweep.
+Cloud models rarely fail this way. In the benchmark every chat model scores 1.00 on JSON compliance except `claude-haiku-4-5`, which scores 0.60 because it wraps every answer in a Markdown code fence that the parser reads. A response cut off at the token limit is left out of this score and counted as truncated. Decision models return no JSON, so the measure does not apply to them. See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) shows what the failures looked like in the August 2026 sweep.
 
 Reducing the risk for local runs:
 

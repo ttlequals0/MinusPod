@@ -23,7 +23,7 @@ from .storage import (
     read_jsonl,
     safe_model_id,
     sanitize_error,
-    scan_calls,
+    scan_call_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -100,11 +100,14 @@ def build_work_list(
     prompt_hashes: dict[tuple[str, str, int, int], str],
     include_errored: bool = False,
     error_keys: set[tuple[str, str, int, int, str]] | None = None,
+    include_truncated: bool = False,
+    truncated_keys: set[tuple[str, str, int, int, str]] | None = None,
 ) -> tuple[list[WorkUnit], int]:
     """Return (units_to_run, count_skipped).
 
     A WorkUnit is included unless its (model, episode, trial, window_index, prompt_hash)
-    is in ``completed``, except an errored record is rerun when ``include_errored``.
+    is in ``completed``, except an errored record is rerun when ``include_errored`` and
+    a truncated one when ``include_truncated``.
     """
     skipped = 0
     units: list[WorkUnit] = []
@@ -117,7 +120,8 @@ def build_work_list(
                     ph = prompt_hashes.get((model.id, ep.ep_id, trial, w.index), "")
                     key = (model.id, ep.ep_id, trial, w.index, ph)
                     if key in completed:
-                        if include_errored and error_keys and key in error_keys:
+                        if (include_errored and error_keys and key in error_keys) or (
+                                include_truncated and truncated_keys and key in truncated_keys):
                             units.append(WorkUnit(model.id, model.provider, ep.ep_id, trial, w.index))
                         else:
                             skipped += 1
@@ -258,6 +262,7 @@ async def run(
     pricing_snapshot: pricing.PricingSnapshot,
     system_prompt: str,
     include_errored: bool = False,
+    include_truncated: bool = False,
     addressing_mode: str = "timestamps",
 ) -> RunStats:
     prompt_hashes = precompute_prompt_hashes(
@@ -265,13 +270,15 @@ async def run(
     )
     id_windows_by_ep = _id_windows_for_episodes(episodes, addressing_mode)
 
-    completed, err_keys = scan_calls(paths.calls_jsonl)
+    completed, err_keys, trunc_keys = scan_call_state(paths.calls_jsonl)
     units, skipped = build_work_list(
         cfg, episodes,
         completed=completed,
         prompt_hashes=prompt_hashes,
         include_errored=include_errored,
         error_keys=err_keys if include_errored else None,
+        include_truncated=include_truncated,
+        truncated_keys=trunc_keys if include_truncated else None,
     )
 
     stats = RunStats(total_units=len(units) + skipped, skipped=skipped)
@@ -383,6 +390,7 @@ async def run(
                 "trial": unit.trial,
                 "window_index": unit.window_index,
                 "temperature": cfg.run.temperature,
+                "max_tokens": cfg.run.max_tokens,
                 "addressing_mode": addressing_mode,
                 "json_object_envelope": envelope,
                 "prompt_hash": ph,

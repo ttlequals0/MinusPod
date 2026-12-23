@@ -4,7 +4,7 @@ from __future__ import annotations
 from benchmark import report
 from benchmark.metrics import FENCED_METHOD, refine_extraction_method
 from benchmark.report.aggregate import ModelStats, relabel_fenced
-from benchmark.report.sections import _reliability_flags
+from benchmark.report.sections import _compliance_cell, _reliability_flags
 from benchmark.storage import append_jsonl, append_response
 
 CALL_RECORD_TEMPLATE = {
@@ -123,3 +123,67 @@ def test_report_scores_compliance_on_finished_responses(
     assert "| 1.00 |" in thinker
     assert "(!) fenced JSON" in fencer and "brittle JSON" not in fencer
     assert "| 0.60 |" in fencer
+
+
+def test_raised_cap_flag_follows_the_truncated_flag():
+    s = _stats(truncated_count=10, raised_cap_count=32, max_cap_seen=16384)
+    assert _reliability_flags(s) == "(!) truncated 10% (!) max_tokens 16384 on 32% of calls"
+    assert _reliability_flags(_stats(raised_cap_count=1, max_cap_seen=8192)) == "(!) max_tokens 8192 on 1% of calls"
+    assert _reliability_flags(_stats(raised_cap_count=0)) == ""
+    assert _reliability_flags(_stats(decision=True, raised_cap_count=5, max_cap_seen=8192)) == ""
+
+
+def test_all_truncated_model_shows_na_and_only_the_truncated_flag():
+    s = _stats(truncated_count=100, json_compliance_mean=None)
+    assert _compliance_cell(s) == "n/a"
+    assert _reliability_flags(s) == "(!) truncated 100%"
+
+
+def _render(tmp_path, cfg, ep, pricing_snapshot, rows):
+    calls = tmp_path / "calls.jsonl"
+    for r in rows:
+        append_jsonl(calls, {**CALL_RECORD_TEMPLATE, "parsed_ads": [], **r})
+    out = tmp_path / "report.md"
+    report.render(
+        cfg=cfg, episodes=[ep], calls_path=calls, pricing_snapshot=pricing_snapshot,
+        output_path=out, assets_dir=tmp_path / "assets",
+    )
+    return out.read_text().splitlines()
+
+
+def _row(lines, model):
+    return next(line for line in lines if line.startswith("| ") and f"`{model}`" in line)
+
+
+def test_report_all_truncated_model_and_cap_flag(tmp_path, minimal_cfg, make_episode, pricing_snapshot):
+    ep = make_episode(n_windows=1)
+    rows = []
+    for trial in range(4):
+        rows.append({"call_id": f"a{trial}", "model": "cutoff", "trial": trial, "truncated": True,
+                     "extraction_method": None, "compliance_score": 0.0})
+        rows.append({"call_id": f"b{trial}", "model": "raised", "trial": trial, "truncated": False,
+                     "extraction_method": "json_object_ads_key", "compliance_score": 1.0,
+                     **({"max_tokens": 16384} if trial < 2 else {})})
+        rows.append({"call_id": f"c{trial}", "model": "plain", "trial": trial, "truncated": False,
+                     "extraction_method": "json_object_ads_key", "compliance_score": 1.0})
+    lines = _render(tmp_path, minimal_cfg, ep, pricing_snapshot, rows)
+    cutoff, raised, plain = (_row(lines, m) for m in ("cutoff", "raised", "plain"))
+    assert "(!) truncated 100%" in cutoff and "brittle JSON" not in cutoff and "| n/a |" in cutoff
+    assert "(!) max_tokens 16384 on 50% of calls" in raised
+    assert "max_tokens" not in plain
+
+
+def test_rerun_row_replaces_the_truncated_row_in_the_report(tmp_path, minimal_cfg, make_episode, pricing_snapshot):
+    ep = make_episode(n_windows=1)
+    rows = [{"call_id": f"t{t}", "model": "thinker", "trial": t, "truncated": True,
+             "extraction_method": None, "compliance_score": 0.0} for t in range(4)]
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    before = _row(_render(tmp_path / "a", minimal_cfg, ep, pricing_snapshot, rows), "thinker")
+    assert "(!) truncated 100%" in before
+    rerun = [{"call_id": f"r{t}", "model": "thinker", "trial": t, "truncated": t == 3, "max_tokens": 16384,
+              "extraction_method": None if t == 3 else "json_object_ads_key",
+              "compliance_score": 0.0 if t == 3 else 1.0} for t in range(4)]
+    after = _row(_render(tmp_path / "b", minimal_cfg, ep, pricing_snapshot, rows + rerun), "thinker")
+    assert "(!) truncated 25%" in after
+    assert "(!) max_tokens 16384 on 100% of calls" in after

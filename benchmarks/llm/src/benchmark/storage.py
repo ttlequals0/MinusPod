@@ -106,15 +106,16 @@ def hash_prompt(*, system_prompt: str, user_prompt: str, model: str, temperature
 CallKey = tuple[str, str, int, int, str]
 
 
-def scan_calls(calls_path: Path) -> tuple[set[CallKey], set[CallKey]]:
-    """Single-pass read of calls.jsonl. Returns (completed, errored).
+def scan_call_state(calls_path: Path) -> tuple[set[CallKey], set[CallKey], set[CallKey]]:
+    """Single-pass read of calls.jsonl. Returns (completed, errored, truncated).
 
-    Errored is the subset of completed whose *last* record has an error: skip errored
-    with ``completed - errored``, retry only them with ``errored``. The file is
-    append-only, so a successful retry discharges the earlier failure.
+    Errored and truncated are the subsets of completed whose *last* record has an
+    error, or was cut off at the output cap without one. The file is append-only, so
+    a later clean row discharges the earlier failure.
     """
     completed: set[CallKey] = set()
     errored: set[CallKey] = set()
+    truncated: set[CallKey] = set()
     for rec in read_jsonl(calls_path):
         key: CallKey = (
             rec["model"],
@@ -128,6 +129,16 @@ def scan_calls(calls_path: Path) -> tuple[set[CallKey], set[CallKey]]:
             errored.add(key)
         else:
             errored.discard(key)
+        if rec.get("truncated") and not rec.get("error"):
+            truncated.add(key)
+        else:
+            truncated.discard(key)
+    return completed, errored, truncated
+
+
+def scan_calls(calls_path: Path) -> tuple[set[CallKey], set[CallKey]]:
+    """Returns (completed, errored); see scan_call_state."""
+    completed, errored, _ = scan_call_state(calls_path)
     return completed, errored
 
 

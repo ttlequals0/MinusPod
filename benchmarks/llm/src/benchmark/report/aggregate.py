@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .. import metrics, parsing, pricing
+from ..config import default_max_tokens
 from ..corpus import Episode
 from ..storage import read_jsonl, response_shard
 
@@ -119,7 +120,8 @@ class ModelStats:
     max_call_latency_ms: float = 0.0
     # Mean over responses that finished. A response cut off at max_tokens is counted in
     # truncated_count; scoring it 0 here would blame the JSON for a token budget.
-    json_compliance_mean: float = 0.0
+    # None when every call was cut off, so there is no finished response to score.
+    json_compliance_mean: float | None = 0.0
     # The same mean without fenced responses, and how many were fenced. Together they
     # tell a model that only adds a code fence from one whose JSON is broken.
     json_compliance_unfenced_mean: float = 1.0
@@ -152,6 +154,9 @@ class ModelStats:
     # denominator for the three percentages computed at render time.
     call_count: int = 0
     truncated_count: int = 0
+    # Calls rerun with an output cap above the app default, and the largest cap seen.
+    raised_cap_count: int = 0
+    max_cap_seen: int = 0
     over_1024_count: int = 0
     # Provider refused the transcript. Counted before errored calls are skipped: a
     # blocked window never reaches scoring, so F0.5 flatters a model on content it
@@ -309,6 +314,9 @@ def _aggregate(
     detected_ads_per_model: dict[str, int] = defaultdict(int)
     call_count_per_model: dict[str, int] = defaultdict(int)
     truncated_per_model: dict[str, int] = defaultdict(int)
+    raised_cap_per_model: dict[str, int] = defaultdict(int)
+    max_cap_per_model: dict[str, int] = defaultdict(int)
+    default_cap = default_max_tokens()
     over_1024_per_model: dict[str, int] = defaultdict(int)
     json_format_counts_per_model: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     calibration: dict[str, list[tuple[float, bool]]] = defaultdict(list)
@@ -351,6 +359,10 @@ def _aggregate(
         call_count_per_model[rec["model"]] += 1
         if rec.get("truncated"):
             truncated_per_model[rec["model"]] += 1
+        cap = int(rec.get("max_tokens") or default_cap)
+        if cap > default_cap:
+            raised_cap_per_model[rec["model"]] += 1
+            max_cap_per_model[rec["model"]] = max(max_cap_per_model[rec["model"]], cap)
         # over_1024 uses the explicit flag, falling back to output_tokens for records
         # predating it. Truncated has no fallback (stop_reason was never captured
         # pre-flag), so legacy data reads 0%.
@@ -527,7 +539,7 @@ def _aggregate(
             ms.p99_call_latency_ms = _percentile(rts, 99)
             ms.max_call_latency_ms = float(max(rts))
         comps = compliance_values_per_model[model]
-        ms.json_compliance_mean = statistics.fmean(comps) if comps else 0.0
+        ms.json_compliance_mean = statistics.fmean(comps) if comps else None
         unfenced = unfenced_compliance_per_model[model]
         ms.json_compliance_unfenced_mean = statistics.fmean(unfenced) if unfenced else 1.0
         ms.fenced_count = method_counts[model].get(metrics.FENCED_METHOD, 0)
@@ -543,6 +555,8 @@ def _aggregate(
         ms.detected_ads_total = detected_ads_per_model[model]
         ms.call_count = call_count_per_model[model]
         ms.truncated_count = truncated_per_model[model]
+        ms.raised_cap_count = raised_cap_per_model[model]
+        ms.max_cap_seen = max_cap_per_model[model]
         ms.over_1024_count = over_1024_per_model[model]
         ms.salvaged_count = method_counts[model].get("json_object_single_ad_truncated", 0)
         f1s = list(ms.f1_per_episode.values())

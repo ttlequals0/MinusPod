@@ -66,7 +66,7 @@ def _moderation_pct(s: ModelStats) -> float:
 
 
 def _compliance_cell(s: ModelStats) -> str:
-    return "n/a" if s.decision else f"{s.json_compliance_mean:.2f}"
+    return "n/a" if s.decision or s.json_compliance_mean is None else f"{s.json_compliance_mean:.2f}"
 
 
 # Share of calls cut off at max_tokens from which a model carries the truncated flag.
@@ -80,7 +80,10 @@ def _reliability_flags(s: ModelStats) -> str:
         truncated = s.truncated_count / s.call_count if s.call_count else 0.0
         if truncated >= TRUNCATION_FLAG_THRESHOLD:
             flags.append(f"(!) truncated {truncated:.0%}")
-        if s.json_compliance_mean < 0.90:
+        if s.raised_cap_count:
+            share = max(s.raised_cap_count / s.call_count, 0.01)
+            flags.append(f"(!) max_tokens {s.max_cap_seen} on {share:.0%} of calls")
+        if s.json_compliance_mean is not None and s.json_compliance_mean < 0.90:
             fence_only = s.fenced_count > 0 and s.json_compliance_unfenced_mean >= 0.90
             flags.append("(!) fenced JSON" if fence_only else "(!) brittle JSON")
     if s.no_ad_pass and not all(s.no_ad_pass.values()):
@@ -119,7 +122,9 @@ def _render_tldr(stats: dict[str, ModelStats], episodes: list[Episode],
         "without changing its rank. `truncated N%` is the share of calls cut off at max_tokens, which score as "
         "no ads found. `fenced JSON` and `brittle JSON` both mean JSON compliance is under 0.90. "
         "Fenced means the only fault is a markdown code fence around valid JSON, which the parser reads. "
-        "Brittle covers every other kind of recovery."
+        "Brittle covers every other kind of recovery. "
+        "`max_tokens N on P% of calls` means those calls were cut off and rerun with a higher output cap than "
+        "the app's default. The row describes an install that raises the detection token limit."
         + (" Cost includes free-tier models (shown at $0.00)." if free_rows else "")
     )
     lines.append("")
