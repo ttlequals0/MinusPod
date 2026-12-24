@@ -463,8 +463,7 @@ function FeedDetail() {
     else bulkMutation.mutate({ action });
   };
   const selectionOverLimit = effectiveSelectedIds.size > 500;
-  const isBulkDeleting = bulkMutation.isPending;
-  const selectionBusy = isBulkDeleting || passthroughMutation.isPending || selectionOverLimit;
+  const selectionBusy = bulkMutation.isPending || passthroughMutation.isPending || selectionOverLimit;
   const selectionTruncated = matchedSelection?.scope === selectionScope && matchedSelection.truncated;
   // Keyed on jobState, not status: the run buttons key on jobState too, so the
   // note can never claim a selection is busy while those buttons stay live.
@@ -916,7 +915,7 @@ function FeedDetail() {
             <button
               type="button"
               onClick={selectAllMatches}
-              disabled={episodesLoading || selectingMatches || isBulkDeleting || passthroughMutation.isPending}
+              disabled={episodesLoading || selectingMatches || bulkMutation.isPending || passthroughMutation.isPending}
               className={`${btnBase} ${btnSecondary}`}
             >
               {selectingMatches ? 'Selecting...' : `Select all ${totalEpisodes} matches`}
@@ -1080,8 +1079,8 @@ function FeedDetail() {
         <Modal
           ariaLabel="Delete selected episodes"
           onClose={() => setShowBulkDeleteConfirm(false)}
-          closeDisabled={isBulkDeleting}
-          closeOnEscape={!isBulkDeleting}
+          closeDisabled={bulkMutation.isPending}
+          closeOnEscape={!bulkMutation.isPending}
           panelClassName="max-w-md w-full"
           header={(
             <h2 className={cardTitle}>
@@ -1092,7 +1091,7 @@ function FeedDetail() {
             <>
               <button
                 onClick={() => setShowBulkDeleteConfirm(false)}
-                disabled={isBulkDeleting}
+                disabled={bulkMutation.isPending}
                 className={`${dialogFooterBtn} ${btnSecondary} max-sm:flex-1`}
               >
                 Cancel
@@ -1100,10 +1099,10 @@ function FeedDetail() {
               <DemoDisabled>
                 <button
                   onClick={() => bulkMutation.mutate({ action: 'delete' })}
-                  disabled={isBulkDeleting || passthroughMutation.isPending || selectionOverLimit}
+                  disabled={bulkMutation.isPending || passthroughMutation.isPending || selectionOverLimit}
                   className={`${dialogFooterBtn} ${btnDestructive} max-sm:flex-1`}
                 >
-                  {isBulkDeleting
+                  {bulkMutation.isPending
                     ? 'Deleting...'
                     : `Delete ${effectiveSelectedIds.size} episode${effectiveSelectedIds.size > 1 ? 's' : ''}`}
                 </button>

@@ -564,3 +564,21 @@ def test_partial_fingerprint_does_not_reorder_ahead_of_a_differential():
     _, removes, _ = _merge_outro_case(_differential(2237.39, 2266.46), second_partial=True)
 
     assert not any(a['start'] <= 2238.1 and a['end'] >= 2265.54 for a in removes)
+
+
+def _covered(markers, t):
+    return any(m['start'] <= t < m['end'] for m in markers)
+
+
+def test_clipped_estimated_keep_does_not_strand_the_weaker_removes_head():
+    keep = _estimated_promo(100.0, 200.0, 150.0, 190.0)
+    weaker = {'start': 120.0, 'end': 300.0, 'confidence': 0.9, 'detection_stage': 'claude',
+              'category': 'sponsor', 'reason': 'Acme sponsor read'}
+    owner = _fingerprint_ad(160.0, 190.0, 'Acme')
+    merged = _merge([keep, weaker, owner], SHORT_KEEP_MAP)
+    removes = [a for a in merged if effective_resolved_action(a, SHORT_KEEP_MAP) == 'remove']
+    keeps = [a for a in merged if effective_resolved_action(a, SHORT_KEEP_MAP) == 'keep']
+
+    assert not any(_overlap(r, k) > 0.01 for r in removes for k in keeps)
+    for t in range(120, 300):
+        assert _covered(removes, t) or _covered(keeps, t), t

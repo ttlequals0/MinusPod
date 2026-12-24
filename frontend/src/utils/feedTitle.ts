@@ -1,4 +1,4 @@
-import type { Feed } from '../api/types';
+import { isOneOffsFeed, type Feed } from '../api/types';
 
 /**
  * Title to show in the UI: the user's per-feed override when set, else the source feed title (#375). Use it
@@ -9,8 +9,8 @@ export function feedDisplayTitle(feed: Pick<Feed, 'title' | 'titleOverride'>): s
 }
 
 // Local, recents, and one-offs feeds have no upstream feed to refresh or fail on.
-export function feedHasUpstream(feed: { feedType?: string; youtubeSourceKind?: string | null }): boolean {
-  return feed.feedType !== 'local' && feed.feedType !== 'recents' && feed.youtubeSourceKind !== 'oneoff';
+export function feedHasUpstream(feed: { feedType?: string; youtubeSourceKind?: Feed['youtubeSourceKind'] }): boolean {
+  return feed.feedType !== 'local' && feed.feedType !== 'recents' && !isOneOffsFeed(feed);
 }
 
 // Delete-confirmation copy for a podcast with an episode actively processing

@@ -41,6 +41,7 @@ const mockClearImportStaging = vi.fn();
 const mockGetSettings = vi.fn();
 
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   getSettings: (...args: unknown[]) => mockGetSettings(...args),
 }));
 

@@ -11,6 +11,7 @@ const mockExportOpml = vi.fn();
 const mockGetCulvert = vi.fn();
 
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   downloadBackup: (...args: unknown[]) => mockDownloadBackup(...args),
   exportOpml: (...args: unknown[]) => mockExportOpml(...args),
 }));

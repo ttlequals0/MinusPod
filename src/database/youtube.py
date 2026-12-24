@@ -46,7 +46,9 @@ class YouTubeMixin:
     def settle_sponsorblock_recheck(self, db_id: int, expected_next_check_at: str | None, **fields) -> bool:
         """Write a re-check outcome only while the row still holds the check time the caller read; False when another worker settled it first."""
         _check_sb_columns(fields)
+        guard = ""
         if fields.get('sb_recut_markers'):
+            guard = " AND deletion_requested_at IS NULL AND reprocess_mode IS NULL AND pending_recut_at IS NULL"
             fields.update(reprocess_mode='recut', reprocess_requested_at=utc_now_iso(),
                           reprocess_source=REPROCESS_SOURCE_SB_RECHECK)
         if 'sb_last_error' in fields:
@@ -55,8 +57,7 @@ class YouTubeMixin:
         conn = self.get_connection()
         cur = conn.execute(
             f"UPDATE episodes SET {assignments}, "  # noqa: S608
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND sb_next_check_at IS ? "
-            "AND deletion_requested_at IS NULL AND reprocess_mode IS NULL AND pending_recut_at IS NULL",
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND sb_next_check_at IS ?" + guard,
             (*fields.values(), db_id, expected_next_check_at))
         conn.commit()
         return cur.rowcount > 0

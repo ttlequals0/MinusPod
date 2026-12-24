@@ -132,7 +132,7 @@ def _patch_tick(monkeypatch):
     monkeypatch.setattr(watch.sponsorblock, 'record_availability', lambda db: True)
     monkeypatch.setattr(watch.sponsorblock, 'availability', lambda db: (True, None))
     monkeypatch.setattr(watch, 'queue_for_processing',
-                        lambda db, row, podcast: queued.append(row['episode_id']))
+                        lambda db, row, podcast: queued.append(row['episode_id']) or True)
     return queued
 
 
@@ -188,7 +188,7 @@ def test_tick_persists_state_with_a_check_time_before_queueing(monkeypatch):
     order = []
     db = _tick_db([_tick_row('a1', state='waiting')])
     db.update_episode_sponsorblock_by_pk.side_effect = lambda pk, **f: order.append(('write', f))
-    monkeypatch.setattr(watch, 'queue_for_processing', lambda *a, **k: order.append(('queue', None)))
+    monkeypatch.setattr(watch, 'queue_for_processing', lambda *a, **k: order.append(('queue', None)) or True)
     monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: MARK)
     watch.sponsorblock_tick(db)
     assert [kind for kind, _ in order] == ['write', 'queue', 'write']
@@ -569,6 +569,29 @@ def test_recheck_a_queue_failure_rearms_the_row_and_releases_the_markers(monkeyp
     db.release_recheck_markers.assert_called_once_with('example-podcast', 'a1', failed_queue_pk=_done_row()['id'])
 
 
+def test_recheck_a_refused_queue_releases_the_markers(monkeypatch):
+    _patch_tick(monkeypatch)
+    monkeypatch.setattr(sb_stage, 'recut_ready', lambda slug, episode_id: True)
+    monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: NEW)
+    monkeypatch.setattr(watch, 'queue_for_processing', lambda *a: False)
+    db = _tick_db([_done_row()])
+    db.get_false_positive_corrections.return_value = []
+    db.get_episode_ad_markers_json.return_value = '[]'
+    watch.sponsorblock_tick(db)
+    db.release_recheck_markers.assert_called_once_with('example-podcast', 'a1', failed_queue_pk=_done_row()['id'])
+
+
+def test_queue_for_processing_reports_a_refused_upsert(monkeypatch):
+    from main_app import status_service
+    monkeypatch.setattr(status_service, 'queue_episode', lambda *a: None)
+    db = MagicMock()
+    row = dict(_tick_row('a1'), published_at=None)
+    db.upsert_episode_for_processing.return_value = None
+    assert watch.queue_for_processing(db, row, {'slug': 'example-podcast'}) is False
+    db.upsert_episode_for_processing.return_value = 5
+    assert watch.queue_for_processing(db, row, {'slug': 'example-podcast'}) is True
+
+
 @pytest.fixture
 def real_db(tmp_path):
     from database import Database
@@ -593,6 +616,22 @@ def test_two_workers_settling_the_same_row_recut_once(real_db):
     second = real_db.settle_sponsorblock_recheck(pk, '2026-10-29T10:00:00+00:00',
                                                  sb_next_check_at='2026-10-29T18:00:00+00:00', sb_seen_uuids='["u1"]')
     assert (first, second) == (True, False)
+
+
+def test_settle_guards_apply_only_to_the_recut_stamp(real_db):
+    _cut_episode(real_db, 'a1b2c3d4e5f6', NOW - timedelta(days=1), sb_next_check_at='2026-10-29T10:00:00+00:00')
+    pk = real_db._get_episode_db_id('yt-show', 'a1b2c3d4e5f6')
+    conn = real_db.get_connection()
+    conn.execute("UPDATE episodes SET reprocess_mode = 'full' WHERE id = ?", (pk,))
+    conn.commit()
+    assert real_db.settle_sponsorblock_recheck(pk, '2026-10-29T10:00:00+00:00',
+                                               sb_next_check_at='2026-10-29T18:00:00+00:00')
+    assert real_db.get_episode('yt-show', 'a1b2c3d4e5f6')['sb_next_check_at'] == '2026-10-29T18:00:00+00:00'
+    assert not real_db.settle_sponsorblock_recheck(pk, '2026-10-29T18:00:00+00:00',
+                                                   sb_next_check_at='2026-10-30T18:00:00+00:00',
+                                                   sb_recut_markers='[{"sb_uuid": "u2"}]')
+    stored = real_db.get_episode('yt-show', 'a1b2c3d4e5f6')
+    assert stored['reprocess_mode'] == 'full' and stored['sb_recut_markers'] is None
 
 
 def test_a_cut_row_sorts_after_waiting_rows_in_the_due_query(real_db):
@@ -654,7 +693,7 @@ def test_failed_recut_then_next_check_cuts_the_segment_again(real_db, monkeypatc
     monkeypatch.setattr(sb_stage.common, '_publish_status', lambda *a: None)
     sb_stage.settle_failed_recheck('yt-show', 'a1b2c3d4e5f6', {'status': 'processed'})
     queued = []
-    monkeypatch.setattr(watch, 'queue_for_processing', lambda db, row, podcast: queued.append(row['episode_id']))
+    monkeypatch.setattr(watch, 'queue_for_processing', lambda db, row, podcast: queued.append(row['episode_id']) or True)
     monkeypatch.setattr(sb_stage, 'recut_ready', lambda slug, episode_id: True)
     monkeypatch.setattr(watch.sponsorblock, 'fetch_segments', lambda vid: NEW)
     monkeypatch.setattr(watch, 'utc_now', lambda: NOW)

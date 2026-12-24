@@ -31,6 +31,7 @@ const mockGetSettings = vi.fn();
 const mockUpdateSettings = vi.fn();
 
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   getSettings: (...args: unknown[]) => mockGetSettings(...args),
   updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
 }));

@@ -390,7 +390,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         confirmingRestart = true
         Task { [self] in
             let count = await UpdateAPI.processingCount() ?? 0
-            let proceed = count == 0 || confirmRestart(episodes: count)
+            let quitting = terminating || confirmingQuit || forceQuit
+            let proceed = !quitting && (count == 0 || confirmRestart(episodes: count))
             confirmingRestart = false
             guard proceed, !terminating, !confirmingQuit else { return }
             beforeRestart?()

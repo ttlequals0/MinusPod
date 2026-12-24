@@ -15,6 +15,7 @@ const mockUpdate = vi.fn();
 const mockRun = vi.fn();
 
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   getDatabaseBackupSettings: (...args: unknown[]) => mockGet(...args),
   updateDatabaseBackupSettings: (...args: unknown[]) => mockUpdate(...args),
   runDatabaseBackupNow: (...args: unknown[]) => mockRun(...args),

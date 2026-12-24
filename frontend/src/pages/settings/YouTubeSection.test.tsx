@@ -17,6 +17,7 @@ const mockReset = vi.fn();
 const mockGenerate = vi.fn();
 const mockGetId = vi.fn();
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   generateSbUserId: (...a: unknown[]) => mockGenerate(...a),
   getSbUserId: (...a: unknown[]) => mockGetId(...a),
 }));

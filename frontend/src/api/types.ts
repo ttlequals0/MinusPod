@@ -236,7 +236,7 @@ export interface Feed {
   latestEpisodes?: EpisodeSummary[];
 }
 
-export const isOneOffsFeed = (feed: Feed | null | undefined): boolean => feed?.youtubeSourceKind === 'oneoff';
+export const isOneOffsFeed = (feed: Pick<Feed, 'youtubeSourceKind'> | null | undefined): boolean => feed?.youtubeSourceKind === 'oneoff';
 
 // Authoritative queue/run state from the backend; 'submitting' is a
 // client-only optimistic state.

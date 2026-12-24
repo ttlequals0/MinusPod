@@ -178,3 +178,22 @@ def test_bulk_delete_skips_processing_oneoff(client):
     assert body['skippedEpisodes'] == [{'episodeId': busy, 'reason': 'Already processing'}]
     assert _db().get_episode(SLUG, busy) is not None
     assert _db().get_episode(SLUG, idle) is None
+
+
+def test_bulk_delete_failure_clears_marks_but_keeps_busy_mark(client):
+    busy = _add_processed(client, 'aaaaaaaaaaa')
+    idle = _add_processed(client, 'bbbbbbbbbbb')
+    from processing_queue import ProcessingQueue
+    queue = ProcessingQueue()
+    run_id = queue.acquire(SLUG, busy)
+    assert run_id
+    try:
+        with patch.object(type(_db()), 'delete_episode_rows', side_effect=RuntimeError('boom')):
+            resp = _bulk_delete(client, SLUG, [busy, idle])
+    finally:
+        queue.release(run_id, 'interrupted')
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['errors'] == ['bulk delete failed']
+    assert _db().get_episode(SLUG, idle)['deletion_requested_at'] is None
+    assert _db().get_episode(SLUG, busy)['deletion_requested_at'] is not None

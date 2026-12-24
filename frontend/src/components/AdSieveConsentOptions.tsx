@@ -1,5 +1,6 @@
 import type { CommunityConsent } from '../api/community';
 import { useIsMacApp } from '../hooks/useIsMacApp';
+import { CRYPTO_NOTE, CRYPTO_NOTE_MAC } from '../utils/macCopy';
 import RadioCardGroup, { type RadioCardOption } from './RadioCardGroup';
 
 const CONSENT_OPTIONS: RadioCardOption<CommunityConsent>[] = [
@@ -19,9 +20,6 @@ const CONSENT_OPTIONS: RadioCardOption<CommunityConsent>[] = [
     help: 'Do not contact AdSieve. Patterns already on this instance keep working.',
   },
 ];
-
-const CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
-const CRYPTO_NOTE_MAC = 'Needs secret encryption. Restart MinusPod from the menu bar to finish setting it up.';
 
 interface Props {
   name: string;

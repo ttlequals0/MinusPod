@@ -107,7 +107,7 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
 
 
 def queue_for_processing(db, row, podcast):
-    """Queue an episode on the normal auto-process path."""
+    """Queue an episode on the normal auto-process path; False when the row guard refused it."""
     # Lazy: main_app instantiates Storage on import.
     from main_app import status_service
     slug, episode_id = row['slug'], row['episode_id']
@@ -117,8 +117,10 @@ def queue_for_processing(db, row, podcast):
     queued = db.upsert_episode_for_processing(
         slug, episode_id, row['original_url'], row.get('title'), row.get('published_at'),
         row.get('description'), priority=priority, expected_episode_pk=row['id'])
-    if queued is not None:
-        status_service.queue_episode(slug, episode_id, title, podcast_name)
+    if queued is None:
+        return False
+    status_service.queue_episode(slug, episode_id, title, podcast_name)
+    return True
 
 
 def _safety_check_at(state, resolved, now) -> str:
@@ -195,10 +197,13 @@ def _recheck_row(db, row, podcast, resolved, now) -> bool:
         return False
     if markers:
         try:
-            queue_for_processing(db, row, podcast)
+            queued = queue_for_processing(db, row, podcast)
         except Exception:
             db.release_recheck_markers(slug, episode_id, failed_queue_pk=pk)
             raise
+        if not queued:
+            db.release_recheck_markers(slug, episode_id, failed_queue_pk=pk)
+            return False
         logger.info(f"[{slug}:{episode_id}] SponsorBlock re-check: {len(new)} new of {len(fetched)} "
                     f"segment(s), recut queued with {len(markers)} marker(s)")
     return False

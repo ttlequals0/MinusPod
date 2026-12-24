@@ -29,8 +29,8 @@ function describeProbeError(code) {
 
 export function mountSettings(root) {
   const services = h('div', { class: 'stack' });
-  const dirtyChecks = [];
-  const hasDirty = () => dirtyChecks.some((fn) => fn());
+  const dirtyChecks = new Map();
+  const hasDirty = () => [...dirtyChecks.values()].some((fn) => fn());
   const onBeforeUnload = (e) => {
     if (hasDirty()) {
       e.preventDefault();
@@ -47,9 +47,21 @@ export function mountSettings(root) {
   }));
   root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard()));
   const run = loader(services, 'settings', getSettings, (data, reload) => {
-    dirtyChecks.length = 0;
-    const reloadClean = () => { dirtyChecks.length = 0; reload(); };
-    services.append(...SERVICES.map((s) => serviceCard(s, data.services[s[0]], reloadClean, (fn) => dirtyChecks.push(fn))));
+    dirtyChecks.clear();
+    const build = (service, fresh) => {
+      const el = serviceCard(service, fresh.services[service[0]], () => refreshOne(service, el), (fn) => dirtyChecks.set(service[0], fn));
+      return el;
+    };
+    // Re-render only the saved card so edits in the other card survive; a failed re-fetch falls back to the full loader and its retry panel.
+    const refreshOne = async (service, el) => {
+      try {
+        const fresh = await getSettings();
+        if (el.isConnected) el.replaceWith(build(service, fresh));
+      } catch {
+        if (el.isConnected) reload();
+      }
+    };
+    services.append(...SERVICES.map((s) => build(s, data)));
   }, { rows: 4 });
   return () => {
     removeEventListener('beforeunload', onBeforeUnload);

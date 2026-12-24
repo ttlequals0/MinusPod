@@ -68,13 +68,13 @@ function serviceCard(name, subtitle) {
   return { root, body, status };
 }
 
-function culvertCard() {
+function culvertCard(onState) {
   const { root, body, status } = serviceCard('Culvert', 'Feed relay');
   let cardState = 'error';
   const reload = loader(body, 'Culvert figures', (signal) => settleCard([
     culvert.get('/v1/health', signal), culvert.get('/v1/contract', signal), culvert.get('/admin/v1/health', signal),
     culvert.get('/admin/v1/metrics', signal), culvert.get('/admin/v1/limits', signal),
-  ], (s) => { cardState = s; }), (results, retry) => {
+  ], (s) => { cardState = s; onState(); }), (results, retry) => {
     const [pub, contract, health, metrics, limits] = results;
     status.replaceChildren(upDown(failed(pub)));
     const lines = [];
@@ -110,12 +110,12 @@ function culvertCard() {
   return { root, reload, state: () => cardState };
 }
 
-function adsieveCard() {
+function adsieveCard(onState) {
   const { root, body, status } = serviceCard('AdSieve', 'Community ad-pattern server');
   let cardState = 'error';
   const reload = loader(body, 'AdSieve figures', (signal) => settleCard([
     adsieve.get('/health', signal), adsieve.get('/health/ready', signal), adsieve.get('/v1/stats', signal),
-  ], (s) => { cardState = s; }), (results, retry) => {
+  ], (s) => { cardState = s; onState(); }), (results, retry) => {
     const [health, ready, stats] = results;
     status.replaceChildren(upDown(failed(health)));
     const lines = [];
@@ -148,15 +148,14 @@ function adsieveCard() {
 
 export function mountOverview(root) {
   const stamp = h('span', { class: 'muted small', role: 'status', text: 'Loading...' });
-  const cards = [culvertCard(), adsieveCard()];
+  const cards = [culvertCard(paintStamp), adsieveCard(paintStamp)];
   let updatedAt = 0;
   let busy = true;
   const refreshButton = button([icon('refresh'), 'Refresh'], { variant: 'secondary', onclick: refresh, disabled: true });
 
-  const settled = () => {
-    busy = false;
-    refreshButton.disabled = false;
-    updatedAt = Date.now();
+  // Also runs when a single card settles after its own Retry; skipped while a full refresh is in flight.
+  function paintStamp() {
+    if (busy) return;
     const active = cards.map((c) => c.state()).filter((s) => s !== 'unconfigured');
     const anyOk = active.some((s) => s === 'ok' || s === 'partial');
     const anyFailed = active.some((s) => s === 'error' || s === 'partial');
@@ -164,6 +163,13 @@ export function mountOverview(root) {
     if (active.length && !anyOk) stamp.textContent = `Update failed at ${time}`;
     else if (anyFailed) stamp.textContent = `Partially updated ${time}`;
     else stamp.textContent = `Updated ${time}`;
+  }
+
+  const settled = () => {
+    busy = false;
+    refreshButton.disabled = false;
+    updatedAt = Date.now();
+    paintStamp();
   };
 
   // A refresh never overlaps another: the first load, the timer and the button all go through here.

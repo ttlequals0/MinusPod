@@ -3454,6 +3454,10 @@ class AdDetector:
                         last = _clip_estimated_keep(last, last_action, owner, current_action)
                         if owner['start'] < last['end'] and owner['end'] > last['start']:
                             merged[-1] = _with_category_span(last)
+                            head_end = min(last['start'], owner['start'])
+                            if current['start'] < head_end:
+                                merged.insert(-1, _with_category_span(
+                                    carve_fragment(current, current['start'], head_end)))
                             if current['start'] < owner['start']:
                                 pending[idx - 1] = carve_fragment(current, owner['start'], current['end'])
                             pending.insert(idx - 1, pending.pop(owner_idx))

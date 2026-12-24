@@ -375,21 +375,27 @@ const dataRow = (columns, row) => h('tr', {}, columns.map((c) => h('td', {
   'data-label': c.actions ? null : c.label,
 }, c.cell(row))));
 
+// Only a table that scrolls sideways is a keyboard stop; a removed table is dropped.
+const tableWatch = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const wrap = target.closest('.table-wrap');
+    if (!target.isConnected || !wrap) { tableWatch.unobserve(target); continue; }
+    const scrolls = wrap.scrollWidth > wrap.clientWidth;
+    for (const [name, value] of [['role', 'region'], ['tabindex', '0'], ['aria-label', wrap.dataset.label]]) {
+      if (scrolls) wrap.setAttribute(name, value);
+      else wrap.removeAttribute(name);
+    }
+  }
+});
+
 export function dataTable(columns, rows, { caption } = {}) {
   const head = h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : null, text: c.actions ? '' : c.label })));
   const wrap = h('div', { class: 'table-wrap' },
     h('table', { class: 'data' }, caption ? h('caption', { class: 'sr-only', text: caption }) : null,
       h('thead', {}, head), h('tbody', {}, rows.map((row) => dataRow(columns, row)))));
-  // Only a table that scrolls sideways needs to be a keyboard stop.
-  const watch = new ResizeObserver(() => {
-    const scrolls = wrap.scrollWidth > wrap.clientWidth;
-    for (const [name, value] of [['role', 'region'], ['tabindex', '0'], ['aria-label', caption || 'Table']]) {
-      if (scrolls) wrap.setAttribute(name, value);
-      else wrap.removeAttribute(name);
-    }
-  });
-  watch.observe(wrap);
-  watch.observe(wrap.firstChild);
+  wrap.dataset.label = caption || 'Table';
+  tableWatch.observe(wrap);
+  tableWatch.observe(wrap.firstChild);
   return wrap;
 }
 
@@ -476,7 +482,10 @@ function openDialog(dialog, opener) {
     if (idx >= 0) dialogs.splice(idx, 1);
     if (dialogs.length === 0) document.body.style.overflow = previousBodyOverflow;
     syncToastHost(dialog);
+    const active = document.activeElement;
+    const focusMoved = active && active !== document.body && !dialog.contains(active);
     dialog.remove();
+    if (focusMoved) return;
     if (opener?.isConnected) opener.focus();
     else if (dialogs.length) {
       const top = dialogs[dialogs.length - 1];

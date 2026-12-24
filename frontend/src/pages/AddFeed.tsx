@@ -672,7 +672,8 @@ function AddFeed() {
     },
   });
   const youtubeBusy = previewMutation.isPending || addYoutubeMutation.isPending || addOneOffMutation.isPending;
-  const oneOffDisabled = addOneOffMutation.error instanceof YouTubeDisabledError || youtubePreview?.enabled === false;
+  const oneOffRejected = addOneOffMutation.error instanceof YouTubeDisabledError;
+  const oneOffDisabled = oneOffRejected || youtubePreview?.enabled === false;
   const showOneOffHelp = youtubeEnabled && !IS_DEMO && !oneOffDisabled;
   const youtubeBlocked = !youtubeEnabled || !!settingsError || oneOffDisabled;
   const youtubeError = previewMutation.error ?? addYoutubeMutation.error ?? (oneOffDisabled ? null : addOneOffMutation.error);
@@ -832,9 +833,11 @@ function AddFeed() {
             <p id="podcast-url-feedback" className="mt-1 text-sm text-warning">{urlValidation.warning}</p>
           )}
           {(showYoutubeDisabled || oneOffDisabled) && (
-            addOneOffMutation.error instanceof YouTubeDisabledError
-              ? <YouTubeOffNotice id="youtube-disabled" role="alert" className="mt-1 text-sm text-destructive" />
-              : <YouTubeOffNotice id="youtube-disabled" className="mt-1 text-sm text-warning" />
+            <YouTubeOffNotice
+              id="youtube-disabled"
+              role={oneOffRejected ? 'alert' : undefined}
+              className={`mt-1 text-sm ${oneOffRejected ? 'text-destructive' : 'text-warning'}`}
+            />
           )}
         </div>
 

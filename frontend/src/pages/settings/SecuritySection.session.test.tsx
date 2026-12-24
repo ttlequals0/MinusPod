@@ -9,6 +9,7 @@ import { hasUnsavedChanges } from '../../hooks/useUnsavedChanges';
 const mockGetSettings = vi.fn();
 const mockUpdateSettings = vi.fn();
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   getSettings: () => mockGetSettings(),
   updateSettings: (p: unknown) => mockUpdateSettings(p),
 }));

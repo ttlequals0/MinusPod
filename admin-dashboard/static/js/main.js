@@ -61,8 +61,9 @@ function showRoute(path, state) {
   const match = NAV.find(([p]) => p === base) || NAV[0];
   const sectionChanged = match[0] !== lastSection;
   lastSection = match[0];
-  const pathChanged = path !== lastPath;
-  lastPath = path;
+  const pageKey = `${path} ${JSON.stringify(state ?? null)}`;
+  const pathChanged = pageKey !== lastPath;
+  lastPath = pageKey;
   document.querySelectorAll('.nav-link, .tab-link').forEach((a) => {
     if (a.dataset.path === match[0]) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

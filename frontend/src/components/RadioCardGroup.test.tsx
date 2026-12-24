@@ -30,6 +30,8 @@ describe('RadioCardGroup', () => {
     const note = screen.getByText('Warning stays crisp.');
     expect(note.className).not.toContain('opacity-60');
     expect(note.closest('.opacity-60')).toBeNull();
+    const described = document.querySelector('input[aria-describedby]') as HTMLInputElement;
+    expect(document.getElementById(described.getAttribute('aria-describedby')!)?.textContent).toBe('Warning stays crisp.');
     const help = screen.getByText('Blocked option');
     expect(help.closest('.opacity-60')).not.toBeNull();
   });

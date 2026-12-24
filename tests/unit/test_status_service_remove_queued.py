@@ -75,3 +75,19 @@ class TestRemoveAllQueuedEpisodes:
 
     def test_returns_zero_when_empty(self, status_service):
         assert status_service.remove_all_queued_episodes() == 0
+
+
+class TestRemoveQueuedEpisodes:
+    def test_removes_several_in_one_call(self, status_service):
+        for ep in ('ep1', 'ep2', 'ep3'):
+            status_service.queue_episode('pod', ep, ep, 'Pod')
+        status_service.queue_episode('other', 'ep1', 'X', 'Other')
+        assert status_service.remove_queued_episodes('pod', ['ep1', 'ep3']) == 2
+        remaining = status_service.get_status().queued_episodes
+        assert sorted((e['slug'], e['episode_id']) for e in remaining) == [
+            ('other', 'ep1'), ('pod', 'ep2')]
+
+    def test_no_match_removes_nothing(self, status_service):
+        status_service.queue_episode('pod', 'ep1', 'A', 'Pod')
+        assert status_service.remove_queued_episodes('pod', ['nope']) == 0
+        assert len(status_service.get_status().queued_episodes) == 1

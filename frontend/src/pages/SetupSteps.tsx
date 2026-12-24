@@ -9,6 +9,7 @@ import CulvertDisclosure from '../components/CulvertDisclosure';
 import RadioCardGroup, { type RadioCardOption } from '../components/RadioCardGroup';
 import { useCulvertSettings } from '../hooks/useCulvertSettings';
 import { CULVERT_DOCS_URL, DOCS_URL } from '../utils/culvertLinks';
+import { CRYPTO_NOTE, CRYPTO_NOTE_MAC } from '../utils/macCopy';
 import ExternalLink from '../components/ExternalLink';
 import { Badge } from '../components/Badge';
 import { btnBase, btnCardGhost, btnCardPrimary, btnSecondary } from '../components/buttonStyles';
@@ -21,9 +22,6 @@ import { useFeedAddress } from '../hooks/useFeedAddress';
 
 type StepName = 'access' | 'key' | 'finish';
 type AccessChoice = 'culvert' | 'own' | 'local';
-
-const CULVERT_CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
-const CULVERT_CRYPTO_NOTE_MAC = 'Needs secret encryption. Restart MinusPod from the menu bar to finish setting it up.';
 
 function AddressForm({ state, onNext, help }: { state: SetupState; onNext: () => void; help: ReactNode }) {
   const address = useFeedAddress({ baseUrl: state.baseUrl, start: defaultFeedAddress(state.baseUrl), saveDefault: true });
@@ -127,7 +125,7 @@ function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }
             </span>
           )
           : !culvertReady
-            ? (mac ? CULVERT_CRYPTO_NOTE_MAC : CULVERT_CRYPTO_NOTE)
+            ? (mac ? CRYPTO_NOTE_MAC : CRYPTO_NOTE)
             : undefined,
     },
     ...(mac ? [] : [{

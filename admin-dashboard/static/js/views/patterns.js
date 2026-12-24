@@ -36,12 +36,13 @@ export function mountPatterns(body, state) {
 
   const apply = () => {
     clearFieldError(submitter, submitterError);
-    filters = readFilters();
-    if (filters.submitter && !HEX64.test(filters.submitter)) {
+    const next = readFilters();
+    if (next.submitter && !HEX64.test(next.submitter)) {
       setFieldError(submitter, submitterError, 'Enter a submitter ID of 64 hexadecimal characters.');
       submitter.focus();
       return;
     }
+    filters = next;
     table.reload();
   };
   const reset = () => { status.value = ''; match.value = ''; submitter.value = ''; downvoted.value = ''; apply(); };

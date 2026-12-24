@@ -26,6 +26,7 @@ function RadioCardGroup<V extends string>({ name, ariaLabel, value, options, onC
       {options.map((option) => {
         const off = disabled || option.blocked === true;
         const selected = value === option.value;
+        const noteId = option.note ? `${name}-${option.value}-note` : undefined;
         return (
           <div
             key={option.value}
@@ -45,6 +46,7 @@ function RadioCardGroup<V extends string>({ name, ariaLabel, value, options, onC
                 checked={selected}
                 disabled={off}
                 onChange={() => onChange(option.value)}
+                aria-describedby={noteId}
                 className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
               />
               <span
@@ -62,7 +64,7 @@ function RadioCardGroup<V extends string>({ name, ariaLabel, value, options, onC
               </span>
             </label>
             {option.note && (
-              <div className="px-3 pb-2.5 pl-10 text-sm text-warning">
+              <div id={noteId} className="px-3 pb-2.5 pl-10 text-sm text-warning">
                 {option.note}
               </div>
             )}

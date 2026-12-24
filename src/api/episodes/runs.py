@@ -405,12 +405,14 @@ def bulk_episode_action(slug):
         eligible_ids = [episode_id for episode_id in episode_ids if episode_id in episodes_by_id]
         skipped += len(episode_ids) - len(eligible_ids)
         if eligible_ids:
+            busy = set()
             try:
                 active = db.mark_episodes_for_deletion(slug, eligible_ids)
                 busy = set(active['processing']) | set(active['uploading'])
-                for episode_id in active['processing']:
-                    if not request_cancellation(slug, episode_id):
-                        db.clear_episode_deletion_requests(slug, [episode_id])
+                cancel_failed = [episode_id for episode_id in active['processing']
+                                 if not request_cancellation(slug, episode_id)]
+                if cancel_failed:
+                    db.clear_episode_deletion_requests(slug, cancel_failed)
                 for episode_id in eligible_ids:
                     if episode_id in busy:
                         skipped += 1
@@ -421,9 +423,7 @@ def bulk_episode_action(slug):
                 ready_ids = [episode_id for episode_id in eligible_ids if episode_id not in busy]
                 if ready_ids:
                     queued = db.delete_episode_rows(slug, ready_ids, storage)
-                    status_service = get_status_service()
-                    for episode_id in ready_ids:
-                        status_service.remove_queued_episode(slug, episode_id)
+                    get_status_service().remove_queued_episodes(slug, ready_ids)
                     from api.local_episodes import _rebuild
                     from main_app.feeds import invalidate_feed_cache
                     _rebuild(slug, podcast=podcast)
@@ -431,6 +431,11 @@ def bulk_episode_action(slug):
             except Exception as e:
                 logger.error(f"Bulk delete error for {slug}: {e}")
                 errors.append('bulk delete failed')
+                stuck = [episode_id for episode_id in eligible_ids if episode_id not in busy]
+                try:
+                    db.clear_episode_deletion_requests(slug, stuck)
+                except Exception:
+                    logger.exception(f"Could not clear deletion marks for {slug}")
 
     elif action == 'delete':
         # Collect eligible IDs, let delete_episodes handle batching
