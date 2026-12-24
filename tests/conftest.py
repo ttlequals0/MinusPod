@@ -1,5 +1,4 @@
 """Shared pytest fixtures for podcast server tests."""
-import atexit
 import logging
 import os
 import pkgutil
@@ -14,12 +13,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 # New installs default Authenticated feeds on; the suite's fresh databases keep the old open default.
 os.environ.setdefault('FEED_AUTH_ENABLED', 'false')
-
-# Importing api builds the status singleton, so a file collected first must not pin it to the default data dir.
-if not any(os.environ.get(k) for k in ('DATA_DIR', 'DATA_PATH', 'MINUSPOD_DATA_DIR')):
-    _SESSION_DATA_DIR = tempfile.mkdtemp(prefix='minuspod-test-data-')
-    os.environ['DATA_DIR'] = _SESSION_DATA_DIR
-    atexit.register(shutil.rmtree, _SESSION_DATA_DIR, ignore_errors=True)
 
 from tests import credential_scrub  # noqa: F401  (scrubs provider credentials on import)
 from database import Database
