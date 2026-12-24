@@ -294,6 +294,7 @@ def _episode_base_json(ep, *, slug=None, is_local=False, is_youtube=False, stora
         'episodeId': ep['episode_id'],
         'title': ep['title'],
         'description': ep.get('description'),
+        'author': ep.get('author'),
         'status': EpisodeStatus.to_api(ep['status']),
         'published': ep.get('published_at') or ep['created_at'],
         'createdAt': ep['created_at'],

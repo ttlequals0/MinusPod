@@ -71,8 +71,8 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, display_dai_platform, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
-                               is_recents_feed, is_youtube_feed, recents_cutoff)
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, MAX_NETWORK_ID_CHARS, ONEOFFS_SLUG, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+                               is_oneoffs_feed, is_recents_feed, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
 from youtube import settings as yt_settings, urls as yt_urls
@@ -999,6 +999,7 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'retentionDaysOverride': podcast.get('retention_days_override'),
         'keepOriginalAudioOverride': _deserialize_nullable_bool(podcast.get('keep_original_audio_override')),
         'youtubeSourceKind': podcast.get('youtube_source_kind'),
+        'prefixTitlesWithChannel': (podcast.get('title_prefix_author') != 0) if is_oneoffs_feed(podcast) else None,
         'youtubeSourceId': podcast.get('youtube_source_id'),
         'youtubeSourceUrl': youtube_source_link(podcast) if is_youtube_feed(podcast) else None,
         'youtubeIncludeShorts': _deserialize_nullable_bool(podcast.get('youtube_include_shorts')),
@@ -1349,6 +1350,8 @@ def _add_local_feed(data, db):
 
     if slug == RECENTS_SLUG:
         return error_response(f'"{RECENTS_SLUG}" is reserved for the recents feed', 400)
+    if slug == ONEOFFS_SLUG:
+        return error_response(f'"{ONEOFFS_SLUG}" is reserved for the one-offs feed', 400)
     existing = db.get_podcast_row(slug)
     if existing:
         return error_response(f'Feed with slug "{slug}" already exists', 409)
@@ -1444,7 +1447,7 @@ def _add_youtube_feed(data, db):
         return error_response('title is required', 400)
     title = title.strip()
     slug = (data.get('slug') or '').strip() or make_slug(title)
-    if not slug or not is_valid_slug(slug) or slug == RECENTS_SLUG:
+    if not slug or not is_valid_slug(slug) or slug in (RECENTS_SLUG, ONEOFFS_SLUG):
         return error_response(f'Invalid slug "{slug}"', 400)
     if db.get_podcast_row(slug):
         return error_response(f'Feed with slug "{slug}" already exists', 409)
@@ -1585,6 +1588,8 @@ def add_feed():
         )
     if slug == RECENTS_SLUG:
         return error_response(f'"{RECENTS_SLUG}" is reserved for the recents feed', 400)
+    if slug == ONEOFFS_SLUG:
+        return error_response(f'"{ONEOFFS_SLUG}" is reserved for the one-offs feed', 400)
 
     db = get_database()
 
@@ -1806,6 +1811,9 @@ def import_opml():
             continue
         if slug == RECENTS_SLUG:
             failed.append({'url': source_url, 'error': f'"{RECENTS_SLUG}" is reserved for the recents feed'})
+            continue
+        if slug == ONEOFFS_SLUG:
+            failed.append({'url': source_url, 'error': f'"{ONEOFFS_SLUG}" is reserved for the one-offs feed'})
             continue
 
         # Check if slug already exists
@@ -2136,6 +2144,13 @@ def update_feed(slug):
     yt_error = _youtube_override_updates(podcast, data, updates)
     if yt_error:
         return error_response(yt_error, 400)
+
+    if 'prefixTitlesWithChannel' in data:
+        if not is_oneoffs_feed(podcast):
+            return error_response('prefixTitlesWithChannel is only editable on the one-offs feed', 400)
+        if not isinstance(data['prefixTitlesWithChannel'], bool):
+            return error_response('prefixTitlesWithChannel must be a boolean', 400)
+        updates['title_prefix_author'] = int(data['prefixTitlesWithChannel'])
 
     if 'title' in data:
         title_val = data['title']
@@ -2551,6 +2566,7 @@ def update_feed(slug):
                 or 'title' in updates or 'author' in updates
                 or 'explicit' in updates or 'categories' in updates
                 or 'p20_channel_json' in updates or 'description' in updates
+                or 'title_prefix_author' in updates
                 or 'chapters_in_notes' in updates
                 or 'review_links_in_notes' in updates
                 or 'processing_summary_in_notes' in updates)):

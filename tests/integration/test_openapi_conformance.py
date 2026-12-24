@@ -297,6 +297,7 @@ def test_served_spec_carries_running_version(seeded):
 
 
 MUTATIONS = [
+    ('post', '/youtube/one-offs', {'url': 'https://youtu.be/aaaaaaaaaaa'}),
     ('put', '/settings/processing-schedule',
      {'enabled': True, 'start': '22:00', 'end': '06:00', 'days': ['mon', 'fri']}),
     ('patch', '/feeds/{slug}', {'titleOverride': 'Renamed', 'descriptionOverride': 'About'}),

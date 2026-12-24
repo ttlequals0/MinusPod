@@ -1604,6 +1604,9 @@ paths:
                   minimum: 5
                   maximum: 1440
                   description: YouTube feeds only. Minutes between SponsorBlock lookup attempts. Null follows the global setting.
+                prefixTitlesWithChannel:
+                  type: boolean
+                  description: One-offs feed only; 400 on any other feed. Start each served episode title with its channel name.
                 ytLlmFallbackOverride:
                   type: [boolean, 'null']
                   description: YouTube feeds only. Run LLM detection when SponsorBlock has no data. Null follows the global setting.
@@ -7210,6 +7213,78 @@ paths:
           description: Not a YouTube playlist or channel URL
         '404':
           description: Source not found or private
+        '502':
+          description: The lookup failed upstream
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /youtube/one-offs:
+    post:
+      tags:
+        - YouTube
+      summary: Add a single YouTube video to the one-offs feed
+      description: >-
+        Looks up one video link and adds it as an episode of the built-in one-offs feed,
+        creating the feed on first use. The title is used only when the feed is created.
+        The episode is scheduled for processing regardless of the feed's auto-process setting.
+        A watch link that also carries a playlist adds the video, not the playlist. Returns
+        enabled false with no lookup when YouTube feeds are disabled.
+      operationId: addYoutubeOneOff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  example: https://youtu.be/aaaaaaaaaaa
+                title:
+                  type: string
+                  description: Name for the one-offs feed. Used only when this call creates it.
+      responses:
+        '200':
+          description: The video was already in the feed, or YouTube feeds are disabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                    description: Present and false only when YouTube feeds are disabled.
+                  created:
+                    type: boolean
+                  feedSlug:
+                    type: string
+                  feedCreated:
+                    type: boolean
+                  episode:
+                    oneOf:
+                      - $ref: '#/components/schemas/EpisodeSummary'
+                      - type: 'null'
+        '201':
+          description: The episode was added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created:
+                    type: boolean
+                  feedSlug:
+                    type: string
+                  feedCreated:
+                    type: boolean
+                  episode:
+                    $ref: '#/components/schemas/EpisodeSummary'
+        '400':
+          description: Not a single YouTube video link
+        '404':
+          description: Video not found or private
+        '409':
+          description: The video is live or upcoming, or another feed already uses the one-offs address
         '502':
           description: The lookup failed upstream
         '429':
@@ -19768,11 +19843,14 @@ components:
           description: YouTube feeds only. Whether videos of 180 seconds or less are listed. Null follows the default.
         youtubeSourceKind:
           type: [string, 'null']
-          enum: [playlist, channel, null]
-          description: YouTube feeds only. Kind of the source.
+          enum: [playlist, channel, oneoff, null]
+          description: YouTube feeds only. Kind of the source. `oneoff` is the built-in feed that collects pasted single-video links.
         youtubeSourceId:
           type: [string, 'null']
           description: YouTube feeds only. Playlist id or channel id.
+        prefixTitlesWithChannel:
+          type: [boolean, 'null']
+          description: One-offs feed only. Whether each served episode title starts with its channel name. Null on every other feed.
         youtubeSourceUrl:
           type: [string, 'null']
           format: uri
@@ -20087,6 +20165,9 @@ components:
         artworkThumbUrl:
           type: [string, 'null']
           description: Same-origin address of the episode's 256 px thumbnail (`/api/v1/feeds/{slug}/episodes/{episode_id}/artwork?size=thumb&v=...`), with the `v` cache-bust token the route needs for 7-day browser caching. Null when the episode has no cover. Lists render this instead of building the address.
+        author:
+          type: [string, 'null']
+          description: Channel name of a one-offs episode. Null for episodes without one.
         error:
           type: [string, 'null']
           description: Failure reason from the most recent processing attempt, present when status is failed or permanently_failed

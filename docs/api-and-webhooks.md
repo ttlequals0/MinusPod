@@ -146,6 +146,7 @@ Key endpoints:
 - `GET /api/v1/settings/youtube/sb-user-id` - Reveal the stored SponsorBlock private user ID as `sbUserId`, or 404 `not_configured` (10 per minute)
 - `POST /api/v1/settings/youtube/sb-user-id/generate` - Create and store a SponsorBlock private user ID for people without the browser extension. Returns 409 with `error: "configured"` whenever an ID is stored, and 409 with `error: "provider_crypto_unavailable"` when secret encryption is unavailable (10 per minute)
 - `POST /api/v1/youtube/preview` - Resolve a pasted playlist, channel or handle URL to a source plus RSS directory matches. Returns `enabled: false` with no lookup when the feature is off
+- `POST /api/v1/youtube/one-offs` - Add one pasted video link as an episode of the built-in one-offs feed, creating the feed on first use. Returns `enabled: false` with no lookup when the feature is off
 - `POST /api/v1/youtube/test-key` - Check a Data API key, or the stored one when `apiKey` is omitted
 - `POST /api/v1/youtube/cookies`, `DELETE /api/v1/youtube/cookies` - Save or remove the Netscape cookies file used by yt-dlp
 - `POST /api/v1/youtube/ytdlp/update` - Update the data-volume yt-dlp now (6 per hour)
