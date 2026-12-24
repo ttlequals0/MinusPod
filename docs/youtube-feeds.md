@@ -111,7 +111,7 @@ The one-offs feed collects single YouTube links in one feed at `/one-offs`. Use 
 Add a link in either place:
 
 - On the Add feed page, look up a video address and choose **Add to one-offs**.
-- On the one-offs feed page, open the **YouTube** tab, paste the address under **Add a YouTube link** and choose **Add**.
+- On the one-offs feed page, paste the address under **Add a YouTube link** above the episode list and choose **Add**.
 
 What is accepted:
 
