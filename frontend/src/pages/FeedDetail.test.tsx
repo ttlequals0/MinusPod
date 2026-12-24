@@ -2,7 +2,7 @@
  * Podping coverage metadata line on FeedDetail; the heavy feature panels are stubbed.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
@@ -29,6 +29,12 @@ vi.mock('./feeds/FeedStatsCards', () => ({ default: () => <div data-testid="feed
 vi.mock('./feeds/PodcastAdDistributionPanel', () => ({ default: () => <div data-testid="ad-distribution-panel" /> }));
 vi.mock('./feeds/CueTemplatesPanel', () => ({ default: () => <div data-testid="cue-templates-panel" /> }));
 vi.mock('../components/Artwork', () => ({ default: ({ alt, src }: { alt: string; src?: string }) => <img alt={alt} src={src} /> }));
+
+let mockYoutubeEnabled = true;
+vi.mock('../api/youtube', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/youtube')>()),
+  getYouTubeSettings: () => Promise.resolve({ enabled: mockYoutubeEnabled }),
+}));
 
 const mockGetFeed = vi.fn();
 const mockGetFeedsResponse = vi.fn();
@@ -780,5 +786,36 @@ describe('FeedDetail: bulk reprocess on a pass-through feed', () => {
     await user.click(screen.getByRole('menuitem', { name: /^Reprocess$/ }));
     await waitFor(() => expect(mockBulkEpisodeAction).toHaveBeenCalledWith('test-feed', ['ep-done'], 'reprocess'));
     expect(screen.queryByText(/Each episode will be processed instead/)).toBeNull();
+  });
+});
+
+describe('FeedDetail: add one-off row', () => {
+  beforeEach(() => { mockYoutubeEnabled = true; });
+
+  it('shows above the episode list on the one-offs feed', async () => {
+    renderFeedDetail(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }), [{
+      id: 'e1', title: 'Clip', published: '2026-10-10T00:00:00Z', status: 'completed', jobState: 'idle',
+    }]);
+    const input = await screen.findByLabelText('Add a YouTube link');
+    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+    const clip = await screen.findByText('Clip');
+    expect(input.compareDocumentPosition(clip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is disabled when YouTube is off', async () => {
+    mockYoutubeEnabled = false;
+    renderFeedDetail(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }));
+    const input = await screen.findByLabelText('Add a YouTube link') as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(true));
+  });
+
+  it('is absent on a channel feed and an RSS feed', async () => {
+    renderFeedDetail(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'channel' }));
+    await screen.findByText('Test Feed');
+    expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
+    cleanup();
+    renderFeedDetail(makeFeed());
+    await screen.findByText('Test Feed');
+    expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
   });
 });

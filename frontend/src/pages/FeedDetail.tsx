@@ -32,6 +32,10 @@ import { DORMANT_TITLE, feedDisplayTitle, feedHasUpstream, deleteStopsProcessing
 import FeedSettingsPanel from './feeds/FeedSettingsPanel';
 import LocalFeedPanel from './feeds/LocalFeedPanel';
 import YouTubeFeedPanel from './feeds/YouTubeFeedPanel';
+import AddOneOffRow from './feeds/AddOneOffRow';
+import { getYouTubeSettings } from '../api/youtube';
+import { IS_DEMO } from '../demo/flag';
+import { DEMO_WRITE_TOOLTIP } from '../demo/copy';
 import FeedStatsCards from './feeds/FeedStatsCards';
 import PodcastAdDistributionPanel from './feeds/PodcastAdDistributionPanel';
 import RecentsFeedPanel from './feeds/RecentsFeedPanel';
@@ -45,7 +49,7 @@ import { focusRing, inputBase, selectBase, textareaBase } from '../components/fi
 import { badgeBase, tint } from '../components/badgeStyles';
 import PageTabs from '../components/PageTabs';
 import { revealSection } from '../utils/revealSection';
-import { pageTitle, cardTitle, sectionPad, heroCard } from '../components/pageStyles';
+import { pageTitle, cardTitle, sectionPad, heroCard, subCard } from '../components/pageStyles';
 import { iconTarget, iconVisual } from '../components/rowActionStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
@@ -173,6 +177,13 @@ function FeedDetail() {
     queryKey: ['feed', slug],
     queryFn: () => getFeed(slug!),
     enabled: !!slug,
+  });
+
+  // Shares the ['youtubeSettings'] cache with YouTubeFeedPanel.
+  const { data: youtubeGlobals } = useQuery({
+    queryKey: ['youtubeSettings'],
+    queryFn: getYouTubeSettings,
+    enabled: isOneOffsFeed(feed),
   });
 
   // Prev/next nav across feeds (issue #417 follow-up). Reuse the dashboard's
@@ -966,6 +977,12 @@ function FeedDetail() {
               </button>
             )}
             {selectionNote && <p className="text-xs text-muted-foreground">{selectionNote}</p>}
+          </div>
+        )}
+
+        {isOneOffs && slug && (
+          <div className={`${subCard} p-3 sm:p-4 mb-4`}>
+            <AddOneOffRow slug={slug} disabled={IS_DEMO || youtubeGlobals?.enabled === false} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
           </div>
         )}
 

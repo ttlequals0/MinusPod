@@ -555,6 +555,7 @@ function AddFeed() {
   const searchAvailable = settings?.podcastSearchReady ?? false;
   const youtubeEnabled = settings?.youtubeEnabled?.value ?? false;
   const showYoutubeDisabled = isYouTube && !!settings && !youtubeEnabled;
+  const showOneOffHelp = youtubeEnabled && !IS_DEMO;
 
   // Existing feeds for "already added" detection
   const { data: feedsData } = useQuery({ ...feedsQueryOptions, select: (r) => r.feeds });
@@ -803,7 +804,7 @@ function AddFeed() {
             type="text"
             id="podcastInput"
             aria-invalid={isUrl && touched && !!urlValidation.error}
-            aria-describedby={[isUrl && touched && (urlValidation.error || urlValidation.warning) ? "podcast-url-feedback" : "", showYoutubeDisabled ? "youtube-disabled" : "", mutation.error || youtubeError ? "add-feed-error" : ""].filter(Boolean).join(" ") || undefined}
+            aria-describedby={[showOneOffHelp ? "podcastInput-help" : "", isUrl && touched && (urlValidation.error || urlValidation.warning) ? "podcast-url-feedback" : "", showYoutubeDisabled ? "youtube-disabled" : "", mutation.error || youtubeError ? "add-feed-error" : ""].filter(Boolean).join(" ") || undefined}
             value={inputValue}
             disabled={addYoutubeMutation.isPending}
             onChange={(e) => handleInputChange(e.target.value)}
@@ -817,6 +818,9 @@ function AddFeed() {
                   : ''
             }`}
           />
+          {showOneOffHelp && (
+            <p id="podcastInput-help" className="mt-1 text-xs text-muted-foreground">Paste a single YouTube video link to add it to One-offs.</p>
+          )}
           {isUrl && touched && urlValidation.error && (
             <p id="podcast-url-feedback" role="alert" className="mt-1 text-sm text-destructive">{urlValidation.error}</p>
           )}

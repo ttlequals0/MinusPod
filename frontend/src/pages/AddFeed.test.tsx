@@ -359,6 +359,23 @@ describe('Recents feed mode', () => {
   });
 });
 
+describe('AddFeed: one-offs help line', () => {
+  const HELP = 'Paste a single YouTube video link to add it to One-offs.';
+
+  it('shows under the input and describes it when YouTube is enabled', async () => {
+    renderAddFeed({ ...defaultSettings, youtubeEnabled: { value: true, isDefault: false } });
+    const input = await screen.findByLabelText(/search podcasts or enter an RSS or YouTube URL/i);
+    const help = await screen.findByText(HELP);
+    expect(input.getAttribute('aria-describedby')).toContain(help.id);
+  });
+
+  it('is hidden when YouTube is disabled', async () => {
+    renderAddFeed();
+    await screen.findByLabelText(/search podcasts or enter an RSS or YouTube URL/i);
+    expect(screen.queryByText(HELP)).toBeNull();
+  });
+});
+
 describe('YouTube lookup', () => {
   const INPUT = /search podcasts or enter an RSS or YouTube URL/i;
   const PLAYLIST = 'https://www.youtube.com/playlist?list=PLbh0Jamvptwfp_qc439PLuyKJ-tWUt222';

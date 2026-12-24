@@ -24,10 +24,8 @@ vi.mock('../../api/feeds', () => ({
 
 let mockEnabled = true;
 const mockGetSettings = vi.fn();
-const mockAddOneOff = vi.fn();
 vi.mock('../../api/youtube', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/youtube')>()),
-  addOneOff: (...args: unknown[]) => mockAddOneOff(...args),
   getYouTubeSettings: () => mockGetSettings().then(() => ({
     enabled: mockEnabled,
     processDelayMinutes: 60, sbProbeAttempts: 6, sbProbeIntervalMinutes: 30,
@@ -65,7 +63,6 @@ describe('YouTubeFeedPanel', () => {
     mockGetSettings.mockResolvedValue(undefined);
     mockUpdateFeed.mockReset();
     mockUpdateFeed.mockResolvedValue({});
-    mockAddOneOff.mockReset();
   });
 
   it('shows a notice only when YouTube feeds are turned off globally', async () => {
@@ -291,22 +288,13 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
   describe('one-offs feed', () => {
     const oneOff = { youtubeSourceKind: 'oneoff', youtubeSourceUrl: null, prefixTitlesWithChannel: true } as Partial<Feed>;
 
-    it('shows the add box and prefix toggle but not Include Shorts', async () => {
+    it('shows the prefix toggle but not the add box or Include Shorts', async () => {
       renderPanel(oneOff);
       await screen.findByText('Delay');
-      expect(screen.getByLabelText('Add a YouTube link')).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+      expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
       expect((screen.getByRole('switch', { name: 'Prefix titles with the channel name' })).getAttribute('aria-checked')).toBe('true');
       expect(screen.queryByLabelText('Include Shorts')).toBeNull();
       expect(screen.getByText('One-offs')).toBeTruthy();
-    });
-
-    it('disables the add box and button when YouTube feeds are off', async () => {
-      mockEnabled = false;
-      renderPanel(oneOff);
-      await screen.findByText('YouTube feeds are turned off in Settings.');
-      expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
-      expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     it('leaves a channel feed without the add box and prefix toggle', async () => {
@@ -321,36 +309,6 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
       renderPanel(oneOff);
       await user.click(await screen.findByRole('switch', { name: 'Prefix titles with the channel name' }));
       await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('yt', { prefixTitlesWithChannel: false }));
-    });
-
-    it('adds a link, clears the field and refreshes the episode list', async () => {
-      const user = userEvent.setup();
-      mockAddOneOff.mockResolvedValue({ created: true, feedSlug: 'one-offs', feedCreated: false, episode: { id: 'e1' } });
-      const { client } = renderPanel(oneOff);
-      const invalidate = vi.spyOn(client, 'invalidateQueries');
-      const input = await screen.findByLabelText('Add a YouTube link') as HTMLInputElement;
-      await user.type(input, 'https://youtu.be/aaaaaaaaaaa');
-      await user.click(screen.getByRole('button', { name: 'Add' }));
-      await waitFor(() => expect(mockAddOneOff).toHaveBeenCalledWith('https://youtu.be/aaaaaaaaaaa'));
-      await waitFor(() => expect(input.value).toBe(''));
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['episodes', 'yt'] });
-    });
-
-    it('shows the API message inline when the add fails and keeps the link', async () => {
-      const user = userEvent.setup();
-      mockAddOneOff.mockRejectedValue(new Error('That video is private'));
-      renderPanel(oneOff);
-      const input = await screen.findByLabelText('Add a YouTube link') as HTMLInputElement;
-      await user.type(input, 'https://youtu.be/aaaaaaaaaaa');
-      await user.click(screen.getByRole('button', { name: 'Add' }));
-      expect((await screen.findByText('That video is private'))).toBeTruthy();
-      expect(input.value).toBe('https://youtu.be/aaaaaaaaaaa');
-    });
-
-    it('does not submit an empty link', async () => {
-      renderPanel(oneOff);
-      await screen.findByText('Delay');
-      expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
     });
   });
 });
