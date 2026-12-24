@@ -488,16 +488,22 @@ def test_provider_connection(provider):
             return json_response({'ok': False, 'reachable': False,
                                   'detail': 'Base URL failed SSRF validation.'}, 200)
         saved_key = _resolve_key(db, cfg) or ''
-        api_key = saved_key if _same_server(base, saved_base) else ''
+        # Seeded rows count as unconfigured: only an explicitly saved base URL
+        # (or an operator-set env var) may receive the stored key.
+        gate_base = db.get_customized_setting(cfg['base_url']) \
+            or os.environ.get(cfg['base_env'], '')
+        api_key = saved_key if _same_server(base, gate_base) else ''
         return json_response(_probe_systemone_connection(provider, base, api_key), 200)
 
     # Resolve the default like the real LLM client (DB, then env, then default);
-    # the key gate below only ever sees an explicitly saved URL, never that default.
+    # the key gate below only ever sees an explicitly saved URL, never that
+    # default: the registry seeds openai_base_url, so get_setting alone would
+    # mistake the seeded row for an operator-designated server.
     cfg = _PROVIDERS[provider]
     db = Database()
     saved_base = get_effective_base_url()
     saved_key = _resolve_key(db, cfg) or ''
-    gate_base = db.get_setting(cfg['base_url']) \
+    gate_base = db.get_customized_setting(cfg['base_url']) \
         or os.environ.get(cfg['base_env'], '')
 
     base = body['baseUrl'] if 'baseUrl' in body else saved_base
@@ -526,7 +532,7 @@ def test_secondary_provider_connection():
     """
     db = Database()
     return _llm_slot_connection_test(
-        db.get_setting('secondary_provider'), db.get_setting('secondary_provider_base_url') or '',
+        db.get_setting('secondary_provider'), db.get_customized_setting('secondary_provider_base_url') or '',
         get_effective_secondary_provider_api_key, request.get_json(silent=True) or {},
         'Configure a secondary provider type first.')
 
@@ -537,7 +543,7 @@ def test_failover_provider_connection():
     /settings/providers/secondary/test-connection against failover_llm_* settings."""
     return _llm_slot_connection_test(
         failover.failover_llm_config()['provider'],
-        Database().get_setting('failover_llm_base_url') or '',
+        Database().get_customized_setting('failover_llm_base_url') or '',
         get_effective_failover_llm_api_key, request.get_json(silent=True) or {},
         'Configure a failover provider type first.', allow_systemone=False)
 
