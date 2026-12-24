@@ -19,6 +19,7 @@ from base_url import scoped
 from chapter_notes import chapter_notes_for
 from config import resolve_processing_summary_in_notes, resolve_review_links_in_notes
 from database.episodes import NOT_AWAITING_APPROVAL
+from database.podcasts import is_oneoffs_feed
 from database.settings import feed_itunes_block_enabled
 from feed_build_support import active_feed_key, db, rss_parser, storage
 from lookup_cache import invalidate_episode_lookup_cache
@@ -223,6 +224,9 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
     if duration:
         lines.append(f'  <itunes:duration>{int(duration)}</itunes:duration>')
 
+    if ep.get('author'):
+        lines.append(f'  <itunes:author>{rss_parser._escape_xml(ep["author"])}</itunes:author>')
+
     season = ep.get('season_number')
     if season:
         lines.append(f'  <itunes:season>{_safe_int_or_escaped(season)}</itunes:season>')
@@ -323,9 +327,12 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
 
     lines.append('<podcast:txt purpose="ai-content">true</podcast:txt>')
 
+    prefix_authors = is_oneoffs_feed(podcast) and podcast.get('title_prefix_author') != 0
     for ep in episodes:
         has_transcript, has_chapters = details.flags.get(ep['episode_id'], (False, False))
+        title_prefix = f"{ep['author']}: " if prefix_authors and ep.get('author') else ''
         _append_local_episode_item(lines, slug, ep, base, storage, feed_auth_key,
+                                   title_prefix=title_prefix,
                                    chapter_notes=chapter_notes, review_links=review_links,
                                    processing_summary=summaries.get(ep['episode_id']),
                                    has_transcript=has_transcript, has_chapters=has_chapters,

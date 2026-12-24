@@ -25,7 +25,7 @@ from config import (
 from database.episodes import normalize_published_at
 from database.error_text import redact_error
 from database.settings import feed_itunes_block_enabled
-from database.podcasts import is_local_feed, is_recents_feed, is_youtube_feed, podping_declaration_columns
+from database.podcasts import is_local_feed, is_oneoffs_feed, is_recents_feed, is_youtube_feed, podping_declaration_columns
 from database.queue import compute_queue_priority
 from chapter_notes import chapter_notes_for
 # Module imports: both builders import main_app, so their names may not exist yet when this loads.
@@ -303,7 +303,7 @@ _youtube_artwork_retry_at: dict[str, datetime] = {}
 
 def _fetch_youtube_source_artwork(slug, podcast, force):
     """Pull the channel or playlist thumbnail; returns True when it was saved."""
-    if not yt_settings.enabled(db):
+    if not yt_settings.enabled(db) or is_oneoffs_feed(podcast):
         return False
     from youtube import discovery
     from youtube.urls import Source
@@ -322,6 +322,11 @@ def _refresh_youtube_feed(slug, podcast, force, record_failure) -> RefreshOutcom
         rebuild_youtube_feed(slug, podcast)
         _record_refresh_success(slug)
         return RefreshOutcome(True, 'disabled', 0, 0)
+    if is_oneoffs_feed(podcast):
+        # Episodes arrive by paste, never by discovery.
+        rebuild_youtube_feed(slug, podcast)
+        _record_refresh_success(slug)
+        return RefreshOutcome(True, 'refreshed', 0, 0)
     _refresh_coalesce.set(slug, True)
     db.update_podcast(slug, last_refresh_attempt_at=utc_now_iso())
     try:

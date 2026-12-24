@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
-Kind = Literal['playlist', 'channel', 'handle', 'user', 'custom', 'video']
+Kind = Literal['playlist', 'channel', 'handle', 'user', 'custom', 'video', 'oneoff']
 _HOSTS = {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'}
 _PLAYLIST_ID = re.compile(r'^(PL|UU|UULF|UUSH|UULV|OLAK5uy_|RD|FL)[A-Za-z0-9_-]{10,}$')
 _CHANNEL_ID = re.compile(r'^UC[A-Za-z0-9_-]{22}$')
@@ -72,6 +72,8 @@ def source_url(source: Source) -> str:
         return f'https://www.youtube.com/@{source.id}'
     if source.kind == 'video':
         return watch_url(source.id)
+    if source.kind == 'oneoff':
+        return 'https://www.youtube.com/'
     return f'https://www.youtube.com/{"user" if source.kind == "user" else "c"}/{source.id}'
 
 

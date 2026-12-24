@@ -61,6 +61,10 @@ class SourceNotFound(DiscoveryError):
     pass
 
 
+class VideoNotReady(DiscoveryError):
+    """The video is live, upcoming or a stream still being finalized."""
+
+
 class PlaylistMissing(SourceNotFound):
     """The playlist itself does not exist, as opposed to a private or transient failure."""
 
@@ -344,6 +348,47 @@ def _list_single_video(db, podcast: dict) -> list[dict]:
         return []
     return [_episode(video_id, data.get('title'), data.get('description'), _published_from_entry(data),
                      duration, _best_thumb(data.get('thumbnails')))]
+
+
+def fetch_one_off(db, video_id: str) -> dict:
+    """Look up one video for the one-offs feed; shorts are kept and the channel name is returned as author."""
+    key = yt_settings.api_key(db)
+    if key:
+        try:
+            return _one_off_from_api(key, video_id, proxy=ytdlp.configured_proxy(db))
+        except (SourceNotFound, VideoNotReady):
+            raise
+        except DiscoveryError as exc:
+            logger.warning(f"YouTube Data API failed ({type(exc).__name__}: {exc}); looking up with yt-dlp")
+    data = _ytdlp_json(watch_url(video_id), ['--no-playlist'], timeout=120, lang=ytdlp.feed_lang(db, None))
+    if data.get('live_status') in _LIVE_STATUSES:
+        raise VideoNotReady('The video is live or has not started')
+    duration = float(data['duration']) if data.get('duration') is not None else None
+    episode = _episode(video_id, data.get('title'), data.get('description'), _published_from_entry(data),
+                       duration, _best_thumb(data.get('thumbnails')))
+    episode['author'] = data.get('channel') or data.get('uploader') or ''
+    return episode
+
+
+def _one_off_from_api(key: str, video_id: str, *, proxy: str = '') -> dict:
+    data = _api_get('videos', {'part': 'contentDetails,snippet,liveStreamingDetails', 'id': video_id}, key,
+                    proxy=proxy)
+    try:
+        items = data.get('items') or []
+        if not items:
+            raise SourceNotFound('Video not found or private')
+        item = items[0]
+        live = item.get('liveStreamingDetails') or {}
+        if live and not live.get('actualEndTime'):
+            raise VideoNotReady('The video is live or has not started')
+        sn = item.get('snippet', {})
+        episode = _episode(item['id'], sn.get('title'), sn.get('description'), sn.get('publishedAt') or '',
+                           parse_iso_duration(item.get('contentDetails', {}).get('duration')),
+                           _best_thumb(sn.get('thumbnails')))
+        episode['author'] = sn.get('channelTitle') or ''
+        return episode
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise DiscoveryError('YouTube Data API returned an unexpected payload') from None
 
 
 def _single_video_from_api(key: str, video_id: str, *, proxy: str = '') -> list[dict]:
