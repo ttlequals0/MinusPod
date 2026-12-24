@@ -10,6 +10,7 @@
 - [What decides the cuts](#what-decides-the-cuts)
 - [Enabling the feature](#enabling-the-feature)
 - [Adding a playlist or channel](#adding-a-playlist-or-channel)
+- [One-offs](#one-offs)
 - [How processing works](#how-processing-works)
 - [Transcripts and chapters](#transcripts-and-chapters)
 - [Shorts and duration filters](#shorts-and-duration-filters)
@@ -94,7 +95,7 @@ Accepted forms:
 | Single video | `https://www.youtube.com/watch?v=VIDEO_ID`, `https://youtu.be/VIDEO_ID`, or a `/live/` or `/shorts/` URL |
 | Legacy names | `https://www.youtube.com/c/example-channel`, `https://www.youtube.com/user/example-channel` |
 
-- A video URL creates a feed with that one episode, and the lookup card shows the source kind as Video.
+- A video URL shows the source kind as Video and offers two actions: **Add to one-offs** puts it in the [one-offs feed](#one-offs), and **Create a feed for this video** makes a feed with that one episode.
 - A channel feed lists long-form uploads (see [Shorts and duration filters](#shorts-and-duration-filters)).
 - Adding a source that already exists is rejected, and the lookup reports the existing feed.
 - A private or missing playlist returns "Playlist not found or private".
@@ -102,6 +103,40 @@ Accepted forms:
 - The feed author is set from the channel name. Change the author, the explicit flag and the categories with `PATCH /api/v1/feeds/<slug>`.
 - A playlist feed reads the whole playlist and sorts it by publish date. It keeps the newest videos up to the feed's episode limit, so an oldest-first playlist still shows its latest videos. With a Data API key this costs one quota unit per 50 playlist items on each refresh.
 - A channel feed reads the uploads list, which is already newest first, and stops at the limit.
+
+## One-offs
+
+The one-offs feed collects single YouTube links in one feed at `/one-offs`. Use it for a video you want to hear once, without subscribing to its channel or making a feed for it. There is one such feed per instance, and it is created the first time you add a link.
+
+Add a link in either place:
+
+- On the Add feed page, look up a video address and choose **Add to one-offs**.
+- On the one-offs feed page, open the **YouTube** tab, paste the address under **Add a YouTube link** and choose **Add**.
+
+What is accepted:
+
+- `watch?v=`, `youtu.be/`, `/shorts/` and `/live/` addresses. A watch address that also names a playlist adds the video, not the playlist.
+- Shorts. The Shorts filter applies to channel listings, not to a link you chose.
+- A video that is already in the feed returns the existing episode. If retention removed its audio, adding it again schedules it for processing.
+
+What is refused:
+
+- Playlist, channel and handle addresses. Add those as their own feed.
+- A live or upcoming video. Add it after the stream has ended.
+- A private or missing video.
+
+How the feed behaves:
+
+- Each link is processed even when auto-processing is off for the feed. The processing delay and the SponsorBlock probe settings apply as on any YouTube feed.
+- The feed has no channel to list, so a refresh only rebuilds it.
+- Each episode keeps its channel name. It shows on the episode row and is sent to podcast apps as the episode author. **Prefix titles with the channel name** (`prefixTitlesWithChannel`, on by default) also writes the title as `Example Channel: Video title`. The change applies to every episode in the feed at once.
+- Retention uses the feed's own setting, or the global one. **Only expose processed episodes** starts on for this feed, so an episode whose audio was removed leaves the feed in your podcast app. It stays on the feed page, where you can process it again.
+- **Delete** in an episode's row menu removes the episode with its audio, transcript and markers. Adding the same link later starts from scratch.
+- The same video can also be in a channel or playlist feed. The two are separate episodes and are processed separately.
+- Rename the feed, set a description and replace its artwork from its feed page. The address `one-offs` is reserved and cannot be used for another feed.
+- The modified OPML export lists the feed. The original export skips it, since it has no upstream address.
+
+`POST /api/v1/youtube/one-offs` with `{"url": "..."}` adds a link from a script. It answers 201 for a new episode and 200 for one already in the feed.
 
 ## How processing works
 
@@ -287,7 +322,8 @@ The feed page has a **YouTube** tab. Each field inherits the global setting unti
 | Delay | `ytProcessDelayMinutesOverride` | Processing delay in minutes |
 | Probe attempts | `ytProbeAttemptsOverride` | SponsorBlock lookup attempts |
 | Probe interval | `ytProbeIntervalMinutesOverride` | Minutes between attempts |
-| Shorts | `youtubeIncludeShorts` | Include videos of 180 seconds or less |
+| Shorts | `youtubeIncludeShorts` | Include videos of 180 seconds or less. Not shown on the one-offs feed |
+| Prefix titles with the channel name | `prefixTitlesWithChannel` | One-offs feed only. Write each title as the channel name, a colon and the video title |
 
 The watch interval and watch ceiling are global only.
 

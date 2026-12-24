@@ -8,10 +8,23 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [2.105.9] - 2026-12-23
+## [2.106.0] - 2026-12-24
+
+### Added
+
+- YouTube one-offs: a built-in feed at `/one-offs` that collects single YouTube links, so you can listen to one video without subscribing to its channel or making a feed for it. Paste a link on the Add feed page and choose **Add to one-offs**, or use **Add a YouTube link** on the feed's own page. The feed is created the first time you add a link. SponsorBlock, downloads and retention work as on any YouTube feed (#1236).
+- Each one-off keeps its channel name. It shows on the episode row and reaches podcast apps as the episode author. **Prefix titles with the channel name** on the feed's YouTube tab (on by default) also puts the channel in front of the title.
+- An episode in the one-offs feed can be deleted from its row menu. This removes the episode with its audio, transcript and markers.
+- `POST /api/v1/youtube/one-offs` adds a link from a script. Episodes in API responses have an `author` field.
+
+### Changed
+
+- On the Add feed page, looking up a single YouTube video offers **Add to one-offs** beside **Create a feed for this video**.
+- The address `one-offs` is reserved for this feed and cannot be chosen for a new feed.
 
 ### Fixed
 
+- The list of episodes waiting for a recut is read through an index. One request for it took 5.3 seconds on a large library.
 - When several of a sponsor's podcast patterns have the same confirmation count, the global pattern is promoted from the newest of them. It used to copy whichever one the database returned first, so the promoted text and duration could differ between otherwise identical runs.
 
 ## [2.105.8] - 2026-12-23
