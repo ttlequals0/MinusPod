@@ -12,7 +12,7 @@ release notes.
 
 ### Added
 
-- YouTube one-offs: a built-in feed at `/one-offs` that collects single YouTube links, so you can listen to one video without subscribing to its channel or making a feed for it. Paste a link on the Add feed page and choose **Add to one-offs**, or use **Add a YouTube link** on the feed's own page. The feed is created the first time you add a link. SponsorBlock, downloads and retention work as on any YouTube feed (#1236).
+- YouTube one-offs: a built-in feed at `/one-offs` that collects single YouTube links, so you can listen to one video without subscribing to its channel or making a feed for it. Paste a link on the Add feed page and choose **Add to one-offs**, or use **Add a YouTube link** on the feed's own page. The feed is created the first time you add a link. SponsorBlock, downloads and retention work as on any YouTube feed. An episode is dated by when you added it, so an old video still shows as new in your podcast app (#1236).
 - Each one-off keeps its channel name. It shows on the episode row and reaches podcast apps as the episode author. **Prefix titles with the channel name** on the feed's YouTube tab (on by default) also puts the channel in front of the title.
 - An episode in the one-offs feed can be deleted from its row menu. This removes the episode with its audio, transcript and markers.
 - `POST /api/v1/youtube/one-offs` adds a link from a script. Episodes in API responses have an `author` field.
