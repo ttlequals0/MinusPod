@@ -21,33 +21,33 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 ## Features
 
 **Ad detection**
-- An LLM detects ads in the transcript, and a verification pass and a boundary reviewer check each cut. [How it works](https://minuspod. app/docs/how- it- works/)
-- Audio cues, a cross- fetch diff, and the publisher' s transcript back up the LLM. [Audio cues](https://minuspod. app/docs/audio- cues/), [Transcript differential](https://minuspod. app/docs/transcript- differential/)
-- Remove, beep, keep, or mark each ad as a chapter, with five per feed. [Processing modes](https://minuspod. app/docs/workflows/).
-- Uncertain cuts wait in a review queue, and your corrections become patterns for repeat sponsors. [Web interface](https://minuspod. app/docs/web- interface/)
+- An LLM detects ads in the transcript, and a verification pass and a boundary reviewer check each cut. [How it works](https://minuspod.app/docs/how-it-works/)
+- Audio cues, a cross-fetch diff, and the publisher's transcript back up the LLM. [Audio cues](https://minuspod.app/docs/audio-cues/), [Transcript differential](https://minuspod.app/docs/transcript-differential/)
+- Remove, beep, keep, or mark each ad as a chapter, with five [processing modes](https://minuspod.app/docs/workflows/) per feed.
+- Uncertain cuts wait in a review queue, and your corrections become patterns for repeat sponsors. [Web interface](https://minuspod.app/docs/web-interface/)
 
 **Transcription and LLMs**
-- Transcribe locally with faster- whisper or Parakeet, or remotely through whisper.cpp, Groq, OpenAI, or OpenVINO. [Transcription](https://minuspod. app/docs/transcription/)
-- Use Anthropic, OpenRouter, Ollama, System One, or any Openai- compatible endpoint, with [failover](https://minuspod. app/docs/failover/). [LLM providers](https://minuspod. app/docs/llm- providers/)
+- Transcribe locally with faster-whisper or Parakeet, or remotely through whisper.cpp, Groq, OpenAI, or OpenVINO. [Transcription](https://minuspod.app/docs/transcription/)
+- Use Anthropic, OpenRouter, Ollama, System One, or any OpenAI-compatible endpoint, with [failover](https://minuspod.app/docs/failover/). [LLM providers](https://minuspod.app/docs/llm-providers/)
 
 **Patterns and sponsors**
-- Learned patterns are scoped per podcast, network, or globally. [Configuration](https://minuspod. app/docs/configuration/)
-- Share patterns through [AdSieve (Beta)](https://minuspod. app/docs/adsieve/), and clean them up with [Pattern Cleanup](https://minuspod. app/docs/pattern- cleanup/).
+- Learned patterns are scoped per podcast, network, or globally. [Configuration](https://minuspod.app/docs/configuration/)
+- Share patterns through [AdSieve (Beta)](https://minuspod.app/docs/adsieve/), and clean them up with [Pattern Cleanup](https://minuspod.app/docs/pattern-cleanup/).
 
 **Publishing**
-- Re- cut RSS feeds per podcast, with loudness leveling and [Podcasting 2. 0](https://minuspod. app/docs/podcasting- 2. 0/) tags.
-- OPML import and export, podcast search, and [local feeds](https://minuspod. app/docs/local- feeds/) from your own audio files.
-- Sync feeds to [gPodder](https://minuspod. app/docs/gpodder- sync/) servers and episodes to [Audiobookshelf](https://minuspod. app/docs/audiobookshelf- sync/).
+- Re-cut RSS feeds per podcast, with loudness leveling and [Podcasting 2.0](https://minuspod.app/docs/podcasting-2.0/) tags.
+- OPML import and export, podcast search, and [local feeds](https://minuspod.app/docs/local-feeds/) from your own audio files.
+- Sync feeds to [gPodder](https://minuspod.app/docs/gpodder-sync/) servers and episodes to [Audiobookshelf](https://minuspod.app/docs/audiobookshelf-sync/).
 
 **YouTube**
-- Turn a channel, playlist, or video into a [podcast feed](https://minuspod. app/docs/youtube- feeds/). Save individual videos from different channels in [One- offs](https://minuspod. app/docs/youtube- feeds/# one- offs).
-- Cut community [SponsorBlock](https://sponsor. ajay. app/) marks, with the LLM as an optional addition.
-- MinusPod and AdSieve are independent projects, not affiliated with or endorsed by SponsorBlock. SponsorBlock data is CC BY- NC- SA 4. 0, so patterns learned from it stay on your instance and are never sent to AdSieve.
+- Turn a channel, playlist, or video into a [podcast feed](https://minuspod.app/docs/youtube-feeds/). Save individual videos from different channels in [One-offs](https://minuspod.app/docs/youtube-feeds/#one-offs).
+- Cut community [SponsorBlock](https://sponsor.ajay.app/) marks, with the LLM as an optional addition.
+- MinusPod and AdSieve are independent projects, not affiliated with or endorsed by SponsorBlock. SponsorBlock data is CC BY-NC-SA 4.0, so patterns learned from it stay on your instance and are never sent to AdSieve.
 
 **Web UI and administration**
-- Manage feeds, episodes, patterns, and stats in a web UI that installs as an app. [Web interface](https://minuspod. app/docs/web- interface/)
-- Back up on a schedule, get notifications, and script it with a REST API. [API and webhooks](https://minuspod. app/docs/api- and- webhooks/)
-- Password auth, per- feed subscriber keys, and encrypted provider keys. [Security](https://minuspod.app/docs/security-and-storage/)
+- Manage feeds, episodes, patterns, and stats in a web UI that installs as an app. [Web interface](https://minuspod.app/docs/web-interface/)
+- Back up on a schedule, get notifications, and script it with a REST API. [API and webhooks](https://minuspod.app/docs/api-and-webhooks/)
+- Password auth, per-feed subscriber keys, and encrypted provider keys. [Security](https://minuspod.app/docs/security-and-storage/)
 
 ## How it works
 
