@@ -2,10 +2,9 @@
 
 import json
 from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from config import get_env_backed_int, get_env_backed_str
-from utils.time import ISO_FORMAT, utc_now
+from utils.time import ISO_FORMAT, resolve_display_timezone, utc_now
 
 
 def request_token_estimate(payload):
@@ -14,8 +13,8 @@ def request_token_estimate(payload):
 
 
 def daily_window(tz_name, now):
-    """(start of today, start of tomorrow) as UTC datetimes, from local midnight in `tz_name`."""
-    zone = ZoneInfo(tz_name)
+    """(start of today, start of tomorrow) as UTC datetimes, from local midnight in `tz_name` (UTC if invalid)."""
+    zone = resolve_display_timezone(tz_name)
     today = now.astimezone(zone).date()
     start = datetime.combine(today, time.min, tzinfo=zone)
     end = datetime.combine(today + timedelta(days=1), time.min, tzinfo=zone)
@@ -37,14 +36,15 @@ def manual_rate_limit_caps(credential_slot='primary'):
     now = utc_now()
     if keys is None:
         rpm = rpd = tpm = 0
-        tz_name = 'UTC'
     else:
         rpm, rpd, tpm = (get_env_backed_int(key, floor=0) for key in keys)
-        tz_name = get_env_backed_str(tz_key)
-    day_start, day_end = daily_window(tz_name, now)
+    day_since = day_reset_at = None
+    if rpd > 0:
+        day_start, day_reset_at = daily_window(get_env_backed_str(tz_key), now)
+        day_since = day_start.strftime(ISO_FORMAT)
     return {
         'rpm': rpm, 'rpd': rpd, 'tpm': tpm,
         'minute_since': (now - timedelta(seconds=60)).strftime(ISO_FORMAT),
-        'day_since': day_start.strftime(ISO_FORMAT),
-        'day_reset_at': day_end,
+        'day_since': day_since,
+        'day_reset_at': day_reset_at,
     }

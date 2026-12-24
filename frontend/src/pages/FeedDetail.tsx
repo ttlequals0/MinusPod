@@ -179,11 +179,13 @@ function FeedDetail() {
     enabled: !!slug,
   });
 
+  const isOneOffs = isOneOffsFeed(feed);
+
   // Shares the ['youtubeSettings'] cache with YouTubeFeedPanel.
   const { data: youtubeGlobals } = useQuery({
     queryKey: ['youtubeSettings'],
     queryFn: getYouTubeSettings,
-    enabled: isOneOffsFeed(feed),
+    enabled: isOneOffs,
   });
 
   // Prev/next nav across feeds (issue #417 follow-up). Reuse the dashboard's
@@ -466,8 +468,6 @@ function FeedDetail() {
       ? null
       : 'No run actions apply to this selection.';
   const isRecents = feed?.feedType === 'recents';
-  const isOneOffs = isOneOffsFeed(feed);
-
   const feedType = feed?.feedType;
   const sections = useMemo(() => [
     { value: 'episodes', label: 'Episodes' },
@@ -982,7 +982,7 @@ function FeedDetail() {
 
         {isOneOffs && slug && (
           <div className={`${subCard} p-3 sm:p-4 mb-4`}>
-            <AddOneOffRow slug={slug} disabled={IS_DEMO || youtubeGlobals?.enabled === false} youtubeOff={!IS_DEMO && youtubeGlobals?.enabled === false} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
+            <AddOneOffRow slug={slug} youtubeOff={youtubeGlobals?.enabled === false} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
           </div>
         )}
 

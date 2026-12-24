@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { updateFeed, type UpdateFeedPayload } from '../../api/feeds';
-import { getYouTubeSettings, YOUTUBE_KIND_LABELS, YOUTUBE_OFF_MESSAGE, type YouTubeSettings } from '../../api/youtube';
+import { getYouTubeSettings, YOUTUBE_KIND_LABELS, type YouTubeSettings } from '../../api/youtube';
 import { getErrorMessage } from '../../api/client';
 import { isOneOffsFeed, type Feed } from '../../api/types';
 import TabPanelCard from '../../components/TabPanelCard';
+import YouTubeOffNotice from '../../components/YouTubeOffNotice';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import { selectBase } from '../../components/fieldStyles';
 import ToggleSwitch from '../../components/ToggleSwitch';
@@ -139,7 +140,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
       >
         <div className="space-y-4">
           {globals?.enabled === false && (
-            <p className="text-xs text-muted-foreground">{YOUTUBE_OFF_MESSAGE}</p>
+            <YouTubeOffNotice id="youtube-feed-off" className="text-xs text-muted-foreground" />
           )}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">
             <span className={rowLabelTop}>{YOUTUBE_KIND_LABELS[feed.youtubeSourceKind ?? 'channel']}</span>

@@ -11,12 +11,12 @@ vi.mock('../../api/youtube', async (importOriginal) => ({
   addOneOff: (...args: unknown[]) => mockAddOneOff(...args),
 }));
 
-function renderRow(disabled = false, youtubeOff = false) {
+function renderRow(youtubeOff = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <AddOneOffRow slug="one-offs" disabled={disabled} youtubeOff={youtubeOff} />
+        <AddOneOffRow slug="one-offs" youtubeOff={youtubeOff} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -32,14 +32,14 @@ describe('AddOneOffRow', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
   });
 
-  it('disables the field and button when disabled', () => {
+  it('disables the field and button when YouTube is off', () => {
     renderRow(true);
     expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('shows the YouTube-off notice with a settings link and describes the field by it', () => {
-    renderRow(true, true);
+    renderRow(true);
     expect(screen.getByText(/YouTube feeds are turned off/)).toBeTruthy();
     const link = screen.getByRole('link', { name: 'Settings' });
     expect(link.getAttribute('href')).toBe('/settings#youtube');
@@ -47,11 +47,8 @@ describe('AddOneOffRow', () => {
     expect(input.getAttribute('aria-describedby')).toBe(screen.getByText(/YouTube feeds are turned off/).id);
   });
 
-  it('shows no notice when enabled or when disabled only for demo', () => {
-    const { unmount } = renderRow();
-    expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
-    unmount();
-    renderRow(true, false);
+  it('shows no notice when YouTube is on', () => {
+    renderRow();
     expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
   });
 

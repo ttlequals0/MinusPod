@@ -668,11 +668,10 @@ _HOLD_RELEASES = {
 }
 
 
-def _fingerprint_owner_index(pending, idx, current, last, action_map):
+def _fingerprint_owner_index(pending, idx, current, last, current_action, last_action, action_map):
     """Index of a later full fingerprint ad that overlaps a non-known remove and reaches into the keep before it."""
-    action = effective_resolved_action(current, action_map)
-    if action not in ('remove', 'beep') or is_known_ad(current) or not is_keep_like(
-            effective_resolved_action(last, action_map)):
+    action = current_action
+    if action not in ('remove', 'beep') or is_known_ad(current) or not is_keep_like(last_action):
         return None
     limit = min(current['end'], last['end'])
     for j in range(idx, len(pending)):
@@ -3446,7 +3445,8 @@ class AdDetector:
                 current_action = effective_resolved_action(current, action_map)
                 same_action = action_map is None or last_action == current_action
                 if not same_action:
-                    owner_idx = _fingerprint_owner_index(pending, idx, current, last, action_map)
+                    owner_idx = _fingerprint_owner_index(
+                        pending, idx, current, last, current_action, last_action, action_map)
                     if owner_idx is not None:
                         # The fingerprint ad contests the keep first, so the weaker remove is not carved to a tail.
                         pending.insert(idx - 1, pending.pop(owner_idx))

@@ -665,10 +665,7 @@ class StatsMixin:
     @staticmethod
     def _count_llm_daily_requests(conn, provider_key: str, credential_slot: str,
                                   since_iso: str) -> int:
-        """Requests that used daily quota: in flight, succeeded, or returned output before failing.
-
-        A finalized row counts once however many dispatches it made, since it returned work at most once.
-        """
+        """Requests using daily quota (in flight, succeeded, or output before failing); a finalized row counts once."""
         row = conn.execute(
             """SELECT COALESCE(SUM(CASE
                         WHEN finalized_at IS NULL THEN MAX(COALESCE(dispatch_count, 1), 1)

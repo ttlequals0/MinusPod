@@ -5,9 +5,10 @@ import { getErrorMessage } from '../../api/client';
 import { inputBase } from '../../components/fieldStyles';
 import { btnBase, btnPrimary } from '../../components/buttonStyles';
 import { rowLabelTop } from './OverrideRows';
+import { IS_DEMO } from '../../demo/flag';
 import YouTubeOffNotice from '../../components/YouTubeOffNotice';
 
-function AddOneOffRow({ slug, disabled, youtubeOff = false, title }: { slug: string; disabled: boolean; youtubeOff?: boolean; title?: string }) {
+function AddOneOffRow({ slug, youtubeOff, title }: { slug: string; youtubeOff: boolean; title?: string }) {
   const queryClient = useQueryClient();
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +25,8 @@ function AddOneOffRow({ slug, disabled, youtubeOff = false, title }: { slug: str
     onError: (err) => setError(getErrorMessage(err)),
   });
   const url = link.trim();
+  const disabled = IS_DEMO || youtubeOff;
+  const showOffNotice = youtubeOff && !IS_DEMO;
 
   return (
     <form
@@ -42,14 +45,14 @@ function AddOneOffRow({ slug, disabled, youtubeOff = false, title }: { slug: str
             disabled={disabled}
             placeholder="https://www.youtube.com/watch?v=..."
             aria-invalid={!!error}
-            aria-describedby={[youtubeOff ? `${fieldId}-off` : '', error ? `${fieldId}-error` : ''].filter(Boolean).join(' ') || undefined}
+            aria-describedby={[showOffNotice ? `${fieldId}-off` : '', error ? `${fieldId}-error` : ''].filter(Boolean).join(' ') || undefined}
             className={`${inputBase} flex-1 min-w-0`}
           />
           <button type="submit" disabled={disabled || mutation.isPending || !url} className={`${btnBase} ${btnPrimary}`}>
             {mutation.isPending ? 'Adding...' : 'Add'}
           </button>
         </div>
-        {youtubeOff && <YouTubeOffNotice id={`${fieldId}-off`} className="text-xs text-muted-foreground" />}
+        {showOffNotice && <YouTubeOffNotice id={`${fieldId}-off`} className="text-xs text-muted-foreground" />}
         {error && <p id={`${fieldId}-error`} role="alert" className="text-xs text-destructive">{error}</p>}
       </div>
     </form>

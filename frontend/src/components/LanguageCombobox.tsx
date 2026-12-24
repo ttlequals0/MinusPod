@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { WHISPER_LANGUAGES, labelForLanguage } from '../utils/whisperLanguages';
-import { useOutsideClick } from '../hooks/useOutsideClick';
+import { useComboboxNav } from '../hooks/useComboboxNav';
 import { inputBase } from './fieldStyles';
 
 interface LanguageComboboxProps {
@@ -28,12 +28,7 @@ function normalize(s: string) {
 }
 
 function LanguageCombobox({ id, value, onChange, className = '' }: LanguageComboboxProps) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [highlight, setHighlight] = useState(0);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, close, onKeyDown } = useComboboxNav();
 
   const display = labelForLanguage(value);
 
@@ -51,58 +46,14 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
 
   const canUseCustom = options.length === 0 && CUSTOM_CODE.test(query.trim());
 
-  useOutsideClick(rootRef, open, () => { setOpen(false); setQuery(''); }, { touch: false });
-
-  const [lastQuery, setLastQuery] = useState(query);
-  const [lastOpen, setLastOpen] = useState(open);
-  if (query !== lastQuery || open !== lastOpen) {
-    setLastQuery(query);
-    setLastOpen(open);
-    setHighlight(0);
-  }
-
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current.children[highlight] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [highlight, open]);
-
   const commit = (code: string) => {
     onChange(code.toLowerCase());
-    setOpen(false);
-    setQuery('');
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setOpen(true);
-      const max = options.length + (canUseCustom ? 1 : 0);
-      if (max === 0) return;
-      setHighlight((h) => (h + 1) % max);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setOpen(true);
-      const max = options.length + (canUseCustom ? 1 : 0);
-      if (max === 0) return;
-      setHighlight((h) => (h - 1 + max) % max);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (canUseCustom && highlight === options.length) {
-        commit(query.trim());
-      } else if (options[highlight]) {
-        commit(options[highlight].code);
-      }
-    } else if (e.key === 'Escape' || e.key === 'Tab') {
-      setOpen(false);
-      setQuery('');
-    }
+    close();
   };
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
       <input
-        ref={inputRef}
         id={id}
         type="text"
         role="combobox"
@@ -115,7 +66,13 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
           setOpen(true);
           setQuery(e.target.value);
         }}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => onKeyDown(e, {
+          count: options.length + (canUseCustom ? 1 : 0),
+          onEnter: (h) => {
+            if (canUseCustom && h === options.length) commit(query.trim());
+            else if (options[h]) commit(options[h].code);
+          },
+        })}
         className={`${inputBase} w-full`}
       />
       {open && (

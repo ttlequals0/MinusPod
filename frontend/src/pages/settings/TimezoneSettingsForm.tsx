@@ -8,24 +8,7 @@ import { btnLg, btnPrimary } from '../../components/buttonStyles';
 import { selectBase, labelBase } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { subCard } from '../../components/pageStyles';
-
-const FALLBACK_ZONES = [
-  'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
-  'America/Sao_Paulo', 'Europe/London', 'Europe/Berlin', 'Europe/Moscow',
-  'Asia/Kolkata', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland',
-];
-
-// Full IANA list where the runtime supports it (most modern browsers); a
-// short list otherwise. Avoids a TS lib bump for one optional API.
-function listTimezones(): string[] {
-  const supportedValuesOf = (Intl as { supportedValuesOf?: (key: string) => string[] })
-    .supportedValuesOf;
-  try {
-    return supportedValuesOf ? ['UTC', ...supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')] : FALLBACK_ZONES;
-  } catch {
-    return FALLBACK_ZONES;
-  }
-}
+import { listTimezones } from '../../utils/timezones';
 
 function TimezoneSettingsForm() {
   const queryClient = useQueryClient();

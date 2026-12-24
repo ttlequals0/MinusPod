@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import YouTubeFeedPanel from './YouTubeFeedPanel';
 import type { Feed } from '../../api/types';
@@ -47,11 +48,11 @@ function renderPanel(overrides: Partial<Feed> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <YouTubeFeedPanel feed={{ ...feed, ...overrides }} slug="yt" />
+      <MemoryRouter><YouTubeFeedPanel feed={{ ...feed, ...overrides }} slug="yt" /></MemoryRouter>
     </QueryClientProvider>,
   );
   return { ...view, client, rerenderFeed: (next: Feed) => view.rerender(
-    <QueryClientProvider client={client}><YouTubeFeedPanel feed={next} slug="yt" /></QueryClientProvider>,
+    <QueryClientProvider client={client}><MemoryRouter><YouTubeFeedPanel feed={next} slug="yt" /></MemoryRouter></QueryClientProvider>,
   ) };
 }
 
@@ -68,13 +69,13 @@ describe('YouTubeFeedPanel', () => {
   it('shows a notice only when YouTube feeds are turned off globally', async () => {
     mockEnabled = false;
     renderPanel();
-    expect(await screen.findByText('YouTube feeds are turned off in Settings.')).toBeTruthy();
+    expect(await screen.findByText(/YouTube feeds are turned off/)).toBeTruthy();
   });
 
   it('shows no notice when YouTube feeds are on', async () => {
     renderPanel();
     await screen.findByText('Delay');
-    expect(screen.queryByText('YouTube feeds are turned off in Settings.')).toBeNull();
+    expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
   });
 
   it('labels a single-video feed as Video', async () => {

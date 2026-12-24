@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import TimezoneCombobox, { listTimezones } from './TimezoneCombobox';
+import TimezoneCombobox from './TimezoneCombobox';
+import { listTimezones } from '../utils/timezones';
 
 const intl = Intl as unknown as { supportedValuesOf: (key: string) => string[] };
 const realSupported = intl.supportedValuesOf;

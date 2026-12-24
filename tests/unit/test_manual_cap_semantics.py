@@ -64,8 +64,8 @@ class TestDailyCountsReturnedWork:
     def test_reservation_ignores_rejected_rows_for_the_day(self, temp_db):
         for i in range(3):
             _row(temp_db, f'bad{i}', 10, state='failure', error_class='RateLimitError')
+        temp_db.set_setting('provider_requests_per_day', '1', is_default=False)
         caps = manual_rate_limit_caps('primary')
-        caps.update(rpm=0, rpd=1, tpm=0)
         first = temp_db.reserve_llm_attempt(
             provider_key='anthropic', credential_slot='primary', caps=caps, **_attempt())
         assert first['attempt_id'] is not None
@@ -114,6 +114,8 @@ class TestResetTimezone:
     def test_caps_use_each_slots_own_timezone(self, temp_db):
         temp_db.set_setting('secondary_provider_requests_per_day_reset_timezone', self.LA,
                             is_default=False)
+        temp_db.set_setting('secondary_provider_requests_per_day', '1', is_default=False)
+        temp_db.set_setting('provider_requests_per_day', '1', is_default=False)
         now = datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc)
         with patch('provider_budget.utc_now', return_value=now):
             secondary = manual_rate_limit_caps('secondary')
@@ -184,6 +186,9 @@ def _caps_patch(**caps):
         base = manual_rate_limit_caps(slot)
         base.update(rpm=0, rpd=0, tpm=0)
         base.update(caps)
+        if base['rpd'] > 0 and base['day_since'] is None:
+            start, base['day_reset_at'] = daily_window('UTC', utc_now())
+            base['day_since'] = start.strftime(ISO_FORMAT)
         return base
     return patch('rate_limit_hold.manual_rate_limit_caps', side_effect=fake)
 
