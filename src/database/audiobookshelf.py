@@ -51,22 +51,29 @@ class AudiobookshelfMixin:
             conn.execute("DELETE FROM abs_pushed")
             conn.execute("DELETE FROM abs_pending_trims")
 
-    def abs_record_pushed(self, slug: str, episode_ids: list[str], trim: bool = False) -> None:
-        """Remember the episodes as handed over; trim also queues the podcast's episode limit to be applied."""
+    def abs_record_existing(self, slug: str, episode_ids: list[str]) -> None:
+        """Skip future uploads without granting permission to trim these episodes."""
         now = utc_now_iso()
         with self.transaction(immediate=True) as conn:
             conn.executemany("INSERT OR IGNORE INTO abs_pushed (slug, episode_id, pushed_at) VALUES (?, ?, ?)",
                              [(slug, episode_id, now) for episode_id in episode_ids])
+
+    def abs_record_pushed(self, slug: str, episode_ids: list[str], trim: bool = False, *, sent_slug=None) -> None:
+        now = utc_now_iso()
+        with self.transaction(immediate=True) as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO abs_pushed (slug, episode_id, pushed_at, sent_slug) VALUES (?, ?, ?, ?)",
+                [(slug, episode_id, now, sent_slug or slug) for episode_id in episode_ids])
             if trim:
                 row = conn.execute("SELECT episode_ids FROM abs_pending_trims WHERE slug = ?", (slug,)).fetchone()
                 delivered = sorted({*(json.loads(row['episode_ids']) if row else ()), *episode_ids})
                 conn.execute("INSERT OR REPLACE INTO abs_pending_trims (slug, episode_ids) VALUES (?, ?)",
                              (slug, json.dumps(delivered)))
 
-    def abs_pushed_episode_ids(self, slug: str) -> set[str]:
-        """Ids of every episode of the podcast MinusPod handed over."""
-        rows = self.get_connection().execute("SELECT episode_id FROM abs_pushed WHERE slug = ?", (slug,)).fetchall()
-        return {row['episode_id'] for row in rows}
+    def abs_sent_keys(self, slug: str) -> set[tuple[str, str]]:
+        rows = self.get_connection().execute(
+            "SELECT sent_slug, episode_id FROM abs_pushed WHERE slug = ? AND sent_slug IS NOT NULL", (slug,))
+        return {(row['sent_slug'], row['episode_id']) for row in rows}
 
     def abs_pending_trims(self, kinds: list[str]) -> list[dict]:
         """Pending trims of live, synced podcasts of these feed kinds; episode_ids comes back as a set."""

@@ -1117,6 +1117,9 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._add_column_if_missing(
             conn, 'abs_podcasts', 'max_episodes_to_keep', 'INTEGER', self._get_table_columns(conn, 'abs_podcasts'))
+        # Older records also include episodes found in the library. Leave those unverified.
+        self._add_column_if_missing(
+            conn, 'abs_pushed', 'sent_slug', 'TEXT', self._get_table_columns(conn, 'abs_pushed'))
 
         # Ad patterns table columns
         ap_cols = self._get_table_columns(conn, 'ad_patterns')

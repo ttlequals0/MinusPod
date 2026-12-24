@@ -1076,6 +1076,7 @@ TABLE_DDL['abs_pushed'] = """CREATE TABLE IF NOT EXISTS abs_pushed (
     slug TEXT NOT NULL,
     episode_id TEXT NOT NULL,
     pushed_at TEXT NOT NULL,
+    sent_slug TEXT,
     PRIMARY KEY (slug, episode_id)
 )"""
 # Podcasts whose episode limit is still to be applied; episode_ids is the JSON list of episodes delivered since the last time.

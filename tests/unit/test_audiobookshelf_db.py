@@ -77,12 +77,13 @@ def test_record_pushed_is_idempotent_and_drop_podcast_can_keep_history(db):
 
 
 def test_pushed_episode_ids_are_listed_per_podcast(db):
-    assert db.abs_pushed_episode_ids('a') == set()
+    assert db.abs_sent_keys('a') == set()
     db.abs_record_pushed('a', ['e1', 'e2'])
     db.abs_record_pushed('b', ['e3'])
-    assert db.abs_pushed_episode_ids('a') == {'e1', 'e2'}
+    db.abs_record_existing('a', ['e3'])
+    assert db.abs_sent_keys('a') == {('a', 'e1'), ('a', 'e2')}
     db.abs_drop_podcast('a', with_pushed=True)
-    assert db.abs_pushed_episode_ids('a') == set()
+    assert db.abs_sent_keys('a') == set()
 
 
 def test_pending_trim_collects_episodes_resets_its_delay_and_goes_with_the_podcast(db):
