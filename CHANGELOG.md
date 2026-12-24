@@ -16,12 +16,14 @@ release notes.
 - Each one-off keeps its channel name. It shows on the episode row and reaches podcast apps as the episode author. **Prefix titles with the channel name** on the feed's YouTube tab (on by default) also puts the channel in front of the title.
 - An episode in the one-offs feed can be deleted from its row menu. This removes the episode with its audio, transcript and markers.
 - `POST /api/v1/youtube/one-offs` adds a link from a script. Episodes in API responses have an `author` field.
+- **Daily limit resets in**, under each provider's rate limits in Settings, sets the timezone whose midnight resets the requests per day limit. It was fixed at midnight UTC, which reopened the limit hours before a provider that resets at midnight Pacific. The default is still UTC (#1274).
 
 ### Changed
 
 - On the Add feed page, looking up a single YouTube video offers **Add to one-offs** beside **Create a feed for this video**.
 - The Add feed page says under its lookup box that a single video link can go to one-offs.
 - The address `one-offs` is reserved for this feed and cannot be chosen for a new feed.
+- With YouTube feeds turned off, the one-offs add box says so and links to the setting.
 
 ### Fixed
 
@@ -29,6 +31,8 @@ release notes.
 - When several of a sponsor's podcast patterns have the same confirmation count, the global pattern is promoted from the newest of them. It used to copy whichever one the database returned first, so the promoted text and duration could differ between otherwise identical runs.
 - An ad could stay in when a show outro pattern's estimated span ran over it. Against a full audio fingerprint match or a cross-fetch difference, the kept span now covers only the words the pattern matched.
 - A short piece left when a longer detection is split around kept audio is no longer rejected for its length. One episode kept the last 6.2 seconds of a 27-second ad this way.
+- Reaching a requests per minute or tokens per minute limit no longer restarts the episode. The call waits for the limit to clear, up to 60 seconds at a time and 5 minutes in total, then carries on. It used to pause the queue and start the episode again from the beginning, which repeated every request already made (#1273).
+- The requests per day limit counts only requests that returned work. Requests the provider rejected (429, 5xx, connection errors and timeouts) used to count too, so a burst of rejections could close the limit for the rest of the day (#1275).
 
 ## [2.105.8] - 2026-12-23
 
