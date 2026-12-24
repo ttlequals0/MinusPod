@@ -14,7 +14,7 @@ interface TimezoneComboboxProps {
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '_');
 
 function TimezoneCombobox({ id, value, onChange, describedBy, className = '' }: TimezoneComboboxProps) {
-  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, close, onKeyDown } = useComboboxNav();
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onKeyDown } = useComboboxNav();
 
   const zones = useMemo(() => listTimezones(), []);
   const options = useMemo(() => {
@@ -35,11 +35,13 @@ function TimezoneCombobox({ id, value, onChange, describedBy, className = '' }: 
         role="combobox"
         aria-expanded={open}
         aria-autocomplete="list"
-        aria-controls={id ? `${id}-listbox` : undefined}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && options[highlight] ? `${listId}-${highlight}` : undefined}
         aria-describedby={describedBy}
         value={open ? query : value}
         placeholder="Type a timezone"
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         onChange={(e) => {
           setOpen(true);
           setQuery(e.target.value);
@@ -54,13 +56,14 @@ function TimezoneCombobox({ id, value, onChange, describedBy, className = '' }: 
       {open && (
         <ul
           ref={listRef}
-          id={id ? `${id}-listbox` : undefined}
+          id={listId}
           role="listbox"
           className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
         >
           {options.map((zone, i) => (
             <li
               key={zone}
+              id={`${listId}-${i}`}
               role="option"
               aria-selected={zone === value}
               onMouseEnter={() => setHighlight(i)}
@@ -68,7 +71,7 @@ function TimezoneCombobox({ id, value, onChange, describedBy, className = '' }: 
                 e.preventDefault();
                 commit(zone);
               }}
-              className={`px-3 py-1.5 cursor-pointer text-sm ${
+              className={`flex items-center px-3 py-1.5 pointer-coarse:min-h-11 cursor-pointer text-sm break-all ${
                 i === highlight ? 'bg-secondary text-secondary-foreground' : 'text-foreground'
               } ${zone === value ? 'font-medium' : ''}`}
             >

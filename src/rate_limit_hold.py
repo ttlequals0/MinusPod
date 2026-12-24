@@ -407,9 +407,7 @@ def hold_message(hold_until: str | None, error) -> str:
 
 
 def rate_limit_hold_tick(db) -> None:
-    """Clear every pause marker (legacy and provider-scoped) whose reset
-    time has passed, firing one resumed event per marker actually cleared.
-    """
+    """Lift expired holds and daily holds whose in-flight requests freed quota."""
     _tick_one(db, None)
     for provider in _provider_hold_suffixes(db):
         _tick_one(db, provider)
@@ -417,15 +415,22 @@ def rate_limit_hold_tick(db) -> None:
 
 def _tick_one(db, provider_key: str | None) -> None:
     hold_until = get_hold_until(db, provider_key)
-    if not hold_until or hold_is_active(hold_until):
+    if not hold_until:
         return
+    if hold_is_active(hold_until):
+        if not provider_key or not _hold_is_manual(db, provider_key):
+            return
+        # An in-flight reservation can finalize as a rejection. Check the ledger without probing.
+        provider, slot = _split_suffix(provider_key)
+        if evaluate_provider_rate_limit(db, provider, slot) is not None:
+            return
     cleared, held_since = clear_hold_if_unchanged(db, hold_until, provider_key)
     if not cleared:
         return
     # A probe that moved the reset earlier can leave a streak claim past the hold's end.
     if provider_key and ':' in provider_key:
         db.clear_setting(_streak_setting_key(RATE_LIMIT_STREAK_UNTIL_KEY, *_split_suffix(provider_key)))
-    logger.info("Rate-limit hold: queue pause lifted after provider reset")
+    logger.info("Rate-limit hold: queue pause lifted")
     fire_queue_resumed_event(held_since=held_since)
 
 
@@ -575,6 +580,11 @@ def try_reserve_provider_request(db, provider_key: str,
     reset_at = None
     if result['attempt_id'] is None:
         reset_at = _cap_reset(result['blocked'], result['oldest'], caps)
+        if result['blocked'] == 'rpd' and _short_wait(reset_at) is not None:
+            # A minute window can extend past midnight.
+            latest = _tripped_cap_reset(db, provider_key, credential_slot).reset
+            if latest is not None:
+                reset_at = max(reset_at, _capped_reset(latest))
     return {'attempt_id': result['attempt_id'], 'blocked': result['blocked'],
             'reset_at': reset_at}
 
@@ -602,11 +612,11 @@ def reserve_provider_request(db, provider_key: str,
             return result['attempt_id'], None
         seconds = (_short_wait(result['reset_at'])
                    if wait is not None and result['blocked'] in ('rpm', 'tpm') else None)
-        # The reset has one-second resolution, so wait one second past it.
-        pause = None if seconds is None else seconds + 1.0
-        if pause is None or waited + pause > MANUAL_WAIT_TOTAL_SECONDS:
+        if seconds is None or waited >= MANUAL_WAIT_TOTAL_SECONDS:
             break
-        logger.info(f"Manual rate limit ({result['blocked']}): waiting {seconds:.0f}s "
+        # The ledger includes the boundary second. Recheck if the wait hits either ceiling.
+        pause = min(seconds + 1.0, MANUAL_WAIT_MAX_SECONDS, MANUAL_WAIT_TOTAL_SECONDS - waited)
+        logger.info(f"Manual rate limit ({result['blocked']}): waiting {pause:.0f}s "
                     f"on {provider_key}:{credential_slot}")
         if not wait(pause):
             break

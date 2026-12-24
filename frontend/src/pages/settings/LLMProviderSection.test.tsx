@@ -341,7 +341,7 @@ describe('LLMProviderSection: daily limit reset timezone', () => {
     renderSection();
     expect(screen.getAllByLabelText('Daily limit resets in').length).toBe(1);
     expect((screen.getByLabelText('Daily limit resets in') as HTMLInputElement).value).toBe('UTC');
-    expect(screen.getByText('The requests per day limit resets at midnight in this timezone.')).toBeTruthy();
+    expect(screen.getByText('The daily limit resets at local midnight.')).toBeTruthy();
   });
 
   it('renders a second field for the secondary slot with its own value', () => {

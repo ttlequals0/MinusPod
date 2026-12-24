@@ -165,7 +165,7 @@ function RateLimitFields({
             className="w-full sm:w-72"
           />
           <p id={`${idPrefix}RpdTimezoneHelp`} className="mt-1 text-sm text-muted-foreground">
-            The requests per day limit resets at midnight in this timezone.
+            The daily limit resets at local midnight.
           </p>
         </div>
         <div>
@@ -185,7 +185,7 @@ function RateLimitFields({
         </div>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        0 means no limit. Keeps requests under this account's rate limits, useful for free tiers.
+        0 means unlimited. At a minute limit, calls wait up to 5 minutes before the queue pauses.
       </p>
     </fieldset>
   );

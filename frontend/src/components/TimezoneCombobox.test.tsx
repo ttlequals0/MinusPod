@@ -61,6 +61,19 @@ describe('TimezoneCombobox', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('announces the active option and ignores Enter after dismissal', async () => {
+    const { input, onChange } = setup('Europe/Paris');
+    await userEvent.click(input);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(input.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id);
+    expect(input.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1].id);
+    await userEvent.keyboard('{Escape}{Enter}');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+    await userEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
   it('discards free text that is not an option on outside click', async () => {
     const { input, onChange } = setup('Europe/Paris');
     await userEvent.click(input);

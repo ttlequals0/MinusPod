@@ -1022,17 +1022,17 @@ A 429 never triggers failover: the rate-limit hold waits out the reset, since th
 
 ### Manual request-rate limits
 
-The rate-limit hold reacts to a 429 after it happens. Manual request-rate limits check recent ledger usage before a tracked call. They are best-effort: concurrent calls can pass the check together, and adapter-internal compatibility retries are not recorded as separate requests. Token limits use recorded usage, not a reservation for the next request, so a call can cross the configured limit. A manual per-day limit, or a per-minute limit that outlasts the in-place wait, pauses the queue exactly like a real 429 and resumes on its own. A manual hold clears only when its reset time passes. The usage probe never clears it early, because that probe sends a real request and would burn the quota the cap protects.
+MinusPod checks each provider account separately. Provider A and Provider B have separate limits even if they use the same service. Each tracked call reserves capacity before it starts.
 
-Limits are scoped to one provider account, meaning one credential slot on one provider type: Provider A and Provider B count separately even when both point at the same provider. Counting comes from the LLM call ledger:
+- **Requests per minute (RPM)** counts requests sent in the past 60 seconds, including compatibility retries.
+- **Tokens per minute (TPM)** counts input and output tokens for calls started in the past 60 seconds. While a call runs, MinusPod uses an estimate. A call can take usage over the limit.
+- **Requests per day (RPD)** resets at midnight in the timezone you choose (UTC by default). Each active call reserves a slot. Successes and calls that return output keep their slot. Other calls release it.
 
-- RPM: requests in the last 60 seconds against the per-minute cap.
-- TPM: input plus output tokens of finalized calls in the last 60 seconds against the tokens-per-minute cap.
-- RPD: requests since the last local midnight in the account's reset timezone (UTC by default) against the per-day cap. Only requests that returned work count: successes, answers cut off at the output limit, and requests still in flight. Rejected requests (429, 5xx, connection errors, timeouts) do not count.
+At a minute limit, the call waits up to 60 seconds at a time for up to 5 minutes. The episode keeps its progress.
 
-When a per-minute cap (RPM or TPM) is reached, the call waits in place, at most 60 seconds per wait and 5 minutes in total, then retries. The episode keeps its progress and the queue is not paused. If the cap is still reached after 5 minutes, or when the per-day cap is reached, that account's queue is paused. A per-minute pause lifts about 60 seconds after the oldest contributing call in the window. The per-day pause lifts at the next midnight in the reset timezone. When more than one cap is over, the later reset wins.
+If the wait expires or the account reaches its daily limit, MinusPod pauses that account's queue. It rechecks usage without a test request and resumes when all limits allow a call.
 
-The caps are all 0 (Default: 0, unlimited). Configure them under **Settings > AI and transcription > LLM provider**, or with `PUT /api/v1/settings/ad-detection`:
+Set each limit under **Settings > AI and transcription > LLM provider** or with `PUT /api/v1/settings/ad-detection`. The default of 0 means unlimited.
 
 - `providerRequestsPerMin`, `providerRequestsPerDay`, `providerTokensPerMin` - caps for the Provider A account (env `PROVIDER_REQUESTS_PER_MIN`, `PROVIDER_REQUESTS_PER_DAY`, `PROVIDER_TOKENS_PER_MIN`).
 - `secondaryProviderRequestsPerMin`, `secondaryProviderRequestsPerDay`, `secondaryProviderTokensPerMin` - caps for the Provider B account (env `SECONDARY_PROVIDER_REQUESTS_PER_MIN`, `SECONDARY_PROVIDER_REQUESTS_PER_DAY`, `SECONDARY_PROVIDER_TOKENS_PER_MIN`); aliases `providerBRequestsPerMin`, `providerBRequestsPerDay`, `providerBTokensPerMin`.

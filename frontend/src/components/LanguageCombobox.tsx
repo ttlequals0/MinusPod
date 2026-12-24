@@ -28,7 +28,7 @@ function normalize(s: string) {
 }
 
 function LanguageCombobox({ id, value, onChange, className = '' }: LanguageComboboxProps) {
-  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, close, onKeyDown } = useComboboxNav();
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onKeyDown } = useComboboxNav();
 
   const display = labelForLanguage(value);
 
@@ -59,9 +59,12 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
         role="combobox"
         aria-expanded={open}
         aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && (options[highlight] || canUseCustom) ? `${listId}-${highlight}` : undefined}
         value={open ? query : display}
         placeholder="Type a language or code"
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         onChange={(e) => {
           setOpen(true);
           setQuery(e.target.value);
@@ -78,6 +81,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
       {open && (
         <ul
           ref={listRef}
+          id={listId}
           role="listbox"
           className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
         >
@@ -87,6 +91,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
             return (
               <li
                 key={opt.code}
+                id={`${listId}-${i}`}
                 role="option"
                 aria-selected={selected}
                 onMouseEnter={() => setHighlight(i)}
@@ -105,6 +110,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
           })}
           {canUseCustom && (
             <li
+              id={`${listId}-${options.length}`}
               role="option"
               aria-selected={false}
               onMouseEnter={() => setHighlight(options.length)}

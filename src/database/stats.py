@@ -630,6 +630,11 @@ class StatsMixin:
         already met inside this transaction, else (None, None)."""
         if not caps:
             return None, None
+        day_since = caps.get('day_since')
+        if caps.get('rpd', 0) > 0 and day_since:
+            if self._count_llm_daily_requests(conn, provider_key, credential_slot,
+                                              day_since) >= caps['rpd']:
+                return 'rpd', None
         minute_since = caps.get('minute_since')
         if caps.get('rpm', 0) > 0 and minute_since:
             if self._count_llm_dispatches(conn, provider_key, credential_slot,
@@ -641,11 +646,6 @@ class StatsMixin:
                                     minute_since) >= caps['tpm']:
                 return 'tpm', self._oldest_llm_token_attempt(
                     conn, provider_key, credential_slot, minute_since)
-        day_since = caps.get('day_since')
-        if caps.get('rpd', 0) > 0 and day_since:
-            if self._count_llm_daily_requests(conn, provider_key, credential_slot,
-                                              day_since) >= caps['rpd']:
-                return 'rpd', None
         return None, None
 
     @staticmethod

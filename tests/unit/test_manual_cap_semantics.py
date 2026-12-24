@@ -14,7 +14,7 @@ from llm_client import LLMResponse, ProviderRateLimitedError
 from provider_budget import daily_window, manual_rate_limit_caps
 from rate_limit_hold import (
     MANUAL_WAIT_TOTAL_SECONDS, enforce_provider_rate_limit, evaluate_provider_rate_limit,
-    is_queue_paused, reserve_provider_request,
+    is_queue_paused, rate_limit_hold_tick, reserve_provider_request,
 )
 from utils import llm_call
 from utils.time import ISO_FORMAT, utc_now
@@ -82,6 +82,16 @@ class TestDailyCountsReturnedWork:
         _row(temp_db, 'cut', 10, state='failure', output_tokens=5,
              error_class='OutputTruncatedError')
         assert evaluate_provider_rate_limit(temp_db, 'anthropic', 'primary') is not None
+
+    def test_failed_reservation_releases_daily_hold(self, temp_db):
+        temp_db.set_setting('provider_requests_per_day', '1', is_default=False)
+        attempt, _ = reserve_provider_request(temp_db, 'anthropic', attempt=_attempt())
+        assert enforce_provider_rate_limit(temp_db, 'anthropic')
+        rate_limit_hold_tick(temp_db)
+        assert is_queue_paused(temp_db, 'anthropic')
+        temp_db.finalize_llm_attempt(attempt, state='failure', error_class='RateLimitError')
+        rate_limit_hold_tick(temp_db)
+        assert not is_queue_paused(temp_db, 'anthropic')
 
 
 class TestResetTimezone:
@@ -229,13 +239,13 @@ class TestPerMinuteCapWaitsInPlace:
             attempt_id, hold = reserve_provider_request(
                 temp_db, 'anthropic', 'primary', attempt=_attempt(), wait=wait)
         assert attempt_id is not None and hold is None
-        assert len(waits) == 1
+        assert len(waits) == 1 and 0 < waits[0] <= 60
         assert not is_queue_paused(temp_db, 'anthropic', 'primary')
 
     def test_rpd_still_holds_without_waiting(self, temp_db):
         _row(temp_db, 'ok', 10)
         waits = []
-        with _caps_patch(rpd=1):
+        with _caps_patch(rpd=1, rpm=1):
             attempt_id, hold = reserve_provider_request(
                 temp_db, 'anthropic', 'primary', attempt=_attempt(),
                 wait=lambda s: waits.append(s) or True)
@@ -251,7 +261,7 @@ class TestPerMinuteCapWaitsInPlace:
                 temp_db, 'anthropic', 'primary', attempt=_attempt(),
                 wait=lambda s: waits.append(s) or True)
         assert attempt_id is None and hold
-        assert sum(waits) <= MANUAL_WAIT_TOTAL_SECONDS + len(waits)
+        assert sum(waits) == MANUAL_WAIT_TOTAL_SECONDS
         assert len(waits) >= 2
         assert is_queue_paused(temp_db, 'anthropic', 'primary')
 

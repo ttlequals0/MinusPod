@@ -1,5 +1,4 @@
 """Shared LLM-call helper with retry, rate-limit, and auth-error handling."""
-import functools
 import logging
 import random
 import threading
@@ -333,8 +332,7 @@ def _call_with_request_dispatch(llm_client, llm_kwargs, model, *, phase_key,
         'timeout': timeout, 'route_phase': route_phase,
         'max_retries': max_retries,
         'database': db,
-        'reserve_request': functools.partial(
-            reserve_provider_request, wait=_sleep_before_retry),
+        'reserve_request': reserve_provider_request,
         'reservation_refused': _reservation_refused,
         'cancel_check': ctx.llm_cancel_check if ctx else lambda: None,
         'cancel_exceptions': ctx.llm_cancel_exceptions if ctx else (),

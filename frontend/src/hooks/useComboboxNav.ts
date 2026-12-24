@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useOutsideClick } from './useOutsideClick';
 
 interface KeyOptions {
@@ -10,6 +10,7 @@ interface KeyOptions {
 
 /** Open/query/highlight state, outside-click close, scroll-into-view and list keyboard navigation. */
 export function useComboboxNav() {
+  const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
@@ -35,7 +36,7 @@ export function useComboboxNav() {
     if (!open || !listRef.current) return;
     const el = listRef.current.children[highlight] as HTMLElement | undefined;
     el?.scrollIntoView?.({ block: 'nearest' });
-  }, [highlight, open]);
+  }, [highlight, open, query]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, { count, onEnter, homeEnd = false }: KeyOptions) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -50,7 +51,7 @@ export function useComboboxNav() {
     } else if (homeEnd && open && e.key === 'End') {
       e.preventDefault();
       setHighlight(Math.max(0, count - 1));
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && open) {
       e.preventDefault();
       onEnter(highlight);
     } else if (e.key === 'Escape' || e.key === 'Tab') {
@@ -58,5 +59,5 @@ export function useComboboxNav() {
     }
   };
 
-  return { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, close, onKeyDown };
+  return { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onKeyDown };
 }
