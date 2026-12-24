@@ -207,22 +207,22 @@ def _feed_json(client, slug):
 
 def test_feed_payload_carries_delete_rule_fields(client):
     _add_processed(client)
-    _db().create_podcast('example-podcast', 'https://example.com/feed.xml', 'Example')
-    _db().create_podcast('example-local', 'local://example-local', 'Example local', feed_type='local')
+    _db().create_podcast('delete-rule-podcast', 'https://example.com/feed.xml', 'Example')
+    _db().create_podcast('delete-rule-local', 'local://delete-rule-local', 'Example local', feed_type='local')
     try:
         oneoffs = _feed_json(client, SLUG)
         assert (oneoffs['ownsEpisodeRows'], oneoffs['bulkDeleteRemovesEpisodes']) == (True, True)
-        local = _feed_json(client, 'example-local')
+        local = _feed_json(client, 'delete-rule-local')
         assert (local['ownsEpisodeRows'], local['bulkDeleteRemovesEpisodes']) == (True, False)
-        subscribed = _feed_json(client, 'example-podcast')
+        subscribed = _feed_json(client, 'delete-rule-podcast')
         assert (subscribed['ownsEpisodeRows'], subscribed['bulkDeleteRemovesEpisodes']) == (False, False)
         listed = {f['slug']: f for f in client.get('/api/v1/feeds').get_json()['feeds']}
         assert listed[SLUG]['bulkDeleteRemovesEpisodes'] is True
-        assert listed['example-local']['ownsEpisodeRows'] is True
-        assert listed['example-podcast']['ownsEpisodeRows'] is False
+        assert listed['delete-rule-local']['ownsEpisodeRows'] is True
+        assert listed['delete-rule-podcast']['ownsEpisodeRows'] is False
     finally:
-        _db().delete_podcast('example-podcast')
-        _db().delete_podcast('example-local')
+        _db().delete_podcast('delete-rule-podcast')
+        _db().delete_podcast('delete-rule-local')
 
 
 def test_bulk_delete_branch_follows_the_predicate(client):
@@ -275,14 +275,14 @@ def test_marked_oneoff_is_deleted_when_processing_stops(client, cancel):
 
 
 def test_marked_episode_on_subscribed_feed_is_not_deleted(client):
-    _db().create_podcast('example-podcast', 'https://example.com/feed.xml', 'Example')
+    _db().create_podcast('delete-rule-podcast', 'https://example.com/feed.xml', 'Example')
     try:
-        _db().upsert_episode('example-podcast', 'a1b2c3d4e5f6', title='Ep', status='processed',
+        _db().upsert_episode('delete-rule-podcast', 'a1b2c3d4e5f6', title='Ep', status='processed',
                              original_url='https://example.com/a.mp3')
-        _end_marked_run('a1b2c3d4e5f6', cancel=False, slug='example-podcast')
-        assert _db().get_episode('example-podcast', 'a1b2c3d4e5f6') is not None
+        _end_marked_run('a1b2c3d4e5f6', cancel=False, slug='delete-rule-podcast')
+        assert _db().get_episode('delete-rule-podcast', 'a1b2c3d4e5f6') is not None
     finally:
-        _db().delete_podcast('example-podcast')
+        _db().delete_podcast('delete-rule-podcast')
 
 
 def test_episode_whose_mark_was_cleared_is_not_deleted(client):
@@ -323,13 +323,13 @@ def test_sweep_finishes_marks_left_idle_and_skips_active(client):
 
 
 def test_generic_bulk_delete_keeps_a_pending_hard_mark_on_a_busy_episode(client):
-    _db().create_podcast('example-local', 'local://example-local', 'Local', feed_type='local')
+    _db().create_podcast('delete-rule-local', 'local://delete-rule-local', 'Local', feed_type='local')
     try:
-        _db().upsert_episode('example-local', 'a1b2c3d4e5f6', title='Ep', status='failed')
-        _db().mark_episodes_for_deletion('example-local', ['a1b2c3d4e5f6'], removes_row=True)
-        resp = _bulk_delete(client, 'example-local', ['a1b2c3d4e5f6'])
+        _db().upsert_episode('delete-rule-local', 'a1b2c3d4e5f6', title='Ep', status='failed')
+        _db().mark_episodes_for_deletion('delete-rule-local', ['a1b2c3d4e5f6'], removes_row=True)
+        resp = _bulk_delete(client, 'delete-rule-local', ['a1b2c3d4e5f6'])
         assert resp.status_code == 200, resp.get_json()
-        episode = _db().get_episode('example-local', 'a1b2c3d4e5f6')
+        episode = _db().get_episode('delete-rule-local', 'a1b2c3d4e5f6')
         assert episode is not None and episode['deletion_requested_at'] is not None
     finally:
-        _db().delete_podcast('example-local')
+        _db().delete_podcast('delete-rule-local')
