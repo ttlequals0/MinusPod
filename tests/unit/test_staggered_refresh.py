@@ -17,12 +17,6 @@ def _iso_ago(seconds):
     return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).strftime(ISO_FORMAT)
 
 
-def _iso_ago_from(base, seconds):
-    # Anchor every row to one captured instant: re-reading the clock per row
-    # can reorder timestamps when the loop straddles a second boundary.
-    return (base - timedelta(seconds=seconds)).strftime(ISO_FORMAT)
-
-
 def _iso_ahead(seconds):
     return _iso_ago(-seconds)
 
@@ -57,15 +51,12 @@ class TestDueFeedSelection:
         assert set(due) == {'new-feed', 'old'}
 
     def test_limit_caps_the_batch_most_overdue_first(self, temp_db):
-        base = datetime.now(timezone.utc)
         for i in range(5):
             slug = f'feed-{i}'
             temp_db.create_podcast(slug, f'https://example.com/{i}.xml', title=slug)
             # Minutes apart: each stamp reads the clock, so a 1 s step can tie across a second boundary.
             temp_db.update_podcast(slug, last_refresh_attempt_at=_iso_ago(3600 + 60 * i),
                                    next_refresh_at=_iso_ago(2700 + 60 * i))
-            temp_db.update_podcast(slug, last_refresh_attempt_at=_iso_ago_from(base, 3600 + i),
-                                   next_refresh_at=_iso_ago_from(base, 2700 + i))
 
         assert temp_db.get_due_feed_slugs(limit=2) == ['feed-4', 'feed-3']
 

@@ -18,7 +18,7 @@ def test_inactive_when_toggle_off():
     assert pool.active is False
     assert pool.inactive_reason == 'disabled'
     assert pool.capacity == 0
-    assert pool.max_episodes == 2
+    assert pool.max_episodes == 1
     assert pool.chunk_workers(7) == 7
     with pool.slot():
         pass
@@ -30,7 +30,7 @@ def test_inactive_on_local_backend():
     pool = WhisperPool(read)
     assert pool.active is False
     assert pool.inactive_reason == 'local_backend'
-    assert pool.max_episodes == 2
+    assert pool.max_episodes == 1
 
 
 def test_active_exposes_capacity_and_episodes():

@@ -229,14 +229,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
 
     # The lane is fixed here, once, and bounds only that lane's runs.
     lane = lane or admission.resolve_admission_lane(slug, episode_id)
-    # Streaming JIT runs admit past the drainer slot (one extra lease): a play
-    # request must not wait minutes behind a classic run for its first audio.
-    # Every lease invariant is kept, and classic callers still pass the
-    # un-raised limit, so the pool's own concurrency is unchanged.
-    slot_limit = get_pool().max_episodes
-    if episode_row.get('reprocess_mode') == 'streaming':
-        slot_limit += 1
-    run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=slot_limit)
+    run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=get_pool().max_episodes)
     if not run_id:
         current = queue.get_current(lane)
         if current:

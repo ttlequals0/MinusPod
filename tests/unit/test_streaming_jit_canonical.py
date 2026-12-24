@@ -12,7 +12,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 from utils.episode_paths import episode_relative_path
 
-bootstrap('streaming_jit_canonical_', reset_storage=True)
+bootstrap('streaming_jit_canonical_')
 
 import streaming_jit  # noqa: E402
 from database import Database  # noqa: E402

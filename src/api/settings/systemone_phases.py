@@ -26,8 +26,7 @@ _REVIEW_ROUTING_KEYS = frozenset({
 
 
 def _validate_systemone_phase_enables(db, data, prospective_feed_modes=None):
-    all_settings = db.get_all_settings()
-    projected = {key: entry.get('value') for key, entry in all_settings.items()}
+    projected = {key: entry.get('value') for key, entry in db.get_all_settings().items()}
     field_map = {
         'llmProvider': 'llm_provider',
         'secondaryProviderEnabled': 'secondary_provider_enabled',
@@ -52,23 +51,14 @@ def _validate_systemone_phase_enables(db, data, prospective_feed_modes=None):
         'chaptersMode': 'chapters_mode',
         'patternCleanupEnabled': 'pattern_cleanup_enabled',
     }
-    touched = set()
     for payload_key, db_key in field_map.items():
         if payload_key not in data:
             continue
-        touched.add(db_key)
         value = data[payload_key]
         if payload_key in ('secondaryProviderEnabled', 'failoverLlmEnabled',
                            'chaptersEnabled', 'patternCleanupEnabled'):
             value = 'true' if value else 'false'
         projected[db_key] = value
-
-    # Seeded rows are shipped defaults, not operator choices: chapters ship
-    # enabled, and treating that as an active feature made every unrelated
-    # settings save fail for System One and TypeSafe primaries.
-    for flag in ('chapters_enabled', 'pattern_cleanup_enabled'):
-        if flag not in touched and all_settings.get(flag, {}).get('is_default'):
-            projected[flag] = None
 
     projected['llm_provider'] = get_effective_provider_from_snapshot(projected)
 

@@ -53,10 +53,7 @@ def test_capacity_reflects_settings_and_local_backend(app_client):
             body = app_client.get('/api/v1/settings/whisper/capacity').get_json()
         assert not health_probe.called
         assert body['active'] is False and body['inactiveReason'] == 'local_backend'
-        # The drainer admits max_episodes runs for local transcription too
-        # (streaming JIT claims the same slots), so effective tracks the
-        # configured value even while the pool is inactive.
-        assert body['maxEpisodes'] == {'configured': 2, 'effective': 2}
+        assert body['maxEpisodes']['effective'] == 1
     finally:
         # Restore defaults: this suite shares a DB with sibling test modules.
         app_client.put('/api/v1/settings/ad-detection', json={

@@ -8,7 +8,7 @@ import pytest
 
 from tests.app_bootstrap import bootstrap
 
-bootstrap('streaming_jit_run_', reset_storage=True)
+bootstrap('streaming_jit_run_')
 
 import streaming_jit  # noqa: E402
 from main_app import status_service  # noqa: E402

@@ -94,8 +94,7 @@ SEED_SNAPSHOT = {    '_review_prompt_migrated': 'true',
     'differential_fetch_mode': 'auto',
     'skip_second_pass': 'false',
     'transcript_differential_enabled': 'true',
-    # enable_ad_review is seeded by its own one-shot migration gate, not the
-    # generic seed pass, so it is absent from this snapshot.
+    'enable_ad_review': 'true',
     'keep_original_audio': 'true',
     'stream_jit_enabled': 'false',
     'stream_bitrate': '64k',

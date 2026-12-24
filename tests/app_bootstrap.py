@@ -31,13 +31,11 @@ _SRC_DIR = os.path.abspath(
 
 
 def bootstrap(prefix, secret_key='test-secret', passphrase=None,
-              reset_storage=False, model_env='test-model'):
+              model_env='test-model'):
     """Create a temp data dir and point the app singletons at it; returns the path.
 
     Env (SECRET_KEY, DATA_DIR, OPENAI_MODEL, optionally MINUSPOD_MASTER_PASSPHRASE)
     is set before any src import so import-time env reads see the test values.
-    reset_storage=True also clears the Storage singleton so the next Storage()
-    picks up the fresh data dir.
     """
     os.environ.setdefault('SECRET_KEY', secret_key)
     if passphrase is not None:
@@ -64,8 +62,6 @@ def bootstrap(prefix, secret_key='test-secret', passphrase=None,
     import storage as storage_mod
 
     database.Database._instance = None
-    if reset_storage:
-        storage_mod.Storage._instance = None
     storage_mod.Storage._instance = None
 
     atexit.register(shutil.rmtree, data_dir, ignore_errors=True)

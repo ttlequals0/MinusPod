@@ -2040,23 +2040,6 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             logger.error(f"env-backed settings migration failed: {e}")
 
-        # Seed any registry defaults still missing (idempotent). New settings
-        # added in upgrades must appear without a fresh database. Keys with an
-        # env var whose variable is unset are skipped: an absent row is the
-        # "unconfigured" state the runtime's env-then-default fallback and the
-        # config-transfer identity checks rely on.
-        from database.settings import SETTINGS_REGISTRY
-
-        def _seedable(key):
-            spec = SETTINGS_REGISTRY.get(key)
-            return not (spec is not None and spec.env
-                        and not os.environ.get(spec.env))
-
-        try:
-            self._seed_default_settings(conn, include=_seedable)
-        except Exception as e:
-            logger.error(f"settings seed pass failed: {e}")
-
         # Shipped prompts track the current default while the row is still
         # flagged is_default. Not in _seed_default_settings: that path returns
         # early on any database with podcasts in it.
@@ -5673,24 +5656,15 @@ class SchemaMixin(DeferredUpgradeMixin):
         if adopted:
             logger.info("Migration: replaced a saved copy of the old chapter prompt with the shipped default")
 
-    def _seed_default_settings(self, conn: 'sqlite3.Connection', include=None):
+    def _seed_default_settings(self, conn: 'sqlite3.Connection'):
         """Seed default settings from SETTINGS_REGISTRY.
 
         Every seeded key/value comes from SETTINGS_REGISTRY entries flagged
         ``seeded=True``, including env-var overrides (RETENTION_PERIOD, WHISPER_MODEL, ...).
-        ``include`` optionally filters keys by name (used by the boot pass to
-        leave env-configured keys absent while their variable is unset).
         """
         from database.settings import iter_seed_defaults
 
-        # Keys with their own one-shot migration gate: the gate decides what an
-        # existing database starts with (enable_ad_review stays off on upgrade
-        # even though the registry default is on); the generic pass must not
-        # pre-empt it.
-        gated = {'enable_ad_review'}
         for key, value in iter_seed_defaults():
-            if key in gated or (include is not None and not include(key)):
-                continue
             conn.execute(
                 """INSERT INTO settings (key, value, is_default) VALUES (?, ?, 1)
                    ON CONFLICT(key) DO NOTHING""",
