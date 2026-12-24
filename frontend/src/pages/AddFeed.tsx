@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router';
+import YouTubeOffNotice from '../components/YouTubeOffNotice';
 import { Check, Mic, Plus, Search as SearchIcon, UploadCloud } from 'lucide-react';
 import { useMutation, useQueryClient, useQuery, keepPreviousData } from '@tanstack/react-query';
 import { getErrorMessage } from '../api/client';
@@ -828,10 +829,7 @@ function AddFeed() {
             <p id="podcast-url-feedback" className="mt-1 text-sm text-warning">{urlValidation.warning}</p>
           )}
           {(showYoutubeDisabled || oneOffDisabled) && (
-            <p id="youtube-disabled" className="mt-1 text-sm text-warning">
-              YouTube feeds are turned off. Enable them in{' '}
-              <Link to="/settings#youtube" className="underline">Settings</Link>.
-            </p>
+            <YouTubeOffNotice id="youtube-disabled" className="mt-1 text-sm text-warning" />
           )}
         </div>
 

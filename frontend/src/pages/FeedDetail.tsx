@@ -982,7 +982,7 @@ function FeedDetail() {
 
         {isOneOffs && slug && (
           <div className={`${subCard} p-3 sm:p-4 mb-4`}>
-            <AddOneOffRow slug={slug} disabled={IS_DEMO || youtubeGlobals?.enabled === false} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
+            <AddOneOffRow slug={slug} disabled={IS_DEMO || youtubeGlobals?.enabled === false} youtubeOff={!IS_DEMO && youtubeGlobals?.enabled === false} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
           </div>
         )}
 

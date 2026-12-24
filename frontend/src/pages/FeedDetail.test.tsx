@@ -807,6 +807,7 @@ describe('FeedDetail: add one-off row', () => {
     renderFeedDetail(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }));
     const input = await screen.findByLabelText('Add a YouTube link') as HTMLInputElement;
     await waitFor(() => expect(input.disabled).toBe(true));
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings#youtube');
   });
 
   it('is absent on a channel feed and an RSS feed', async () => {

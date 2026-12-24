@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,11 +11,13 @@ vi.mock('../../api/youtube', async (importOriginal) => ({
   addOneOff: (...args: unknown[]) => mockAddOneOff(...args),
 }));
 
-function renderRow(disabled = false) {
+function renderRow(disabled = false, youtubeOff = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <AddOneOffRow slug="one-offs" disabled={disabled} />
+      <MemoryRouter>
+        <AddOneOffRow slug="one-offs" disabled={disabled} youtubeOff={youtubeOff} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { ...view, client };
@@ -33,6 +36,23 @@ describe('AddOneOffRow', () => {
     renderRow(true);
     expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the YouTube-off notice with a settings link and describes the field by it', () => {
+    renderRow(true, true);
+    expect(screen.getByText(/YouTube feeds are turned off/)).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Settings' });
+    expect(link.getAttribute('href')).toBe('/settings#youtube');
+    const input = screen.getByLabelText('Add a YouTube link');
+    expect(input.getAttribute('aria-describedby')).toBe(screen.getByText(/YouTube feeds are turned off/).id);
+  });
+
+  it('shows no notice when enabled or when disabled only for demo', () => {
+    const { unmount } = renderRow();
+    expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
+    unmount();
+    renderRow(true, false);
+    expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
   });
 
   it('adds a link, clears the field and refreshes the feed queries', async () => {

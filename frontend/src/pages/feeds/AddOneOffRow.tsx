@@ -5,8 +5,9 @@ import { getErrorMessage } from '../../api/client';
 import { inputBase } from '../../components/fieldStyles';
 import { btnBase, btnPrimary } from '../../components/buttonStyles';
 import { rowLabelTop } from './OverrideRows';
+import YouTubeOffNotice from '../../components/YouTubeOffNotice';
 
-function AddOneOffRow({ slug, disabled, title }: { slug: string; disabled: boolean; title?: string }) {
+function AddOneOffRow({ slug, disabled, youtubeOff = false, title }: { slug: string; disabled: boolean; youtubeOff?: boolean; title?: string }) {
   const queryClient = useQueryClient();
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -41,13 +42,14 @@ function AddOneOffRow({ slug, disabled, title }: { slug: string; disabled: boole
             disabled={disabled}
             placeholder="https://www.youtube.com/watch?v=..."
             aria-invalid={!!error}
-            aria-describedby={error ? `${fieldId}-error` : undefined}
+            aria-describedby={[youtubeOff ? `${fieldId}-off` : '', error ? `${fieldId}-error` : ''].filter(Boolean).join(' ') || undefined}
             className={`${inputBase} flex-1 min-w-0`}
           />
           <button type="submit" disabled={disabled || mutation.isPending || !url} className={`${btnBase} ${btnPrimary}`}>
             {mutation.isPending ? 'Adding...' : 'Add'}
           </button>
         </div>
+        {youtubeOff && <YouTubeOffNotice id={`${fieldId}-off`} className="text-xs text-muted-foreground" />}
         {error && <p id={`${fieldId}-error`} role="alert" className="text-xs text-destructive">{error}</p>}
       </div>
     </form>
