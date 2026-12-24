@@ -567,10 +567,7 @@ def _short_wait(reset_at: datetime) -> float | None:
 def try_reserve_provider_request(db, provider_key: str,
                                  credential_slot: str = 'primary', *,
                                  attempt: dict) -> dict:
-    """One reservation try: {'attempt_id', 'blocked', 'reset_at'}; records no hold.
-
-    attempt_id is None when the cap named by `blocked` refused the request; counting and reserving share one transaction.
-    """
+    """One reservation try that records no hold: attempt_id is None when the cap named by `blocked` refused it."""
     caps = manual_rate_limit_caps(credential_slot)
     result = db.reserve_llm_attempt(provider_key=provider_key,
                                     credential_slot=credential_slot,
@@ -655,15 +652,7 @@ def _tripped_cap_reset(db, provider_key: str, credential_slot: str) -> _TrippedC
 
 def evaluate_provider_rate_limit(db, provider_key: str,
                                  credential_slot: str = 'primary') -> str | None:
-    """Reset time when (provider_key, credential_slot) is at or over its
-    manual RPM/RPD/TPM cap, else None (no side effects).
-
-    RPM counts SDK dispatches in the last 60s, TPM reserved-or-actual tokens
-    over the same window; RPD counts requests that returned work since local
-    midnight in the slot's reset timezone. Returns the latest reset of
-    whichever caps trip; a 0 limit is disabled. This is the pre-start
-    check: reserve_provider_request enforces caps against concurrent workers.
-    """
+    """Latest reset among the manual caps this slot is at or over, else None; the side-effect-free pre-start check."""
     reset = _tripped_cap_reset(db, provider_key, credential_slot).reset
     return None if reset is None else _capped_reset_iso(reset)
 
