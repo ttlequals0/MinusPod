@@ -8,7 +8,7 @@ import { rowLabelTop } from './OverrideRows';
 import { IS_DEMO } from '../../demo/flag';
 import YouTubeOffNotice from '../../components/YouTubeOffNotice';
 
-function AddOneOffRow({ slug, youtubeOff, title }: { slug: string; youtubeOff: boolean; title?: string }) {
+function AddOneOffRow({ slug, youtubeOff, pending = false, title }: { slug: string; youtubeOff: boolean; pending?: boolean; title?: string }) {
   const queryClient = useQueryClient();
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +25,8 @@ function AddOneOffRow({ slug, youtubeOff, title }: { slug: string; youtubeOff: b
     onError: (err) => setError(getErrorMessage(err)),
   });
   const url = link.trim();
-  const disabled = IS_DEMO || youtubeOff;
+  // Until the YouTube setting has loaded, a submit could reach a server that has YouTube off.
+  const disabled = IS_DEMO || youtubeOff || pending;
   const showOffNotice = youtubeOff && !IS_DEMO;
 
   return (

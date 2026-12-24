@@ -11,12 +11,12 @@ vi.mock('../../api/youtube', async (importOriginal) => ({
   addOneOff: (...args: unknown[]) => mockAddOneOff(...args),
 }));
 
-function renderRow(youtubeOff = false) {
+function renderRow(youtubeOff = false, pending = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <AddOneOffRow slug="one-offs" youtubeOff={youtubeOff} />
+        <AddOneOffRow slug="one-offs" youtubeOff={youtubeOff} pending={pending} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -36,6 +36,12 @@ describe('AddOneOffRow', () => {
     renderRow(true);
     expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('disables the field without a notice while the YouTube setting loads', () => {
+    renderRow(false, true);
+    expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
   });
 
   it('shows the YouTube-off notice with a settings link and describes the field by it', () => {

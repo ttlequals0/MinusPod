@@ -596,11 +596,7 @@ def hold_for_manual_cap(db, provider_key: str, credential_slot: str,
 def reserve_provider_request(db, provider_key: str,
                              credential_slot: str = 'primary', *,
                              attempt: dict, wait=None) -> tuple[str | None, str | None]:
-    """Take one request slot; returns (attempt_id, hold_until), attempt_id None when a cap refused and a hold was recorded.
-
-    A per-minute refusal resetting within MANUAL_WAIT_MAX_SECONDS is first waited out via `wait(seconds)`
-    (False gives up), for at most MANUAL_WAIT_TOTAL_SECONDS.
-    """
+    """Take one request slot, waiting out short per-minute refusals via `wait`; attempt_id is None once a hold is recorded."""
     waited = 0.0
     while True:
         result = try_reserve_provider_request(
@@ -609,14 +605,15 @@ def reserve_provider_request(db, provider_key: str,
             return result['attempt_id'], None
         seconds = (_short_wait(result['reset_at'])
                    if wait is not None and result['blocked'] in ('rpm', 'tpm') else None)
-        if seconds is None or waited + seconds > MANUAL_WAIT_TOTAL_SECONDS:
+        # The reset has one-second resolution, so wait one second past it.
+        pause = None if seconds is None else seconds + 1.0
+        if pause is None or waited + pause > MANUAL_WAIT_TOTAL_SECONDS:
             break
         logger.info(f"Manual rate limit ({result['blocked']}): waiting {seconds:.0f}s "
                     f"on {provider_key}:{credential_slot}")
-        # The reset has one-second resolution, so wait one second past it.
-        if not wait(seconds + 1.0):
+        if not wait(pause):
             break
-        waited += seconds + 1.0
+        waited += pause
     return None, hold_for_manual_cap(db, provider_key, credential_slot,
                                      result['blocked'],
                                      result['reset_at'].strftime(ISO_FORMAT))

@@ -182,7 +182,7 @@ function FeedDetail() {
   const isOneOffs = isOneOffsFeed(feed);
 
   // Shares the ['youtubeSettings'] cache with YouTubeFeedPanel.
-  const { data: youtubeGlobals } = useQuery({
+  const { data: youtubeGlobals, isPending: youtubeGlobalsPending } = useQuery({
     queryKey: ['youtubeSettings'],
     queryFn: getYouTubeSettings,
     enabled: isOneOffs,
@@ -982,7 +982,7 @@ function FeedDetail() {
 
         {isOneOffs && slug && (
           <div className={`${subCard} p-3 sm:p-4 mb-4`}>
-            <AddOneOffRow slug={slug} youtubeOff={youtubeGlobals?.enabled === false} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
+            <AddOneOffRow slug={slug} youtubeOff={youtubeGlobals?.enabled === false} pending={youtubeGlobalsPending} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
           </div>
         )}
 
