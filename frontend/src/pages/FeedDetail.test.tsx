@@ -850,7 +850,7 @@ describe('FeedDetail: add one-off row', () => {
 });
 
 describe('FeedDetail: one-offs bulk hard delete', () => {
-  it('deletes discovered and completed episodes and keeps only failed IDs selected for retry', async () => {
+  it('sends one bulk delete request and keeps skipped IDs selected for retry', async () => {
     const user = userEvent.setup();
     mockYoutubeEnabled = true;
     const oneOffFeed = makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' });
@@ -859,10 +859,10 @@ describe('FeedDetail: one-offs bulk hard delete', () => {
       { id: 'ep-2', title: 'Running one', published: '2026-10-09T00:00:00Z', status: 'completed', jobState: 'idle' },
       { id: 'ep-3', title: 'Failing one', published: '2026-10-08T00:00:00Z', status: 'completed', jobState: 'idle' },
     ];
-    mockDeleteFeedEpisode
-      .mockResolvedValueOnce({ pending: false })
-      .mockResolvedValueOnce({ pending: true })
-      .mockRejectedValueOnce(new Error('Permission denied'));
+    mockBulkEpisodeAction.mockResolvedValue({
+      queued: 2, skipped: 1, freedMb: 0, errors: [],
+      skippedEpisodes: [{ episodeId: 'ep-3', reason: 'Already processing' }],
+    });
 
     renderFeedDetail(oneOffFeed, eps);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all on page' }));
@@ -877,19 +877,15 @@ describe('FeedDetail: one-offs bulk hard delete', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete 3 episodes' }));
 
     await waitFor(() => {
-      expect(mockDeleteFeedEpisode).toHaveBeenCalledTimes(3);
+      expect(mockBulkEpisodeAction).toHaveBeenCalledTimes(1);
     });
-    expect(mockDeleteFeedEpisode).toHaveBeenCalledWith('test-feed', 'ep-1');
-    expect(mockDeleteFeedEpisode).toHaveBeenCalledWith('test-feed', 'ep-2');
-    expect(mockDeleteFeedEpisode).toHaveBeenCalledWith('test-feed', 'ep-3');
-    expect(mockBulkEpisodeAction).not.toHaveBeenCalled();
+    expect(mockBulkEpisodeAction).toHaveBeenCalledWith('test-feed', ['ep-1', 'ep-2', 'ep-3'], 'delete');
+    expect(mockDeleteFeedEpisode).not.toHaveBeenCalled();
 
     const resultDialog = await screen.findByRole('dialog', { name: 'Bulk action complete' });
-    expect(within(resultDialog).getByText('Actioned').previousElementSibling?.textContent).toBe('1');
+    expect(within(resultDialog).getByText('Actioned').previousElementSibling?.textContent).toBe('2');
     expect(within(resultDialog).getByText('Skipped').previousElementSibling?.textContent).toBe('1');
     expect(within(resultDialog).getByText('Episodes already queued or processing were skipped.')).toBeTruthy();
-    expect(within(resultDialog).getByText('1 error(s)')).toBeTruthy();
-    expect(within(resultDialog).getByText('Permission denied')).toBeTruthy();
     await user.click(within(resultDialog).getByRole('button', { name: 'Close' }));
 
     expect(screen.getByText('1 episode selected')).toBeTruthy();

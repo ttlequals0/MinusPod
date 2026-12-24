@@ -13,7 +13,7 @@ from config import (
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
-from database.podcasts import is_local_feed, is_youtube_feed
+from database.podcasts import is_local_feed, is_oneoffs_feed, is_youtube_feed
 from ad_validator import user_trimmed_keep_ranges
 from audio_processor import AudioProcessor
 from cancel import request_cancellation, wait_for_cancellation
@@ -400,6 +400,37 @@ def bulk_episode_action(slug):
                                                     extra_columns=user_request_columns(mode))
             if queued:
                 enqueue_ids = eligible_ids
+
+    elif action == 'delete' and is_oneoffs_feed(podcast):
+        eligible_ids = [episode_id for episode_id in episode_ids if episode_id in episodes_by_id]
+        skipped += len(episode_ids) - len(eligible_ids)
+        if eligible_ids:
+            try:
+                active = db.mark_episodes_for_deletion(slug, eligible_ids)
+                busy = set(active['processing']) | set(active['uploading'])
+                for episode_id in active['processing']:
+                    if not request_cancellation(slug, episode_id):
+                        db.clear_episode_deletion_requests(slug, [episode_id])
+                for episode_id in eligible_ids:
+                    if episode_id in busy:
+                        skipped += 1
+                        skipped_episodes.append({
+                            'episodeId': episode_id,
+                            'reason': 'Already processing',
+                        })
+                ready_ids = [episode_id for episode_id in eligible_ids if episode_id not in busy]
+                if ready_ids:
+                    queued = db.delete_episode_rows(slug, ready_ids, storage)
+                    status_service = get_status_service()
+                    for episode_id in ready_ids:
+                        status_service.remove_queued_episode(slug, episode_id)
+                    from api.local_episodes import _rebuild
+                    from main_app.feeds import invalidate_feed_cache
+                    _rebuild(slug, podcast=podcast)
+                    invalidate_feed_cache()
+            except Exception as e:
+                logger.error(f"Bulk delete error for {slug}: {e}")
+                errors.append('bulk delete failed')
 
     elif action == 'delete':
         # Collect eligible IDs, let delete_episodes handle batching

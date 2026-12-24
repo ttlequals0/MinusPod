@@ -20,6 +20,7 @@ release notes.
 
 ### Changed
 
+- On the One-offs feed, the bulk `delete` action of `POST /api/v1/feeds/{slug}/episodes/bulk` removes files and episode rows in one request, so **Delete selected** no longer sends one request per episode.
 - The One-offs feed hides unused refresh controls, deletes files on bulk **Delete selected**, and shows the channel name on episode pages.
 - Notification timezone settings now use the searchable timezone picker. Both pickers open on the current choice, support Home and End, and close on outside taps.
 - First-time setup stacks the encryption key copy button on phones, keeps blocked-option warnings readable, adds a Culvert retry button, and shows busy labels while finishing.

@@ -13878,6 +13878,10 @@ paths:
         selected episodes even on a pass-through feed, and clear their own
         pass-through flag. `reprocess_llm` skips episodes with no saved Whisper
         transcript, including those that only have a publisher transcript.
+        On the YouTube One-offs feed, `delete` removes the files and the episode
+        rows for every listed episode in one request, whatever its status. An
+        episode that is processing or uploading is skipped, and a processing
+        episode is also told to stop.
       operationId: bulkEpisodeAction
       parameters:
         - $ref: '#/components/parameters/slug'

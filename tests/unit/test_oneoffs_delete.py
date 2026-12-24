@@ -140,3 +140,41 @@ def test_deleted_then_readded_is_new(client):
     assert _queue_rows(episode_id) == 0
     queue_for_processing(_db(), _db().get_episode(SLUG, episode_id), podcast)
     assert _queue_rows(episode_id) == 1
+
+
+def _bulk_delete(client, slug, ids):
+    return client.post(f'/api/v1/feeds/{slug}/episodes/bulk',
+                       json={'episodeIds': ids, 'action': 'delete'}, headers=_csrf(client))
+
+
+def test_bulk_delete_removes_oneoff_rows_and_skips_unknown(client):
+    first = _add_processed(client, 'aaaaaaaaaaa')
+    second = _add_processed(client, 'bbbbbbbbbbb')
+    resp = _bulk_delete(client, SLUG, [first, second, 'a1b2c3d4e5f6'])
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['queued'] == 2
+    assert body['skipped'] == 1
+    assert body['errors'] == []
+    assert _db().get_episode(SLUG, first) is None
+    assert _db().get_episode(SLUG, second) is None
+
+
+def test_bulk_delete_skips_processing_oneoff(client):
+    busy = _add_processed(client, 'aaaaaaaaaaa')
+    idle = _add_processed(client, 'bbbbbbbbbbb')
+    from processing_queue import ProcessingQueue
+    queue = ProcessingQueue()
+    run_id = queue.acquire(SLUG, busy)
+    assert run_id
+    try:
+        resp = _bulk_delete(client, SLUG, [busy, idle])
+    finally:
+        queue.release(run_id, 'interrupted')
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['queued'] == 1
+    assert body['skipped'] == 1
+    assert body['skippedEpisodes'] == [{'episodeId': busy, 'reason': 'Already processing'}]
+    assert _db().get_episode(SLUG, busy) is not None
+    assert _db().get_episode(SLUG, idle) is None

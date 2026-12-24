@@ -3,7 +3,7 @@ import { Pencil, Search, Trash2, X } from 'lucide-react';
 import ActionToastStack from '../components/ActionToastStack';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getFeed, feedsQueryOptions, getEpisodes, refreshFeed, updateFeed, bulkEpisodeAction, BulkAction, UpdateFeedPayload, deleteFeed, deleteFeedEpisode, setEpisodesPassthrough } from '../api/feeds';
+import { getFeed, feedsQueryOptions, getEpisodes, refreshFeed, updateFeed, bulkEpisodeAction, BulkAction, UpdateFeedPayload, deleteFeed, setEpisodesPassthrough } from '../api/feeds';
 import type { EpisodeSelection } from '../api/feeds';
 import { isOneOffsFeed, type BulkActionResult } from '../api/types';
 import { getErrorMessage, jobStateOf } from '../api/client';
@@ -325,14 +325,26 @@ function FeedDetail() {
               .map(ep => ep.id)
           : Array.from(effectiveSelectedIds),
         action),
-    onSuccess: (result: BulkActionResult, _variables, context: { ids: string[] } | undefined) => {
+    onSuccess: (result: BulkActionResult, variables, context: { ids: string[] } | undefined) => {
       setBulkResult(result);
       const skippedIds = new Set(
         (result.skippedEpisodes ?? []).map((item) => item.episodeId));
       applyEpisodeJobState(
         queryClient, slug!, (context?.ids ?? []).filter(id => !skippedIds.has(id)),
         jobStateOf(result));
-      clearSelection();
+      if (isOneOffs && variables.action === 'delete') {
+        setShowBulkDeleteConfirm(false);
+        if (skippedIds.size > 0) {
+          setSelectedScope(selectionScope);
+          setSelectedIds(skippedIds);
+          setSelectionAnchor(null);
+        } else {
+          clearSelection();
+        }
+        queryClient.invalidateQueries({ queryKey: ['feeds'] });
+      } else {
+        clearSelection();
+      }
       queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
       queryClient.invalidateQueries({ queryKey: ['feed', slug] });
     },
@@ -348,51 +360,6 @@ function FeedDetail() {
     onError: (err) => {
       setShowBulkDeleteConfirm(false);
       setActionError(getErrorMessage(err, 'Could not apply that action.'));
-    },
-  });
-
-  const bulkHardDeleteMutation = useMutation({
-    mutationFn: async (ids: string[]) => {
-      const results = await Promise.allSettled(ids.map((id) => deleteFeedEpisode(slug!, id)));
-      let deleted = 0;
-      const skippedEpisodes: { episodeId: string; reason: string }[] = [];
-      const failedIds: string[] = [];
-      const errors: string[] = [];
-      results.forEach((res, idx) => {
-        const episodeId = ids[idx];
-        if (res.status === 'fulfilled') {
-          if (res.value.pending) skippedEpisodes.push({ episodeId, reason: 'Already processing' });
-          else deleted += 1;
-        } else {
-          failedIds.push(episodeId);
-          errors.push(getErrorMessage(res.reason, 'Could not delete episode.'));
-        }
-      });
-      return { deleted, skippedEpisodes, failedIds, errors };
-    },
-    onSuccess: ({ deleted, skippedEpisodes, failedIds, errors }) => {
-      setShowBulkDeleteConfirm(false);
-      setBulkResult({
-        queued: deleted,
-        skipped: skippedEpisodes.length,
-        freedMb: 0,
-        errors,
-        ...(skippedEpisodes.length > 0 ? { skippedEpisodes } : {}),
-      });
-      if (failedIds.length > 0) {
-        setSelectedScope(selectionScope);
-        setSelectedIds(new Set(failedIds));
-        setSelectionAnchor(null);
-      } else {
-        clearSelection();
-      }
-      queryClient.invalidateQueries({ queryKey: ['feeds'] });
-      queryClient.invalidateQueries({ queryKey: ['feed', slug] });
-      queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
-    },
-    onError: (err) => {
-      setShowBulkDeleteConfirm(false);
-      setActionError(getErrorMessage(err, 'Could not delete selected episodes.'));
     },
   });
 
@@ -496,7 +463,7 @@ function FeedDetail() {
     else bulkMutation.mutate({ action });
   };
   const selectionOverLimit = effectiveSelectedIds.size > 500;
-  const isBulkDeleting = bulkMutation.isPending || bulkHardDeleteMutation.isPending;
+  const isBulkDeleting = bulkMutation.isPending;
   const selectionBusy = isBulkDeleting || passthroughMutation.isPending || selectionOverLimit;
   const selectionTruncated = matchedSelection?.scope === selectionScope && matchedSelection.truncated;
   // Keyed on jobState, not status: the run buttons key on jobState too, so the
@@ -1132,9 +1099,7 @@ function FeedDetail() {
               </button>
               <DemoDisabled>
                 <button
-                  onClick={() => isOneOffs
-                    ? bulkHardDeleteMutation.mutate(Array.from(effectiveSelectedIds))
-                    : bulkMutation.mutate({ action: 'delete' })}
+                  onClick={() => bulkMutation.mutate({ action: 'delete' })}
                   disabled={isBulkDeleting || passthroughMutation.isPending || selectionOverLimit}
                   className={`${dialogFooterBtn} ${btnDestructive} max-sm:flex-1`}
                 >

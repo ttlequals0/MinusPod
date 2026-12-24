@@ -161,6 +161,7 @@ Key endpoints:
   - The `selection` array contains `id`, `status`, `jobState`, `titleSkipped`, `descriptionSkipped` and `durationSkipped`. `episodes` is empty.
   - Pagination is ignored. Bulk actions still accept at most 500 episode IDs.
 - `POST /api/v1/feeds/{slug}/episodes/bulk` - Bulk episode actions (process, reprocess, reprocess_full, reprocess_llm, delete)
+  - On the One-offs feed, `delete` removes the files and the episode rows for every listed episode, whatever its status. An episode that is processing or uploading is reported in `skippedEpisodes` and not deleted.
 - `GET /api/v1/feeds/{slug}/episodes/{id}` - Episode detail with ad markers, transcript, live `jobState` and processing-run statistics.
   - `episodeNumber` and `seasonNumber` are the episode's `itunes:episode` and `itunes:season` on a subscribed feed, or the values you set on a local feed. Each is `null` when there is none.
   - A marker whose pattern still exists carries `patternAudioState`: `active`, `off` or `none`, the state of that pattern's audio fingerprint.
