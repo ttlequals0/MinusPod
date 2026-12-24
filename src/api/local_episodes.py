@@ -61,23 +61,29 @@ def _require_local_feed(db, slug):
     return podcast, None
 
 
-def _require_local_episode(db, slug, episode_id, allow_oneoffs=False):
-    """_require_local_feed plus a 404 for a missing episode; returns (podcast, episode, None) or
-    (None, None, error_response). allow_oneoffs also admits the one-offs feed."""
-    podcast, err = _require_local_feed(db, slug)
-    if err and allow_oneoffs:
-        podcast = db.get_podcast_by_slug(slug)
-        if is_oneoffs_feed(podcast):
-            err = None
-        elif podcast:
-            err = error_response(
-                'This endpoint is only available for local feeds and the one-offs feed', 400)
-    if err:
-        return None, None, err
+def _owns_episode_rows(podcast):
+    """True for feeds whose episode rows are ours to delete: local feeds and the one-offs feed."""
+    return is_local_feed(podcast) or is_oneoffs_feed(podcast)
+
+
+def _require_episode(db, slug, episode_id, owns, message):
+    """One feed lookup, then 404 for a missing feed or episode and 400 (message) when owns(podcast) is false;
+    returns (podcast, episode, None) or (None, None, error_response)."""
+    podcast = db.get_podcast_by_slug(slug)
+    if not podcast:
+        return None, None, error_response('Feed not found', 404)
+    if not owns(podcast):
+        return None, None, error_response(message, 400)
     episode = db.get_episode(slug, episode_id)
     if not episode:
         return None, None, error_response('Episode not found', 404)
     return podcast, episode, None
+
+
+def _require_local_episode(db, slug, episode_id):
+    """Local-feed guard plus a 404 for a missing episode."""
+    return _require_episode(db, slug, episode_id, is_local_feed,
+                            'This endpoint is only available for local feeds')
 
 
 def _rebuild(slug, podcast=None):
@@ -490,7 +496,9 @@ def delete_local_episode(slug, episode_id):
     db = get_database()
     storage = get_storage()
 
-    podcast, episode, err = _require_local_episode(db, slug, episode_id, allow_oneoffs=True)
+    podcast, episode, err = _require_episode(
+        db, slug, episode_id, _owns_episode_rows,
+        'This endpoint is only available for local feeds and the one-offs feed')
     if err:
         return err
 

@@ -5,7 +5,7 @@ import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getFeed, feedsQueryOptions, getEpisodes, refreshFeed, updateFeed, bulkEpisodeAction, BulkAction, UpdateFeedPayload, deleteFeed, setEpisodesPassthrough } from '../api/feeds';
 import type { EpisodeSelection } from '../api/feeds';
-import type { BulkActionResult } from '../api/types';
+import { isOneOffsFeed, type BulkActionResult } from '../api/types';
 import { getErrorMessage, jobStateOf } from '../api/client';
 import { isActionBlocked } from '../utils/processingStage';
 import { applyEpisodeJobState } from '../utils/jobStateCache';
@@ -455,7 +455,7 @@ function FeedDetail() {
       ? null
       : 'No run actions apply to this selection.';
   const isRecents = feed?.feedType === 'recents';
-  const isOneOffs = feed?.youtubeSourceKind === 'oneoff';
+  const isOneOffs = isOneOffsFeed(feed);
 
   const feedType = feed?.feedType;
   const sections = useMemo(() => [

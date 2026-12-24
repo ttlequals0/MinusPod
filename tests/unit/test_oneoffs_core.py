@@ -12,7 +12,7 @@ bootstrap('oneoffs_core_test_')
 
 import local_feed_builder  # noqa: E402
 import main_app.feeds as feeds_mod  # noqa: E402
-from database.podcasts import ONEOFF_KIND, ONEOFFS_SLUG  # noqa: E402
+from database.podcasts import ONEOFF_KIND, ONEOFFS_SLUG, oneoffs_title_prefix_enabled  # noqa: E402
 from local_feed_builder import _fetch_local_feed_episodes, build_local_feed_xml  # noqa: E402
 from youtube import discovery  # noqa: E402
 from youtube.feed import source_link  # noqa: E402
@@ -49,7 +49,8 @@ def _render(slug):
     podcast = db.get_podcast_by_slug(slug)
     episodes = _fetch_local_feed_episodes(db, podcast['id'], 500)
     with patch.object(local_feed_builder, 'utc_now_iso', return_value=FROZEN_NOW):
-        return build_local_feed_xml(podcast, episodes, storage=feeds_mod.storage, db=db)
+        return build_local_feed_xml(podcast, episodes, storage=feeds_mod.storage, db=db,
+                                    prefix_authors=oneoffs_title_prefix_enabled(podcast))
 
 
 def _seed_episode(slug, ep_id, title, author=None, published_at='2026-01-05T00:00:00Z'):

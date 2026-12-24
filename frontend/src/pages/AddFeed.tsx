@@ -6,7 +6,7 @@ import { getErrorMessage } from '../api/client';
 import { addFeed, addYoutubeFeed, addLocalFeed, addRecentsFeed, uploadFeedArtwork, importOpml, OpmlImportResult, feedsQueryOptions } from '../api/feeds';
 import type { ProcessingMode } from '../api/types';
 import { searchPodcasts, PodcastSearchResult } from '../api/podcastSearch';
-import { addOneOff, previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubePreview, YouTubeSearchResult } from '../api/youtube';
+import { addOneOff, previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubeDisabledError, YouTubePreview, YouTubeSearchResult } from '../api/youtube';
 import { getSettings } from '../api/settings';
 import LoadingSpinner from '../components/LoadingSpinner';
 import TriStateSelect from '../components/TriStateSelect';
@@ -663,16 +663,15 @@ function AddFeed() {
   });
   const addOneOffMutation = useMutation({
     mutationFn: (url: string) => addOneOff(url),
-    onSuccess: (result) => {
-      if (result.enabled === false) return;
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['feeds'] });
       navigate('/feeds/one-offs');
     },
   });
   const youtubeBusy = previewMutation.isPending || addYoutubeMutation.isPending || addOneOffMutation.isPending;
   const youtubeBlocked = !youtubeEnabled || !!settingsError;
-  const youtubeError = previewMutation.error ?? addYoutubeMutation.error ?? addOneOffMutation.error;
-  const oneOffDisabled = addOneOffMutation.data?.enabled === false;
+  const oneOffDisabled = addOneOffMutation.error instanceof YouTubeDisabledError;
+  const youtubeError = previewMutation.error ?? addYoutubeMutation.error ?? (oneOffDisabled ? null : addOneOffMutation.error);
   const youtubeSource = youtubePreview?.source ?? null;
   const isVideoSource = youtubeSource?.kind === 'video';
 
@@ -1002,44 +1001,36 @@ function AddFeed() {
                 Already added, open feed
               </Link>
             )}
-            {isVideoSource && (
+            {(isVideoSource || !youtubeSource.alreadyAdded) && (
               <div className="grid grid-cols-1 min-[560px]:flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => addOneOffMutation.mutate(inputValue.trim())}
-                  disabled={youtubeBusy || youtubeBlocked}
-                  className={`${btnLg} ${btnPrimary}`}
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  {addOneOffMutation.isPending ? 'Adding...' : 'Add to one-offs'}
-                </button>
+                {isVideoSource && (
+                  <button
+                    type="button"
+                    onClick={() => addOneOffMutation.mutate(inputValue.trim())}
+                    disabled={youtubeBusy || youtubeBlocked}
+                    className={`${btnLg} ${btnPrimary}`}
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    {addOneOffMutation.isPending ? 'Adding...' : 'Add to one-offs'}
+                  </button>
+                )}
                 {!youtubeSource.alreadyAdded && (
                   <button
                     type="button"
                     onClick={() => addYoutubeMutation.mutate(youtubeSource)}
                     disabled={youtubeBusy || youtubeBlocked}
-                    className={`${btnLg} ${btnSecondary}`}
+                    className={`${btnLg} ${isVideoSource ? btnSecondary : btnPrimary}`}
                   >
-                    {addYoutubeMutation.isPending ? 'Adding feed...' : 'Create a feed for this video'}
+                    {!isVideoSource && <Plus className="w-4 h-4" aria-hidden="true" />}
+                    {addYoutubeMutation.isPending
+                      ? 'Adding feed...'
+                      : isVideoSource ? 'Create a feed for this video' : 'Add YouTube feed'}
                   </button>
                 )}
               </div>
             )}
             {isVideoSource && (
               <p className="text-xs text-muted-foreground">One-offs collects single links in one feed.</p>
-            )}
-            {!youtubeSource.alreadyAdded && !isVideoSource && (
-              <div className="grid grid-cols-1 min-[560px]:flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => addYoutubeMutation.mutate(youtubeSource)}
-                  disabled={youtubeBusy || youtubeBlocked}
-                  className={`${btnLg} ${btnPrimary}`}
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  {addYoutubeMutation.isPending ? 'Adding feed...' : 'Add YouTube feed'}
-                </button>
-              </div>
             )}
           </div>
           {youtubePreview && youtubePreview.rssMatches.length > 0 && (

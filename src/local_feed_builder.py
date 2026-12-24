@@ -19,7 +19,6 @@ from base_url import scoped
 from chapter_notes import chapter_notes_for
 from config import resolve_processing_summary_in_notes, resolve_review_links_in_notes
 from database.episodes import NOT_AWAITING_APPROVAL
-from database.podcasts import is_oneoffs_feed
 from database.settings import feed_itunes_block_enabled
 from feed_build_support import active_feed_key, db, rss_parser, storage
 from lookup_cache import invalidate_episode_lookup_cache
@@ -259,7 +258,7 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
 
 @scoped
 def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
-                         channel_link: str | None = None) -> str:
+                         channel_link: str | None = None, prefix_authors: bool = False) -> str:
     """Render a local feed's RSS from DB rows only. No upstream fetch."""
     slug = podcast['slug']
     base = rss_parser._resolved_base_url()
@@ -327,7 +326,6 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
 
     lines.append('<podcast:txt purpose="ai-content">true</podcast:txt>')
 
-    prefix_authors = is_oneoffs_feed(podcast) and podcast.get('title_prefix_author') != 0
     for ep in episodes:
         has_transcript, has_chapters = details.flags.get(ep['episode_id'], (False, False))
         title_prefix = f"{ep['author']}: " if prefix_authors and ep.get('author') else ''

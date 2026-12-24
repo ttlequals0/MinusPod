@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { updateFeed, type UpdateFeedPayload } from '../../api/feeds';
-import { addOneOff, getYouTubeSettings, YOUTUBE_KIND_LABELS, type YouTubeSettings } from '../../api/youtube';
+import { addOneOff, getYouTubeSettings, YOUTUBE_KIND_LABELS, YOUTUBE_OFF_MESSAGE, type YouTubeSettings } from '../../api/youtube';
 import { getErrorMessage } from '../../api/client';
-import type { Feed } from '../../api/types';
+import { isOneOffsFeed, type Feed } from '../../api/types';
 import TabPanelCard from '../../components/TabPanelCard';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import { inputBase, selectBase } from '../../components/fieldStyles';
@@ -110,8 +110,6 @@ function NumberOverrideRow({
   );
 }
 
-const YOUTUBE_OFF_MESSAGE = 'YouTube feeds are turned off in Settings.';
-
 function AddOneOffRow({ slug, disabled, title }: { slug: string; disabled: boolean; title?: string }) {
   const queryClient = useQueryClient();
   const [link, setLink] = useState('');
@@ -119,11 +117,7 @@ function AddOneOffRow({ slug, disabled, title }: { slug: string; disabled: boole
   const fieldId = useId();
   const mutation = useMutation({
     mutationFn: (url: string) => addOneOff(url),
-    onSuccess: (result) => {
-      if (result.enabled === false) {
-        setError(YOUTUBE_OFF_MESSAGE);
-        return;
-      }
+    onSuccess: () => {
       setError(null);
       setLink('');
       queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
@@ -167,7 +161,7 @@ function AddOneOffRow({ slug, disabled, title }: { slug: string; disabled: boole
 function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const isOneOffs = feed.youtubeSourceKind === 'oneoff';
+  const isOneOffs = isOneOffsFeed(feed);
   const { data: globals, isPending, isError, isFetching, refetch } = useQuery({ queryKey: ['youtubeSettings'], queryFn: getYouTubeSettings });
 
   const mutation = useMutation({

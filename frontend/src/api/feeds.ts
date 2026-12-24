@@ -374,23 +374,25 @@ interface DeleteFeedResult {
   pending: boolean;
 }
 
-export async function deleteFeed(slug: string): Promise<DeleteFeedResult> {
+// A 202 means the delete is waiting for a running job to cancel first.
+async function deleteReportingPending<T>(path: string): Promise<{ result: T; pending: boolean }> {
   let status = 0;
-  const result = await apiRequest<{ message: string; slug: string }>(`/feeds/${slug}`, {
+  const result = await apiRequest<T>(path, {
     method: 'DELETE',
     onResponse: (responseStatus) => { status = responseStatus; },
   });
-  return { ...result, pending: status === 202 };
+  return { result, pending: status === 202 };
+}
+
+export async function deleteFeed(slug: string): Promise<DeleteFeedResult> {
+  const { result, pending } = await deleteReportingPending<{ message: string; slug: string }>(`/feeds/${slug}`);
+  return { ...result, pending };
 }
 
 // Hard-deletes a local or one-offs episode; pending means a running job is being cancelled first.
-export async function deleteLocalEpisode(slug: string, episodeId: string): Promise<{ pending: boolean }> {
-  let status = 0;
-  await apiRequest(`/feeds/${slug}/episodes/${episodeId}`, {
-    method: 'DELETE',
-    onResponse: (responseStatus) => { status = responseStatus; },
-  });
-  return { pending: status === 202 };
+export async function deleteFeedEpisode(slug: string, episodeId: string): Promise<{ pending: boolean }> {
+  const { pending } = await deleteReportingPending<unknown>(`/feeds/${slug}/episodes/${episodeId}`);
+  return { pending };
 }
 
 export async function getFeedProblems(): Promise<FeedProblemsResponse> {

@@ -126,10 +126,16 @@ def is_youtube_feed(podcast: dict | None) -> bool:
 # Built-in feed that collects pasted single-video links.
 ONEOFFS_SLUG = 'one-offs'
 ONEOFF_KIND = 'oneoff'
+BUILTIN_FEED_SLUGS = frozenset({RECENTS_SLUG, ONEOFFS_SLUG})
 
 
 def is_oneoffs_feed(podcast: dict | None) -> bool:
     return is_youtube_feed(podcast) and podcast.get('youtube_source_kind') == ONEOFF_KIND
+
+
+def oneoffs_title_prefix_enabled(podcast: dict | None) -> bool:
+    """True when episode titles in the one-offs feed carry the channel name."""
+    return is_oneoffs_feed(podcast) and podcast.get('title_prefix_author') != 0
 
 
 def recents_cutoff(podcast: dict) -> str:

@@ -127,7 +127,9 @@ def test_concurrent_first_adds(client):
     real = _db().create_podcast
 
     def racing(slug, *args, **kwargs):
+        kwargs.pop('conn', None)
         real(slug, *args, **kwargs)
+        _db().update_podcast(slug, youtube_source_kind='oneoff', youtube_source_id=slug)
         raise sqlite3.IntegrityError('UNIQUE constraint failed: podcasts.slug')
 
     with _lookup(), patch.object(type(_db()), 'create_podcast', side_effect=racing):

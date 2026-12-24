@@ -59,6 +59,18 @@ def parse(text: str) -> Source | None:
     return None
 
 
+def video_id_of(text: str) -> str | None:
+    """Video id from a single-video link; a watch link carrying a playlist still names its video."""
+    source = parse(text)
+    if source is not None and source.kind == 'video':
+        return source.id
+    parsed = urlparse(text.strip() if '://' in text else f'https://{text.strip()}')
+    if (parsed.hostname or '').lower() not in _HOSTS:
+        return None
+    candidate = parse_qs(parsed.query).get('v', [''])[0]
+    return candidate if VIDEO_ID.match(candidate) else None
+
+
 def canonical_source_url(kind: str, source_id: str) -> str:
     return f'youtube://{kind}/{source_id}'
 

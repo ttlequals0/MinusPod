@@ -3,6 +3,14 @@ import type { Episode } from './types';
 
 export const YOUTUBE_KIND_LABELS = { channel: 'Channel', playlist: 'Playlist', video: 'Video', oneoff: 'One-offs' } as const;
 
+export const YOUTUBE_OFF_MESSAGE = 'YouTube feeds are turned off in Settings.';
+
+export class YouTubeDisabledError extends Error {
+  constructor() {
+    super(YOUTUBE_OFF_MESSAGE);
+  }
+}
+
 export interface YouTubeSettings {
   enabled: boolean;
   apiKeyConfigured: boolean;
@@ -95,11 +103,15 @@ export interface AddOneOffResult {
   feedSlug?: string;
   feedCreated?: boolean;
   episode: Episode | null;
-  enabled?: boolean;
 }
 
 export async function addOneOff(url: string, title?: string): Promise<AddOneOffResult> {
-  return apiRequest<AddOneOffResult>('/youtube/one-offs', { method: 'POST', body: title ? { url, title } : { url } });
+  const result = await apiRequest<AddOneOffResult & { enabled?: boolean }>(
+    '/youtube/one-offs',
+    { method: 'POST', body: title ? { url, title } : { url } },
+  );
+  if (result.enabled === false) throw new YouTubeDisabledError();
+  return result;
 }
 
 export async function testYouTubeKey(apiKey?: string): Promise<{ ok: boolean; channelTitle: string | null }> {

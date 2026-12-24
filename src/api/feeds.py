@@ -71,8 +71,8 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, display_dai_platform, MAX_NETWORK_ID_CHARS, ONEOFFS_SLUG, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
-                               is_oneoffs_feed, is_recents_feed, is_youtube_feed, recents_cutoff)
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+                               is_oneoffs_feed, is_recents_feed, oneoffs_title_prefix_enabled, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
 from youtube import settings as yt_settings, urls as yt_urls
@@ -923,6 +923,10 @@ logger = logging.getLogger('podcast.api')
 
 # ========== Feed Endpoints ==========
 
+def _reserved_slug_text(slug):
+    return f'"{slug}" is reserved for the {"recents" if slug == RECENTS_SLUG else "one-offs"} feed'
+
+
 def _public_feed_url(slug, key):
     """Subscribable feed URL, carrying ?key= while feed auth is enabled."""
     return modified_feed_url(served_base_url(allow_loopback=False), slug, key)
@@ -999,7 +1003,7 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'retentionDaysOverride': podcast.get('retention_days_override'),
         'keepOriginalAudioOverride': _deserialize_nullable_bool(podcast.get('keep_original_audio_override')),
         'youtubeSourceKind': podcast.get('youtube_source_kind'),
-        'prefixTitlesWithChannel': (podcast.get('title_prefix_author') != 0) if is_oneoffs_feed(podcast) else None,
+        'prefixTitlesWithChannel': oneoffs_title_prefix_enabled(podcast) if is_oneoffs_feed(podcast) else None,
         'youtubeSourceId': podcast.get('youtube_source_id'),
         'youtubeSourceUrl': youtube_source_link(podcast) if is_youtube_feed(podcast) else None,
         'youtubeIncludeShorts': _deserialize_nullable_bool(podcast.get('youtube_include_shorts')),
@@ -1348,10 +1352,8 @@ def _add_local_feed(data, db):
             400,
         )
 
-    if slug == RECENTS_SLUG:
-        return error_response(f'"{RECENTS_SLUG}" is reserved for the recents feed', 400)
-    if slug == ONEOFFS_SLUG:
-        return error_response(f'"{ONEOFFS_SLUG}" is reserved for the one-offs feed', 400)
+    if slug in BUILTIN_FEED_SLUGS:
+        return error_response(_reserved_slug_text(slug), 400)
     existing = db.get_podcast_row(slug)
     if existing:
         return error_response(f'Feed with slug "{slug}" already exists', 409)
@@ -1447,7 +1449,7 @@ def _add_youtube_feed(data, db):
         return error_response('title is required', 400)
     title = title.strip()
     slug = (data.get('slug') or '').strip() or make_slug(title)
-    if not slug or not is_valid_slug(slug) or slug in (RECENTS_SLUG, ONEOFFS_SLUG):
+    if not slug or not is_valid_slug(slug) or slug in BUILTIN_FEED_SLUGS:
         return error_response(f'Invalid slug "{slug}"', 400)
     if db.get_podcast_row(slug):
         return error_response(f'Feed with slug "{slug}" already exists', 409)
@@ -1586,10 +1588,8 @@ def add_feed():
             '(max 200 chars), not a reserved word.',
             400,
         )
-    if slug == RECENTS_SLUG:
-        return error_response(f'"{RECENTS_SLUG}" is reserved for the recents feed', 400)
-    if slug == ONEOFFS_SLUG:
-        return error_response(f'"{ONEOFFS_SLUG}" is reserved for the one-offs feed', 400)
+    if slug in BUILTIN_FEED_SLUGS:
+        return error_response(_reserved_slug_text(slug), 400)
 
     db = get_database()
 
@@ -1809,11 +1809,8 @@ def import_opml():
         if not slug:
             failed.append({'url': source_url, 'error': 'Could not generate slug'})
             continue
-        if slug == RECENTS_SLUG:
-            failed.append({'url': source_url, 'error': f'"{RECENTS_SLUG}" is reserved for the recents feed'})
-            continue
-        if slug == ONEOFFS_SLUG:
-            failed.append({'url': source_url, 'error': f'"{ONEOFFS_SLUG}" is reserved for the one-offs feed'})
+        if slug in BUILTIN_FEED_SLUGS:
+            failed.append({'url': source_url, 'error': _reserved_slug_text(slug)})
             continue
 
         # Check if slug already exists

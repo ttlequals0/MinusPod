@@ -3,17 +3,17 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
-import { bulkEpisodeAction, deleteLocalEpisode, reprocessEpisode } from '../api/feeds';
+import { bulkEpisodeAction, deleteFeedEpisode, reprocessEpisode } from '../api/feeds';
 import EpisodeRowActions from './EpisodeRowActions';
 
 vi.mock('../api/feeds', () => ({
   reprocessEpisode: vi.fn(async () => ({ message: 'ok', mode: 'reprocess' as const })),
   bulkEpisodeAction: vi.fn(async () => ({ queued: 1, skipped: 0, freedMb: 1, errors: [] })),
-  deleteLocalEpisode: vi.fn(async () => ({ pending: false })),
+  deleteFeedEpisode: vi.fn(async () => ({ pending: false })),
 }));
 
 const reprocessMock = reprocessEpisode as unknown as ReturnType<typeof vi.fn>;
-const deleteLocalMock = deleteLocalEpisode as unknown as ReturnType<typeof vi.fn>;
+const deleteLocalMock = deleteFeedEpisode as unknown as ReturnType<typeof vi.fn>;
 const bulkMock = bulkEpisodeAction as unknown as ReturnType<typeof vi.fn>;
 
 function renderTrigger(props: Partial<React.ComponentProps<typeof EpisodeRowActions>> = {}) {

@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import AddFeed from './AddFeed';
+import { YouTubeDisabledError } from '../api/youtube';
 
 const mockNavigate = vi.fn();
 
@@ -686,7 +687,7 @@ describe('YouTube one-offs', () => {
 
   it('shows the turned-off message when the add reports YouTube disabled', async () => {
     mockPreviewYouTube.mockResolvedValue(videoPreview());
-    mockAddOneOff.mockResolvedValue({ enabled: false, created: false, episode: null });
+    mockAddOneOff.mockRejectedValue(new YouTubeDisabledError());
     renderAddFeed(enabled);
     await lookUp(VIDEO_URL);
     await userEvent.click(screen.getByRole('button', { name: 'Add to one-offs' }));
