@@ -76,11 +76,11 @@ describe('Login remember me', () => {
       screen.queryByText('Too many sign-in attempts. Try again in 1 minute.')).not.toBeNull());
   });
 
-  it('shows "Invalid password" on an invalid result', async () => {
+  it('shows "Invalid password." on an invalid result', async () => {
     const user = userEvent.setup();
     mockLogin.mockResolvedValue({ ok: false, kind: 'invalid' });
     render(<Login />);
     await submit(user);
-    await waitFor(() => expect(screen.queryByText('Invalid password')).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText('Invalid password.')).not.toBeNull());
   });
 });

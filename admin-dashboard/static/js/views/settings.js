@@ -1,8 +1,9 @@
 import { getSettings, logout, putSettings, testSettings } from '../api.js';
+import { setNavigationGuard } from '../router.js';
 import { THEMES, THEME_GROUPS } from '../themes-catalog.js';
 import { getMode, getThemeId, setThemeId } from '../theme.js';
 import {
-  badge, brandTitle, button, callout, card, clear, collapsible, confirmDialog, errorLine, errorPanel, field, h, icon, input, loader, pageHead, toast, whileBusy,
+  badge, brandTitle, button, callout, card, clearFieldError, collapsible, confirmDialog, errorLine, errorPanel, field, h, icon, input, loader, pageHead, setFieldError, toast, whileBusy,
 } from '../ui.js';
 
 const SERVICES = [
@@ -10,15 +11,53 @@ const SERVICES = [
   ['adsieve', 'AdSieve', 'https://adsieve.example.com', 'ADSIEVE_URL', 'ADSIEVE_ADMIN_TOKEN'],
 ];
 
-export function mountSettings(root) {
-  const services = h('div', { class: 'stack' });
-  root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard()));
-  loader(services, 'settings', getSettings, (data, reload) => {
-    services.append(...SERVICES.map((s) => serviceCard(s, data.services[s[0]], reload)));
-  }, { rows: 4 });
+const PROBE_ERRORS = {
+  not_configured: 'Not configured',
+  no_token: 'No admin token saved',
+  upstream_unreachable: 'Could not reach the server',
+  upstream_timeout: 'Timed out waiting for the server',
+  response_too_large: 'Response was too large',
+  bad_upstream_response: 'Server returned an invalid response',
+};
+
+function describeProbeError(code) {
+  if (!code) return 'No detail';
+  if (PROBE_ERRORS[code]) return PROBE_ERRORS[code];
+  const match = /^http_(\d+)$/.exec(code);
+  return match ? `Server returned HTTP ${match[1]}` : 'Unexpected error';
 }
 
-function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
+export function mountSettings(root) {
+  const services = h('div', { class: 'stack' });
+  const dirtyChecks = [];
+  const hasDirty = () => dirtyChecks.some((fn) => fn());
+  const onBeforeUnload = (e) => {
+    if (hasDirty()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  };
+  addEventListener('beforeunload', onBeforeUnload);
+  setNavigationGuard(hasDirty, () => confirmDialog({
+    title: 'Discard unsaved changes?',
+    lead: 'You have unsaved edits in Settings. Leaving this page will discard them.',
+    confirmLabel: 'Discard changes',
+    tone: 'danger',
+    run: () => {},
+  }));
+  root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard()));
+  const run = loader(services, 'settings', getSettings, (data, reload) => {
+    dirtyChecks.length = 0;
+    services.append(...SERVICES.map((s) => serviceCard(s, data.services[s[0]], reload, (fn) => dirtyChecks.push(fn))));
+  }, { rows: 4 });
+  return () => {
+    removeEventListener('beforeunload', onBeforeUnload);
+    setNavigationGuard(null);
+    run.abort();
+  };
+}
+
+function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload, registerDirty) {
   const url = input({ type: 'text', inputmode: 'url', value: state.url || '', placeholder, readOnly: state.urlFromEnv });
   const token = input({ type: 'password', autocomplete: 'new-password', placeholder: 'Paste the admin token' });
   const tokenBox = h('div', { hidden: true }, field(`${id}-token`, 'New token', token));
@@ -44,10 +83,12 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
 
   const origin = (value) => { try { return new URL(value).origin; } catch { return null; } };
   const originChanged = () => state.tokenSet && !state.urlFromEnv && origin(url.value.trim()) !== origin(state.url || '');
-  function showToken() {
+  const clearErrors = () => { clearFieldError(url, formError); clearFieldError(token, formError); };
+  function showToken(focus = true) {
+    clearErrors();
     tokenBox.hidden = false;
     replace.hidden = true;
-    token.focus();
+    if (focus) token.focus();
   }
   function syncForm() {
     const hasUrl = url.value.trim() !== '';
@@ -56,27 +97,34 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
     token.placeholder = hasUrl ? 'Paste the admin token' : 'Save an address first';
     const warn = originChanged();
     addressWarning.hidden = !warn;
-    if (warn && tokenBox.hidden) showToken();
+    if (warn && tokenBox.hidden) showToken(false);
   }
-  url.addEventListener('input', syncForm);
-
-  async function runTest() {
-    clear(results);
-    try {
-      const r = await whileBusy(test, () => testSettings(id));
-      results.append(testRow('Public check', r.public, r.public.ok ? `HTTP ${r.public.status}${r.public.version ? `, version ${r.public.version}` : ''}` : r.public.error),
-        testRow('Admin check', r.admin, r.admin.ok ? `HTTP ${r.admin.status}` : r.admin.error));
-    } catch (err) {
-      results.append(errorPanel(err, 'the connection test', runTest));
-    }
-  }
+  url.addEventListener('input', () => { clearErrors(); syncForm(); });
+  token.addEventListener('input', clearErrors);
+  registerDirty(() => (!state.urlFromEnv && url.value.trim() !== (state.url || '')) || (!tokenBox.hidden && token.value !== ''));
 
   const clearToken = state.tokenSet && !state.tokenFromEnv ? button('Clear token', { variant: 'destructive-outline', onclick: () => confirmDialog({
     title: 'Clear the saved token?', lead: `The dashboard stops sending admin requests to ${name} until you add a new token.`,
-    target: `${name} admin token`, confirmLabel: 'Clear token', tone: 'danger',
+    target: `${name} admin token`, confirmLabel: 'Clear token', busyLabel: 'Clearing...', tone: 'danger',
     success: 'Token cleared.',
     run: async () => { await putSettings(id, { token: null }); reload(); },
   }) }) : null;
+
+  const busyControls = () => [url, token, replace, clearToken, test, state.urlFromEnv && state.tokenFromEnv ? null : save].filter(Boolean);
+
+  async function runTest() {
+    results.replaceChildren(h('p', { class: 'muted small', role: 'status', text: 'Testing connection...' }));
+    try {
+      const r = await whileBusy(busyControls(), () => testSettings(id));
+      results.replaceChildren(
+        testRow('Public check', r.public, r.public.ok ? `HTTP ${r.public.status}${r.public.version ? `, version ${r.public.version}` : ''}` : describeProbeError(r.public.error)),
+        testRow('Admin check', r.admin, r.admin.ok ? `HTTP ${r.admin.status}` : describeProbeError(r.admin.error)));
+    } catch (err) {
+      results.replaceChildren(errorPanel(err, 'the connection test', runTest));
+    } finally {
+      syncForm();
+    }
+  }
 
   const tokenState = state.tokenFromEnv
     ? h('p', { class: 'hint', text: `Token set by the environment (${tokenVar}). Change it in the deployment.` })
@@ -88,25 +136,42 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload) {
   return h('form', { class: 'card', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     const change = {};
-    formError.hidden = true;
+    clearErrors();
     if (!state.urlFromEnv && url.value.trim() !== (state.url || '')) change.url = url.value.trim() || null;
     if (!tokenBox.hidden && token.value) change.token = token.value;
-    if (!Object.keys(change).length) { toast('Nothing to save yet.', 'error'); return; }
+    if (!Object.keys(change).length) {
+      const target = !tokenBox.hidden && !token.value ? token : (!state.urlFromEnv ? url : token);
+      setFieldError(target, formError, 'Nothing to save yet.');
+      target.focus();
+      return;
+    }
     if (change.url && originChanged() && !change.token) {
       const ok = await confirmDialog({
         title: 'Change the address?', lead: 'Changing the address clears the saved token. Enter the token again.',
-        target: `${name} address`, confirmLabel: 'Save and clear token', tone: 'danger',
+        target: `${name} address`, confirmLabel: 'Save and clear token', busyLabel: 'Saving...', tone: 'danger',
         run: () => saveChange(change),
       });
       if (ok) done();
       return;
     }
     try {
-      await whileBusy(save, () => saveChange(change));
+      await whileBusy(busyControls(), () => saveChange(change));
       done();
     } catch (err) {
-      formError.textContent = saveFailure(err);
-      formError.hidden = false;
+      const msg = saveFailure(err);
+      if (err.code === 'invalid_url') {
+        setFieldError(url, formError, msg);
+        url.focus();
+      } else if (err.code === 'invalid_token') {
+        const target = tokenBox.hidden ? url : token;
+        setFieldError(target, formError, msg);
+        target.focus();
+      } else {
+        formError.textContent = msg;
+        formError.hidden = false;
+      }
+    } finally {
+      syncForm();
     }
   } },
   brandTitle(name, 'h2', { class: 'card-title' }),

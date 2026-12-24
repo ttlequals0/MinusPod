@@ -11,16 +11,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let culvert = CulvertMonitor()
     private let updates = UpdateMonitor()
     private var statusItem: NSStatusItem?
-    private var phoneItem = NSMenuItem()
+    private var phoneItems: [NSMenuItem] = []
     private let statusLine = NSMenuItem(title: "Starting...", action: nil, keyEquivalent: "")
-    private let updateItem = NSMenuItem(title: "Update available", action: nil, keyEquivalent: "")
-    private let networkItem = NSMenuItem(title: "Allow Other Devices on My Network", action: #selector(toggleNetwork), keyEquivalent: "")
-    private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
-    private let awakeItem = NSMenuItem(title: "Keep Mac Awake for Culvert", action: #selector(toggleKeepAwake), keyEquivalent: "")
+    private var updateItems: [NSMenuItem] = []
+    private var networkItems: [NSMenuItem] = []
+    private var loginItems: [NSMenuItem] = []
+    private var awakeItems: [NSMenuItem] = []
     private var prefetchPercent: Int?
     private var openWhenReady = false
     private var terminating = false
     private var confirmingQuit = false
+    private var confirmingRestart = false
     private var forceQuit = false
     private var quitAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
@@ -110,11 +111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func buildMainMenu() {
         let appMenu = NSMenu()
+        appMenu.delegate = self
         appMenu.addItem(makeItem("About MinusPod", #selector(showAbout)))
+        appMenu.addItem(makeUpdateItem())
         appMenu.addItem(.separator())
-        appMenu.addItem(makeItem("Open MinusPod", #selector(openUI), key: "o"))
-        appMenu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
-        appMenu.addItem(makeItem("Restart Server", #selector(restartServer)))
+        addSharedItems(to: appMenu, openKey: "o")
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "Hide MinusPod", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(makeItem("Quit MinusPod", #selector(quit), key: "q"))
@@ -151,44 +152,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            if let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "MinusPod") {
+            if let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "MinusPod, Starting...") {
                 image.isTemplate = true
                 button.image = image
             } else {
                 button.title = "MP"
             }
+            button.setAccessibilityLabel("MinusPod, Starting...")
         }
 
         let menu = NSMenu()
         menu.delegate = self
         statusLine.isEnabled = false
         menu.addItem(statusLine)
-        let updateMenu = NSMenu()
-        updateMenu.addItem(makeItem("Download update", #selector(downloadUpdate)))
-        updateMenu.addItem(makeItem("Release notes", #selector(openReleaseNotes)))
-        updateItem.submenu = updateMenu
-        updateItem.isHidden = true
-        menu.addItem(updateItem)
-        menu.addItem(makeItem("Open MinusPod", #selector(openUI)))
-        menu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
-        phoneItem = makeItem("Add to My Phone...", #selector(addToPhone))
-        menu.addItem(phoneItem)
-        menu.addItem(.separator())
-        networkItem.target = self
-        loginItem.target = self
-        awakeItem.target = self
-        menu.addItem(networkItem)
-        menu.addItem(loginItem)
-        menu.addItem(awakeItem)
-        menu.addItem(.separator())
-        menu.addItem(makeItem("Show Log", #selector(showLog)))
-        menu.addItem(makeItem("Open Data Folder", #selector(openDataFolder)))
-        menu.addItem(makeItem("Restart Server", #selector(restartServer)))
+        menu.addItem(makeUpdateItem())
+        addSharedItems(to: menu)
         menu.addItem(.separator())
         menu.addItem(makeItem("About MinusPod", #selector(showAbout)))
         menu.addItem(makeItem("Quit MinusPod", #selector(quit), key: "q"))
         item.menu = menu
         statusItem = item
+    }
+
+    private func addSharedItems(to menu: NSMenu, openKey: String = "") {
+        menu.addItem(makeItem("Open MinusPod", #selector(openUI), key: openKey))
+        menu.addItem(makeItem("Open in Browser", #selector(openInBrowser)))
+        menu.addItem(makeTrackedItem("Add to My Phone...", #selector(addToPhone), into: &phoneItems))
+        menu.addItem(.separator())
+        menu.addItem(makeTrackedItem("Allow Other Devices on My Network", #selector(toggleNetwork), into: &networkItems))
+        menu.addItem(makeTrackedItem("Open at Login", #selector(toggleLogin), into: &loginItems))
+        menu.addItem(makeTrackedItem("Keep Mac Awake for Culvert", #selector(toggleKeepAwake), into: &awakeItems))
+        menu.addItem(.separator())
+        menu.addItem(makeItem("Show Log", #selector(showLog)))
+        menu.addItem(makeItem("Open Data Folder", #selector(openDataFolder)))
+        menu.addItem(makeItem("Restart Server", #selector(restartServer)))
+    }
+
+    private func makeUpdateItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Update Available", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.addItem(makeItem("Download Update", #selector(downloadUpdate)))
+        submenu.addItem(makeItem("Release Notes", #selector(openReleaseNotes)))
+        item.submenu = submenu
+        item.isHidden = true
+        updateItems.append(item)
+        return item
+    }
+
+    private func makeTrackedItem(_ title: String, _ action: Selector, into list: inout [NSMenuItem]) -> NSMenuItem {
+        let item = makeItem(title, action)
+        list.append(item)
+        return item
     }
 
     private func makeItem(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -228,8 +242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshStatus() {
         culvert.serverRunning = server.state == .running
         updates.serverRunning = server.state == .running
-        updateItem.isHidden = updates.notice == nil
-        if let update = updates.notice { updateItem.title = "Update available: \(update.version)" }
+        for item in updateItems {
+            item.isHidden = updates.notice == nil
+            if let update = updates.notice { item.title = "Update Available: \(update.version)" }
+        }
         var title: String
         if server.state == .running, let pct = prefetchPercent {
             title = "Downloading speech model \(pct)%"
@@ -241,9 +257,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if server.state == .running, let culvertText = culvert.statusText {
-            title += " - Culvert \(culvertText)"
+            title += ", Culvert: \(culvertText)"
         }
         statusLine.title = title
+        let accessibleStatus = "MinusPod, \(title)"
+        statusItem?.button?.setAccessibilityLabel(accessibleStatus)
+        statusItem?.button?.image?.accessibilityDescription = accessibleStatus
     }
 
     private func serverBecameReady() {
@@ -256,11 +275,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        networkItem.state = Settings.allowNetwork ? .on : .off
+        let allowNetwork = Settings.allowNetwork
         // On loopback the item stays while Culvert is on, because it then opens the feeds' QR buttons.
-        phoneItem.isHidden = !Settings.allowNetwork && culvert.state == nil
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        awakeItem.state = Settings.keepAwakeForCulvert ? .on : .off
+        let hidePhone = !allowNetwork && culvert.state == nil
+        let loginEnabled = SMAppService.mainApp.status == .enabled
+        let keepAwake = Settings.keepAwakeForCulvert
+        for item in networkItems { item.state = allowNetwork ? .on : .off }
+        for item in phoneItems { item.isHidden = hidePhone }
+        for item in loginItems { item.state = loginEnabled ? .on : .off }
+        for item in awakeItems { item.state = keepAwake ? .on : .off }
     }
 
     // MARK: actions
@@ -287,9 +310,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadUI() { mainWindow.reload() }
 
     @objc private func addToPhone() {
-        // No phone can load the pairing page on loopback, so the web UI's feeds, each with a QR button, open instead.
+        // No phone can load the pairing page on loopback, so open the app window where each feed has a QR button.
         if !Settings.allowNetwork && culvert.state != nil {
-            openInBrowser()
+            openUI()
+            return
+        }
+        guard Settings.allowNetwork else {
+            showMessage("Turn on Allow Other Devices on My Network or Culvert to add feeds to your phone.")
             return
         }
         guard let ip = ServerEnvironment.primaryIPv4() else {
@@ -306,8 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleNetwork() {
-        Settings.allowNetwork.toggle()
-        server.restart()
+        restartAfterConfirm {
+            Settings.allowNetwork.toggle()
+        }
     }
 
     @objc private func toggleLogin() {
@@ -346,7 +374,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.open(Settings.dataDir)
     }
 
-    @objc private func restartServer() { server.restart() }
+    @objc private func restartServer() {
+        restartAfterConfirm()
+    }
+
+    private func restartAfterConfirm(beforeRestart: (() -> Void)? = nil) {
+        guard !confirmingRestart else { return }
+        guard server.state == .running else {
+            beforeRestart?()
+            server.restart()
+            return
+        }
+        confirmingRestart = true
+        Task { [self] in
+            let count = await UpdateAPI.processingCount() ?? 0
+            let proceed = count == 0 || confirmRestart(episodes: count)
+            confirmingRestart = false
+            guard proceed else { return }
+            beforeRestart?()
+            server.restart()
+        }
+    }
 
     @objc private func showAbout() {
         let centered = NSMutableParagraphStyle()
@@ -376,19 +424,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // Cancel is the default button so a stray Return does not stop jobs.
-    private func confirmQuit(episodes: Int) -> Bool {
+    private func confirmActiveJobs(
+        title: String,
+        body: String,
+        confirmTitle: String,
+        trackAsQuitAlert: Bool = false
+    ) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Quit MinusPod?"
-        alert.informativeText = episodes == 1
-            ? "1 episode is being processed. Quitting stops it."
-            : "\(episodes) episodes are being processed. Quitting stops them."
+        alert.messageText = title
+        alert.informativeText = body
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Quit")
-        quitAlert = alert
+        alert.addButton(withTitle: confirmTitle)
+        if trackAsQuitAlert { quitAlert = alert }
         let response = present(alert)
         alert.window.orderOut(nil)
-        quitAlert = nil
+        if trackAsQuitAlert { quitAlert = nil }
         return response == .alertSecondButtonReturn
+    }
+
+    private func confirmQuit(episodes: Int) -> Bool {
+        let body = episodes == 1
+            ? "1 episode is being processed. Quitting stops it; it will resume next time you open MinusPod."
+            : "\(episodes) episodes are being processed. Quitting stops them; they will resume next time you open MinusPod."
+        return confirmActiveJobs(title: "Quit MinusPod?", body: body, confirmTitle: "Quit", trackAsQuitAlert: true)
+    }
+
+    private func confirmRestart(episodes: Int) -> Bool {
+        let body = episodes == 1
+            ? "1 episode is being processed. Restarting stops it and resumes it when MinusPod is back."
+            : "\(episodes) episodes are being processed. Restarting stops them and resumes them when MinusPod is back."
+        return confirmActiveJobs(title: "Restart MinusPod?", body: body, confirmTitle: "Restart")
     }
 
     // Ends an open quit dialog so the task that owns the pending terminate reply carries on.

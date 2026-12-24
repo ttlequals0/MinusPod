@@ -1137,11 +1137,14 @@ function EpisodeDetail() {
         </ExpandableText>
       ) : null}
       {segment.reviewer_verdict === 'adjust' && (() => {
+        const spanRange = (start: number, end: number) => (
+          <span className="font-mono tabular-nums whitespace-nowrap">{formatTimestamp(start)} - {formatTimestamp(end)}</span>
+        );
         const confirmed = segment.validation?.confirmed_span;
         if (!confirmed) {
           return (
-            <p className="text-sm text-c-teal mt-1 font-mono">
-              Reviewer: {formatTimestamp(segment.start)} - {formatTimestamp(segment.end)}
+            <p className="text-sm text-c-teal mt-1">
+              Reviewer: {spanRange(segment.start, segment.end)}
             </p>
           );
         }
@@ -1150,10 +1153,10 @@ function EpisodeDetail() {
         const differs = rStart !== undefined && rEnd !== undefined
           && (Math.abs(rStart - confirmed.start) > 0.05 || Math.abs(rEnd - confirmed.end) > 0.05);
         return (
-          <p className="text-sm text-c-teal mt-1 font-mono">
-            Confirmed by you: <span className="whitespace-nowrap">{formatTimestamp(confirmed.start)} - {formatTimestamp(confirmed.end)}</span>
+          <p className="text-sm text-c-teal mt-1">
+            Confirmed by you: {spanRange(confirmed.start, confirmed.end)}
             {differs && (
-              <span className="text-muted-foreground"> Reviewer had <span className="whitespace-nowrap">{formatTimestamp(rStart!)} - {formatTimestamp(rEnd!)}</span>.</span>
+              <span className="text-muted-foreground"> Reviewer had {spanRange(rStart!, rEnd!)}.</span>
             )}
           </p>
         );
@@ -1373,6 +1376,9 @@ function EpisodeDetail() {
           </div>
           <h1 className={`${pageTitle} min-w-0`}>{episode.title}</h1>
           <div className="col-span-2 sm:col-span-1 sm:col-start-2 flex flex-col gap-2 min-w-0 text-sm text-muted-foreground">
+            {episode.author && (
+              <p className="text-sm text-muted-foreground truncate" title={episode.author}>{episode.author}</p>
+            )}
             <div className={`flex ${audioRemoved ? 'flex-wrap gap-y-1' : 'flex-nowrap'} items-center gap-2 max-[360px]:gap-1 max-[360px]:text-xs sm:gap-4`}>
               <span className="shrink-0">{formatDate(episode.published)}</span>
               {episode.status === 'completed' && episode.newDuration ? (

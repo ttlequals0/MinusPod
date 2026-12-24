@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { Plus } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addOneOff, YouTubeDisabledError } from '../../api/youtube';
 import { getErrorMessage } from '../../api/client';
-import { inputBase } from '../../components/fieldStyles';
+import { focusRing, inputBase, invalidField } from '../../components/fieldStyles';
 import { btnBase, btnPrimary } from '../../components/buttonStyles';
 import { rowLabelTop } from './OverrideRows';
 import { IS_DEMO } from '../../demo/flag';
@@ -27,8 +28,9 @@ function AddOneOffRow({ slug, youtubeOff, pending = false, title }: { slug: stri
   });
   const url = link.trim();
   const disabled = IS_DEMO || youtubeOff || pending || mutation.isPending;
-  const showOffNotice = !IS_DEMO && (youtubeOff || mutation.error instanceof YouTubeDisabledError);
-  const error = mutation.error && !showOffNotice ? getErrorMessage(mutation.error) : null;
+  const failedDisabled = !IS_DEMO && mutation.error instanceof YouTubeDisabledError;
+  const showOffNotice = !IS_DEMO && (youtubeOff || failedDisabled);
+  const error = mutation.error && !showOffNotice ? getErrorMessage(mutation.error, 'Could not add this video.') : null;
 
   return (
     <form
@@ -51,18 +53,28 @@ function AddOneOffRow({ slug, youtubeOff, pending = false, title }: { slug: stri
             placeholder="https://www.youtube.com/watch?v=..."
             aria-invalid={!!error}
             aria-describedby={[showOffNotice ? `${fieldId}-off` : '', error ? `${fieldId}-error` : ''].filter(Boolean).join(' ') || undefined}
-            className={`${inputBase} flex-1 min-w-0`}
+            className={`${inputBase} ${invalidField} flex-1 min-w-0`}
           />
           <button type="submit" disabled={disabled || !url} className={`${btnBase} ${btnPrimary}`}>
-            {mutation.isPending ? 'Adding...' : 'Add'}
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            {mutation.isPending ? 'Adding video...' : 'Add video'}
           </button>
         </div>
-        {showOffNotice && <YouTubeOffNotice id={`${fieldId}-off`} className="text-xs text-muted-foreground" />}
+        {IS_DEMO && (
+          <p role="note" className="text-xs text-muted-foreground">Adding videos is disabled in the demo.</p>
+        )}
+        {showOffNotice && (
+          <YouTubeOffNotice
+            id={`${fieldId}-off`}
+            role={failedDisabled ? 'alert' : undefined}
+            className={failedDisabled ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+          />
+        )}
         {error && <p id={`${fieldId}-error`} role="alert" className="text-xs text-destructive">{error}</p>}
         {mutation.data && (
           <p role="status" className="text-sm text-muted-foreground">
             {mutation.data.created ? 'Episode added.' : 'Already in this feed.'}{' '}
-            <Link className="text-primary underline" to={`/feeds/${slug}/episodes/${mutation.data.episode.id}`}>Open episode</Link>
+            <Link className={`text-primary underline ${focusRing}`} to={`/feeds/${slug}/episodes/${mutation.data.episode.id}`}>Open episode</Link>
           </p>
         )}
       </div>

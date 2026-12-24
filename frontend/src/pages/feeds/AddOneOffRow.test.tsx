@@ -4,6 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AddOneOffRow from './AddOneOffRow';
+import { YouTubeDisabledError } from '../../api/youtube';
 
 const mockAddOneOff = vi.fn();
 vi.mock('../../api/youtube', async (importOriginal) => ({
@@ -26,16 +27,16 @@ function renderRow(youtubeOff = false, pending = false) {
 describe('AddOneOffRow', () => {
   beforeEach(() => { mockAddOneOff.mockReset(); });
 
-  it('renders the labelled field and Add button', () => {
+  it('renders the labelled field and Add video button', () => {
     renderRow();
     expect(screen.getByLabelText('Add a YouTube link')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add video' })).toBeTruthy();
   });
 
   it('disables the field and button when YouTube is off', () => {
     renderRow(true);
     expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add video' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('disables the field without a notice while the YouTube setting loads', () => {
@@ -65,11 +66,13 @@ describe('AddOneOffRow', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     const input = screen.getByLabelText('Add a YouTube link') as HTMLInputElement;
     await user.type(input, 'https://youtu.be/aaaaaaaaaaa');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(screen.getByRole('button', { name: 'Add video' }));
     await waitFor(() => expect(mockAddOneOff).toHaveBeenCalledWith('https://youtu.be/aaaaaaaaaaa'));
     await waitFor(() => expect(input.value).toBe(''));
     expect(screen.getByRole('status').textContent).toContain('Episode added.');
-    expect(screen.getByRole('link', { name: 'Open episode' }).getAttribute('href')).toBe('/feeds/one-offs/episodes/e1');
+    const episodeLink = screen.getByRole('link', { name: 'Open episode' });
+    expect(episodeLink.getAttribute('href')).toBe('/feeds/one-offs/episodes/e1');
+    expect(episodeLink.className).toContain('focus-visible:ring-2');
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['episodes', 'one-offs'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['feed', 'one-offs'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['feeds'] });
@@ -81,13 +84,29 @@ describe('AddOneOffRow', () => {
     renderRow();
     const input = await screen.findByLabelText('Add a YouTube link') as HTMLInputElement;
     await user.type(input, 'https://youtu.be/aaaaaaaaaaa');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(screen.getByRole('button', { name: 'Add video' }));
     expect(await screen.findByText('That video is private')).toBeTruthy();
     expect(input.value).toBe('https://youtu.be/aaaaaaaaaaa');
   });
 
+  it('falls back to a clear error message and alerts when YouTube is turned off on submit', async () => {
+    const user = userEvent.setup();
+    mockAddOneOff.mockRejectedValueOnce('unknown error');
+    renderRow();
+    const input = await screen.findByLabelText('Add a YouTube link') as HTMLInputElement;
+    await user.type(input, 'https://youtu.be/aaaaaaaaaaa');
+    await user.click(screen.getByRole('button', { name: 'Add video' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not add this video.');
+
+    mockAddOneOff.mockRejectedValueOnce(new YouTubeDisabledError());
+    await user.click(screen.getByRole('button', { name: 'Add video' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('YouTube feeds are turned off');
+    expect(alert.className).toContain('text-destructive');
+  });
+
   it('does not submit an empty link', () => {
     renderRow();
-    expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add video' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -107,7 +107,9 @@ def test_every_route_is_404_without_the_launcher_secret(client, monkeypatch, val
     assert client.get('/api/v1/app/pairing', headers=HEADER).status_code == 404
     assert client.get(f'/api/v1/app/pairing/{token}').status_code == 404
     assert client.post(f'/api/v1/app/pairing/{token}/address', json={'address': 'ip'}).status_code == 404
-    assert client.get(f'/pair/{token}').status_code == 404
+    page = client.get(f'/pair/{token}')
+    assert page.status_code == 404
+    assert 'Add MinusPod feeds' not in page.get_data(as_text=True)
     assert client.get('/pair-assets/pair.js').status_code == 404
 
 
@@ -133,7 +135,13 @@ def test_expired_token_is_404_everywhere(client, monkeypatch):
     monkeypatch.setattr(pairing_tokens, 'utc_now', lambda: T0 + timedelta(minutes=10, seconds=1))
     assert client.get(f'/api/v1/app/pairing/{token}').status_code == 404
     assert client.post(f'/api/v1/app/pairing/{token}/address', json={'address': 'ip'}).status_code == 404
-    assert client.get(f'/pair/{token}').status_code == 404
+    expired_page = client.get(f'/pair/{token}')
+    assert expired_page.status_code == 404
+    assert expired_page.mimetype == 'text/html'
+    assert expired_page.headers['Cache-Control'] == 'no-store'
+    assert expired_page.headers['Referrer-Policy'] == 'no-referrer'
+    assert 'Set-Cookie' not in expired_page.headers
+    assert 'Add MinusPod feeds' in expired_page.get_data(as_text=True)
 
 
 

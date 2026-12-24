@@ -320,7 +320,7 @@ for (const width of WIDTHS) {
       const card = page.locator('div.border.rounded-lg').filter({ has: page.getByRole('heading', { name: 'One Example Video' }) });
       await expect(card).toBeVisible();
       await expect(card.getByText('Video', { exact: true })).toBeVisible();
-      await expect(card.getByRole('button', { name: 'Add to one-offs' })).toBeVisible();
+      await expect(card.getByRole('button', { name: 'Add to One-offs' })).toBeVisible();
       await expect(card.getByRole('button', { name: 'Create a feed for this video' })).toBeVisible();
       await card.scrollIntoViewIfNeeded();
       expect(page.viewportSize()!.width).toBe(width);

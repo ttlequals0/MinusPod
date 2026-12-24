@@ -3,6 +3,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FeedListItem from './FeedListItem';
 import type { Feed } from '../api/types';
 
@@ -18,10 +19,13 @@ function makeFeed(overrides: Partial<Feed> = {}): Feed {
 }
 
 function renderItem(feed: Feed) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
-      <FeedListItem feed={feed} onRefresh={vi.fn()} onDelete={vi.fn()} />
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <FeedListItem feed={feed} onRefresh={vi.fn()} onDelete={vi.fn()} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -40,5 +44,26 @@ describe('FeedListItem artwork link', () => {
     renderItem(makeFeed());
     const links = screen.getAllByRole('link', { name: 'Example Podcast' });
     expect(links).toHaveLength(1);
+  });
+
+  it('stacks actions below the title row on narrow viewports and hides Refresh for one-offs', () => {
+    const { container, rerender } = renderItem(makeFeed({
+      remoteFeedUrl: 'https://relay.example.com/t/example-podcast/feed.xml?key=abc',
+    }));
+    expect((container.firstChild as HTMLElement).className).toContain('flex-col');
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+
+    rerender(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <FeedListItem
+            feed={makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' })}
+            onRefresh={vi.fn()}
+            onDelete={vi.fn()}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 });

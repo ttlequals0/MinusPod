@@ -55,6 +55,8 @@ describe('UpdateBanner', () => {
     renderBanner();
     const link = await screen.findByRole('link', { name: 'Download update' });
     expect(link.getAttribute('href')).toBe(dmg);
+    expect(link.getAttribute('title')).toBe('Quit MinusPod, then drag the new app into Applications.');
+    expect(screen.getByText(/Quit MinusPod, then drag the new app into Applications/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'release notes' })).toBeTruthy();
   });
 

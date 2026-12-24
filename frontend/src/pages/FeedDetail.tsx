@@ -3,7 +3,7 @@ import { Pencil, Search, Trash2, X } from 'lucide-react';
 import ActionToastStack from '../components/ActionToastStack';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getFeed, feedsQueryOptions, getEpisodes, refreshFeed, updateFeed, bulkEpisodeAction, BulkAction, UpdateFeedPayload, deleteFeed, setEpisodesPassthrough } from '../api/feeds';
+import { getFeed, feedsQueryOptions, getEpisodes, refreshFeed, updateFeed, bulkEpisodeAction, BulkAction, UpdateFeedPayload, deleteFeed, deleteFeedEpisode, setEpisodesPassthrough } from '../api/feeds';
 import type { EpisodeSelection } from '../api/feeds';
 import { isOneOffsFeed, type BulkActionResult } from '../api/types';
 import { getErrorMessage, jobStateOf } from '../api/client';
@@ -351,6 +351,51 @@ function FeedDetail() {
     },
   });
 
+  const bulkHardDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const results = await Promise.allSettled(ids.map((id) => deleteFeedEpisode(slug!, id)));
+      let deleted = 0;
+      const skippedEpisodes: { episodeId: string; reason: string }[] = [];
+      const failedIds: string[] = [];
+      const errors: string[] = [];
+      results.forEach((res, idx) => {
+        const episodeId = ids[idx];
+        if (res.status === 'fulfilled') {
+          if (res.value.pending) skippedEpisodes.push({ episodeId, reason: 'Already processing' });
+          else deleted += 1;
+        } else {
+          failedIds.push(episodeId);
+          errors.push(getErrorMessage(res.reason, 'Could not delete episode.'));
+        }
+      });
+      return { deleted, skippedEpisodes, failedIds, errors };
+    },
+    onSuccess: ({ deleted, skippedEpisodes, failedIds, errors }) => {
+      setShowBulkDeleteConfirm(false);
+      setBulkResult({
+        queued: deleted,
+        skipped: skippedEpisodes.length,
+        freedMb: 0,
+        errors,
+        ...(skippedEpisodes.length > 0 ? { skippedEpisodes } : {}),
+      });
+      if (failedIds.length > 0) {
+        setSelectedScope(selectionScope);
+        setSelectedIds(new Set(failedIds));
+        setSelectionAnchor(null);
+      } else {
+        clearSelection();
+      }
+      queryClient.invalidateQueries({ queryKey: ['feeds'] });
+      queryClient.invalidateQueries({ queryKey: ['feed', slug] });
+      queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
+    },
+    onError: (err) => {
+      setShowBulkDeleteConfirm(false);
+      setActionError(getErrorMessage(err, 'Could not delete selected episodes.'));
+    },
+  });
+
   const passthroughMutation = useMutation({
     mutationFn: ({ enabled }: { enabled: boolean }) =>
       setEpisodesPassthrough(slug!, Array.from(effectiveSelectedIds), enabled),
@@ -451,7 +496,8 @@ function FeedDetail() {
     else bulkMutation.mutate({ action });
   };
   const selectionOverLimit = effectiveSelectedIds.size > 500;
-  const selectionBusy = bulkMutation.isPending || passthroughMutation.isPending || selectionOverLimit;
+  const isBulkDeleting = bulkMutation.isPending || bulkHardDeleteMutation.isPending;
+  const selectionBusy = isBulkDeleting || passthroughMutation.isPending || selectionOverLimit;
   const selectionTruncated = matchedSelection?.scope === selectionScope && matchedSelection.truncated;
   // Keyed on jobState, not status: the run buttons key on jobState too, so the
   // note can never claim a selection is busy while those buttons stay live.
@@ -733,7 +779,7 @@ function FeedDetail() {
         </div>
 
         <div className="mt-6 pt-4 grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-4 items-center sm:justify-between">
-          <div className={`flex items-center gap-2 min-w-0 shrink-0 sm:shrink ${feedHasUpstream(feed) ? 'max-sm:col-span-2' : ''}`}>
+          <div className={`flex items-center gap-2 min-w-0 shrink-0 sm:shrink ${feedHasUpstream(feed) || feed.remoteFeedUrl ? 'max-sm:col-span-2' : ''}`}>
             <span className="hidden sm:inline text-sm text-muted-foreground shrink-0">Feed URL</span>
             <code className="hidden sm:block text-sm bg-secondary px-2 py-1 rounded truncate min-w-0">
               {feed.feedUrl}
@@ -756,7 +802,7 @@ function FeedDetail() {
               className="sm:bg-transparent sm:text-muted-foreground sm:hover:bg-accent sm:h-auto sm:w-auto sm:p-1.5"
             />
           </div>
-          {/* Below sm: a 2-column grid, Copy feed URL spans both when Refresh feed is present; from sm it wraps. */}
+          {/* Below sm: a 2-column grid, Copy feed URL spans both when Refresh feed or QR is present; from sm it wraps. */}
           <div className="contents sm:flex sm:flex-none sm:flex-wrap sm:justify-end sm:gap-2">
             {feedHasUpstream(feed) && (
               <DropdownMenu
@@ -779,18 +825,20 @@ function FeedDetail() {
               />
             )}
             {/* Same button and confirm flow as the dashboard's feed cards. */}
-            <DemoDisabled>
-              <button
-                onClick={handleDeleteFeed}
-                disabled={deleteMutation.isPending}
-                className={`${btnBase} ${btnDestructiveOutline} shrink-0 max-sm:w-full`}
-                title="Delete feed"
-                aria-label="Delete feed"
-              >
-                <Trash2 className="w-4 h-4 sm:hidden" aria-hidden="true" />
-                Delete
-              </button>
-            </DemoDisabled>
+            <div className={!feedHasUpstream(feed) && feed.remoteFeedUrl ? 'max-sm:col-span-2' : 'contents'}>
+              <DemoDisabled>
+                <button
+                  onClick={handleDeleteFeed}
+                  disabled={deleteMutation.isPending}
+                  className={`${btnBase} ${btnDestructiveOutline} shrink-0 max-sm:w-full`}
+                  title="Delete feed"
+                  aria-label="Delete feed"
+                >
+                  <Trash2 className="w-4 h-4 sm:hidden" aria-hidden="true" />
+                  Delete
+                </button>
+              </DemoDisabled>
+            </div>
           </div>
         </div>
       </div>
@@ -901,7 +949,7 @@ function FeedDetail() {
             <button
               type="button"
               onClick={selectAllMatches}
-              disabled={episodesLoading || selectingMatches || bulkMutation.isPending || passthroughMutation.isPending}
+              disabled={episodesLoading || selectingMatches || isBulkDeleting || passthroughMutation.isPending}
               className={`${btnBase} ${btnSecondary}`}
             >
               {selectingMatches ? 'Selecting...' : `Select all ${totalEpisodes} matches`}
@@ -973,13 +1021,13 @@ function FeedDetail() {
                 ]}
               />
             </div>
-            {processedCount > 0 && (
+            {(isOneOffs ? effectiveSelectedIds.size > 0 : processedCount > 0) && (
               <button
                 onClick={() => setShowBulkDeleteConfirm(true)}
                 disabled={selectionBusy}
                 className={`${btnBase} ${btnDestructiveOutline} w-full sm:w-auto`}
               >
-                Delete selected ({processedCount})
+                Delete selected ({isOneOffs ? effectiveSelectedIds.size : processedCount})
               </button>
             )}
             {selectionNote && <p className="text-xs text-muted-foreground">{selectionNote}</p>}
@@ -1065,6 +1113,8 @@ function FeedDetail() {
         <Modal
           ariaLabel="Delete selected episodes"
           onClose={() => setShowBulkDeleteConfirm(false)}
+          closeDisabled={isBulkDeleting}
+          closeOnEscape={!isBulkDeleting}
           panelClassName="max-w-md w-full"
           header={(
             <h2 className={cardTitle}>
@@ -1075,17 +1125,20 @@ function FeedDetail() {
             <>
               <button
                 onClick={() => setShowBulkDeleteConfirm(false)}
-                className={`${dialogFooterBtn} ${btnSecondary}`}
+                disabled={isBulkDeleting}
+                className={`${dialogFooterBtn} ${btnSecondary} max-sm:flex-1`}
               >
                 Cancel
               </button>
               <DemoDisabled>
                 <button
-                  onClick={() => bulkMutation.mutate({ action: 'delete' })}
-                  disabled={bulkMutation.isPending || passthroughMutation.isPending || selectionOverLimit}
-                  className={`${dialogFooterBtn} ${btnDestructive}`}
+                  onClick={() => isOneOffs
+                    ? bulkHardDeleteMutation.mutate(Array.from(effectiveSelectedIds))
+                    : bulkMutation.mutate({ action: 'delete' })}
+                  disabled={isBulkDeleting || passthroughMutation.isPending || selectionOverLimit}
+                  className={`${dialogFooterBtn} ${btnDestructive} max-sm:flex-1`}
                 >
-                  {bulkMutation.isPending
+                  {isBulkDeleting
                     ? 'Deleting...'
                     : `Delete ${effectiveSelectedIds.size} episode${effectiveSelectedIds.size > 1 ? 's' : ''}`}
                 </button>
@@ -1094,7 +1147,9 @@ function FeedDetail() {
           )}
         >
           <p className="p-4 text-sm text-muted-foreground">
-            Deletes processed audio and resets the selected episodes to Discovered. Records and history are kept.
+            {isOneOffs
+              ? 'Removes the selected episodes and their audio, transcript and markers from this feed.'
+              : 'Deletes processed audio and resets the selected episodes to Discovered. Records and history are kept.'}
           </p>
         </Modal>
       )}
@@ -1121,8 +1176,11 @@ function FeedDetail() {
               </p>
             )}
             {bulkResult.errors.length > 0 && (
-              <div className="mb-4 p-3 rounded-lg bg-destructive/10">
+              <div className="mb-4 p-3 rounded-lg bg-destructive/10 space-y-1">
                 <p className="text-sm text-destructive">{bulkResult.errors.length} error(s)</p>
+                {bulkResult.errors.slice(0, 3).map((msg, i) => (
+                  <p key={i} className="text-xs text-destructive">{msg}</p>
+                ))}
               </div>
             )}
             {bulkResult.skippedEpisodes?.some(item => item.reason === 'Already queued' || item.reason === 'Already processing') && (

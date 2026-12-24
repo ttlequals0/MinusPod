@@ -389,4 +389,16 @@ describe('FailoverSection: failover provider select', () => {
     const options = within(screen.getByLabelText('Failover provider type')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).not.toContain('None');
   });
+
+  it('uses localhost placeholder for standby whisper API URL when running in the Mac app', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(
+      <QueryClientProvider client={client}>
+        <FailoverSection {...props({ whisper: { ...baseWhisper, enabled: true, backend: 'openai-api' } })} />
+      </QueryClientProvider>,
+    );
+    await openSection();
+    expect((screen.getByLabelText('API base URL') as HTMLInputElement).placeholder).toBe('http://localhost:8765/v1');
+  });
 });

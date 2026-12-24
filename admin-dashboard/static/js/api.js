@@ -55,10 +55,10 @@ export function describeError(err, noun) {
     return { headline: subject, detail: 'The dashboard server did not answer. Check that it is running, then try again.' };
   }
   if (err.kind === 'dashboard') {
-    return { headline: subject, detail: `The dashboard could not reach the server. ${err.message || err.code}`.trim() };
+    return { headline: subject, detail: err.message || 'The dashboard could not reach the server.' };
   }
-  const label = [err.status, err.code].filter(Boolean).join(' ');
-  return { headline: subject, detail: `The server answered with an error (${label}). ${err.message}`.trim() };
+  const statusText = err.status ? `The server returned HTTP ${err.status}.` : 'The server returned an error.';
+  return { headline: subject, detail: err.message ? `${statusText} ${err.message}` : statusText };
 }
 
 export const session = () => call('GET', '/api/session');

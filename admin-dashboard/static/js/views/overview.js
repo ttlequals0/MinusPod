@@ -1,15 +1,37 @@
-import { adsieve, culvert } from '../api.js';
+import { adsieve, culvert, describeError } from '../api.js';
 import { badge, brandTitle, bytes, button, callout, capInfo, clock, duration, h, icon, loader, num, pageHead, percent, stat, statGrid, SVG_NS } from '../ui.js';
 
 const REFRESH_MS = 60000;
 const failed = (r) => r.status === 'rejected';
+const isUnreachable = (err) => err?.kind === 'network' || (err?.kind === 'dashboard' && (err?.code === 'upstream_unreachable' || err?.code === 'upstream_timeout'));
+
+function formatCardError(err, noun) {
+  if (err?.kind === 'upstream' && err?.status === 401) {
+    return `Could not load ${noun}. The admin token was refused.`;
+  }
+  const { headline, detail } = describeError(err, noun);
+  return detail ? `${headline} ${detail}` : headline;
+}
 
 // Runs the calls together; a missing configuration fails the whole card so it shows the setup prompt.
-async function settle(calls) {
-  const results = await Promise.allSettled(calls);
-  const missing = results.find((r) => failed(r) && r.reason.code === 'not_configured');
-  if (missing) throw missing.reason;
-  return results;
+async function settleCard(calls, setState) {
+  try {
+    const res = await Promise.allSettled(calls);
+    const missing = res.find((r) => failed(r) && r.reason.code === 'not_configured');
+    if (missing) throw missing.reason;
+    const anyFailed = res.some(failed);
+    const anyOk = res.some((r) => !failed(r));
+    setState(!anyFailed ? 'ok' : anyOk ? 'partial' : 'error');
+    return res;
+  } catch (err) {
+    setState(err?.code === 'not_configured' ? 'unconfigured' : 'error');
+    throw err;
+  }
+}
+
+function isSameFailure(primaryErr, secondaryErr) {
+  return (isUnreachable(primaryErr) && isUnreachable(secondaryErr))
+    || Boolean(primaryErr?.status && primaryErr.status === secondaryErr?.status && primaryErr.status >= 500);
 }
 
 const upDown = (down) => (down ? badge('Down', 'danger') : badge('Up', 'success'));
@@ -48,21 +70,24 @@ function serviceCard(name, subtitle) {
 
 function culvertCard() {
   const { root, body, status } = serviceCard('Culvert', 'Feed relay');
-  const reload = loader(body, 'Culvert figures', (signal) => settle([
+  let cardState = 'error';
+  const reload = loader(body, 'Culvert figures', (signal) => settleCard([
     culvert.get('/v1/health', signal), culvert.get('/v1/contract', signal), culvert.get('/admin/v1/health', signal),
     culvert.get('/admin/v1/metrics', signal), culvert.get('/admin/v1/limits', signal),
-  ]), (results, retry) => {
+  ], (s) => { cardState = s; }), (results, retry) => {
     const [pub, contract, health, metrics, limits] = results;
     status.replaceChildren(upDown(failed(pub)));
     const lines = [];
     if (!failed(pub)) {
       lines.push(h('p', { class: 'muted small', text: `Version ${pub.value.version}${failed(contract) ? '' : `, contract ${contract.value.contract}`}.` }));
     } else {
-      lines.push(callout('Could not reach the relay. Check its address in Settings.', 'error'));
+      lines.push(callout(formatCardError(pub.reason, 'Culvert status'), 'error'));
     }
     if (failed(metrics) || failed(health) || failed(limits)) {
       const reason = [metrics, health, limits].find(failed).reason;
-      lines.push(callout(`Could not load the admin figures. ${reason.kind === 'upstream' && reason.status === 401 ? 'The admin token was refused.' : reason.message || reason.code}`, 'error'));
+      if (!failed(pub) || !isSameFailure(pub.reason, reason)) {
+        lines.push(callout(formatCardError(reason, 'admin figures'), 'error'));
+      }
     }
     if (!failed(metrics)) {
       const m = metrics.value;
@@ -82,18 +107,19 @@ function culvertCard() {
     }
     body.append(...lines, cardFooter(results, retry, '#/culvert', 'Open Culvert'));
   }, { rows: 4 });
-  return { root, reload };
+  return { root, reload, state: () => cardState };
 }
 
 function adsieveCard() {
   const { root, body, status } = serviceCard('AdSieve', 'Community ad-pattern server');
-  const reload = loader(body, 'AdSieve figures', (signal) => settle([
+  let cardState = 'error';
+  const reload = loader(body, 'AdSieve figures', (signal) => settleCard([
     adsieve.get('/health', signal), adsieve.get('/health/ready', signal), adsieve.get('/v1/stats', signal),
-  ]), (results, retry) => {
+  ], (s) => { cardState = s; }), (results, retry) => {
     const [health, ready, stats] = results;
     status.replaceChildren(upDown(failed(health)));
     const lines = [];
-    if (failed(health)) lines.push(callout('Could not reach the server. Check its address in Settings.', 'error'));
+    if (failed(health)) lines.push(callout(formatCardError(health.reason, 'AdSieve status'), 'error'));
     else {
       const v = health.value;
       lines.push(h('p', { class: 'muted small', text: `Version ${v.version}, contract ${v.contract_version}, ${v.environment}.` }));
@@ -102,7 +128,9 @@ function adsieveCard() {
           ? badge('Not ready', 'danger') : badge('Ready', 'success')));
     }
     if (failed(stats)) {
-      lines.push(callout(`Could not load the totals. ${stats.reason.message || stats.reason.code}`, 'error'));
+      if (!failed(health) || !isSameFailure(health.reason, stats.reason)) {
+        lines.push(callout(formatCardError(stats.reason, 'totals'), 'error'));
+      }
     } else {
       const s = stats.value;
       const week = s.added_per_day.reduce((a, d) => a + d.patterns, 0);
@@ -115,7 +143,7 @@ function adsieveCard() {
     }
     body.append(...lines, cardFooter(results, retry, '#/adsieve', 'Open AdSieve'));
   }, { rows: 4 });
-  return { root, reload };
+  return { root, reload, state: () => cardState };
 }
 
 export function mountOverview(root) {
@@ -129,7 +157,13 @@ export function mountOverview(root) {
     busy = false;
     refreshButton.disabled = false;
     updatedAt = Date.now();
-    stamp.textContent = `Updated ${clock()}`;
+    const active = cards.map((c) => c.state()).filter((s) => s !== 'unconfigured');
+    const anyOk = active.some((s) => s === 'ok' || s === 'partial');
+    const anyFailed = active.some((s) => s === 'error' || s === 'partial');
+    const time = clock();
+    if (active.length && !anyOk) stamp.textContent = `Update failed at ${time}`;
+    else if (anyFailed) stamp.textContent = `Partially updated ${time}`;
+    else stamp.textContent = `Updated ${time}`;
   };
 
   // A refresh never overlaps another: the first load, the timer and the button all go through here.

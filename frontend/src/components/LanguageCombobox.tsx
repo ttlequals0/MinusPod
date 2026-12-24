@@ -27,19 +27,27 @@ function normalize(s: string) {
   return s.trim().toLowerCase();
 }
 
+const ALL_OPTIONS: Option[] = [
+  ...PINNED,
+  ...WHISPER_LANGUAGES
+    .filter((l) => l.code !== 'en')
+    .map<Option>((l) => ({ code: l.code, label: l.name, sub: l.code })),
+];
+
 function LanguageCombobox({ id, value, onChange, className = '' }: LanguageComboboxProps) {
-  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onKeyDown } = useComboboxNav();
+  const normalizedValue = (value || 'en').toLowerCase();
+  const selectedIndex = useMemo(() => {
+    const idx = ALL_OPTIONS.findIndex((o) => o.code === normalizedValue);
+    return idx >= 0 ? idx : 0;
+  }, [normalizedValue]);
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown } = useComboboxNav(selectedIndex);
 
   const display = labelForLanguage(value);
 
   const options: Option[] = useMemo(() => {
     const q = normalize(query);
-    const rest = WHISPER_LANGUAGES
-      .filter((l) => l.code !== 'en')
-      .map<Option>((l) => ({ code: l.code, label: l.name, sub: l.code }));
-    const combined = [...PINNED, ...rest];
-    if (!q) return combined;
-    return combined.filter(
+    if (!q) return ALL_OPTIONS;
+    return ALL_OPTIONS.filter(
       (o) => o.code.toLowerCase().includes(q) || o.label.toLowerCase().includes(q),
     );
   }, [query]);
@@ -65,6 +73,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
         placeholder="Type a language or code"
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
+        onBlur={onBlur}
         onChange={(e) => {
           setOpen(true);
           setQuery(e.target.value);
@@ -83,10 +92,11 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
           ref={listRef}
           id={listId}
           role="listbox"
-          className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
+          aria-label="Languages"
+          className="absolute z-40 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
         >
           {options.map((opt, i) => {
-            const selected = opt.code === (value || 'en').toLowerCase();
+            const selected = opt.code === normalizedValue;
             const active = i === highlight;
             return (
               <li
@@ -126,7 +136,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
             </li>
           )}
           {options.length === 0 && !canUseCustom && (
-            <li className="px-3 py-2 text-sm text-muted-foreground">No matches</li>
+            <li className="px-3 py-2 text-sm text-muted-foreground">No matches.</li>
           )}
         </ul>
       )}

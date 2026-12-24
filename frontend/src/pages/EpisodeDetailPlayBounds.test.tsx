@@ -103,7 +103,7 @@ describe('Detected ads: audition plays the displayed timeframe', () => {
     });
     expect(await screen.findByText('1:01:44 - 1:03:11')).toBeTruthy();
     expect(screen.getByText('Reviewer: adjusted')).toBeTruthy();
-    expect(screen.getByText(/^Reviewer: 1:01:56 - 1:03:11$/)).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Reviewer: 1:01:56 - 1:03:11')).toBeTruthy();
     expect(screen.queryByText(/Confirmed by you/)).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe('Detected ads: audition plays the displayed timeframe', () => {
 
     it('shows and plays the applied span, drops the badge, and notes the reviewer span', async () => {
       renderWith(confirmed);
-      expect(await screen.findByText('1:01:56 - 1:03:11', { selector: 'span.font-mono' })).toBeTruthy();
+      expect((await screen.findAllByText('1:01:56 - 1:03:11', { selector: 'span.font-mono' })).length).toBeGreaterThanOrEqual(1);
       expect(screen.queryByText('Reviewer: adjusted')).toBeNull();
       const line = screen.getByText(/Confirmed by you:/);
       expect(line.textContent).toBe('Confirmed by you: 1:01:56 - 1:03:11 Reviewer had 1:01:02 - 1:03:11.');

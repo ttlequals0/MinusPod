@@ -153,7 +153,7 @@ function RateLimitFields({
             onCommit={onRpdChange}
           />
         </div>
-        <div>
+        <div className="w-full sm:w-auto">
           <label htmlFor={`${idPrefix}RpdTimezone`} className={labelBase}>
             Daily limit resets in
           </label>
@@ -164,9 +164,6 @@ function RateLimitFields({
             describedBy={`${idPrefix}RpdTimezoneHelp`}
             className="w-full sm:w-72"
           />
-          <p id={`${idPrefix}RpdTimezoneHelp`} className="mt-1 text-sm text-muted-foreground">
-            The daily limit resets at local midnight.
-          </p>
         </div>
         <div>
           <label htmlFor={`${idPrefix}Tpm`} className={labelBase}>
@@ -184,8 +181,11 @@ function RateLimitFields({
           />
         </div>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mt-1.5 text-sm text-muted-foreground">
         0 means unlimited. At a minute limit, calls wait up to 5 minutes before the queue pauses.
+      </p>
+      <p id={`${idPrefix}RpdTimezoneHelp`} className="mt-1 text-sm text-muted-foreground">
+        Resets at midnight in the chosen timezone.
       </p>
     </fieldset>
   );

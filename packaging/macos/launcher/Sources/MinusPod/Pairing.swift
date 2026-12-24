@@ -35,10 +35,13 @@ enum PairingAPI {
 }
 
 @MainActor
-final class PairingWindowController {
+final class PairingWindowController: NSObject {
     private let window: NSWindow
+    private var currentURL = ""
+    private var copyButton: NSButton?
+    private var copyResetTask: Task<Void, Never>?
 
-    init() {
+    override init() {
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
             styleMask: [.titled, .closable],
@@ -48,9 +51,13 @@ final class PairingWindowController {
         win.title = "Add to My Phone"
         win.isReleasedWhenClosed = false
         window = win
+        super.init()
     }
 
     func show(url: String) {
+        copyResetTask?.cancel()
+        copyResetTask = nil
+        currentURL = url
         let wasVisible = window.isVisible
         window.contentView = makeContent(url: url)
         if let content = window.contentView { window.setContentSize(content.fittingSize) }
@@ -68,26 +75,44 @@ final class PairingWindowController {
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
 
         if let image = Self.qrImage(url, side: 260) {
-            let view = NSImageView(image: image)
-            view.wantsLayer = true
-            view.layer?.magnificationFilter = .nearest
-            stack.addArrangedSubview(view)
+            let imageView = NSImageView(image: image)
+            imageView.wantsLayer = true
+            imageView.layer?.magnificationFilter = .nearest
+            imageView.setAccessibilityLabel("QR code to open MinusPod feeds on your phone")
+            stack.addArrangedSubview(imageView)
         }
         let steps = NSTextField(wrappingLabelWithString: "Scan with your phone's camera. Your phone must be on the same network as this Mac.")
         steps.alignment = .center
         let expiry = NSTextField(wrappingLabelWithString: "This code works for 10 minutes.")
         expiry.alignment = .center
         expiry.textColor = .secondaryLabelColor
-        let link = NSTextField(wrappingLabelWithString: url)
-        link.isSelectable = true
-        link.alignment = .center
-        link.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        link.textColor = .secondaryLabelColor
-        for label in [steps, expiry, link] {
+        let urlField = NSTextField(wrappingLabelWithString: url)
+        urlField.isSelectable = true
+        urlField.alignment = .center
+        urlField.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        urlField.textColor = .secondaryLabelColor
+        urlField.setAccessibilityLabel("Pairing link")
+        for label in [steps, expiry, urlField] {
             label.widthAnchor.constraint(equalToConstant: width).isActive = true
             stack.addArrangedSubview(label)
         }
+        let copy = NSButton(title: "Copy Link", target: self, action: #selector(copyLink))
+        copy.bezelStyle = .rounded
+        copyButton = copy
+        stack.addArrangedSubview(copy)
         return stack
+    }
+
+    @objc private func copyLink() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(currentURL, forType: .string)
+        copyButton?.title = "Copied"
+        copyResetTask?.cancel()
+        copyResetTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.copyButton?.title = "Copy Link"
+        }
     }
 
     // Integer scale keeps the module edges sharp.

@@ -128,17 +128,29 @@ const CAPS = {
 // Label and unit for a relay cap key; an unknown key reads as plain words.
 export const capInfo = (key) => CAPS[key] || [sentence(key), 'units'];
 
-// Toasts
+// Toasts: keep #toasts in the topmost open <dialog> so top-layer modals never dim or block it.
 let toastHost = null;
-export function toast(message, tone = 'success') {
-  if (!toastHost) {
-    toastHost = h('div', { class: 'toasts', id: 'toasts' });
-    document.body.append(toastHost);
+function activeToastTarget(closing = null) {
+  const open = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== closing);
+  return open.length ? open[open.length - 1] : document.body;
+}
+function syncToastHost(closing = null) {
+  if (!toastHost && typeof document !== 'undefined' && document.body) {
+    toastHost = h('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite', 'aria-atomic': 'false' });
   }
+  if (!toastHost) return null;
+  const target = activeToastTarget(closing);
+  if (target && toastHost.parentNode !== target) target.append(toastHost);
+  return toastHost;
+}
+if (typeof document !== 'undefined' && document.body) syncToastHost();
+
+export function toast(message, tone = 'success') {
+  const host = syncToastHost();
   const item = h('div', { class: `toast toast-${tone}`, role: tone === 'error' ? 'alert' : 'status' },
     h('span', { class: 'toast-text', text: message }),
     closeButton('Dismiss', () => item.remove()));
-  toastHost.append(item);
+  host.append(item);
   setTimeout(() => item.remove(), tone === 'error' ? 9000 : 4500);
 }
 
@@ -187,15 +199,48 @@ export const facts = (pairs) => h('dl', { class: 'facts' }, pairs.flatMap(([labe
 
 export const errorLine = () => h('p', { class: 'form-error', role: 'alert', hidden: true });
 
+const watchedErrors = new WeakMap();
+export function clearFieldError(control, error) {
+  if (error) {
+    error.hidden = true;
+    error.textContent = '';
+  }
+  control.removeAttribute('aria-invalid');
+  if (error?.id) {
+    const ids = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== error.id);
+    if (ids.length) control.setAttribute('aria-describedby', ids.join(' '));
+    else control.removeAttribute('aria-describedby');
+  }
+}
+
+export function setFieldError(control, error, message) {
+  if (!error.id) error.id = control.id ? `${control.id}-error` : `err-${Math.random().toString(36).slice(2, 8)}`;
+  error.textContent = message;
+  error.hidden = false;
+  control.setAttribute('aria-invalid', 'true');
+  const ids = new Set((control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+  ids.add(error.id);
+  control.setAttribute('aria-describedby', [...ids].join(' '));
+  let bound = watchedErrors.get(control);
+  if (!bound) {
+    bound = new Set();
+    watchedErrors.set(control, bound);
+    const onEdit = () => bound.forEach((errEl) => clearFieldError(control, errEl));
+    control.addEventListener('input', onEdit);
+    control.addEventListener('change', onEdit);
+  }
+  bound.add(error);
+}
+
 // Returns the trimmed lowercase 64-hex value, or shows the error line and returns null.
 export function readHash(control, error, noun) {
   const value = control.value.trim().toLowerCase();
-  error.hidden = HEX64.test(value);
-  if (!error.hidden) {
-    error.textContent = `Enter a ${noun} of 64 hexadecimal characters.`;
+  if (!HEX64.test(value)) {
+    setFieldError(control, error, `Enter a ${noun} of 64 hexadecimal characters.`);
     control.focus();
     return null;
   }
+  clearFieldError(control, error);
   return value;
 }
 
@@ -231,19 +276,22 @@ export function collapsible({ title, subtitle, key, defaultOpen = false }, ...ch
   let open = stored === null ? defaultOpen : stored === 'true';
   const body = h('div', { class: 'collapsible-body', id: `${key}-body` }, children);
   const caret = icon('chevron', 'caret');
-  const note = subtitle ? h('p', { class: 'hint', text: subtitle }) : null;
-  const toggle = h('button', { type: 'button', class: 'collapsible-toggle', 'aria-controls': body.id, onclick: () => set(!open) },
-    h('h2', { class: 'card-title', text: title }), note, caret);
+  const noteId = subtitle ? `${key}-note` : null;
+  const note = subtitle ? h('p', { class: 'hint collapsible-note', id: noteId, text: subtitle }) : null;
+  const toggle = h('button', {
+    type: 'button', class: 'collapsible-toggle', 'aria-controls': body.id,
+    'aria-describedby': noteId || null, onclick: () => set(!open),
+  }, h('span', { class: 'card-title collapsible-title', text: title }), caret);
+  const header = h('div', { class: 'collapsible-head' }, h('h2', { class: 'collapsible-heading' }, toggle), note);
   function set(next) {
     open = next;
     localStorage.setItem(key, String(open));
     toggle.setAttribute('aria-expanded', String(open));
     body.hidden = !open;
-    if (note) note.hidden = !open;
     caret.classList.toggle('open', open);
   }
   set(open);
-  return h('section', { class: 'card' }, toggle, body);
+  return h('section', { class: 'card' }, header, body);
 }
 
 export function callout(text, tone = 'info') {
@@ -326,7 +374,7 @@ const dataRow = (columns, row) => h('tr', {}, columns.map((c) => h('td', {
 
 export function dataTable(columns, rows, { caption } = {}) {
   const head = h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : null, text: c.actions ? '' : c.label })));
-  return h('div', { class: 'table-wrap' },
+  return h('div', { class: 'table-wrap', role: 'region', tabindex: 0, 'aria-label': caption || 'Table' },
     h('table', { class: 'data' }, caption ? h('caption', { class: 'sr-only', text: caption }) : null,
       h('thead', {}, head), h('tbody', {}, rows.map((row) => dataRow(columns, row)))));
 }
@@ -386,20 +434,48 @@ export function pagedTable(container, { noun, columns, caption, fetchPage, empty
 
 // Dialogs
 const dialogs = [];
+const INTERACTIVE = 'summary,a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+let lastActivated = null;
+let previousBodyOverflow = '';
+
+if (typeof document !== 'undefined') {
+  const recordActivation = (e) => {
+    const el = e.target instanceof Element ? e.target.closest(INTERACTIVE) : null;
+    if (el) lastActivated = el;
+  };
+  document.addEventListener('pointerdown', recordActivation, true);
+  document.addEventListener('click', recordActivation, true);
+  document.addEventListener('focusin', (e) => {
+    if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement) {
+      lastActivated = e.target.closest(INTERACTIVE) || e.target;
+    }
+  }, true);
+}
 
 function openDialog(dialog, opener) {
+  if (dialogs.length === 0) previousBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
   document.body.append(dialog);
   dialogs.push(dialog);
   dialog.addEventListener('close', () => {
-    dialogs.splice(dialogs.indexOf(dialog), 1);
+    const idx = dialogs.indexOf(dialog);
+    if (idx >= 0) dialogs.splice(idx, 1);
+    if (dialogs.length === 0) document.body.style.overflow = previousBodyOverflow;
+    syncToastHost(dialog);
     dialog.remove();
     if (opener?.isConnected) opener.focus();
+    else if (dialogs.length) {
+      const top = dialogs[dialogs.length - 1];
+      (top.querySelector(INTERACTIVE) || top).focus();
+    }
   });
   dialog.showModal();
+  syncToastHost();
 }
 
 export function modal({ title, body, footer, wide = false, label }) {
-  const opener = document.activeElement;
+  const opener = (lastActivated?.isConnected ? lastActivated : null) || document.activeElement;
+  lastActivated = null;
   const titleId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
   const dialog = h('dialog', { class: `modal${wide ? ' modal-wide' : ''}`, 'aria-labelledby': titleId, 'aria-label': label },
     h('div', { class: 'modal-panel' },
@@ -414,13 +490,22 @@ export function modal({ title, body, footer, wide = false, label }) {
 
 // The one confirm-and-submit path for state changes: names the action and target, keeps its input on
 // failure, toasts `success` (text or fn of the result) and resolves true once `run` succeeds.
-export function confirmDialog({ title, lead, target, confirmLabel, tone = 'primary', body, requireWord, run, success }) {
+export function confirmDialog({ title, lead, target, confirmLabel, busyLabel, tone = 'primary', body, requireWord, run, success }) {
   return new Promise((resolve) => {
     let busy = false;
     let done = false;
+    let currentBusyLabel = busyLabel;
     const error = errorLine();
     const confirm = button(confirmLabel, { variant: tone === 'danger' ? 'destructive' : 'primary', type: 'submit' });
     const cancel = button('Cancel', { variant: 'secondary' });
+    const setConfirm = ({ label, tone: nextTone, busyLabel: nextBusy } = {}) => {
+      if (label !== undefined) confirm.textContent = label;
+      if (nextTone !== undefined) {
+        confirm.classList.toggle('btn-destructive', nextTone === 'danger');
+        confirm.classList.toggle('btn-primary', nextTone !== 'danger');
+      }
+      if (nextBusy !== undefined) currentBusyLabel = nextBusy;
+    };
     let word = null;
     if (requireWord) {
       word = h('input', { class: 'input', id: 'confirm-word', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
@@ -429,14 +514,16 @@ export function confirmDialog({ title, lead, target, confirmLabel, tone = 'prima
     }
     const formId = `confirm-${Math.random().toString(36).slice(2, 8)}`;
     confirm.setAttribute('form', formId);
+    const bodyNode = typeof body === 'function' ? body({ setConfirm }) : body;
     const form = h('form', { class: 'stack', id: formId, novalidate: true },
       h('p', { class: 'lead', text: lead }),
       target ? h('p', { class: 'target' }, h('span', { class: 'muted', text: 'Target: ' }), target) : null,
-      body || null,
+      bodyNode || null,
       word ? h('div', { class: 'field' },
         h('label', { for: 'confirm-word' }, 'Type ', h('strong', { text: requireWord }), ' to confirm'), word) : null,
       error);
     const dialog = modal({ title, body: form, footer: [cancel, confirm] });
+    const closeBtn = dialog.querySelector('.modal-head .icon-btn');
     const finish = (ok) => { done = true; resolve(ok); if (dialog.open) dialog.close(); };
     cancel.addEventListener('click', () => finish(false));
     dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
@@ -446,15 +533,20 @@ export function confirmDialog({ title, lead, target, confirmLabel, tone = 'prima
       if (busy) return;
       busy = true;
       error.hidden = true;
-      const controls = [confirm, cancel];
+      const originalLabel = confirm.textContent;
+      if (currentBusyLabel) confirm.textContent = currentBusyLabel;
+      const controls = [confirm, cancel, closeBtn, word].filter(Boolean);
       try {
         const result = await whileBusy(controls, run);
         if (success) toast(typeof success === 'function' ? success(result) : success);
         finish(true);
       } catch (err) {
-        error.textContent = describeError(err).detail;
+        const { headline, detail } = describeError(err);
+        error.textContent = detail ? `${headline} ${detail}` : headline;
         error.hidden = false;
       } finally {
+        confirm.textContent = originalLabel;
+        if (word) confirm.disabled = word.value.trim() !== requireWord;
         busy = false;
       }
     });

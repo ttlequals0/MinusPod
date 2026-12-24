@@ -212,7 +212,7 @@ def emptied(service, path, data):
 def update_settings(cur, body):
     """Mirror SettingsStore.update: same validation and error codes; return True when a stored token was cleared."""
     if not isinstance(body, dict) or not body or set(body) - {"url", "token"}:
-        raise server.DashboardError(422, "invalid_body", "Send a JSON object with url and/or token.")
+        raise server.DashboardError(422, "invalid_body", "Send a JSON object with url or token.")
     for key in body:
         if cur[f"{key}FromEnv"]:
             raise server.DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")

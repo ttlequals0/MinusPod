@@ -1032,4 +1032,16 @@ describe('LocalFeedPanel', () => {
     expect(mockImportUpload).toHaveBeenCalledTimes(1);
     expect(mockImportUpload).toHaveBeenCalledWith('archive-show', [small]);
   });
+
+  it('uses Mac-aware import folder copy when running in the Mac app', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LocalFeedPanel feed={makeFeed()} slug="archive-show" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('button', { name: 'Scan import folder' })).toBeDefined();
+    expect(screen.getByText(/Open Data Folder in the menu bar/)).toBeDefined();
+  });
 });

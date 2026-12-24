@@ -5,15 +5,14 @@ import { useSyncFromQuery } from '../../hooks/useSyncFromQuery';
 import { getNotificationTimezone, updateNotificationTimezone } from '../../api/settings';
 import { getErrorMessage } from '../../api/client';
 import { btnLg, btnPrimary } from '../../components/buttonStyles';
-import { selectBase, labelBase } from '../../components/fieldStyles';
+import { labelBase } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { subCard } from '../../components/pageStyles';
-import { listTimezones } from '../../utils/timezones';
+import TimezoneCombobox from '../../components/TimezoneCombobox';
 
 function TimezoneSettingsForm() {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
-  const [zones] = useState(listTimezones);
 
   const { data: settings, isLoading, isError } = useQuery({
     queryKey: ['notificationTimezone'],
@@ -52,23 +51,18 @@ function TimezoneSettingsForm() {
         Notifications also show times in this timezone, alongside UTC.
       </p>
       <div className="flex items-end gap-2 flex-wrap">
-        <div className="flex-1 min-w-48">
+        <div className="w-full sm:w-auto">
           <label htmlFor="notification-timezone" className={labelBase}>
             Timezone
           </label>
-          <select
+          <TimezoneCombobox
             id="notification-timezone"
-            disabled={saveMutation.isPending}
-            aria-describedby={`notification-timezone-help${saveMutation.isError ? " notification-timezone-error" : ""}`}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            className={`max-sm:min-h-11 w-full ${selectBase}`}
-          >
-            {!zones.includes(draft) && <option value={draft}>{draft}</option>}
-            {zones.map((zone) => (
-              <option key={zone} value={zone}>{zone}</option>
-            ))}
-          </select>
+            onChange={setDraft}
+            disabled={saveMutation.isPending}
+            describedBy={`notification-timezone-help${saveMutation.isError ? ' notification-timezone-error' : ''}`}
+            className="w-full sm:w-72"
+          />
         </div>
         <DemoDisabled>
           <button

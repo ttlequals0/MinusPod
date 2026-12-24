@@ -4,12 +4,10 @@ import { useOutsideClick } from './useOutsideClick';
 interface KeyOptions {
   count: number;
   onEnter: (highlight: number) => void;
-  // Not every combobox supports Home/End jumps.
-  homeEnd?: boolean;
 }
 
-/** Open/query/highlight state, outside-click close, scroll-into-view and list keyboard navigation. */
-export function useComboboxNav() {
+/** Open/query/highlight state, outside-click/blur close, scroll-into-view and list keyboard navigation. */
+export function useComboboxNav(initialHighlight = 0) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -22,13 +20,16 @@ export function useComboboxNav() {
     setQuery('');
   };
 
-  useOutsideClick(rootRef, open, close, { touch: false });
+  useOutsideClick(rootRef, open, close, { touch: true });
 
   const [lastQuery, setLastQuery] = useState(query);
   const [lastOpen, setLastOpen] = useState(open);
-  if (query !== lastQuery || open !== lastOpen) {
-    setLastQuery(query);
+  if (open !== lastOpen) {
     setLastOpen(open);
+    setLastQuery(query);
+    setHighlight(open && query === '' ? Math.max(0, initialHighlight) : 0);
+  } else if (query !== lastQuery) {
+    setLastQuery(query);
     setHighlight(0);
   }
 
@@ -38,17 +39,21 @@ export function useComboboxNav() {
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [highlight, open, query]);
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, { count, onEnter, homeEnd = false }: KeyOptions) => {
+  const onBlur = (e: React.FocusEvent<HTMLElement>) => {
+    if (!rootRef.current?.contains(e.relatedTarget as Node | null)) close();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, { count, onEnter }: KeyOptions) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       setOpen(true);
       if (count === 0) return;
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setHighlight((h) => (h + step + count) % count);
-    } else if (homeEnd && open && e.key === 'Home') {
+    } else if (open && e.key === 'Home') {
       e.preventDefault();
       setHighlight(0);
-    } else if (homeEnd && open && e.key === 'End') {
+    } else if (open && e.key === 'End') {
       e.preventDefault();
       setHighlight(Math.max(0, count - 1));
     } else if (e.key === 'Enter' && open) {
@@ -59,5 +64,5 @@ export function useComboboxNav() {
     }
   };
 
-  return { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onKeyDown };
+  return { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown };
 }

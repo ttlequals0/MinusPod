@@ -19,6 +19,7 @@ import { btnBase, btnLg, btnPrimary, btnSecondary } from '../../components/butto
 import { inputBase } from '../../components/fieldStyles';
 import { IS_DEMO } from '../../demo/flag';
 import { DemoExplainer } from '../../components/DemoExplainer';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 interface Draft {
   enabled?: boolean;
@@ -28,6 +29,7 @@ interface Draft {
 }
 
 function DatabaseBackupSection() {
+  const isMacApp = useIsMacApp();
   const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['dbBackup'],
@@ -144,7 +146,9 @@ function DatabaseBackupSection() {
               />
             </div>
             <p id="db-backup-dest-help" className="text-xs text-muted-foreground">
-              Directory path on the server. Empty uses the default.
+              {isMacApp
+                ? 'Folder path on this Mac. Leave blank to use the default.'
+                : 'Directory path on the server. Empty uses the default.'}
             </p>
             {data.destError && (
               <p role="alert" className="text-xs text-warning">

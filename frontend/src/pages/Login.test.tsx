@@ -110,17 +110,32 @@ describe('Login handleSubmit: success with redirect', () => {
 });
 
 describe('Login handleSubmit: wrong password', () => {
-  it('shows "Invalid password" and does not navigate on login failure', async () => {
+  it('shows "Invalid password." and does not navigate on login failure', async () => {
     const user = userEvent.setup();
     mockLogin.mockResolvedValue({ ok: false, kind: 'invalid' });
 
     render(<Login />);
 
     await user.type(screen.getByPlaceholderText('Password'), 'wrongpassword');
-    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
-      expect(screen.queryByText('Invalid password')).not.toBeNull();
+      expect(screen.queryByText('Invalid password.')).not.toBeNull();
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('shows "Could not sign in. Try again." on generic login error', async () => {
+    const user = userEvent.setup();
+    mockLogin.mockResolvedValue({ ok: false, kind: 'error' });
+
+    render(<Login />);
+
+    await user.type(screen.getByPlaceholderText('Password'), 'anypassword');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Could not sign in. Try again.')).not.toBeNull();
     });
     expect(mockNavigate).not.toHaveBeenCalled();
   });

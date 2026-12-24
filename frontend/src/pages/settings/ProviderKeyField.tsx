@@ -8,6 +8,7 @@ import { StatusDotBadge, type StatusDotTone } from '../../components/StatusDotBa
 import { btnBase, btnPrimary, btnOutline } from '../../components/buttonStyles';
 import { inputBase } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 interface ProviderKeyFieldProps {
   provider: ProviderName;
@@ -35,6 +36,7 @@ function ProviderKeyField({
   provider, status, cryptoReady, placeholder, label = 'API key', helper,
   onSave, onClear, onTest,
 }: ProviderKeyFieldProps) {
+  const isMacApp = useIsMacApp();
   const [draft, setDraft] = useState('');
   useUnsavedChanges(draft.length > 0);
   const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
@@ -89,7 +91,13 @@ function ProviderKeyField({
           <StatusChip source={status.source} />
         </div>
         <p className="text-sm text-muted-foreground">
-          Setup required: set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in the container environment to store keys here.
+          {isMacApp ? (
+            'Setup required: restart MinusPod from the menu bar to finish setting up secret encryption.'
+          ) : (
+            <>
+              Setup required: set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in the container environment to store keys here.
+            </>
+          )}
           {status.source === 'env' && ' The environment variable is active.'}
         </p>
       </div>

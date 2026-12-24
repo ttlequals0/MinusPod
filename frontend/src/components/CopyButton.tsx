@@ -63,10 +63,11 @@ function CopyButton({
       : variant === 'primary' ? btnPrimary : variant === 'secondary' ? btnSecondary : btnGhost
   } ${className}`;
   const shownLabel = failed ? 'Copy failed. Try again.' : copied ? copiedLabel : label;
+  const failedLabelClass = /\bsr-only\b/.test(labelClassName) ? 'text-xs' : labelClassName;
   const content = (
     <>
       {hideIcon ? null : copied ? <Check className="w-4 h-4 animate-scale-in" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
-      <span className={failed ? labelClassName : labelClass}>{failed ? 'Copy failed' : copied ? copiedLabel : label}</span>
+      <span className={failed ? failedLabelClass : labelClass}>{failed ? 'Copy failed' : copied ? copiedLabel : label}</span>
     </>
   );
 

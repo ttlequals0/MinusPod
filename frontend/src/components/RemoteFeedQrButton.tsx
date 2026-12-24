@@ -64,6 +64,20 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onCl
           <p className="text-sm text-muted-foreground truncate" title={feedTitle}>{feedTitle}</p>
         </div>
       )}
+      footer={addLink ? (
+        <CopyButton text={remoteUrl} label="Copy link" variant="primary" hideIcon className={`${dialogFooterBtn} w-full`} labelClassName="text-sm" />
+      ) : current ? (
+        <div className="flex w-full flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => setPlatform(other.id)}
+            className={`${dialogFooterBtn} ${btnOutline} sm:flex-1`}
+          >
+            Switch to {other.label}
+          </button>
+          <CopyButton text={remoteUrl} label="Copy link" variant="primary" hideIcon className={`${dialogFooterBtn} w-full sm:w-auto sm:flex-1`} labelClassName="text-sm" />
+        </div>
+      ) : undefined}
     >
       <div className="p-4 space-y-4">
         {addLink ? (
@@ -75,7 +89,6 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onCl
             <p className="text-xs text-muted-foreground">
               The code and link contain the feed key. Share them only with people who may listen.
             </p>
-            <CopyButton text={remoteUrl} label="Copy link" variant="primary" hideIcon className={`${dialogFooterBtn} w-full`} labelClassName="text-sm" />
           </>
         ) : !current ? (
           <>
@@ -103,22 +116,12 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onCl
             <QrImage value={link} title={`QR code to add ${feedTitle} on ${current.label}`} />
             <p className="text-sm text-muted-foreground">
               {manual
-                ? 'Scan with your phone\'s camera and copy the address. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste it.'
+                ? 'Scan with your phone\'s camera and copy the address from the browser, or tap Copy link. In Apple Podcasts, open Library, tap the menu (three dots), choose Follow a Show by URL and paste it.'
                 : 'Scan with your phone\'s camera, then open the link in your podcast app.'}
             </p>
             <p className="text-xs text-muted-foreground">
               The code and link contain the feed key. Share them only with people who may listen.
             </p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => setPlatform(other.id)}
-                className={`${dialogFooterBtn} ${btnOutline} sm:flex-1`}
-              >
-                Switch to {other.label}
-              </button>
-              <CopyButton text={remoteUrl} label="Copy link" variant="primary" hideIcon className={`${dialogFooterBtn} sm:flex-1`} labelClassName="text-sm" />
-            </div>
           </>
         )}
       </div>

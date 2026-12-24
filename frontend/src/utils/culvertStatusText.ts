@@ -26,7 +26,7 @@ export const STATE_TEXT: Record<Exclude<CulvertState, 'disabled'>, StateText> = 
   offline: {
     label: 'Offline',
     tone: 'warning',
-    message: 'MinusPod cannot reach the relay and keeps retrying. Check this server\'s internet connection and the relay server below.',
+    message: 'MinusPod cannot reach the relay and keeps retrying. Check this server\'s internet connection and the relay server setting.',
   },
   limited: {
     label: 'Limited',

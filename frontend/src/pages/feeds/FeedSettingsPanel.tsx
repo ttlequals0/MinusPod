@@ -6,7 +6,7 @@ import { getSettings, getAudioSettings } from '../../api/settings';
 import { AUDIOBOOKSHELF_QUERY_KEY, getAudiobookshelfSettings } from '../../api/audiobookshelf';
 import { getErrorMessage } from '../../api/client';
 import { queueOrderChoices, queueOrderLabel } from '../../utils/queueOrder';
-import type { Feed, LowAdYieldAction, EpisodeLogsOverride, QueueOrder } from '../../api/types';
+import { isOneOffsFeed, type Feed, type LowAdYieldAction, type EpisodeLogsOverride, type QueueOrder } from '../../api/types';
 import { AUTO_PROCESS_WINDOW } from '../../api/types';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import TabPanelCard from '../../components/TabPanelCard';
@@ -555,6 +555,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   // rows (upstream-only concerns) stay hidden. Processing controls (auto-process, language, cue tuning, etc.)
   // still apply.
   const isLocal = feed.feedType === 'local';
+  const isOneOffs = isOneOffsFeed(feed);
+  const isYouTube = feed.feedType === 'youtube';
 
   return (
     <div className="mb-6">
@@ -744,8 +746,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
 
               {/* Source RSS URL (#484): the feed MinusPod pulls from, not the
                   URL subscribers use. Editable with validate-then-refresh.
-                  Local feeds have no upstream source. */}
-              {!isLocal && (
+                  Local and one-offs feeds have no upstream source. */}
+              {!isLocal && !isOneOffs && (
               <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                 <span className={rowLabelTopSm}>Source feed</span>
                 {isEditingSourceUrl ? (
@@ -794,12 +796,14 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                         {feed.sourceUrl}
                       </code>
                       <CopyButton text={feed.sourceUrl} label="Copy source URL" labelClassName="sr-only" />
-                      <button
-                        onClick={startEditingSourceUrl}
-                        className={`${btnBase} ${btnGhost}`}
-                      >
-                        Edit
-                      </button>
+                      {!isYouTube && (
+                        <button
+                          onClick={startEditingSourceUrl}
+                          className={`${btnBase} ${btnGhost}`}
+                        >
+                          Edit
+                        </button>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       The original feed MinusPod pulls episodes from. Not the URL you subscribe to.

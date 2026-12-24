@@ -745,6 +745,27 @@ describe('Culvert row', () => {
     expect(screen.queryByText('Culvert')).toBeNull();
   });
 
+  it('still renders the panel when only culvert status is present', () => {
+    getFeedProblems.mockResolvedValue({ count: 0, feeds: [] });
+    render(
+      <SystemHealthPanel
+        sectionVisible
+        status={{
+          status: 'ok',
+          version: '2.105.0',
+          uptime: 1,
+          feeds: { total: 0 },
+          episodes: { total: 0, byStatus: {} },
+          storage: { usedMb: 0, fileCount: 0 },
+          settings: { retentionDays: 0, whisperModel: 'small', whisperDevice: 'cpu', baseUrl: '' },
+          stats: { totalTimeSaved: 0, totalInputTokens: 0, totalOutputTokens: 0, totalLlmCost: 0 },
+          culvert: culvert(true, 'connected'),
+        }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /system health/i })).toBeDefined();
+  });
+
   it('warns overall for a Culvert problem, not for a connection or a passing reconnect', () => {
     expect(rollupHealth(status({ culvert: culvert(true, 'secret_rejected') }))).toBe('warning');
     expect(rollupHealth(status({ culvert: culvert(true, 'offline') }))).toBe('warning');

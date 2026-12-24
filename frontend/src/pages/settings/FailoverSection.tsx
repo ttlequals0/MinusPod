@@ -23,6 +23,7 @@ import { focusRing, inputBase, selectBase, labelBase } from '../../components/fi
 import { badgeBase, tint } from '../../components/badgeStyles';
 import { LLM_DISABLED_REASON, LlmGate } from './LlmGate';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 interface FailoverLlm {
   enabled: boolean;
@@ -215,6 +216,7 @@ function FailoverSection({
   availability = ALL_BACKENDS_AVAILABLE,
 }: FailoverSectionProps) {
   const llmEnabled = useLlmEnabled();
+  const isMacApp = useIsMacApp();
   const availabilityHelp = backendAvailabilityHelp(availability);
   const keyMeta = keyMetaForType(llm.provider);
   const whisperKey = keyStatus(whisper.apiKeyConfigured);
@@ -473,7 +475,7 @@ function FailoverSection({
                       id="failoverWhisperApiBaseUrl"
                       value={whisper.apiBaseUrl}
                       onChange={(e) => onWhisperChange({ apiBaseUrl: e.target.value })}
-                      placeholder="http://host.docker.internal:8765/v1"
+                      placeholder={isMacApp ? 'http://localhost:8765/v1' : 'http://host.docker.internal:8765/v1'}
                       spellCheck={false}
                       className={`w-full ${inputBase} placeholder:text-muted-foreground font-mono`}
                     />

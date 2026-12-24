@@ -1,12 +1,13 @@
 import { adsieve, query } from '../api.js';
 import { currentState, navigate } from '../router.js';
 import {
-  append, badge, button, callout, checkbox, clear, confirmDialog, dateTime, duration, facts, field, FormError,
-  h, hashChip, HEX64, input, modal, num, pagedTable, select, sentence, toast, UUID,
+  append, badge, button, callout, checkbox, clear, clearFieldError, confirmDialog, dateTime, duration, errorLine, facts, field, FormError,
+  h, hashChip, HEX64, input, modal, num, pagedTable, select, sentence, setFieldError, UUID,
 } from '../ui.js';
 
 const STATUSES = ['active', 'hidden', 'removed', 'archived'];
 const MATCHES = ['exact', 'alias', 'fuzzy', 'unknown'];
+const MATCH_LABELS = { exact: 'Exact', alias: 'Alias', fuzzy: 'Fuzzy', unknown: 'Unknown' };
 const CATEGORIES = ['sponsor', 'cross_promo', 'self_promo', 'interaction', 'intro', 'outro', 'recap'];
 const REMOVE_REASONS = [['takedown', 'Takedown'], ['duplicate', 'Duplicate'], ['abuse', 'Abuse'], ['other', 'Other']];
 const STATUS_TONE = { active: 'success', hidden: 'warning', removed: 'danger', archived: 'muted' };
@@ -24,6 +25,9 @@ export function mountPatterns(body, state) {
   const initial = state?.submitter || currentState()?.submitter;
   if (initial) submitter.value = initial;
 
+  const submitterError = errorLine();
+  const submitterField = field('f-submitter', 'Submitter', submitter);
+  submitterField.append(submitterError);
   const readFilters = () => ({
     status: status.value, sponsor_match: match.value, submitter: submitter.value.trim().toLowerCase(), downvoted_within_days: downvoted.value.trim(),
   });
@@ -31,15 +35,20 @@ export function mountPatterns(body, state) {
   let table;
 
   const apply = () => {
+    clearFieldError(submitter, submitterError);
     filters = readFilters();
-    if (filters.submitter && !HEX64.test(filters.submitter)) { toast('The submitter must be 64 hexadecimal characters.', 'error'); submitter.focus(); return; }
+    if (filters.submitter && !HEX64.test(filters.submitter)) {
+      setFieldError(submitter, submitterError, 'Enter a submitter ID of 64 hexadecimal characters.');
+      submitter.focus();
+      return;
+    }
     table.reload();
   };
   const reset = () => { status.value = ''; match.value = ''; submitter.value = ''; downvoted.value = ''; apply(); };
 
   const filterForm = h('form', { class: 'filters', onsubmit: (e) => { e.preventDefault(); apply(); } },
     field('f-status', 'Status', status), field('f-match', 'Sponsor match', match),
-    field('f-submitter', 'Submitter', submitter), field('f-down', 'Downvoted in the last (days)', downvoted),
+    submitterField, field('f-down', 'Downvoted in the last (days)', downvoted),
     h('div', { class: 'button-row' }, button('Apply filters', { variant: 'primary', type: 'submit' }), button('Clear filters', { onclick: reset })));
   const details = h('details', { class: 'filter-box' }, h('summary', { class: 'btn btn-secondary', text: 'Filters' }), filterForm);
   const wide = matchMedia('(min-width: 768px)');
@@ -86,14 +95,14 @@ function patternDetail(p, update, dialog) {
   const actions = [];
   if (p.status === 'removed') {
     actions.push(button('Restore', { variant: 'primary', onclick: () => act({
-      title: 'Restore this pattern?', lead: 'It is published again, its counted strikes are cleared and it is locked.', confirmLabel: 'Restore pattern',
+      title: 'Restore this pattern?', lead: 'It is published again, its counted strikes are cleared and it is locked.', confirmLabel: 'Restore pattern', busyLabel: 'Restoring...',
     }, () => adsieve.post(`${base}/restore`), 'Pattern restored.') }));
   } else {
     actions.push(button('Remove', { variant: 'destructive-outline', onclick: () => removeDialog(p, target, update) }));
   }
   actions.push(button(p.locked ? 'Unlock' : 'Lock', { onclick: () => act(p.locked
-    ? { title: 'Unlock this pattern?', lead: 'Downvotes can count as strikes against it again.', confirmLabel: 'Unlock pattern' }
-    : { title: 'Lock this pattern?', lead: 'It becomes immune to strikes until you unlock it.', confirmLabel: 'Lock pattern' },
+    ? { title: 'Unlock this pattern?', lead: 'Downvotes can count as strikes against it again.', confirmLabel: 'Unlock pattern', busyLabel: 'Unlocking...' }
+    : { title: 'Lock this pattern?', lead: 'It becomes immune to strikes until you unlock it.', confirmLabel: 'Lock pattern', busyLabel: 'Locking...' },
   () => (p.locked ? adsieve.del(`${base}/lock`) : adsieve.post(`${base}/lock`)), p.locked ? 'Pattern unlocked.' : 'Pattern locked.') }));
   actions.push(button('Correct', { onclick: () => correctDialog(p, target, update) }));
   actions.push(button('Link', { onclick: () => linkDialog(p, target, update) }));
@@ -104,7 +113,7 @@ function patternDetail(p, update, dialog) {
   return [
     h('div', { class: 'badge-row' },
       badge(sentence(p.status), STATUS_TONE[p.status]), p.locked ? badge('Locked', 'primary') : null,
-      badge(`${sentence(p.tier)} tier`, 'muted'), badge(`Match: ${p.sponsor_match}`, 'muted')),
+      badge(`${sentence(p.tier)} tier`, 'muted'), badge(`Match: ${MATCH_LABELS[p.sponsor_match] || p.sponsor_match}`, 'muted')),
     takedown ? callout('This pattern was removed by takedown. Its text is deleted and it cannot be restored.', 'warning') : null,
     h('div', { class: 'action-grid' }, actions),
     facts([
@@ -140,7 +149,7 @@ function removeDialog(p, target, update) {
   reason.addEventListener('change', syncLead);
   syncLead();
   return confirmDialog({
-    title: 'Remove this pattern?', lead: 'The pattern stops syncing to clients.', target, confirmLabel: 'Remove pattern', tone: 'danger', success: 'Pattern removed.',
+    title: 'Remove this pattern?', lead: 'The pattern stops syncing to clients.', target, confirmLabel: 'Remove pattern', busyLabel: 'Removing...', tone: 'danger', success: 'Pattern removed.',
     body: h('div', { class: 'stack' }, field('rm-reason', 'Reason', reason), lead, field('rm-note', 'Note (optional)', note, 'Up to 500 characters.')),
     run: async () => {
       const res = await adsieve.post(`/admin/patterns/${p.community_id}/remove`, { reason: reason.value, note: note.value.trim() || undefined });
@@ -153,7 +162,7 @@ function correctDialog(p, target, update) {
   const sponsor = input({ maxlength: 60, value: p.sponsor || '' });
   const category = select(CATEGORIES.map((c) => [c, sentence(c)]), p.category || 'sponsor');
   return confirmDialog({
-    title: 'Correct this pattern?', lead: 'Changes the sponsor name or category in place. Syncing clients receive the correction.', target, confirmLabel: 'Save correction', success: 'Correction saved.',
+    title: 'Correct this pattern?', lead: 'Changes the sponsor name or category in place. Syncing clients receive the correction.', target, confirmLabel: 'Save correction', busyLabel: 'Saving...', success: 'Correction saved.',
     body: h('div', { class: 'stack' },
       field('co-sponsor', 'Sponsor', sponsor, 'Leave empty to clear the sponsor.'), field('co-category', 'Category', category)),
     run: async () => {
@@ -172,7 +181,7 @@ function linkDialog(p, target, update) {
   const to = input({ placeholder: 'Pattern ID of the other pattern' });
   const { box: drop, row: dropRow } = checkbox('ln-remove', 'Remove this pattern after linking (duplicates only)');
   return confirmDialog({
-    title: 'Link this pattern?', lead: 'Marks this pattern as a duplicate or variant of another pattern with the same sponsor and language.', target, confirmLabel: 'Link pattern', success: 'Pattern linked.',
+    title: 'Link this pattern?', lead: 'Marks this pattern as a duplicate or variant of another pattern with the same sponsor and language.', target, confirmLabel: 'Link pattern', busyLabel: 'Linking...', success: 'Pattern linked.',
     body: h('div', { class: 'stack' },
       field('ln-kind', 'Relationship', kind), field('ln-target', 'Other pattern', to),
       dropRow),

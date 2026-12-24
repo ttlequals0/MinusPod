@@ -96,6 +96,7 @@ p { margin: 0 0 1rem; color: var(--muted-foreground); }
 .fallback {
   display: block;
   width: 100%;
+  min-height: 44px;
   margin-top: 0.5rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
@@ -104,5 +105,21 @@ p { margin: 0 0 1rem; color: var(--muted-foreground); }
   color: var(--foreground);
   font: inherit;
   font-size: 0.875rem;
+}
+.copy-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 [hidden] { display: none !important; }

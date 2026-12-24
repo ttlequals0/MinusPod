@@ -97,12 +97,17 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
           </div>
         </div>
       </div>
-      <div className="px-4 py-3 bg-secondary/50 border-t border-border rounded-b-lg flex flex-wrap justify-between items-center gap-2">
-        <div className="flex items-center gap-2">
-          <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} className="h-8 px-2" />
+      <div className="px-3 md:px-4 py-3 bg-secondary/50 border-t border-border rounded-b-lg flex justify-between items-center gap-1.5 md:gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2">
+          <CopyButton
+            text={feed.feedUrl}
+            remoteText={feed.remoteFeedUrl}
+            className={feed.remoteFeedUrl && hasUpstream ? 'h-8 px-1 md:px-2' : 'h-8 px-2'}
+            labelClassName={feed.remoteFeedUrl && hasUpstream ? 'max-md:sr-only' : undefined}
+          />
           <RemoteFeedQrButton feed={feed} className="h-8 w-8" />
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-1.5 md:gap-2">
           {hasUpstream && (
             <FeedRefreshMenu slug={feed.slug} onRefresh={onRefresh} isRefreshing={isRefreshing} />
           )}

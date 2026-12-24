@@ -14,8 +14,9 @@ vi.mock('../api/community', async (importOriginal) => ({
   updateCommunitySyncSettings: (...args: unknown[]) => mockUpdate(...args),
 }));
 
-function renderDialog(enabled = true) {
+function renderDialog(enabled = true, { macApp = false } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  if (macApp) client.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
   return render(<QueryClientProvider client={client}><AdSieveConsentDialog enabled={enabled} /></QueryClientProvider>);
 }
 
@@ -43,6 +44,9 @@ describe('AdSieveConsentDialog', () => {
   it('preselects nothing and keeps the button disabled until a choice', async () => {
     renderDialog();
     expect(await screen.findByRole('dialog', { name: 'Use AdSieve patterns?' })).toBeDefined();
+    expect(screen.getByText('Beta')).toBeDefined();
+    const docs = screen.getByRole('link', { name: 'How AdSieve works' });
+    expect(docs.getAttribute('target')).toBe('_blank');
     for (const radio of screen.getAllByRole('radio')) expect((radio as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole('button', { name: 'Save choice' }) as HTMLButtonElement).disabled).toBe(true);
     expect(mockUpdate).not.toHaveBeenCalled();
@@ -92,6 +96,13 @@ describe('AdSieveConsentDialog', () => {
     mockGet.mockResolvedValue(settings({ cryptoReady: false }));
     renderDialog();
     expect(((await screen.findByRole('radio', { name: /Receive and contribute/ })) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/Set the master passphrase and restart to turn this on\./)).toBeDefined();
+  });
+
+  it('uses Mac menu bar wording when secret encryption is unavailable in the Mac app', async () => {
+    mockGet.mockResolvedValue(settings({ cryptoReady: false }));
+    renderDialog(true, { macApp: true });
+    expect(await screen.findByText('Needs secret encryption. Restart MinusPod from the menu bar to finish setting it up.')).toBeDefined();
   });
 
   it('keeps the dialog open and shows the error when saving fails', async () => {

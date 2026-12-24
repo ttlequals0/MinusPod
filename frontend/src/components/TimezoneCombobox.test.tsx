@@ -63,10 +63,11 @@ describe('TimezoneCombobox', () => {
 
   it('announces the active option and ignores Enter after dismissal', async () => {
     const { input, onChange } = setup('Europe/Paris');
+    const expectedIndex = listTimezones().indexOf('Europe/Paris') + 1;
     await userEvent.click(input);
     await userEvent.keyboard('{ArrowDown}');
     expect(input.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id);
-    expect(input.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1].id);
+    expect(input.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[expectedIndex].id);
     await userEvent.keyboard('{Escape}{Enter}');
     expect(onChange).not.toHaveBeenCalled();
     expect(input.getAttribute('aria-activedescendant')).toBeNull();
@@ -78,10 +79,36 @@ describe('TimezoneCombobox', () => {
     const { input, onChange } = setup('Europe/Paris');
     await userEvent.click(input);
     await userEvent.type(input, 'nowhere');
-    expect(screen.getByText('No matches')).toBeTruthy();
+    expect(screen.getByText('No matches.')).toBeTruthy();
     await userEvent.click(document.body);
     expect((input as HTMLInputElement).value).toBe('Europe/Paris');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('highlights the selected timezone on open and keeps it on Enter', async () => {
+    const { input, onChange } = setup('Europe/Paris');
+    await userEvent.click(input);
+    const listbox = screen.getByRole('listbox', { name: 'Timezones' });
+    expect(listbox.className).toContain('z-40');
+    const selected = screen.getByRole('option', { name: 'Europe/Paris' });
+    expect(selected.className).not.toContain('pointer-coarse:min-h-11');
+    expect(input.getAttribute('aria-activedescendant')).toBe(selected.id);
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith('Europe/Paris');
+  });
+
+  it('closes on touch outside and blur outside', async () => {
+    const { input } = setup('UTC');
+    await userEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    document.body.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+    expect(await screen.findByRole('combobox', { expanded: false })).toBeTruthy();
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    await userEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    await userEvent.tab();
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('displays a saved value the browser does not list', () => {

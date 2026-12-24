@@ -23,10 +23,11 @@ import {
   type CulvertSettings,
 } from '../../api/culvert';
 import { getSettings } from '../../api/settings';
-import { btnBase, btnDestructiveOutline, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
-import { focusRing, inputBase, labelBase } from '../../components/fieldStyles';
+import { btnBase, btnDestructiveOutline, btnGhost, btnPrimary, btnSecondary, touchTarget } from '../../components/buttonStyles';
+import { focusRing, inputBase, invalidField, labelBase } from '../../components/fieldStyles';
 import { subCard, subHeading } from '../../components/pageStyles';
 import { useCulvertSettings } from '../../hooks/useCulvertSettings';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { IS_DEMO } from '../../demo/flag';
 import { formatDateTime, formatElapsed } from '../../utils/format';
@@ -48,10 +49,19 @@ function actionError(error: unknown, fallback: string): string {
 }
 
 function CryptoMissing() {
+  const isMacApp = useIsMacApp();
   return (
     <p role="note" className={callout}>
-      Culvert needs secret encryption to store its address. Set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in
-      the container environment and restart MinusPod, then come back here.{' '}
+      {isMacApp ? (
+        <>
+          Secret encryption is not set up. Restart MinusPod from the menu bar, or open Settings &gt; Data and security &gt; Security to check encryption.{' '}
+        </>
+      ) : (
+        <>
+          Culvert needs secret encryption to store its address. Set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in
+          the container environment and restart MinusPod, then come back here.{' '}
+        </>
+      )}
       <ExternalLink href={CULVERT_DOCS_URL} className={`underline hover:no-underline ${focusRing}`}>How to set it up</ExternalLink>
     </p>
   );
@@ -209,34 +219,42 @@ function CulvertForm({ data }: { data: CulvertSettings }) {
           <input
             id={urlId}
             type="url"
-            className={`${inputBase} min-w-[14rem] flex-1 max-w-md`}
+            aria-invalid={!!urlError}
+            aria-describedby={urlError ? `${urlId}-error ${urlId}-help` : `${urlId}-help`}
+            className={`${inputBase} ${invalidField} min-w-[14rem] flex-1 max-w-md`}
             value={url}
-            onChange={(e) => { setUrlSaved(false); setUrlDraft(e.target.value); }}
+            onChange={(e) => { setUrlSaved(false); saveUrl.reset(); setUrlDraft(e.target.value); }}
           />
-          <DemoDisabled>
-            <button
-              type="button"
-              className={`${btnBase} ${btnSecondary} shrink-0`}
-              disabled={saveUrl.isPending || url.trim() === '' || url.trim() === data.serverUrl}
-              onClick={() => saveUrl.mutate({ serverUrl: url.trim(), confirm: false })}
-            >
-              {saveUrl.isPending ? 'Saving...' : 'Save server'}
-            </button>
-          </DemoDisabled>
-          <DemoDisabled>
-            <button
-              type="button"
-              className={`${btnBase} ${btnSecondary} shrink-0`}
-              disabled={saveUrl.isPending || !data.cryptoReady || data.serverUrl === data.defaultServerUrl}
-              onClick={() => saveUrl.mutate({ serverUrl: data.defaultServerUrl, confirm: false })}
-            >
-              Reset to default
-            </button>
-          </DemoDisabled>
-          {urlSaved && urlDraft === null && <SavedBadge />}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <DemoDisabled>
+              <button
+                type="button"
+                className={`${btnBase} ${btnPrimary} shrink-0`}
+                disabled={saveUrl.isPending || url.trim() === '' || url.trim() === data.serverUrl}
+                onClick={() => saveUrl.mutate({ serverUrl: url.trim(), confirm: false })}
+              >
+                {saveUrl.isPending ? 'Saving...' : 'Save server'}
+              </button>
+            </DemoDisabled>
+            <DemoDisabled>
+              <button
+                type="button"
+                className={`${btnBase} ${btnSecondary} shrink-0`}
+                disabled={saveUrl.isPending || !data.cryptoReady || data.serverUrl === data.defaultServerUrl}
+                onClick={() => {
+                  setUrlSaved(false);
+                  saveUrl.reset();
+                  saveUrl.mutate({ serverUrl: data.defaultServerUrl, confirm: false });
+                }}
+              >
+                Reset to default
+              </button>
+            </DemoDisabled>
+            {urlSaved && urlDraft === null && <SavedBadge />}
+          </div>
         </div>
-        {urlError && <p role="alert" className="text-sm text-destructive">{urlError}</p>}
-        <p className="text-sm text-muted-foreground">
+        {urlError && <p id={`${urlId}-error`} role="alert" className="text-sm text-destructive">{urlError}</p>}
+        <p id={`${urlId}-help`} className="text-sm text-muted-foreground">
           Changing to a different relay server creates a new address, so every remote URL changes.
         </p>
       </div>

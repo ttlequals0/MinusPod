@@ -223,4 +223,15 @@ describe('DatabaseBackupSection loading placeholder', () => {
     await screen.findByLabelText(/destination/i);
     expect(screen.queryByTestId('skeleton-rows')).toBeNull();
   });
+
+  it('uses Mac-aware destination help when running in the Mac app', async () => {
+    const qc = makeClient();
+    qc.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(
+      <QueryClientProvider client={qc}>
+        <DatabaseBackupSection />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Folder path on this Mac. Leave blank to use the default.')).toBeDefined();
+  });
 });

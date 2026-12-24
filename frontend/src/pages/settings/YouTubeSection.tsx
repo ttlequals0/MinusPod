@@ -30,6 +30,7 @@ import QueryError from '../../components/QueryError';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { IS_DEMO } from '../../demo/flag';
 import { DemoExplainer } from '../../components/DemoExplainer';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 type NumberField = keyof YouTubeSettings['bounds'];
 
@@ -52,6 +53,7 @@ const idErrorMessage = (e: unknown, fallback: string) =>
 
 function YouTubeSection() {
   useDisplayPrefs(); // re-render when the date or time format changes
+  const isMacApp = useIsMacApp();
   const qc = useQueryClient();
   const { data, isPending, isError, isFetching, refetch } = useQuery({ queryKey: ['youtubeSettings'], queryFn: getYouTubeSettings });
 
@@ -547,7 +549,7 @@ function YouTubeSection() {
             <div className="mt-3 text-sm text-muted-foreground">
               <div>
                 yt-dlp {data.ytdlp.version ?? 'not installed'}
-                {data.ytdlp.bakedVersion ? ` (image ships ${data.ytdlp.bakedVersion})` : ''}
+                {data.ytdlp.bakedVersion ? ` (${isMacApp ? 'bundled' : 'image ships'} ${data.ytdlp.bakedVersion})` : ''}
               </div>
               <div>Last checked {formatDateTime(data.ytdlp.lastCheckAt)}</div>
               {data.ytdlp.lastError && <div className="text-destructive">{data.ytdlp.lastError}</div>}

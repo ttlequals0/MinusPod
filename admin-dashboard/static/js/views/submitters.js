@@ -33,7 +33,7 @@ function list(holder) {
     columns: [
       { label: 'Submitter', primary: true, cell: (s) => h('span', { class: 'row-line' }, hashChip(s.public_id, 'submitter id'), s.role === 'seed' ? badge('Seed', 'primary') : null) },
       { label: 'Status', cell: (s) => (s.shadowbanned ? badge('Shadowbanned', 'danger') : badge('Active', 'success')) },
-      { label: 'Patterns', cell: counts },
+      { label: 'Patterns', stacked: true, cell: counts },
       { label: 'Votes', num: true, cell: (s) => num(s.votes_cast) },
       { label: 'First seen', cell: (s) => dateTime(s.first_seen) },
       { actions: true, cell: (s) => button('Open', { 'aria-label': `Open submitter ${shortHash(s.public_id)}`, onclick: () => navigate('/adsieve/submitters', { submitter: s.public_id }) }) },
@@ -68,7 +68,7 @@ function detail(holder, id, back) {
           { label: 'Flags', cell: (v) => [v.counted ? 'Counted' : 'Not counted', v.hidden ? 'hidden' : null].filter(Boolean).join(', ') },
           { label: 'Created', cell: (v) => dateTime(v.created_at) },
           { label: 'Network', cell: (v) => hashChip(v.ip_hash, 'network hash') },
-          { actions: true, cell: (v) => button('Network', { 'aria-label': `Shadowban network ${shortHash(v.ip_hash)}`, onclick: () => shadowDialog({ kind: 'network', id: v.ip_hash, selectable: true, banned: false }) }) },
+          { actions: true, cell: (v) => button('Shadowban network', { 'aria-label': `Shadowban network ${shortHash(v.ip_hash)}`, onclick: () => shadowDialog({ kind: 'network', id: v.ip_hash, selectable: true, banned: false }) }) },
         ], s.votes, { caption: 'Votes' }) : emptyState('No votes yet.')));
   }, { rows: 5 });
 }
@@ -92,20 +92,38 @@ function card(title, s, banned, reload) {
 // Ban or lift a shadowban for a submitter or a network hash.
 function shadowDialog({ kind, id, banned, selectable = false }) {
   const noun = kind === 'network' ? 'network' : 'submitter';
-  const mode = select([['ban', `Shadowban this ${noun}`], ['lift', `Lift the shadowban on this ${noun}`]], banned ? 'lift' : 'ban');
-  const { box: option, row: optionLabel } = checkbox('sb-option', '');
+  const initialLift = Boolean(banned);
+  const mode = select([['ban', `Shadowban this ${noun}`], ['lift', `Lift the shadowban on this ${noun}`]], initialLift ? 'lift' : 'ban');
+  const optionText = (lift) => (lift ? 'Also publish what was held back' : 'Also remove what they published');
+  const { box: option, row: optionLabel } = checkbox('sb-option', optionText(initialLift));
+  const confirmProps = (lift) => {
+    const label = lift ? 'Lift shadowban' : `Shadowban ${noun}`;
+    return {
+      label,
+      confirmLabel: label,
+      tone: lift ? 'primary' : 'danger',
+      busyLabel: lift ? 'Lifting...' : 'Banning...',
+    };
+  };
+  let updateConfirm = () => {};
   const sync = () => {
-    optionLabel.lastChild.textContent = mode.value === 'ban' ? 'Also remove what they published' : 'Also publish what was held back';
+    const lift = mode.value === 'lift';
+    optionLabel.lastChild.textContent = optionText(lift);
     option.checked = false;
+    updateConfirm(confirmProps(lift));
   };
   mode.addEventListener('change', sync);
-  sync();
   const target = hashChip(id, `${noun} id`);
   return confirmDialog({
     title: 'Change the shadowban?',
     lead: `Writes from this ${noun} keep succeeding but are stored hidden and never count. You can reverse it.`,
-    target, confirmLabel: 'Apply', tone: 'danger',
-    body: h('div', { class: 'stack' }, selectable ? field('sb-mode', 'Action', mode) : h('p', { class: 'muted', text: banned ? 'Action: lift the shadowban.' : 'Action: shadowban.' }), optionLabel),
+    target, ...confirmProps(initialLift),
+    body: ({ setConfirm }) => {
+      updateConfirm = setConfirm;
+      return h('div', { class: 'stack' },
+        selectable ? field('sb-mode', 'Action', mode) : h('p', { class: 'muted', text: banned ? 'Action: lift the shadowban.' : 'Action: shadowban.' }),
+        optionLabel);
+    },
     run: async () => {
       const lift = selectable ? mode.value === 'lift' : banned;
       const path = kind === 'network' ? `/admin/ip-hashes/${id}/shadowban` : `/admin/submitters/${id}/shadowban`;

@@ -26,60 +26,58 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
   const hasUpstream = feedHasUpstream(feed);
 
   return (
-    <div className="bg-card rounded-lg border border-border p-3 flex items-center gap-3 sm:gap-4">
-      <FeedArtworkLink slug={feed.slug} className="block w-10 h-10 shrink-0 cursor-pointer">
-        <Artwork
-          src={artworkUrl}
-          alt={feed.title}
-          className="w-full h-full object-cover rounded"
-        />
-      </FeedArtworkLink>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <Link
-            to={`/feeds/${feed.slug}`}
-            className={`text-sm font-semibold text-foreground hover:text-primary truncate block ${focusRing}`}
-          >
-            {feedDisplayTitle(feed)}
-          </Link>
-          <FeedTypeBadge feedType={feed.feedType} />
-        </div>
-        <p className="text-xs text-muted-foreground truncate">
-          {feed.episodeCount} episodes
-          {(feed.awaitingApprovalCount ?? 0) > 0 && (
-            <span className="ml-2 text-warning">{feed.awaitingApprovalCount} awaiting approval</span>
-          )}
-          {feed.lastRefreshed && (
-            <span className="ml-2">
-              Updated {formatDate(feed.lastRefreshed)}
-            </span>
-          )}
-          <PodpingBadge
-            coverage={feed.podpingCoverage}
-            lastPodpingAt={feed.lastPodpingAt}
-            compact
-            className="ml-2"
+    <div className="bg-card rounded-lg border border-border p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+      <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+        <FeedArtworkLink slug={feed.slug} className="block w-10 h-10 shrink-0 cursor-pointer">
+          <Artwork
+            src={artworkUrl}
+            alt={feed.title}
+            className="w-full h-full object-cover rounded"
           />
-          {hasUpstream && feed.lastRefreshError && (
-            <span
-              className="ml-2 text-warning"
-              title={feed.lastRefreshError}
+        </FeedArtworkLink>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link
+              to={`/feeds/${feed.slug}`}
+              className={`text-sm font-semibold text-foreground hover:text-primary truncate block ${focusRing}`}
             >
-              Refresh failing
-            </span>
-          )}
-        </p>
-        <FeedStatusSummary counts={feed.statusCounts} className="mt-1" />
+              {feedDisplayTitle(feed)}
+            </Link>
+            <FeedTypeBadge feedType={feed.feedType} />
+          </div>
+          <p className="text-xs text-muted-foreground truncate">
+            {feed.episodeCount} episodes
+            {(feed.awaitingApprovalCount ?? 0) > 0 && (
+              <span className="ml-2 text-warning">{feed.awaitingApprovalCount} awaiting approval</span>
+            )}
+            {feed.lastRefreshed && (
+              <span className="ml-2">
+                Updated {formatDate(feed.lastRefreshed)}
+              </span>
+            )}
+            <PodpingBadge
+              coverage={feed.podpingCoverage}
+              lastPodpingAt={feed.lastPodpingAt}
+              compact
+              className="ml-2"
+            />
+            {hasUpstream && feed.lastRefreshError && (
+              <span
+                className="ml-2 text-warning"
+                title={feed.lastRefreshError}
+              >
+                Refresh failing
+              </span>
+            )}
+          </p>
+          <FeedStatusSummary counts={feed.statusCounts} className="mt-1" />
+        </div>
       </div>
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+      <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
         <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} hideLabelOnMobile />
         <RemoteFeedQrButton feed={feed} className="h-8 w-8" />
         {hasUpstream && (
-          <>
-            <div>
-              <FeedRefreshMenu slug={feed.slug} onRefresh={onRefresh} isRefreshing={isRefreshing} compact />
-            </div>
-          </>
+          <FeedRefreshMenu slug={feed.slug} onRefresh={onRefresh} isRefreshing={isRefreshing} compact />
         )}
         <FeedDeleteButton slug={feed.slug} onDelete={onDelete} iconClassName="w-4 h-4" />
       </div>

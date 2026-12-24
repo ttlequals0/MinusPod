@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 export interface RadioCardOption<V extends string> {
   value: V;
   label: ReactNode;
+  badge?: ReactNode;
   help: ReactNode;
   // Shown in the warning tone under the help; with `blocked` it explains why the option is off.
   note?: ReactNode;
@@ -18,7 +19,7 @@ interface Props<V extends string> {
   disabled?: boolean;
 }
 
-// Native radios stretched over their row, so the whole row is the 44 px target.
+// Native radios cover the label row so any interactive control inside `note` stays clickable and un-dimmed.
 function RadioCardGroup<V extends string>({ name, ariaLabel, value, options, onChange, disabled = false }: Props<V>) {
   return (
     <div role="radiogroup" aria-label={ariaLabel} className="space-y-2">
@@ -26,33 +27,46 @@ function RadioCardGroup<V extends string>({ name, ariaLabel, value, options, onC
         const off = disabled || option.blocked === true;
         const selected = value === option.value;
         return (
-          <label
+          <div
             key={option.value}
-            className={`relative flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors pointer-coarse:min-h-11 ${
+            className={`rounded-lg border transition-colors ${
               selected ? 'border-primary bg-primary/5' : 'border-border'
-            } ${off ? 'opacity-60' : `cursor-pointer${selected ? '' : ' hover:bg-accent/40'}`}`}
+            } ${off || selected ? '' : 'hover:bg-accent/40'}`}
           >
-            <input
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={selected}
-              disabled={off}
-              onChange={() => onChange(option.value)}
-              className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-            />
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-card ${selected ? 'border-primary' : 'border-muted-foreground/70'}`}
+            <label
+              className={`relative flex items-start gap-3 px-3 py-2.5 pointer-coarse:min-h-11 ${
+                off ? '' : 'cursor-pointer'
+              }`}
             >
-              {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-foreground">{option.label}</span>
-              <span className="block text-sm text-muted-foreground">{option.help}</span>
-              {option.note && <span className="block text-sm text-warning">{option.note}</span>}
-            </span>
-          </label>
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                checked={selected}
+                disabled={off}
+                onChange={() => onChange(option.value)}
+                className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+              />
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-card ${selected ? 'border-primary' : 'border-muted-foreground/70'} ${off ? 'opacity-60' : ''}`}
+              >
+                {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
+              </span>
+              <span className={`min-w-0 ${off ? 'opacity-60' : ''}`}>
+                <span className={option.badge ? 'flex flex-wrap items-center gap-2 text-sm font-medium text-foreground' : 'block text-sm font-medium text-foreground'}>
+                  {option.label}
+                  {option.badge}
+                </span>
+                <span className="block text-sm text-muted-foreground">{option.help}</span>
+              </span>
+            </label>
+            {option.note && (
+              <div className="px-3 pb-2.5 pl-10 text-sm text-warning">
+                {option.note}
+              </div>
+            )}
+          </div>
         );
       })}
     </div>

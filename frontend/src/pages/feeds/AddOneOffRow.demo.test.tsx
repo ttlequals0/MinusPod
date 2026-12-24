@@ -15,6 +15,7 @@ describe('AddOneOffRow in the demo', () => {
     );
     expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
+    expect(screen.getByRole('note').textContent).toBe('Adding videos is disabled in the demo.');
     expect(container.querySelector('form')?.getAttribute('title')).toBe('Read-only demo');
   });
 

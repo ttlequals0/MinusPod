@@ -1,8 +1,9 @@
 import AppKit
 
 if let id = Bundle.main.bundleIdentifier,
-   NSRunningApplication.runningApplications(withBundleIdentifier: id)
-       .contains(where: { $0.processIdentifier != getpid() }) {
+   let existing = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+       .first(where: { $0.processIdentifier != getpid() }) {
+    existing.activate()
     exit(0)
 }
 

@@ -168,7 +168,10 @@ describe('AdReviewerSection: audio review', () => {
 
   it('links the switch help to the provider data section and states what is sent', () => {
     renderSection();
-    expect(screen.getByText(/sends audio excerpts of candidate ads to the configured LLM provider/)).toBeDefined();
+    const help = screen.getByText(/Sends short audio clips of candidate ads to your LLM provider/);
+    expect(help).toBeDefined();
+    expect(help.className).toContain('sm:ml-14');
+    expect(help.className).not.toMatch(/(^|\s)ml-14(\s|$)/);
     const link = screen.getByRole('link', { name: 'What is sent to the LLM provider' });
     expect(link.getAttribute('href')).toBe('https://minuspod.app/docs/llm-providers/#what-is-sent-to-the-llm-provider');
   });
@@ -180,9 +183,29 @@ describe('AdReviewerSection: audio review', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ audioEnabled: true }));
   });
 
+  it('hides Audio padding when audioEnabled is false and shows it when true', () => {
+    const { rerender } = renderSection({ reviewer: { ...baseReviewer(), audioEnabled: false } });
+    expect(screen.queryByLabelText('Audio padding')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test audio support' })).toBeDefined();
+    rerender(
+      <MemoryRouter>
+        <AdReviewerSection
+          runsOn="OpenAI gpt-5"
+          reviewer={{ ...baseReviewer(), audioEnabled: true }}
+          onChange={vi.fn()}
+          onResetPrompts={vi.fn()}
+          resetIsPending={false}
+          onResetReviewPrompt={vi.fn()}
+          onResetResurrectPrompt={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText('Audio padding')).toBeDefined();
+  });
+
   it('clamps padding to 5 to 60 seconds', () => {
     const onChange = vi.fn();
-    renderSection({ onChange });
+    renderSection({ onChange, reviewer: { ...baseReviewer(), audioEnabled: true } });
     const input = screen.getByLabelText('Audio padding');
     fireEvent.change(input, { target: { value: '90' } });
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ audioPadding: 60 }));
@@ -207,9 +230,10 @@ describe('AdReviewerSection: audio review', () => {
     });
   }
 
-  it('disables Test while the form has unsaved changes', () => {
+  it('disables Test while the form has unsaved changes and renders visible guidance', () => {
     renderSection({ onTestAudio: vi.fn(), audioTestDisabled: true });
     expect(screen.getByRole('button', { name: 'Test audio support' })).toHaveProperty('disabled', true);
+    expect(screen.getByText('Save your changes before testing.')).toBeDefined();
   });
 
   it('runs the test, disables the button meanwhile and shows the result', async () => {
@@ -223,10 +247,12 @@ describe('AdReviewerSection: audio review', () => {
     expect(screen.getByRole('button', { name: 'Test audio support' })).toHaveProperty('disabled', false);
   });
 
-  it('shows a plain message on a 429', async () => {
+  it('shows a plain alert message on a 429', async () => {
     const onTestAudio = vi.fn().mockRejectedValue(new ApiError('Rate limited', 429));
     renderSection({ onTestAudio });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Test audio support' }));
-    expect((await screen.findByTestId('reviewer-audio-test-error')).textContent).toBe('Too many audio tests. Try again in an hour.');
+    const alert = await screen.findByTestId('reviewer-audio-test-error');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toBe('Too many audio tests. Try again in an hour.');
   });
 });

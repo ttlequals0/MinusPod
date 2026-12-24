@@ -89,10 +89,10 @@ describe('EpisodeRowActions: equal-width trigger', () => {
 });
 
 describe('EpisodeRowActions: accessible name', () => {
-  it('names the trigger with its visible label and keeps the tooltip separate', () => {
+  it('names the trigger with its visible label and keeps the title matching', () => {
     renderTrigger({ status: 'completed' });
     const trigger = screen.getByRole('button', { name: 'Actions' });
-    expect(trigger.getAttribute('title')).toBe('Episode actions');
+    expect(trigger.getAttribute('title')).toBe('Actions');
     expect(trigger.getAttribute('aria-label')).toBeNull();
   });
 });
@@ -255,6 +255,7 @@ describe('EpisodeRowActions: downloaded file deletion', () => {
     expect(await screen.findByRole('button', { name: 'Deleting...' })).toBeTruthy();
     expect(triggerButton().disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Close dialog' }) as HTMLButtonElement).disabled).toBe(true);
     await user.keyboard('{Escape}');
     expect(screen.getByRole('dialog')).toBeTruthy();
     resolveDelete({ queued: 1, skipped: 0, freedMb: 1, errors: [] });
@@ -422,7 +423,7 @@ describe('EpisodeRowActions: one-offs episode delete', () => {
     await user.click(triggerButton());
     await user.click(screen.getByRole('menuitem', { name: /Delete/ }));
     await user.click(screen.getByRole('button', { name: 'Delete episode' }));
-    expect((await screen.findByRole('status')).textContent).toContain('choose Delete episode again');
+    expect((await screen.findByRole('status')).textContent).toContain('choose Delete again');
     expect(screen.getByRole('button', { name: 'Delete episode' })).toBeTruthy();
   });
 

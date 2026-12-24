@@ -8,9 +8,9 @@ export function feedDisplayTitle(feed: Pick<Feed, 'title' | 'titleOverride'>): s
   return feed.titleOverride || feed.title;
 }
 
-// Local and recents feeds have no upstream RSS to refresh or fail on.
-export function feedHasUpstream(feed: { feedType?: string }): boolean {
-  return feed.feedType !== 'local' && feed.feedType !== 'recents';
+// Local, recents, and one-offs feeds have no upstream feed to refresh or fail on.
+export function feedHasUpstream(feed: { feedType?: string; youtubeSourceKind?: string | null }): boolean {
+  return feed.feedType !== 'local' && feed.feedType !== 'recents' && feed.youtubeSourceKind !== 'oneoff';
 }
 
 // Delete-confirmation copy for a podcast with an episode actively processing

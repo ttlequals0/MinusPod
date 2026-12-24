@@ -99,7 +99,7 @@ function EpisodeRowActions({
     mutationFn: () => deleteFeedEpisode(feedSlug, episodeId),
     onSuccess: ({ pending }) => {
       if (pending) {
-        setDeleteStatus('When processing stops, choose Delete episode again.');
+        setDeleteStatus('When processing stops, choose Delete again.');
         return;
       }
       finishDelete('Episode deleted.');
@@ -141,7 +141,7 @@ function EpisodeRowActions({
           triggerClassName={`${btnBase} ${rowActionsTrigger} gap-1 max-sm:min-w-11 max-sm:px-0 sm:min-w-24`}
           chevronClassName="w-3 h-3 max-sm:hidden"
           disabled={blocked}
-          title="Episode actions"
+          title="Actions"
           items={[
             ...(deleteOnly ? [] : reprocessMenuItems(
               { feedType, llmEnabled, processingMode, neverProcessed: !processed,
@@ -166,6 +166,7 @@ function EpisodeRowActions({
       {confirmDelete && (
         <Modal
           onClose={() => setConfirmDelete(false)}
+          closeDisabled={deleteMutation.isPending}
           closeOnEscape={!deleteMutation.isPending}
           ariaLabelledBy={deleteTitleId}
           panelClassName="max-w-md w-full"
@@ -178,7 +179,7 @@ function EpisodeRowActions({
                 type="button"
                 onClick={() => setConfirmDelete(false)}
                 disabled={deleteMutation.isPending}
-                className={`${dialogFooterBtn} ${btnSecondary}`}
+                className={`${dialogFooterBtn} ${btnSecondary} max-sm:flex-1`}
               >Cancel</button>
               <button
                 type="button"
@@ -192,7 +193,7 @@ function EpisodeRowActions({
                   deleteMutation.mutate();
                 }}
                 disabled={deleteMutation.isPending || blocked}
-                className={`${dialogFooterBtn} ${btnDestructive}`}
+                className={`${dialogFooterBtn} ${btnDestructive} max-sm:flex-1`}
               >{deleteMutation.isPending ? 'Deleting...' : copy.confirm}</button>
             </>
           )}

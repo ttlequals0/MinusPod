@@ -19,6 +19,7 @@ const app = document.getElementById('app');
 let cleanup = null;
 let shell = null;
 let routing = false;
+let lastSection = null;
 
 applyTheme();
 
@@ -57,16 +58,28 @@ function showRoute(path, state) {
   cleanup = null;
   const base = `/${path.split('/')[1]}`;
   const match = NAV.find(([p]) => p === base) || NAV[0];
+  const sectionChanged = match[0] !== lastSection;
+  lastSection = match[0];
   document.querySelectorAll('.nav-link, .tab-link').forEach((a) => {
     if (a.dataset.path === match[0]) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  const active = document.activeElement;
+  const activeTabHref = !sectionChanged && active instanceof HTMLAnchorElement && active.closest('.tabs')
+    ? active.getAttribute('href') : null;
+  const wasInMain = !sectionChanged && shell.main.contains(active);
   clear(shell.main);
   const result = match[3](shell.main, { path, state });
   cleanup = typeof result === 'function' ? result : null;
   document.title = `${match[1]} - MinusPod admin`;
-  scrollTo(0, 0);
-  shell.main.querySelector('#page-title')?.focus({ preventScroll: true });
+  if (sectionChanged) {
+    scrollTo(0, 0);
+    shell.main.querySelector('#page-title')?.focus({ preventScroll: true });
+  } else if (activeTabHref) {
+    shell.main.querySelector(`.tabs a.tab[href="${CSS.escape(activeTabHref)}"]`)?.focus({ preventScroll: true });
+  } else if (wasInMain && !shell.main.contains(document.activeElement)) {
+    shell.main.focus({ preventScroll: true });
+  }
 }
 
 function enterApp() {
@@ -82,6 +95,7 @@ function teardown() {
   cleanup?.();
   cleanup = null;
   shell = null;
+  lastSection = null;
 }
 
 function leaveApp() {

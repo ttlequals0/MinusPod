@@ -1,4 +1,4 @@
-import { inputBase, labelBase } from './fieldStyles';
+import { inputBase, invalidField, labelBase } from './fieldStyles';
 import { isTooShort } from '../utils/passwordRules';
 
 interface NewPasswordFieldsProps {
@@ -35,7 +35,7 @@ function NewPasswordFields({
           value={newPassword}
           onChange={(e) => onNewPasswordChange(e.target.value)}
           placeholder={newPlaceholder}
-          className={`${inputBase} w-full`}
+          className={`${inputBase} ${invalidField} w-full`}
         />
       </div>
       <div>
@@ -49,7 +49,7 @@ function NewPasswordFields({
           autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => onConfirmPasswordChange(e.target.value)}
-          className={`${inputBase} w-full`}
+          className={`${inputBase} ${invalidField} w-full`}
         />
       </div>
     </>

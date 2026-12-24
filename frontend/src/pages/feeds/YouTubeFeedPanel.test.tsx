@@ -89,12 +89,14 @@ describe('YouTubeFeedPanel', () => {
     expect(screen.getByText('SponsorBlock, captions, transcription and listing options for this source.')).toBeTruthy();
   });
 
-  it('links to the source on YouTube', () => {
+  it('links to the source on YouTube and states immediate save', () => {
     renderPanel();
     const link = screen.getByRole('link', { name: 'Open on YouTube' });
     expect(link.getAttribute('href')).toBe('https://www.youtube.com/playlist?list=PL1');
     expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.className).toContain('focus-visible:ring-2');
     expect(screen.getByText('Playlist')).toBeTruthy();
+    expect(screen.getByText('Changes save immediately.')).toBeTruthy();
   });
 
   it('uploads feed artwork', async () => {
@@ -297,7 +299,9 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
       expect(screen.queryByLabelText('Include Shorts')).toBeNull();
       expect(screen.queryByLabelText('Hide private and deleted episodes')).toBeNull();
       expect(screen.queryByText('Open on YouTube')).toBeNull();
-      expect(screen.getByText('One-offs')).toBeTruthy();
+      const kindLabel = screen.getByText('One-offs');
+      expect(kindLabel.className).not.toContain('sm:pt-1.5');
+      expect(screen.getByText('Adds the channel name before each episode title in the RSS feed.')).toBeTruthy();
     });
 
     it('leaves a channel feed without the add box and prefix toggle', async () => {

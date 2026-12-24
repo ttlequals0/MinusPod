@@ -1982,7 +1982,7 @@ function Settings() {
           return probe;
         }}
         needsLlm={settings?.reviewerNeedsLlm ?? false}
-        reviewerCanRun={status?.llm?.reviewer.canRun === true}
+        reviewerCanRun={status?.llm?.reviewer?.canRun === true}
         runsOn={describeReviewRoute(reviewProviders, reviewModels, LLM_PROVIDER_LABELS)}
         onResetPrompts={() => resetPromptsMutation.mutate()}
         resetIsPending={resetPromptsMutation.isPending}

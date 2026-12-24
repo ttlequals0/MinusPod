@@ -56,6 +56,21 @@ describe('SubscriberKeysPanel', () => {
     expect(await screen.findByRole('button', { name: 'Copy subscriber feed URL' })).toBeDefined();
   });
 
+  it('notes the local URL and stacks cleanly when a remote Culvert URL is returned', async () => {
+    mockCreateSubscriberKey.mockResolvedValue({
+      ...activeKey,
+      token: 't',
+      feedUrl: 'https://example.com/feed.xml?key=t',
+      remoteFeedUrl: 'https://relay.example.com/feed.xml?key=t',
+    });
+    renderPanel();
+    await userEvent.type(await screen.findByLabelText('Subscriber label'), 'Phone');
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('Local feed URL. Copy menu also includes the remote Culvert URL.')).toBeDefined();
+    const input = screen.getByLabelText('Local feed URL');
+    expect(input.parentElement?.className).toContain('flex-col');
+  });
+
   it('revokes an active key and refreshes both key lists', async () => {
     mockRevokeSubscriberKey.mockResolvedValue({ revoked: true });
     const client = renderPanel();

@@ -18,6 +18,14 @@ release notes.
 - Scripts can add videos with `POST /api/v1/youtube/one-offs`. Episode responses include `author`.
 - **Daily limit resets in** sets the timezone for each provider's daily request limit. The default is UTC.
 
+### Changed
+
+- The One-offs feed hides unused refresh controls, deletes files on bulk **Delete selected**, and shows the channel name on episode pages.
+- Notification timezone settings now use the searchable timezone picker. Both pickers open on the current choice, support Home and End, and close on outside taps.
+- First-time setup stacks the encryption key copy button on phones, keeps blocked-option warnings readable, adds a Culvert retry button, and shows busy labels while finishing.
+- In the Mac app, setup and settings drop Docker and container terms. The menu bar explains when **Add to My Phone** needs network sharing or Culvert, and the pairing page shows a styled expired-link page.
+- The admin dashboard shows plain connection-test errors, warns on unsaved Settings edits, raises modal toasts above backdrops, and fixes narrow-screen layouts and keyboard navigation.
+
 ### Fixed
 
 - Audiobookshelf sync now applies episode limits only to confirmed deliveries. Older sync records cannot distinguish deliveries from existing episodes, so those episodes stay in the library.
@@ -29,6 +37,8 @@ release notes.
 - An estimated outro could hide an ad or leave part of it in the audio. Precise ad matches now respect the measured outro, and short fragments of longer ads still get cut.
 - At a minute limit, a call can wait up to 5 minutes without restarting the episode (#1273).
 - Failed calls without output release their daily slots (#1275).
+- Local feeds with Culvert, Culvert settings, the ad reviewer audio switch, short-screen QR modals, 2-column feed cards and provider rate limits no longer overflow or misalign on narrow screens.
+- Selectable episode rows no longer nest checkboxes inside row buttons, fixing keyboard and screen reader navigation.
 
 ## [2.105.8] - 2026-12-23
 

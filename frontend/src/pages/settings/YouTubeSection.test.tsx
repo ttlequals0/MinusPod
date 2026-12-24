@@ -321,4 +321,12 @@ describe('YouTubeSection', () => {
       expect((await screen.findByRole('alert')).textContent).toMatch(/not_configured/);
     });
   });
+
+  it('labels the bundled yt-dlp version for Mac app installs', async () => {
+    mockGet.mockResolvedValue(base);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    qc.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(<QueryClientProvider client={qc}><YouTubeSection /></QueryClientProvider>);
+    expect(await screen.findByText(/\(bundled 2026\.10\.20\)/)).toBeDefined();
+  });
 });

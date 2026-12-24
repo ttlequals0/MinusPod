@@ -24,6 +24,10 @@ function mountShows(body) {
   const mode = select([['true', 'Archive the show'], ['false', 'Resume the show']], 'true');
   const error = errorLine();
   const result = h('p', { class: 'muted', role: 'status' });
+  const submit = button('Archive show', { variant: 'primary', type: 'submit' });
+  const syncSubmit = () => { submit.textContent = mode.value === 'true' ? 'Archive show' : 'Resume show'; };
+  mode.addEventListener('change', syncSubmit);
+  syncSubmit();
   const form = h('form', { class: 'card stack', novalidate: true, onsubmit: (e) => {
     e.preventDefault();
     const value = readHash(hash, error, 'show hash');
@@ -34,7 +38,10 @@ function mountShows(body) {
       lead: archived
         ? 'Its active patterns move to archived and stop syncing to clients.'
         : 'Its archived patterns are published again where a fresh submission would be accepted.',
-      target: shortHash(value), confirmLabel: archived ? 'Archive show' : 'Resume show', tone: archived ? 'danger' : 'primary',
+      target: shortHash(value),
+      confirmLabel: archived ? 'Archive show' : 'Resume show',
+      busyLabel: archived ? 'Archiving...' : 'Resuming...',
+      tone: archived ? 'danger' : 'primary',
       success: (message) => message,
       run: async () => {
         const res = await adsieve.post(`/admin/shows/${value}/archive`, { archived });
@@ -46,6 +53,6 @@ function mountShows(body) {
   h('h2', { class: 'card-title', text: 'Show archive' }),
   callout('AdSieve has no list of shows. Copy a show hash from a pattern on the Patterns tab.'),
   field('show-hash', 'Show hash', hash), field('show-mode', 'Action', mode), error,
-  button('Continue', { variant: 'primary', type: 'submit' }), result);
+  submit, result);
   body.append(form);
 }

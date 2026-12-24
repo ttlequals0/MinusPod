@@ -70,6 +70,7 @@ describe('FeedOpmlExportDialog', () => {
     mocks.active = true;
     renderDialog();
     await screen.findByText('Charlie Show');
+    expect(screen.getByText('Remote addresses work from anywhere.')).toBeDefined();
     await userEvent.selectOptions(screen.getByLabelText('Addresses'), 'remote');
     await userEvent.click(screen.getByRole('button', { name: 'Download 3 feeds' }));
     expect(mockExportOpml).toHaveBeenCalledWith('modified', undefined, 'remote');

@@ -1016,7 +1016,7 @@ function AddFeed() {
                     className={`${btnLg} ${btnPrimary}`}
                   >
                     <Plus className="w-4 h-4" aria-hidden="true" />
-                    {addOneOffMutation.isPending ? 'Adding...' : isVideoSource ? 'Add to one-offs' : 'Add this video to one-offs'}
+                    {addOneOffMutation.isPending ? 'Adding video...' : isVideoSource ? 'Add to One-offs' : 'Add this video to One-offs'}
                   </button>
                 )}
                 {!youtubeSource.alreadyAdded && (
@@ -1034,8 +1034,14 @@ function AddFeed() {
                 )}
               </div>
             )}
+            {oneOffDisabled && (
+              <YouTubeOffNotice id="youtube-oneoff-disabled" role="alert" className="mt-2 text-sm text-destructive" />
+            )}
             {canAddOneOff && (
-              <p className="text-xs text-muted-foreground">One-offs keeps your videos in one feed.</p>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">One-offs keeps your videos in one feed.</p>
+                <p className="text-xs text-muted-foreground">Feed options above apply only when creating a new feed.</p>
+              </div>
             )}
           </div>
           {youtubePreview && youtubePreview.rssMatches.length > 0 && (

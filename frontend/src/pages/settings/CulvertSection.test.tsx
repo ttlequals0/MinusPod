@@ -27,10 +27,11 @@ vi.mock('../../api/culvert', async (orig) => ({
   rotateCulvertSecret: () => api.rotate(),
 }));
 
-const appSettingsApi = vi.hoisted(() => ({ get: vi.fn() }));
+const appSettingsApi = vi.hoisted(() => ({ get: vi.fn(), status: vi.fn() }));
 vi.mock('../../api/settings', async (orig) => ({
   ...(await orig<typeof import('../../api/settings')>()),
   getSettings: () => appSettingsApi.get(),
+  getSystemStatus: () => appSettingsApi.status(),
 }));
 
 const demoFlag = vi.hoisted(() => ({ on: false }));
@@ -59,6 +60,7 @@ function renderSection(data: CulvertSettings) {
 beforeEach(() => {
   vi.clearAllMocks();
   appSettingsApi.get.mockResolvedValue({ reviewLinksInNotes: { value: false } });
+  appSettingsApi.status.mockResolvedValue({ settings: { baseUrlSource: 'default' } });
   demoFlag.on = false;
   localStorage.setItem('settings-section-culvert-(feed-relay)', 'true');
 });
@@ -134,6 +136,30 @@ describe('CulvertSection', () => {
     renderSection(settings({ cryptoReady: false }));
     expect((await screen.findByText(/Culvert needs secret encryption/)).textContent).toContain('MINUSPOD_MASTER_PASSPHRASE');
     expect(screen.getByRole('switch', { name: 'Use Culvert' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('uses Mac-aware encryption copy when running in the Mac app', async () => {
+    appSettingsApi.status.mockResolvedValue({ settings: { baseUrlSource: 'app' } });
+    renderSection(settings({ cryptoReady: false }));
+    const note = await screen.findByText(/Secret encryption is not set up/);
+    expect(note.textContent).toContain('Restart MinusPod from the menu bar');
+    expect(note.textContent).not.toContain('MINUSPOD_MASTER_PASSPHRASE');
+  });
+
+  it('links Relay server help and error text via aria-describedby and sets aria-invalid', async () => {
+    const user = userEvent.setup();
+    api.setUrl.mockRejectedValueOnce(new ApiError('Bad relay URL.', 400));
+    renderSection(on('connected'));
+    const input = await screen.findByLabelText('Relay server');
+    expect(input.getAttribute('aria-invalid')).toBe('false');
+    await user.clear(input);
+    await user.type(input, 'https://bad.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save server' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Bad relay URL.');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toContain(alert.id);
+    expect(input.getAttribute('aria-describedby')).toContain(`${input.id}-help`);
   });
 
   const states = Object.keys(STATE_TEXT) as (keyof typeof STATE_TEXT)[];

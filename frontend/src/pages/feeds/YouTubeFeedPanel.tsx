@@ -7,11 +7,11 @@ import { isOneOffsFeed, type Feed } from '../../api/types';
 import TabPanelCard from '../../components/TabPanelCard';
 import YouTubeOffNotice from '../../components/YouTubeOffNotice';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
-import { selectBase } from '../../components/fieldStyles';
+import { focusRing, selectBase, underToggle } from '../../components/fieldStyles';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import FeedArtworkUpload from './FeedArtworkUpload';
 import FeedMetadataForm from './FeedMetadataForm';
-import { fromTri, GlobalOverrideRow, rowLabelTop, toTri } from './OverrideRows';
+import { fromTri, GlobalOverrideRow, rowLabel, rowLabelTop, toTri } from './OverrideRows';
 import QueryError from '../../components/QueryError';
 import { SkeletonRows } from '../../components/Skeleton';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
@@ -139,17 +139,18 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
         subtitle={isOneOffs ? 'Episode titles, SponsorBlock, captions and transcription.' : 'SponsorBlock, captions, transcription and listing options for this source.'}
       >
         <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">Changes save immediately.</p>
           {globals?.enabled === false && (
             <YouTubeOffNotice id="youtube-feed-off" className="text-xs text-muted-foreground" />
           )}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">
-            <span className={rowLabelTop}>{YOUTUBE_KIND_LABELS[feed.youtubeSourceKind ?? 'channel']}</span>
+            <span className={isOneOffs || !feed.youtubeSourceUrl ? rowLabel : rowLabelTop}>{YOUTUBE_KIND_LABELS[feed.youtubeSourceKind ?? 'channel']}</span>
             {!isOneOffs && feed.youtubeSourceUrl && (
               <a
                 href={feed.youtubeSourceUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary hover:underline"
+                className={`text-primary hover:underline ${focusRing}`}
               >
                 Open on YouTube
               </a>
@@ -157,15 +158,20 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
           </div>
 
           {isOneOffs && (
-            <label className="flex items-center gap-2 cursor-pointer text-sm" title={demoTitle}>
-              <ToggleSwitch
-                checked={feed.prefixTitlesWithChannel !== false}
-                onChange={(prefixTitlesWithChannel) => mutation.mutate({ prefixTitlesWithChannel })}
-                disabled={pending || IS_DEMO}
-                ariaLabel="Prefix titles with the channel name"
-              />
-              <span>Prefix titles with the channel name</span>
-            </label>
+            <div>
+              <label className="flex items-center gap-3 cursor-pointer text-sm" title={demoTitle}>
+                <ToggleSwitch
+                  checked={feed.prefixTitlesWithChannel !== false}
+                  onChange={(prefixTitlesWithChannel) => mutation.mutate({ prefixTitlesWithChannel })}
+                  disabled={pending || IS_DEMO}
+                  ariaLabel="Prefix titles with the channel name"
+                />
+                <span>Prefix titles with the channel name</span>
+              </label>
+              <p className={`text-xs text-muted-foreground mt-1 ${underToggle}`}>
+                Adds the channel name before each episode title in the RSS feed.
+              </p>
+            </div>
           )}
 
           <FeedMetadataForm feed={feed} slug={slug} fields={['author', 'explicit', 'categories']} />

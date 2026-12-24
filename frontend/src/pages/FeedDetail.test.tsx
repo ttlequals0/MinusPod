@@ -40,6 +40,7 @@ const mockGetFeed = vi.fn();
 const mockGetFeedsResponse = vi.fn();
 const mockGetEpisodes = vi.fn();
 const mockBulkEpisodeAction = vi.fn();
+const mockDeleteFeedEpisode = vi.fn();
 const mockSetEpisodesPassthrough = vi.fn();
 
 vi.mock('../api/feeds', () => ({
@@ -52,6 +53,7 @@ vi.mock('../api/feeds', () => ({
   refreshFeed: vi.fn(),
   updateFeed: vi.fn(),
   bulkEpisodeAction: (...a: unknown[]) => mockBulkEpisodeAction(...a),
+  deleteFeedEpisode: (...a: unknown[]) => mockDeleteFeedEpisode(...a),
   setEpisodesPassthrough: (...a: unknown[]) => mockSetEpisodesPassthrough(...a),
 }));
 
@@ -181,7 +183,7 @@ describe('FeedDetail: pending action labels', () => {
 });
 
 describe('FeedDetail: header actions', () => {
-  it('has no Reprocess all control and spans Copy feed URL only when Refresh feed shares the row', async () => {
+  it('has no Reprocess all control and spans Copy feed URL when Refresh feed or QR shares the row', async () => {
     const { unmount } = renderFeedDetail(makeFeed());
     const copy = await screen.findByRole('button', { name: /Copy feed URL/ });
     expect(screen.queryByRole('button', { name: /Reprocess all/ })).toBeNull();
@@ -191,6 +193,30 @@ describe('FeedDetail: header actions', () => {
     const localCopy = await screen.findByRole('button', { name: /Copy feed URL/ });
     expect(screen.queryByRole('button', { name: /Reprocess all/ })).toBeNull();
     expect(localCopy.parentElement?.className).not.toContain('max-sm:col-span-2');
+    expect(screen.getByRole('button', { name: 'Delete feed' }).parentElement?.className).toContain('contents');
+  });
+
+  it('spans both the Copy+QR row and the Delete button on 320px when local or one-off has remoteFeedUrl', async () => {
+    const { unmount } = renderFeedDetail(makeFeed({
+      feedType: 'local',
+      remoteFeedUrl: 'https://relay.example.com/t/test-feed/feed.xml?key=abc',
+    }));
+    const copyMenu = await screen.findByRole('button', { name: /Copy feed URL/ });
+    const rowGroup = copyMenu.closest('.max-sm\\:col-span-2');
+    expect(rowGroup).not.toBeNull();
+    expect(within(rowGroup as HTMLElement).getByRole('button', { name: 'Show QR code for the remote feed' })).toBeTruthy();
+    const deleteBtn = screen.getByRole('button', { name: 'Delete feed' });
+    expect(deleteBtn.parentElement?.className).toContain('max-sm:col-span-2');
+
+    unmount();
+    renderFeedDetail(makeFeed({
+      feedType: 'youtube',
+      youtubeSourceKind: 'oneoff',
+      remoteFeedUrl: 'https://relay.example.com/t/one-offs/feed.xml?key=abc',
+    }));
+    await screen.findByRole('button', { name: /Copy feed URL/ });
+    expect(screen.queryByTitle('Refresh feed')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete feed' }).parentElement?.className).toContain('max-sm:col-span-2');
   });
 });
 
@@ -317,7 +343,7 @@ describe('FeedDetail: pending bulk processing', () => {
       status: 'pending',
     }]);
 
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Pending episode' }));
     expect(screen.getByRole('button', { name: 'Process now (1)' })).toBeTruthy();
     expect(screen.queryByText(/No actionable items/)).toBeNull();
 
@@ -341,7 +367,7 @@ describe('FeedDetail: bulk pass-through (#746)', () => {
       status: 'completed',
     }]);
 
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Completed episode' }));
     await user.click(screen.getByRole('button', { name: 'Pass-through (1)' }));
     await user.click(screen.getByRole('menuitem', { name: /^Set pass-through/ }));
 
@@ -364,7 +390,7 @@ describe('FeedDetail: bulk pass-through (#746)', () => {
       passthroughEnabled: true,
     }]);
 
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Completed episode' }));
     await user.click(screen.getByRole('button', { name: 'Pass-through (1)' }));
     await user.click(screen.getByRole('menuitem', { name: /^Clear pass-through/ }));
 
@@ -450,7 +476,7 @@ describe('FeedDetail: bulk toolbar', () => {
       titleSkipped: true,
     }]);
 
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Skipped episode' }));
     expect(screen.queryByRole('button', { name: /Process now/ })).toBeNull();
     expect(screen.getByRole('button', { name: /^Reprocess \(1\)/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Delete selected \(1\)/ })).toBeTruthy();
@@ -466,7 +492,7 @@ describe('FeedDetail: bulk toolbar', () => {
       jobState: 'idle',
     }]);
 
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Completed episode' }));
     for (const name of [/^Reprocess \(/, /^Pass-through \(/, /^Delete selected \(/]) {
       expect(screen.getByRole('button', { name }).className).toContain('px-3 py-1.5');
     }
@@ -483,7 +509,7 @@ describe('FeedDetail: bulk toolbar', () => {
       jobState: 'idle',
     }]);
 
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Episode with a stale status' }));
     expect(screen.getByRole('button', { name: /^Pass-through \(/ })).toBeTruthy();
     expect(screen.queryByText(/already processing/i)).toBeNull();
     expect(screen.getByText('No run actions apply to this selection.')).toBeTruthy();
@@ -546,7 +572,7 @@ describe('FeedDetail: shift-click range selection', () => {
     const user = userEvent.setup();
     renderFeedDetail(makeFeed(), rows);
     // Blocked row (a2) renders no checkbox, so only a1, a3, a4 are selectable.
-    const boxes = await screen.findAllByRole('button', { name: 'Select episode' });
+    const boxes = await screen.findAllByRole('checkbox', { name: /^Select Ep / });
     expect(boxes).toHaveLength(3);
     await user.click(boxes[0]); // anchor a1
     expect(screen.getByText('1 episode selected')).toBeTruthy();
@@ -562,11 +588,11 @@ describe('FeedDetail: shift-click range selection', () => {
     renderFeedDetail(makeFeed(), rows);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all on page' }));
     expect(screen.getByText('3 episodes selected')).toBeTruthy();
-    const boxes = screen.getAllByRole('button', { name: 'Deselect episode' });
+    const boxes = screen.getAllByRole('checkbox', { name: /^Deselect Ep / });
     await user.click(boxes[0]); // plain click a1 off -> anchor a1
     expect(screen.getByText('2 episodes selected')).toBeTruthy();
     await user.keyboard('{Shift>}');
-    await user.click(screen.getAllByRole('button', { name: /select episode/i })[1]); // shift-click a3 (now a deselect target)
+    await user.click(screen.getByRole('checkbox', { name: 'Deselect Ep 3' })); // shift-click a3 (now a deselect target)
     await user.keyboard('{/Shift}');
     // Range a1..a3 turned off (a2 blocked/absent); a4, outside the range,
     // stays selected.
@@ -583,7 +609,7 @@ describe('FeedDetail: live episode search', () => {
   it('requests matching episodes as the title changes and clears old selections', async () => {
     const user = userEvent.setup();
     renderFeedDetail(makeFeed(), [first]);
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Full episode' }));
     expect(screen.getByText('1 episode selected')).toBeTruthy();
     await user.type(screen.getByRole('searchbox', { name: 'Search episode titles' }), 'clip');
     await waitFor(() => expect(mockGetEpisodes).toHaveBeenCalledWith('test-feed',
@@ -659,7 +685,7 @@ describe('FeedDetail: live episode search', () => {
   it('keeps duration-filtered episodes selectable for manual actions', async () => {
     const user = userEvent.setup();
     renderFeedDetail(makeFeed(), [{ ...first, status: 'discovered', durationSkipped: true }]);
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Full episode' }));
     expect(screen.getByText('1 episode selected')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Process now/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Pass-through (1)' })).toBeTruthy();
@@ -672,7 +698,7 @@ it('titles the bulk full-reprocess item like the row menu on a YouTube feed', as
     id: 'yt-done', title: 'Clip', published: '2026-10-10T00:00:00Z',
     status: 'completed', jobState: 'idle',
   }]);
-  await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Clip' }));
   await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
   expect(await screen.findByRole('menuitem', { name: /^Reprocess with AI/ })).toBeTruthy();
 });
@@ -684,7 +710,7 @@ it('allows explicit bulk reprocessing of duration-filtered matching episodes', a
     id: 'filtered-completed', title: 'Clip', published: '2026-10-10T00:00:00Z',
     status: 'completed', jobState: 'idle', durationSkipped: true,
   }]);
-  await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Clip' }));
   await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
   await user.click(screen.getByRole('menuitem', { name: /^Full reprocess/ }));
   await waitFor(() => expect(mockBulkEpisodeAction).toHaveBeenCalledWith(
@@ -758,7 +784,7 @@ describe('FeedDetail: bulk reprocess on a pass-through feed', () => {
     const user = userEvent.setup();
     mockBulkEpisodeAction.mockResolvedValue({ queued: 1, skipped: 0, freedMb: 0, errors: [] });
     renderFeedDetail(makeFeed({ processingMode: 'passthrough' }), [completed]);
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Done' }));
     await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
     await user.click(screen.getByRole('menuitem', { name: /^Reprocess$/ }));
     expect(screen.getByText(/Each episode will be processed instead/)).toBeTruthy();
@@ -770,7 +796,7 @@ describe('FeedDetail: bulk reprocess on a pass-through feed', () => {
   it('cancel sends nothing', async () => {
     const user = userEvent.setup();
     renderFeedDetail(makeFeed({ processingMode: 'passthrough' }), [completed]);
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Done' }));
     await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
     await user.click(screen.getByRole('menuitem', { name: /^Full reprocess/ }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -781,7 +807,7 @@ describe('FeedDetail: bulk reprocess on a pass-through feed', () => {
     const user = userEvent.setup();
     mockBulkEpisodeAction.mockResolvedValue({ queued: 1, skipped: 0, freedMb: 0, errors: [] });
     renderFeedDetail(makeFeed({ processingMode: 'standard' }), [completed]);
-    await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Done' }));
     await user.click(screen.getByRole('button', { name: /^Reprocess \(1\)/ }));
     await user.click(screen.getByRole('menuitem', { name: /^Reprocess$/ }));
     await waitFor(() => expect(mockBulkEpisodeAction).toHaveBeenCalledWith('test-feed', ['ep-done'], 'reprocess'));
@@ -797,7 +823,7 @@ describe('FeedDetail: add one-off row', () => {
       id: 'e1', title: 'Clip', published: '2026-10-10T00:00:00Z', status: 'completed', jobState: 'idle',
     }]);
     const input = await screen.findByLabelText('Add a YouTube link');
-    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add video' })).toBeTruthy();
     const clip = await screen.findByText('Clip');
     expect(input.compareDocumentPosition(clip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const filter = screen.getByLabelText('Filter episodes by status');
@@ -820,5 +846,53 @@ describe('FeedDetail: add one-off row', () => {
     renderFeedDetail(makeFeed());
     await screen.findByText('Test Feed');
     expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
+  });
+});
+
+describe('FeedDetail: one-offs bulk hard delete', () => {
+  it('deletes discovered and completed episodes and keeps only failed IDs selected for retry', async () => {
+    const user = userEvent.setup();
+    mockYoutubeEnabled = true;
+    const oneOffFeed = makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' });
+    const eps: Episode[] = [
+      { id: 'ep-1', title: 'Discovered one', published: '2026-10-10T00:00:00Z', status: 'discovered', jobState: 'idle' },
+      { id: 'ep-2', title: 'Running one', published: '2026-10-09T00:00:00Z', status: 'completed', jobState: 'idle' },
+      { id: 'ep-3', title: 'Failing one', published: '2026-10-08T00:00:00Z', status: 'completed', jobState: 'idle' },
+    ];
+    mockDeleteFeedEpisode
+      .mockResolvedValueOnce({ pending: false })
+      .mockResolvedValueOnce({ pending: true })
+      .mockRejectedValueOnce(new Error('Permission denied'));
+
+    renderFeedDetail(oneOffFeed, eps);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all on page' }));
+    const deleteSelected = screen.getByRole('button', { name: 'Delete selected (3)' });
+    await user.click(deleteSelected);
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete selected episodes' });
+    expect(within(dialog).getByText('Removes the selected episodes and their audio, transcript and markers from this feed.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' }).className).toContain('max-sm:flex-1');
+    expect(within(dialog).getByRole('button', { name: 'Delete 3 episodes' }).className).toContain('max-sm:flex-1');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete 3 episodes' }));
+
+    await waitFor(() => {
+      expect(mockDeleteFeedEpisode).toHaveBeenCalledTimes(3);
+    });
+    expect(mockDeleteFeedEpisode).toHaveBeenCalledWith('test-feed', 'ep-1');
+    expect(mockDeleteFeedEpisode).toHaveBeenCalledWith('test-feed', 'ep-2');
+    expect(mockDeleteFeedEpisode).toHaveBeenCalledWith('test-feed', 'ep-3');
+    expect(mockBulkEpisodeAction).not.toHaveBeenCalled();
+
+    const resultDialog = await screen.findByRole('dialog', { name: 'Bulk action complete' });
+    expect(within(resultDialog).getByText('Actioned').previousElementSibling?.textContent).toBe('1');
+    expect(within(resultDialog).getByText('Skipped').previousElementSibling?.textContent).toBe('1');
+    expect(within(resultDialog).getByText('Episodes already queued or processing were skipped.')).toBeTruthy();
+    expect(within(resultDialog).getByText('1 error(s)')).toBeTruthy();
+    expect(within(resultDialog).getByText('Permission denied')).toBeTruthy();
+    await user.click(within(resultDialog).getByRole('button', { name: 'Close' }));
+
+    expect(screen.getByText('1 episode selected')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete selected (1)' })).toBeTruthy();
   });
 });

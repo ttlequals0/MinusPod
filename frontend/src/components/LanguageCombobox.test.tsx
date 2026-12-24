@@ -73,11 +73,14 @@ describe('LanguageCombobox', () => {
     expect(screen.getByRole('listbox')).toBeTruthy();
   });
 
-  it('ignores Home and End', async () => {
+  it('jumps to the first and last options with Home and End', async () => {
     const { input, onChange } = setup();
     await userEvent.click(input);
+    await userEvent.keyboard('{End}{Enter}');
+    expect(onChange).toHaveBeenCalledWith('zh');
+    await userEvent.click(input);
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Home}{Enter}');
-    expect(onChange).toHaveBeenCalledWith('af');
+    expect(onChange).toHaveBeenCalledWith('en');
   });
 
   it('selects an option by mouse', async () => {
@@ -121,12 +124,37 @@ describe('LanguageCombobox', () => {
     expect(onChange).toHaveBeenCalledWith('zz-ab');
   });
 
-  it('shows No matches for text that is not a code shape', async () => {
+  it('shows No matches. for text that is not a code shape', async () => {
     const { input, onChange } = setup();
     await userEvent.click(input);
     await userEvent.type(input, 'nowhere at all{Enter}');
-    expect(screen.getByText('No matches')).toBeTruthy();
+    expect(screen.getByText('No matches.')).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('highlights the current language on open and keeps it on Enter', async () => {
+    const { input, onChange } = setup('de');
+    await userEvent.click(input);
+    const listbox = screen.getByRole('listbox', { name: 'Languages' });
+    expect(listbox.className).toContain('z-40');
+    const selected = screen.getByRole('option', { name: /German/ });
+    expect(input.getAttribute('aria-activedescendant')).toBe(selected.id);
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith('de');
+  });
+
+  it('closes on touch outside and blur outside', async () => {
+    const { input } = setup('de');
+    await userEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    document.body.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+    await screen.findByRole('combobox', { expanded: false });
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    await userEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    await userEvent.tab();
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('closes on outside click and discards the query', async () => {

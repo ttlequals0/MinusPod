@@ -14,6 +14,7 @@ import ConfigurationTransferSection from './ConfigurationTransferSection';
 import { btnBase, btnSecondary } from '../../components/buttonStyles';
 import { labelBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 
 type ActionStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -33,6 +34,7 @@ function DataManagementSection({
   maxRssBytes,
   onMaxRssBytesChange,
 }: DataManagementSectionProps) {
+  const isMacApp = useIsMacApp();
   // 'loading' is set with ms=null (persists until the request settles);
   // 'success' auto-resets after the 3s default, 'error' after 5s.
   const [opmlStatus, setOpmlStatus] = useTransientState<ActionStatus>('idle', 3000);
@@ -67,7 +69,9 @@ function DataManagementSection({
       setBackupStatus('error', 5000);
       const message = getErrorMessage(err, 'Could not download backup.');
       setBackupError(message === 'backup_encryption_unavailable'
-        ? 'Encrypted backup unavailable. Set MINUSPOD_MASTER_PASSPHRASE and restart, or download plaintext below.'
+        ? (isMacApp
+          ? 'Encrypted backup unavailable. Restart MinusPod to set up encryption, or download plaintext below.'
+          : 'Encrypted backup unavailable. Set MINUSPOD_MASTER_PASSPHRASE and restart, or download plaintext below.')
         : message);
     }
   };

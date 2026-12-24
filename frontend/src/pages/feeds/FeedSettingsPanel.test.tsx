@@ -732,6 +732,19 @@ describe('FeedSettingsPanel source URL row (#484)', () => {
     expect(await screen.findByText('Could not fetch a valid RSS feed from this URL')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDefined();
   });
+
+  it('hides the Source feed row on the one-offs feed', () => {
+    renderPanel(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }));
+    expect(screen.queryByText('Source feed')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy source URL' })).toBeNull();
+  });
+
+  it('hides the Edit button on Source feed for YouTube channel and playlist feeds', () => {
+    renderPanel(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'channel' }));
+    expect(screen.getByText('Source feed')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Copy source URL' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
 });
 
 describe('FeedSettingsPanel segment action overrides (#565)', () => {

@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useRef } from 'react';
 import { Link } from 'react-router';
 import { Episode } from '../api/types';
 import { isFailedStatus, isPassthroughEpisode } from '../utils/episodeStatus';
@@ -90,6 +90,7 @@ function EpisodeRow({
 }) {
   // Rows of the recents feed belong to another feed; link there.
   const rowSlug = episode.feedSlug ?? feedSlug;
+  const shiftRef = useRef(false);
 
   const canSelect = !isActionBlocked(episode.jobState, false);
   const failureReason =
@@ -107,24 +108,26 @@ function EpisodeRow({
   return (
     <div className="relative flex sm:items-stretch bg-card rounded-lg border border-border hover:border-primary/50 transition-colors">
       {onToggle && canSelect && (
-        // 44x44 tap zone (iOS HIG minimum); visible checkbox centered inside.
-        // onClick + onTouchEnd both stopPropagation so the underlying Link
-        // doesn't fire when a finger lands slightly off the 16px control.
-        <button
-          type="button"
-          aria-label={selected ? 'Deselect episode' : 'Select episode'}
-          onClick={(e) => { e.stopPropagation(); e.preventDefault(); onToggle(episode.id, e.shiftKey); }}
+        // 44x44 tap zone (iOS HIG minimum); Checkbox overlays its input across the full box.
+        <div
+          onClickCapture={(e) => { if (e.detail > 0 || e.shiftKey) shiftRef.current = e.shiftKey; }}
+          onKeyDownCapture={(e) => { if (e.key === ' ') shiftRef.current = e.shiftKey; }}
+          onClick={(e) => { e.stopPropagation(); }}
           onTouchEnd={(e) => { e.stopPropagation(); }}
-          className={`absolute top-0 left-0 z-10 h-11 w-11 flex items-center justify-center ${focusRing}`}
+          className="absolute top-0 left-0 z-10 h-11 w-11 flex items-center justify-center"
         >
           <Checkbox
             id={`select-${episode.id}`}
-            className="pointer-events-none"
+            className="h-full w-full justify-center"
             ariaLabel={selected ? `Deselect ${episode.title}` : `Select ${episode.title}`}
             checked={selected}
-            onChange={() => {}}
+            onChange={() => {
+              const shift = shiftRef.current;
+              shiftRef.current = false;
+              onToggle(episode.id, shift);
+            }}
           />
-        </button>
+        </div>
       )}
       <Link
         to={`/feeds/${rowSlug}/episodes/${episode.id}`}

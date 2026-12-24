@@ -65,6 +65,7 @@ describe('SetupSteps', () => {
     renderSteps(macState());
     const culvert = await screen.findByRole('radio', { name: /Culvert relay \(suggested\)/ }) as HTMLInputElement;
     expect(screen.getByRole('heading', { name: 'Feed access' })).toBeTruthy();
+    expect(screen.getByText('Beta')).toBeTruthy();
     expect(screen.queryByLabelText('Feed address')).toBeNull();
     expect(screen.queryByRole('radio', { name: /My own address/ })).toBeNull();
     expect(culvert.checked).toBe(true);
@@ -83,13 +84,18 @@ describe('SetupSteps', () => {
     expect(screen.getByText('Checking availability...')).toBeTruthy();
   });
 
-  it.each(['default', 'app'] as const)('reports availability errors without blaming encryption (%s)', async (source) => {
-    mocks.getCulvertSettings.mockRejectedValue(new Error('Unavailable'));
+  it.each(['default', 'app'] as const)('reports availability errors without blaming encryption and offers Retry (%s)', async (source) => {
+    mocks.getCulvertSettings
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce({ cryptoReady: true, feedAuthEnabled: true, enabled: false, active: false, serverUrl: 'https://relay.example.com', defaultServerUrl: 'https://relay.example.com' });
     renderSteps(state({ baseUrl: { value: 'http://localhost:8000', source } }));
-    expect(await screen.findByText('Could not load Culvert settings. Reload to try again.')).toBeTruthy();
+    expect(await screen.findByText('Could not load Culvert settings. Try again.')).toBeTruthy();
     expect((screen.getByRole('radio', { name: /Culvert relay/ }) as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByText(/Needs secret encryption/)).toBeNull();
     expect(mocks.enableCulvert).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect((screen.getByRole('radio', { name: /Culvert relay/ }) as HTMLInputElement).disabled).toBe(false));
   });
 
   it('invalidates cached addresses and settings after enabling Culvert', async () => {
@@ -103,11 +109,12 @@ describe('SetupSteps', () => {
     invalidate.mockRestore();
   });
 
-  it('keeps the app address as the local address on the Mac', async () => {
+  it('keeps the app address as the local address on the Mac and explains Add to My Phone', async () => {
     const user = userEvent.setup();
     renderSteps(macState());
     await user.click(await screen.findByRole('radio', { name: /Local network only/ }));
     expect(screen.getByText('http://mac.local:8000')).toBeTruthy();
+    expect(screen.getByText(/Use Add to My Phone in the menu bar to subscribe on your phone\./)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(mocks.saveBaseUrl).not.toHaveBeenCalled();
     expect(mocks.enableCulvert).not.toHaveBeenCalled();
@@ -146,7 +153,9 @@ describe('SetupSteps', () => {
     renderSteps(macState());
     const culvert = await screen.findByRole('radio', { name: /Culvert relay/ }) as HTMLInputElement;
     expect(culvert.disabled).toBe(true);
-    expect(screen.getByText(/Needs secret encryption/)).toBeTruthy();
+    const note = screen.getByText(/Needs secret encryption/);
+    expect(note.textContent).toContain('Restart MinusPod from the menu bar');
+    expect(note.textContent).not.toContain('master passphrase');
     expect((screen.getByRole('radio', { name: /Local network only/ }) as HTMLInputElement).checked).toBe(true);
   });
 
@@ -158,6 +167,7 @@ describe('SetupSteps', () => {
   it('shows three choices and the address form for a standard install', () => {
     renderSteps(state());
     expect(screen.getByRole('heading', { name: 'Feed access' })).toBeTruthy();
+    expect(screen.getByText('Beta')).toBeTruthy();
     expect(screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(['culvert', 'own', 'local']);
     expect((screen.getByRole('radio', { name: /Local network only/ }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByLabelText('Feed address')).toBeTruthy();
@@ -281,11 +291,29 @@ describe('SetupSteps', () => {
     mocks.auth.isPasswordSet = false;
     const user = userEvent.setup();
     await keyStep(user);
-    expect((await screen.findByRole('alert')).textContent).toContain('Set the application password');
+    expect((await screen.findByRole('alert')).textContent).toBe('Set the application password before viewing the encryption key.');
     expect(mocks.getEncryptionKey).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(mocks.refreshStatus).toHaveBeenCalled();
     expect(mocks.getEncryptionKey).not.toHaveBeenCalled();
+  });
+
+  it('uses Mac data folder copy on the key step when running in the Mac app', async () => {
+    const user = userEvent.setup();
+    renderSteps(macState({ encryptionKey: { source: 'generated', backupAcknowledged: false } }));
+    await user.click(await screen.findByRole('radio', { name: /Local network only/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/A copy is kept in your MinusPod data folder \(Open Data Folder in the menu bar\)\./)).toBeTruthy();
+  });
+
+  it('shows the confirmation error fallback when acknowledging fails without a detail', async () => {
+    mocks.acknowledgeEncryptionKey.mockRejectedValueOnce('boom');
+    const user = userEvent.setup();
+    await keyStep(user);
+    await screen.findByText('placeholder-key-0123456789');
+    await user.click(screen.getByLabelText('I saved this key'));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not save your confirmation. Try again.');
   });
 
   it('requests the key once when a password is set', async () => {
@@ -317,5 +345,22 @@ describe('SetupSteps', () => {
     await waitFor(() => expect(mocks.completeSetup).toHaveBeenCalled());
     await waitFor(() => expect(mocks.refreshStatus).toHaveBeenCalled());
     expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows Finishing... while completing setup and uses Skip for now when no provider is set up', async () => {
+    let resolveComplete!: () => void;
+    mocks.completeSetup.mockImplementation(() => new Promise<void>((res) => { resolveComplete = res; }));
+    const user = userEvent.setup();
+    renderSteps(state({ llmConfigured: false }));
+    await user.click(screen.getByRole('button', { name: 'Skip for now' }));
+    const skipBtn = await screen.findByRole('button', { name: 'Skip for now' }) as HTMLButtonElement;
+    const providerBtn = screen.getByRole('button', { name: 'Finish and choose a provider' }) as HTMLButtonElement;
+    await user.click(skipBtn);
+    expect(skipBtn.textContent).toBe('Finishing...');
+    expect(skipBtn.disabled).toBe(true);
+    expect(providerBtn.textContent).toBe('Finish and choose a provider');
+    expect(providerBtn.disabled).toBe(true);
+    resolveComplete();
+    await waitFor(() => expect(mocks.refreshStatus).toHaveBeenCalled());
   });
 });

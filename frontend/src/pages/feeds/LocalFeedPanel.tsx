@@ -27,6 +27,7 @@ import { FeedMetadataFields, parseCategories } from './FeedMetadataForm';
 import { useSyncFromQuery } from '../../hooks/useSyncFromQuery';
 import { fromDatetimeLocalInput } from '../../utils/format';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 // Podcasting 2.0 channel-level scalar tags (design spec section 6, mirrored
 // from src/api/feeds.py's _P20_MEDIUM_VALUES / _P20_LOCKED_VALUES).
@@ -235,6 +236,7 @@ interface Props {
 }
 
 function LocalFeedPanel({ feed, slug }: Props) {
+  const isMacApp = useIsMacApp();
   const queryClient = useQueryClient();
   const uploadMaxMb = useUploadMaxMb();
 
@@ -669,10 +671,20 @@ function LocalFeedPanel({ feed, slug }: Props) {
             Upload mp3s named like S01E01.mp3, with optional matching .txt/.jpg/.json sidecar files.
           </p>
           <p className="text-sm text-muted-foreground mb-3">
-            For archives already on the server, place files in{' '}
-            <code className="text-xs">import/{slug}</code> inside the MinusPod data
-            directory and use Scan server directory. MinusPod moves the audio in
-            when you commit; sidecar files stay where you put them.
+            {isMacApp ? (
+              <>
+                For archives already on this Mac, place files in{' '}
+                <code className="text-xs">import/{slug}</code> in your MinusPod data folder (Open Data Folder in the menu bar)
+                and use Scan import folder.
+              </>
+            ) : (
+              <>
+                For archives already on the server, place files in{' '}
+                <code className="text-xs">import/{slug}</code> inside the MinusPod data
+                directory and use Scan server directory.
+              </>
+            )}{' '}
+            MinusPod moves the audio in when you commit; sidecar files stay where you put them.
           </p>
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <input
@@ -695,10 +707,12 @@ function LocalFeedPanel({ feed, slug }: Props) {
               type="button"
               onClick={() => scanDirectoryMutation.mutate(overwriteExisting)}
               disabled={stagingBusy}
-              title="Scan the server-side import directory instead of uploading"
+              title={isMacApp
+                ? 'Scan the import folder in your MinusPod data folder instead of uploading'
+                : 'Scan the server-side import directory instead of uploading'}
               className={`${btnBase} ${btnSecondary}`}
             >
-              {scanDirectoryMutation.isPending ? 'Scanning...' : 'Scan server directory'}
+              {scanDirectoryMutation.isPending ? 'Scanning...' : (isMacApp ? 'Scan import folder' : 'Scan server directory')}
             </button>
             {uploadProgress && (
               <span className="text-sm text-muted-foreground" role="status">
