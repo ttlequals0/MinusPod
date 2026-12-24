@@ -116,11 +116,13 @@ def add_one_off():
         return _address_taken()
     before = db.get_episode(ONEOFFS_SLUG, episode['id'])
     prior = before['status'] if before else None
-    db.bulk_upsert_discovered_episodes(ONEOFFS_SLUG, [episode])
+    uploaded = parse_iso_utc(episode.get('published')) or utc_now()
+    # Dated by when it was added so apps show it as new; an existing row keeps its stored date.
+    stored = {**episode, 'published': None} if before else {**episode, 'published': utc_now().isoformat()}
+    db.bulk_upsert_discovered_episodes(ONEOFFS_SLUG, [stored], match_title_and_date=False)
     if before is None or (prior == 'discovered' and before.get('sb_state') is None):
-        published = parse_iso_utc(episode.get('published')) or utc_now()
         resolved = yt_settings.resolve_feed(db, podcast)
-        watch.schedule_new_episode(db, ONEOFFS_SLUG, episode['id'], resolved, published, podcast)
+        watch.schedule_new_episode(db, ONEOFFS_SLUG, episode['id'], resolved, uploaded, podcast)
     from main_app.feeds import invalidate_feed_cache, rebuild_served_rss
     rebuild_served_rss(ONEOFFS_SLUG, podcast)
     invalidate_feed_cache()

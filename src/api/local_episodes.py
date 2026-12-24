@@ -67,8 +67,7 @@ def _owns_episode_rows(podcast):
 
 
 def _require_episode(db, slug, episode_id, owns, message):
-    """One feed lookup, then 404 for a missing feed or episode and 400 (message) when owns(podcast) is false;
-    returns (podcast, episode, None) or (None, None, error_response)."""
+    """Look up the feed and episode; returns (podcast, episode, None) or (None, None, error_response)."""
     podcast = db.get_podcast_by_slug(slug)
     if not podcast:
         return None, None, error_response('Feed not found', 404)

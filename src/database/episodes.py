@@ -1744,12 +1744,14 @@ class EpisodeMixin:
 
     def bulk_upsert_discovered_episodes(
             self, slug: str, episodes: list[dict], *, return_state: bool = False,
+            match_title_and_date: bool = True,
     ) -> int | tuple[int, dict[str, str], dict[tuple[str, str], str]]:
         """Insert or update episodes as 'discovered'.
 
         On conflict, backfills empty title/description from new data but
         never overwrites an existing episode's status or non-empty metadata.
-        Returns count of newly inserted rows.
+        Returns count of newly inserted rows. match_title_and_date=False turns off the
+        same-title-and-date duplicate match, for feeds where each id is its own episode.
 
         Not atomic across the feed: a failing chunk leaves earlier chunks committed
         and the caller retries; the upsert is idempotent.
@@ -1805,7 +1807,8 @@ class EpisodeMixin:
                 newly_inserted_pairs = []
                 for ep in chunk:
                     row_inserted, row_skipped = self._upsert_one_discovered_episode(
-                        conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now)
+                        conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now,
+                        match_title_and_date)
                     inserted += row_inserted
                     skipped += row_skipped
                     if row_inserted:
@@ -1903,7 +1906,8 @@ class EpisodeMixin:
         return best
 
     def _upsert_one_discovered_episode(
-            self, conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now=None):
+            self, conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now=None,
+            match_title_and_date=True):
         """Upsert one discovered episode. Returns an (inserted, skipped) delta.
 
         Lock errors propagate so the caller retries the feed; only per-row data
@@ -1914,7 +1918,7 @@ class EpisodeMixin:
 
             # Check for existing episode with same title+date but different ID
             # Skip insert to prevent duplicate rows from GUID changes
-            if ep.get('title') and iso_published:
+            if match_title_and_date and ep.get('title') and iso_published:
                 existing_id = title_date_map.get((ep.get('title'), iso_published))
                 existing = existing_by_id.get(existing_id) if existing_id != ep['id'] else None
                 if existing is None:

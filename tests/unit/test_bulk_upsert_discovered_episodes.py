@@ -371,3 +371,11 @@ def test_title_date_matched_refresh_replaces_fuzzy_index_entry(monkeypatch):
     matches = [row for _, row in bucket if row.get('episode_id') == old_id]
     assert len(matches) == 1
     assert matches[0] is captured['existing_by_id'][old_id]
+
+
+def test_title_and_date_match_dedupes_by_default_and_not_when_disabled():
+    slug = _feed('upsert-title-date-toggle')
+    db.bulk_upsert_discovered_episodes(slug, [_episode(_eid(), title='Same')])
+    assert db.bulk_upsert_discovered_episodes(slug, [_episode(_eid(), title='Same')]) == 0
+    assert db.bulk_upsert_discovered_episodes(
+        slug, [_episode(_eid(), title='Same')], match_title_and_date=False) == 1

@@ -3,6 +3,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='oneoffs-api-test-'))
 
+from utils.time import parse_iso_utc, utc_now
 from youtube.discovery import _ids
 from youtube.discovery import DiscoveryError, SourceNotFound, VideoNotReady
 
@@ -265,3 +267,46 @@ def test_feed_json_reports_kind_and_prefix(client):
         _add(client)
     body = client.get(f'/api/v1/feeds/{SLUG}').get_json()
     assert body['youtubeSourceKind'] == 'oneoff' and body['prefixTitlesWithChannel'] is True
+
+
+def _same_title(video_id, **kw):
+    return {**_video(video_id, **kw), 'title': 'Same Title'}
+
+
+def test_different_videos_with_same_title_and_date_are_both_added(client):
+    with patch('api.youtube.discovery.fetch_one_off', side_effect=lambda db, vid: _same_title(vid)):
+        first = _add(client)
+        second = _add(client, 'https://youtu.be/bbbbbbbbbbb')
+    assert first.status_code == 201, first.get_json()
+    assert second.status_code == 201, second.get_json()
+    assert len(_db().get_episodes(SLUG)[0]) == 2
+
+
+def test_episode_is_dated_by_when_it_was_added(client):
+    old = {**_video(), 'published': '2019-03-04T05:06:07Z'}
+    with patch('api.youtube.discovery.fetch_one_off', return_value=old), \
+            patch('api.youtube.watch.schedule_new_episode') as sched:
+        body = _add(client).get_json()
+    stored = parse_iso_utc(_db().get_episode(SLUG, body['episode']['id'])['published_at'])
+    assert abs((utc_now() - stored).total_seconds()) < 10
+    assert sched.call_args.args[4] == parse_iso_utc('2019-03-04T05:06:07Z')
+
+
+def test_readding_a_link_keeps_its_published_time(client):
+    with _lookup():
+        eid = _add(client).get_json()['episode']['id']
+    _db().get_connection().execute(
+        "UPDATE episodes SET published_at='2024-05-06T07:08:09Z' WHERE episode_id=?", (eid,))
+    _db().get_connection().commit()
+    with _lookup():
+        assert _add(client).status_code == 200
+    assert _db().get_episode(SLUG, eid)['published_at'] == '2024-05-06T07:08:09Z'
+
+
+def test_later_add_is_listed_first(client):
+    times = iter([utc_now() - timedelta(minutes=5), utc_now()] * 4)
+    with _lookup(), patch('api.youtube.utc_now', side_effect=lambda: next(times)):
+        first = _add(client).get_json()['episode']['id']
+        second = _add(client, 'https://youtu.be/bbbbbbbbbbb').get_json()['episode']['id']
+    rows = _db().get_episodes(SLUG, sort_by='published_at', sort_dir='desc')[0]
+    assert [r['episode_id'] for r in rows] == [second, first]

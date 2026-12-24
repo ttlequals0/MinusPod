@@ -301,6 +301,14 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
       expect(screen.getByText('One-offs')).toBeTruthy();
     });
 
+    it('disables the add box and button when YouTube feeds are off', async () => {
+      mockEnabled = false;
+      renderPanel(oneOff);
+      await screen.findByText('YouTube feeds are turned off in Settings.');
+      expect((screen.getByLabelText('Add a YouTube link') as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
     it('leaves a channel feed without the add box and prefix toggle', async () => {
       renderPanel({ youtubeSourceKind: 'channel' });
       await screen.findByLabelText('Include Shorts');

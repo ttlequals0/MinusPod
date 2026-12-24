@@ -19843,7 +19843,7 @@ components:
           description: YouTube feeds only. Whether videos of 180 seconds or less are listed. Null follows the default.
         youtubeSourceKind:
           type: [string, 'null']
-          enum: [playlist, channel, oneoff, null]
+          enum: [playlist, channel, video, oneoff, null]
           description: YouTube feeds only. Kind of the source. `oneoff` is the built-in feed that collects pasted single-video links.
         youtubeSourceId:
           type: [string, 'null']

@@ -129,6 +129,7 @@ How the feed behaves:
 
 - Each link is processed even when auto-processing is off for the feed. The processing delay and the SponsorBlock probe settings apply as on any YouTube feed.
 - The feed has no channel to list, so a refresh only rebuilds it.
+- An episode is dated by when you added it, not by when the video was uploaded, so a newly added link shows as new in your podcast app.
 - Each episode keeps its channel name. It shows on the episode row and is sent to podcast apps as the episode author. **Prefix titles with the channel name** (`prefixTitlesWithChannel`, on by default) also writes the title as `Example Channel: Video title`. The change applies to every episode in the feed at once.
 - Retention uses the feed's own setting, or the global one. **Only expose processed episodes** starts on for this feed, so an episode whose audio was removed leaves the feed in your podcast app. It stays on the feed page, where you can process it again.
 - **Delete** in an episode's row menu removes the episode with its audio, transcript and markers. Adding the same link later starts from scratch.

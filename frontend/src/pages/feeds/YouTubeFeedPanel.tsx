@@ -206,7 +206,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
 
           {isOneOffs && (
             <>
-              <AddOneOffRow slug={slug} disabled={IS_DEMO} title={demoTitle} />
+              <AddOneOffRow slug={slug} disabled={IS_DEMO || globals?.enabled === false} title={demoTitle} />
               <div className="flex flex-col gap-1 text-sm">
                 <label className="flex items-center gap-2 cursor-pointer" title={demoTitle}>
                   <ToggleSwitch
