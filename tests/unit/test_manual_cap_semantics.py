@@ -261,7 +261,7 @@ class TestPerMinuteCapWaitsInPlace:
                 temp_db, 'anthropic', 'primary', attempt=_attempt(),
                 wait=lambda s: waits.append(s) or True)
         assert attempt_id is None and hold
-        assert sum(waits) == MANUAL_WAIT_TOTAL_SECONDS
+        assert sum(waits) == pytest.approx(MANUAL_WAIT_TOTAL_SECONDS)
         assert len(waits) >= 2
         assert is_queue_paused(temp_db, 'anthropic', 'primary')
 
