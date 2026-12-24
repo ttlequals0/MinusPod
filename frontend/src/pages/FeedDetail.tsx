@@ -455,6 +455,7 @@ function FeedDetail() {
       ? null
       : 'No run actions apply to this selection.';
   const isRecents = feed?.feedType === 'recents';
+  const isOneOffs = feed?.youtubeSourceKind === 'oneoff';
 
   const feedType = feed?.feedType;
   const sections = useMemo(() => [
@@ -978,6 +979,7 @@ function FeedDetail() {
             selectedIds={isRecents ? undefined : effectiveSelectedIds}
             onToggle={isRecents ? undefined : handleToggleSelect}
             onSelectAll={isRecents ? undefined : handleSelectAll}
+            showAuthor={isOneOffs}
             renderActions={isRecents ? undefined : (ep) => (
               <EpisodeRowActions
                 feedSlug={slug!}
@@ -988,6 +990,7 @@ function FeedDetail() {
                 transcriptAvailable={ep.transcriptAvailable}
                 feedType={feed.feedType}
                 processingMode={feed.processingMode}
+                hardDelete={isOneOffs}
               />
             )}
           />

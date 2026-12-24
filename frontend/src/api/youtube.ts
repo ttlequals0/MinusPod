@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
+import type { Episode } from './types';
 
-export const YOUTUBE_KIND_LABELS = { channel: 'Channel', playlist: 'Playlist', video: 'Video' } as const;
+export const YOUTUBE_KIND_LABELS = { channel: 'Channel', playlist: 'Playlist', video: 'Video', oneoff: 'One-offs' } as const;
 
 export interface YouTubeSettings {
   enabled: boolean;
@@ -87,6 +88,18 @@ export async function updateYouTubeSettings(payload: YouTubeSettingsUpdate): Pro
 
 export async function previewYouTube(url: string, signal?: AbortSignal): Promise<YouTubePreview> {
   return apiRequest<YouTubePreview>('/youtube/preview', { method: 'POST', body: { url }, signal });
+}
+
+export interface AddOneOffResult {
+  created: boolean;
+  feedSlug?: string;
+  feedCreated?: boolean;
+  episode: Episode | null;
+  enabled?: boolean;
+}
+
+export async function addOneOff(url: string, title?: string): Promise<AddOneOffResult> {
+  return apiRequest<AddOneOffResult>('/youtube/one-offs', { method: 'POST', body: title ? { url, title } : { url } });
 }
 
 export async function testYouTubeKey(apiKey?: string): Promise<{ ok: boolean; channelTitle: string | null }> {

@@ -221,4 +221,14 @@ describe('EpisodeList', () => {
     expect(durationEl.parentElement).toBe(statusEl.parentElement);
     expect(adsEl.parentElement).toBe(statusEl.parentElement);
   });
+
+  it('names the channel on a one-offs row only', () => {
+    const episode = {
+      id: 'ep9', title: 'Clip', published: '2026-09-10T00:00:00Z', status: 'completed', author: 'Example Channel',
+    } as Episode;
+    const { rerender } = render(<MemoryRouter><EpisodeList feedSlug="one-offs" episodes={[episode]} showAuthor /></MemoryRouter>);
+    expect(screen.getByText('Example Channel')).toBeTruthy();
+    rerender(<MemoryRouter><EpisodeList feedSlug="show" episodes={[episode]} /></MemoryRouter>);
+    expect(screen.queryByText('Example Channel')).toBeNull();
+  });
 });

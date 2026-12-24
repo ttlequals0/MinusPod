@@ -6,7 +6,7 @@ import { getErrorMessage } from '../api/client';
 import { addFeed, addYoutubeFeed, addLocalFeed, addRecentsFeed, uploadFeedArtwork, importOpml, OpmlImportResult, feedsQueryOptions } from '../api/feeds';
 import type { ProcessingMode } from '../api/types';
 import { searchPodcasts, PodcastSearchResult } from '../api/podcastSearch';
-import { previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubePreview, YouTubeSearchResult } from '../api/youtube';
+import { addOneOff, previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubePreview, YouTubeSearchResult } from '../api/youtube';
 import { getSettings } from '../api/settings';
 import LoadingSpinner from '../components/LoadingSpinner';
 import TriStateSelect from '../components/TriStateSelect';
@@ -661,10 +661,20 @@ function AddFeed() {
       navigate(`/feeds/${feed.slug}`);
     },
   });
-  const youtubeBusy = previewMutation.isPending || addYoutubeMutation.isPending;
+  const addOneOffMutation = useMutation({
+    mutationFn: (url: string) => addOneOff(url),
+    onSuccess: (result) => {
+      if (result.enabled === false) return;
+      queryClient.invalidateQueries({ queryKey: ['feeds'] });
+      navigate('/feeds/one-offs');
+    },
+  });
+  const youtubeBusy = previewMutation.isPending || addYoutubeMutation.isPending || addOneOffMutation.isPending;
   const youtubeBlocked = !youtubeEnabled || !!settingsError;
-  const youtubeError = previewMutation.error ?? addYoutubeMutation.error;
+  const youtubeError = previewMutation.error ?? addYoutubeMutation.error ?? addOneOffMutation.error;
+  const oneOffDisabled = addOneOffMutation.data?.enabled === false;
   const youtubeSource = youtubePreview?.source ?? null;
+  const isVideoSource = youtubeSource?.kind === 'video';
 
   const handleInputChange = (value: string) => {
     setInputValue(value);
@@ -673,6 +683,7 @@ function AddFeed() {
     setYoutubePreview(null);
     previewMutation.reset();
     addYoutubeMutation.reset();
+    addOneOffMutation.reset();
   };
 
   const lookupYoutubeResult = (url: string) => {
@@ -813,7 +824,7 @@ function AddFeed() {
           {isUrl && touched && !urlValidation.error && urlValidation.warning && (
             <p id="podcast-url-feedback" className="mt-1 text-sm text-warning">{urlValidation.warning}</p>
           )}
-          {showYoutubeDisabled && (
+          {(showYoutubeDisabled || oneOffDisabled) && (
             <p id="youtube-disabled" className="mt-1 text-sm text-warning">
               YouTube feeds are turned off. Enable them in{' '}
               <Link to="/settings#youtube" className="underline">Settings</Link>.
@@ -986,11 +997,38 @@ function AddFeed() {
                 {youtubeSource.description}
               </ExpandableText>
             )}
-            {youtubeSource.alreadyAdded ? (
+            {youtubeSource.alreadyAdded && (
               <Link to={`/feeds/${youtubeSource.alreadyAdded}`} className={`text-sm text-primary underline ${focusRing}`}>
                 Already added, open feed
               </Link>
-            ) : (
+            )}
+            {isVideoSource && (
+              <div className="grid grid-cols-1 min-[560px]:flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => addOneOffMutation.mutate(inputValue.trim())}
+                  disabled={youtubeBusy || youtubeBlocked}
+                  className={`${btnLg} ${btnPrimary}`}
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  {addOneOffMutation.isPending ? 'Adding...' : 'Add to one-offs'}
+                </button>
+                {!youtubeSource.alreadyAdded && (
+                  <button
+                    type="button"
+                    onClick={() => addYoutubeMutation.mutate(youtubeSource)}
+                    disabled={youtubeBusy || youtubeBlocked}
+                    className={`${btnLg} ${btnSecondary}`}
+                  >
+                    {addYoutubeMutation.isPending ? 'Adding feed...' : 'Create a feed for this video'}
+                  </button>
+                )}
+              </div>
+            )}
+            {isVideoSource && (
+              <p className="text-xs text-muted-foreground">One-offs collects single links in one feed.</p>
+            )}
+            {!youtubeSource.alreadyAdded && !isVideoSource && (
               <div className="grid grid-cols-1 min-[560px]:flex gap-2">
                 <button
                   type="button"

@@ -383,6 +383,16 @@ export async function deleteFeed(slug: string): Promise<DeleteFeedResult> {
   return { ...result, pending: status === 202 };
 }
 
+// Hard-deletes a local or one-offs episode; pending means a running job is being cancelled first.
+export async function deleteLocalEpisode(slug: string, episodeId: string): Promise<{ pending: boolean }> {
+  let status = 0;
+  await apiRequest(`/feeds/${slug}/episodes/${episodeId}`, {
+    method: 'DELETE',
+    onResponse: (responseStatus) => { status = responseStatus; },
+  });
+  return { pending: status === 202 };
+}
+
 export async function getFeedProblems(): Promise<FeedProblemsResponse> {
   return apiRequest<FeedProblemsResponse>('/feeds/problems');
 }
@@ -503,6 +513,7 @@ export type UpdateFeedPayload = Partial<Pick<Feed, FeedPatchKey>> & {
   author?: string | null;
   explicit?: boolean;
   categories?: string[] | null;
+  prefixTitlesWithChannel?: boolean;
 };
 
 export interface Network {

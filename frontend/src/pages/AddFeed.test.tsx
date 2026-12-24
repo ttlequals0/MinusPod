@@ -44,8 +44,10 @@ vi.mock('../api/podcastSearch', () => ({
 
 const mockPreviewYouTube = vi.fn();
 const mockSearchYouTube = vi.fn();
+const mockAddOneOff = vi.fn();
 vi.mock('../api/youtube', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/youtube')>()),
+  addOneOff: (...a: unknown[]) => mockAddOneOff(...a),
   previewYouTube: (...a: unknown[]) => mockPreviewYouTube(...a),
   searchYouTube: (...a: unknown[]) => mockSearchYouTube(...a),
 }));
@@ -457,7 +459,7 @@ describe('YouTube lookup', () => {
     expect(await screen.findByText('One Video')).toBeDefined();
     expect(screen.getByText('Video')).toBeDefined();
     expect(screen.queryByText(/1 videos/)).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: /add youtube feed/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create a feed for this video' }));
     await waitFor(() => expect(mockAddYoutubeFeed).toHaveBeenCalledWith(
       expect.objectContaining({ sourceKind: 'video', sourceId: 'abc123def45' })));
   });
@@ -598,5 +600,97 @@ describe('AddFeed: processing mode under LLM provider None', () => {
     const select = screen.getByLabelText('Processing mode');
     expect((within(select).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(false);
     expect(select.getAttribute('aria-describedby')).toBeNull();
+  });
+});
+
+describe('YouTube one-offs', () => {
+  const INPUT = /search podcasts or enter an RSS or YouTube URL/i;
+  const VIDEO_URL = 'https://youtu.be/aaaaaaaaaaa';
+  const enabled = { ...defaultSettings, youtubeEnabled: { value: true, isDefault: false } };
+  const videoPreview = (alreadyAdded: string | null = null) => ({
+    enabled: true, rssMatches: [],
+    source: { kind: 'video', id: 'aaaaaaaaaaa', title: 'One Video', description: '', author: 'Example Channel',
+              artworkUrl: null, videoCount: 1, alreadyAdded },
+  });
+
+  async function lookUp(url: string) {
+    await userEvent.type(await screen.findByLabelText(INPUT), url);
+    await userEvent.click(screen.getByRole('button', { name: /look up/i }));
+    await screen.findByText('One Video');
+  }
+
+  it('offers one-offs first and the own-feed action second for a video', async () => {
+    mockPreviewYouTube.mockResolvedValue(videoPreview());
+    renderAddFeed(enabled);
+    await lookUp(VIDEO_URL);
+    const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(buttons.indexOf('Add to one-offs')).toBeGreaterThan(-1);
+    expect(buttons.indexOf('Create a feed for this video')).toBeGreaterThan(buttons.indexOf('Add to one-offs'));
+    expect(screen.queryByRole('button', { name: 'Add YouTube feed' })).toBeNull();
+    expect(screen.getByText('One-offs collects single links in one feed.')).toBeDefined();
+  });
+
+  it('adds the pasted link to one-offs and opens that feed', async () => {
+    mockPreviewYouTube.mockResolvedValue(videoPreview());
+    mockAddOneOff.mockResolvedValue({ created: true, feedSlug: 'one-offs', feedCreated: true, episode: { id: 'e1' } });
+    renderAddFeed(enabled);
+    await lookUp(VIDEO_URL);
+    await userEvent.click(screen.getByRole('button', { name: 'Add to one-offs' }));
+    await waitFor(() => expect(mockAddOneOff).toHaveBeenCalledWith(VIDEO_URL));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/feeds/one-offs'));
+    expect(mockAddYoutubeFeed).not.toHaveBeenCalled();
+  });
+
+  it('keeps the own-feed action working for a video', async () => {
+    mockPreviewYouTube.mockResolvedValue(videoPreview());
+    mockAddYoutubeFeed.mockResolvedValue({ slug: 'one-video', feedType: 'youtube', feedUrl: 'x' });
+    renderAddFeed(enabled);
+    await lookUp(VIDEO_URL);
+    await userEvent.click(screen.getByRole('button', { name: 'Create a feed for this video' }));
+    await waitFor(() => expect(mockAddYoutubeFeed).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceKind: 'video', sourceId: 'aaaaaaaaaaa' })));
+    expect(mockAddOneOff).not.toHaveBeenCalled();
+  });
+
+  it('keeps the existing link and still offers one-offs for an added video', async () => {
+    mockPreviewYouTube.mockResolvedValue(videoPreview('one-video'));
+    renderAddFeed(enabled);
+    await lookUp(VIDEO_URL);
+    expect(screen.getByRole('link', { name: /already added, open feed/i }).getAttribute('href')).toBe('/feeds/one-video');
+    expect(screen.getByRole('button', { name: 'Add to one-offs' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Create a feed for this video' })).toBeNull();
+  });
+
+  it('leaves a channel preview unchanged', async () => {
+    mockPreviewYouTube.mockResolvedValue({
+      enabled: true, rssMatches: [],
+      source: { kind: 'channel', id: 'UCabcdefghijklmnopqrstuv', title: 'One Video', description: '', author: 'Example Channel',
+                artworkUrl: null, videoCount: 3, alreadyAdded: null },
+    });
+    renderAddFeed(enabled);
+    await lookUp('https://www.youtube.com/@example');
+    expect(screen.getByRole('button', { name: 'Add YouTube feed' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Add to one-offs' })).toBeNull();
+    expect(screen.queryByText('One-offs collects single links in one feed.')).toBeNull();
+  });
+
+  it('shows the API message when the add fails', async () => {
+    mockPreviewYouTube.mockResolvedValue(videoPreview());
+    mockAddOneOff.mockRejectedValue(new Error('That video is private'));
+    renderAddFeed(enabled);
+    await lookUp(VIDEO_URL);
+    await userEvent.click(screen.getByRole('button', { name: 'Add to one-offs' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/that video is private/i);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('shows the turned-off message when the add reports YouTube disabled', async () => {
+    mockPreviewYouTube.mockResolvedValue(videoPreview());
+    mockAddOneOff.mockResolvedValue({ enabled: false, created: false, episode: null });
+    renderAddFeed(enabled);
+    await lookUp(VIDEO_URL);
+    await userEvent.click(screen.getByRole('button', { name: 'Add to one-offs' }));
+    expect(await screen.findByText(/youtube feeds are turned off/i)).toBeDefined();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

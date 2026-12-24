@@ -37,7 +37,9 @@ export interface Feed {
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
   feedType?: 'subscribed' | 'local' | 'recents' | 'youtube';
-  youtubeSourceKind?: 'playlist' | 'channel' | 'video' | null;
+  youtubeSourceKind?: 'playlist' | 'channel' | 'video' | 'oneoff' | null;
+  // Set only on the one-offs feed.
+  prefixTitlesWithChannel?: boolean | null;
   youtubeSourceId?: string | null;
   youtubeSourceUrl?: string | null;
   youtubeIncludeShorts?: boolean | null;
@@ -290,6 +292,8 @@ export interface AdDistribution {
 export interface Episode {
   id: string;
   title: string;
+  // Channel name; set only on one-offs episodes.
+  author?: string | null;
   // Set on rows of the recents feed: the feed the episode belongs to.
   feedSlug?: string;
   feedTitle?: string;

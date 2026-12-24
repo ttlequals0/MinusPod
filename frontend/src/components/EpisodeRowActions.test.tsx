@@ -3,15 +3,17 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
-import { bulkEpisodeAction, reprocessEpisode } from '../api/feeds';
+import { bulkEpisodeAction, deleteLocalEpisode, reprocessEpisode } from '../api/feeds';
 import EpisodeRowActions from './EpisodeRowActions';
 
 vi.mock('../api/feeds', () => ({
   reprocessEpisode: vi.fn(async () => ({ message: 'ok', mode: 'reprocess' as const })),
   bulkEpisodeAction: vi.fn(async () => ({ queued: 1, skipped: 0, freedMb: 1, errors: [] })),
+  deleteLocalEpisode: vi.fn(async () => ({ pending: false })),
 }));
 
 const reprocessMock = reprocessEpisode as unknown as ReturnType<typeof vi.fn>;
+const deleteLocalMock = deleteLocalEpisode as unknown as ReturnType<typeof vi.fn>;
 const bulkMock = bulkEpisodeAction as unknown as ReturnType<typeof vi.fn>;
 
 function renderTrigger(props: Partial<React.ComponentProps<typeof EpisodeRowActions>> = {}) {
@@ -388,5 +390,38 @@ describe('EpisodeRowActions: failed state', () => {
     expect(wrapper.className).toContain('max-sm:flex-col-reverse');
     expect(wrapper.contains(badge)).toBe(true);
     expect(wrapper.contains(triggerButton())).toBe(true);
+  });
+});
+
+describe('EpisodeRowActions: one-offs episode delete', () => {
+  it('deletes the episode entirely after confirming', async () => {
+    const user = userEvent.setup();
+    deleteLocalMock.mockClear();
+    bulkMock.mockClear();
+    renderTrigger({ feedSlug: 'one-offs', status: 'pending', hardDelete: true });
+    await user.click(triggerButton());
+    await user.click(screen.getByRole('menuitem', { name: /Delete/ }));
+    expect(screen.getByText('Delete this episode?')).toBeTruthy();
+    expect(screen.getByText('Its audio, transcript and markers are removed.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Delete episode' }));
+    await waitFor(() => expect(deleteLocalMock).toHaveBeenCalledWith('one-offs', 'ep-1'));
+    expect(bulkMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a delete that waits for a running job to stop', async () => {
+    const user = userEvent.setup();
+    deleteLocalMock.mockResolvedValueOnce({ pending: true });
+    renderTrigger({ feedSlug: 'one-offs', status: 'processing', hardDelete: true });
+    await user.click(triggerButton());
+    await user.click(screen.getByRole('menuitem', { name: /Delete/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete episode' }));
+    expect(await screen.findByRole('status')).toBeTruthy();
+  });
+
+  it('offers no episode delete on an ordinary feed that never processed it', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'pending' });
+    await user.click(triggerButton());
+    expect(screen.queryByRole('menuitem', { name: /Delete/ })).toBeNull();
   });
 });

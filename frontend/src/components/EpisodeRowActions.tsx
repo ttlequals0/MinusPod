@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { EllipsisVertical } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { bulkEpisodeAction, reprocessEpisode } from '../api/feeds';
+import { bulkEpisodeAction, deleteLocalEpisode, reprocessEpisode } from '../api/feeds';
 import { getErrorMessage, jobStateOf } from '../api/client';
 import type { BulkActionResult, JobState, ProcessingMode } from '../api/types';
 import { isActionBlocked } from '../utils/processingStage';
@@ -26,11 +26,13 @@ interface EpisodeRowActionsProps {
   transcriptAvailable?: boolean;
   feedType?: string;
   processingMode?: ProcessingMode;
+  // Delete removes the episode itself (one-offs feed) instead of its downloaded files.
+  hardDelete?: boolean;
 }
 
 // Compact row menu; Re-detect stays offered when the transcript flag is absent.
 function EpisodeRowActions({
-  feedSlug, episodeId, status, jobState, hasBeenProcessed, transcriptAvailable, feedType, processingMode,
+  feedSlug, episodeId, status, jobState, hasBeenProcessed, transcriptAvailable, feedType, processingMode, hardDelete,
 }: EpisodeRowActionsProps) {
   const llmEnabled = useLlmEnabled();
   const queryClient = useQueryClient();
@@ -55,8 +57,20 @@ function EpisodeRowActions({
   });
 
   const deleteMutation = useMutation({
-    mutationFn: () => bulkEpisodeAction(feedSlug, [episodeId], 'delete'),
-    onSuccess: (result: BulkActionResult) => {
+    mutationFn: async () => {
+      if (!hardDelete) return bulkEpisodeAction(feedSlug, [episodeId], 'delete');
+      const { pending } = await deleteLocalEpisode(feedSlug, episodeId);
+      return pending ? 'pending' as const : 'deleted' as const;
+    },
+    onSuccess: (result: BulkActionResult | 'pending' | 'deleted') => {
+      if (typeof result === 'string') {
+        setConfirmDelete(false);
+        setDeleteError(null);
+        setDeleteStatus(result === 'pending'
+          ? 'The episode will be deleted once its running job stops.'
+          : 'Episode deleted.');
+        return;
+      }
       if (result.queued !== 1 || result.errors.length > 0) {
         setDeleteError(result.errors[0] || 'No files were deleted. The episode may be busy or no longer have downloaded audio.');
         return;
@@ -76,8 +90,8 @@ function EpisodeRowActions({
 
   const blocked = isActionBlocked(jobState, mutation.isPending || deleteMutation.isPending);
   const processed = hasBeenProcessed ?? status === 'completed';
-  const deletable = processed
-    && ['completed', 'failed', 'permanently_failed', 'deferred'].includes(status);
+  const deletable = hardDelete || (processed
+    && ['completed', 'failed', 'permanently_failed', 'deferred'].includes(status));
   const errorMessage = mutation.isError
     ? getErrorMessage(mutation.error, 'Could not start processing.')
     : null;
@@ -114,7 +128,7 @@ function EpisodeRowActions({
             ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) })),
             ...(deletable ? [{
               title: 'Delete',
-              subtitle: 'Free downloaded space',
+              subtitle: hardDelete ? 'Remove this episode from the feed' : 'Free downloaded space',
               onClick: () => {
                 mutation.reset();
                 deleteMutation.reset();
@@ -134,7 +148,7 @@ function EpisodeRowActions({
           ariaLabelledBy={deleteTitleId}
           panelClassName="max-w-md w-full"
           header={(
-            <h2 id={deleteTitleId} className={cardTitle}>Delete downloaded files?</h2>
+            <h2 id={deleteTitleId} className={cardTitle}>{hardDelete ? 'Delete this episode?' : 'Delete downloaded files?'}</h2>
           )}
           footer={(
             <>
@@ -155,13 +169,15 @@ function EpisodeRowActions({
                 }}
                 disabled={deleteMutation.isPending || blocked}
                 className={`${dialogFooterBtn} ${btnDestructive}`}
-              >{deleteMutation.isPending ? 'Deleting...' : 'Delete files'}</button>
+              >{deleteMutation.isPending ? 'Deleting...' : hardDelete ? 'Delete episode' : 'Delete files'}</button>
             </>
           )}
         >
           <div className="p-4">
             <p className="text-sm text-muted-foreground">
-              Deletes downloaded audio and resets the episode to Discovered. History is kept, and originals uploaded to local feeds are kept.
+              {hardDelete
+                ? 'Its audio, transcript and markers are removed.'
+                : 'Deletes downloaded audio and resets the episode to Discovered. History is kept, and originals uploaded to local feeds are kept.'}
             </p>
             {deleteError && <p role="alert" className="mt-3 text-sm text-destructive">{deleteError}</p>}
           </div>
