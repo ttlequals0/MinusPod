@@ -406,8 +406,10 @@ function Settings() {
   // Manual per-provider request-rate limits (#747); 0 = unlimited.
   const [providerRequestsPerMin, setProviderRequestsPerMin] = useState(0);
   const [providerRequestsPerDay, setProviderRequestsPerDay] = useState(0);
+  const [providerRequestsPerDayResetTimezone, setProviderRequestsPerDayResetTimezone] = useState('UTC');
   const [secondaryProviderRequestsPerMin, setSecondaryProviderRequestsPerMin] = useState(0);
   const [secondaryProviderRequestsPerDay, setSecondaryProviderRequestsPerDay] = useState(0);
+  const [secondaryProviderRequestsPerDayResetTimezone, setSecondaryProviderRequestsPerDayResetTimezone] = useState('UTC');
   const [providerTokensPerMin, setProviderTokensPerMin] = useState(0);
   const [secondaryProviderTokensPerMin, setSecondaryProviderTokensPerMin] = useState(0);
   // Per-provider timeout/retries overrides (#806); null inherits the
@@ -992,8 +994,10 @@ function Settings() {
     { key: 'providerBMaxRetries', kind: 'val', literal: null, value: providerBMaxRetries, set: setProviderBMaxRetries },
     { key: 'providerRequestsPerMin', kind: 'val', useDefault: true, literal: 0, value: providerRequestsPerMin, set: setProviderRequestsPerMin },
     { key: 'providerRequestsPerDay', kind: 'val', useDefault: true, literal: 0, value: providerRequestsPerDay, set: setProviderRequestsPerDay },
+    { key: 'providerRequestsPerDayResetTimezone', kind: 'str', useDefault: true, literal: 'UTC', value: providerRequestsPerDayResetTimezone, set: setProviderRequestsPerDayResetTimezone },
     { key: 'secondaryProviderRequestsPerMin', kind: 'val', useDefault: true, literal: 0, value: secondaryProviderRequestsPerMin, set: setSecondaryProviderRequestsPerMin },
     { key: 'secondaryProviderRequestsPerDay', kind: 'val', useDefault: true, literal: 0, value: secondaryProviderRequestsPerDay, set: setSecondaryProviderRequestsPerDay },
+    { key: 'secondaryProviderRequestsPerDayResetTimezone', kind: 'str', useDefault: true, literal: 'UTC', value: secondaryProviderRequestsPerDayResetTimezone, set: setSecondaryProviderRequestsPerDayResetTimezone },
     { key: 'providerTokensPerMin', kind: 'val', useDefault: true, literal: 0, value: providerTokensPerMin, set: setProviderTokensPerMin },
     { key: 'secondaryProviderTokensPerMin', kind: 'val', useDefault: true, literal: 0, value: secondaryProviderTokensPerMin, set: setSecondaryProviderTokensPerMin },
     { key: 'pricingSourceMode', kind: 'str', useDefault: true, value: pricingSourceMode, set: setPricingSourceMode },
@@ -1681,10 +1685,14 @@ function Settings() {
         onProviderRequestsPerMinChange={setProviderRequestsPerMin}
         providerRequestsPerDay={providerRequestsPerDay}
         onProviderRequestsPerDayChange={setProviderRequestsPerDay}
+        providerRequestsPerDayResetTimezone={providerRequestsPerDayResetTimezone}
+        onProviderRequestsPerDayResetTimezoneChange={setProviderRequestsPerDayResetTimezone}
         secondaryProviderRequestsPerMin={secondaryProviderRequestsPerMin}
         onSecondaryProviderRequestsPerMinChange={setSecondaryProviderRequestsPerMin}
         secondaryProviderRequestsPerDay={secondaryProviderRequestsPerDay}
         onSecondaryProviderRequestsPerDayChange={setSecondaryProviderRequestsPerDay}
+        secondaryProviderRequestsPerDayResetTimezone={secondaryProviderRequestsPerDayResetTimezone}
+        onSecondaryProviderRequestsPerDayResetTimezoneChange={setSecondaryProviderRequestsPerDayResetTimezone}
         providerTokensPerMin={providerTokensPerMin}
         onProviderTokensPerMinChange={setProviderTokensPerMin}
         providerATimeoutSeconds={providerATimeoutSeconds}

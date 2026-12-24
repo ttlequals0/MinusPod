@@ -1243,8 +1243,10 @@ export interface Settings {
   // Manual per-provider request-rate limits (#747); 0 = unlimited.
   providerRequestsPerMin: SettingValueNumber;
   providerRequestsPerDay: SettingValueNumber;
+  providerRequestsPerDayResetTimezone: SettingValue;
   secondaryProviderRequestsPerMin: SettingValueNumber;
   secondaryProviderRequestsPerDay: SettingValueNumber;
+  secondaryProviderRequestsPerDayResetTimezone: SettingValue;
   providerTokensPerMin: SettingValueNumber;
   secondaryProviderTokensPerMin: SettingValueNumber;
   // Provider failover (#806): a dedicated LLM/Whisper account traffic moves
@@ -1375,8 +1377,10 @@ export interface Settings {
     localUploadMaxMb: number;
     providerRequestsPerMin: number;
     providerRequestsPerDay: number;
+    providerRequestsPerDayResetTimezone: string;
     secondaryProviderRequestsPerMin: number;
     secondaryProviderRequestsPerDay: number;
+    secondaryProviderRequestsPerDayResetTimezone: string;
     providerTokensPerMin: number;
     secondaryProviderTokensPerMin: number;
     adDetectionParallelWindows: number;
@@ -1648,8 +1652,10 @@ export interface UpdateSettingsPayload {
   secondaryProviderApiKey?: string;
   providerRequestsPerMin?: number;
   providerRequestsPerDay?: number;
+  providerRequestsPerDayResetTimezone?: string;
   secondaryProviderRequestsPerMin?: number;
   secondaryProviderRequestsPerDay?: number;
+  secondaryProviderRequestsPerDayResetTimezone?: string;
   providerTokensPerMin?: number;
   secondaryProviderTokensPerMin?: number;
   // Provider failover (#806).

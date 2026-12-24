@@ -1,0 +1,89 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import TimezoneCombobox, { listTimezones } from './TimezoneCombobox';
+
+const intl = Intl as unknown as { supportedValuesOf: (key: string) => string[] };
+const realSupported = intl.supportedValuesOf;
+const stubIntl = (fn: () => string[]) => { intl.supportedValuesOf = fn; };
+afterEach(() => { intl.supportedValuesOf = realSupported; });
+
+function setup(value = 'UTC') {
+  const onChange = vi.fn();
+  render(<TimezoneCombobox id="tz" value={value} onChange={onChange} />);
+  return { onChange, input: screen.getByRole('combobox') };
+}
+
+describe('TimezoneCombobox', () => {
+  it('shows the saved value and lists UTC first', async () => {
+    const { input } = setup();
+    expect((input as HTMLInputElement).value).toBe('UTC');
+    await userEvent.click(input);
+    expect(screen.getAllByRole('option')[0].textContent).toBe('UTC');
+  });
+
+  it('matches spaces as underscores, case-insensitively', async () => {
+    const { input } = setup();
+    await userEvent.click(input);
+    await userEvent.type(input, 'los angeles');
+    expect(screen.getByRole('option', { name: 'America/Los_Angeles' })).toBeTruthy();
+  });
+
+  it('selects with the keyboard', async () => {
+    const { input, onChange } = setup();
+    await userEvent.click(input);
+    await userEvent.type(input, 'los angeles{Enter}');
+    expect(onChange).toHaveBeenCalledWith('America/Los_Angeles');
+  });
+
+  it('moves with arrows, Home and End', async () => {
+    const { input, onChange } = setup();
+    await userEvent.click(input);
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Home}{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenCalledWith(listTimezones()[1]);
+  });
+
+  it('jumps to the last option with End', async () => {
+    const { input, onChange } = setup();
+    await userEvent.click(input);
+    await userEvent.keyboard('{End}{Enter}');
+    const zones = listTimezones();
+    expect(onChange).toHaveBeenCalledWith(zones[zones.length - 1]);
+  });
+
+  it('closes on Escape without changing the value', async () => {
+    const { input, onChange } = setup();
+    await userEvent.click(input);
+    await userEvent.type(input, 'tokyo{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect((input as HTMLInputElement).value).toBe('UTC');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('discards free text that is not an option on outside click', async () => {
+    const { input, onChange } = setup('Europe/Paris');
+    await userEvent.click(input);
+    await userEvent.type(input, 'nowhere');
+    expect(screen.getByText('No matches')).toBeTruthy();
+    await userEvent.click(document.body);
+    expect((input as HTMLInputElement).value).toBe('Europe/Paris');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('displays a saved value the browser does not list', () => {
+    const { input } = setup('Mars/Olympus_Mons');
+    expect((input as HTMLInputElement).value).toBe('Mars/Olympus_Mons');
+  });
+
+  it('falls back to a short list containing UTC when Intl lacks the API', () => {
+    stubIntl(() => { throw new Error('unsupported'); });
+    const zones = listTimezones();
+    expect(zones).toContain('UTC');
+    expect(zones.length).toBeLessThan(30);
+  });
+
+  it('adds UTC first when the browser list omits it', () => {
+    stubIntl(() => ['Europe/Paris']);
+    expect(listTimezones()).toEqual(['UTC', 'Europe/Paris']);
+  });
+});
