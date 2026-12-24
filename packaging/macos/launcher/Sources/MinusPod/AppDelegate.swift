@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var confirmingQuit = false
     private var confirmingRestart = false
     private var forceQuit = false
-    private var quitAlert: NSAlert?
+    private var jobsAlert: NSAlert?
     private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -57,9 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A repeat request while confirming skips the answer; the pending reply is sent once by the task below.
         if confirmingQuit {
             forceQuit = true
-            dismissQuitConfirmation()
+            dismissJobsAlert()
             return .terminateLater
         }
+        // A quit replaces an open restart question.
+        if confirmingRestart { dismissJobsAlert() }
         // A signal (logout, shutdown) never waits for an answer.
         guard server.state == .running, !forceQuit else { return shutDown() }
         confirmingQuit = true
@@ -220,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 forceQuit = true
                 if confirmingQuit {
-                    dismissQuitConfirmation()
+                    dismissJobsAlert()
                 } else {
                     NSApp.terminate(nil)
                 }
@@ -390,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let count = await UpdateAPI.processingCount() ?? 0
             let proceed = count == 0 || confirmRestart(episodes: count)
             confirmingRestart = false
-            guard proceed else { return }
+            guard proceed, !terminating, !confirmingQuit else { return }
             beforeRestart?()
             server.restart()
         }
@@ -427,18 +429,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func confirmActiveJobs(
         title: String,
         body: String,
-        confirmTitle: String,
-        trackAsQuitAlert: Bool = false
+        confirmTitle: String
     ) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = body
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: confirmTitle)
-        if trackAsQuitAlert { quitAlert = alert }
+        jobsAlert = alert
         let response = present(alert)
         alert.window.orderOut(nil)
-        if trackAsQuitAlert { quitAlert = nil }
+        if jobsAlert === alert { jobsAlert = nil }
         return response == .alertSecondButtonReturn
     }
 
@@ -446,7 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let body = episodes == 1
             ? "1 episode is being processed. Quitting stops it; it will resume next time you open MinusPod."
             : "\(episodes) episodes are being processed. Quitting stops them; they will resume next time you open MinusPod."
-        return confirmActiveJobs(title: "Quit MinusPod?", body: body, confirmTitle: "Quit", trackAsQuitAlert: true)
+        return confirmActiveJobs(title: "Quit MinusPod?", body: body, confirmTitle: "Quit")
     }
 
     private func confirmRestart(episodes: Int) -> Bool {
@@ -456,9 +457,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return confirmActiveJobs(title: "Restart MinusPod?", body: body, confirmTitle: "Restart")
     }
 
-    // Ends an open quit dialog so the task that owns the pending terminate reply carries on.
-    private func dismissQuitConfirmation() {
-        if quitAlert != nil { NSApp.abortModal() }
+    // Ends an open quit or restart dialog so the task waiting on it carries on.
+    private func dismissJobsAlert() {
+        if jobsAlert != nil { NSApp.abortModal() }
     }
 
     private func showMessage(_ text: String) {
