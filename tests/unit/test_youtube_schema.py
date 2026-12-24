@@ -132,10 +132,14 @@ def test_missing_metadata_selection_order_and_limit(db):
 
 
 def test_missing_metadata_query_uses_the_pending_index(db):
-    import inspect
-    from database import youtube
-    sql = inspect.getsource(youtube.YouTubeMixin.get_youtube_episodes_missing_metadata).split('"""')[1]
-    plan = ' '.join(r[3] for r in db.get_connection().execute('EXPLAIN QUERY PLAN ' + sql, (10,)))
+    conn = db.get_connection()
+    statements = []
+    conn.set_trace_callback(statements.append)
+    try:
+        db.get_youtube_episodes_missing_metadata(10)
+    finally:
+        conn.set_trace_callback(None)
+    plan = ' '.join(r[3] for r in conn.execute('EXPLAIN QUERY PLAN ' + statements[-1]))
     assert 'idx_episodes_yt_metadata_pending' in plan
     assert 'idx_episodes_published' not in plan
 
