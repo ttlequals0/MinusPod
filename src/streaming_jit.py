@@ -843,6 +843,37 @@ def _detect_chunk(slug, episode_id, detector, podcast_name, episode_title,
     return {'ads': (result or {}).get('ads') or [], 'segments': segments}
 
 
+def _record_stream_history(db, slug, episode_id, podcast_title, episode_title,
+                           audio_seconds, wall_seconds, ads_detected,
+                           status, error_message=None):
+    """A history row per stream run, with its speed versus playback.
+
+    The stream only runs detection, so the row is marked with
+    ``processing_stats.mode = 'stream'``; the speed factor (audio seconds
+    processed per wall second) is what the operator compares against 1x
+    when sizing the stream lane.
+    """
+    podcast = db.get_podcast_row(slug)
+    if podcast is None:
+        return
+    wall = max(0.0, wall_seconds)
+    speed = round(audio_seconds / wall, 2) if wall > 0 and audio_seconds else None
+    try:
+        db.record_processing_history(
+            podcast['id'], slug, podcast_title, episode_id, episode_title,
+            status=status,
+            processing_duration_seconds=round(wall, 1),
+            ads_detected=ads_detected,
+            error_message=error_message,
+            processing_stats={
+                'mode': 'stream',
+                'stream_seconds': round(audio_seconds, 1),
+                'stream_speed': speed,
+            })
+    except Exception as e:
+        logger.warning(f"[{slug}:{episode_id}] Could not record stream history: {e}")
+
+
 def _hand_off_to_queue(db, slug, episode_id, manifest_path, state):
     """The stream ended: the episode goes to the normal queue.
 
@@ -1175,6 +1206,9 @@ def run_streaming_episode(db, storage, transcriber, detector,
         _update_manifest(manifest_path, state='done', done=True,
                          ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1))
         _hand_off_to_queue(db, slug, episode_id, manifest_path, 'done')
+        _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
+                               duration or 0, time.monotonic() - run_started,
+                               len(merged_ads), status='completed')
         status_service.complete_job(slug, episode_id)
         logger.info(f"[{slug}:{episode_id}] Streaming JIT complete: "
                     f"{len(merged_ads)} ad marker(s); episode queued for "
@@ -1185,6 +1219,11 @@ def run_streaming_episode(db, storage, transcriber, detector,
                     f"queued for normal processing")
         _update_manifest(manifest_path, state='paused', error=None)
         _hand_off_to_queue(db, slug, episode_id, manifest_path, 'paused')
+        _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
+                               (spans[-1][2] if spans else 0),
+                               time.monotonic() - run_started,
+                               0, status='failed',
+                               error_message='stream abandoned: no listener')
         status_service.complete_job(slug, episode_id)
     except ProcessingCancelled:
         logger.info(f"[{slug}:{episode_id}] Streaming JIT cancelled")
@@ -1197,6 +1236,10 @@ def run_streaming_episode(db, storage, transcriber, detector,
         logger.error(f"[{slug}:{episode_id}] Streaming JIT failed: {e}")
         _update_manifest(manifest_path, state='error', error=str(e)[:300])
         _hand_off_to_queue(db, slug, episode_id, manifest_path, 'error')
+        _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
+                               (spans[-1][2] if spans else 0),
+                               time.monotonic() - run_started,
+                               0, status='failed', error_message=str(e)[:300])
         raise
     finally:
         if detect_pool is not None:

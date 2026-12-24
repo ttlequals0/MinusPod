@@ -179,6 +179,7 @@ GET_ROUTES = [
     ('/patterns', ''),
     ('/patterns/{pattern_id}', ''),
     ('/patterns/{pattern_id}/audio', ''),
+    ('/streaming/streams', ''),
     ('/patterns/{pattern_id}/audio/matches', 'perPage=5'),
 ]
 

@@ -140,6 +140,7 @@ def _row_to_json_entry(entry: dict) -> dict:
         # before 2.78.4.
         'appVersion': entry.get('app_version'),
         'mode': entry.get('mode'),
+        'streamSpeed': entry.get('stream_speed'),
     }
 
 

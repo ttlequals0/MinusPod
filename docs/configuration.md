@@ -672,8 +672,14 @@ episodes hold the requesting HTTP session open and send cut (processed,
 ad-free) audio as it becomes ready, instead of returning 503. See
 [How it works > Streaming JIT](how-it-works.md#streaming-jit). Chunk size,
 lookahead and the stream bitrate are operator settings under Settings >
-Streaming; the streamed file becomes the episode's processed audio when the
-run finishes.
+Streaming. The streamed file is a preview: when the stream ends the episode
+goes through the normal queue, whose run publishes the processed audio.
+
+Behind a reverse proxy, raise or disable the read and idle timeouts for
+these responses: the stream route stays open between chunks, and a proxy
+that times out an idle response cuts the stream off. On nginx that is
+`proxy_read_timeout` (and `proxy_send_timeout`); Apache's equivalent is
+`proxy_io_timeout`.
 
 ### Per-feed retention
 

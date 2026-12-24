@@ -1953,6 +1953,7 @@ export interface ProcessingHistoryEntry {
   processingDurationSeconds: number;
   status: 'completed' | 'failed';
   mode?: string | null;
+  streamSpeed?: number | null;
   adsDetected: number;
   errorMessage?: string;
   reprocessNumber: number;

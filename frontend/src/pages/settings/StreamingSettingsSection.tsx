@@ -1,6 +1,25 @@
+import { useQuery } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import { selectBase, labelBase } from '../../components/fieldStyles';
+import { getProcessingHistory } from '../../api/history';
+
+function useRecentStreamSpeed() {
+  return useQuery({
+    queryKey: ['streaming-run-speed'],
+    queryFn: async () => {
+      const data = await getProcessingHistory({ limit: 20 });
+      const speeds = data.history
+        .filter((row) => row.mode === 'stream' && row.streamSpeed != null)
+        .slice(0, 5)
+        .map((row) => row.streamSpeed as number);
+      if (speeds.length === 0) return null;
+      return speeds.reduce((a, b) => a + b, 0) / speeds.length;
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+}
 
 interface StreamingSettingsSectionProps {
   streamJitEnabled: boolean;
@@ -30,9 +49,17 @@ function StreamingSettingsSection({
   episodeStreamPlayerEnabled,
   onEpisodeStreamPlayerEnabledChange,
 }: StreamingSettingsSectionProps) {
+  const recentSpeed = useRecentStreamSpeed();
+
   return (
     <CollapsibleSection title="Streaming">
       <div className="space-y-4">
+        {streamJitEnabled && recentSpeed.data != null && recentSpeed.data < 1 && (
+          <p className="text-sm text-destructive" role="status">
+            Recent streams ran at {recentSpeed.data.toFixed(2)}x playback: listeners wait for
+            chunks at this speed. Fewer concurrent streams or a smaller chunk length helps.
+          </p>
+        )}
         <div>
           <label className="flex items-center gap-3 cursor-pointer">
             <ToggleSwitch

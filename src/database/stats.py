@@ -1924,7 +1924,10 @@ class StatsMixin:
                        END AS downloaded_duration,
                        CASE WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.mode')
-                       END AS mode
+                       END AS mode,
+                       CASE WHEN json_valid(processing_stats_json)
+                            THEN json_extract(processing_stats_json, '$.stream_speed')
+                       END AS stream_speed
                 FROM processing_history
                 WHERE {where_sql}
                 ORDER BY {sort_by} {sort_dir}
@@ -1981,7 +1984,10 @@ class StatsMixin:
                        END AS downloaded_duration,
                        CASE WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.mode')
-                       END AS mode
+                       END AS mode,
+                       CASE WHEN json_valid(processing_stats_json)
+                            THEN json_extract(processing_stats_json, '$.stream_speed')
+                       END AS stream_speed
                 FROM processing_history
                 WHERE {where_sql}
                 ORDER BY processed_at DESC""",  # noqa: S608

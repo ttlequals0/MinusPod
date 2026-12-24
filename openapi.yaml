@@ -2850,12 +2850,15 @@ paths:
       description: |
         Queues an episode for reprocessing. Full and default reprocesses retain
         the saved transcript until fresh transcription begins.
-        Supports four modes:
+        Supports five modes:
         - `reprocess` (default): Uses learned patterns from the pattern database plus AI analysis
         - `full`: Skips the pattern database entirely for a fresh AI-only analysis
         - `llm`: Re-runs ad detection and re-cut using the SAVED transcript,
           skipping re-transcription. Returns 400 if no Whisper transcript is
           saved; a publisher transcript does not count, so use `full` instead.
+        - `streaming`: Starts the streaming JIT pipeline (requires the Stream
+          JIT setting); holds the connection and serves cut audio while the
+          run processes.
 
         On a pass-through feed, `reprocess`, `full` and `llm` process the
         episode through the normal pipeline and keep it processed (its own
@@ -2876,7 +2879,7 @@ paths:
               properties:
                 mode:
                   type: string
-                  enum: [reprocess, full, llm, recut]
+                  enum: [reprocess, full, llm, recut, streaming]
                   default: reprocess
                   description: |
                     Processing mode:
@@ -2888,6 +2891,8 @@ paths:
                       detections (applying edits) and re-time the saved
                       transcript; no transcription or AI. Requires the retained
                       original audio, saved segments, and existing ad markers
+                    - streaming: Start the streaming JIT pipeline; the response
+                      holds and serves cut audio while the run processes
       responses:
         '202':
           description: Reprocessing started, or queued behind the active run
@@ -2930,6 +2935,94 @@ paths:
                         enum: [processing]
         '500':
           $ref: '#/components/responses/ServerError'
+
+  /streaming/streams:
+    get:
+      tags:
+        - Episodes
+      summary: List streaming JIT runs
+      description: |
+        Active, finished and failed streaming JIT runs, for the Queue page's
+        Streaming tab. Requires the Stream JIT setting.
+      operationId: streamingStreams
+      responses:
+        '200':
+          description: Streaming runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streams:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        slug:
+                          type: string
+                        episodeId:
+                          type: string
+                        title:
+                          type: string
+                        feed:
+                          type: string
+                        state:
+                          type: string
+                          enum: [streaming, done, error, paused]
+                        duration:
+                          type: number
+                          nullable: true
+                          description: Source audio duration in seconds.
+                        outputSeconds:
+                          type: number
+                          nullable: true
+                          description: Seconds of cut audio streamed so far.
+                        inputPos:
+                          type: number
+                          nullable: true
+                          description: Seconds into the source the run has processed.
+                        adsRemoved:
+                          type: integer
+                          nullable: true
+                        adsSeconds:
+                          type: number
+                          nullable: true
+                        error:
+                          type: string
+                          nullable: true
+
+  /streaming/{slug}/{episode_id}/audio:
+    get:
+      tags:
+        - Episodes
+      summary: Serve the streamed cut for one episode
+      description: |
+        Serves the episode's streamed cut file. While the run processes, the
+        response grows with each finished chunk and stays open until the run
+        ends; a Range request resumes at that byte. Once the episode's normal
+        processing has published its audio, the published file is served
+        instead. Requires the Stream JIT setting.
+      operationId: streamingAudio
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+      responses:
+        '200':
+          description: The streamed audio (or, after the normal run published, the published audio)
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: A byte range of the streamed audio
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /feeds/{slug}/episodes/{episode_id}/regenerate-chapters:
     post:

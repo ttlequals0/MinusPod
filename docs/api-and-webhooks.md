@@ -729,6 +729,17 @@ All of these are gated by the feed auth key the same way as the RSS feed itself 
 
 GET and HEAD enforce the same feed key on every public route. A HEAD request for unprocessed subscribed audio proxies the upstream headers and never starts processing. Local audio answers from the retained original.
 
+### Streaming JIT routes
+
+Two routes under `/api/v1` serve the streaming JIT, both requiring the Stream JIT setting; see [How it works > Streaming JIT](how-it-works.md#streaming-jit).
+
+- `GET /api/v1/streaming/streams` - Lists the active, finished and failed streaming runs: slug, episode, state (`streaming`, `done`, `error`, `paused`), durations, ad counts. This is the Queue page's Streaming tab.
+- `GET /api/v1/streaming/{slug}/{episodeId}/audio` - Serves the streamed cut. While the run processes, the response stays open and grows with each finished chunk (no Content-Length; a Range request resumes at that byte, which is how the episode-page player seeks). Once the episode's normal processing has published its audio, the published file is served instead. A run that fails ends the response; the episode goes to the normal queue.
+
+The reprocess endpoint's `mode` accepts `streaming` to start the pipeline through the API.
+
+A reverse proxy in front of the server needs its read and idle timeouts raised above the streaming duration, or disabled for these responses: the stream route deliberately stays open between chunks, and a proxy that times out an idle response cuts the stream off. On nginx that is `proxy_read_timeout` (and `proxy_send_timeout`); see [Configuration](configuration.md#streaming-jit).
+
 ## Notifications
 
 MinusPod notifies you when episodes complete or permanently fail and when a rate-limit hold or an unreachable endpoint parks the queue. It also notifies you when the LLM provider rejects requests (bad credentials, exhausted spend limits, oversized requests). Webhooks (HTTP POST to any endpoint) and native email through your own SMTP server share the same events. Configure them under Settings > Data and security > Notifications (**Email** and **Webhooks**), or via the REST API.
