@@ -80,6 +80,7 @@ from config import (
     DEFAULT_SEGMENT_ACTION,
     normalize_segment_category,
     is_keep_like,
+    is_known_ad,
     SEGMENT_CATEGORIES,
     is_cue_backed,
     is_template_cue,
@@ -166,6 +167,7 @@ from .boundaries import (
     pattern_match_category_differs,
     fingerprint_match_crosses_neighbour_tail,
     resolve_category_action,
+    _full_fingerprint_match,
 )
 from .prompts import (
     EpisodeSponsors,
@@ -664,6 +666,23 @@ _HOLD_RELEASES = {
         HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
         frozenset({'fingerprint', 'text_pattern', 'claude'}), frozenset()),
 }
+
+
+def _fingerprint_owner_index(pending, idx, current, last, action_map):
+    """Index of a later full fingerprint ad that overlaps a non-known remove and reaches into the keep before it."""
+    action = effective_resolved_action(current, action_map)
+    if action not in ('remove', 'beep') or is_known_ad(current) or not is_keep_like(
+            effective_resolved_action(last, action_map)):
+        return None
+    limit = min(current['end'], last['end'])
+    for j in range(idx, len(pending)):
+        cand = pending[j]
+        if cand['start'] >= limit:
+            return None
+        if (_full_fingerprint_match(cand) and effective_resolved_action(cand, action_map) == action
+                and ranges_overlap(current['start'], current['end'], cand['start'], cand['end'])):
+            return j
+    return None
 
 
 def _released_gap_keys(ads: list[dict]) -> set:
@@ -3414,7 +3433,11 @@ class AdDetector:
 
         released_gaps = _released_gap_keys(ads)
         merged = [_with_category_span(ads[0].copy())]
-        for current in ads[1:]:
+        pending = ads[1:]
+        idx = 0
+        while idx < len(pending):
+            current = pending[idx]
+            idx += 1
             last = merged[-1]
 
             # Check for overlap (within 3 seconds)
@@ -3423,6 +3446,12 @@ class AdDetector:
                 current_action = effective_resolved_action(current, action_map)
                 same_action = action_map is None or last_action == current_action
                 if not same_action:
+                    owner_idx = _fingerprint_owner_index(pending, idx, current, last, action_map)
+                    if owner_idx is not None:
+                        # The fingerprint ad contests the keep first, so the weaker remove is not carved to a tail.
+                        pending.insert(idx - 1, pending.pop(owner_idx))
+                        idx -= 1
+                        continue
                     # Contested audio: never merge a keep-resolving marker into a
                     # remove-resolving one, and never let a nested shorter span (e.g.
                     # an intro/outro inside a remove match) collapse to nothing.

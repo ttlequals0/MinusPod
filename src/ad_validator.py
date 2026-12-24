@@ -11,7 +11,7 @@ from enum import Enum
 from config import (
     RECUT_PRESERVED_HOLD_REASONS,
     CUE_MATCH_STAGE, DESCRIPTION_CHAPTER_STAGE,
-    MIN_AD_DURATION, SHORT_AD_WARN, LONG_AD_WARN, MAX_AD_DURATION,
+    MIN_AD_DURATION, MIN_SPLIT_FRAGMENT_SECONDS, SHORT_AD_WARN, LONG_AD_WARN, MAX_AD_DURATION,
     MAX_AD_DURATION_CONFIRMED, LOW_CONFIDENCE,
     REJECT_CONFIDENCE, HIGH_CONFIDENCE_OVERRIDE, PRE_ROLL, MID_ROLL_1,
     POST_ROLL, MAX_AD_PERCENTAGE, MAX_ADS_PER_5MIN,
@@ -307,6 +307,9 @@ def _adopt_later_marker_end(target: dict, source: dict) -> None:
 
 # Ends the INFO flag on a too-short one-edge pattern match; the reviewer drops it once the edge is placed.
 ONE_EDGE_SHORT_TAIL = ', one edge unplaced'
+
+# Ends the INFO flag on a short measured piece of a longer split detection.
+SPLIT_FRAGMENT_SHORT_TAIL = ', part of a longer split detection'
 
 
 class Decision(Enum):
@@ -1259,7 +1262,10 @@ class AdValidator:
         elif self._short_open_edge(ad, duration):
             flags.append(f"INFO: Very short ({duration:.1f}s){ONE_EDGE_SHORT_TAIL}")
         elif duration < floor_for(ad, MIN_AD_DURATION):
-            flags.append(f"ERROR: Very short ({duration:.1f}s)")
+            if ad.get('_measured_split_fragment') and duration >= MIN_SPLIT_FRAGMENT_SECONDS:
+                flags.append(f"INFO: Very short ({duration:.1f}s){SPLIT_FRAGMENT_SHORT_TAIL}")
+            else:
+                flags.append(f"ERROR: Very short ({duration:.1f}s)")
         elif duration < SHORT_AD_WARN:
             flags.append(f"WARN: Short duration ({duration:.1f}s)")
 

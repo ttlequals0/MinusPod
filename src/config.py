@@ -1914,6 +1914,8 @@ def cue_only_missing_roles_for_feed(db, podcast_id, rows):
 # ============================================================
 # Audio Processing
 # ============================================================
+# A carved fragment shorter than this in either timeline is an edge sliver, never an ad.
+MIN_SPLIT_FRAGMENT_SECONDS = 1.0
 MIN_AD_DURATION_FOR_REMOVAL = 10.0   # Min ad duration to actually remove from audio
 SHORT_CUT_KEEP_CONFIDENCE = 0.9      # Keep a shorter cut anyway at/above this confidence
                                      # (fingerprint-stage cuts are always kept)

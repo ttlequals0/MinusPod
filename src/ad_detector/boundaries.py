@@ -13,6 +13,7 @@ from utils.markers import (
     carve_fragment,
     clip_dai_core_spans,
     clip_merge_spans,
+    dai_core_spans,
     estimated_text_bounds,
     PATTERN_MEMBER_STAGES,
     EDGE_TOLERANCE,
@@ -1887,11 +1888,18 @@ def fingerprint_match_crosses_neighbour_tail(last: dict, current: dict) -> bool:
             and overlap <= PATTERN_TAIL_OVERLAP_MAX_RATIO * shorter)
 
 
+def _precise_remove(marker: dict) -> bool:
+    """A remove whose span was measured: a quote-aligned or word-timed edge, a full fingerprint, or DAI core spans."""
+    return (any(_quote_edge_valid(marker, edge) or word_timed_edge_valid(marker, edge)
+                for edge in ('start', 'end'))
+            or _full_fingerprint_match(marker)
+            or (marker.get('detection_stage') == 'dai_differential' and bool(dai_core_spans(marker))))
+
+
 def _clip_estimated_keep(keep: dict, keep_action, other: dict, other_action) -> dict:
     """An estimated keep-like span contests a precise remove only over its matched text and measured keep members."""
     if (not is_keep_like(keep_action) or other_action != 'remove' or not keep.get('span_estimated')
-            or not any(_quote_edge_valid(other, edge) or word_timed_edge_valid(other, edge)
-                       for edge in ('start', 'end'))):
+            or not _precise_remove(other)):
         return keep
     text = estimated_text_bounds(keep)
     if text is None or text[1] <= text[0]:
