@@ -146,11 +146,14 @@ function syncToastHost(closing = null) {
 if (typeof document !== 'undefined' && document.body) syncToastHost();
 
 export function toast(message, tone = 'success') {
+  const before = toastHost?.parentNode;
   const host = syncToastHost();
   const item = h('div', { class: `toast toast-${tone}`, role: tone === 'error' ? 'alert' : 'status' },
     h('span', { class: 'toast-text', text: message }),
     closeButton('Dismiss', () => item.remove()));
-  host.append(item);
+  // A live region that just moved may not announce a child added in the same frame.
+  if (before && host.parentNode !== before) requestAnimationFrame(() => host.append(item));
+  else host.append(item);
   setTimeout(() => item.remove(), tone === 'error' ? 9000 : 4500);
 }
 
@@ -374,9 +377,20 @@ const dataRow = (columns, row) => h('tr', {}, columns.map((c) => h('td', {
 
 export function dataTable(columns, rows, { caption } = {}) {
   const head = h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : null, text: c.actions ? '' : c.label })));
-  return h('div', { class: 'table-wrap', role: 'region', tabindex: 0, 'aria-label': caption || 'Table' },
+  const wrap = h('div', { class: 'table-wrap' },
     h('table', { class: 'data' }, caption ? h('caption', { class: 'sr-only', text: caption }) : null,
       h('thead', {}, head), h('tbody', {}, rows.map((row) => dataRow(columns, row)))));
+  // Only a table that scrolls sideways needs to be a keyboard stop.
+  const watch = new ResizeObserver(() => {
+    const scrolls = wrap.scrollWidth > wrap.clientWidth;
+    for (const [name, value] of [['role', 'region'], ['tabindex', '0'], ['aria-label', caption || 'Table']]) {
+      if (scrolls) wrap.setAttribute(name, value);
+      else wrap.removeAttribute(name);
+    }
+  });
+  watch.observe(wrap);
+  watch.observe(wrap.firstChild);
+  return wrap;
 }
 
 // A cursor-paged table. "Load more" appends rows; update(item) swaps one row. Items are matched by `key`.
