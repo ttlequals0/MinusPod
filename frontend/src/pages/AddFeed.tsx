@@ -832,7 +832,9 @@ function AddFeed() {
             <p id="podcast-url-feedback" className="mt-1 text-sm text-warning">{urlValidation.warning}</p>
           )}
           {(showYoutubeDisabled || oneOffDisabled) && (
-            <YouTubeOffNotice id="youtube-disabled" className="mt-1 text-sm text-warning" />
+            addOneOffMutation.error instanceof YouTubeDisabledError
+              ? <YouTubeOffNotice id="youtube-disabled" role="alert" className="mt-1 text-sm text-destructive" />
+              : <YouTubeOffNotice id="youtube-disabled" className="mt-1 text-sm text-warning" />
           )}
         </div>
 
@@ -1033,9 +1035,6 @@ function AddFeed() {
                   </button>
                 )}
               </div>
-            )}
-            {oneOffDisabled && (
-              <YouTubeOffNotice id="youtube-oneoff-disabled" role="alert" className="mt-2 text-sm text-destructive" />
             )}
             {canAddOneOff && (
               <div className="space-y-1">

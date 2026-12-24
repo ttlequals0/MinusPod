@@ -487,6 +487,8 @@ describe('YouTube lookup', () => {
     const input = await screen.findByLabelText(INPUT);
     await userEvent.type(input, PLAYLIST);
     expect(await screen.findByText(/youtube feeds are turned off/i)).toBeDefined();
+    expect(screen.getAllByText(/youtube feeds are turned off/i)).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings#youtube');
     expect(input.getAttribute('aria-describedby')).toContain('youtube-disabled');
     expect((screen.getByRole('button', { name: /look up/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -710,8 +712,9 @@ describe('YouTube one-offs', () => {
     await lookUp(VIDEO_URL);
     await userEvent.click(screen.getByRole('button', { name: 'Add to One-offs' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.id).toBe('youtube-oneoff-disabled');
+    expect(alert.id).toBe('youtube-disabled');
     expect(alert.textContent).toMatch(/youtube feeds are turned off/i);
+    expect(screen.getAllByText(/youtube feeds are turned off/i)).toHaveLength(1);
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,7 @@ let cleanup = null;
 let shell = null;
 let routing = false;
 let lastSection = null;
+let lastPath = null;
 
 applyTheme();
 
@@ -60,6 +61,8 @@ function showRoute(path, state) {
   const match = NAV.find(([p]) => p === base) || NAV[0];
   const sectionChanged = match[0] !== lastSection;
   lastSection = match[0];
+  const pathChanged = path !== lastPath;
+  lastPath = path;
   document.querySelectorAll('.nav-link, .tab-link').forEach((a) => {
     if (a.dataset.path === match[0]) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -77,6 +80,9 @@ function showRoute(path, state) {
     shell.main.querySelector('#page-title')?.focus({ preventScroll: true });
   } else if (activeTabHref) {
     shell.main.querySelector(`.tabs a.tab[href="${CSS.escape(activeTabHref)}"]`)?.focus({ preventScroll: true });
+  } else if (pathChanged) {
+    scrollTo(0, 0);
+    shell.main.querySelector('#page-title')?.focus({ preventScroll: true });
   } else if (wasInMain && !shell.main.contains(document.activeElement)) {
     shell.main.focus({ preventScroll: true });
   }
@@ -96,6 +102,7 @@ function teardown() {
   cleanup = null;
   shell = null;
   lastSection = null;
+  lastPath = null;
 }
 
 function leaveApp() {

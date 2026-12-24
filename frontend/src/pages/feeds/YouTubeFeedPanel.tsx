@@ -139,7 +139,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
         subtitle={isOneOffs ? 'Episode titles, SponsorBlock, captions and transcription.' : 'SponsorBlock, captions, transcription and listing options for this source.'}
       >
         <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">Changes save immediately.</p>
+          <p className="text-sm text-muted-foreground">Changes save immediately. Feed details need the Save metadata button.</p>
           {globals?.enabled === false && (
             <YouTubeOffNotice id="youtube-feed-off" className="text-xs text-muted-foreground" />
           )}

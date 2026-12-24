@@ -96,7 +96,7 @@ describe('YouTubeFeedPanel', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.className).toContain('focus-visible:ring-2');
     expect(screen.getByText('Playlist')).toBeTruthy();
-    expect(screen.getByText('Changes save immediately.')).toBeTruthy();
+    expect(screen.getByText('Changes save immediately. Feed details need the Save metadata button.')).toBeTruthy();
   });
 
   it('uploads feed artwork', async () => {

@@ -48,7 +48,8 @@ export function mountSettings(root) {
   root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard()));
   const run = loader(services, 'settings', getSettings, (data, reload) => {
     dirtyChecks.length = 0;
-    services.append(...SERVICES.map((s) => serviceCard(s, data.services[s[0]], reload, (fn) => dirtyChecks.push(fn))));
+    const reloadClean = () => { dirtyChecks.length = 0; reload(); };
+    services.append(...SERVICES.map((s) => serviceCard(s, data.services[s[0]], reloadClean, (fn) => dirtyChecks.push(fn))));
   }, { rows: 4 });
   return () => {
     removeEventListener('beforeunload', onBeforeUnload);
