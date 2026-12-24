@@ -2234,10 +2234,10 @@ class EpisodeMixin:
         self.get_connection().commit()
 
     def delete_episode_rows(self, slug: str, episode_ids: list[str], storage) -> int:
-        """Hard-delete episode rows (local feeds only), removing files first. Returns rows deleted.
+        """Hard-delete episode rows (local and one-offs feeds), removing files first. Returns rows deleted.
 
         Unlike delete_episodes this drops the row, since local (imported-archive)
-        feeds have no upstream RSS to re-discover from. It also drops any
+        and one-offs feeds have no upstream feed to re-discover from. It also drops any
         auto_process_queue rows for these ids: the queue processor would otherwise
         resurrect the episode (it reads title/url off the queue row), and the
         UNIQUE(podcast_id, episode_id) + ON CONFLICT DO NOTHING enqueue would

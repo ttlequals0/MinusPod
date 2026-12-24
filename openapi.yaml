@@ -2334,8 +2334,8 @@ paths:
         - LocalFeeds
       summary: Delete a local episode
       description: >-
-        Local feeds only. Hard-deletes the row and its files. Unlike a
-        subscribed feed's episode delete, there is no upstream to
+        Local feeds and the one-offs feed only. Hard-deletes the row and its
+        files. Unlike a subscribed feed's episode delete, there is no upstream to
         rediscover it from, so it is not reset to 'discovered' for a
         future refresh to pick back up.
       operationId: deleteLocalEpisode
@@ -2355,7 +2355,7 @@ paths:
                   episodeId:
                     type: string
         '400':
-          description: Not a local feed
+          description: Not a local feed or the one-offs feed
           content:
             application/json:
               schema:

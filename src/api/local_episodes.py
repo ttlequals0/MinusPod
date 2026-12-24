@@ -19,7 +19,7 @@ from api import (api, limiter, log_request, json_response, error_response,
 from api.episodes.core import _episode_base_json
 from api.feeds import _validate_p20_items, _p20_tag_attrs
 from cancel import request_cancellation, wait_for_cancellation
-from database.podcasts import is_local_feed
+from database.podcasts import is_local_feed, is_oneoffs_feed
 from database.queue import compute_queue_priority
 import local_feed_builder
 from local_import import (
@@ -33,6 +33,7 @@ from utils.audio import extract_embedded_artwork, get_audio_duration
 from utils.constants import EpisodeStatus
 from utils.time import ISO_FORMAT, utc_now_iso
 from utils.validation import is_dangerous_slug, is_valid_episode_id
+from youtube.feed import rebuild_youtube_feed
 
 logger = logging.getLogger('podcast.api')
 
@@ -60,10 +61,17 @@ def _require_local_feed(db, slug):
     return podcast, None
 
 
-def _require_local_episode(db, slug, episode_id):
+def _require_local_episode(db, slug, episode_id, allow_oneoffs=False):
     """_require_local_feed plus a 404 for a missing episode; returns (podcast, episode, None) or
-    (None, None, error_response)."""
+    (None, None, error_response). allow_oneoffs also admits the one-offs feed."""
     podcast, err = _require_local_feed(db, slug)
+    if err and allow_oneoffs:
+        podcast = db.get_podcast_by_slug(slug)
+        if is_oneoffs_feed(podcast):
+            err = None
+        elif podcast:
+            err = error_response(
+                'This endpoint is only available for local feeds and the one-offs feed', 400)
     if err:
         return None, None, err
     episode = db.get_episode(slug, episode_id)
@@ -73,7 +81,10 @@ def _require_local_episode(db, slug, episode_id):
 
 
 def _rebuild(slug, podcast=None):
-    local_feed_builder.rebuild_local_feed(slug, podcast=podcast)
+    if is_oneoffs_feed(podcast):
+        rebuild_youtube_feed(slug, podcast)
+    else:
+        local_feed_builder.rebuild_local_feed(slug, podcast=podcast)
     recents_feed.rebuild_recents_feed()
 
 
@@ -471,7 +482,7 @@ def bulk_patch_local_episodes(slug):
 @api.route('/feeds/<slug>/episodes/<episode_id>', methods=['DELETE'])
 @log_request
 def delete_local_episode(slug, episode_id):
-    """Hard-delete a local episode: files + row (see delete_episode_rows).
+    """Hard-delete a local or one-offs episode: files + row (see delete_episode_rows).
 
     A subscribed-feed delete resets to 'discovered' for the next refresh to rediscover; a
     local feed has no upstream, so the row is dropped entirely.
@@ -479,7 +490,7 @@ def delete_local_episode(slug, episode_id):
     db = get_database()
     storage = get_storage()
 
-    podcast, episode, err = _require_local_episode(db, slug, episode_id)
+    podcast, episode, err = _require_local_episode(db, slug, episode_id, allow_oneoffs=True)
     if err:
         return err
 
