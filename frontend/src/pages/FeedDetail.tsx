@@ -180,6 +180,7 @@ function FeedDetail() {
   });
 
   const isOneOffs = isOneOffsFeed(feed);
+  const bulkDeleteRemovesEpisodes = feed?.bulkDeleteRemovesEpisodes === true;
 
   // Shares the ['youtubeSettings'] cache with YouTubeFeedPanel.
   const { data: youtubeGlobals, isPending: youtubeGlobalsPending } = useQuery({
@@ -332,18 +333,16 @@ function FeedDetail() {
       applyEpisodeJobState(
         queryClient, slug!, (context?.ids ?? []).filter(id => !skippedIds.has(id)),
         jobStateOf(result));
-      if (isOneOffs && variables.action === 'delete') {
-        setShowBulkDeleteConfirm(false);
-        if (skippedIds.size > 0) {
-          setSelectedScope(selectionScope);
-          setSelectedIds(skippedIds);
-          setSelectionAnchor(null);
-        } else {
-          clearSelection();
-        }
-        queryClient.invalidateQueries({ queryKey: ['feeds'] });
+      if (skippedIds.size > 0) {
+        setSelectedScope(selectionScope);
+        setSelectedIds(skippedIds);
+        setSelectionAnchor(null);
       } else {
         clearSelection();
+      }
+      if (bulkDeleteRemovesEpisodes && variables.action === 'delete') {
+        setShowBulkDeleteConfirm(false);
+        queryClient.invalidateQueries({ queryKey: ['feeds'] });
       }
       queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
       queryClient.invalidateQueries({ queryKey: ['feed', slug] });
@@ -987,13 +986,13 @@ function FeedDetail() {
                 ]}
               />
             </div>
-            {(isOneOffs ? effectiveSelectedIds.size > 0 : processedCount > 0) && (
+            {(bulkDeleteRemovesEpisodes ? effectiveSelectedIds.size > 0 : processedCount > 0) && (
               <button
                 onClick={() => setShowBulkDeleteConfirm(true)}
                 disabled={selectionBusy}
                 className={`${btnBase} ${btnDestructiveOutline} w-full sm:w-auto`}
               >
-                Delete selected ({isOneOffs ? effectiveSelectedIds.size : processedCount})
+                Delete selected ({bulkDeleteRemovesEpisodes ? effectiveSelectedIds.size : processedCount})
               </button>
             )}
             {selectionNote && <p className="text-xs text-muted-foreground">{selectionNote}</p>}
@@ -1021,7 +1020,7 @@ function FeedDetail() {
                 transcriptAvailable={ep.transcriptAvailable}
                 feedType={feed.feedType}
                 processingMode={feed.processingMode}
-                hardDelete={isOneOffs}
+                hardDelete={feed.ownsEpisodeRows === true && feed.feedType !== 'local'}
               />
             )}
           />
@@ -1111,7 +1110,7 @@ function FeedDetail() {
           )}
         >
           <p className="p-4 text-sm text-muted-foreground">
-            {isOneOffs
+            {bulkDeleteRemovesEpisodes
               ? 'Removes the selected episodes and their audio, transcript and markers from this feed.'
               : 'Deletes processed audio and resets the selected episodes to Discovered. Records and history are kept.'}
           </p>
@@ -1150,6 +1149,11 @@ function FeedDetail() {
             {bulkResult.skippedEpisodes?.some(item => item.reason === 'Already queued' || item.reason === 'Already processing') && (
               <p className="text-sm text-muted-foreground">
                 Episodes already queued or processing were skipped.
+              </p>
+            )}
+            {bulkResult.skippedEpisodes?.some(item => item.reason === 'Deleting when processing stops') && (
+              <p className="text-sm text-muted-foreground">
+                Episodes still processing will be deleted when their jobs stop.
               </p>
             )}
           </div>

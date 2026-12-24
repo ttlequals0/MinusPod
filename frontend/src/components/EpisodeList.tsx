@@ -1,4 +1,4 @@
-import { ReactNode, useRef } from 'react';
+import { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Episode } from '../api/types';
 import { isFailedStatus, isPassthroughEpisode } from '../utils/episodeStatus';
@@ -90,7 +90,6 @@ function EpisodeRow({
 }) {
   // Rows of the recents feed belong to another feed; link there.
   const rowSlug = episode.feedSlug ?? feedSlug;
-  const shiftRef = useRef(false);
 
   const canSelect = !isActionBlocked(episode.jobState, false);
   const failureReason =
@@ -110,8 +109,6 @@ function EpisodeRow({
       {onToggle && canSelect && (
         // 44x44 tap zone (iOS HIG minimum); Checkbox overlays its input across the full box.
         <div
-          onClickCapture={(e) => { if (e.detail > 0 || e.shiftKey) shiftRef.current = e.shiftKey; }}
-          onKeyDownCapture={(e) => { if (e.key === ' ') shiftRef.current = e.shiftKey; }}
           onClick={(e) => { e.stopPropagation(); }}
           onTouchEnd={(e) => { e.stopPropagation(); }}
           className="absolute top-0 left-0 z-10 h-11 w-11 flex items-center justify-center"
@@ -121,11 +118,7 @@ function EpisodeRow({
             className="h-full w-full justify-center"
             ariaLabel={selected ? `Deselect ${episode.title}` : `Select ${episode.title}`}
             checked={selected}
-            onChange={() => {
-              const shift = shiftRef.current;
-              shiftRef.current = false;
-              onToggle(episode.id, shift);
-            }}
+            onChange={(_, meta) => onToggle(episode.id, meta?.shiftKey === true)}
           />
         </div>
       )}

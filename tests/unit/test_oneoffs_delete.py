@@ -175,7 +175,7 @@ def test_bulk_delete_skips_processing_oneoff(client):
     assert resp.status_code == 200, body
     assert body['queued'] == 1
     assert body['skipped'] == 1
-    assert body['skippedEpisodes'] == [{'episodeId': busy, 'reason': 'Already processing'}]
+    assert body['skippedEpisodes'] == [{'episodeId': busy, 'reason': 'Deleting when processing stops'}]
     assert _db().get_episode(SLUG, busy) is not None
     assert _db().get_episode(SLUG, idle) is None
 
@@ -197,3 +197,126 @@ def test_bulk_delete_failure_clears_marks_but_keeps_busy_mark(client):
     assert body['errors'] == ['bulk delete failed']
     assert _db().get_episode(SLUG, idle)['deletion_requested_at'] is None
     assert _db().get_episode(SLUG, busy)['deletion_requested_at'] is not None
+
+
+# ---- delete rules in the feed payload and the auto-finish when processing stops ----
+
+def _feed_json(client, slug):
+    return client.get(f'/api/v1/feeds/{slug}').get_json()
+
+
+def test_feed_payload_carries_delete_rule_fields(client):
+    _add_processed(client)
+    _db().create_podcast('example-podcast', 'https://example.com/feed.xml', 'Example')
+    _db().create_podcast('example-local', 'local://example-local', 'Example local', feed_type='local')
+    try:
+        oneoffs = _feed_json(client, SLUG)
+        assert (oneoffs['ownsEpisodeRows'], oneoffs['bulkDeleteRemovesEpisodes']) == (True, True)
+        local = _feed_json(client, 'example-local')
+        assert (local['ownsEpisodeRows'], local['bulkDeleteRemovesEpisodes']) == (True, False)
+        subscribed = _feed_json(client, 'example-podcast')
+        assert (subscribed['ownsEpisodeRows'], subscribed['bulkDeleteRemovesEpisodes']) == (False, False)
+        listed = {f['slug']: f for f in client.get('/api/v1/feeds').get_json()['feeds']}
+        assert listed[SLUG]['bulkDeleteRemovesEpisodes'] is True
+        assert listed['example-local']['ownsEpisodeRows'] is True
+        assert listed['example-podcast']['ownsEpisodeRows'] is False
+    finally:
+        _db().delete_podcast('example-podcast')
+        _db().delete_podcast('example-local')
+
+
+def test_bulk_delete_branch_follows_the_predicate(client):
+    episode_id = _add_processed(client)
+    with patch('api.episodes.runs.bulk_delete_removes_episodes', return_value=False):
+        assert _bulk_delete(client, SLUG, [episode_id]).status_code == 200
+    assert _db().get_episode(SLUG, episode_id) is not None
+    assert _bulk_delete(client, SLUG, [episode_id]).status_code == 200
+    assert _db().get_episode(SLUG, episode_id) is None
+
+
+def _end_marked_run(episode_id, *, cancel, slug=SLUG, clear_mark=False):
+    """Run the worker wrapper for a marked episode whose process_episode ends or is cancelled."""
+    from contextlib import nullcontext
+    from main_app import processing
+    from main_app.pipeline import finalize
+    from processing_queue import ProcessingQueue
+    queue = ProcessingQueue()
+    run_id = queue.acquire(slug, episode_id)
+    assert run_id
+    _db().mark_episodes_for_deletion(slug, [episode_id])
+
+    def body(*args, **kwargs):
+        if clear_mark:
+            _db().clear_episode_deletion_requests(slug, [episode_id])
+        if cancel:
+            raise processing.ProcessingCancelled
+
+    with (patch.object(processing, 'process_episode', side_effect=body),
+          patch.object(processing, 'pattern_catalog_scope', return_value=nullcontext()),
+          patch.object(finalize, '_start_run_log', return_value=None),
+          patch.object(finalize, '_end_run_log'),
+          patch.object(processing.status_service, 'complete_job')):
+        processing._process_episode_background(
+            slug, episode_id, 'https://example.com/a.mp3', 'Video', 'One-offs', None, None, run_id=run_id)
+
+
+@pytest.mark.parametrize('cancel', [True, False])
+def test_marked_oneoff_is_deleted_when_processing_stops(client, cancel):
+    from api import get_storage
+    episode_id = _add_processed(client)
+    original = get_storage().get_original_path(SLUG, episode_id)
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(b'fake-audio')
+
+    _end_marked_run(episode_id, cancel=cancel)
+
+    assert _db().get_episode(SLUG, episode_id) is None
+    assert not original.exists()
+
+
+def test_marked_episode_on_subscribed_feed_is_not_deleted(client):
+    _db().create_podcast('example-podcast', 'https://example.com/feed.xml', 'Example')
+    try:
+        _db().upsert_episode('example-podcast', 'a1b2c3d4e5f6', title='Ep', status='processed',
+                             original_url='https://example.com/a.mp3')
+        _end_marked_run('a1b2c3d4e5f6', cancel=False, slug='example-podcast')
+        assert _db().get_episode('example-podcast', 'a1b2c3d4e5f6') is not None
+    finally:
+        _db().delete_podcast('example-podcast')
+
+
+def test_episode_whose_mark_was_cleared_is_not_deleted(client):
+    episode_id = _add_processed(client)
+    _end_marked_run(episode_id, cancel=False, clear_mark=True)
+    assert _db().get_episode(SLUG, episode_id) is not None
+
+
+def test_requested_delete_hook_swallows_and_logs_errors(client, caplog):
+    from api.episode_delete import complete_requested_delete
+    from api import get_storage
+    episode_id = _add_processed(client)
+    _db().mark_episodes_for_deletion(SLUG, [episode_id])
+    with patch('api.episode_delete.finish_hard_delete', side_effect=RuntimeError('boom')):
+        with caplog.at_level('ERROR'):
+            assert complete_requested_delete(_db(), get_storage(), SLUG, episode_id) is False
+    assert 'Could not complete the requested delete' in caplog.text
+    assert _db().get_episode(SLUG, episode_id) is not None
+    assert complete_requested_delete(_db(), get_storage(), SLUG, 'a1b2c3d4e5f6') is False
+
+
+def test_sweep_finishes_marks_left_idle_and_skips_active(client):
+    from api.episode_delete import sweep_requested_deletes
+    from api import get_storage
+    from processing_queue import ProcessingQueue
+    idle = _add_processed(client, 'aaaaaaaaaaa')
+    busy = _add_processed(client, 'bbbbbbbbbbb')
+    queue = ProcessingQueue()
+    run_id = queue.acquire(SLUG, busy)
+    assert run_id
+    _db().mark_episodes_for_deletion(SLUG, [idle, busy])
+    try:
+        assert sweep_requested_deletes(_db(), get_storage()) == 1
+    finally:
+        queue.release(run_id, 'interrupted')
+    assert _db().get_episode(SLUG, idle) is None
+    assert _db().get_episode(SLUG, busy) is not None

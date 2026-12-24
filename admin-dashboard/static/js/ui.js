@@ -1,5 +1,5 @@
 // DOM helpers, dialogs, toasts, formatters and shared states. Nothing here uses innerHTML.
-import { describeError } from './api.js';
+import { describeError, describeErrorText } from './api.js';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -135,15 +135,14 @@ function activeToastTarget(closing = null) {
   return open.length ? open[open.length - 1] : document.body;
 }
 function syncToastHost(closing = null) {
-  if (!toastHost && typeof document !== 'undefined' && document.body) {
+  if (!toastHost) {
     toastHost = h('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite', 'aria-atomic': 'false' });
   }
-  if (!toastHost) return null;
   const target = activeToastTarget(closing);
-  if (target && toastHost.parentNode !== target) target.append(toastHost);
+  if (toastHost.parentNode !== target) target.append(toastHost);
   return toastHost;
 }
-if (typeof document !== 'undefined' && document.body) syncToastHost();
+syncToastHost();
 
 export function toast(message, tone = 'success') {
   const before = toastHost?.parentNode;
@@ -458,19 +457,17 @@ const INTERACTIVE = 'summary,a[href],button:not([disabled]),input:not([disabled]
 let lastActivated = null;
 let previousBodyOverflow = '';
 
-if (typeof document !== 'undefined') {
-  const recordActivation = (e) => {
-    const el = e.target instanceof Element ? e.target.closest(INTERACTIVE) : null;
-    if (el) lastActivated = el;
-  };
-  document.addEventListener('pointerdown', recordActivation, true);
-  document.addEventListener('click', recordActivation, true);
-  document.addEventListener('focusin', (e) => {
-    if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement) {
-      lastActivated = e.target.closest(INTERACTIVE) || e.target;
-    }
-  }, true);
-}
+const recordActivation = (e) => {
+  const el = e.target instanceof Element ? e.target.closest(INTERACTIVE) : null;
+  if (el) lastActivated = el;
+};
+document.addEventListener('pointerdown', recordActivation, true);
+document.addEventListener('click', recordActivation, true);
+document.addEventListener('focusin', (e) => {
+  if (e.target instanceof Element && e.target !== document.body && e.target !== document.documentElement) {
+    lastActivated = e.target.closest(INTERACTIVE) || e.target;
+  }
+}, true);
 
 function openDialog(dialog, opener) {
   if (dialogs.length === 0) previousBodyOverflow = document.body.style.overflow;
@@ -564,8 +561,7 @@ export function confirmDialog({ title, lead, target, confirmLabel, busyLabel, to
         if (success) toast(typeof success === 'function' ? success(result) : success);
         finish(true);
       } catch (err) {
-        const { headline, detail } = describeError(err);
-        error.textContent = detail ? `${headline} ${detail}` : headline;
+        error.textContent = describeErrorText(err);
         error.hidden = false;
       } finally {
         confirm.textContent = originalLabel;

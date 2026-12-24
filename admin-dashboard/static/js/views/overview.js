@@ -1,4 +1,4 @@
-import { adsieve, culvert, describeError } from '../api.js';
+import { adsieve, culvert, describeErrorText } from '../api.js';
 import { badge, brandTitle, bytes, button, callout, capInfo, clock, duration, h, icon, loader, num, pageHead, percent, stat, statGrid, SVG_NS } from '../ui.js';
 
 const REFRESH_MS = 60000;
@@ -9,8 +9,7 @@ function formatCardError(err, noun) {
   if (err?.kind === 'upstream' && err?.status === 401) {
     return `Could not load ${noun}. The admin token was refused.`;
   }
-  const { headline, detail } = describeError(err, noun);
-  return detail ? `${headline} ${detail}` : headline;
+  return describeErrorText(err, noun);
 }
 
 // Runs the calls together; a missing configuration fails the whole card so it shows the setup prompt.

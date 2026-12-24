@@ -13,7 +13,7 @@ from config import (
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
-from database.podcasts import is_local_feed, is_oneoffs_feed, is_youtube_feed
+from database.podcasts import bulk_delete_removes_episodes, is_local_feed, is_youtube_feed
 from ad_validator import user_trimmed_keep_ranges
 from audio_processor import AudioProcessor
 from cancel import request_cancellation, wait_for_cancellation
@@ -32,6 +32,7 @@ from utils.constants import EpisodeStatus
 from utils.markers import overlaps_any_span
 from utils.text import parse_transcript_segments
 from utils.time import epoch_to_iso, utc_now_iso
+from api.episode_delete import finish_hard_delete
 from api.episodes import common
 
 logger = logging.getLogger('podcast.api')
@@ -401,7 +402,7 @@ def bulk_episode_action(slug):
             if queued:
                 enqueue_ids = eligible_ids
 
-    elif action == 'delete' and is_oneoffs_feed(podcast):
+    elif action == 'delete' and bulk_delete_removes_episodes(podcast):
         eligible_ids = [episode_id for episode_id in episode_ids if episode_id in episodes_by_id]
         skipped += len(episode_ids) - len(eligible_ids)
         if eligible_ids:
@@ -418,16 +419,11 @@ def bulk_episode_action(slug):
                         skipped += 1
                         skipped_episodes.append({
                             'episodeId': episode_id,
-                            'reason': 'Already processing',
+                            'reason': 'Deleting when processing stops',
                         })
                 ready_ids = [episode_id for episode_id in eligible_ids if episode_id not in busy]
                 if ready_ids:
-                    queued = db.delete_episode_rows(slug, ready_ids, storage)
-                    get_status_service().remove_queued_episodes(slug, ready_ids)
-                    from api.local_episodes import _rebuild
-                    from main_app.feeds import invalidate_feed_cache
-                    _rebuild(slug, podcast=podcast)
-                    invalidate_feed_cache()
+                    queued = finish_hard_delete(db, storage, podcast, slug, ready_ids)
             except Exception as e:
                 logger.error(f"Bulk delete error for {slug}: {e}")
                 errors.append('bulk delete failed')

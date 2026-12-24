@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { WHISPER_LANGUAGES, labelForLanguage } from '../utils/whisperLanguages';
-import { useComboboxNav } from '../hooks/useComboboxNav';
+import { selectedIndex, useComboboxNav } from '../hooks/useComboboxNav';
 import { inputBase } from './fieldStyles';
 
 interface LanguageComboboxProps {
@@ -36,11 +36,8 @@ const ALL_OPTIONS: Option[] = [
 
 function LanguageCombobox({ id, value, onChange, className = '' }: LanguageComboboxProps) {
   const normalizedValue = (value || 'en').toLowerCase();
-  const selectedIndex = useMemo(() => {
-    const idx = ALL_OPTIONS.findIndex((o) => o.code === normalizedValue);
-    return idx >= 0 ? idx : 0;
-  }, [normalizedValue]);
-  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown } = useComboboxNav(selectedIndex);
+  const initialIndex = useMemo(() => selectedIndex(ALL_OPTIONS, (o) => o.code === normalizedValue), [normalizedValue]);
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown } = useComboboxNav(initialIndex);
 
   const display = labelForLanguage(value);
 

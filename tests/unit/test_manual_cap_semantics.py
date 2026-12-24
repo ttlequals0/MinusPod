@@ -94,6 +94,74 @@ class TestDailyCountsReturnedWork:
         assert not is_queue_paused(temp_db, 'anthropic')
 
 
+class TestHoldTickChecksStoredCap:
+    """The tick re-checks only the cap that tripped, and falls back to a full check before lifting."""
+
+    @staticmethod
+    def _daily_hold(db):
+        db.set_setting('provider_requests_per_day', '1', is_default=False)
+        _row(db, 'ok', 10)
+        assert enforce_provider_rate_limit(db, 'anthropic')
+        assert db.get_setting('rate_limit_hold_cap:anthropic:primary') == 'rpd'
+
+    @staticmethod
+    def _spies(db):
+        return {name: patch.object(db, name, wraps=getattr(db, name)) for name in (
+            'count_daily_llm_requests', 'count_recent_llm_attempts', 'sum_recent_llm_tokens')}
+
+    def _tick(self, db):
+        patches = self._spies(db)
+        mocks = {name: p.start() for name, p in patches.items()}
+        try:
+            rate_limit_hold_tick(db)
+        finally:
+            for p in patches.values():
+                p.stop()
+        return mocks
+
+    def test_daily_hold_tick_runs_only_the_daily_count(self, temp_db):
+        self._daily_hold(temp_db)
+        temp_db.set_setting('provider_requests_per_min', '100', is_default=False)
+        temp_db.set_setting('provider_tokens_per_min', '100000', is_default=False)
+        mocks = self._tick(temp_db)
+        assert mocks['count_daily_llm_requests'].call_count == 1
+        assert mocks['count_recent_llm_attempts'].call_count == 0
+        assert mocks['sum_recent_llm_tokens'].call_count == 0
+        assert is_queue_paused(temp_db, 'anthropic')
+
+    def test_hold_without_stored_cap_runs_the_full_evaluation(self, temp_db):
+        self._daily_hold(temp_db)
+        temp_db.clear_setting('rate_limit_hold_cap:anthropic:primary')
+        temp_db.set_setting('provider_requests_per_min', '100', is_default=False)
+        temp_db.set_setting('provider_tokens_per_min', '100000', is_default=False)
+        mocks = self._tick(temp_db)
+        assert mocks['count_daily_llm_requests'].call_count == 1
+        assert mocks['count_recent_llm_attempts'].call_count == 1
+        assert mocks['sum_recent_llm_tokens'].call_count == 1
+        assert is_queue_paused(temp_db, 'anthropic')
+
+    def test_cleared_cap_with_another_tripped_stays_held(self, temp_db):
+        self._daily_hold(temp_db)
+        temp_db.set_setting('provider_requests_per_day', '5', is_default=False)
+        temp_db.set_setting('provider_requests_per_min', '1', is_default=False)
+        rate_limit_hold_tick(temp_db)
+        assert is_queue_paused(temp_db, 'anthropic')
+
+    def test_cleared_cap_with_nothing_else_tripped_lifts(self, temp_db):
+        self._daily_hold(temp_db)
+        temp_db.set_setting('provider_requests_per_day', '5', is_default=False)
+        rate_limit_hold_tick(temp_db)
+        assert not is_queue_paused(temp_db, 'anthropic')
+        assert temp_db.get_setting('rate_limit_hold_cap:anthropic:primary') is None
+
+    def test_reservation_refusal_stores_the_blocked_cap(self, temp_db):
+        temp_db.set_setting('provider_requests_per_day', '1', is_default=False)
+        reserve_provider_request(temp_db, 'anthropic', attempt=_attempt())
+        _, hold_until = reserve_provider_request(temp_db, 'anthropic', attempt=_attempt())
+        assert hold_until
+        assert temp_db.get_setting('rate_limit_hold_cap:anthropic:primary') == 'rpd'
+
+
 class TestResetTimezone:
     LA = 'America/Los_Angeles'
 

@@ -1047,6 +1047,18 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
             conn.commit()
 
+        # Delete marks from before auto-finish were never completed; clear them so the sweep deletes nothing on upgrade.
+        marker = 'clear_stale_episode_deletion_marks_once'
+        if (self._table_exists(conn, 'episodes')
+                and not conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)
+        ).fetchone()):
+            conn.execute(
+                "UPDATE episodes SET deletion_requested_at = NULL WHERE deletion_requested_at IS NOT NULL"
+            )
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
+            conn.commit()
+
         # 2.0.19 -> 2.0.20: convert only_expose_processed_episodes from INTEGER DEFAULT 0
         # to nullable INTEGER, treating the old 0 default as NULL ("use global default").
         # Explicit per-feed 1 values are preserved. Idempotent via the PRAGMA check below.

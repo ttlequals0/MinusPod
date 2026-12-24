@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { Plus } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { addOneOff, YouTubeDisabledError } from '../../api/youtube';
+import { useQueryClient } from '@tanstack/react-query';
+import { YouTubeDisabledError } from '../../api/youtube';
+import { useAddOneOff } from '../../hooks/useAddOneOff';
 import { getErrorMessage } from '../../api/client';
 import { focusRing, inputBase, invalidField } from '../../components/fieldStyles';
 import { btnBase, btnPrimary } from '../../components/buttonStyles';
@@ -14,8 +15,7 @@ function AddOneOffRow({ slug, youtubeOff, pending = false, title }: { slug: stri
   const queryClient = useQueryClient();
   const [link, setLink] = useState('');
   const fieldId = useId();
-  const mutation = useMutation({
-    mutationFn: (url: string) => addOneOff(url),
+  const { mutation, rejectedAsDisabled } = useAddOneOff({
     onSuccess: () => {
       setLink('');
       queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
@@ -28,7 +28,7 @@ function AddOneOffRow({ slug, youtubeOff, pending = false, title }: { slug: stri
   });
   const url = link.trim();
   const disabled = IS_DEMO || youtubeOff || pending || mutation.isPending;
-  const failedDisabled = !IS_DEMO && mutation.error instanceof YouTubeDisabledError;
+  const failedDisabled = !IS_DEMO && rejectedAsDisabled;
   const showOffNotice = !IS_DEMO && (youtubeOff || failedDisabled);
   const error = mutation.error && !showOffNotice ? getErrorMessage(mutation.error, 'Could not add this video.') : null;
 

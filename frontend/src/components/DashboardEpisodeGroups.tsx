@@ -213,7 +213,7 @@ function FeedEpisodeGroup({
                     hasBeenProcessed={summary.hasBeenProcessed}
                     transcriptAvailable={summary.transcriptAvailable}
                     feedType={feed.feedType}
-                    hardDelete={isOneOffs}
+                    hardDelete={feed.ownsEpisodeRows === true && feed.feedType !== 'local'}
                     processingMode={feed.processingMode}
                   />
                 )}

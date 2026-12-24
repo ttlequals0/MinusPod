@@ -356,6 +356,30 @@ describe('FeedDetail: pending bulk processing', () => {
   });
 });
 
+describe('FeedDetail: bulk result note for deferred deletes', () => {
+  it('says processing episodes will be deleted when their jobs stop', async () => {
+    const user = userEvent.setup();
+    mockBulkEpisodeAction.mockResolvedValue({
+      queued: 0,
+      skipped: 1,
+      freedMb: 0,
+      errors: [],
+      skippedEpisodes: [{ episodeId: 'aa11bb22cc33', reason: 'Deleting when processing stops' }],
+    });
+    renderFeedDetail(makeFeed(), [{
+      id: 'aa11bb22cc33',
+      title: 'Pending episode',
+      published: '2026-09-11T00:00:00Z',
+      status: 'pending',
+    }]);
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Pending episode' }));
+    await user.click(screen.getByRole('button', { name: 'Process now (1)' }));
+    expect(await screen.findByText('Episodes still processing will be deleted when their jobs stop.')).toBeTruthy();
+    expect(screen.queryByText('Episodes already queued or processing were skipped.')).toBeNull();
+  });
+});
+
 describe('FeedDetail: bulk pass-through (#746)', () => {
   it('sets pass-through on the selected episodes and clears selection on success', async () => {
     const user = userEvent.setup();
@@ -717,6 +741,40 @@ it('allows explicit bulk reprocessing of duration-filtered matching episodes', a
     'test-feed', ['filtered-completed'], 'reprocess_full'));
 });
 
+describe('FeedDetail: selection after a bulk action', () => {
+  const eps: Episode[] = [
+    { id: 'ep-1', title: 'First', published: '2026-10-10T00:00:00Z', status: 'completed', jobState: 'idle' },
+    { id: 'ep-2', title: 'Second', published: '2026-10-09T00:00:00Z', status: 'completed', jobState: 'idle' },
+  ];
+  const reprocessSelected = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderFeedDetail(makeFeed(), eps);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all on page' }));
+    await user.click(screen.getByRole('button', { name: /^Reprocess \(2\)/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Full reprocess/ }));
+    const resultDialog = await screen.findByRole('dialog', { name: 'Bulk action complete' });
+    await user.click(within(resultDialog).getByRole('button', { name: 'Close' }));
+  };
+
+  it('keeps only the skipped episode selected after a reprocess', async () => {
+    const user = userEvent.setup();
+    mockBulkEpisodeAction.mockResolvedValue({
+      queued: 1, skipped: 1, freedMb: 0, errors: [],
+      skippedEpisodes: [{ episodeId: 'ep-2', reason: 'Already processing' }],
+    });
+    await reprocessSelected(user);
+    expect(screen.getByText('1 episode selected')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Deselect Second' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Select First' })).toBeTruthy();
+  });
+
+  it('clears the selection after a reprocess with nothing skipped', async () => {
+    const user = userEvent.setup();
+    mockBulkEpisodeAction.mockResolvedValue({ queued: 2, skipped: 0, freedMb: 0, errors: [] });
+    await reprocessSelected(user);
+    expect(screen.queryByText(/episodes? selected/)).toBeNull();
+  });
+});
+
 describe('FeedDetail: description override', () => {
   it('saves an edited description as descriptionOverride', async () => {
     vi.mocked(updateFeed).mockResolvedValue({} as never);
@@ -853,7 +911,9 @@ describe('FeedDetail: one-offs bulk hard delete', () => {
   it('sends one bulk delete request and keeps skipped IDs selected for retry', async () => {
     const user = userEvent.setup();
     mockYoutubeEnabled = true;
-    const oneOffFeed = makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' });
+    const oneOffFeed = makeFeed({
+      feedType: 'youtube', youtubeSourceKind: 'oneoff', ownsEpisodeRows: true, bulkDeleteRemovesEpisodes: true,
+    });
     const eps: Episode[] = [
       { id: 'ep-1', title: 'Discovered one', published: '2026-10-10T00:00:00Z', status: 'discovered', jobState: 'idle' },
       { id: 'ep-2', title: 'Running one', published: '2026-10-09T00:00:00Z', status: 'completed', jobState: 'idle' },

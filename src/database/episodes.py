@@ -1751,7 +1751,7 @@ class EpisodeMixin:
 
     def bulk_upsert_discovered_episodes(
             self, slug: str, episodes: list[dict], *, return_state: bool = False,
-            match_title_and_date: bool = True,
+            match_title_and_date: bool = True, insert_only: bool = False,
     ) -> int | tuple[int, dict[str, str], dict[tuple[str, str], str]]:
         """Insert or update episodes as 'discovered'.
 
@@ -1759,6 +1759,7 @@ class EpisodeMixin:
         never overwrites an existing episode's status or non-empty metadata.
         Returns count of newly inserted rows. match_title_and_date=False turns off the
         same-title-and-date duplicate match, for feeds where each id is its own episode.
+        insert_only skips ids already known to the loaded rows instead of upserting them.
 
         Not atomic across the feed: a failing chunk leaves earlier chunks committed
         and the caller retries; the upsert is idempotent.
@@ -1784,7 +1785,6 @@ class EpisodeMixin:
             item['_iso_published'] = normalize_published_at(item.get('published', '')) or None
             normalized.append(item)
 
-        oneoffs = is_oneoffs_feed(podcast)
         # ID-only inserts need just the rows read under the writer lock below.
         rows = self.get_connection().execute(
             "SELECT episode_id, episode_number, episode_type, season_number, itunes_explicit, item_extras, status, title, published_at "
@@ -1814,7 +1814,7 @@ class EpisodeMixin:
                             _remove_from_fuzzy_index(fuzzy_index, stale_snapshot.get(tid))
                 newly_inserted_pairs = []
                 for ep in chunk:
-                    if oneoffs and ep['id'] in existing_by_id:
+                    if insert_only and ep['id'] in existing_by_id:
                         continue
                     row_inserted, row_skipped = self._upsert_one_discovered_episode(
                         conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now,
@@ -2247,6 +2247,31 @@ class EpisodeMixin:
             [podcast['id']] + list(episode_ids),
         )
         self.get_connection().commit()
+
+    _DELETE_READY_SQL = (
+        "FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
+        "WHERE e.deletion_requested_at IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM processing_runs r WHERE r.podcast_id = e.podcast_id "
+        "AND r.episode_id = e.episode_id AND r.state IN ('running', 'cancel_requested')) "
+        "AND NOT EXISTS (SELECT 1 FROM upload_reservations u WHERE u.podcast_id = e.podcast_id "
+        "AND u.scope = 'episode' AND u.target_key = e.episode_id "
+        "AND u.state IN ('reserved', 'prepared', 'publishing'))"
+    )
+
+    def is_deletion_ready(self, slug: str, episode_id: str) -> bool:
+        """True when the episode still carries a deletion mark and no run or upload is active."""
+        row = self.get_connection().execute(  # noqa: S608
+            f"SELECT 1 {self._DELETE_READY_SQL} AND p.slug = ? AND e.episode_id = ?",
+            (slug, episode_id),
+        ).fetchone()
+        return row is not None
+
+    def list_deletion_ready_episodes(self) -> list[tuple[str, str]]:
+        """(slug, episode_id) of every marked episode with no active run or upload."""
+        rows = self.get_connection().execute(  # noqa: S608
+            f"SELECT p.slug, e.episode_id {self._DELETE_READY_SQL}"
+        ).fetchall()
+        return [(row['slug'], row['episode_id']) for row in rows]
 
     def delete_episode_rows(self, slug: str, episode_ids: list[str], storage) -> int:
         """Hard-delete episode rows (local and one-offs feeds), removing files first. Returns rows deleted.

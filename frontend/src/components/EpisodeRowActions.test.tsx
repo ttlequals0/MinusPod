@@ -423,7 +423,7 @@ describe('EpisodeRowActions: one-offs episode delete', () => {
     await user.click(triggerButton());
     await user.click(screen.getByRole('menuitem', { name: /Delete/ }));
     await user.click(screen.getByRole('button', { name: 'Delete episode' }));
-    expect((await screen.findByRole('status')).textContent).toContain('choose Delete again');
+    expect((await screen.findByRole('status')).textContent).toContain('deleted once its running job stops');
     expect(screen.getByRole('button', { name: 'Delete episode' })).toBeTruthy();
   });
 

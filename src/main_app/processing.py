@@ -164,7 +164,17 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         with _cancel_events_lock:
             _cancel_events.pop(run_id, None)
         run_context.end(ctx)
+        _finish_requested_delete(slug, episode_id)
         _trim_when_drained(queue)
+
+
+def _finish_requested_delete(slug, episode_id):
+    """Complete a requested delete now that the lease is released; never raises into the worker."""
+    try:
+        from api.episode_delete import complete_requested_delete  # api imports main_app at load
+        complete_requested_delete(db, storage, slug, episode_id)
+    except Exception:
+        audio_logger.exception(f"[{slug}:{episode_id}] Requested delete failed")
 
 
 def start_background_processing(slug, episode_id, original_url, title, podcast_name, description, artwork_url,

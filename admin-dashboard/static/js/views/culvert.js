@@ -19,10 +19,9 @@ export function mountCulvert(root, ctx) {
 
 function usage(body) {
   const holder = h('div', { class: 'stack' });
-  let run = () => {};
   const refresh = button('Refresh', { onclick: () => run() });
   body.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title', text: 'Today' }), refresh), holder);
-  run = loader(holder, 'usage', (signal) => whileBusy(refresh, () => culvert.get('/admin/v1/metrics', signal)), (m) => {
+  const run = loader(holder, 'usage', (signal) => whileBusy(refresh, () => culvert.get('/admin/v1/metrics', signal)), (m) => {
     const lag = h('p', { class: 'muted small', text: `Estimates, not billing figures. They lag by up to ${duration(m.lagSeconds)}. Day: ${m.day} (UTC).` });
     holder.append(
       lag,

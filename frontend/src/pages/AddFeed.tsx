@@ -7,7 +7,7 @@ import { getErrorMessage } from '../api/client';
 import { addFeed, addYoutubeFeed, addLocalFeed, addRecentsFeed, uploadFeedArtwork, importOpml, OpmlImportResult, feedsQueryOptions } from '../api/feeds';
 import type { ProcessingMode } from '../api/types';
 import { searchPodcasts, PodcastSearchResult } from '../api/podcastSearch';
-import { addOneOff, previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubeDisabledError, YouTubePreview, YouTubeSearchResult } from '../api/youtube';
+import { previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubePreview, YouTubeSearchResult } from '../api/youtube';
 import { getSettings } from '../api/settings';
 import LoadingSpinner from '../components/LoadingSpinner';
 import TriStateSelect from '../components/TriStateSelect';
@@ -24,6 +24,7 @@ import { isLlmEnabled } from '../hooks/useLlmEnabled';
 import { IS_DEMO } from '../demo/flag';
 import { DemoExplainer } from '../components/DemoExplainer';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useAddOneOff } from '../hooks/useAddOneOff';
 import { pageHeader, pageTitle, cardTitle, subHeading } from '../components/pageStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
@@ -662,8 +663,7 @@ function AddFeed() {
       navigate(`/feeds/${feed.slug}`);
     },
   });
-  const addOneOffMutation = useMutation({
-    mutationFn: (url: string) => addOneOff(url),
+  const { mutation: addOneOffMutation, rejectedAsDisabled: oneOffRejected } = useAddOneOff({
     onSuccess: ({ feedSlug }) => {
       queryClient.invalidateQueries({ queryKey: ['feeds'] });
       queryClient.invalidateQueries({ queryKey: ['feed', feedSlug] });
@@ -672,7 +672,6 @@ function AddFeed() {
     },
   });
   const youtubeBusy = previewMutation.isPending || addYoutubeMutation.isPending || addOneOffMutation.isPending;
-  const oneOffRejected = addOneOffMutation.error instanceof YouTubeDisabledError;
   const oneOffDisabled = oneOffRejected || youtubePreview?.enabled === false;
   const showOneOffHelp = youtubeEnabled && !IS_DEMO && !oneOffDisabled;
   const youtubeBlocked = !youtubeEnabled || !!settingsError || oneOffDisabled;

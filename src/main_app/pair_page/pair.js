@@ -30,10 +30,7 @@
   }
 
   function clearFallback(card) {
-    var existingNote = card.querySelector('.copy-note');
-    if (existingNote) existingNote.remove();
-    var existingInput = card.querySelector('.fallback');
-    if (existingInput) existingInput.remove();
+    card.querySelectorAll('.copy-note, .fallback').forEach(function (el) { el.remove(); });
   }
 
   function showFallback(text, anchor) {

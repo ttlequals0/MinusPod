@@ -147,7 +147,7 @@ Key endpoints:
 - `POST /api/v1/settings/youtube/sb-user-id/generate` - Create and store a SponsorBlock private user ID for people without the browser extension. Returns 409 with `error: "configured"` whenever an ID is stored, and 409 with `error: "provider_crypto_unavailable"` when secret encryption is unavailable (10 per minute)
 - `POST /api/v1/youtube/preview` - Look up a channel, handle, playlist or video and matching RSS feeds. A watch link with a playlist returns the playlist and a separate `videoId`.
 - `POST /api/v1/youtube/one-offs` - Add a video to One-offs. A watch link with a playlist adds only the video. Both YouTube endpoints return `enabled: false` without a lookup when YouTube feeds are off.
-- `DELETE /api/v1/feeds/{slug}/episodes/{episode_id}` - Delete a local or One-offs episode and its files. If you get HTTP 202, retry after the upload or processing stops.
+- `DELETE /api/v1/feeds/{slug}/episodes/{episode_id}` - Delete a local or One-offs episode and its files. HTTP 202 means the episode is busy. A processing episode is told to stop, and the server deletes it when its processing or upload ends. No retry is needed.
 - `POST /api/v1/youtube/test-key` - Check a Data API key, or the stored one when `apiKey` is omitted
 - `POST /api/v1/youtube/cookies`, `DELETE /api/v1/youtube/cookies` - Save or remove the Netscape cookies file used by yt-dlp
 - `POST /api/v1/youtube/ytdlp/update` - Update the data-volume yt-dlp now (6 per hour)
@@ -161,7 +161,7 @@ Key endpoints:
   - The `selection` array contains `id`, `status`, `jobState`, `titleSkipped`, `descriptionSkipped` and `durationSkipped`. `episodes` is empty.
   - Pagination is ignored. Bulk actions still accept at most 500 episode IDs.
 - `POST /api/v1/feeds/{slug}/episodes/bulk` - Bulk episode actions (process, reprocess, reprocess_full, reprocess_llm, delete)
-  - On the One-offs feed, `delete` removes the files and the episode rows for every listed episode, whatever its status. An episode that is processing or uploading is reported in `skippedEpisodes` and not deleted.
+  - On the One-offs feed, `delete` removes the files and the episode rows for every listed episode, whatever its status. An episode that is processing or uploading is reported in `skippedEpisodes` with the reason `Deleting when processing stops`: a processing episode is told to stop, and the server deletes it when its processing or upload ends.
 - `GET /api/v1/feeds/{slug}/episodes/{id}` - Episode detail with ad markers, transcript, live `jobState` and processing-run statistics.
   - `episodeNumber` and `seasonNumber` are the episode's `itunes:episode` and `itunes:season` on a subscribed feed, or the values you set on a local feed. Each is `null` when there is none.
   - A marker whose pattern still exists carries `patternAudioState`: `active`, `off` or `none`, the state of that pattern's audio fingerprint.

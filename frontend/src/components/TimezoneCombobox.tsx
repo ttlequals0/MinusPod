@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useComboboxNav } from '../hooks/useComboboxNav';
+import { selectedIndex, useComboboxNav } from '../hooks/useComboboxNav';
 import { inputBase } from './fieldStyles';
 import { listTimezones } from '../utils/timezones';
 
@@ -16,11 +16,8 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '_');
 
 function TimezoneCombobox({ id, value, onChange, describedBy, disabled = false, className = '' }: TimezoneComboboxProps) {
   const zones = useMemo(() => listTimezones(), []);
-  const selectedIndex = useMemo(() => {
-    const idx = zones.indexOf(value);
-    return idx >= 0 ? idx : 0;
-  }, [zones, value]);
-  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown } = useComboboxNav(selectedIndex);
+  const initialIndex = useMemo(() => selectedIndex(zones, (z) => z === value), [zones, value]);
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown } = useComboboxNav(initialIndex);
 
   const options = useMemo(() => {
     const q = norm(query);

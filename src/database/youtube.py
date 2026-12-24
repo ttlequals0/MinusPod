@@ -114,8 +114,8 @@ class YouTubeMixin:
 
     def release_recheck_markers(self, slug: str, episode_id: str, *, failed_queue_pk=None) -> bool:
         """Clear the pending re-check markers and un-see exactly their UUIDs so the next check cuts them; one transaction."""
-        db_id = failed_queue_pk or self._get_episode_db_id(slug, episode_id)
-        if not db_id:
+        db_id = failed_queue_pk if failed_queue_pk is not None else self._get_episode_db_id(slug, episode_id)
+        if db_id is None:
             return False
         with self.transaction(immediate=True) as conn:
             if failed_queue_pk is not None:

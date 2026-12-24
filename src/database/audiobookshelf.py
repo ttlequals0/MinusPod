@@ -51,19 +51,22 @@ class AudiobookshelfMixin:
             conn.execute("DELETE FROM abs_pushed")
             conn.execute("DELETE FROM abs_pending_trims")
 
+    @staticmethod
+    def _insert_pushed(conn, slug: str, episode_ids: list[str], pushed_at: str, sent_slug=None) -> None:
+        conn.executemany(
+            "INSERT OR IGNORE INTO abs_pushed (slug, episode_id, pushed_at, sent_slug) VALUES (?, ?, ?, ?)",
+            [(slug, episode_id, pushed_at, sent_slug) for episode_id in episode_ids])
+
     def abs_record_existing(self, slug: str, episode_ids: list[str]) -> None:
         """Skip future uploads without granting permission to trim these episodes."""
         now = utc_now_iso()
         with self.transaction(immediate=True) as conn:
-            conn.executemany("INSERT OR IGNORE INTO abs_pushed (slug, episode_id, pushed_at) VALUES (?, ?, ?)",
-                             [(slug, episode_id, now) for episode_id in episode_ids])
+            self._insert_pushed(conn, slug, episode_ids, now)
 
     def abs_record_pushed(self, slug: str, episode_ids: list[str], trim: bool = False, *, sent_slug=None) -> None:
         now = utc_now_iso()
         with self.transaction(immediate=True) as conn:
-            conn.executemany(
-                "INSERT OR IGNORE INTO abs_pushed (slug, episode_id, pushed_at, sent_slug) VALUES (?, ?, ?, ?)",
-                [(slug, episode_id, now, sent_slug or slug) for episode_id in episode_ids])
+            self._insert_pushed(conn, slug, episode_ids, now, sent_slug or slug)
             if trim:
                 row = conn.execute("SELECT episode_ids FROM abs_pending_trims WHERE slug = ?", (slug,)).fetchone()
                 delivered = sorted({*(json.loads(row['episode_ids']) if row else ()), *episode_ids})

@@ -44,6 +44,9 @@ HOLD_SINCE_KEY = 'rate_limit_hold_since'
 # Manual caps clear only by time; completion-probing them would burn the
 # very quota they protect (see _probe_rate_limit).
 HOLD_MANUAL_KEY = 'rate_limit_hold_manual'
+# Which manual cap (rpm, tpm, rpd) set the hold's reset; lets the tick re-check only that cap.
+HOLD_CAP_KEY = 'rate_limit_hold_cap'
+MANUAL_CAPS = ('rpm', 'tpm', 'rpd')
 RATE_LIMIT_PROBE_AT_KEY = 'rate_limit_probe_at'
 
 # Why a job is not admitted, as reported by the queue admission explanation.
@@ -125,6 +128,10 @@ def _hold_manual_key(provider_key: str | None) -> str:
     return HOLD_MANUAL_KEY if provider_key is None else f'{HOLD_MANUAL_KEY}:{provider_key}'
 
 
+def _hold_cap_key(provider_key: str | None) -> str:
+    return HOLD_CAP_KEY if provider_key is None else f'{HOLD_CAP_KEY}:{provider_key}'
+
+
 def _probe_at_key(provider_key: str | None) -> str:
     """Probe cadence stamp for one marker: one provider's probe must not
     silence another's."""
@@ -182,7 +189,8 @@ def get_hold_until(db, provider_key: str | None = None) -> str | None:
 
 def record_hold_until(db, provider_key: str | None, retry_at_iso: str,
                       *, credential_slot: str = 'primary',
-                      force: bool = False, manual: bool = False) -> tuple[str, bool]:
+                      force: bool = False, manual: bool = False,
+                      cap: str | None = None) -> tuple[str, bool]:
     """Stamp (provider_key, credential_slot)'s pause marker, keeping the later reset.
 
     A second 429 can extend an active pause but never cut it short. Returns
@@ -191,6 +199,7 @@ def record_hold_until(db, provider_key: str | None, retry_at_iso: str,
 
     force=True (probe re-stamps) skips the "later wins" guard: the probe's
     fresher read may pull the release closer.
+    cap names the manual cap (rpm, tpm, rpd) behind a manual hold.
     """
     key_suffix = _slot_key(provider_key, credential_slot) if provider_key is not None else None
     until_key = _hold_until_key(key_suffix)
@@ -206,8 +215,13 @@ def record_hold_until(db, provider_key: str | None, retry_at_iso: str,
     # flag so the probe can resume: it is now genuine provider throttling.
     if manual:
         db.set_setting(_hold_manual_key(key_suffix), 'true')
+        if cap:
+            db.set_setting(_hold_cap_key(key_suffix), cap)
+        else:
+            db.clear_setting(_hold_cap_key(key_suffix))
     else:
         db.clear_setting(_hold_manual_key(key_suffix))
+        db.clear_setting(_hold_cap_key(key_suffix))
     return retry_at_iso, started
 
 
@@ -221,9 +235,10 @@ def clear_hold(db, provider_key: str | None = None) -> str | None:
 
 
 def _clear_hold_companions(db, provider_key: str | None) -> None:
-    """Drop the start stamp, manual flag and probe cadence stamp that go with a pause marker."""
+    """Drop the start stamp, manual flag, tripped cap and probe cadence stamp that go with a pause marker."""
     db.clear_setting(_hold_since_key(provider_key))
     db.clear_setting(_hold_manual_key(provider_key))
+    db.clear_setting(_hold_cap_key(provider_key))
     db.clear_setting(_probe_at_key(provider_key))
 
 
@@ -422,6 +437,10 @@ def _tick_one(db, provider_key: str | None) -> None:
             return
         # An in-flight reservation can finalize as a rejection. Check the ledger without probing.
         provider, slot = _split_suffix(provider_key)
+        cap = _hold_cap(db, provider_key)
+        # Cheap path while the stored cap still trips; else one full check, since another cap may now hold it.
+        if cap and _tripped_cap_reset(db, provider, slot, only=cap).reset is not None:
+            return
         if evaluate_provider_rate_limit(db, provider, slot) is not None:
             return
     cleared, held_since = clear_hold_if_unchanged(db, hold_until, provider_key)
@@ -581,8 +600,8 @@ def try_reserve_provider_request(db, provider_key: str,
     if result['attempt_id'] is None:
         reset_at = _cap_reset(result['blocked'], result['oldest'], caps)
         if result['blocked'] == 'rpd' and _short_wait(reset_at) is not None:
-            # A minute window can extend past midnight.
-            latest = _tripped_cap_reset(db, provider_key, credential_slot).reset
+            # A minute window can extend past midnight; the daily cap just tripped and is already in reset_at.
+            latest = _tripped_cap_reset(db, provider_key, credential_slot, check_daily=False).reset
             if latest is not None:
                 reset_at = max(reset_at, _capped_reset(latest))
     return {'attempt_id': result['attempt_id'], 'blocked': result['blocked'],
@@ -593,7 +612,8 @@ def hold_for_manual_cap(db, provider_key: str, credential_slot: str,
                         blocked: str, reset_iso: str) -> str:
     """Pause (provider_key, credential_slot) until a refused cap resets; returns hold_until."""
     hold_until, started = record_hold_until(
-        db, provider_key, reset_iso, credential_slot=credential_slot, manual=True)
+        db, provider_key, reset_iso, credential_slot=credential_slot, manual=True,
+        cap=blocked if blocked in MANUAL_CAPS else None)
     if started:
         logger.warning(f"Manual rate limit ({blocked}): paused "
                        f"{provider_key}:{credential_slot} until {hold_until}")
@@ -629,35 +649,51 @@ def reserve_provider_request(db, provider_key: str,
 class _TrippedCaps(NamedTuple):
     reset: datetime | None
     daily: bool
+    cap: str | None = None
 
 
-def _tripped_cap_reset(db, provider_key: str, credential_slot: str) -> _TrippedCaps:
-    """Latest reset among tripped manual caps (None if none), and whether the daily cap tripped."""
+def _tripped_cap_reset(db, provider_key: str, credential_slot: str, *,
+                       check_daily: bool = True, only: str | None = None) -> _TrippedCaps:
+    """Latest reset among tripped manual caps (None if none), whether the daily cap tripped, and the cap behind the reset.
+
+    only restricts the check to one cap (rpm, tpm or rpd) so a hold tick skips the other queries.
+    """
     caps = manual_rate_limit_caps(credential_slot)
     rpm, rpd, tpm = caps['rpm'], caps['rpd'], caps['tpm']
+    if not check_daily:
+        rpd = 0
+    if only:
+        rpm, rpd, tpm = (rpm if only == 'rpm' else 0, rpd if only == 'rpd' else 0,
+                         tpm if only == 'tpm' else 0)
     if rpm <= 0 and rpd <= 0 and tpm <= 0:
         return _TrippedCaps(None, False)
     now = utc_now()
     minute_since = caps['minute_since']
     reset = None
     daily = False
+    cap = None
     if rpm > 0:
         if db.count_recent_llm_attempts(provider_key, credential_slot, minute_since) >= rpm:
             oldest = db.oldest_recent_llm_attempt(provider_key, credential_slot, minute_since)
             oldest_dt = parse_iso_utc(oldest) if oldest else now
             reset = oldest_dt + timedelta(seconds=60)
+            cap = 'rpm'
     if tpm > 0:
         if db.sum_recent_llm_tokens(provider_key, credential_slot, minute_since) >= tpm:
             oldest = db.oldest_recent_llm_token_attempt(provider_key, credential_slot, minute_since)
             oldest_dt = parse_iso_utc(oldest) if oldest else now
             tpm_reset = oldest_dt + timedelta(seconds=60)
+            if reset is None or tpm_reset > reset:
+                cap = 'tpm'
             reset = max(reset, tpm_reset) if reset is not None else tpm_reset
     if rpd > 0:
         if db.count_daily_llm_requests(provider_key, credential_slot, caps['day_since']) >= rpd:
             daily = True
             day_reset = caps['day_reset_at']
+            if reset is None or day_reset > reset:
+                cap = 'rpd'
             reset = max(reset, day_reset) if reset is not None else day_reset
-    return _TrippedCaps(reset, daily)
+    return _TrippedCaps(reset, daily, cap)
 
 
 def evaluate_provider_rate_limit(db, provider_key: str,
@@ -678,14 +714,15 @@ def enforce_provider_rate_limit(db, provider_key: str,
     A short per-minute refusal records nothing and returns None: the dispatch waits it out in place.
     Uses the same marker as a 429 hold; independent of the 429-hold toggle.
     """
-    reset, daily = _tripped_cap_reset(db, provider_key, credential_slot)
+    reset, daily, cap = _tripped_cap_reset(db, provider_key, credential_slot)
     if reset is None:
         return None
     reset = _capped_reset(reset)
     if not daily and _short_wait(reset) is not None:
         return None
     hold_until, started = record_hold_until(
-        db, provider_key, reset.strftime(ISO_FORMAT), credential_slot=credential_slot, manual=True)
+        db, provider_key, reset.strftime(ISO_FORMAT), credential_slot=credential_slot, manual=True,
+        cap=cap)
     if started:
         logger.warning(f"Manual rate limit: paused {provider_key}:{credential_slot} "
                        f"until {hold_until}")
@@ -931,6 +968,15 @@ def _probe_due(db, suffix: str | None, minutes: int) -> bool:
     last_probe_at = parse_iso_utc(db.get_setting(_probe_at_key(suffix)))
     return not (last_probe_at
                 and (utc_now() - last_probe_at).total_seconds() < minutes * 60)
+
+
+def _hold_cap(db, suffix: str | None) -> str | None:
+    """The manual cap stored with suffix's hold, or None for an older hold or a failed read."""
+    try:
+        cap = db.get_setting(_hold_cap_key(suffix))
+    except Exception:
+        return None
+    return cap if cap in MANUAL_CAPS else None
 
 
 def _hold_is_manual(db, suffix: str | None) -> bool:

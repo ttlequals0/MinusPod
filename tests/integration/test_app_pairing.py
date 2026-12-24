@@ -129,6 +129,12 @@ def test_unknown_token_is_404_everywhere(client):
     assert client.get('/pair/short').status_code == 404
 
 
+def test_live_token_conditional_request_stays_304(client):
+    token = _mint(client)['token']
+    etag = client.get(f'/pair/{token}').headers['ETag']
+    assert client.get(f'/pair/{token}', headers={'If-None-Match': etag}).status_code == 304
+
+
 def test_expired_token_is_404_everywhere(client, monkeypatch):
     token = _mint(client)['token']
     assert client.get(f'/pair/{token}').status_code == 200

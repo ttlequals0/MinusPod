@@ -37,6 +37,9 @@ export interface Feed {
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
   feedType?: 'subscribed' | 'local' | 'recents' | 'youtube';
+  // Server-declared delete rules; absent on older backends.
+  ownsEpisodeRows?: boolean;
+  bulkDeleteRemovesEpisodes?: boolean;
   youtubeSourceKind?: 'playlist' | 'channel' | 'video' | 'oneoff' | null;
   // Set only on the one-offs feed.
   prefixTitlesWithChannel?: boolean | null;

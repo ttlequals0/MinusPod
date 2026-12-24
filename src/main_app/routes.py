@@ -666,7 +666,8 @@ def register_routes(app):
         name_base = urlsplit(local_name_base_url() or '')
         connect = f"'self' {name_base.scheme}://{name_base.netloc}" if name_base.netloc else "'self'"
         response = send_from_directory(PAIR_PAGE_DIR, 'index.html', max_age=0)
-        response.status_code = 200 if live_token_expiry(db, token) is not None else 404
+        if response.status_code == 200 and live_token_expiry(db, token) is None:
+            response.status_code = 404
         response.headers.update(PRIVATE_HEADERS)
         response.headers['Content-Security-Policy'] = (
             f"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {connect}; "

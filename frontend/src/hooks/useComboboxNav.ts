@@ -6,6 +6,11 @@ interface KeyOptions {
   onEnter: (highlight: number) => void;
 }
 
+export function selectedIndex<T>(options: readonly T[], isSelected: (o: T) => boolean) {
+  const idx = options.findIndex(isSelected);
+  return idx >= 0 ? idx : 0;
+}
+
 /** Open/query/highlight state, outside-click/blur close, scroll-into-view and list keyboard navigation. */
 export function useComboboxNav(initialHighlight = 0) {
   const listId = useId();
@@ -33,9 +38,15 @@ export function useComboboxNav(initialHighlight = 0) {
     setHighlight(0);
   }
 
+  const scrolledRef = useRef<Element | null>(null);
   useEffect(() => {
-    if (!open || !listRef.current) return;
+    if (!open || !listRef.current) {
+      scrolledRef.current = null;
+      return;
+    }
     const el = listRef.current.children[highlight] as HTMLElement | undefined;
+    if (el === scrolledRef.current) return;
+    scrolledRef.current = el ?? null;
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [highlight, open, query]);
 

@@ -135,7 +135,7 @@ def add_one_off():
     now = utc_now()
     uploaded = parse_iso_utc(episode.get('published')) or now
     episode['published'] = now.isoformat()
-    inserted = db.bulk_upsert_discovered_episodes(ONEOFFS_SLUG, [episode], match_title_and_date=False)
+    inserted = db.bulk_upsert_discovered_episodes(ONEOFFS_SLUG, [episode], match_title_and_date=False, insert_only=True)
     resolved = yt_settings.resolve_feed(db, podcast)
     watch.schedule_new_episode(db, ONEOFFS_SLUG, episode_id, resolved, uploaded, podcast)
     row = db.get_episode(ONEOFFS_SLUG, episode_id)

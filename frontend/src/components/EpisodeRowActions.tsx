@@ -99,7 +99,7 @@ function EpisodeRowActions({
     mutationFn: () => deleteFeedEpisode(feedSlug, episodeId),
     onSuccess: ({ pending }) => {
       if (pending) {
-        setDeleteStatus('When processing stops, choose Delete again.');
+        setDeleteStatus('The episode will be deleted once its running job stops.');
         return;
       }
       finishDelete('Episode deleted.');

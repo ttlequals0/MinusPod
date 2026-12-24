@@ -50,7 +50,7 @@ describe('FeedListItem artwork link', () => {
     const { container, rerender } = renderItem(makeFeed({
       remoteFeedUrl: 'https://relay.example.com/t/example-podcast/feed.xml?key=abc',
     }));
-    expect((container.firstChild as HTMLElement).className).toContain('flex-col');
+    expect((container.firstChild as HTMLElement).className).toContain('flex-wrap');
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
 
     rerender(

@@ -72,7 +72,8 @@ from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
 from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
-                               is_oneoffs_feed, is_recents_feed, oneoffs_title_prefix_enabled, is_youtube_feed, recents_cutoff)
+                               is_oneoffs_feed, is_recents_feed, oneoffs_title_prefix_enabled,
+                               owns_episode_rows, bulk_delete_removes_episodes, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
 from youtube import settings as yt_settings, urls as yt_urls
@@ -939,6 +940,8 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
     return {
         'slug': podcast['slug'],
         'feedType': podcast.get('feed_type', 'subscribed'),
+        'ownsEpisodeRows': owns_episode_rows(podcast),
+        'bulkDeleteRemovesEpisodes': bulk_delete_removes_episodes(podcast),
         'audiobookshelfSyncExcluded': bool(podcast.get('abs_sync_excluded')),
         'title': podcast['title'] or podcast['slug'],
         'titleOverride': podcast.get('title_override'),

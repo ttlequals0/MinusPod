@@ -61,6 +61,11 @@ export function describeError(err, noun) {
   return { headline: subject, detail: err.message ? `${statusText} ${err.message}` : statusText };
 }
 
+export function describeErrorText(err, noun) {
+  const { headline, detail } = describeError(err, noun);
+  return detail ? `${headline} ${detail}` : headline;
+}
+
 export const session = () => call('GET', '/api/session');
 export const login = (password) => call('POST', '/api/login', { password });
 export const logout = () => call('POST', '/api/logout');

@@ -13880,8 +13880,10 @@ paths:
         transcript, including those that only have a publisher transcript.
         On the YouTube One-offs feed, `delete` removes the files and the episode
         rows for every listed episode in one request, whatever its status. An
-        episode that is processing or uploading is skipped, and a processing
-        episode is also told to stop.
+        episode that is processing or uploading is listed in `skippedEpisodes`
+        with the reason `Deleting when processing stops`. A processing episode
+        is told to stop, and the server deletes it when its processing or upload
+        ends.
       operationId: bulkEpisodeAction
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -19867,6 +19869,12 @@ components:
         prefixTitlesWithChannel:
           type: [boolean, 'null']
           description: One-offs feed only. Whether each served episode title starts with its channel name. Null on every other feed.
+        ownsEpisodeRows:
+          type: boolean
+          description: True for a local feed and the One-offs feed. Their episodes are deleted with their files and rows through DELETE on the episode; on other feeds a delete is not offered.
+        bulkDeleteRemovesEpisodes:
+          type: boolean
+          description: True when the bulk `delete` action removes the files and the rows (the One-offs feed). On other feeds it only resets episodes to discovered.
         youtubeSourceUrl:
           type: [string, 'null']
           format: uri
