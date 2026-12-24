@@ -9,8 +9,8 @@ from config import ENV_BACKED_SETTINGS, resolve_env_backed_default
 from database import Database
 
 _CANDIDATES = ('2', '3', '7', '5', '10', '0', '1', '4', 'true', 'false', '128k', '192k', 'bottom-left', 'top-right',
-               'nothing', 'redetect', 'debug', 'info', 'warning', 'openai-compatible', 'ollama',
-               'ExampleAgent/1.0', 'OtherAgent/2.0')
+               '96k', 'nothing', 'redetect', 'debug', 'info', 'warning', 'openai-compatible', 'ollama',
+               'ExampleAgent/1.0', 'OtherAgent/2.0', '64k', '60', '120')
 _NEW_KEYS = {'gpu_transcribe_max_concurrent', 'whisper_device'}
 
 

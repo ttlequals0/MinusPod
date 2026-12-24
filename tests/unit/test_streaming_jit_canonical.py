@@ -114,7 +114,6 @@ def test_head_before_processing_reports_the_declared_contract_without_starting_a
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
                       title='Episode', status='discovered')
     db.set_setting('stream_jit_enabled', 'true')
-    db.set_setting('stream_download_mode', 'declared')
     ep_data = {'id': EPISODE, 'url': f'local://{EPISODE}', 'title': 'Episode',
                'description': None, 'artwork_url': None, 'published': None,
                'rss_duration': 120.0, 'enclosure_length': 1_000_000}
@@ -543,7 +542,6 @@ def test_feed_builder_uses_the_declared_length_for_an_unprocessed_episode():
                       feed_type='subscribed', title='Example')
     db.update_podcast(SLUG, only_expose_processed_episodes=0)
     db.set_setting('stream_jit_enabled', 'true')
-    db.set_setting('stream_download_mode', 'declared')
     db.set_setting('stream_bitrate', '64k')
     db.set_setting('only_expose_processed_default', 'false')
     parser = RSSParser()

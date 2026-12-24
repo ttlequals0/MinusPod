@@ -891,10 +891,6 @@ def register_routes(app):
         import main_app.routes as _routes
         from main_app.processing import start_background_processing
 
-        def declared_mode():
-            return (streaming_jit._tunable(db, 'stream_download_mode')
-                    or 'declared') == 'declared'
-
         def jit_eligible():
             return (streaming_jit.streaming_enabled(db)
                     and not is_youtube_feed(podcast)
@@ -902,16 +898,13 @@ def register_routes(app):
 
         def jit_hold_response(ep_data=None, persist=True):
             """Serve the canonical JIT byte layout, holding until the bytes exist."""
-            total = None
-            identity = None
-            if declared_mode():
-                identity = streaming_jit.canonical_identity(
-                    storage, db, slug, episode_id, episode=episode,
-                    duration_hint=((ep_data or {}).get('rss_duration')
-                                   or (episode or {}).get('rss_duration')),
-                    source_length=(ep_data or {}).get('enclosure_length'),
-                    persist=persist)
-                total = identity.get('declared_size')
+            identity = streaming_jit.canonical_identity(
+                storage, db, slug, episode_id, episode=episode,
+                duration_hint=((ep_data or {}).get('rss_duration')
+                               or (episode or {}).get('rss_duration')),
+                source_length=(ep_data or {}).get('enclosure_length'),
+                persist=persist)
+            total = identity.get('declared_size')
             if total:
                 headers = {'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes'}
                 etag = identity.get('etag')
@@ -1153,25 +1146,26 @@ def register_routes(app):
         # classic path.
         if (streaming_jit.streaming_enabled(db)
                 and not is_youtube_feed(podcast)
+                and not is_culvert_request()
                 and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH):
             # The play is user intent: mark it so the drainer honours the
             # queued row even when auto-process is paused or off.
             db.upsert_episode(slug, episode_id, reprocess_mode='streaming',
                               reprocess_requested_at=utc_now_iso(),
                               reprocess_source=REPROCESS_SOURCE_JIT)
-            if declared_mode():
-                streaming_jit.canonical_identity(
-                    storage, db, slug, episode_id, episode=episode,
-                    duration_hint=(ep_data.get('rss_duration')
-                                   or (episode or {}).get('rss_duration')),
-                    source_length=ep_data.get('enclosure_length'))
+            streaming_jit.canonical_identity(
+                storage, db, slug, episode_id, episode=episode,
+                duration_hint=(ep_data.get('rss_duration')
+                               or (episode or {}).get('rss_duration')),
+                source_length=ep_data.get('enclosure_length'))
             stream_started, stream_reason = start_background_processing(
                 slug, episode_id, original_url, episode_title, podcast_name,
                 episode_description, episode_artwork_url,
                 published_at=ep_data.get('published'))
-            # Started runs write cut audio to the stream file; queue-busy runs
-            # are enqueued and claimed by the drainer into the same pipeline.
-            if stream_started or stream_reason.startswith('queue_busy'):
+            # A started run writes cut audio to the stream file and this
+            # request holds; a queue-busy start leaves the episode queued and
+            # returns today's 503 rather than holding with nothing to serve.
+            if stream_started or streaming_jit.stream_pending(storage, db, slug, episode_id):
                 return jit_hold_response(ep_data)
             # Paused/schedule refusals keep the stamp for the next drainer pass
             # and fall through to the classic refusal handling below.

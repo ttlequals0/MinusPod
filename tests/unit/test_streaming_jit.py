@@ -243,39 +243,6 @@ def test_pad_stream_file_refuses_to_exceed_the_declared_size(temp_dir):
         streaming_jit.pad_stream_file(path, 4)
 
 
-def test_publish_copies_the_padded_file_and_keeps_the_manifest_identity(temp_db, storage):
-    slug, eid = 'pubjit', 'abcdef123456'
-    temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
-    temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}',
-                           title='Episode', status='processing')
-    out_path, manifest_path = streaming_jit.stream_paths(storage, slug, eid)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(b'audio')
-    declared = len(b'audio') + 4096
-    streaming_jit.pad_stream_file(out_path, declared)
-    out_bytes = open(out_path, 'rb').read()
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'done', 'done': True, 'declared_size': declared,
-        'publish_version': 1, 'started_at_ts': 1700000000.0,
-    })
-
-    streaming_jit._publish_stream_cut(
-        storage, temp_db, slug, eid, out_path, 120.0, 10.0, 1)
-
-    episode = temp_db.get_episode(slug, eid)
-    published_path = storage.get_episode_path(slug, eid, version=1)
-    manifest = streaming_jit._read_manifest(manifest_path)
-    assert episode['status'] == 'processed'
-    assert episode['processed_version'] == 1
-    assert episode['processed_size_bytes'] == declared
-    assert published_path.stat().st_size == declared
-    assert published_path.read_bytes() == out_bytes
-    assert manifest['published_version'] == 1
-    # The streamed file duplicates the published cut: removed at publish.
-    assert not out_path.exists()
-    assert manifest_path.exists()
-
-
 def test_pad_stream_file_is_exact_for_every_small_gap(temp_dir):
     original = b'audio-bytes'
     for gap in range(0, 301):
@@ -347,40 +314,34 @@ def test_hold_generator_generator_exit_leaves_the_stream_and_manifest_intact(tem
     assert rest == b'chunk-two-'
 
 
-def test_mid_read_publish_copy_does_not_change_the_live_generator(temp_db, storage):
-    slug, eid = 'midread', 'abcdef123456'
-    temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
-    temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}',
-                           title='Episode', status='processing')
-    out_path, manifest_path = streaming_jit.stream_paths(storage, slug, eid)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    canonical = b'A' * 2000 + b'B' * 2096
-    out_path.write_bytes(canonical[:100])
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'streaming', 'done': False, 'declared_size': len(canonical),
-        'publish_version': 1, 'started_at_ts': 1700000000.0,
-    })
-    generator = streaming_jit.stream_hold_generator(
-        storage, temp_db, slug, eid, start=0, end=len(canonical) - 1,
-        declared_size=len(canonical))
-    first = next(generator)
-    assert first == canonical[:100]
+def test_hold_generator_closes_after_the_listener_stall(temp_dir, monkeypatch):
+    """A connected client that stops reading has its response closed."""
+    out, manifest = _hold_with_paths(temp_dir)
+    with open(out, 'wb') as f:
+        f.write(b'chunk-one-')
+    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': False})
+    monkeypatch.setattr(streaming_jit, 'LISTENER_STALL_SECONDS', 0.2)
+    with mock.patch.object(streaming_jit, 'stream_paths',
+                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
+        generator = streaming_jit.stream_hold_generator(None, None, temp_dir, 'eid')
+        assert next(generator)
+        started = time.monotonic()
+        rest = b''.join(generator)
+        assert rest == b''
+        assert time.monotonic() - started < 5
 
-    out_path.write_bytes(canonical)
-    streaming_jit._publish_stream_cut(
-        storage, temp_db, slug, eid, out_path, 60.0, 0.0, 0)
-    streaming_jit._update_manifest(manifest_path, state='done', done=True)
-    # Publishing removes the (now duplicate) stream file; the open hold ends
-    # cleanly and the player reconnects, resuming from its offset on the
-    # published copy through the route fallback.
-    rest = b''.join(generator)
-    served = first + rest
-    assert canonical.startswith(served) and len(served) < len(canonical)
-    fallback = streaming_jit.published_stream_fallback(
-        storage, slug, eid, streaming_jit._read_manifest(manifest_path))
-    resumed_path, _ = fallback
-    resumed = resumed_path.read_bytes()[len(served):]
-    assert served + resumed == canonical
+
+def test_hold_generator_reports_listener_progress(temp_dir):
+    out, manifest = _hold_with_paths(temp_dir)
+    with open(out, 'wb') as f:
+        f.write(b'chunk-one-chunk-two-')
+    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': True})
+    with mock.patch.object(streaming_jit, 'stream_paths',
+                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
+        list(streaming_jit.stream_hold_generator(None, None, temp_dir, 'eid'))
+    state = streaming_jit._furthest_listener(temp_dir, 'eid')
+    assert state['listeners'] == 0
+    assert state['max_off'] == len(b'chunk-one-chunk-two-')
 
 
 def test_declared_size_handles_non_finite_duration():
@@ -431,12 +392,12 @@ def test_canonical_identity_caps_a_hostile_existing_declared_size(temp_dir):
 
 
 def _sweep_fixture(temp_db, storage, slug, eid, *, processed_at, version=1,
-                   declared=9, done=True, published_version=1,
+                   declared=9, done=True, status='processed',
                    processed_version=1):
     temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
     temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}',
                            title='Episode', status='processing')
-    temp_db.upsert_episode(slug, eid, status='processed',
+    temp_db.upsert_episode(slug, eid, status=status,
                            processed_at=processed_at,
                            processed_file=f'{eid}-v{version}.mp3',
                            processed_version=processed_version)
@@ -445,8 +406,6 @@ def _sweep_fixture(temp_db, storage, slug, eid, *, processed_at, version=1,
     out_path.write_bytes(b'x' * 9)
     manifest = {'state': 'done' if done else 'streaming', 'done': done,
                 'declared_size': declared}
-    if published_version:
-        manifest['published_version'] = published_version
     streaming_jit._write_manifest(manifest_path, manifest)
     (manifest_path.parent / f'{eid}-v{version}.mp3').write_bytes(b'x' * 9)
     part = manifest_path.parent / f'{eid}-stream-part.mp3'
@@ -454,7 +413,7 @@ def _sweep_fixture(temp_db, storage, slug, eid, *, processed_at, version=1,
     return out_path, manifest_path, part
 
 
-def test_sweep_removes_a_published_stream_file_after_the_grace(temp_db, storage):
+def test_sweep_removes_a_replaced_stream_file_after_the_grace(temp_db, storage):
     slug, eid = 'sweepon', 'aabbccddeeff'
     out_path, manifest_path, part = _sweep_fixture(
         temp_db, storage, slug, eid,
@@ -468,7 +427,6 @@ def test_sweep_removes_a_published_stream_file_after_the_grace(temp_db, storage)
     assert not out_path.exists()
     assert not part.exists()
     assert manifest_path.exists()
-    assert (manifest_path.parent / f'{eid}-v1.mp3').exists()
 
 
 def test_sweep_keeps_a_recent_stream_file(temp_db, storage):
@@ -488,36 +446,35 @@ def test_sweep_keeps_a_recent_stream_file(temp_db, storage):
     assert out_path.exists()
 
 
-def test_sweep_keeps_a_stream_file_whose_published_copy_is_absent(temp_db, storage):
+def test_sweep_keeps_a_stream_file_for_an_unprocessed_episode(temp_db, storage):
+    """The stream still serves the player until the normal run publishes."""
     slug, eid = 'sweepthree', 'aabbccddeeff'
     out_path, manifest_path, _ = _sweep_fixture(
         temp_db, storage, slug, eid,
-        processed_at='2026-01-01T00:00:00Z')
-    (manifest_path.parent / f'{eid}-v1.mp3').unlink()
+        processed_at='2026-01-01T00:00:00Z', status='processing')
 
-    streaming_jit.sweep_published_stream_files(
-        storage, temp_db, now=1800000000.0)
+    streaming_jit.sweep_published_stream_files(storage, temp_db, now=1800000000.0)
 
     assert out_path.exists()
 
 
-def test_sweep_keeps_an_unpublished_run(temp_db, storage):
+def test_sweep_keeps_an_active_run(temp_db, storage):
     slug, eid = 'sweepfour', 'aabbccddeeff'
     out_path, manifest_path, part = _sweep_fixture(
         temp_db, storage, slug, eid,
-        processed_at='2026-01-01T00:00:00Z', published_version=None)
+        processed_at='2026-01-01T00:00:00Z', done=False)
     os.utime(part, (1750000000.0, 1750000000.0))
 
     removed, _ = streaming_jit.sweep_published_stream_files(
         storage, temp_db, now=1800000000.0)
 
-    # The finished-but-unpublished stream file stays; only its stale
-    # chunk part goes.
-    assert removed == 1
+    # An active run owns every file, parts included.
+    assert removed == 0
     assert out_path.exists()
+    assert part.exists()
 
 
-def test_published_stream_fallback_serves_the_published_copy(temp_db, storage):
+def test_published_stream_fallback_serves_the_replaced_audio(temp_db, storage):
     slug, eid = 'sweepfive', 'aabbccddeeff'
     out_path, manifest_path, _ = _sweep_fixture(
         temp_db, storage, slug, eid,
@@ -525,13 +482,14 @@ def test_published_stream_fallback_serves_the_published_copy(temp_db, storage):
     manifest = streaming_jit._read_manifest(manifest_path)
 
     fallback = streaming_jit.published_stream_fallback(
-        storage, slug, eid, manifest)
+        storage, temp_db, slug, eid, manifest)
 
     assert fallback is not None
-    published_path, declared = fallback
+    published_path, size = fallback
     assert published_path.name == f'{eid}-v1.mp3'
-    assert declared == 9
-    # Without a published version there is no fallback.
-    streaming_jit._write_manifest(manifest_path, {'state': 'done', 'done': True})
+    assert size == 9
+    # Without a processed episode there is no fallback.
+    temp_db.upsert_episode(slug, eid, status='processing')
     assert streaming_jit.published_stream_fallback(
-        storage, slug, eid, streaming_jit._read_manifest(manifest_path)) is None
+        storage, temp_db, slug, eid,
+        streaming_jit._read_manifest(manifest_path)) is None

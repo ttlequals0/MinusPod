@@ -48,7 +48,7 @@ def streaming_audio_route(slug: str, episode_id: str):
     path, manifest_path = stream_paths(storage, slug, episode_id)
     manifest = _read_manifest(manifest_path)
     if not path.exists():
-        fallback = published_stream_fallback(storage, slug, episode_id,
+        fallback = published_stream_fallback(storage, db, slug, episode_id,
                                              manifest)
         if fallback is not None:
             published_path, declared = fallback

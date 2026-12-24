@@ -2857,13 +2857,6 @@ def _validate_stream_bitrate(value: str) -> bool:
     return value in STREAM_BITRATES
 
 
-STREAM_DOWNLOAD_MODES = ('chunked', 'declared')
-
-
-def _validate_stream_download_mode(value: str) -> bool:
-    return value in STREAM_DOWNLOAD_MODES
-
-
 def _validate_stream_first_chunk_seconds(value: str) -> bool:
     try:
         parsed = int(value)
@@ -3372,7 +3365,6 @@ ENV_BACKED_SETTINGS = (
     ('stream_bitrate', 'STREAM_BITRATE', STREAM_BITRATE_DEFAULT, _validate_stream_bitrate),
     ('stream_chunk_seconds', 'STREAM_CHUNK_SECONDS', str(STREAM_CHUNK_SECONDS_DEFAULT),
      _validate_stream_chunk_seconds),
-    ('stream_download_mode', 'STREAM_DOWNLOAD_MODE', 'declared', _validate_stream_download_mode),
     ('stream_first_chunk_seconds', 'STREAM_FIRST_CHUNK_SECONDS', '30',
      _validate_stream_first_chunk_seconds),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),

@@ -1074,9 +1074,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
         import streaming_jit
         if (streaming_jit.streaming_enabled(db)
                 and not is_youtube_feed(podcast)
-                and not podcast.get('passthrough_enabled')
-                and (streaming_jit._tunable(db, 'stream_download_mode')
-                     or 'declared') == 'declared'):
+                and not podcast.get('passthrough_enabled')):
             bitrate = streaming_jit._tunable(db, 'stream_bitrate')
             declared_cap = streaming_jit.declared_size_cap_bytes()
             declared_sizes = {}

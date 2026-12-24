@@ -542,10 +542,6 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         env_backed=True, seeded=True, resettable=False,
         payload_key='streamChunkSeconds',
         payload_factory=lambda: int(resolve_env_backed_default('stream_chunk_seconds'))),
-    'stream_download_mode': SettingSpec(
-        env_backed=True, seeded=True, resettable=False,
-        payload_key=None,
-        payload_factory=lambda: resolve_env_backed_default('stream_download_mode')),
     'stream_first_chunk_seconds': SettingSpec(
         env_backed=True, seeded=True, resettable=False,
         payload_key='streamFirstChunkSeconds',
