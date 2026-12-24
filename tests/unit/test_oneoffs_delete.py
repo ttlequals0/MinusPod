@@ -243,7 +243,7 @@ def _end_marked_run(episode_id, *, cancel, slug=SLUG, clear_mark=False):
     queue = ProcessingQueue()
     run_id = queue.acquire(slug, episode_id)
     assert run_id
-    _db().mark_episodes_for_deletion(slug, [episode_id])
+    _db().mark_episodes_for_deletion(slug, [episode_id], removes_row=True)
 
     def body(*args, **kwargs):
         if clear_mark:
@@ -295,7 +295,7 @@ def test_requested_delete_hook_swallows_and_logs_errors(client, caplog):
     from api.episode_delete import complete_requested_delete
     from api import get_storage
     episode_id = _add_processed(client)
-    _db().mark_episodes_for_deletion(SLUG, [episode_id])
+    _db().mark_episodes_for_deletion(SLUG, [episode_id], removes_row=True)
     with patch('api.episode_delete.finish_hard_delete', side_effect=RuntimeError('boom')):
         with caplog.at_level('ERROR'):
             assert complete_requested_delete(_db(), get_storage(), SLUG, episode_id) is False
@@ -313,10 +313,23 @@ def test_sweep_finishes_marks_left_idle_and_skips_active(client):
     queue = ProcessingQueue()
     run_id = queue.acquire(SLUG, busy)
     assert run_id
-    _db().mark_episodes_for_deletion(SLUG, [idle, busy])
+    _db().mark_episodes_for_deletion(SLUG, [idle, busy], removes_row=True)
     try:
         assert sweep_requested_deletes(_db(), get_storage()) == 1
     finally:
         queue.release(run_id, 'interrupted')
     assert _db().get_episode(SLUG, idle) is None
     assert _db().get_episode(SLUG, busy) is not None
+
+
+def test_generic_bulk_delete_keeps_a_pending_hard_mark_on_a_busy_episode(client):
+    _db().create_podcast('example-local', 'local://example-local', 'Local', feed_type='local')
+    try:
+        _db().upsert_episode('example-local', 'a1b2c3d4e5f6', title='Ep', status='failed')
+        _db().mark_episodes_for_deletion('example-local', ['a1b2c3d4e5f6'], removes_row=True)
+        resp = _bulk_delete(client, 'example-local', ['a1b2c3d4e5f6'])
+        assert resp.status_code == 200, resp.get_json()
+        episode = _db().get_episode('example-local', 'a1b2c3d4e5f6')
+        assert episode is not None and episode['deletion_requested_at'] is not None
+    finally:
+        _db().delete_podcast('example-local')

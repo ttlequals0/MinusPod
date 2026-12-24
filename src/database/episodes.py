@@ -2196,9 +2196,12 @@ class EpisodeMixin:
         freed_mb = freed_bytes / (1024 * 1024)
         return len(ids_to_reset), freed_mb
 
-    def mark_episodes_for_deletion(self, slug: str,
-                                   episode_ids: list[str]) -> dict[str, list[str]]:
-        """Persist deletion intent and report active processing or uploads."""
+    def mark_episodes_for_deletion(self, slug: str, episode_ids: list[str],
+                                   removes_row: bool = False) -> dict[str, list[str]]:
+        """Persist deletion intent and report active processing or uploads.
+
+        removes_row records a hard delete to finish later; a soft mark never downgrades a pending hard one.
+        """
         if not episode_ids:
             return {'processing': [], 'uploading': []}
         with self.transaction(immediate=True) as conn:
@@ -2210,10 +2213,12 @@ class EpisodeMixin:
             placeholders = ','.join('?' for _ in episode_ids)
             params = [podcast['id']] + list(episode_ids)
             conn.execute(  # noqa: S608
-                f"UPDATE episodes SET deletion_requested_at = "  # noqa: S608
+                f"UPDATE episodes SET deletion_removes_row = CASE WHEN ? THEN 1 "  # noqa: S608
+                f"WHEN deletion_requested_at IS NOT NULL AND deletion_removes_row = 1 THEN 1 ELSE NULL END, "
+                f"deletion_requested_at = "
                 f"COALESCE(deletion_requested_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
                 f"WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
-                params,
+                [1 if removes_row else 0] + params,
             )
             processing = conn.execute(  # noqa: S608
                 f"SELECT episode_id FROM processing_runs WHERE podcast_id = ? "  # noqa: S608
@@ -2233,8 +2238,9 @@ class EpisodeMixin:
             'uploading': [row['episode_id'] for row in uploading],
         }
 
-    def clear_episode_deletion_requests(self, slug: str,
-                                        episode_ids: list[str]) -> None:
+    def clear_episode_deletion_requests(self, slug: str, episode_ids: list[str],
+                                        soft_only: bool = False) -> None:
+        """Clear marks and hard intent; soft_only leaves rows carrying a hard mark alone."""
         if not episode_ids:
             return
         podcast = self.get_podcast_row(slug)
@@ -2242,15 +2248,16 @@ class EpisodeMixin:
             return
         placeholders = ','.join('?' for _ in episode_ids)
         self.get_connection().execute(  # noqa: S608
-            f"UPDATE episodes SET deletion_requested_at = NULL "  # noqa: S608
-            f"WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            f"UPDATE episodes SET deletion_requested_at = NULL, deletion_removes_row = NULL "  # noqa: S608
+            f"WHERE podcast_id = ? AND episode_id IN ({placeholders})"  # noqa: S608
+            f"{' AND deletion_removes_row IS NOT 1' if soft_only else ''}",
             [podcast['id']] + list(episode_ids),
         )
         self.get_connection().commit()
 
     _DELETE_READY_SQL = (
         "FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
-        "WHERE e.deletion_requested_at IS NOT NULL "
+        "WHERE e.deletion_requested_at IS NOT NULL AND e.deletion_removes_row = 1 "
         "AND NOT EXISTS (SELECT 1 FROM processing_runs r WHERE r.podcast_id = e.podcast_id "
         "AND r.episode_id = e.episode_id AND r.state IN ('running', 'cancel_requested')) "
         "AND NOT EXISTS (SELECT 1 FROM upload_reservations u WHERE u.podcast_id = e.podcast_id "
@@ -2272,6 +2279,24 @@ class EpisodeMixin:
             f"SELECT p.slug, e.episode_id {self._DELETE_READY_SQL}"
         ).fetchall()
         return [(row['slug'], row['episode_id']) for row in rows]
+
+    def clear_stale_soft_deletion_marks(self, max_age_seconds: int) -> int:
+        """Clear soft marks (no hard intent) older than max_age_seconds on idle episodes; deletes nothing."""
+        cutoff = (utc_now() - timedelta(seconds=max_age_seconds)).strftime(ISO_FORMAT)
+        conn = self.get_connection()
+        cursor = conn.execute(
+            "UPDATE episodes SET deletion_requested_at = NULL, deletion_removes_row = NULL "
+            "WHERE deletion_requested_at IS NOT NULL AND deletion_requested_at < ? "
+            "AND (deletion_removes_row IS NULL OR deletion_removes_row = 0) "
+            "AND NOT EXISTS (SELECT 1 FROM processing_runs r WHERE r.podcast_id = episodes.podcast_id "
+            "AND r.episode_id = episodes.episode_id AND r.state IN ('running', 'cancel_requested')) "
+            "AND NOT EXISTS (SELECT 1 FROM upload_reservations u WHERE u.podcast_id = episodes.podcast_id "
+            "AND u.scope = 'episode' AND u.target_key = episodes.episode_id "
+            "AND u.state IN ('reserved', 'prepared', 'publishing'))",
+            (cutoff,),
+        )
+        conn.commit()
+        return cursor.rowcount
 
     def delete_episode_rows(self, slug: str, episode_ids: list[str], storage) -> int:
         """Hard-delete episode rows (local and one-offs feeds), removing files first. Returns rows deleted.

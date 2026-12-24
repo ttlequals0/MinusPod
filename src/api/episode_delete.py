@@ -10,6 +10,9 @@ from youtube.feed import rebuild_youtube_feed
 
 logger = logging.getLogger('podcast.api')
 
+# A live soft bulk delete holds its marks for seconds.
+STALE_SOFT_MARK_SECONDS = 600
+
 
 def rebuild_feed(slug, podcast=None):
     """Rebuild a local or one-offs feed's RSS, then the recents feed."""
@@ -45,7 +48,13 @@ def complete_requested_delete(db, storage, slug, episode_id) -> bool:
 
 
 def sweep_requested_deletes(db, storage, skip=lambda slug, episode_id: False) -> int:
-    """Complete every requested delete whose episode is idle; skip() excludes live orphan threads."""
+    """Clear stale soft marks, then complete every requested delete whose episode is idle; skip() excludes live orphan threads."""
+    try:
+        cleared = db.clear_stale_soft_deletion_marks(STALE_SOFT_MARK_SECONDS)
+        if cleared:
+            logger.info("Cleared %d stale soft deletion mark(s)", cleared)
+    except Exception:
+        logger.exception("Could not clear stale soft deletion marks")
     done = 0
     for slug, episode_id in db.list_deletion_ready_episodes():
         if not skip(slug, episode_id) and complete_requested_delete(db, storage, slug, episode_id):

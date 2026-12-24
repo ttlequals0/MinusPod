@@ -408,7 +408,7 @@ def bulk_episode_action(slug):
         if eligible_ids:
             busy = set()
             try:
-                active = db.mark_episodes_for_deletion(slug, eligible_ids)
+                active = db.mark_episodes_for_deletion(slug, eligible_ids, removes_row=True)
                 busy = set(active['processing']) | set(active['uploading'])
                 cancel_failed = [episode_id for episode_id in active['processing']
                                  if not request_cancellation(slug, episode_id)]
@@ -463,7 +463,7 @@ def bulk_episode_action(slug):
                         from recents_feed import rebuild_recents_feed
                         rebuild_recents_feed()
                 finally:
-                    db.clear_episode_deletion_requests(slug, eligible_ids)
+                    db.clear_episode_deletion_requests(slug, eligible_ids, soft_only=True)
             except Exception as e:
                 logger.error(f"Bulk delete error for {slug}: {e}")
                 errors.append('bulk delete failed')

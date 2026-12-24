@@ -485,7 +485,7 @@ def delete_local_episode(slug, episode_id):
     if err:
         return err
 
-    active = db.mark_episodes_for_deletion(slug, [episode_id])
+    active = db.mark_episodes_for_deletion(slug, [episode_id], removes_row=True)
     if active['uploading']:
         return json_response({
             'message': 'Episode deletion is waiting for its upload to finish',
@@ -503,7 +503,7 @@ def delete_local_episode(slug, episode_id):
                 'episodeId': episode_id,
             }, 202)
 
-    active = db.mark_episodes_for_deletion(slug, [episode_id])
+    active = db.mark_episodes_for_deletion(slug, [episode_id], removes_row=True)
     if active['processing'] or active['uploading']:
         return json_response({
             'message': 'Episode deletion is waiting for active work to stop',

@@ -282,6 +282,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,
+    deletion_removes_row INTEGER,
     -- Per-episode pass-through override, issue #746.
     passthrough_enabled INTEGER,
     youtube_video_id TEXT,

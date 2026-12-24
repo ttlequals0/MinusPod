@@ -885,6 +885,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             episode_cols = self._get_table_columns(conn, 'episodes')
             self._add_column_if_missing(
                 conn, 'episodes', 'deletion_requested_at', 'TEXT', episode_cols)
+            self._add_column_if_missing(
+                conn, 'episodes', 'deletion_removes_row', 'INTEGER', episode_cols)
             for col, definition in (
                     ('quality_rating', 'INTEGER'),
                     ('quality_notes', 'TEXT'),
@@ -1054,7 +1056,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             "SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)
         ).fetchone()):
             conn.execute(
-                "UPDATE episodes SET deletion_requested_at = NULL WHERE deletion_requested_at IS NOT NULL"
+                "UPDATE episodes SET deletion_requested_at = NULL, deletion_removes_row = NULL "
+                "WHERE deletion_requested_at IS NOT NULL"
             )
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
             conn.commit()
