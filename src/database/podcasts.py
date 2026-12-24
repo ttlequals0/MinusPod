@@ -123,6 +123,15 @@ def is_youtube_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'youtube'
 
 
+# Built-in feed that collects pasted single-video links.
+ONEOFFS_SLUG = 'one-offs'
+ONEOFF_KIND = 'oneoff'
+
+
+def is_oneoffs_feed(podcast: dict | None) -> bool:
+    return is_youtube_feed(podcast) and podcast.get('youtube_source_kind') == ONEOFF_KIND
+
+
 def recents_cutoff(podcast: dict) -> str:
     """Membership starts on the day the row was created: a date-only string
     sorts before any timestamp of that day, so `published_at >= cutoff` works."""
@@ -573,7 +582,7 @@ class PodcastMixin:
                 'yt_probe_interval_minutes_override', 'yt_llm_fallback_override',
                 'yt_ceiling_llm_fallback_override',
                 'yt_llm_on_top_override', 'yt_captions_override', 'yt_hide_private_override',
-                'yt_transcribe_override',
+                'yt_transcribe_override', 'title_prefix_author',
             ):
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key in ('network_id_override', 'dai_platform_override')

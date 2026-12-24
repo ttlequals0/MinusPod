@@ -1972,8 +1972,8 @@ class EpisodeMixin:
                     itunes_explicit, item_extras, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
                     upstream_transcript_type, youtube_video_id, yt_metadata_at,
-                    content_encoded, itunes_summary, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                    content_encoded, itunes_summary, author, status)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
@@ -1995,7 +1995,8 @@ class EpisodeMixin:
                         WHEN COALESCE(episodes.content_encoded, '') = '' THEN excluded.content_encoded
                         WHEN {_UPSERT_CONTENT_HEALS} THEN NULL
                         ELSE episodes.content_encoded END,
-                    itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END
+                    itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END,
+                    author = COALESCE(episodes.author, excluded.author)
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
                       OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.season_number IS NOT COALESCE(excluded.season_number, episodes.season_number)
@@ -2014,7 +2015,8 @@ class EpisodeMixin:
                       OR episodes.youtube_video_id IS NOT COALESCE(episodes.youtube_video_id, excluded.youtube_video_id)
                       OR (COALESCE(episodes.content_encoded, '') = '' AND excluded.content_encoded IS NOT NULL)
                       OR ({_UPSERT_CONTENT_HEALS})
-                      OR (COALESCE(episodes.itunes_summary, '') = '' AND excluded.itunes_summary IS NOT NULL)""",  # noqa: S608
+                      OR (COALESCE(episodes.itunes_summary, '') = '' AND excluded.itunes_summary IS NOT NULL)
+                      OR (episodes.author IS NULL AND excluded.author IS NOT NULL)""",  # noqa: S608
                 (
                     podcast_id,
                     ep['id'],
@@ -2038,6 +2040,7 @@ class EpisodeMixin:
                     and ep.get('title') not in PLACEHOLDER_TITLES.values() else None,
                     ep.get('content_encoded') or None,
                     ep.get('itunes_summary') or None,
+                    ep.get('author') or None,
                 )
             )
             if ep['id'] not in existing_by_id:

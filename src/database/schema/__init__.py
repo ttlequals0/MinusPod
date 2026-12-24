@@ -473,6 +473,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Manual approval: set while a processed episode waits to be served.
             ('approval_pending_at', 'TEXT'),
             ('approved_at', 'TEXT'),
+            ('author', 'TEXT'),
         ]
         for col, definition in episodes_migrations:
             self._add_column_if_missing(conn, 'episodes', col, definition, ep_cols)
@@ -874,6 +875,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('yt_captions_override', 'INTEGER'),
             ('yt_hide_private_override', 'INTEGER'),
             ('yt_transcribe_override', 'INTEGER'),
+            ('title_prefix_author', 'INTEGER DEFAULT 1'),
         ]
         for col, definition in podcasts_migrations:
             self._add_column_if_missing(conn, 'podcasts', col, definition, pod_cols)
@@ -920,6 +922,8 @@ class SchemaMixin(DeferredUpgradeMixin):
                          "ON episodes(sb_state) WHERE sb_state IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_waiting "
                          "ON episodes(sb_state) WHERE sb_state IN ('waiting','probing')")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_pending_recut "
+                         "ON episodes(pending_recut_at) WHERE pending_recut_at IS NOT NULL")
             if 'approval_pending_at' in self._get_table_columns(conn, 'episodes'):
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_approval_pending "
                              "ON episodes(approval_pending_at) WHERE approval_pending_at IS NOT NULL")
