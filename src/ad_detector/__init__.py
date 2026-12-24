@@ -162,6 +162,7 @@ from .boundaries import (
     merge_same_sponsor_ads,
     merge_ads_across_short_content_gaps,
     deduplicate_window_ads,
+    _clip_estimated_keep,
     split_conflicting_action_span,
     effective_resolved_action,
     pattern_match_category_differs,
@@ -670,15 +671,15 @@ _HOLD_RELEASES = {
 
 def _fingerprint_owner_index(pending, idx, current, last, current_action, last_action, action_map):
     """Index of a later full fingerprint ad that overlaps a non-known remove and reaches into the keep before it."""
-    action = current_action
-    if action not in ('remove', 'beep') or is_known_ad(current) or not is_keep_like(last_action):
+    if (current_action not in ('remove', 'beep') or is_known_ad(current)
+            or not is_keep_like(last_action) or current['start'] >= last['end']):
         return None
     limit = min(current['end'], last['end'])
     for j in range(idx, len(pending)):
         cand = pending[j]
         if cand['start'] >= limit:
             return None
-        if (_full_fingerprint_match(cand) and effective_resolved_action(cand, action_map) == action
+        if (_full_fingerprint_match(cand) and effective_resolved_action(cand, action_map) == current_action
                 and ranges_overlap(current['start'], current['end'], cand['start'], cand['end'])):
             return j
     return None
@@ -3448,10 +3449,16 @@ class AdDetector:
                     owner_idx = _fingerprint_owner_index(
                         pending, idx, current, last, current_action, last_action, action_map)
                     if owner_idx is not None:
-                        # The fingerprint ad contests the keep first, so the weaker remove is not carved to a tail.
-                        pending.insert(idx - 1, pending.pop(owner_idx))
-                        idx -= 1
-                        continue
+                        owner = pending[owner_idx]
+                        # Only the measured part of the keep can displace the earlier removal.
+                        last = _clip_estimated_keep(last, last_action, owner, current_action)
+                        if owner['start'] < last['end'] and owner['end'] > last['start']:
+                            merged[-1] = _with_category_span(last)
+                            if current['start'] < owner['start']:
+                                pending[idx - 1] = carve_fragment(current, owner['start'], current['end'])
+                            pending.insert(idx - 1, pending.pop(owner_idx))
+                            idx -= 1
+                            continue
                     # Contested audio: never merge a keep-resolving marker into a
                     # remove-resolving one, and never let a nested shorter span (e.g.
                     # an intro/outro inside a remove match) collapse to nothing.

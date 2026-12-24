@@ -504,6 +504,12 @@ def test_differential_remove_does_not_leave_a_short_tail_of_the_fingerprint_ad()
 
 
 
+def test_differential_keeps_its_leading_edge_outside_the_measured_outro():
+    ads = [_estimated_outro(), _differential(2237.39, 2266.46), _fingerprint_ad(2238.1, 2265.54, 'Globex')]
+    merged = AdDetector.__new__(AdDetector)._merge_detection_results(ads, action_map=OUTRO_ACTIONS)
+    assert [(a['start'], a['end']) for a in merged] == [(2176.8, 2183.76), (2237.39, 2266.46)]
+
+
 def _measured_outro():
     outro = _estimated_outro()
     for key in ('span_estimated', 'text_start', 'text_end'):
@@ -535,6 +541,9 @@ def test_full_fingerprint_contests_the_measured_keep_before_a_later_starting_dif
     merged, removes, keeps = _merge_outro_case(_differential(2237.39, 2266.46))
 
     _assert_whole_and_disjoint(removes, keeps)
+    for ad in removes:
+        for core in ad.get('dai_core_spans', []):
+            assert ad['start'] <= core['start'] < core['end'] <= ad['end']
 
 
 @pytest.mark.parametrize('extra', [[], [_differential(2238.1, 2266.46)], [_differential(2240.0, 2266.46)]])

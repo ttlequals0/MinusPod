@@ -462,7 +462,6 @@ function EpisodeDetail() {
   const urlParams = useUrlParams(URL_PARAM_DEFAULTS);
   const focusSeconds = Number.parseFloat(urlParams.read('t'));
   const focusTime = Number.isFinite(focusSeconds) && focusSeconds >= 0 ? focusSeconds : undefined;
-  const clearRateParam = () => urlParams.write({ rate: '' });
   const [showEditor, setShowEditor] = useState(false);
   const [createModeRequested, setCreateModeRequested] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
@@ -840,7 +839,8 @@ function EpisodeDetail() {
   const sectionValues = sectionDefs.map((section) => section.value);
   const hashId = safeDecode(location.hash.slice(1));
   const hashSection = SECTION_HASHES[hashId];
-  const rateRequested = urlParams.read('rate') !== '';
+  const requestedRating = parseRateParam(urlParams.read('rate'));
+  const rateRequested = !!requestedRating;
   const activeSection = rateRequested && hasAdsSection ? 'ads'
     : sectionValues.includes(hashSection) ? hashSection
     : urlParams.readOneOf('section', sectionValues, sectionValues[0] ?? 'ads');
@@ -1295,8 +1295,8 @@ function EpisodeDetail() {
         slug={slug}
         episodeId={episodeId}
         rating={episode.rating}
-        requestedRating={parseRateParam(urlParams.read('rate'))}
-        onRequestedRatingHandled={clearRateParam}
+        requestedRating={requestedRating}
+        onRequestedRatingHandled={() => urlParams.write(hasAdsSection ? { rate: '', section: '' } : { rate: '' })}
         upvotesSponsorBlock={!!episode.sponsorBlock?.voteAllowed && hasVotableSponsorBlock}
       />
       {episode.sponsorBlock && (
