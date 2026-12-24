@@ -136,7 +136,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
     <div className="mb-6">
       <TabPanelCard
         title="YouTube"
-        subtitle="SponsorBlock, captions, transcription and listing options for this source."
+        subtitle={isOneOffs ? 'Episode titles, SponsorBlock, captions and transcription.' : 'SponsorBlock, captions, transcription and listing options for this source.'}
       >
         <div className="space-y-4">
           {globals?.enabled === false && (
@@ -144,7 +144,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
           )}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">
             <span className={rowLabelTop}>{YOUTUBE_KIND_LABELS[feed.youtubeSourceKind ?? 'channel']}</span>
-            {feed.youtubeSourceUrl && (
+            {!isOneOffs && feed.youtubeSourceUrl && (
               <a
                 href={feed.youtubeSourceUrl}
                 target="_blank"
@@ -157,19 +157,15 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
           </div>
 
           {isOneOffs && (
-            <>
-              <div className="flex flex-col gap-1 text-sm">
-                <label className="flex items-center gap-2 cursor-pointer" title={demoTitle}>
-                  <ToggleSwitch
-                    checked={feed.prefixTitlesWithChannel !== false}
-                    onChange={(prefixTitlesWithChannel) => mutation.mutate({ prefixTitlesWithChannel })}
-                    disabled={pending || IS_DEMO}
-                    ariaLabel="Prefix titles with the channel name"
-                  />
-                  <span>Prefix titles with the channel name</span>
-                </label>
-              </div>
-            </>
+            <label className="flex items-center gap-2 cursor-pointer text-sm" title={demoTitle}>
+              <ToggleSwitch
+                checked={feed.prefixTitlesWithChannel !== false}
+                onChange={(prefixTitlesWithChannel) => mutation.mutate({ prefixTitlesWithChannel })}
+                disabled={pending || IS_DEMO}
+                ariaLabel="Prefix titles with the channel name"
+              />
+              <span>Prefix titles with the channel name</span>
+            </label>
           )}
 
           <FeedMetadataForm feed={feed} slug={slug} fields={['author', 'explicit', 'categories']} />
@@ -224,7 +220,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
           >
             Use YouTube captions instead of transcribing the audio when they exist. Reprocess with AI always transcribes the audio.
           </GlobalOverrideRow>
-          <GlobalOverrideRow
+          {!isOneOffs && <GlobalOverrideRow
             label="Private"
             ariaLabel="Hide private and deleted episodes"
             value={toTri(feed.ytHidePrivateOverride)}
@@ -234,7 +230,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             onChange={setBool('ytHidePrivateOverride')}
           >
             Hides private and deleted videos. Off lists them, but they only download if the cookies account can watch them.
-          </GlobalOverrideRow>
+          </GlobalOverrideRow>}
           <GlobalOverrideRow
             label="Transcribe"
             ariaLabel="Transcribe when captions are missing"

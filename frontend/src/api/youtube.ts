@@ -54,6 +54,7 @@ export type YouTubeSettingsUpdate = Partial<Pick<YouTubeSettings,
 
 export interface YouTubePreview {
   enabled: boolean;
+  videoId?: string | null;
   source: {
     kind: 'playlist' | 'channel' | 'video';
     id: string;
@@ -100,17 +101,17 @@ export async function previewYouTube(url: string, signal?: AbortSignal): Promise
 
 export interface AddOneOffResult {
   created: boolean;
-  feedSlug?: string;
-  feedCreated?: boolean;
-  episode: Episode | null;
+  feedSlug: string;
+  feedCreated: boolean;
+  episode: Episode;
 }
 
-export async function addOneOff(url: string, title?: string): Promise<AddOneOffResult> {
-  const result = await apiRequest<AddOneOffResult & { enabled?: boolean }>(
+export async function addOneOff(url: string): Promise<AddOneOffResult> {
+  const result = await apiRequest<AddOneOffResult | { enabled: false }>(
     '/youtube/one-offs',
-    { method: 'POST', body: title ? { url, title } : { url } },
+    { method: 'POST', body: { url } },
   );
-  if (result.enabled === false) throw new YouTubeDisabledError();
+  if ('enabled' in result) throw new YouTubeDisabledError();
   return result;
 }
 

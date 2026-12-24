@@ -49,6 +49,7 @@ def _apply(db, document, monkeypatch):
 
 def test_export_import_roundtrip_oneoffs(db, monkeypatch):
     _create_oneoffs(db, prefix=0)
+    db.update_podcast(ONEOFFS_SLUG, author=ONEOFFS_SLUG, explicit=1)
     exported = config_transfer.export_config(db, '2.105.9')
     feed = next(f for f in exported['feeds'] if f['slug'] == ONEOFFS_SLUG)
     assert feed['feedType'] == 'youtube'
@@ -63,6 +64,14 @@ def test_export_import_roundtrip_oneoffs(db, monkeypatch):
     assert row['only_expose_processed_episodes'] == 1
     assert row['title_prefix_author'] == 0
     assert row['source_url'] == SOURCE
+    assert row['author'] == ONEOFFS_SLUG and row['explicit'] == 1
+
+
+def test_import_requires_the_builtin_address_in_both_directions(db):
+    for feed in (_youtube_feed('other', SOURCE, ONEOFF_KIND, ONEOFFS_SLUG),
+                 _youtube_feed(ONEOFFS_SLUG, 'youtube://channel/other', 'channel', 'other')):
+        with pytest.raises(ConfigTransferError):
+            config_transfer.build_preview(db, _document(feed), 'everything')
 
 
 @pytest.mark.parametrize('source_id', ['other', 'one-offs-2'])

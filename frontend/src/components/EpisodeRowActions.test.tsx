@@ -408,6 +408,13 @@ describe('EpisodeRowActions: one-offs episode delete', () => {
     expect(bulkMock).not.toHaveBeenCalled();
   });
 
+  it('allows removing a queued one-off without offering a second run', async () => {
+    renderTrigger({ feedSlug: 'one-offs', status: 'pending', jobState: 'queued', hardDelete: true });
+    await userEvent.click(triggerButton());
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+    expect(screen.getByRole('menuitem', { name: /Delete/ })).toBeTruthy();
+  });
+
   it('reports a delete that waits for a running job to stop', async () => {
     const user = userEvent.setup();
     deleteLocalMock.mockResolvedValueOnce({ pending: true });
@@ -415,7 +422,8 @@ describe('EpisodeRowActions: one-offs episode delete', () => {
     await user.click(triggerButton());
     await user.click(screen.getByRole('menuitem', { name: /Delete/ }));
     await user.click(screen.getByRole('button', { name: 'Delete episode' }));
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toContain('choose Delete episode again');
+    expect(screen.getByRole('button', { name: 'Delete episode' })).toBeTruthy();
   });
 
   it('offers no episode delete on an ordinary feed that never processed it', async () => {

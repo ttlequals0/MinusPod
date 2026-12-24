@@ -126,10 +126,17 @@ def test_delete_while_processing_returns_202(client):
 
 
 def test_deleted_then_readded_is_new(client):
+    from youtube.watch import queue_for_processing
     episode_id = _add_processed(client)
+    podcast = _db().get_podcast_row(SLUG)
+    stale = _db().get_episode(SLUG, episode_id)
     assert _delete(client, SLUG, episode_id).status_code == 200
     with _lookup():
         resp = _add(client)
     assert resp.status_code == 201, resp.get_json()
     assert resp.get_json()['created'] is True
     assert resp.get_json()['episode']['id'] == episode_id
+    queue_for_processing(_db(), stale, podcast)
+    assert _queue_rows(episode_id) == 0
+    queue_for_processing(_db(), _db().get_episode(SLUG, episode_id), podcast)
+    assert _queue_rows(episode_id) == 1

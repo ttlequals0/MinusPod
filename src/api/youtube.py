@@ -8,6 +8,7 @@ from flask import request
 
 from api import api, error_response, get_database, get_storage, json_response, limiter, log_request
 from api.episodes.core import _episode_base_json
+from api.feeds import _public_feed_url, youtube_channel_json
 from api.podcast_search import search_directory
 from database.podcasts import ONEOFF_KIND, ONEOFFS_SLUG, is_oneoffs_feed
 from utils.paths import RECENTS_ARTWORK_PATH
@@ -45,8 +46,9 @@ def preview_youtube_source():
     db = get_database()
     if not db.get_setting_bool('youtube_enabled', False):
         return json_response({'enabled': False, 'source': None, 'rssMatches': []})
-    data = request.get_json(silent=True) or {}
-    source = urls.parse(str(data.get('url') or ''))
+    data = request.get_json(silent=True)
+    url = data.get('url') if isinstance(data, dict) else None
+    source = urls.parse(url) if isinstance(url, str) else None
     if source is None:
         return error_response('Not a YouTube playlist, channel or video URL', 400)
     try:
@@ -62,6 +64,7 @@ def preview_youtube_source():
         'source': {'kind': info.kind, 'id': info.id, 'title': info.title, 'description': info.description,
                    'author': info.author, 'artworkUrl': info.artwork_url, 'videoCount': info.video_count,
                    'alreadyAdded': existing},
+        'videoId': urls.video_id_of(url) if source.kind == 'playlist' else None,
         'rssMatches': _rss_matches(info.title),
     })
 
@@ -72,18 +75,26 @@ def _address_taken():
 
 def _create_oneoffs_feed(db, title) -> bool:
     """Create the one-offs feed with its settings and default artwork; False when another request won the race."""
+    feed_url = _public_feed_url(ONEOFFS_SLUG, None)
     try:
         with db.transaction() as conn:
             db.create_podcast(ONEOFFS_SLUG, urls.canonical_source_url(ONEOFF_KIND, ONEOFFS_SLUG),
                               title or 'One-offs', feed_type='youtube', conn=conn)
             db.update_podcast(ONEOFFS_SLUG, conn=conn, youtube_source_kind=ONEOFF_KIND,
                               youtube_source_id=ONEOFFS_SLUG, only_expose_processed_episodes=1,
-                              title_prefix_author=1)
+                              p20_channel_json=youtube_channel_json(feed_url))
     except sqlite3.IntegrityError:
         return False
     if RECENTS_ARTWORK_PATH.exists():
         get_storage().save_artwork(ONEOFFS_SLUG, RECENTS_ARTWORK_PATH.read_bytes(), 'image/png')
     return True
+
+
+def _one_off_response(row, podcast, *, created=False, feed_created=False):
+    body = {'created': created, 'feedSlug': ONEOFFS_SLUG, 'feedCreated': feed_created,
+            'episode': _episode_base_json(row, slug=ONEOFFS_SLUG, is_youtube=True, storage=get_storage(),
+                                          filters=podcast)}
+    return json_response(body, 201 if created else 200)
 
 
 @api.route('/youtube/one-offs', methods=['POST'])
@@ -93,15 +104,22 @@ def add_one_off():
     db = get_database()
     if not db.get_setting_bool('youtube_enabled', False):
         return json_response({'enabled': False, 'created': False, 'episode': None})
-    data = request.get_json(silent=True) or {}
-    video_id = urls.video_id_of(str(data.get('url') or ''))
+    data = request.get_json(silent=True)
+    url = data.get('url') if isinstance(data, dict) else None
+    video_id = urls.video_id_of(url) if isinstance(url, str) else None
     if video_id is None:
         return error_response('Not a single YouTube video link', 400)
-    title = data.get('title')
-    title = title.strip() if isinstance(title, str) else None
-    feed = db.get_podcast_by_slug(ONEOFFS_SLUG)
-    if feed and not is_oneoffs_feed(feed):
-        return _address_taken()
+    title = data.get('title', '')
+    if not isinstance(title, str):
+        return error_response('title must be a string', 400)
+    podcast = db.get_podcast_row(ONEOFFS_SLUG)
+    episode_id = discovery.video_episode_id(video_id)
+    if podcast:
+        if not is_oneoffs_feed(podcast):
+            return _address_taken()
+        existing = db.get_episode(ONEOFFS_SLUG, episode_id)
+        if existing and (existing['status'] != 'discovered' or existing['sb_state'] is not None):
+            return _one_off_response(existing, podcast)
     try:
         episode = discovery.fetch_one_off(db, video_id)
     except discovery.SourceNotFound as exc:
@@ -110,27 +128,23 @@ def add_one_off():
         return error_response('This video is live or upcoming. Add it after the stream has ended.', 409)
     except (discovery.DiscoveryError, ytdlp.YtDlpNotInstalled) as exc:
         return error_response(f'Could not look up that YouTube video: {exc}', 502)
-    feed_created = feed is None and _create_oneoffs_feed(db, title)
-    podcast = db.get_podcast_by_slug(ONEOFFS_SLUG)
+    feed_created = podcast is None and _create_oneoffs_feed(db, title.strip())
+    podcast = db.get_podcast_row(ONEOFFS_SLUG)
     if not is_oneoffs_feed(podcast):
         return _address_taken()
-    before = db.get_episode(ONEOFFS_SLUG, episode['id'])
-    prior = before['status'] if before else None
-    uploaded = parse_iso_utc(episode.get('published')) or utc_now()
-    # Dated by when it was added so apps show it as new; an existing row keeps its stored date.
-    stored = {**episode, 'published': None} if before else {**episode, 'published': utc_now().isoformat()}
-    db.bulk_upsert_discovered_episodes(ONEOFFS_SLUG, [stored], match_title_and_date=False)
-    if before is None or (prior == 'discovered' and before.get('sb_state') is None):
-        resolved = yt_settings.resolve_feed(db, podcast)
-        watch.schedule_new_episode(db, ONEOFFS_SLUG, episode['id'], resolved, uploaded, podcast)
+    now = utc_now()
+    uploaded = parse_iso_utc(episode.get('published')) or now
+    episode['published'] = now.isoformat()
+    inserted = db.bulk_upsert_discovered_episodes(ONEOFFS_SLUG, [episode], match_title_and_date=False)
+    resolved = yt_settings.resolve_feed(db, podcast)
+    watch.schedule_new_episode(db, ONEOFFS_SLUG, episode_id, resolved, uploaded, podcast)
+    row = db.get_episode(ONEOFFS_SLUG, episode_id)
+    if not row:
+        return error_response('Could not save this episode', 500)
     from main_app.feeds import invalidate_feed_cache, rebuild_served_rss
     rebuild_served_rss(ONEOFFS_SLUG, podcast)
     invalidate_feed_cache()
-    row = db.get_episode(ONEOFFS_SLUG, episode['id'])
-    body = {'created': prior is None, 'feedSlug': ONEOFFS_SLUG, 'feedCreated': feed_created,
-            'episode': _episode_base_json(row, slug=ONEOFFS_SLUG, is_youtube=True, storage=get_storage(),
-                                          filters=podcast)}
-    return json_response(body, 201 if prior is None else 200)
+    return _one_off_response(row, podcast, created=bool(inserted), feed_created=feed_created)
 
 
 @api.route('/youtube/search', methods=['GET'])

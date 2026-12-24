@@ -274,7 +274,7 @@ class QueueMixin:
                                       original_url: str, title: str = None,
                                       published_at: str = None,
                                       description: str = None,
-                                      priority: int = 0) -> int | None:
+                                      priority: int = 0, *, expected_episode_pk=None) -> int | None:
         """Add or reset an episode in the auto-process queue to 'pending'.
 
         Unlike queue_episode_for_processing (which skips already-queued rows), this
@@ -282,7 +282,8 @@ class QueueMixin:
         pending keeps its count, so a client polling a busy play request cannot
         restart the retry ladder. Used by bulk process/reprocess actions.
 
-        Returns queue row ID or None on failure.
+        A watcher can supply the row it probed to avoid queuing a deleted or replaced episode.
+        Returns the queue row ID or None on failure.
         """
         conn = self.get_connection()
 
@@ -298,7 +299,10 @@ class QueueMixin:
                 """INSERT INTO auto_process_queue
                    (podcast_id, episode_id, original_url, title, published_at, description,
                     priority, status, attempts, error_message)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL)
+                   SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL
+                   WHERE ? IS NULL OR EXISTS (
+                       SELECT 1 FROM episodes WHERE id = ? AND podcast_id = ? AND episode_id = ?
+                         AND deletion_requested_at IS NULL)
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                      status = 'pending',
                      attempts = CASE WHEN auto_process_queue.status = 'pending'
@@ -316,14 +320,18 @@ class QueueMixin:
                      title = COALESCE(excluded.title, auto_process_queue.title),
                      published_at = COALESCE(excluded.published_at, auto_process_queue.published_at),
                      description = COALESCE(excluded.description, auto_process_queue.description),
-                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')""",
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                   RETURNING id""",
                 (podcast_id, episode_id, original_url, title, normalize_published_at(published_at),
-                 description, priority)
+                 description, priority, expected_episode_pk, expected_episode_pk, podcast_id, episode_id)
             )
+            row = cursor.fetchone()
             conn.commit()
-            return cursor.lastrowid if cursor.lastrowid else None
+            return row['id'] if row else None
         except Exception as e:
             conn.rollback()
+            if expected_episode_pk is not None:
+                raise
             logger.error(f"Failed to upsert episode for processing: {e}")
             return None
 

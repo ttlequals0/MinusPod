@@ -80,6 +80,10 @@ def test_first_add_creates_feed_and_episode(client):
     assert feed['youtube_source_kind'] == 'oneoff' and feed['only_expose_processed_episodes'] == 1
     assert feed['title_prefix_author'] == 1 and feed['title'] == 'One-offs'
     assert _db().get_episode(SLUG, body['episode']['id'])['author'] == 'Example Channel'
+    feeds = client.get('/api/v1/feeds?includeLatestEpisodes=true').get_json()['feeds']
+    dashboard = next(item for item in feeds if item['slug'] == SLUG)
+    assert dashboard['youtubeSourceKind'] == 'oneoff'
+    assert dashboard['latestEpisodes'][0]['author'] == body['episode']['author']
 
 
 def test_title_used_only_on_creation(client):
@@ -116,9 +120,10 @@ def test_playlist_channel_handle_rejected(client, url):
 
 
 def test_same_video_twice_returns_existing(client):
-    with _lookup():
+    with _lookup() as fetch:
         first = _add(client)
         second = _add(client)
+    fetch.assert_called_once()
     assert first.status_code == 201 and second.status_code == 200
     body = second.get_json()
     assert body['created'] is False and body['feedCreated'] is False
@@ -143,15 +148,17 @@ def test_concurrent_first_adds(client):
 
 
 def test_readd_after_retention_reschedules(client):
+    from api import get_storage
     with _lookup():
         eid = _add(client).get_json()['episode']['id']
-    _db().get_connection().execute(
-        "UPDATE episodes SET status='discovered', sb_state=NULL, sb_next_check_at=NULL WHERE episode_id=?", (eid,))
-    _db().get_connection().commit()
-    with _lookup(), patch('api.youtube.watch.schedule_new_episode') as sched:
+    db = _db()
+    db.upsert_episode(SLUG, eid, status='processed', processed_file=f'{eid}.mp3')
+    db.update_episode_sponsorblock(SLUG, eid, sb_state='done', sb_next_check_at=None)
+    assert db.delete_episodes(SLUG, [eid], get_storage())[0] == 1
+    with _lookup():
         resp = _add(client)
     assert resp.status_code == 200 and resp.get_json()['created'] is False
-    sched.assert_called_once()
+    assert db.get_episode(SLUG, eid)['sb_state'] == 'waiting'
 
 
 def test_processed_episode_not_rescheduled(client):
@@ -182,10 +189,19 @@ def test_new_episode_gets_a_sponsorblock_wait(client):
 def test_schedules_with_auto_process_off(client):
     with _lookup():
         _add(client)
-    _db().update_podcast(SLUG, auto_process_override=0)
-    with _lookup(), patch('api.youtube.watch.schedule_new_episode') as sched:
-        _add(client, 'https://youtu.be/bbbbbbbbbbb')
-    sched.assert_called_once()
+    db = _db()
+    db.update_podcast(SLUG, auto_process_override='false')
+    assert db.auto_process_block(SLUG) == 'disabled'
+    with _lookup():
+        eid = _add(client, 'https://youtu.be/bbbbbbbbbbb').get_json()['episode']['id']
+    row = db.get_episode(SLUG, eid)
+    assert row['sb_state'] == 'waiting'
+    assert row['reprocess_requested_at']
+
+
+def test_invalid_payloads_return_400(client):
+    for body in ([URL], {'url': 'https://[youtube.com'}, {'url': 'https://youtu.be/aaaaaaaaaaa', 'title': []}):
+        assert client.post(URL, json=body, headers=_csrf(client)).status_code == 400
 
 
 def test_live_video_409(client):
@@ -224,6 +240,12 @@ def test_youtube_disabled(client):
     assert resp.get_json() == {'enabled': False, 'created': False, 'episode': None}
     fetch.assert_not_called()
     assert _db().get_podcast_by_slug(SLUG) is None
+
+
+@pytest.mark.parametrize('payload', [[], {'slug': [], 'feedType': 'youtube'}, {'sourceUrl': []}])
+def test_feed_creation_rejects_invalid_json_fields(client, payload):
+    resp = client.post('/api/v1/feeds', json=payload, headers=_csrf(client))
+    assert resp.status_code == 400
 
 
 def test_slug_reserved_in_all_create_paths(client):

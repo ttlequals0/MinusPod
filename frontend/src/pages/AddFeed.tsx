@@ -314,9 +314,9 @@ const hasProtocol = (v: string) => /^https?:\/\//i.test(v);
 // Mirrors youtube.urls.parse acceptance.
 function isYouTubeInput(text: string): boolean {
   const value = text.trim();
-  if (hasProtocol(value)) {
+  if (hasProtocol(value) || YOUTUBE_HOSTS.some((host) => value.toLowerCase().startsWith(`${host}/`))) {
     try {
-      return YOUTUBE_HOSTS.includes(new URL(value).hostname.toLowerCase());
+      return YOUTUBE_HOSTS.includes(new URL(hasProtocol(value) ? value : `https://${value}`).hostname.toLowerCase());
     } catch {
       return false;
     }
@@ -556,7 +556,6 @@ function AddFeed() {
   const searchAvailable = settings?.podcastSearchReady ?? false;
   const youtubeEnabled = settings?.youtubeEnabled?.value ?? false;
   const showYoutubeDisabled = isYouTube && !!settings && !youtubeEnabled;
-  const showOneOffHelp = youtubeEnabled && !IS_DEMO;
 
   // Existing feeds for "already added" detection
   const { data: feedsData } = useQuery({ ...feedsQueryOptions, select: (r) => r.feeds });
@@ -665,17 +664,21 @@ function AddFeed() {
   });
   const addOneOffMutation = useMutation({
     mutationFn: (url: string) => addOneOff(url),
-    onSuccess: () => {
+    onSuccess: ({ feedSlug }) => {
       queryClient.invalidateQueries({ queryKey: ['feeds'] });
-      navigate('/feeds/one-offs');
+      queryClient.invalidateQueries({ queryKey: ['feed', feedSlug] });
+      queryClient.invalidateQueries({ queryKey: ['episodes', feedSlug] });
+      navigate(`/feeds/${feedSlug}`);
     },
   });
   const youtubeBusy = previewMutation.isPending || addYoutubeMutation.isPending || addOneOffMutation.isPending;
-  const youtubeBlocked = !youtubeEnabled || !!settingsError;
-  const oneOffDisabled = addOneOffMutation.error instanceof YouTubeDisabledError;
+  const oneOffDisabled = addOneOffMutation.error instanceof YouTubeDisabledError || youtubePreview?.enabled === false;
+  const showOneOffHelp = youtubeEnabled && !IS_DEMO && !oneOffDisabled;
+  const youtubeBlocked = !youtubeEnabled || !!settingsError || oneOffDisabled;
   const youtubeError = previewMutation.error ?? addYoutubeMutation.error ?? (oneOffDisabled ? null : addOneOffMutation.error);
   const youtubeSource = youtubePreview?.source ?? null;
   const isVideoSource = youtubeSource?.kind === 'video';
+  const canAddOneOff = isVideoSource || !!youtubePreview?.videoId;
 
   const handleInputChange = (value: string) => {
     setInputValue(value);
@@ -753,7 +756,7 @@ function AddFeed() {
     setTouched(true);
     if (youtubeInDemo) return;
     if (isYouTube) {
-      if (youtubeEnabled && !previewMutation.isPending) previewMutation.mutate(inputValue.trim());
+      if (!youtubeBlocked && !youtubeBusy) previewMutation.mutate(inputValue.trim());
     } else if (isUrl && inputValue.trim() && urlValidation.isValid) {
       mutation.mutate();
     }
@@ -805,9 +808,9 @@ function AddFeed() {
             type="text"
             id="podcastInput"
             aria-invalid={isUrl && touched && !!urlValidation.error}
-            aria-describedby={[showOneOffHelp ? "podcastInput-help" : "", isUrl && touched && (urlValidation.error || urlValidation.warning) ? "podcast-url-feedback" : "", showYoutubeDisabled ? "youtube-disabled" : "", mutation.error || youtubeError ? "add-feed-error" : ""].filter(Boolean).join(" ") || undefined}
+            aria-describedby={[showOneOffHelp ? "podcastInput-help" : "", isUrl && touched && (urlValidation.error || urlValidation.warning) ? "podcast-url-feedback" : "", showYoutubeDisabled || oneOffDisabled ? "youtube-disabled" : "", mutation.error || youtubeError ? "add-feed-error" : ""].filter(Boolean).join(" ") || undefined}
             value={inputValue}
-            disabled={addYoutubeMutation.isPending}
+            disabled={addYoutubeMutation.isPending || addOneOffMutation.isPending}
             onChange={(e) => handleInputChange(e.target.value)}
             onBlur={() => { if (isUrl) setTouched(true); }}
             placeholder="Podcast name, RSS URL or YouTube URL"
@@ -820,7 +823,7 @@ function AddFeed() {
             }`}
           />
           {showOneOffHelp && (
-            <p id="podcastInput-help" className="mt-1 text-xs text-muted-foreground">Paste a single YouTube video link to add it to One-offs.</p>
+            <p id="podcastInput-help" className="mt-1 text-xs text-muted-foreground">Paste a YouTube video link to add it to One-offs.</p>
           )}
           {isUrl && touched && urlValidation.error && (
             <p id="podcast-url-feedback" role="alert" className="mt-1 text-sm text-destructive">{urlValidation.error}</p>
@@ -1003,9 +1006,9 @@ function AddFeed() {
                 Already added, open feed
               </Link>
             )}
-            {(isVideoSource || !youtubeSource.alreadyAdded) && (
+            {(canAddOneOff || !youtubeSource.alreadyAdded) && (
               <div className="grid grid-cols-1 min-[560px]:flex gap-2">
-                {isVideoSource && (
+                {canAddOneOff && (
                   <button
                     type="button"
                     onClick={() => addOneOffMutation.mutate(inputValue.trim())}
@@ -1013,7 +1016,7 @@ function AddFeed() {
                     className={`${btnLg} ${btnPrimary}`}
                   >
                     <Plus className="w-4 h-4" aria-hidden="true" />
-                    {addOneOffMutation.isPending ? 'Adding...' : 'Add to one-offs'}
+                    {addOneOffMutation.isPending ? 'Adding...' : isVideoSource ? 'Add to one-offs' : 'Add this video to one-offs'}
                   </button>
                 )}
                 {!youtubeSource.alreadyAdded && (
@@ -1021,18 +1024,18 @@ function AddFeed() {
                     type="button"
                     onClick={() => addYoutubeMutation.mutate(youtubeSource)}
                     disabled={youtubeBusy || youtubeBlocked}
-                    className={`${btnLg} ${isVideoSource ? btnSecondary : btnPrimary}`}
+                    className={`${btnLg} ${canAddOneOff ? btnSecondary : btnPrimary}`}
                   >
                     {!isVideoSource && <Plus className="w-4 h-4" aria-hidden="true" />}
                     {addYoutubeMutation.isPending
                       ? 'Adding feed...'
-                      : isVideoSource ? 'Create a feed for this video' : 'Add YouTube feed'}
+                      : isVideoSource ? 'Create a feed for this video' : canAddOneOff ? 'Add playlist feed' : 'Add YouTube feed'}
                   </button>
                 )}
               </div>
             )}
-            {isVideoSource && (
-              <p className="text-xs text-muted-foreground">One-offs collects single links in one feed.</p>
+            {canAddOneOff && (
+              <p className="text-xs text-muted-foreground">One-offs keeps your videos in one feed.</p>
             )}
           </div>
           {youtubePreview && youtubePreview.rssMatches.length > 0 && (

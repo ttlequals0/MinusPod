@@ -287,7 +287,7 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
   });
 
   describe('one-offs feed', () => {
-    const oneOff = { youtubeSourceKind: 'oneoff', youtubeSourceUrl: null, prefixTitlesWithChannel: true } as Partial<Feed>;
+    const oneOff = { youtubeSourceKind: 'oneoff', prefixTitlesWithChannel: true } as Partial<Feed>;
 
     it('shows the prefix toggle but not the add box or Include Shorts', async () => {
       renderPanel(oneOff);
@@ -295,6 +295,8 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
       expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
       expect((screen.getByRole('switch', { name: 'Prefix titles with the channel name' })).getAttribute('aria-checked')).toBe('true');
       expect(screen.queryByLabelText('Include Shorts')).toBeNull();
+      expect(screen.queryByLabelText('Hide private and deleted episodes')).toBeNull();
+      expect(screen.queryByText('Open on YouTube')).toBeNull();
       expect(screen.getByText('One-offs')).toBeTruthy();
     });
 

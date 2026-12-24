@@ -12,27 +12,23 @@ release notes.
 
 ### Added
 
-- YouTube one-offs: a built-in feed at `/one-offs` that collects single YouTube links, so you can listen to one video without subscribing to its channel or making a feed for it. Paste a link on the Add feed page and choose **Add to one-offs**, or use **Add a YouTube link** above the episode list on the feed's own page. The feed is created the first time you add a link. SponsorBlock, downloads and retention work as on any YouTube feed. An episode is dated by when you added it, so an old video still shows as new in your podcast app (#1236).
-- Each one-off keeps its channel name. It shows on the episode row and reaches podcast apps as the episode author. **Prefix titles with the channel name** on the feed's YouTube tab (on by default) also puts the channel in front of the title.
-- An episode in the one-offs feed can be deleted from its row menu. This removes the episode with its audio, transcript and markers.
-- `POST /api/v1/youtube/one-offs` adds a link from a script. Episodes in API responses have an `author` field.
-- **Daily limit resets in**, under each provider's rate limits in Settings, sets the timezone whose midnight resets the requests per day limit. It was fixed at midnight UTC, which reopened the limit hours before a provider that resets at midnight Pacific. The default is still UTC (#1274).
-
-### Changed
-
-- On the Add feed page, looking up a single YouTube video offers **Add to one-offs** beside **Create a feed for this video**.
-- The Add feed page says under its lookup box that a single video link can go to one-offs.
-- The address `one-offs` is reserved for this feed and cannot be chosen for a new feed.
-- With YouTube feeds turned off, the one-offs add box says so and links to the setting.
+- Paste a YouTube link on **Add feed** or **One-offs** to save a video in the shared `/one-offs` feed. For a link with a playlist, you can add the video or subscribe to the playlist.
+- One-offs uses the channel name as the episode author. Turn off **Prefix titles with the channel name** on the **YouTube** tab to hide it in titles.
+- **Delete** removes a One-offs episode and its files. Adding the link again starts fresh.
+- Scripts can add videos with `POST /api/v1/youtube/one-offs`. Episode responses include `author`.
+- **Daily limit resets in** sets the timezone for each provider's daily request limit. The default is UTC.
 
 ### Fixed
 
-- The list of episodes waiting for a recut is read through an index. One request for it took 5.3 seconds on a large library.
-- When several of a sponsor's podcast patterns have the same confirmation count, the global pattern is promoted from the newest of them. It used to copy whichever one the database returned first, so the promoted text and duration could differ between otherwise identical runs.
-- An ad could stay in when a show outro pattern's estimated span ran over it. Against a full audio fingerprint match or a cross-fetch difference, the kept span now covers only the words the pattern matched.
-- A short piece left when a longer detection is split around kept audio is no longer rejected for its length. One episode kept the last 6.2 seconds of a 27-second ad this way.
-- Reaching a requests per minute or tokens per minute limit no longer restarts the episode. The call waits for the limit to clear, up to 60 seconds at a time and 5 minutes in total, then carries on. It used to pause the queue and start the episode again from the beginning, which repeated every request already made (#1273).
-- The requests per day limit counts only requests that returned work. Requests the provider rejected (429, 5xx, connection errors and timeouts) used to count too, so a burst of rejections could close the limit for the rest of the day (#1275).
+- Audiobookshelf sync now applies episode limits only to confirmed deliveries. Older sync records cannot distinguish deliveries from existing episodes, so those episodes stay in the library.
+- Review links keep the Ads tab open after recording a rating.
+- A video added to One-offs now runs even if auto-processing is off. Adding it again after retention removes the audio starts a new download.
+- The grouped dashboard shows channel names and the same **Delete episode** confirmation as the One-offs feed.
+- The pending recut list now uses an index.
+- When podcast patterns tie on confirmations, MinusPod promotes the newest one.
+- An estimated outro could hide an ad or leave part of it in the audio. Precise ad matches now respect the measured outro, and short fragments of longer ads still get cut.
+- At a minute limit, a call can wait up to 5 minutes without restarting the episode (#1273).
+- Failed calls without output release their daily slots (#1275).
 
 ## [2.105.8] - 2026-12-23
 

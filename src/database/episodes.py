@@ -10,7 +10,7 @@ from database.error_text import redact_error, redact_json_error
 from database.fingerprint_cleanup import delete_matches_for_episodes
 from database.marker_refs import replace_marker_refs
 from processing_summary import format_processing_summary
-from database.podcasts import RECENTS_MEMBER_FEED_TYPES
+from database.podcasts import RECENTS_MEMBER_FEED_TYPES, is_oneoffs_feed
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
@@ -1725,9 +1725,16 @@ class EpisodeMixin:
         if not podcast:
             return
         placeholders = ','.join('?' for _ in episode_ids)
+        # A pasted link can be scheduled again after its audio expires.
+        reset_watch = (
+            "sb_state = NULL, sb_next_check_at = NULL, sb_attempts = 0, sb_last_error = NULL, "
+            "sb_note = NULL, sb_recut_markers = NULL, sb_seen_uuids = NULL, sb_segment_uuids = NULL,"
+            if is_oneoffs_feed(podcast) else ""
+        )
         conn.execute(
             f"""UPDATE episodes SET
                 status = 'discovered',
+                {reset_watch}
                 processed_file = NULL, original_file = NULL, processed_at = NULL,
                 processed_size_bytes = NULL, first_fetched_at = NULL,
                 original_duration = NULL, new_duration = NULL,
@@ -1777,10 +1784,12 @@ class EpisodeMixin:
             item['_iso_published'] = normalize_published_at(item.get('published', '')) or None
             normalized.append(item)
 
+        oneoffs = is_oneoffs_feed(podcast)
+        # ID-only inserts need just the rows read under the writer lock below.
         rows = self.get_connection().execute(
             "SELECT episode_id, episode_number, episode_type, season_number, itunes_explicit, item_extras, status, title, published_at "
             "FROM episodes WHERE podcast_id = ?", (podcast_id,)
-        ).fetchall()
+        ).fetchall() if match_title_and_date or return_state else ()
         existing_by_id = {row['episode_id']: dict(row) for row in rows}
         title_date_map = {
             (row['title'], row['published_at']): row['episode_id']
@@ -1794,18 +1803,19 @@ class EpisodeMixin:
             stale_snapshot = {cid: existing_by_id[cid] for cid in chunk_ids if cid in existing_by_id}
             with self.transaction(immediate=True) as conn:
                 touched_ids = self._refresh_discovery_state(
-                    conn, podcast_id, chunk, existing_by_id, title_date_map) or set()
-                # Rows matched by id or by title/date may have been swapped
-                # for fresh DB copies; resync the fuzzy index to match.
-                for tid in set(chunk_ids) | set(touched_ids):
-                    refreshed = existing_by_id.get(tid)
-                    if refreshed is not None:
-                        _remove_from_fuzzy_index(fuzzy_index, refreshed)
-                        _add_to_fuzzy_index(fuzzy_index, refreshed)
-                    else:
-                        _remove_from_fuzzy_index(fuzzy_index, stale_snapshot.get(tid))
+                    conn, podcast_id, chunk, existing_by_id, title_date_map, match_title_and_date) or set()
+                if match_title_and_date:
+                    for tid in set(chunk_ids) | touched_ids:
+                        refreshed = existing_by_id.get(tid)
+                        if refreshed:
+                            _remove_from_fuzzy_index(fuzzy_index, refreshed)
+                            _add_to_fuzzy_index(fuzzy_index, refreshed)
+                        else:
+                            _remove_from_fuzzy_index(fuzzy_index, stale_snapshot.get(tid))
                 newly_inserted_pairs = []
                 for ep in chunk:
+                    if oneoffs and ep['id'] in existing_by_id:
+                        continue
                     row_inserted, row_skipped = self._upsert_one_discovered_episode(
                         conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now,
                         match_title_and_date)
@@ -1832,7 +1842,7 @@ class EpisodeMixin:
 
     @staticmethod
     def _refresh_discovery_state(
-            conn, podcast_id, chunk, existing_by_id, title_date_map):
+            conn, podcast_id, chunk, existing_by_id, title_date_map, match_title_and_date):
         """Refresh the chunk's dedup keys after taking the writer lock.
 
         Returns episode_ids whose existing_by_id entry may have changed, for fuzzy-index resync.
@@ -1841,7 +1851,7 @@ class EpisodeMixin:
         title_dates = [
             (episode.get('title'), episode['_iso_published']) for episode in chunk
             if episode.get('title') and episode['_iso_published']
-        ]
+        ] if match_title_and_date else []
         clauses = []
         params = [podcast_id]
         if ids:
@@ -2054,7 +2064,8 @@ class EpisodeMixin:
                     'published_at': iso_published,
                 }
                 existing_by_id[ep['id']] = new_row
-                _add_to_fuzzy_index(fuzzy_index, new_row)
+                if match_title_and_date:
+                    _add_to_fuzzy_index(fuzzy_index, new_row)
                 if ep.get('title') and iso_published:
                     title_date_map[(ep.get('title'), iso_published)] = ep['id']
                 return 1, 0

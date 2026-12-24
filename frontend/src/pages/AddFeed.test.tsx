@@ -360,7 +360,7 @@ describe('Recents feed mode', () => {
 });
 
 describe('AddFeed: one-offs help line', () => {
-  const HELP = 'Paste a single YouTube video link to add it to One-offs.';
+  const HELP = 'Paste a YouTube video link to add it to One-offs.';
 
   it('shows under the input and describes it when YouTube is enabled', async () => {
     renderAddFeed({ ...defaultSettings, youtubeEnabled: { value: true, isDefault: false } });
@@ -645,7 +645,7 @@ describe('YouTube one-offs', () => {
     expect(buttons.indexOf('Add to one-offs')).toBeGreaterThan(-1);
     expect(buttons.indexOf('Create a feed for this video')).toBeGreaterThan(buttons.indexOf('Add to one-offs'));
     expect(screen.queryByRole('button', { name: 'Add YouTube feed' })).toBeNull();
-    expect(screen.getByText('One-offs collects single links in one feed.')).toBeDefined();
+    expect(screen.getByText('One-offs keeps your videos in one feed.')).toBeDefined();
   });
 
   it('adds the pasted link to one-offs and opens that feed', async () => {
@@ -689,7 +689,7 @@ describe('YouTube one-offs', () => {
     await lookUp('https://www.youtube.com/@example');
     expect(screen.getByRole('button', { name: 'Add YouTube feed' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Add to one-offs' })).toBeNull();
-    expect(screen.queryByText('One-offs collects single links in one feed.')).toBeNull();
+    expect(screen.queryByText('One-offs keeps your videos in one feed.')).toBeNull();
   });
 
   it('shows the API message when the add fails', async () => {

@@ -154,8 +154,8 @@ def test_guid_rename_rechecks_processing_barrier_under_writer_lock(monkeypatch, 
     db.bulk_upsert_discovered_episodes(slug, [original])
     real_refresh = db._refresh_discovery_state
 
-    def refresh_then_transition(conn, podcast_id, chunk, existing_by_id, title_date_map):
-        real_refresh(conn, podcast_id, chunk, existing_by_id, title_date_map)
+    def refresh_then_transition(conn, podcast_id, chunk, existing_by_id, title_date_map, match_title_and_date):
+        real_refresh(conn, podcast_id, chunk, existing_by_id, title_date_map, match_title_and_date)
         if barrier == 'status':
             conn.execute(
                 "UPDATE episodes SET status = 'processing' "

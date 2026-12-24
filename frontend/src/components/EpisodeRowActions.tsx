@@ -75,7 +75,8 @@ function EpisodeRowActions({
     setDeleteStatus(status);
   };
   const deleteCallbacks = {
-    onError: (error: unknown) => setDeleteError(getErrorMessage(error, 'Could not delete downloaded episode files.')),
+    onError: (error: unknown) => setDeleteError(getErrorMessage(error,
+      hardDelete ? 'Could not delete the episode.' : 'Could not delete downloaded episode files.')),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['feeds'] });
       queryClient.invalidateQueries({ queryKey: ['feed', feedSlug] });
@@ -96,15 +97,20 @@ function EpisodeRowActions({
   });
   const hardDeleteMutation = useMutation({
     mutationFn: () => deleteFeedEpisode(feedSlug, episodeId),
-    onSuccess: ({ pending }) => finishDelete(pending
-      ? 'The episode will be deleted once its running job stops.'
-      : 'Episode deleted.'),
+    onSuccess: ({ pending }) => {
+      if (pending) {
+        setDeleteStatus('When processing stops, choose Delete episode again.');
+        return;
+      }
+      finishDelete('Episode deleted.');
+    },
     ...deleteCallbacks,
   });
   const deleteMutation = hardDelete ? hardDeleteMutation : deleteFilesMutation;
   const copy = hardDelete ? HARD_DELETE_COPY : FILE_DELETE_COPY;
 
-  const blocked = isActionBlocked(jobState, mutation.isPending || deleteMutation.isPending);
+  const deleteOnly = hardDelete && jobState === 'queued';
+  const blocked = mutation.isPending || deleteMutation.isPending || (!deleteOnly && isActionBlocked(jobState, false));
   const processed = hasBeenProcessed ?? status === 'completed';
   const deletable = hardDelete || (processed
     && ['completed', 'failed', 'permanently_failed', 'deferred'].includes(status));
@@ -137,11 +143,11 @@ function EpisodeRowActions({
           disabled={blocked}
           title="Episode actions"
           items={[
-            ...reprocessMenuItems(
+            ...(deleteOnly ? [] : reprocessMenuItems(
               { feedType, llmEnabled, processingMode, neverProcessed: !processed,
                 transcriptAvailable: processed ? transcriptAvailable : false },
               ['reprocess', 'full', 'llm'],
-            ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) })),
+            ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) }))),
             ...(deletable ? [{
               title: 'Delete',
               subtitle: copy.subtitle,
@@ -156,7 +162,7 @@ function EpisodeRowActions({
           ]}
         />
       </DemoDisabled>
-      {deleteStatus && <span role="status" className="sr-only">{deleteStatus}</span>}
+      {deleteStatus && !confirmDelete && <span role="status" className="sr-only">{deleteStatus}</span>}
       {confirmDelete && (
         <Modal
           onClose={() => setConfirmDelete(false)}
@@ -177,10 +183,12 @@ function EpisodeRowActions({
               <button
                 type="button"
                 onClick={() => {
-                  if (!deletable || isActionBlocked(jobState, mutation.isPending || deleteMutation.isPending)) {
+                  if (!deletable || blocked) {
                     setDeleteError('This episode can no longer be deleted from this view.');
                     return;
                   }
+                  setDeleteStatus(null);
+                  setDeleteError(null);
                   deleteMutation.mutate();
                 }}
                 disabled={deleteMutation.isPending || blocked}
@@ -193,6 +201,7 @@ function EpisodeRowActions({
             <p className="text-sm text-muted-foreground">
               {copy.body}
             </p>
+            {deleteStatus && <p role="status" className="mt-3 text-sm">{deleteStatus}</p>}
             {deleteError && <p role="alert" className="mt-3 text-sm text-destructive">{deleteError}</p>}
           </div>
         </Modal>

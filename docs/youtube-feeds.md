@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/d79e83fb-12cd-4f21-a394-5330c0222920
 
 ## What a YouTube feed is
 
-A YouTube feed is a podcast feed MinusPod builds from a YouTube playlist or channel, for a show that only exists on YouTube. MinusPod lists the videos on the normal feed refresh schedule, downloads their audio with yt-dlp, removes sponsor segments, and serves every discovered video as an episode in an RSS feed. Like a [local feed](local-feeds.md), it has no podcast RSS upstream.
+MinusPod turns a YouTube channel, playlist or video into a podcast feed. For individual videos from different channels, use [One-offs](#one-offs). MinusPod downloads the audio with yt-dlp, applies your sponsor settings and serves the episodes over RSS.
 
 YouTube's terms of service restrict downloading. This feature is for personal use with content you are allowed to keep; check the terms before enabling it (Default: off).
 
@@ -79,7 +79,7 @@ Without a key, yt-dlp listings carry no episode descriptions and only a date for
 
 ## Adding a playlist or channel
 
-On the Add feed page, paste a YouTube address and choose **Look up**. The card shows the title, artwork, video count and any podcast directory matches that offer the same show as an RSS feed. Prefer a directory match: it is the publisher's own audio. To use the YouTube source anyway, choose **Add YouTube feed**. The normal RSS form stays under **Or add by RSS feed**.
+On **Add feed**, paste a YouTube link and choose **Look up**. Check the title, artwork and video count, then choose **Add YouTube feed**. If the podcast directory finds a match, **Or add by RSS feed** lets you subscribe to the publisher's audio.
 
 Typing a show name instead of an address searches YouTube. Matching playlists and channels are listed under the directory results. The search reads the Podcasts tab of up to three channels from the results, and a playlist that tab lists is marked as a podcast and ranks higher. Choosing one opens the same lookup card. Without a Data API key a search usually takes a few seconds.
 
@@ -95,7 +95,8 @@ Accepted forms:
 | Single video | `https://www.youtube.com/watch?v=VIDEO_ID`, `https://youtu.be/VIDEO_ID`, or a `/live/` or `/shorts/` URL |
 | Legacy names | `https://www.youtube.com/c/example-channel`, `https://www.youtube.com/user/example-channel` |
 
-- A video URL shows the source kind as Video and offers two actions: **Add to one-offs** puts it in the [one-offs feed](#one-offs), and **Create a feed for this video** makes a feed with that one episode.
+- For a video, choose **Add to one-offs** or **Create a feed for this video**.
+- For a watch link with a playlist, choose **Add this video to one-offs** or **Add playlist feed**.
 - A channel feed lists long-form uploads (see [Shorts and duration filters](#shorts-and-duration-filters)).
 - Adding a source that already exists is rejected, and the lookup reports the existing feed.
 - A private or missing playlist returns "Playlist not found or private".
@@ -106,38 +107,22 @@ Accepted forms:
 
 ## One-offs
 
-The one-offs feed collects single YouTube links in one feed at `/one-offs`. Use it for a video you want to hear once, without subscribing to its channel or making a feed for it. There is one such feed per instance, and it is created the first time you add a link.
+One-offs collects videos from any channel in one feed at `/one-offs`. MinusPod creates it when you add the first link.
 
-Add a link in either place:
+- On **Add feed**, look up a video and choose **Add to one-offs**.
+- On **One-offs**, paste a link under **Add a YouTube link** and choose **Add**.
 
-- On the Add feed page, look up a video address and choose **Add to one-offs**.
-- On the one-offs feed page, paste the address under **Add a YouTube link** above the episode list and choose **Add**.
+Use a `watch?v=`, `youtu.be/`, `/shorts/` or `/live/` link. For a live stream, wait until it ends. The video must be available to MinusPod. Add channels and playlists as separate feeds.
 
-What is accepted:
+- MinusPod schedules each video even if auto-processing is off. The processing delay and SponsorBlock settings still apply. Refreshing only rebuilds the feed.
+- Adding the same video again keeps the existing episode. If retention removed the audio, MinusPod schedules it again. Copies in other feeds are independent.
+- Episodes use the date you added them. The channel appears on the episode row and as the author in podcast apps. To remove it from titles, turn off **Prefix titles with the channel name** (`prefixTitlesWithChannel`) on the **YouTube** tab.
+- **Hide unprocessed** is on by default. When retention removes the audio, the episode leaves your podcast app. You can still process it on the feed page.
+- **Delete** removes the episode, audio, transcript and markers. If processing is stopping, choose **Delete episode** again once it stops.
+- You can change the title, description and artwork. The address `one-offs` is reserved. The modified OPML export includes the feed. The original export skips it.
+- A configuration export saves the feed settings. It omits the videos and their audio.
 
-- `watch?v=`, `youtu.be/`, `/shorts/` and `/live/` addresses. A watch address that also names a playlist adds the video, not the playlist.
-- Shorts. The Shorts filter applies to channel listings, not to a link you chose.
-- A video that is already in the feed returns the existing episode. If retention removed its audio, adding it again schedules it for processing.
-
-What is refused:
-
-- Playlist, channel and handle addresses. Add those as their own feed.
-- A live or upcoming video. Add it after the stream has ended.
-- A private or missing video.
-
-How the feed behaves:
-
-- Each link is processed even when auto-processing is off for the feed. The processing delay and the SponsorBlock probe settings apply as on any YouTube feed.
-- The feed has no channel to list, so a refresh only rebuilds it.
-- An episode is dated by when you added it, not by when the video was uploaded, so a newly added link shows as new in your podcast app.
-- Each episode keeps its channel name. It shows on the episode row and is sent to podcast apps as the episode author. **Prefix titles with the channel name** (`prefixTitlesWithChannel`, on by default) also writes the title as `Example Channel: Video title`. The change applies to every episode in the feed at once.
-- Retention uses the feed's own setting, or the global one. **Only expose processed episodes** starts on for this feed, so an episode whose audio was removed leaves the feed in your podcast app. It stays on the feed page, where you can process it again.
-- **Delete** in an episode's row menu removes the episode with its audio, transcript and markers. Adding the same link later starts from scratch.
-- The same video can also be in a channel or playlist feed. The two are separate episodes and are processed separately.
-- Rename the feed, set a description and replace its artwork from its feed page. The address `one-offs` is reserved and cannot be used for another feed.
-- The modified OPML export lists the feed. The original export skips it, since it has no upstream address.
-
-`POST /api/v1/youtube/one-offs` with `{"url": "..."}` adds a link from a script. It answers 201 for a new episode and 200 for one already in the feed.
+Scripts can send a JSON object with a `url` field to `POST /api/v1/youtube/one-offs`. A new episode returns HTTP 201. An existing episode returns HTTP 200.
 
 ## How processing works
 
@@ -164,7 +149,9 @@ A failed SponsorBlock lookup is retried at the state's normal interval, capped a
 - A failed lookup waits for the next interval. A failed recut leaves the episode published as it was.
 - Reprocess re-arms the re-check while the episode is inside the window. Turning the setting on arms earlier processed episodes still inside it.
 
-The served feed lists every discovered episode, up to the feed's episode cap, with its upload date. The first play of an unprocessed episode starts processing, and the app retries until the cut is ready. Turn on "Hide unprocessed" on the feed, or "Only expose processed episodes in feed" globally, to list episodes with a published file only. See [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed). Processed YouTube episodes also appear in the combined Recents feed.
+Channel and playlist feeds use the upload date and the feed's episode limit. Playing an unprocessed episode starts processing. The app retries until the audio is ready. Processed episodes also appear in Recents.
+
+To list only published audio, turn on **Hide unprocessed** for the feed or **Only expose processed episodes in feed** globally. See [When episodes appear in the feed](feeds-and-usage.md#when-episodes-appear-in-the-feed).
 
 Manual **Process** or **Reprocess** on a waiting episode, or one already served as published, skips the wait. With no marks yet it runs the LLM pipeline, even when the watch ceiling setting is off. With marks it uses them like an automatic run.
 
@@ -318,7 +305,7 @@ The feed page has a **YouTube** tab. Each field inherits the global setting unti
 | Watch ceiling | `ytCeilingLlmFallbackOverride` | Run the LLM pipeline when the watch ceiling passes with no marks; off serves the episode as published. No effect while LLM fallback is on |
 | Pass 1 detection | `ytLlmOnTopOverride` | Run the LLM detector in addition to SponsorBlock marks and cut both |
 | Captions | `ytCaptionsOverride` | Use YouTube captions as the transcript |
-| Hide private and deleted episodes | `ytHidePrivateOverride` | Drop playlist entries the listing cannot see |
+| Hide private and deleted episodes | `ytHidePrivateOverride` | Hide unavailable entries. One-offs has no playlist to check |
 | Transcribe when captions are missing | `ytTranscribeOverride` | Run the transcription backend for videos without captions |
 | Delay | `ytProcessDelayMinutesOverride` | Processing delay in minutes |
 | Probe attempts | `ytProbeAttemptsOverride` | SponsorBlock lookup attempts |

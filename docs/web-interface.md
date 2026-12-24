@@ -39,7 +39,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 
 - Dashboard with feed artwork and episode counts
 - Add feeds by RSS URL with optional episode cap
-- Add a YouTube playlist or channel: the Add feed page has a **Look up** card. The card resolves a pasted address, shows the title, artwork, video count and any RSS directory matches, and offers **Add YouTube feed**. Appears only when YouTube feeds are enabled. See [YouTube Feeds](youtube-feeds.md#adding-a-playlist-or-channel)
+- With YouTube feeds enabled, paste a link on **Add feed** and choose **Look up**. Add a channel, playlist or video as a feed, or save the video to [One-offs](youtube-feeds.md#one-offs).
 - Settings > YouTube section (see [YouTube Feeds](youtube-feeds.md#enabling-the-feature)):
   - the **Enable YouTube feeds** switch
   - the optional Data API key (**Save key**, **Clear key**, **Test key**)
@@ -48,7 +48,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
   - the SponsorBlock private user ID (**Show**, **Copy**, **Generate**; Generate works only while no ID is stored)
   - a **Cookies** box
   - the yt-dlp status with **Update yt-dlp daily** and **Update now**
-- YouTube feeds carry a YouTube badge. Their feed page has a YouTube section with an **Open on YouTube** link, artwork upload and refresh. The section also has the per-feed overrides (LLM fallback, Pass 1 detection, Captions, Shorts, Delay, Probe attempts, Probe interval). Episodes show a SponsorBlock state line such as `Waiting for SponsorBlock, attempt 2 of 6, next check in 30 min` or `SponsorBlock: 3 segments`; see [YouTube Feeds](youtube-feeds.md#episode-states)
+- Use the **YouTube** tab to change artwork, captions, SponsorBlock settings and processing options. On One-offs, you can also turn off channel names in titles. Episode rows show the [SponsorBlock status](youtube-feeds.md#episode-states).
 - Feed management:
   - refresh, delete, copy URLs
   - editable display title and description
@@ -188,7 +188,11 @@ The dashboard toolbar has a Podcasts / Episodes switch (an icon menu on mobile).
 
 The View menu sets how many episodes each podcast section shows, from 1 to 10 (Default: 3). The browser remembers the chosen view and count.
 
-Episode rows show the same status badge, hold chip, and pass-through indicator as the feed page. Each row adds an Actions menu with Process or Reprocess and Full Analysis. Re-detect ads is offered only when the episode has a saved Whisper transcript. On a YouTube feed with an LLM configured, Full Analysis reads Reprocess with AI (subtitle "Marks + AI, skip patterns"), and Re-detect ads reads "Keep transcript, add AI detection". The feed's bulk menu and the run notes on the episode page use the same name. For processed episodes that are not busy, Delete removes downloaded audio and resets the episode to Discovered, keeping its record and processing history. Such an episode shows an "Audio removed" chip next to its status. Its page explains that the audio was removed and that it is processed again when a podcast app requests it. Original audio uploaded to local feeds is kept. The Recents feed is left out of the grouped view, since its episodes belong to the shows they came from.
+Episode rows show the same status and actions as the feed page. On YouTube feeds with an LLM configured, **Full Analysis** appears as **Reprocess with AI**. **Re-detect ads** requires a saved Whisper transcript.
+
+- On One-offs, **Delete** removes the episode and its files.
+- On other feeds, **Delete** removes downloaded audio and keeps the episode history and any uploaded original. An **Audio removed** label marks episodes that need processing again.
+- Recents stays out of the grouped view because its episodes already appear under their own shows.
 
 The dashboard fetches one page of feeds at a time, sorted on the server before the page is cut. Changing the sort returns you to page one. Only the active view is fetched. Screens that need every feed, such as the podcast pickers on Stats, History and Patterns, keep their own unpaginated request.
 

@@ -436,15 +436,14 @@ def test_recheck_new_segment_queues_one_recut_and_keeps_done(monkeypatch, caplog
     assert json.loads(fields['sb_seen_uuids']) == ['u1', 'u2']
     assert [m['sb_uuid'] for m in json.loads(fields['sb_recut_markers'])] == ['u2']
     assert datetime.fromisoformat(fields['sb_next_check_at']) == NOW + WATCH_GAP
-    stamps = db.upsert_episode.call_args.kwargs
-    assert stamps['reprocess_mode'] == 'recut' and stamps['reprocess_source'] == 'sb_recheck'
+    db.upsert_episode.assert_not_called()
     assert any('SponsorBlock re-check: 1 new of 2 segment(s), recut queued' in r.message for r in caplog.records)
 
 
 def test_recheck_on_an_llm_on_top_feed_still_only_recuts(monkeypatch):
     podcast = {'slug': 'example-podcast', 'title': 'Example', 'queue_priority': None, 'yt_llm_on_top_override': 1}
     db, queued, _ = _recheck(monkeypatch, _done_row(), NEW, podcast=podcast)
-    assert queued == ['a1'] and db.upsert_episode.call_args.kwargs['reprocess_mode'] == 'recut'
+    assert queued == ['a1'] and _settled(db).kwargs['sb_recut_markers']
 
 
 def test_recheck_without_new_segment_only_reschedules(monkeypatch):
@@ -566,9 +565,8 @@ def test_recheck_a_queue_failure_rearms_the_row_and_releases_the_markers(monkeyp
     db.get_episode_ad_markers_json.return_value = '[]'
     watch.sponsorblock_tick(db)
     assert _settled(db).kwargs['sb_next_check_at']
-    assert db.upsert_episode.call_args.kwargs['reprocess_mode'] is None
-    assert db.upsert_episode.call_args.kwargs['reprocess_source'] is None
-    db.release_recheck_markers.assert_called_once_with('example-podcast', 'a1')
+    db.upsert_episode.assert_not_called()
+    db.release_recheck_markers.assert_called_once_with('example-podcast', 'a1', failed_queue_pk=_done_row()['id'])
 
 
 @pytest.fixture
@@ -667,3 +665,7 @@ def test_failed_recut_then_next_check_cuts_the_segment_again(real_db, monkeypatc
     stored = real_db.get_episode('yt-show', 'a1b2c3d4e5f6')
     assert [m['sb_uuid'] for m in json.loads(stored['sb_recut_markers'])] == ['u2']
     assert 'declined' in json.loads(stored['sb_seen_uuids'])
+    assert stored['reprocess_mode'] == 'recut' and stored['reprocess_source'] == 'sb_recheck'
+    assert real_db.release_recheck_markers('yt-show', 'a1b2c3d4e5f6', failed_queue_pk=row['id'])
+    released = real_db.get_episode('yt-show', 'a1b2c3d4e5f6')
+    assert released['reprocess_mode'] is released['reprocess_source'] is released['reprocess_requested_at'] is None

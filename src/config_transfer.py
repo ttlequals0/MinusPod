@@ -450,13 +450,13 @@ def export_config(db, app_version):
     feeds = []
     for row in rows:
         columns = FEED_COLUMNS
-        if row['feed_type'] != 'local':
-            local_only = {'author', 'explicit', 'categories'}
-            if row['feed_type'] != 'youtube':
-                local_only.add('p20_channel_json')
-            columns = tuple(column for column in columns if column not in local_only)
+        if row['feed_type'] not in ('local', 'youtube'):
+            columns = tuple(column for column in columns
+                            if column not in {'author', 'explicit', 'categories', 'p20_channel_json'})
         if row['feed_type'] != 'youtube':
             columns = tuple(column for column in columns if column not in YOUTUBE_COLUMNS)
+        elif row['youtube_source_kind'] != ONEOFF_KIND:
+            columns = tuple(column for column in columns if column != 'title_prefix_author')
         if row['feed_type'] == 'recents':
             columns = ('title', 'description', 'source_url')
         feeds.append({
@@ -576,14 +576,14 @@ def _validate_document(document):
             yt_kind, yt_id = fields.get('youtube_source_kind'), fields.get('youtube_source_id')
             if (yt_kind not in ('playlist', 'channel', 'video', ONEOFF_KIND) or not isinstance(yt_id, str)
                     or not YOUTUBE_ID_RE.fullmatch(yt_id) or source_url != f'youtube://{yt_kind}/{yt_id}'
-                    or (yt_kind == ONEOFF_KIND) != (yt_id == ONEOFFS_SLUG)):
+                    or (yt_kind == ONEOFF_KIND) != (yt_id == ONEOFFS_SLUG)
+                    or (yt_kind == ONEOFF_KIND and slug != ONEOFFS_SLUG)):
                 raise ConfigTransferError(
                     f'Feed {slug} has a YouTube source that does not match its source_url')
         if feed_type != 'youtube' and not YOUTUBE_COLUMNS.isdisjoint(fields):
             raise ConfigTransferError(f'Feed {slug} contains YouTube-only settings')
-        if feed_type != 'local' and set(fields) & (
-                {'author', 'explicit', 'categories'}
-                | (set() if feed_type == 'youtube' else {'p20_channel_json'})):
+        if feed_type not in ('local', 'youtube') and set(fields) & {
+                'author', 'explicit', 'categories', 'p20_channel_json'}:
             raise ConfigTransferError(f'Feed {slug} contains local-only metadata')
         checked_feeds.append(feed)
     for key, value in settings.items():
@@ -1198,6 +1198,8 @@ def build_preview(db, document, scope, selected_feeds=None):
         if current is None:
             if feed['feedType'] == 'recents':
                 raise ConfigTransferError('A recents feed must already exist on the destination')
+            if slug == ONEOFFS_SLUG and feed['settings'].get('youtube_source_kind') != ONEOFF_KIND:
+                raise ConfigTransferError(f'Feed address {slug} is reserved for the one-offs feed')
             if not is_valid_slug(slug):
                 raise ConfigTransferError(f'Feed {slug} cannot be created with this slug')
             added.append(slug)

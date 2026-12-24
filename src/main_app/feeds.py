@@ -318,15 +318,12 @@ def _refresh_youtube_feed(slug, podcast, force, record_failure) -> RefreshOutcom
     from youtube import discovery, watch as yt_watch  # lazy: avoids an import cycle at startup
     if not force and _refresh_coalesce.get(slug) is not None:
         return RefreshOutcome(True, 'coalesced')
-    if not yt_settings.enabled(db):
-        rebuild_youtube_feed(slug, podcast)
+    enabled = yt_settings.enabled(db)
+    if not enabled or is_oneoffs_feed(podcast):
+        if not rebuild_youtube_feed(slug, podcast):
+            return RefreshOutcome(False, 'fetch_failed', error='Could not rebuild the YouTube feed')
         _record_refresh_success(slug)
-        return RefreshOutcome(True, 'disabled', 0, 0)
-    if is_oneoffs_feed(podcast):
-        # Episodes arrive by paste, never by discovery.
-        rebuild_youtube_feed(slug, podcast)
-        _record_refresh_success(slug)
-        return RefreshOutcome(True, 'refreshed', 0, 0)
+        return RefreshOutcome(True, 'refreshed' if enabled else 'disabled', 0, 0)
     _refresh_coalesce.set(slug, True)
     db.update_podcast(slug, last_refresh_attempt_at=utc_now_iso())
     try:

@@ -1,7 +1,6 @@
 """Local-feed episode upload, edit, bulk-edit, delete and per-episode artwork upload APIs (#625).
 
-Local feeds (``podcasts.feed_type == 'local'``) have no upstream RSS, so these routes exist
-only there; a subscribed feed 400s.
+The one-offs feed also supports episode deletion.
 """
 import json
 import hashlib
@@ -510,6 +509,7 @@ def delete_local_episode(slug, episode_id):
     for active_episode_id in active['processing']:
         run_id = request_cancellation(slug, active_episode_id)
         if not run_id:
+            db.clear_episode_deletion_requests(slug, [episode_id])
             return error_response(
                 'Could not record cancellation; episode was not deleted', 503)
         if not wait_for_cancellation(run_id, timeout=2.0):
@@ -533,6 +533,8 @@ def delete_local_episode(slug, episode_id):
     get_status_service().remove_queued_episode(slug, episode_id)
 
     _rebuild(slug, podcast=podcast)
+    from main_app.feeds import invalidate_feed_cache
+    invalidate_feed_cache()
     return json_response({'deleted': deleted, 'episodeId': episode_id}, 200)
 
 

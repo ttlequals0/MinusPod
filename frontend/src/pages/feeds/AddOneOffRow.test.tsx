@@ -68,6 +68,8 @@ describe('AddOneOffRow', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(mockAddOneOff).toHaveBeenCalledWith('https://youtu.be/aaaaaaaaaaa'));
     await waitFor(() => expect(input.value).toBe(''));
+    expect(screen.getByRole('status').textContent).toContain('Episode added.');
+    expect(screen.getByRole('link', { name: 'Open episode' }).getAttribute('href')).toBe('/feeds/one-offs/episodes/e1');
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['episodes', 'one-offs'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['feed', 'one-offs'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['feeds'] });

@@ -3,8 +3,9 @@ import json
 from datetime import timedelta
 
 from database.error_text import redact_error
+from utils.constants import REPROCESS_SOURCE_SB_RECHECK
 from utils.json_fields import load_json_dict, load_json_list
-from utils.time import parse_iso_utc
+from utils.time import parse_iso_utc, utc_now_iso
 
 SB_COLUMNS = frozenset({
     'youtube_video_id', 'sb_state', 'sb_next_check_at', 'sb_attempts',
@@ -45,13 +46,17 @@ class YouTubeMixin:
     def settle_sponsorblock_recheck(self, db_id: int, expected_next_check_at: str | None, **fields) -> bool:
         """Write a re-check outcome only while the row still holds the check time the caller read; False when another worker settled it first."""
         _check_sb_columns(fields)
+        if fields.get('sb_recut_markers'):
+            fields.update(reprocess_mode='recut', reprocess_requested_at=utc_now_iso(),
+                          reprocess_source=REPROCESS_SOURCE_SB_RECHECK)
         if 'sb_last_error' in fields:
             fields = {**fields, 'sb_last_error': redact_error(fields['sb_last_error'])}
         assignments = ', '.join(f"{col} = ?" for col in fields)
         conn = self.get_connection()
         cur = conn.execute(
             f"UPDATE episodes SET {assignments}, "  # noqa: S608
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND sb_next_check_at IS ?",
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND sb_next_check_at IS ? "
+            "AND deletion_requested_at IS NULL AND reprocess_mode IS NULL AND pending_recut_at IS NULL",
             (*fields.values(), db_id, expected_next_check_at))
         conn.commit()
         return cur.rowcount > 0
@@ -106,12 +111,16 @@ class YouTubeMixin:
             "SELECT ad_markers_json FROM episode_details WHERE episode_id = ?", (db_id,)).fetchone()
         return row[0] if row else None
 
-    def release_recheck_markers(self, slug: str, episode_id: str) -> bool:
+    def release_recheck_markers(self, slug: str, episode_id: str, *, failed_queue_pk=None) -> bool:
         """Clear the pending re-check markers and un-see exactly their UUIDs so the next check cuts them; one transaction."""
-        db_id = self._get_episode_db_id(slug, episode_id)
+        db_id = failed_queue_pk or self._get_episode_db_id(slug, episode_id)
         if not db_id:
             return False
         with self.transaction(immediate=True) as conn:
+            if failed_queue_pk is not None:
+                conn.execute("UPDATE episodes SET reprocess_mode = NULL, reprocess_requested_at = NULL, "
+                             "reprocess_source = NULL WHERE id = ? AND reprocess_source = ?",
+                             (db_id, REPROCESS_SOURCE_SB_RECHECK))
             row = conn.execute("SELECT sb_seen_uuids, sb_recut_markers FROM episodes WHERE id = ?",
                                (db_id,)).fetchone()
             pending = {m.get('sb_uuid') for m in load_json_list(row[1] if row else None) if isinstance(m, dict)}
@@ -122,7 +131,7 @@ class YouTubeMixin:
                          (json.dumps(kept) if row and row[0] is not None else None, db_id))
         return True
 
-    def schedule_sponsorblock_wait(self, slug: str, episode_id: str, due_iso: str) -> bool:
+    def schedule_sponsorblock_wait(self, slug: str, episode_id: str, due_iso: str, *, user_requested=False) -> bool:
         """Arm the first SponsorBlock check only for a row with no state yet."""
         db_id = self._get_episode_db_id(slug, episode_id)
         if not db_id:
@@ -130,8 +139,10 @@ class YouTubeMixin:
         conn = self.get_connection()
         cur = conn.execute(
             "UPDATE episodes SET sb_state = 'waiting', sb_attempts = 0, sb_next_check_at = ?, "
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND sb_state IS NULL",
-            (due_iso, db_id))
+            "reprocess_requested_at = CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+            "ELSE reprocess_requested_at END, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+            "WHERE id = ? AND sb_state IS NULL AND deletion_requested_at IS NULL",
+            (due_iso, user_requested, db_id))
         conn.commit()
         return cur.rowcount > 0
 
@@ -170,6 +181,7 @@ class YouTubeMixin:
                       e.original_duration, e.created_at, e.passthrough_enabled, e.sb_note, p.slug
                FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
                WHERE p.feed_type = 'youtube' AND e.sb_next_check_at IS NOT NULL
+                     AND e.deletion_requested_at IS NULL
                      AND e.sb_next_check_at <= ?
                -- pass-through rows first (they need no SponsorBlock), re-checks of cut episodes last
                ORDER BY (COALESCE(e.passthrough_enabled, 0) OR COALESCE(p.passthrough_enabled, 0)) DESC,

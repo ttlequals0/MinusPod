@@ -613,20 +613,22 @@ function FeedDetail() {
               </div>
             ) : (
               <div className="flex items-start gap-2">
-                <h1 className={pageTitle}>
-                  {feedDisplayTitle(feed)}
-                </h1>
-                <FeedTypeBadge feedType={feed.feedType} className="mt-1.5" />
-                {feed.titleOverride && (
-                  <span className={`${badgeBase} mt-1.5 shrink-0 ${tint.blue}`}>
-                    Custom
-                  </span>
-                )}
+                <div className="min-w-0 flex-1 flex flex-wrap gap-x-2 sm:contents">
+                  <h1 className={`${pageTitle} max-sm:basis-full`}>
+                    {feedDisplayTitle(feed)}
+                  </h1>
+                  <FeedTypeBadge feedType={feed.feedType} className="mt-1.5" />
+                  {feed.titleOverride && (
+                    <span className={`${badgeBase} mt-1.5 shrink-0 ${tint.blue}`}>
+                      Custom
+                    </span>
+                  )}
+                </div>
                 <button
                   onClick={() => startEditing('title')}
                   aria-label="Edit feed title"
                   title="Edit feed title"
-                  className={`${iconTarget} mt-1.5`}
+                  className={`${iconTarget} sm:mt-1.5`}
                 >
                   <span className={`${iconVisual} ${btnGhost}`}>
                     <Pencil aria-hidden="true" className="w-4 h-4" />
@@ -680,12 +682,10 @@ function FeedDetail() {
                       className={`text-muted-foreground block wrap-break-word${feed.descriptionOverride ? ' whitespace-pre-line' : ''}`}
                     />
                   )}
+                  {feed.descriptionOverride && (
+                    <span className={`${badgeBase} mt-1.5 ${tint.blue}`}>Custom</span>
+                  )}
                 </div>
-                {feed.descriptionOverride && (
-                  <span className={`${badgeBase} mt-1.5 shrink-0 ${tint.blue}`}>
-                    Custom
-                  </span>
-                )}
                 <button
                   onClick={() => startEditing('description')}
                   aria-label="Edit feed description"

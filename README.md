@@ -2,7 +2,9 @@
   <img src="frontend/public/logo.png" alt="MinusPod" width="400" />
 </p>
 
-MinusPod is a self-hosted server that strips ads from podcasts and YouTube shows before you hit play. Point it at an RSS feed, playlist or channel and subscribe to the feed it serves. Podcasts are transcribed locally (faster-whisper, Parakeet or a remote API) and an LLM cuts the ads. YouTube audio comes through yt-dlp and SponsorBlock marks decide the cuts. Bring your own LLM: Claude, Ollama, OpenRouter, OpenAI-compatible providers or System One.
+MinusPod removes ads from podcasts and YouTube videos on your own server. Add an RSS feed, YouTube channel, playlist or video, then subscribe in your podcast app.
+
+For podcasts, transcribe locally with faster-whisper or Parakeet, or use a remote API. Choose Claude, Ollama, OpenRouter, an OpenAI-compatible provider or System One to detect ads. For YouTube, MinusPod downloads audio with yt-dlp and uses SponsorBlock marks to cut ads.
 
 Website: [minuspod.app](https://minuspod.app). Documentation: [minuspod.app/docs](https://minuspod.app/docs/). Demo: [demo.minuspod.app](https://demo.minuspod.app). Community: [r/MinusPod](https://www.reddit.com/r/MinusPod/).
 
@@ -38,7 +40,7 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 - Sync feeds to [gPodder](https://minuspod.app/docs/gpodder-sync/) servers and episodes to [Audiobookshelf](https://minuspod.app/docs/audiobookshelf-sync/).
 
 **YouTube**
-- Turn a playlist or channel into a podcast feed. [YouTube feeds](https://minuspod.app/docs/youtube-feeds/)
+- Turn a channel, playlist or video into a [podcast feed](https://minuspod.app/docs/youtube-feeds/). Save individual videos from different channels in [One-offs](https://minuspod.app/docs/youtube-feeds/#one-offs).
 - Cut community [SponsorBlock](https://sponsor.ajay.app/) marks, with the LLM as an optional addition.
 - MinusPod and AdSieve are independent projects, not affiliated with or endorsed by SponsorBlock. SponsorBlock data is CC BY-NC-SA 4.0, so patterns learned from it stay on your instance and are never sent to AdSieve.
 

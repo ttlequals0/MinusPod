@@ -19,7 +19,7 @@ class Source:
     id: str
 
 
-def parse(text: str) -> Source | None:
+def parse(text: str, *, ignore_playlist: bool = False) -> Source | None:
     text = (text or '').strip()
     if not text:
         return None
@@ -29,24 +29,30 @@ def parse(text: str) -> Source | None:
         return Source('playlist', text)
     if text.startswith('@') and _NAME.match(text[1:]):
         return Source('handle', text[1:])
-    parsed = urlparse(text if '://' in text else f'https://{text}')
+    try:
+        parsed = urlparse(text if '://' in text else f'https://{text}')
+    except ValueError:
+        return None
     host = (parsed.hostname or '').lower()
-    if host not in _HOSTS:
+    if parsed.scheme not in ('https', 'http') or host not in _HOSTS:
         return None
     if host == 'youtu.be':
         short_id = parsed.path.strip('/')
         return Source('video', short_id) if VIDEO_ID.match(short_id) else None
-    listed = parse_qs(parsed.query).get('list', [''])[0]
-    if listed:
-        return Source('playlist', listed) if _PLAYLIST_ID.match(listed) else None
+    query = parse_qs(parsed.query)
+    listed = query.get('list', [''])[0]
+    if listed and not ignore_playlist and _PLAYLIST_ID.fullmatch(listed):
+        return Source('playlist', listed)
+    if listed and not ignore_playlist and parsed.path.strip('/') != 'watch':
+        return None
     parts = [p for p in parsed.path.split('/') if p]
     if not parts:
         return None
     head = parts[0]
-    if head == 'watch':
-        watched = parse_qs(parsed.query).get('v', [''])[0]
-        return Source('video', watched) if VIDEO_ID.match(watched) else None
-    if head in ('live', 'shorts') and len(parts) > 1 and VIDEO_ID.match(parts[1]):
+    if head == 'watch' and len(parts) == 1:
+        watched = query.get('v', [''])[0]
+        return Source('video', watched) if VIDEO_ID.fullmatch(watched) else None
+    if head in ('live', 'shorts') and len(parts) == 2 and VIDEO_ID.fullmatch(parts[1]):
         return Source('video', parts[1])
     if head == 'channel' and len(parts) > 1 and _CHANNEL_ID.match(parts[1]):
         return Source('channel', parts[1])
@@ -61,14 +67,8 @@ def parse(text: str) -> Source | None:
 
 def video_id_of(text: str) -> str | None:
     """Video id from a single-video link; a watch link carrying a playlist still names its video."""
-    source = parse(text)
-    if source is not None and source.kind == 'video':
-        return source.id
-    parsed = urlparse(text.strip() if '://' in text else f'https://{text.strip()}')
-    if (parsed.hostname or '').lower() not in _HOSTS:
-        return None
-    candidate = parse_qs(parsed.query).get('v', [''])[0]
-    return candidate if VIDEO_ID.match(candidate) else None
+    source = parse(text, ignore_playlist=True)
+    return source.id if source and source.kind == 'video' else None
 
 
 def canonical_source_url(kind: str, source_id: str) -> str:

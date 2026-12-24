@@ -277,10 +277,14 @@ def _playlists_for(podcast: dict, include_shorts: bool) -> list[str]:
     raise ValueError(f"unsupported YouTube source kind: {kind}")
 
 
+def video_episode_id(video_id: str) -> str:
+    return _ids.generate_episode_id(watch_url(video_id), f'yt:{video_id}')
+
+
 def _episode(video_id: str, title: str, description: str, published_iso: str, duration, thumb) -> dict:
     url = watch_url(video_id)
     return {
-        'id': _ids.generate_episode_id(url, f'yt:{video_id}'),
+        'id': video_episode_id(video_id),
         'video_id': video_id, 'url': url, 'title': title or video_id,
         'published': published_iso, 'description': bound_description(description) or '', 'artwork_url': thumb,
         'episode_number': None, 'rss_duration': duration,
@@ -368,7 +372,10 @@ def fetch_one_off(db, video_id: str) -> dict:
 
 
 def _ytdlp_video_json(video_id: str, lang) -> dict:
-    return _ytdlp_json(watch_url(video_id), ['--no-playlist'], timeout=120, lang=lang)
+    data = _ytdlp_json(watch_url(video_id), ['--no-playlist'], timeout=120, lang=lang)
+    if not isinstance(data, dict) or not data or data.get('id', video_id) != video_id:
+        raise DiscoveryError('yt-dlp returned unexpected video metadata')
+    return data
 
 
 def _ytdlp_episode(video_id: str, data: dict) -> dict:
@@ -386,7 +393,8 @@ def _api_item_episode(item: dict) -> dict:
 
 def _api_item_is_live(item: dict) -> bool:
     live = item.get('liveStreamingDetails') or {}
-    return bool(live) and not live.get('actualEndTime')
+    status = item.get('snippet', {}).get('liveBroadcastContent')
+    return not live.get('actualEndTime') and (bool(live) or status in ('live', 'upcoming'))
 
 
 def _guard_payload(fn):
@@ -410,6 +418,8 @@ def _one_off_from_api(key: str, video_id: str, *, proxy: str = '') -> dict:
     items = _api_videos(key, video_id, proxy).get('items') or []
     if not items:
         raise SourceNotFound('Video not found or private')
+    if items[0]['id'] != video_id:
+        raise DiscoveryError('YouTube returned a different video')
     if _api_item_is_live(items[0]):
         raise VideoNotReady('The video is live or has not started')
     episode = _api_item_episode(items[0])

@@ -924,7 +924,7 @@ logger = logging.getLogger('podcast.api')
 # ========== Feed Endpoints ==========
 
 def _reserved_slug_text(slug):
-    return f'"{slug}" is reserved for the {"recents" if slug == RECENTS_SLUG else "one-offs"} feed'
+    return f'"{slug}" is reserved for the {slug} feed'
 
 
 def _public_feed_url(slug, key):
@@ -1160,6 +1160,7 @@ def _episode_summary_json(ep, *, slug, is_local, storage, job_states,
     return {
         'id': base['id'],
         'title': base['title'],
+        'author': base['author'],
         'published': base['published'],
         'createdAt': base['createdAt'],
         'processedAt': base['processedAt'],
@@ -1431,6 +1432,10 @@ def _add_local_feed(data, db):
         return error_response('Failed to add local feed', 500)
 
 
+def youtube_channel_json(feed_url):
+    return json.dumps({'medium': 'podcast', 'locked': 'yes', 'guid': compute_feed_guid(feed_url)})
+
+
 def _add_youtube_feed(data, db):
     """Create a YouTube playlist, channel or video feed; its first listing runs in the background after the response."""
     if not youtube_enabled(db):
@@ -1480,9 +1485,8 @@ def _add_youtube_feed(data, db):
     try:
         feed_auth_key = get_feed_auth_key(db)
         feed_url = _public_feed_url(slug, feed_auth_key)
-        channel_json = {'medium': 'podcast', 'locked': 'yes', 'guid': compute_feed_guid(feed_url)}
         updates = {'youtube_source_kind': kind, 'youtube_source_id': source_id,
-                   'youtube_include_shorts': include_shorts, 'p20_channel_json': json.dumps(channel_json)}
+                   'youtube_include_shorts': include_shorts, 'p20_channel_json': youtube_channel_json(feed_url)}
         if description is not None:
             updates['description'] = description
         if author and author.strip():
@@ -1521,21 +1525,27 @@ def _add_youtube_feed(data, db):
 def add_feed():
     """Add a new podcast feed (OPML bulk import has its own endpoint and limiter)."""
     data = request.get_json()
+    if not isinstance(data, dict):
+        return error_response('Expected a JSON object', 400)
+    if data.get('slug') is not None and not isinstance(data['slug'], str):
+        return error_response('slug must be a string', 400)
 
-    if data and data.get('feedType') in ('recents', 'local') and 'processingMode' in data:
+    if data.get('feedType') in ('recents', 'local') and 'processingMode' in data:
         return error_response(
             'processingMode applies to subscribed and YouTube feeds only', 400)
-    if data and data.get('feedType') == 'recents':
+    if data.get('feedType') == 'recents':
         return _add_recents_feed(data, get_database())
-    if data and data.get('feedType') == 'local':
+    if data.get('feedType') == 'local':
         return _add_local_feed(data, get_database())
-    if data and data.get('feedType') == 'youtube':
+    if data.get('feedType') == 'youtube':
         return _add_youtube_feed(data, get_database())
 
     if not data or 'sourceUrl' not in data:
         logger.warning("Missing sourceUrl in POST /feeds request")
         return error_response('sourceUrl is required', 400)
 
+    if not isinstance(data['sourceUrl'], str):
+        return error_response('sourceUrl must be a string', 400)
     source_url = data['sourceUrl'].strip()
     if not source_url:
         return error_response('sourceUrl cannot be empty', 400)
@@ -1554,7 +1564,7 @@ def add_feed():
         return error_response(ssrf_reject_text(e, 'feed URL'), 400)
 
     # Generate slug from podcast name or use provided slug
-    slug = data.get('slug', '').strip()
+    slug = (data.get('slug') or '').strip()
     if not slug:
         parser, feed_content = _fetch_feed_content(
             source_url, podcast={'feed_user_agent_override': feed_ua_override})

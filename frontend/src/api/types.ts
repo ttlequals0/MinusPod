@@ -248,6 +248,7 @@ export type JobState = 'idle' | 'submitting' | 'queued' | 'processing';
 export interface EpisodeSummary {
   id: string;
   title: string;
+  author?: string | null;
   published: string;
   createdAt: string;
   processedAt?: string | null;
