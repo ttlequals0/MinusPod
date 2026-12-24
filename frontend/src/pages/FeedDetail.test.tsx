@@ -792,7 +792,7 @@ describe('FeedDetail: bulk reprocess on a pass-through feed', () => {
 describe('FeedDetail: add one-off row', () => {
   beforeEach(() => { mockYoutubeEnabled = true; });
 
-  it('shows above the episode list on the one-offs feed', async () => {
+  it('shows above the filters and the episode list on the one-offs feed', async () => {
     renderFeedDetail(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }), [{
       id: 'e1', title: 'Clip', published: '2026-10-10T00:00:00Z', status: 'completed', jobState: 'idle',
     }]);
@@ -800,6 +800,8 @@ describe('FeedDetail: add one-off row', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
     const clip = await screen.findByText('Clip');
     expect(input.compareDocumentPosition(clip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const filter = screen.getByLabelText('Filter episodes by status');
+    expect(input.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('is disabled when YouTube is off', async () => {

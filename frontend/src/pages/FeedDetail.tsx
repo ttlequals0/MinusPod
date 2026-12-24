@@ -814,6 +814,12 @@ function FeedDetail() {
         {/* Decisions made on this feed's episodes, not yet in the audio. */}
         {slug && !isRecents && <PendingRecutsBar slug={slug} />}
 
+        {isOneOffs && slug && (
+          <div className={`${subCard} p-3 sm:p-4 mb-4`}>
+            <AddOneOffRow slug={slug} youtubeOff={youtubeGlobals?.enabled === false} pending={youtubeGlobalsPending} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
+          </div>
+        )}
+
         {/* Episodes header with status filter */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:justify-end">
           <h2 className="sr-only">
@@ -977,12 +983,6 @@ function FeedDetail() {
               </button>
             )}
             {selectionNote && <p className="text-xs text-muted-foreground">{selectionNote}</p>}
-          </div>
-        )}
-
-        {isOneOffs && slug && (
-          <div className={`${subCard} p-3 sm:p-4 mb-4`}>
-            <AddOneOffRow slug={slug} youtubeOff={youtubeGlobals?.enabled === false} pending={youtubeGlobalsPending} title={IS_DEMO ? DEMO_WRITE_TOOLTIP : undefined} />
           </div>
         )}
 
