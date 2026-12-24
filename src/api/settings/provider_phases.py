@@ -15,7 +15,7 @@ from config import (
     SYSTEMONE_PROVIDERS,
     WHISPER_API_TIMEOUT_MIN, WHISPER_API_TIMEOUT_MAX,
     HTTP_TIMEOUT_API,
-    coerce_bool_setting,
+    coerce_bool_setting, validate_day_reset_timezone,
 )
 from database.settings import registry_default
 from rate_limit_hold import clear_holds_for_provider_change
@@ -171,6 +171,18 @@ def _provider_rate_limit_writes(data):
         if n < 0:
             return None, (f'{payload_key} must be at least 0', 400)
         writes.append((db_key, n))
+    for payload_key, db_key in (
+            ('providerRequestsPerDayResetTimezone',
+             'provider_requests_per_day_reset_timezone'),
+            ('secondaryProviderRequestsPerDayResetTimezone',
+             'secondary_provider_requests_per_day_reset_timezone')):
+        if payload_key not in data:
+            continue
+        zone = data[payload_key]
+        if not isinstance(zone, str) or not validate_day_reset_timezone(zone.strip()):
+            return None, (f'{payload_key} must be an IANA timezone name such as UTC '
+                          'or America/Los_Angeles', 400)
+        writes.append((db_key, zone.strip()))
     return writes, None
 
 

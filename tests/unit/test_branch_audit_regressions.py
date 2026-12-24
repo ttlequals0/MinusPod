@@ -97,7 +97,7 @@ def test_cost_only_failure_is_included_in_spend(temp_db):
 
 
 def test_reasoning_retry_obeys_manual_request_cap(temp_db):
-    temp_db.set_setting('provider_requests_per_min', '1')
+    temp_db.set_setting('provider_requests_per_day', '1')
     client = _FakeLLMClient([
         LLMResponse(content='', model='m', finish_reason='length',
                     reasoning_exhausted=True,

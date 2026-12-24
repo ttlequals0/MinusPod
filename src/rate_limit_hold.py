@@ -17,7 +17,7 @@ reset can be wrong either way.
 import logging
 import math
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from config import coerce_bool_setting
 from database.settings import registry_current_value, registry_default
@@ -58,6 +58,9 @@ MAX_RESET_SECONDS = 24 * 3600
 # Ceiling on a usage-derived hold: rejects absurd payloads (milliseconds sent
 # as seconds) while allowing real weekly and monthly provider windows.
 MAX_HOLD_SECONDS = 30 * 24 * 3600
+# A per-minute cap refusal waits in place when its reset is this close, for at most the total below, then holds.
+MANUAL_WAIT_MAX_SECONDS = 60
+MANUAL_WAIT_TOTAL_SECONDS = 300
 # Below this, the in-process sleep-retry still handles it, so a lone
 # throttled window recovers without pausing the queue.
 MIN_HOLD_RESET_SECONDS = 300
@@ -542,58 +545,94 @@ def hold_queue_for_provider_limit(db, error, *, slug: str, episode_id: str,
     return hold_until
 
 
-def _cap_reset_iso(blocked: str, oldest: str | None) -> str:
+def _cap_reset_iso(blocked: str, oldest: str | None, caps: dict) -> str:
     """Reset time for the cap that refused a request reservation."""
-    now = utc_now()
     if blocked == 'rpd':
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        return _capped_reset_iso(midnight + timedelta(days=1))
-    oldest_dt = (parse_iso_utc(oldest) if oldest else None) or now
+        return _capped_reset_iso(caps['day_reset_at'])
+    oldest_dt = (parse_iso_utc(oldest) if oldest else None) or utc_now()
     return _capped_reset_iso(oldest_dt + timedelta(seconds=60))
 
 
-def reserve_provider_request(db, provider_key: str,
-                             credential_slot: str = 'primary', *,
-                             attempt: dict) -> tuple[str | None, str | None]:
-    """Take one request slot for (provider, slot); returns (attempt_id, hold_until).
+def manual_wait_seconds(blocked: str, reset_iso: str) -> float | None:
+    """Seconds to wait in place for a per-minute cap refusal, or None when it needs a hold."""
+    if blocked not in ('rpm', 'tpm'):
+        return None
+    reset_at = parse_iso_utc(reset_iso)
+    wait = max(0.0, (reset_at - utc_now()).total_seconds()) if reset_at else 0.0
+    return wait if wait <= MANUAL_WAIT_MAX_SECONDS else None
 
-    attempt_id is None when a manual cap refused the request and hold_until
-    is the pause recorded. Counting and reserving are one transaction, so
-    concurrent workers cannot all pass the same check.
+
+def try_reserve_provider_request(db, provider_key: str,
+                                 credential_slot: str = 'primary', *,
+                                 attempt: dict) -> dict:
+    """One reservation try: {'attempt_id', 'blocked', 'reset_iso'}; records no hold.
+
+    attempt_id is None when a manual cap (named by `blocked`) refused the request.
+    Counting and reserving are one transaction, so concurrent workers cannot all pass the same check.
     """
     caps = manual_rate_limit_caps(credential_slot)
     result = db.reserve_llm_attempt(provider_key=provider_key,
                                     credential_slot=credential_slot,
                                     caps=caps, **attempt)
-    if result['attempt_id'] is not None:
-        return result['attempt_id'], None
-    reset_iso = _cap_reset_iso(result['blocked'], result['oldest'])
+    reset_iso = None
+    if result['attempt_id'] is None:
+        reset_iso = _cap_reset_iso(result['blocked'], result['oldest'], caps)
+    return {'attempt_id': result['attempt_id'], 'blocked': result['blocked'],
+            'reset_iso': reset_iso}
+
+
+def hold_for_manual_cap(db, provider_key: str, credential_slot: str,
+                        blocked: str, reset_iso: str) -> str:
+    """Pause (provider_key, credential_slot) until a refused cap resets; returns hold_until."""
     hold_until, started = record_hold_until(
         db, provider_key, reset_iso, credential_slot=credential_slot, manual=True)
     if started:
-        logger.warning(f"Manual rate limit ({result['blocked']}): paused "
+        logger.warning(f"Manual rate limit ({blocked}): paused "
                        f"{provider_key}:{credential_slot} until {hold_until}")
-    return None, hold_until
+    return hold_until
 
 
-def evaluate_provider_rate_limit(db, provider_key: str,
-                                 credential_slot: str = 'primary') -> str | None:
-    """Reset time when (provider_key, credential_slot) is at or over its
-    manual RPM/RPD/TPM cap, else None (no side effects).
+def reserve_provider_request(db, provider_key: str,
+                             credential_slot: str = 'primary', *,
+                             attempt: dict, wait=None) -> tuple[str | None, str | None]:
+    """Take one request slot for (provider, slot); returns (attempt_id, hold_until).
 
-    RPM counts SDK dispatches in the last 60s, TPM reserved-or-actual tokens
-    over the same window; RPD resets at the next UTC midnight. Returns the
-    latest reset of whichever caps trip; a 0 limit is disabled. This is the
-    pre-start check: reserve_provider_request enforces caps against
-    concurrent workers.
+    attempt_id is None when a manual cap refused the request and hold_until
+    is the pause recorded. A per-minute refusal that resets within
+    MANUAL_WAIT_MAX_SECONDS is waited out first through `wait(seconds)`, which returns
+    False to give up, for at most MANUAL_WAIT_TOTAL_SECONDS before the hold is recorded.
     """
+    waited = 0.0
+    while True:
+        result = try_reserve_provider_request(
+            db, provider_key, credential_slot, attempt=attempt)
+        if result['attempt_id'] is not None:
+            return result['attempt_id'], None
+        seconds = (manual_wait_seconds(result['blocked'], result['reset_iso'])
+                   if wait is not None else None)
+        if seconds is None or waited + seconds > MANUAL_WAIT_TOTAL_SECONDS:
+            break
+        logger.info(f"Manual rate limit ({result['blocked']}): waiting {seconds:.0f}s "
+                    f"on {provider_key}:{credential_slot}")
+        # The reset has one-second resolution, so wait one second past it.
+        if not wait(seconds + 1.0):
+            break
+        waited += seconds + 1.0
+    return None, hold_for_manual_cap(db, provider_key, credential_slot,
+                                     result['blocked'], result['reset_iso'])
+
+
+def _tripped_cap_reset(db, provider_key: str,
+                       credential_slot: str) -> tuple[datetime | None, bool]:
+    """(latest reset among tripped manual caps or None, whether the daily cap tripped)."""
     caps = manual_rate_limit_caps(credential_slot)
     rpm, rpd, tpm = caps['rpm'], caps['rpd'], caps['tpm']
     if rpm <= 0 and rpd <= 0 and tpm <= 0:
-        return None
+        return None, False
     now = utc_now()
     minute_since = caps['minute_since']
     reset = None
+    daily = False
     if rpm > 0:
         if db.count_recent_llm_attempts(provider_key, credential_slot, minute_since) >= rpm:
             oldest = db.oldest_recent_llm_attempt(provider_key, credential_slot, minute_since)
@@ -606,13 +645,26 @@ def evaluate_provider_rate_limit(db, provider_key: str,
             tpm_reset = oldest_dt + timedelta(seconds=60)
             reset = max(reset, tpm_reset) if reset is not None else tpm_reset
     if rpd > 0:
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        if db.count_recent_llm_attempts(provider_key, credential_slot, caps['day_since']) >= rpd:
-            next_midnight = midnight + timedelta(days=1)
-            reset = max(reset, next_midnight) if reset is not None else next_midnight
-    if reset is None:
-        return None
-    return _capped_reset_iso(reset)
+        if db.count_daily_llm_requests(provider_key, credential_slot, caps['day_since']) >= rpd:
+            daily = True
+            day_reset = caps['day_reset_at']
+            reset = max(reset, day_reset) if reset is not None else day_reset
+    return reset, daily
+
+
+def evaluate_provider_rate_limit(db, provider_key: str,
+                                 credential_slot: str = 'primary') -> str | None:
+    """Reset time when (provider_key, credential_slot) is at or over its
+    manual RPM/RPD/TPM cap, else None (no side effects).
+
+    RPM counts SDK dispatches in the last 60s, TPM reserved-or-actual tokens
+    over the same window; RPD counts requests that returned work since local
+    midnight in the slot's reset timezone. Returns the latest reset of
+    whichever caps trip; a 0 limit is disabled. This is the pre-start
+    check: reserve_provider_request enforces caps against concurrent workers.
+    """
+    reset, _daily = _tripped_cap_reset(db, provider_key, credential_slot)
+    return None if reset is None else _capped_reset_iso(reset)
 
 
 def enforce_provider_rate_limit(db, provider_key: str,
@@ -623,10 +675,14 @@ def enforce_provider_rate_limit(db, provider_key: str,
     """Record a provider+slot hold when the manual RPM/RPD cap is reached;
     returns the effective hold_until, or None when under the cap.
 
+    A short per-minute refusal records nothing and returns None: the dispatch waits it out in place.
     Uses the same marker as a 429 hold; independent of the 429-hold toggle.
     """
-    reset_iso = evaluate_provider_rate_limit(db, provider_key, credential_slot)
-    if reset_iso is None:
+    reset, daily = _tripped_cap_reset(db, provider_key, credential_slot)
+    if reset is None:
+        return None
+    reset_iso = _capped_reset_iso(reset)
+    if not daily and manual_wait_seconds('rpm', reset_iso) is not None:
         return None
     hold_until, started = record_hold_until(
         db, provider_key, reset_iso, credential_slot=credential_slot, manual=True)

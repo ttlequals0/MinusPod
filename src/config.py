@@ -18,6 +18,7 @@ from urllib.parse import urlparse, urlsplit
 
 from utils.community_tags import CONSENTS, SYNC_FREQUENCIES
 from utils.gpu import cuda_available
+from utils.time import is_valid_timezone
 from utils.url import host_matches
 
 _tunable_logger = logging.getLogger(__name__)
@@ -3171,6 +3172,11 @@ def _validate_non_negative_int(value: str) -> bool:
         return False
 
 
+def validate_day_reset_timezone(value: str) -> bool:
+    """IANA zone for a daily request cap's reset; UTC always passes, even without tzdata."""
+    return value == 'UTC' or is_valid_timezone(value)
+
+
 # Size-cap bounds (issue #491). Single owner shared by get_env_backed_int,
 # the settings API validation, and the runtime consumers.
 MAX_ARTWORK_BYTES_MIN = 64 * 1024
@@ -3372,6 +3378,11 @@ ENV_BACKED_SETTINGS = (
      '0', _validate_non_negative_int),
     ('secondary_provider_requests_per_day', 'SECONDARY_PROVIDER_REQUESTS_PER_DAY',
      '0', _validate_non_negative_int),
+    ('provider_requests_per_day_reset_timezone',
+     'PROVIDER_REQUESTS_PER_DAY_RESET_TIMEZONE', 'UTC', validate_day_reset_timezone),
+    ('secondary_provider_requests_per_day_reset_timezone',
+     'SECONDARY_PROVIDER_REQUESTS_PER_DAY_RESET_TIMEZONE', 'UTC',
+     validate_day_reset_timezone),
     ('provider_tokens_per_min', 'PROVIDER_TOKENS_PER_MIN', '0',
      _validate_non_negative_int),
     ('secondary_provider_tokens_per_min', 'SECONDARY_PROVIDER_TOKENS_PER_MIN',

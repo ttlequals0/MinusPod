@@ -10104,6 +10104,14 @@ paths:
                   minimum: 0
                   description: Manual requests-per-day cap for the secondary provider account. 0 means unlimited.
                   example: 20
+                providerRequestsPerDayResetTimezone:
+                  type: string
+                  description: IANA timezone whose midnight resets the primary provider account requests-per-day count. Defaults to UTC. For Google AI Studio's free tier, which resets at midnight Pacific, set America/Los_Angeles. An unknown name is a 400.
+                  example: America/Los_Angeles
+                secondaryProviderRequestsPerDayResetTimezone:
+                  type: string
+                  description: IANA timezone whose midnight resets the secondary provider account requests-per-day count. Defaults to UTC. For Google AI Studio's free tier, which resets at midnight Pacific, set America/Los_Angeles. An unknown name is a 400.
+                  example: America/Los_Angeles
                 providerTokensPerMin:
                   type: integer
                   minimum: 0
@@ -10146,6 +10154,9 @@ paths:
                   type: integer
                   minimum: 0
                   description: Alias of secondaryProviderRequestsPerDay.
+                providerBRequestsPerDayResetTimezone:
+                  type: string
+                  description: Alias of secondaryProviderRequestsPerDayResetTimezone.
                 providerBTokensPerMin:
                   type: integer
                   minimum: 0
@@ -23893,6 +23904,22 @@ components:
               minimum: 0
             isDefault:
               type: boolean
+        providerRequestsPerDayResetTimezone:
+          type: object
+          description: IANA timezone whose midnight resets the primary provider account requests-per-day count. Defaults to UTC. For Google AI Studio's free tier, which resets at midnight Pacific, set America/Los_Angeles.
+          properties:
+            value:
+              type: string
+            isDefault:
+              type: boolean
+        secondaryProviderRequestsPerDayResetTimezone:
+          type: object
+          description: IANA timezone whose midnight resets the secondary provider account requests-per-day count. Defaults to UTC. For Google AI Studio's free tier, which resets at midnight Pacific, set America/Los_Angeles.
+          properties:
+            value:
+              type: string
+            isDefault:
+              type: boolean
         providerTokensPerMin:
           type: object
           description: >-
@@ -24351,6 +24378,10 @@ components:
               type: integer
             secondaryProviderRequestsPerDay:
               type: integer
+            providerRequestsPerDayResetTimezone:
+              type: string
+            secondaryProviderRequestsPerDayResetTimezone:
+              type: string
             providerTokensPerMin:
               type: integer
             secondaryProviderTokensPerMin:

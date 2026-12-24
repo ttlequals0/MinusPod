@@ -643,8 +643,8 @@ class StatsMixin:
                     conn, provider_key, credential_slot, minute_since)
         day_since = caps.get('day_since')
         if caps.get('rpd', 0) > 0 and day_since:
-            if self._count_llm_dispatches(conn, provider_key, credential_slot,
-                                          day_since) >= caps['rpd']:
+            if self._count_llm_daily_requests(conn, provider_key, credential_slot,
+                                              day_since) >= caps['rpd']:
                 return 'rpd', None
         return None, None
 
@@ -654,6 +654,26 @@ class StatsMixin:
         row = conn.execute(
             """SELECT COALESCE(SUM(CASE WHEN finalized_at IS NULL THEN MAX(COALESCE(dispatch_count, 1), 1)
                                 ELSE COALESCE(dispatch_count, 1) END), 0) AS n
+               FROM llm_call_usage
+               WHERE provider_key = ?
+                 AND (credential_slot = ? OR (credential_slot IS NULL AND ? = 'primary'))
+                 AND created_at >= ?""",
+            (provider_key, credential_slot, credential_slot, since_iso)
+        ).fetchone()
+        return int(row['n']) if row else 0
+
+    @staticmethod
+    def _count_llm_daily_requests(conn, provider_key: str, credential_slot: str,
+                                  since_iso: str) -> int:
+        """Requests that used daily quota: in flight, succeeded, or returned output before failing.
+
+        A finalized row counts once however many dispatches it made, since it returned work at most once.
+        """
+        row = conn.execute(
+            """SELECT COALESCE(SUM(CASE
+                        WHEN finalized_at IS NULL THEN MAX(COALESCE(dispatch_count, 1), 1)
+                        WHEN state = 'success' OR COALESCE(output_tokens, 0) > 0 THEN 1
+                        ELSE 0 END), 0) AS n
                FROM llm_call_usage
                WHERE provider_key = ?
                  AND (credential_slot = ? OR (credential_slot IS NULL AND ? = 'primary'))
@@ -725,6 +745,12 @@ class StatsMixin:
         Backs the manual per-provider RPM/RPD throttle.
         """
         return self._count_llm_dispatches(
+            self.get_connection(), provider_key, credential_slot, since_iso)
+
+    def count_daily_llm_requests(self, provider_key: str, credential_slot: str,
+                                 since_iso: str) -> int:
+        """Requests for one (provider, slot) since since_iso that count toward the manual daily cap."""
+        return self._count_llm_daily_requests(
             self.get_connection(), provider_key, credential_slot, since_iso)
 
     def oldest_recent_llm_attempt(self, provider_key: str, credential_slot: str,

@@ -480,6 +480,10 @@ def _build_settings_payload():
         'secondary_provider_requests_per_min', floor=0, settings=settings)
     secondary_provider_requests_per_day = get_env_backed_int(
         'secondary_provider_requests_per_day', floor=0, settings=settings)
+    provider_requests_per_day_reset_timezone = get_env_backed_str(
+        'provider_requests_per_day_reset_timezone', settings=settings)
+    secondary_provider_requests_per_day_reset_timezone = get_env_backed_str(
+        'secondary_provider_requests_per_day_reset_timezone', settings=settings)
     provider_tokens_per_min = get_env_backed_int(
         'provider_tokens_per_min', floor=0, settings=settings)
     secondary_provider_tokens_per_min = get_env_backed_int(
@@ -786,6 +790,12 @@ def _build_settings_payload():
             'secondary_provider_requests_per_min', secondary_provider_requests_per_min),
         'secondaryProviderRequestsPerDay': _sv(
             'secondary_provider_requests_per_day', secondary_provider_requests_per_day),
+        'providerRequestsPerDayResetTimezone': _sv(
+            'provider_requests_per_day_reset_timezone',
+            provider_requests_per_day_reset_timezone),
+        'secondaryProviderRequestsPerDayResetTimezone': _sv(
+            'secondary_provider_requests_per_day_reset_timezone',
+            secondary_provider_requests_per_day_reset_timezone),
         'providerTokensPerMin': _sv('provider_tokens_per_min', provider_tokens_per_min),
         'secondaryProviderTokensPerMin': _sv(
             'secondary_provider_tokens_per_min', secondary_provider_tokens_per_min),

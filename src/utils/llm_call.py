@@ -1,4 +1,5 @@
 """Shared LLM-call helper with retry, rate-limit, and auth-error handling."""
+import functools
 import logging
 import random
 import threading
@@ -267,7 +268,7 @@ def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass
             timeout=llm_kwargs.get('timeout'), max_retries=max_retries)
     ctx = run_context.current()
     attempt_id, hold_until = reserve_provider_request(
-        db, provider_key, credential_slot,
+        db, provider_key, credential_slot, wait=_sleep_before_retry,
         attempt=dict(
             run_id=ctx.run_id if ctx else None,
             podcast_id=_resolve_podcast_id(slug),
@@ -332,7 +333,8 @@ def _call_with_request_dispatch(llm_client, llm_kwargs, model, *, phase_key,
         'timeout': timeout, 'route_phase': route_phase,
         'max_retries': max_retries,
         'database': db,
-        'reserve_request': reserve_provider_request,
+        'reserve_request': functools.partial(
+            reserve_provider_request, wait=_sleep_before_retry),
         'reservation_refused': _reservation_refused,
         'cancel_check': ctx.llm_cancel_check if ctx else lambda: None,
         'cancel_exceptions': ctx.llm_cancel_exceptions if ctx else (),
