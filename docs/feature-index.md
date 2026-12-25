@@ -135,6 +135,7 @@
 | Feature | What it does | Where |
 |---|---|---|
 | Segment actions | Removes, beeps, keeps or marks each segment category | [Segment categories](configuration.md#segment-categories) |
+| Overrides for Keep and Mark | Decides what happens to known ad pattern matches and inserted ads in a category set to Keep or Mark | [Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark) |
 | Short host asks | Treats subscribe asks, host promotion and sponsor thank-yous as short ads; off by default | [Segment categories](configuration.md#segment-categories) |
 | Replacement sound | Plays a short sound at each cut; a custom file can replace it | [Custom assets](security-and-storage.md#custom-assets-optional) |
 | MP3 stream copy | Cuts MP3s without re-encoding where possible | [Output audio](configuration.md#output-audio) |

@@ -924,6 +924,77 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
   });
 });
 
+describe('FeedSettingsPanel segment action override rows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSettings.mockResolvedValue({
+      segmentCategoryActions: { value: {} },
+      segmentOverrideActions: { value: { known_pattern: 'remove', inserted_ad: 'category' } },
+    });
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it('renders both rows under Overrides, inheriting and naming the global choice', async () => {
+    renderPanel(makeFeed());
+    expect(await screen.findByRole('heading', { name: 'Overrides' })).toBeDefined();
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    const inserted = screen.getByRole('radiogroup', { name: 'Inserted ads action' });
+    await waitFor(() => {
+      expect(within(known).getByRole('radio', { name: 'Inherit global (Remove)' }).getAttribute('aria-checked')).toBe('true');
+    });
+    expect(within(inserted).getByRole('radio', { name: 'Inherit global (Category)' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(known).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.textContent)).toEqual(
+      ['Inherit global (Remove)', 'Use category action', 'Remove', 'Beep', 'Mark', 'Keep']);
+  });
+
+  it('shows a stored per-feed override as selected', async () => {
+    renderPanel(makeFeed({ segmentOverrideActions: { known_pattern: 'mark' } }));
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    expect(within(known).getByRole('radio', { name: 'Mark' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('picking a choice sends the full per-feed override map', async () => {
+    renderPanel(makeFeed({ segmentOverrideActions: { known_pattern: 'mark' } }));
+    const inserted = await screen.findByRole('radiogroup', { name: 'Inserted ads action' });
+    await userEvent.click(within(inserted).getByRole('radio', { name: 'Beep' }));
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', {
+      segmentOverrideActions: { known_pattern: 'mark', inserted_ad: 'beep' },
+    });
+  });
+
+  it('Use category action is stored as category', async () => {
+    renderPanel(makeFeed());
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    await userEvent.click(within(known).getByRole('radio', { name: 'Use category action' }));
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', {
+      segmentOverrideActions: { known_pattern: 'category' },
+    });
+  });
+
+  it('clearing the only override row sends null and leaves the category map alone', async () => {
+    renderPanel(makeFeed({ segmentCategoryActions: { sponsor: 'mark' }, segmentOverrideActions: { inserted_ad: 'keep' } }));
+    const inserted = await screen.findByRole('radiogroup', { name: 'Inserted ads action' });
+    await userEvent.click(within(inserted).getByRole('radio', { name: /^Inherit/ }));
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { segmentOverrideActions: null });
+  });
+
+  it('choosing Inherit on a row without an override sends nothing', async () => {
+    renderPanel(makeFeed());
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    await userEvent.click(within(known).getByRole('radio', { name: /^Inherit/ }));
+    expect(mockUpdateFeed).not.toHaveBeenCalled();
+  });
+
+  it('restores the previous choice and shows the error when the save fails', async () => {
+    mockUpdateFeed.mockRejectedValueOnce(new Error('segmentOverrideActions: rejected'));
+    renderPanel(makeFeed({ segmentOverrideActions: { known_pattern: 'mark' } }));
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    await userEvent.click(within(known).getByRole('radio', { name: 'Keep' }));
+    expect(await screen.findByText('segmentOverrideActions: rejected')).toBeDefined();
+    expect(within(known).getByRole('radio', { name: 'Mark' }).getAttribute('aria-checked')).toBe('true');
+  });
+});
+
 describe('FeedSettingsPanel show-segments tri-state control (#565)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

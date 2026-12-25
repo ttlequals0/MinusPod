@@ -683,7 +683,7 @@ _MEMBER_FIELDS = ('confidence', 'precise_start', 'precise_end',
                   'span_estimated', PATTERN_EDGE_UNPLACED, PATTERN_OPEN_EDGE, 'pattern_id', 'sponsor', 'category')
 
 # Stages measured from audio or matched transcript text, not proposed by a model.
-# dai_differential is not one: a cross-fetch diff earns KeepDifferentialOverride
+# dai_differential is not one: a cross-fetch diff earns the Inserted ads override row
 # but never outranks a reviewer reject by itself.
 MEASURED_EVIDENCE_STAGES = frozenset({
     'fingerprint', 'cue_pair', CUE_MATCH_STAGE, 'text_pattern', 'manual',

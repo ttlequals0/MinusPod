@@ -612,7 +612,7 @@ def d_learn(t):
     note(c, 20, 300, 360, ["Every pattern carries its own",
                            "confirmation and false-positive counts."], col=pri,
          badge="PER PATTERN")
-    note(c, 410, 300, 360, ["Created or confirmed patterns always cut.",
+    note(c, 410, 300, 360, ["Created or confirmed patterns cut by default.",
                             "Learned ones follow the feed's category actions."],
          badge="WHAT CUTS")
     note(c, 800, 300, 360, ["Community sync is opt-in both ways.",

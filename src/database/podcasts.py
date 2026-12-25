@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from config import (
     DEFAULT_AUDIO_REPLACEMENT_SOUND_ENABLED, DEFAULT_AUDIO_MP3_STREAM_COPY_ENABLED,
     coerce_bool_setting, resolve_segment_category_actions_map,
+    resolve_segment_override_actions_map, SegmentActions,
 )
 from database.error_text import redact_error
 from database.fingerprint_cleanup import delete_matches_for_podcast, delete_pattern_dependents_in
@@ -579,7 +580,8 @@ class PodcastMixin:
                 'website_url', 'passthrough_enabled', 'skip_ad_detection',
                 'last_podping_at', 'podping_uses', 'podping_hive_accounts',
                 'podping_checked_at', 'channel_metadata_at',
-                'segment_category_actions', 'detect_show_segments', 'snip_short_asks',
+                'segment_category_actions', 'segment_override_actions',
+                'detect_show_segments', 'snip_short_asks',
                 'hold_for_review',
                 'skip_second_pass', 'transcript_differential',
                 'skip_transcription', 'cue_only_safety',
@@ -882,15 +884,31 @@ class PodcastMixin:
         return resolved
 
     def resolve_segment_actions(self, slug: str, podcast: dict | None = None,
-                                global_actions: dict[str, str] | None = None) -> dict[str, str]:
+                                global_actions: dict[str, str] | None = None) -> SegmentActions:
         """Map for every SEGMENT_CATEGORIES key: per-feed override, then global setting, then DEFAULT_SEGMENT_ACTION.
 
-        Malformed JSON counts as unset. Pass resolved global_actions to skip the query across many feeds.
+        The map's `overrides` holds the override rows resolved the same way (per-feed
+        segment_override_actions over the global setting over DEFAULT_SEGMENT_OVERRIDE_ACTIONS).
+        Malformed JSON counts as unset. Pass resolved global_actions (a SegmentActions to also reuse
+        its override rows) to skip the queries across many feeds.
         """
         if podcast is None:
             podcast = self.get_podcast_row(slug)
+        global_overrides = getattr(global_actions, 'overrides', None)
         if global_actions is None:
             global_actions = resolve_segment_category_actions_map(
                 self.get_setting('segment_category_actions'))
+        if global_overrides is None:
+            global_overrides = resolve_segment_override_actions_map(
+                self.get_setting('segment_override_actions'))
         per_feed_raw = podcast.get('segment_category_actions') if podcast else None
-        return resolve_segment_category_actions_map(per_feed_raw, baseline=global_actions)
+        per_feed_overrides = podcast.get('segment_override_actions') if podcast else None
+        return SegmentActions(
+            resolve_segment_category_actions_map(per_feed_raw, baseline=global_actions),
+            resolve_segment_override_actions_map(per_feed_overrides, baseline=global_overrides))
+
+    def resolve_global_segment_actions(self) -> SegmentActions:
+        """The global category map and override rows, for resolve_segment_actions across many feeds."""
+        return SegmentActions(
+            resolve_segment_category_actions_map(self.get_setting('segment_category_actions')),
+            resolve_segment_override_actions_map(self.get_setting('segment_override_actions')))

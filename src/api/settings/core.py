@@ -41,7 +41,8 @@ from config import (
     resolve_download_history_retention_days,
     resolve_adaptive_refresh,
     resolve_dormant_feed_days,
-    resolve_segment_category_actions_map,
+    resolve_segment_category_actions_map, resolve_segment_override_actions_map,
+    SEGMENT_OVERRIDE_CATEGORY,
     resolve_community_sync_categories,
     resolve_jit_blocked_user_agents,
 )
@@ -264,6 +265,9 @@ def _build_settings_payload():
     segment_category_actions = resolve_segment_category_actions_map(
         common._setting_value(settings, 'segment_category_actions',
                        registry_default('segment_category_actions')))
+    segment_override_actions = resolve_segment_override_actions_map(
+        common._setting_value(settings, 'segment_override_actions',
+                       registry_default('segment_override_actions')))
 
     community_sync_categories = resolve_community_sync_categories(
         common._setting_value(settings, 'community_sync_categories',
@@ -572,9 +576,9 @@ def _build_settings_payload():
         settings, 'audio_cue_cut_matches',
         registry_default('audio_cue_cut_matches')))
 
-    dai_differential_overrides_keep = coerce_bool_setting(common._setting_value(
-        settings, 'dai_differential_overrides_keep',
-        registry_default('dai_differential_overrides_keep')))
+    # Compatibility field: the retired switch, derived from the Inserted ads row.
+    dai_differential_overrides_keep = (
+        segment_override_actions['inserted_ad'] != SEGMENT_OVERRIDE_CATEGORY)
     splice_veto_enabled = coerce_bool_setting(common._setting_value(
         settings, 'splice_veto_enabled', registry_default('splice_veto_enabled')))
     audio_analysis_enabled = coerce_bool_setting(common._setting_value(
@@ -674,6 +678,8 @@ def _build_settings_payload():
         'podpingEnabled': _sv('podping_enabled', podping_enabled),
         'segmentCategoryActions': _sv(
             'segment_category_actions', segment_category_actions),
+        'segmentOverrideActions': _sv(
+            'segment_override_actions', segment_override_actions),
         'communitySyncCategories': _sv(
             'community_sync_categories', community_sync_categories),
         'jitBlockedUserAgents': _sv('jit_blocked_user_agents', jit_blocked_user_agents),
@@ -908,7 +914,7 @@ def _build_settings_payload():
         'cutEdgePauseDropDb': _sv('cut_edge_pause_drop_db', cut_edge_pause_drop_db),
         'cutEdgeCrossfadeMs': _sv('cut_edge_crossfade_ms', cut_edge_crossfade_ms),
         'daiDifferentialOverridesKeep': _sv(
-            'dai_differential_overrides_keep', dai_differential_overrides_keep),
+            'segment_override_actions', dai_differential_overrides_keep),
         'spliceVetoEnabled': _sv('splice_veto_enabled', splice_veto_enabled),
         'audioAnalysisEnabled': _sv('audio_analysis_enabled', audio_analysis_enabled),
         'spliceEvidenceEnabled': _sv('splice_evidence_enabled', splice_evidence_enabled),

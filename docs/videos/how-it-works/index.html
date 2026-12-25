@@ -177,7 +177,7 @@ add(6.8, 'Detect ads, part one: known ads first.', 'Fingerprints match the exact
     text('Patterns are scoped to this show, its network, or every show.', W / 2, 1160, font(400, 28), C.muted, 'center');
     pillRow([['this show', C.primary, 1], ['network', C.primary, 1], ['global', C.primary, 1], ['community', C.teal, 1]], 1200, 20, 24);
   });
-  note('One you confirmed always cuts. One learned on its own still follows the category actions you set.', 1340, eo(seg(lt, 5.4, 0.7)), C.muted, 28);
+  note('One you confirmed cuts by default. One learned on its own follows the category actions you set.', 1340, eo(seg(lt, 5.4, 0.7)), C.muted, 28);
 }, ['Detect ads']);
 
 add(8.4, 'Detect ads, part two: the model reads the transcript.', 'In overlapping windows, with the learned sponsors as hints. Any LLM provider, or a System One endpoint. The first paid call.', (lt) => {

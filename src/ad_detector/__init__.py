@@ -81,6 +81,7 @@ from config import (
     normalize_segment_category,
     is_keep_like,
     is_known_ad,
+    segment_override_action,
     SEGMENT_CATEGORIES,
     is_cue_backed,
     is_template_cue,
@@ -3470,7 +3471,8 @@ class AdDetector:
                     # remove-resolving one, and never let a nested shorter span (e.g.
                     # an intro/outro inside a remove match) collapse to nothing.
                     new_last, new_entries = split_conflicting_action_span(
-                        last, current, last_action, current_action)
+                        last, current, last_action, current_action,
+                        known_pattern_action=segment_override_action(action_map, 'known_pattern'))
                     if new_last is None:
                         merged.pop()
                     else:

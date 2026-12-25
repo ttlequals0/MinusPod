@@ -8,6 +8,17 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.106.3] - 2026-12-25
+
+### Added
+
+- The Segment actions card has two override rows under the categories, **Known ad patterns** and **Inserted ads**, globally and per feed. They decide what happens to a marker whose category is set to Keep or Mark when it is a match of a defined pattern (one you created or confirmed, or an AdSieve pattern), or when it overlaps audio the cross-fetch differential measured as different between two downloads. Each row is **Category** (the category's action stands), Remove, Beep, Mark or Keep, so a feed that marks its ads can now mark pattern matches too instead of cutting them. Both default to Remove, which is what happened before. A category set to Remove or Beep is not affected. When both rows apply to one marker, Known ad patterns decides unless it is set to Category. A Mark from a row gives the marker an ad chapter like a Mark category. API: `segmentOverrideActions` (keys `known_pattern` and `inserted_ad`, values `category`, `remove`, `beep`, `mark`, `keep`) on `PUT /api/v1/settings/ad-detection`, where it merges over the stored rows, and on `PATCH /api/v1/feeds/{slug}`, where it replaces the feed's map and `null` clears it. Configuration export and import carry both. See [Overrides for Keep and Mark](docs/configuration.md#overrides-for-keep-and-mark).
+
+### Changed
+
+- The **Cut inserted ads in kept categories** switch under Settings > Ad detection > Differential detection is replaced by the Inserted ads row. An install with the switch off gets the row set to Category on upgrade; on, or never changed, stays at Remove. `daiDifferentialOverridesKeep` is still accepted on `PUT /api/v1/settings/ad-detection` (true sets the row to Remove, false to Category) and still reported by `GET /api/v1/settings`, and an older configuration export that carries it is imported the same way. Like the category actions, the rows are not changed by resetting the ad detection settings, which reset the switch.
+- On the feed settings page, the six choices of an override row (with Inherit) form a 3 by 2 grid on a phone, so each stays a 44 px touch target.
+
 ## [2.106.2] - 2026-12-25
 
 ### Added

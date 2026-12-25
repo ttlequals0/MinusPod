@@ -373,7 +373,6 @@ function Settings() {
   const [learningMaxPatternDuration, setLearningMaxPatternDuration] = useState(120);
   const [differentialMeasuredCorrMax, setDifferentialMeasuredCorrMax] = useState(0.6);
   const [differentialHoldMinSeconds, setDifferentialHoldMinSeconds] = useState(10);
-  const [daiDifferentialOverridesKeep, setDaiDifferentialOverridesKeep] = useState(true);
   const [spliceVetoEnabled, setSpliceVetoEnabled] = useState(true);
   const [audioAnalysisEnabled, setAudioAnalysisEnabled] = useState(true);
   const [spliceEvidenceEnabled, setSpliceEvidenceEnabled] = useState(true);
@@ -1107,7 +1106,6 @@ function Settings() {
     { key: 'learningMaxPatternDuration', kind: 'val', useDefault: true, literal: 120, value: learningMaxPatternDuration, set: setLearningMaxPatternDuration },
     { key: 'differentialMeasuredCorrMax', kind: 'val', useDefault: true, literal: 0.6, value: differentialMeasuredCorrMax, set: setDifferentialMeasuredCorrMax },
     { key: 'differentialHoldMinSeconds', kind: 'val', useDefault: true, literal: 10, value: differentialHoldMinSeconds, set: setDifferentialHoldMinSeconds },
-    { key: 'daiDifferentialOverridesKeep', kind: 'val', useDefault: true, literal: true, value: daiDifferentialOverridesKeep, set: setDaiDifferentialOverridesKeep },
     { key: 'spliceVetoEnabled', kind: 'val', useDefault: true, literal: true, value: spliceVetoEnabled, set: setSpliceVetoEnabled },
     { key: 'audioAnalysisEnabled', kind: 'val', useDefault: true, literal: true, value: audioAnalysisEnabled, set: setAudioAnalysisEnabled },
     { key: 'spliceEvidenceEnabled', kind: 'val', useDefault: true, literal: true, value: spliceEvidenceEnabled, set: setSpliceEvidenceEnabled },
@@ -1917,6 +1915,9 @@ function Settings() {
           segmentCategoryActions={settings?.segmentCategoryActions?.value ?? settings?.defaults?.segmentCategoryActions ?? {}}
           onSegmentCategoryActionChange={(category, action) =>
             tunableMutation.mutate({ segmentCategoryActions: { [category]: action } })}
+          segmentOverrideActions={settings?.segmentOverrideActions?.value ?? settings?.defaults?.segmentOverrideActions ?? {}}
+          onSegmentOverrideActionChange={(key, action) =>
+            tunableMutation.mutate({ segmentOverrideActions: { [key]: action } })}
           detectShowSegments={settings?.detectShowSegments?.value ?? settings?.defaults?.detectShowSegments ?? false}
           onDetectShowSegmentsChange={(v) => tunableMutation.mutate({ detectShowSegments: v })}
           snipShortAsks={settings?.snipShortAsks?.value ?? settings?.defaults?.snipShortAsks ?? false}
@@ -1954,8 +1955,6 @@ function Settings() {
         differentialMeasuredCorrMax={differentialMeasuredCorrMax}
         onDifferentialMeasuredCorrMaxChange={setDifferentialMeasuredCorrMax}
         differentialHoldMinSeconds={differentialHoldMinSeconds}
-        daiDifferentialOverridesKeep={daiDifferentialOverridesKeep}
-        onDaiDifferentialOverridesKeepChange={setDaiDifferentialOverridesKeep}
         holdForReview={settings?.holdForReview?.value ?? settings?.defaults?.holdForReview ?? false}
         onHoldForReviewChange={(v) => tunableMutation.mutate({ holdForReview: v })}
         spliceVetoEnabled={spliceVetoEnabled}

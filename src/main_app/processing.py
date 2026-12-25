@@ -640,7 +640,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         dai_differential = None
         # Rebuilt from the differential once detection runs; the skip and
         # cue-only paths reach the late keep partition without it.
-        keep_override = keep_rules.KeepDifferentialOverride()
+        differential_evidence = keep_rules.DifferentialEvidence()
         diff_thread = None
         diff_outcome = {}
         # Both stages want the original's template cues; audio analysis owns
@@ -875,9 +875,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 # Keep/mark-action bypass: pull keep-like markers out before the
                 # validator/reviewer see them, so the resurrection pool (which iterates
                 # all_ads_with_validation) never resurrects one. Merged back below.
-                keep_override = keep_rules._make_keep_differential_override(dai_differential)
+                differential_evidence = keep_rules._make_differential_evidence(dai_differential)
                 keep_ads, all_ads = keep_rules._partition_keep_ads(
-                    all_ads, segment_actions, keep_override)
+                    all_ads, segment_actions, differential_evidence)
 
                 # Resolve per-feed hold settings once for the full pipeline.
                 max_ad_duration_override = resolve_max_ad_duration_override(db, podcast_id)
@@ -927,7 +927,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # keep-resolving one may still be unstamped here. Catch it before the
             # reviewer's resurrection pool and terminal-snap/tail sweeps; join keep_ads.
             late_keep_ads, all_ads_with_validation = keep_rules._partition_keep_ads(
-                all_ads_with_validation, segment_actions, keep_override)
+                all_ads_with_validation, segment_actions, differential_evidence)
             if late_keep_ads:
                 late_keep_ids = {id(ad) for ad in late_keep_ads}
                 ads_to_remove = [ad for ad in ads_to_remove
@@ -1043,7 +1043,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # caught everything, so this normally finds nothing.
             ads_to_remove = keep_rules._apply_late_keep_safety_net(
                 ads_to_remove, all_ads_with_validation, segment_actions,
-                keep_override)
+                differential_evidence)
 
             # Reviewer and tail sweeps may have moved a short ask; pull it back to sentence edges.
             ads_to_remove = detect._clamp_short_asks(
@@ -1131,7 +1131,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     pass1_trim_ranges=trim_ranges,
                     skip_verification=verification_skipped,
                     segment_actions=segment_actions,
-                    differential_override=keep_override,
+                    differential_evidence=differential_evidence,
                     run_stats=run_stats,
                     original_audio_path=audio_path,
                     pass1_markers=ads_to_remove,

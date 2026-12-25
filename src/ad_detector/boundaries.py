@@ -54,6 +54,7 @@ from config import (
     TERMINAL_SNAP_EOF_TOLERANCE_SECONDS,
     AD_CATEGORIES,
     DEFAULT_SEGMENT_ACTION, normalize_segment_category, is_keep_like, is_known_ad,
+    SEGMENT_OVERRIDE_CATEGORY, segment_override_action,
     MIN_AD_DURATION_FOR_REMOVAL,
     PATTERN_TAIL_OVERLAP_MAX_RATIO, PATTERN_TAIL_OVERLAP_MAX_SECONDS,
     PATTERN_TIGHTEN_MIN_EXCESS_SECONDS, PATTERN_TIGHTEN_MIN_CONFIDENCE,
@@ -1838,21 +1839,27 @@ def resolve_category_action(category, action_map: dict[str, str]) -> str:
     return action_map.get(normalize_segment_category(category), DEFAULT_SEGMENT_ACTION)
 
 
-def _pattern_overridden_action(action, marker: dict) -> str | None:
-    """A pattern-defined detection overrides a keep-like resolution to remove."""
-    if is_keep_like(action) and marker.get('pattern_defined'):
-        return 'remove'
+def _pattern_overridden_action(action, marker: dict, known_pattern_action: str = 'remove') -> str | None:
+    """A pattern-defined detection whose category resolves to keep or mark takes the Known ad patterns row.
+
+    A row of 'category' leaves the category's action. Idempotent: applying the same row to its own
+    result returns that result.
+    """
+    if (is_keep_like(action) and marker.get('pattern_defined')
+            and known_pattern_action != SEGMENT_OVERRIDE_CATEGORY):
+        return known_pattern_action
     return action
 
 
 def effective_resolved_action(marker: dict,
                               action_map: dict[str, str] | None) -> str | None:
-    """Marker's resolved action with the pattern-overrides-keep rule applied,
+    """Marker's resolved action with the feed's Known ad patterns row applied,
     matching split_conflicting_action_span's precedence input."""
     if action_map is None:
         return None
     action = resolve_category_action(marker.get('category'), action_map)
-    return _pattern_overridden_action(action, marker)
+    return _pattern_overridden_action(
+        action, marker, segment_override_action(action_map, 'known_pattern'))
 
 
 def pattern_match_category_differs(a: dict, b: dict) -> bool:
@@ -1933,7 +1940,8 @@ def _in_start_order(new_last, entries):
 
 def split_conflicting_action_span(last: dict, current: dict,
                                   last_action: str | None = None,
-                                  current_action: str | None = None) -> tuple:
+                                  current_action: str | None = None,
+                                  known_pattern_action: str = 'remove') -> tuple:
     """Resolve two adjacent-or-overlapping ads whose resolved actions differ.
 
     Never merges a keep-resolving detection into a remove-resolving one, and
@@ -1946,7 +1954,8 @@ def split_conflicting_action_span(last: dict, current: dict,
     - No true overlap: both survive untouched.
     When actions are supplied, precedence is keep > beep > remove and the
     higher-priority action owns contested audio; without actions, ``current``
-    owns it (historical behavior).
+    owns it (historical behavior). ``known_pattern_action`` is the feed's Known
+    ad patterns row, applied to a pattern-defined marker's keep-like action.
     """
     if current['start'] >= last['end']:
         return last, [current.copy()]
@@ -1971,8 +1980,8 @@ def split_conflicting_action_span(last: dict, current: dict,
     priority = {'remove': 0, 'beep': 1, 'keep': 2, 'mark': 2}
     # Shared with effective_resolved_action: a direct caller (or a test) may
     # hand in an action string not yet run through that resolver.
-    effective_last_action = _pattern_overridden_action(last_action, last)
-    effective_current_action = _pattern_overridden_action(current_action, current)
+    effective_last_action = _pattern_overridden_action(last_action, last, known_pattern_action)
+    effective_current_action = _pattern_overridden_action(current_action, current, known_pattern_action)
     last = _clip_estimated_keep(last, effective_last_action, current, effective_current_action)
     current = _clip_estimated_keep(current, effective_current_action, last, effective_last_action)
     if current['start'] >= last['end'] or current['end'] <= last['start']:
@@ -2084,7 +2093,8 @@ def deduplicate_window_ads(all_ads: list[dict], merge_threshold: float = 5.0,
             if not same_action:
                 group = merged_windows[-1] | {current_window}
                 new_last, new_entries = split_conflicting_action_span(
-                    last, current, last_action, current_action)
+                    last, current, last_action, current_action,
+                    known_pattern_action=segment_override_action(action_map, 'known_pattern'))
                 if new_last is None:
                     merged.pop()
                     merged_windows.pop()

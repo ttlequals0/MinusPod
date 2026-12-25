@@ -1,14 +1,21 @@
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import SegmentActionToggle from '../../components/SegmentActionToggle';
+import SegmentOverrideToggle from '../../components/SegmentOverrideToggle';
+import { subHeading } from '../../components/pageStyles';
 import {
   SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
-  type SegmentCategory, type SegmentAction,
+  SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_LABELS, SEGMENT_OVERRIDE_DESCRIPTIONS, DEFAULT_SEGMENT_OVERRIDE_ACTIONS,
+  type SegmentCategory, type SegmentAction, type SegmentOverrideKey, type SegmentOverrideAction,
 } from '../../utils/segmentCategory';
 
 interface SegmentActionsSectionProps {
   segmentCategoryActions: Partial<Record<SegmentCategory, SegmentAction>>;
   onSegmentCategoryActionChange: (category: SegmentCategory, action: SegmentAction) => void;
+  /** Global override rows for markers whose category is set to Keep or Mark. */
+  segmentOverrideActions: Partial<Record<SegmentOverrideKey, SegmentOverrideAction>>;
+  /** Called with one changed override row. */
+  onSegmentOverrideActionChange: (key: SegmentOverrideKey, action: SegmentOverrideAction) => void;
   detectShowSegments: boolean;
   onDetectShowSegmentsChange: (enabled: boolean) => void;
   snipShortAsks: boolean;
@@ -18,6 +25,8 @@ interface SegmentActionsSectionProps {
 function SegmentActionsSection({
   segmentCategoryActions,
   onSegmentCategoryActionChange,
+  segmentOverrideActions,
+  onSegmentOverrideActionChange,
   detectShowSegments,
   onDetectShowSegmentsChange,
   snipShortAsks,
@@ -46,6 +55,28 @@ function SegmentActionsSection({
                   value={segmentCategoryActions[category] ?? DEFAULT_SEGMENT_ACTION}
                   onChange={(action) => onSegmentCategoryActionChange(category, action)}
                   ariaLabel={`${SEGMENT_CATEGORY_LABELS[category]} action`}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-border">
+          <h4 className={subHeading}>Overrides</h4>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Apply only when a segment's category is set to Keep or Mark. Category leaves the category's action.
+          </p>
+          <div className="mt-3 space-y-2">
+            {SEGMENT_OVERRIDE_KEYS.map((key) => (
+              <div key={key} className={SEGMENT_ROW_GRID}>
+                <div className="min-w-0">
+                  <span className="text-sm text-foreground block">{SEGMENT_OVERRIDE_LABELS[key]}</span>
+                  <span className="text-xs text-muted-foreground block">{SEGMENT_OVERRIDE_DESCRIPTIONS[key]}</span>
+                </div>
+                <SegmentOverrideToggle
+                  value={segmentOverrideActions[key] ?? DEFAULT_SEGMENT_OVERRIDE_ACTIONS[key]}
+                  onChange={(action) => onSegmentOverrideActionChange(key, action)}
+                  ariaLabel={`${SEGMENT_OVERRIDE_LABELS[key]} action`}
                 />
               </div>
             ))}

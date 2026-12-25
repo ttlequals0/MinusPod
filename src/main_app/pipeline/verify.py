@@ -148,7 +148,7 @@ def _keeps_yielding_to_known_ads(kept_markers, original_ads):
 
 
 def _partition_pass2_category_actions(processed_ads, original_ads, actions_map,
-                                      differential_override=None):
+                                      differential_evidence=None):
     """Apply the feed's category actions to paired pass-2 candidates.
 
     Pass 2 has parallel processed/original coordinate lists, so the single-list
@@ -159,9 +159,10 @@ def _partition_pass2_category_actions(processed_ads, original_ads, actions_map,
     candidates stay unstamped until gating and review decide what the recut
     renders.
 
-    The same two overrides as pass 1 apply: a defined pattern, or a span
+    The same override rows as pass 1 apply: a defined pattern, or a span
     overlapping a measured differential region. The differential test uses the
-    original marker, since regions are in original-audio coordinates.
+    original marker, since regions are in original-audio coordinates. A row's
+    stamps land on both markers of the pair.
 
     Returns ``(remaining_processed, remaining_original, kept_processed,
     kept_original)``.
@@ -176,13 +177,19 @@ def _partition_pass2_category_actions(processed_ads, original_ads, actions_map,
     for processed, original in zip(processed_ads, original_ads, strict=True):
         category = normalize_segment_category(
             processed.get('category', original.get('category')))
-        action = actions_map.get(category, DEFAULT_SEGMENT_ACTION)
-        pattern_defined = bool(
-            processed.get('pattern_defined') or original.get('pattern_defined'))
-        differential_cut = bool(
-            is_keep_like(action) and not pattern_defined and differential_override
-            and differential_override.applies_to(original))
-        if is_keep_like(action) and not pattern_defined and not differential_cut:
+        category_action = actions_map.get(category, DEFAULT_SEGMENT_ACTION)
+        probe = {'pattern_defined': bool(
+            processed.get('pattern_defined') or original.get('pattern_defined'))}
+        action = keep_rules._resolve_keep_override(
+            probe, category_action, actions_map, differential_evidence,
+            region_marker=original)
+        if is_keep_like(category_action):
+            for marker in (processed, original):
+                for key in keep_rules._OVERRIDE_STAMPS:
+                    marker.pop(key, None)
+                marker.update({k: v for k, v in probe.items()
+                               if k in keep_rules._OVERRIDE_STAMPS})
+        if is_keep_like(action):
             for marker in (processed, original):
                 marker['was_cut'] = False
                 marker['action_applied'] = action
@@ -190,12 +197,6 @@ def _partition_pass2_category_actions(processed_ads, original_ads, actions_map,
             kept_processed.append(processed)
             kept_original.append(original)
             continue
-
-        if is_keep_like(action):
-            stamp = ('keep_overridden_by_differential' if differential_cut
-                     else 'keep_overridden_by_pattern')
-            processed[stamp] = True
-            original[stamp] = True
         remaining_processed.append(processed)
         remaining_original.append(original)
 
@@ -958,7 +959,7 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
                             pass1_held_markers=None, pass1_kept_markers=None,
                             pass1_trim_ranges=None,
                             skip_verification=False, segment_actions=None,
-                            differential_override=None, run_stats=None,
+                            differential_evidence=None, run_stats=None,
                             original_audio_path=None, pass1_markers=None,
                             pass1_reviewer_rejects=None, audio_analysis_result=None, *,
                             false_positive_corrections, hold_for_review=None,
@@ -1138,7 +1139,7 @@ def _run_verification_pass(ctx, processed_path, pass1_cuts,
             verification_ads_processed,
             verification_ads_original,
             segment_actions,
-            differential_override,
+            differential_evidence,
         )
         if category_kept:
             audio_logger.info(

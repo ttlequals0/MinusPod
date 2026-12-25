@@ -190,7 +190,7 @@ _ALLOW_AD_REVIEWER = (
 
 _ALLOW_GENERAL = (
     'retention_period_minutes', 'keep_original_audio', 'max_feed_episodes',
-    'segment_category_actions', 'community_sync_categories', 'community_snapshots_keep',
+    'segment_category_actions', 'segment_override_actions', 'community_sync_categories', 'community_snapshots_keep',
     'rss_refresh_interval_minutes', 'adaptive_refresh_enabled', 'adaptive_refresh_max_minutes',
     'dormant_feed_days', 'unfetched_retention_days',
     'fetched_retention_grace_days', 'queue_manual_boost', 'queue_fresh_boost',
@@ -278,7 +278,7 @@ _ALLOW_DETECTION_TUNING = (
     'verification_miss_autocut_min_confidence', 'learning_min_confidence',
     'learning_min_confidence_long', 'learning_min_pattern_duration',
     'learning_max_pattern_duration', 'differential_measured_corr_max',
-    'dai_differential_overrides_keep', 'splice_veto_enabled', 'audio_analysis_enabled', 'splice_evidence_enabled',
+    'splice_veto_enabled', 'audio_analysis_enabled', 'splice_evidence_enabled',
     'differential_hold_min_seconds', 'held_widen_seconds',
     'cut_edge_pause_drop_db', 'cut_edge_crossfade_ms',
 )

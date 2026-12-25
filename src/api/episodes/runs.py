@@ -91,8 +91,9 @@ def chapters_only_decisions(markers, applied_cuts, original_duration,
 
     Then the decisions changed only which ad chapters the audio carries, so an apply can
     rebuild those instead of re-rendering. `actions` is the feed's resolved category action
-    map; `keep_override(marker)` is True where a pattern or differential rule cuts a keep
-    anyway. Unknown inputs (no persisted cut list or duration) answer False: recut is safe.
+    map; `keep_override(marker, action)` returns the action an override row gives a marker
+    whose category resolves to the keep-like `action`. Unknown inputs (no persisted cut list
+    or duration) answer False: recut is safe.
     """
     if applied_cuts is None or not original_duration:
         return False
@@ -107,8 +108,8 @@ def chapters_only_decisions(markers, applied_cuts, original_duration,
         for m in markers
         if m.get('start') is not None and m.get('end') is not None
     ]
-    resolved = [(m, DEFAULT_SEGMENT_ACTION
-                 if is_keep_like(action) and keep_override and keep_override(m) else action)
+    resolved = [(m, keep_override(m, action)
+                 if is_keep_like(action) and keep_override else action)
                 for m, action in resolved]
     protected = [*(m for m, action in resolved if is_keep_like(action)),
                  *user_trimmed_keep_ranges(list(confirmed))]
@@ -125,10 +126,10 @@ def chapters_only_decisions(markers, applied_cuts, original_duration,
 def _apply_needs_chapters_only(db, slug, episode_id, episode, markers) -> bool:
     """chapters_only_decisions for one pending-recut episode."""
     # Module-level import would be a cycle: main_app imports this package.
-    from main_app.pipeline.keep_rules import _keep_overridden, _load_stored_dai_differential, _make_keep_differential_override
+    from main_app.pipeline.keep_rules import _resolve_keep_override, _load_stored_dai_differential, _make_differential_evidence
     from main_app.pipeline.recut import _apply_boundary_adjustments
-    differential_override = _make_keep_differential_override(
-        _load_stored_dai_differential(slug, episode_id))
+    evidence = _make_differential_evidence(_load_stored_dai_differential(slug, episode_id))
+    actions = db.resolve_segment_actions(slug)
     false_positives = db.get_false_positive_corrections(episode['podcast_id'], episode_id)
     # An adjust leaves a cut marker's stored bounds alone until a recut replays it, so
     # replay it on copies here too. A replay that raises answers False: a real recut.
@@ -143,12 +144,12 @@ def _apply_needs_chapters_only(db, slug, episode_id, episode, markers) -> bool:
     return chapters_only_decisions(
         markers, db.get_applied_cuts(slug, episode_id),
         episode.get('original_duration'),
-        actions=db.resolve_segment_actions(slug),
+        actions=actions,
         false_positives=false_positives,
         confirmed=db.get_confirmed_corrections(
             episode['podcast_id'], episode_id),
         replacement_sound_enabled=db.resolve_audio_output(slug)['replacement_sound_enabled'],
-        keep_override=lambda m: _keep_overridden(dict(m), differential_override))
+        keep_override=lambda m, action: _resolve_keep_override(dict(m), action, actions, evidence))
 
 
 # Reprocess-mode rules shared by the three reprocess endpoints (reprocess_all_episodes =

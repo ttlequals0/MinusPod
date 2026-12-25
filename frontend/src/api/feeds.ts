@@ -504,13 +504,14 @@ type FeedPatchKey =
   | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
-  | 'segmentCategoryActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'
+  | 'segmentCategoryActions' | 'segmentOverrideActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'
   | 'transcriptDifferential';
 
 // title and p20: local feeds only (the backend rejects them on a subscribed feed); author, explicit and
 // categories also work on YouTube feeds. null clears a stored value; undefined drops the key from the JSON
 // body and the old value survives. processingMode conflicts with detectionMode/skipAdDetection/passthroughEnabled,
-// and cue-only fields need cue_only. segmentCategoryActions replaces the stored map (null clears every override).
+// and cue-only fields need cue_only. segmentCategoryActions and segmentOverrideActions replace the stored map
+// (null clears every override).
 export type UpdateFeedPayload = Partial<Pick<Feed, FeedPatchKey>> & {
   author?: string | null;
   explicit?: boolean;

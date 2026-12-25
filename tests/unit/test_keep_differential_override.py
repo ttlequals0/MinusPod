@@ -6,7 +6,8 @@ from tests.app_bootstrap import bootstrap
 
 bootstrap('keep_differential_test_', passphrase='keep-differential-test-pass')
 
-from main_app.pipeline.keep_rules import KeepDifferentialOverride, _apply_late_keep_safety_net, _partition_keep_ads
+from config import SegmentActions
+from main_app.pipeline.keep_rules import DifferentialEvidence, _apply_late_keep_safety_net, _partition_keep_ads
 from main_app.pipeline.verify import _partition_pass2_category_actions
 
 ACTIONS = {'cross_promo': 'keep', 'self_promo': 'keep', 'sponsor': 'remove'}
@@ -26,8 +27,12 @@ def _ad(start, end, category='cross_promo', **extra):
     return {'start': start, 'end': end, 'category': category, **extra}
 
 
-def _override(enabled=True, corr_max=0.60, differential=DIFFERENTIAL):
-    return KeepDifferentialOverride(differential, corr_max=corr_max, enabled=enabled)
+# The Inserted ads row at 'category', the value the retired switch's off maps to.
+ACTIONS_ROW_OFF = SegmentActions(ACTIONS, {'inserted_ad': 'category'})
+
+
+def _override(corr_max=0.60, differential=DIFFERENTIAL):
+    return DifferentialEvidence(differential, corr_max=corr_max)
 
 
 def test_injected_cross_promo_is_cut_despite_keep():
@@ -64,9 +69,9 @@ def test_high_corr_differential_region_does_not_override_keep():
     assert keep == [ad]
 
 
-def test_setting_disabled_restores_the_old_behaviour():
+def test_inserted_ads_row_at_category_keeps_the_marker():
     ad = _ad(5549.7, 5584.6)
-    keep, remove = _partition_keep_ads([ad], ACTIONS, _override(enabled=False))
+    keep, remove = _partition_keep_ads([ad], ACTIONS_ROW_OFF, _override())
     assert remove == []
     assert keep == [ad]
 
@@ -157,9 +162,9 @@ class TestPass2:
         assert original['keep_overridden_by_pattern'] is True
         assert 'keep_overridden_by_differential' not in original
 
-    def test_disabled_setting_keeps_pass_two_behaviour(self):
+    def test_inserted_ads_row_at_category_keeps_pass_two_behaviour(self):
         original = _ad(5549.7, 5584.6)
         processed = _ad(120.0, 155.0)
         _, _, _, kept_o = _partition_pass2_category_actions(
-            [processed], [original], ACTIONS, _override(enabled=False))
+            [processed], [original], ACTIONS_ROW_OFF, _override())
         assert kept_o == [original]

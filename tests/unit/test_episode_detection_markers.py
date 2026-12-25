@@ -10,11 +10,12 @@ MARKERS = [{'start': 10.0, 'end': 40.0, 'confidence': 0.9}]
 
 
 def _direct(db):
-    """The pre-cache query, verbatim, as the reference for the unchanged result."""
+    """The uncached query, as the reference for the result the cache must reproduce."""
     return sorted((dict(r) for r in db.get_connection().execute('''
         SELECT e.podcast_id AS podcast_id,
                p.slug AS feed_slug, p.title AS feed_title,
                p.segment_category_actions AS segment_category_actions,
+               p.segment_override_actions AS segment_override_actions,
                e.episode_id, e.title AS episode_title,
                e.published_at, e.created_at, e.original_file,
                e.processed_version, e.original_duration,

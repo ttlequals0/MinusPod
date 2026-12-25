@@ -83,7 +83,6 @@ SEED_SNAPSHOT = {
     'jit_blocked_user_agents': '[]',
     'process_new_episodes_first': '1',
     'queue_order': 'queued',
-    'dai_differential_overrides_keep': 'true',
     'splice_veto_enabled': 'true',
     'audio_analysis_enabled': 'true',
     'splice_evidence_enabled': 'true',
@@ -159,6 +158,7 @@ SEED_SNAPSHOT = {
     'queue_fresh_boost': '5',
     'queue_bulk_boost': '0',
     'segment_category_actions': '{}',
+    'segment_override_actions': '{"known_pattern": "remove", "inserted_ad": "remove"}',
     'system_prompt': ('sha256', '20ed55333d9e12d653308a379cb8c69a354fe04fd4e62c90abf749fec7d9031e'),  # Updated for cross_promo semantics change
     'transcribe_chunk_overlap_seconds': '30',
     'transcribe_concurrent_chunks': '4',
@@ -311,7 +311,7 @@ EXPECTED_AD_RESET_KEYS = {
     'learning_min_confidence', 'learning_min_confidence_long',
     'learning_min_pattern_duration', 'learning_max_pattern_duration',
     'differential_measured_corr_max', 'differential_hold_min_seconds',
-    'dai_differential_overrides_keep', 'splice_veto_enabled', 'reasoning_fallback_level',
+    'splice_veto_enabled', 'reasoning_fallback_level',
     'audio_analysis_enabled', 'splice_evidence_enabled',
     'ad_detection_exclude_start_seconds',
     # Provider failover (#806).
@@ -336,7 +336,7 @@ NON_RESETTABLE_KEYS = (
     'retention_days', 'review_max_boundary_shift', 'review_model',
     'review_provider', 'secondary_provider_enabled',
     'rss_refresh_interval_minutes', 'adaptive_refresh_enabled', 'adaptive_refresh_max_minutes',
-    'dormant_feed_days', 'segment_category_actions',
+    'dormant_feed_days', 'segment_category_actions', 'segment_override_actions',
     'unfetched_retention_days', 'fetched_retention_grace_days',
     'queue_manual_boost', 'queue_fresh_boost', 'queue_bulk_boost',
     'community_sync_categories',
