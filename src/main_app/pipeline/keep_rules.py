@@ -10,8 +10,7 @@ from differential_fetcher import differential_region_overlapping
 from utils.markers import is_carved
 from config import (
     is_pending_review, normalize_segment_category, is_keep_like,
-    DEFAULT_SEGMENT_ACTION,
-    coerce_bool_setting,
+    DEFAULT_SEGMENT_ACTION, overridden_keep_action,
 )
 
 from database.settings import registry_get_default
@@ -23,16 +22,8 @@ from main_app.pipeline.shared import (db, ad_detector)
 audio_logger = logging.getLogger('podcast.audio')
 
 
-def _keep_overridden_by_pattern(ad) -> bool:
-    """Standing rule: a defined ad pattern always cuts; keep maps cannot silence it."""
-    if ad.get('pattern_defined'):
-        ad['keep_overridden_by_pattern'] = True
-        return True
-    return False
-
-
-class KeepDifferentialOverride:
-    """Second standing rule (#728): audio proven to differ across fetches always cuts.
+class DifferentialEvidence:
+    """Measured cross-fetch differential regions for the Inserted ads override row (#728).
 
     A category cannot settle this alone: `cross_promo` covers both a guest
     plugging their own show (why an operator sets keep) and a paid inserted ad
@@ -40,32 +31,59 @@ class KeepDifferentialOverride:
     enclosure and host content does not.
     """
 
-    def __init__(self, dai_differential=None, corr_max: float = 0.0,
-                 enabled: bool = False):
+    def __init__(self, dai_differential=None, corr_max: float = 0.0):
         self.dai_differential = dai_differential
         self.corr_max = corr_max
-        self.enabled = enabled
 
-    def applies_to(self, ad) -> bool:
-        """True when `ad` overlaps a measured differential region; stamps the
-        marker with the region that overrode its keep."""
-        if not self.enabled:
-            return False
-        region = differential_region_overlapping(
-            self.dai_differential, ad.get('start', 0.0), ad.get('end', 0.0),
+    def region_for(self, marker) -> dict | None:
+        """The measured differential region `marker` overlaps, or None."""
+        return differential_region_overlapping(
+            self.dai_differential, marker.get('start', 0.0), marker.get('end', 0.0),
             self.corr_max)
-        if region is None:
+
+
+_OVERRIDE_STAMPS = ('keep_overridden_by_pattern', 'keep_overridden_by_differential',
+                    'keep_override_corr', 'keep_override_action')
+
+
+def _resolve_keep_override(ad, action, actions_map, evidence=None, region_marker=None) -> str:
+    """The action a marker gets once the feed's override rows are applied to its category's `action`.
+
+    Only a keep-like `action` changes (see config.overridden_keep_action). A marker a row decides is
+    stamped keep_overridden_by_pattern or keep_overridden_by_differential (with the region's corr);
+    one the row sends to remove or beep also carries keep_override_action so the cut-list partition
+    renders it that way. A keep-like marker no row decides loses those stamps. `region_marker`
+    supplies the span tested against the differential regions, which are in original-audio
+    coordinates; it defaults to `ad`.
+    """
+    probe = region_marker if region_marker is not None else ad
+    region = {}
+
+    def differential_hit():
+        if evidence is None:
             return False
+        region['hit'] = evidence.region_for(probe)
+        return region['hit'] is not None
+
+    resolved, rule = overridden_keep_action(ad, action, actions_map, differential_hit)
+    if rule is None:
+        if is_keep_like(action):
+            for key in _OVERRIDE_STAMPS:
+                ad.pop(key, None)
+        return resolved
+    if rule == 'known_pattern':
+        ad['keep_overridden_by_pattern'] = True
+        ad.pop('keep_overridden_by_differential', None)
+        ad.pop('keep_override_corr', None)
+    else:
         ad['keep_overridden_by_differential'] = True
-        ad['keep_override_corr'] = region.get('corr')
-        return True
-
-
-def _keep_overridden(ad, differential_override=None) -> bool:
-    """Either standing override: a defined pattern, or differential evidence."""
-    if _keep_overridden_by_pattern(ad):
-        return True
-    return bool(differential_override and differential_override.applies_to(ad))
+        ad['keep_override_corr'] = region['hit'].get('corr')
+        ad.pop('keep_overridden_by_pattern', None)
+    if is_keep_like(resolved):
+        ad.pop('keep_override_action', None)
+    else:
+        ad['keep_override_action'] = resolved
+    return resolved
 
 
 def _clear_hold_for_keep(marker) -> bool:
@@ -90,30 +108,27 @@ def _load_stored_dai_differential(slug, episode_id):
         return None
 
 
-def _make_keep_differential_override(dai_differential):
-    """Build the differential keep-override from settings, or a disabled one."""
-    return KeepDifferentialOverride(
+def _make_differential_evidence(dai_differential):
+    """Differential evidence for the Inserted ads row, with the configured correlation ceiling."""
+    return DifferentialEvidence(
         dai_differential,
         corr_max=db.get_setting_float(
             'differential_measured_corr_max',
             registry_get_default('differential_measured_corr_max')),
-        enabled=db.get_setting_bool(
-            'dai_differential_overrides_keep',
-            default=coerce_bool_setting(
-                registry_get_default('dai_differential_overrides_keep'))),
     )
 
 
-def _partition_keep_ads(all_ads, actions_map, differential_override=None):
+def _partition_keep_ads(all_ads, actions_map, evidence=None):
     """Split first-pass markers by resolved segment-category action.
 
     A marker resolving to 'keep' or 'mark' bypasses validator, reviewer and
     cut: stamped was_cut=False with action_applied set, and pulled from the
     list. It also overrides any existing hold (a kept marker must never be
     force-cut via a stale hold): held_for_review is cleared and the reason kept
-    as hold_cleared_reason. A marker from a defined pattern, or overlapping a
-    measured differential region, bypasses keep/mark and lands in the remove
-    list stamped with which override caught it.
+    as hold_cleared_reason. The feed's override rows apply first: a marker from
+    a defined pattern, or one overlapping a measured differential region in
+    `evidence`, takes its row's action. Keep or mark from a row keeps it with
+    that action; remove or beep leaves it in the remove list.
 
     Returns (keep_ads, remove_ads); remove_ads is all_ads unchanged when no
     category resolves to keep-like.
@@ -124,11 +139,8 @@ def _partition_keep_ads(all_ads, actions_map, differential_override=None):
     remove_ads = []
     for ad in all_ads:
         category = normalize_segment_category(ad.get('category'))
-        action = actions_map.get(category)
+        action = _resolve_keep_override(ad, actions_map.get(category), actions_map, evidence)
         if is_keep_like(action):
-            if _keep_overridden(ad, differential_override):
-                remove_ads.append(ad)
-                continue
             ad['was_cut'] = False
             ad['action_applied'] = action
             if _clear_hold_for_keep(ad):
@@ -144,7 +156,7 @@ def _partition_keep_ads(all_ads, actions_map, differential_override=None):
 
 
 def _apply_late_keep_safety_net(ads_to_remove, all_ads_with_validation, actions_map,
-                                differential_override=None):
+                                evidence=None):
     """Backstop before the pass-1 cut list reaches the audio processor: drop any still keep-like marker.
 
     A keep-resolving marker synthesized inside _refine_and_validate is normally
@@ -154,8 +166,8 @@ def _apply_late_keep_safety_net(ads_to_remove, all_ads_with_validation, actions_
 
     Stamps was_cut=False/action_applied on a caught marker (and its
     all_ads_with_validation master), clears any hold like the keep partition,
-    and removes it from the cut list. Pattern-defined markers and ones
-    overlapping a measured differential region stay in the cut list.
+    and removes it from the cut list. The override rows apply as in the keep
+    partition: a marker a row sends to remove or beep stays in the cut list.
     Returns ads_to_remove unchanged when no category resolves to keep-like.
     """
     if not any(is_keep_like(action) for action in actions_map.values()):
@@ -169,7 +181,8 @@ def _apply_late_keep_safety_net(ads_to_remove, all_ads_with_validation, actions_
         else:
             remove.append(ad)
     for ad, category, action in caught:
-        if _keep_overridden(ad, differential_override):
+        action = _resolve_keep_override(ad, action, actions_map, evidence)
+        if not is_keep_like(action):
             remove.append(ad)
         else:
             ad['was_cut'] = False
@@ -209,13 +222,17 @@ def _partition_cut_actions(ads_to_remove, actions_map):
 
     'keep'/'mark' are already handled upstream; this only separates remove from
     beep. A marker with no category key (pass-2 verification ads) normalizes to
-    'sponsor'. A keep-like resolution here (unreachable for pass-1) falls back
-    to DEFAULT_SEGMENT_ACTION so the segment still cuts.
+    'sponsor'. A keep-like category whose override row cut the marker takes the
+    row's action from keep_override_action. Any other keep-like resolution here
+    (unreachable for pass-1) falls back to DEFAULT_SEGMENT_ACTION so the segment
+    still cuts.
 
     Mutates ad['action_applied'] in place; returns ads_to_remove for chaining.
     """
     for ad in ads_to_remove:
         action = effective_resolved_action(ad, actions_map)
+        if is_keep_like(action):
+            action = ad.get('keep_override_action')
         if action not in ('remove', 'beep'):
             action = DEFAULT_SEGMENT_ACTION
         ad['action_applied'] = action

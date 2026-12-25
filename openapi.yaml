@@ -1633,6 +1633,19 @@ paths:
                     type: string
                     enum: [remove, beep, keep, mark]
                   description: Per-feed segment-category action overrides (issue #565). A partial map; only the listed categories override the resolved global default, unlisted categories still inherit. The stored map is replaced outright by each PATCH, not merged, so send the full set of overrides you want kept. Null clears every override back to inherit.
+                segmentOverrideActions:
+                  type:
+                    - object
+                    - 'null'
+                  properties:
+                    known_pattern:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                    inserted_ad:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                  additionalProperties: false
+                  description: Per-feed segment action override rows. known_pattern applies to a defined-pattern match and inserted_ad to a marker overlapping a measured cross-fetch differential region, both only when the marker's category resolves to keep or mark. category leaves the category's action. A partial map; an unlisted row inherits the global segmentOverrideActions. Replaced outright by each PATCH; null clears every override back to inherit.
                 detectShowSegments:
                   type:
                     - boolean
@@ -9621,6 +9634,24 @@ paths:
                     enum: [remove, beep, keep, mark]
                   description: Partial global segment-category action map (issue #565). Merged over the stored global map; a category omitted here keeps its current global action. Every category defaults to remove.
                   example: {sponsor: remove, cross_promo: keep, self_promo: beep}
+                segmentOverrideActions:
+                  type: object
+                  properties:
+                    known_pattern:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                    inserted_ad:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                  additionalProperties: false
+                  description: >-
+                    Partial global segment action override rows, merged over the
+                    stored rows. known_pattern is what happens to a
+                    defined-pattern match, inserted_ad to a marker overlapping a
+                    measured cross-fetch differential region, both only when the
+                    marker's category resolves to keep or mark. category leaves
+                    the category's own action. Both default to remove.
+                  example: {known_pattern: mark, inserted_ad: remove}
                 communitySyncCategories:
                   type: array
                   items:
@@ -10366,12 +10397,11 @@ paths:
                   example: 120
                 daiDifferentialOverridesKeep:
                   type: boolean
+                  deprecated: true
                   description: >-
-                    A marker overlapping a measured differential region is cut
-                    even when segmentCategoryActions maps its category to
-                    keep. Audio that differs between two fetches of the same
-                    enclosure was inserted, whatever the category says
-                    (default true).
+                    Deprecated. Sets segmentOverrideActions.inserted_ad: true
+                    to remove, false to category. An inserted_ad sent in
+                    segmentOverrideActions in the same request wins.
                 spliceVetoEnabled:
                   type: boolean
                   description: >-
@@ -19785,6 +19815,18 @@ components:
             type: string
             enum: [remove, beep, keep, mark]
           description: Per-feed segment-category action overrides (issue #565). Only the overridden categories are present; a category absent here inherits the global default. Null when the feed has no overrides.
+        segmentOverrideActions:
+          type:
+            - object
+            - 'null'
+          properties:
+            known_pattern:
+              type: string
+              enum: [category, remove, beep, mark, keep]
+            inserted_ad:
+              type: string
+              enum: [category, remove, beep, mark, keep]
+          description: Per-feed segment action override rows. Only the overridden rows are present; an absent row inherits the global segmentOverrideActions. Null when the feed has no overrides.
         detectShowSegments:
           type:
             - boolean
@@ -22679,10 +22721,10 @@ components:
               type: boolean
         daiDifferentialOverridesKeep:
           type: object
+          deprecated: true
           description: >-
-            A marker overlapping a measured differential region is cut even
-            when segmentCategoryActions maps its category to keep
-            (default true).
+            Deprecated. Derived from segmentOverrideActions: true unless
+            inserted_ad is category.
           properties:
             value:
               type: boolean
@@ -23265,6 +23307,26 @@ components:
               additionalProperties:
                 type: string
                 enum: [remove, beep, keep, mark]
+            isDefault:
+              type: boolean
+        segmentOverrideActions:
+          type: object
+          description: >-
+            Global segment action override rows for markers whose category
+            resolves to keep or mark. known_pattern applies to a
+            defined-pattern match, inserted_ad to a marker overlapping a
+            measured cross-fetch differential region. category leaves the
+            category's own action. Both default to remove.
+          properties:
+            value:
+              type: object
+              properties:
+                known_pattern:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
+                inserted_ad:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
             isDefault:
               type: boolean
         communitySyncCategories:
@@ -24385,6 +24447,15 @@ components:
               additionalProperties:
                 type: string
                 enum: [remove, beep, keep, mark]
+            segmentOverrideActions:
+              type: object
+              properties:
+                known_pattern:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
+                inserted_ad:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
             communitySyncCategories:
               type: array
               items:

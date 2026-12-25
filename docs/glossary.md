@@ -109,7 +109,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can carry a different ad load. The same episode can run 46 minutes on one fetch and 55 on the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
 
-**Defined pattern** - A user-created or AdSieve ad pattern. Its match always cuts the matched segment, overriding whatever action the segment's category resolves to. An auto-learned pattern is not defined and still respects segment actions. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
+**Defined pattern** - A user-created or AdSieve ad pattern. When its match's category resolves to Keep or Mark, the feed's Known ad patterns override decides what happens instead; by default it cuts the match. An auto-learned pattern is not defined and follows its category's action like any detection. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Delta sync (AdSieve)** - A sync that fetches only the changes since the saved position and saves progress as pages are applied. The server calls the catalog position a change sequence. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
@@ -191,6 +191,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Import directory** - The user-managed folder for a local feed's archive import, `<data>/import/<slug>/`. You place audio and sidecar files there. A successful commit moves the audio out and deletes that episode's sidecars. A rejected or errored file's sidecars stay for you to fix and re-scan. [Local Feeds > Bulk import](local-feeds.md#bulk-import)
 
+**Inserted ads override** - A segment action override row: what happens to a marker whose category resolves to Keep or Mark and that overlaps a measured cross-fetch differential region. Category, Remove (Default), Beep, Mark or Keep, globally and per feed. [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark)
+
 ## J
 
 **Instance ID (AdSieve)** - The random private ID an instance uses to vote and submit to AdSieve. It is stored encrypted, shown on demand to a signed-in session, and the server keeps only a hash of it. [AdSieve (Beta) > The instance ID](adsieve.md#the-instance-id)
@@ -200,6 +202,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 ## K
 
 **Keep action** - A per-category segment action that leaves a detected span in the audio untouched. [How It Works > Segment Categories](how-it-works.md#segment-categories)
+
+**Known ad patterns override** - A segment action override row: what happens to a defined pattern's match whose category resolves to Keep or Mark. Category, Remove (Default), Beep, Mark or Keep, globally and per feed. [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark)
 
 ## L
 

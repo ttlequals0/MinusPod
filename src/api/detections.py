@@ -59,11 +59,14 @@ def list_detections():
     # Not persisted: a Keep<->Mark switch since a row's markers were stamped
     # shows up in actionApplied here without a recut.
     actions_by_feed = {}
+    global_actions = db.resolve_global_segment_actions() if rows else None
     for row in rows:
         slug = row['feed_slug']
         if slug not in actions_by_feed:
             actions_by_feed[slug] = db.resolve_segment_actions(
-                slug, {'segment_category_actions': row.get('segment_category_actions')})
+                slug, {'segment_category_actions': row.get('segment_category_actions'),
+                       'segment_override_actions': row.get('segment_override_actions')},
+                global_actions=global_actions)
     items = flatten_detections(rows, corrections, actions_by_feed=actions_by_feed)
     counts = summarize_detections(items)
     items = filter_detections(items, status=status, feed=feed)

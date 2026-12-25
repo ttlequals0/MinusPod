@@ -205,6 +205,7 @@ chapter at the start of each marked break and a resume chapter at its end,
 so an app that skips by chapter can jump past it.
 
 - **Keep** leaves the segment in the audio and publishes no chapter for it.
+- A known ad pattern match or an inserted ad in a Keep or Mark category follows the Known ad patterns or Inserted ads override row instead, which cuts it by default. Setting a row to Mark gives those segments a chapter too; see [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark).
 - Chapters have no end time, hence the resume chapter. When a generated chapter already starts within two seconds of the end, it serves as the resume point.
 - A feed whose chapters mode is Off gets no chapters, Mark or not.
 

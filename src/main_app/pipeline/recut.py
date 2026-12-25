@@ -190,7 +190,7 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
     dd_parsed = keep_rules._load_stored_dai_differential(slug, episode_id)
     # Kept markers bypass validation as in pass 1, so a merge cannot fold kept audio into a cut.
     keep_ads, all_ads = keep_rules._partition_keep_ads(
-        all_ads, segment_actions, keep_rules._make_keep_differential_override(dd_parsed))
+        all_ads, segment_actions, keep_rules._make_differential_evidence(dd_parsed))
 
     # Stamp saved cut state before validation re-derives it. A marker already cut
     # in the published audio must not flip to held/review when settings tighten

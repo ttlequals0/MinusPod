@@ -30,6 +30,8 @@ from config import (
     resolve_feed_processing_mode, resolve_jit_blocked_user_agents,
     skip_transcription_error,
     resolve_segment_category_actions_map, resolve_max_ad_duration_confirmed,
+    resolve_segment_override_actions_map, SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS,
+    SEGMENT_OVERRIDE_CATEGORY,
     SEARCH_PROVIDER_ITUNES, SEARCH_PROVIDER_PODCASTINDEX,
     AUTO_PROCESS_MAX_AGE_ERROR, valid_auto_process_max_age,
 )
@@ -131,6 +133,7 @@ STRUCTURED_SETTING_TYPES = {
     'model_pricing_overrides': dict,
     'podping_nodes': list,
     'segment_category_actions': dict,
+    'segment_override_actions': dict,
     'community_sync_categories': list,
     'webhooks': list,
     **{key: dict for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()},
@@ -190,7 +193,7 @@ FEED_COLUMNS = (
     'differential_fetch_mode', 'max_episodes', 'only_expose_processed_episodes',
     'require_manual_approval',
     'website_url', 'passthrough_enabled', 'skip_ad_detection',
-    'segment_category_actions', 'detect_show_segments', 'skip_second_pass',
+    'segment_category_actions', 'segment_override_actions', 'detect_show_segments', 'skip_second_pass',
     'snip_short_asks', 'hold_for_review',
     'transcript_differential', 'skip_transcription', 'cue_only_safety',
     'queue_priority', 'queue_order', 'title_skip_patterns', 'title_include_patterns',
@@ -209,7 +212,7 @@ RETIRED_FEED_COLUMNS = frozenset({'user_tags'})
 YOUTUBE_SOURCE_RE = re.compile(r'youtube://(playlist|channel|video)/[A-Za-z0-9_-]+')
 YOUTUBE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
 FEED_JSON_COLUMNS = frozenset({
-    'segment_category_actions', 'title_skip_patterns', 'title_include_patterns',
+    'segment_category_actions', 'segment_override_actions', 'title_skip_patterns', 'title_include_patterns',
     'description_skip_patterns', 'categories', 'p20_channel_json',
 })
 FEED_BOOL_COLUMNS = frozenset({
@@ -324,6 +327,8 @@ def _setting_raw_value(db, key, raw_settings=None):
         return value if value else None
     if key == 'segment_category_actions':
         return resolve_segment_category_actions_map(value)
+    if key == 'segment_override_actions':
+        return resolve_segment_override_actions_map(value)
     if key == 'community_sync_categories':
         return resolve_community_sync_categories(value)
     if key == 'jit_blocked_user_agents':
@@ -517,6 +522,7 @@ def _validate_document(document):
     feeds = document.get('feeds', [])
     if not isinstance(settings, dict) or not isinstance(feeds, list):
         raise ConfigTransferError('settings must be an object and feeds must be an array')
+    settings = _translate_retired_settings(settings)
     unknown = sorted(set(settings) - PORTABLE_SETTINGS)
     # Reviewer tuning from older exports is accepted and ignored.
     unknown += sorted(
@@ -591,6 +597,33 @@ def _validate_document(document):
     return {'settings': settings, 'feeds': checked_feeds, 'unknown': unknown}
 
 
+def _translate_retired_settings(settings):
+    """Map settings an older export carries onto the settings that replaced them.
+
+    dai_differential_overrides_keep becomes the Inserted ads row of segment_override_actions
+    (true: remove, false: 'category') unless the file also carries segment_override_actions.
+    The partial map is merged over the destination's rows on import.
+    """
+    legacy = settings.get('dai_differential_overrides_keep')
+    if not isinstance(legacy, bool):
+        return settings
+    translated = {key: value for key, value in settings.items()
+                  if key != 'dai_differential_overrides_keep'}
+    if 'segment_override_actions' not in translated:
+        translated['segment_override_actions'] = {
+            'inserted_ad': 'remove' if legacy else SEGMENT_OVERRIDE_CATEGORY}
+    return translated
+
+
+def _validate_segment_override_actions_setting(value):
+    for key, action in value.items():
+        if key not in SEGMENT_OVERRIDE_KEYS:
+            raise ConfigTransferError(f"segment_override_actions: unknown override '{key}'")
+        if action not in SEGMENT_OVERRIDE_ACTIONS:
+            raise ConfigTransferError(
+                f"segment_override_actions: unknown action '{action}' for '{key}'")
+
+
 def _validate_pattern_cleanup_settings(settings):
     for key in ('pattern_cleanup_enabled', 'pattern_cleanup_auto_apply_new'):
         if key in settings and not isinstance(settings[key], bool):
@@ -653,6 +686,8 @@ def _validate_setting_value(key, value):
             raise ConfigTransferError(f'{key} must be a string')
     if key in STRUCTURED_SETTING_TYPES and not isinstance(value, STRUCTURED_SETTING_TYPES[key]):
         raise ConfigTransferError(f'{key} must be a {STRUCTURED_SETTING_TYPES[key].__name__}')
+    if key == 'segment_override_actions':
+        _validate_segment_override_actions_setting(value)
     if spec:
         if spec.payload_factory:
             contract = spec.payload_factory()
@@ -930,6 +965,11 @@ def _normalize_import_settings(settings, db=None):
             raise ConfigTransferError(*issue)
         normalized['model_pricing_overrides'] = {
             model: rates for model, rates in pricing.items() if rates is not None}
+    if 'segment_override_actions' in normalized:
+        current = (snapshot.get('segment_override_actions') or {}).get('value')
+        normalized['segment_override_actions'] = resolve_segment_override_actions_map(
+            normalized['segment_override_actions'],
+            baseline=resolve_segment_override_actions_map(current))
     if 'pattern_cleanup_cron' in normalized:
         normalized['pattern_cleanup_cron'] = normalized['pattern_cleanup_cron'].strip()
     if 'pattern_cleanup_provider' in normalized:
@@ -1299,7 +1339,7 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                 raise ConfigTransferError(error)
         elif key in FEED_JSON_COLUMNS and key not in (
                 'title_skip_patterns', 'title_include_patterns', 'description_skip_patterns',
-                'segment_category_actions') and value is not None:
+                'segment_category_actions', 'segment_override_actions') and value is not None:
             value = _canonical_json(value) if not isinstance(value, str) else value
         elif key == 'abs_sync_excluded':
             value = int(bool(value))  # the column is NOT NULL
@@ -1385,6 +1425,10 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                 raise ConfigTransferError(error)
         elif key == 'segment_category_actions':
             value, error = feed_api._normalize_segment_category_actions(value)
+            if error:
+                raise ConfigTransferError(error)
+        elif key == 'segment_override_actions':
+            value, error = feed_api._normalize_segment_override_actions(value)
             if error:
                 raise ConfigTransferError(error)
         elif key == 'low_ad_yield_action':
