@@ -11811,10 +11811,17 @@ paths:
         Downloads payload-free structured diagnostics for an optional UTC ISO
         8601 start/end range. The range is limited to 24 hours. For warnings
         and errors the export includes the static message template as written
-        in the source and the exception class name. It omits logged values,
-        exception text, prompts, transcripts, descriptions, responses,
-        identifiers, secrets, and URLs. Episode ratings and their notes
-        are included for the range. Rate limited to 6/hour.
+        in the source, with a placeholder for each value an f-string message
+        would fill in, and the exception class name. Events can also carry
+        an error class, a failure disposition, a retry count, and, for API
+        requests, the route template, method, status and duration. Events list
+        only failed or slow API requests, while the per-route request
+        summary counts all of them. The export adds a system summary, a setup
+        summary of booleans and provider names, and processing runs without
+        feed or episode identity. It omits logged values, exception text,
+        prompts, transcripts, descriptions, responses, identifiers, secrets,
+        and URLs. Episode ratings and their notes are included for the
+        range. Rate limited to 6/hour.
       operationId: exportDiagnosticLog
       parameters:
         - name: start
@@ -11834,14 +11841,91 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [events, truncated, episodeRatings, start, end, coverage]
+                required: [events, truncated, requests, system, setup, runs, episodeRatings, start, end, coverage]
                 properties:
                   events:
                     type: array
                     items:
                       type: object
+                      properties:
+                        ts: { type: string, format: date-time }
+                        level: { type: string, enum: [INFO, WARNING, ERROR, CRITICAL, OTHER] }
+                        category: { type: string, enum: [api, audio, llm, feed, application, external] }
+                        source: { type: string }
+                        line: { type: integer }
+                        version: { type: string }
+                        message:
+                          type: string
+                          description: Static message template; each value in an f-string message shows as {}.
+                        exception: { type: string, description: Exception class name. }
+                        errorClass: { type: string, description: Class name of the error a failure handler recorded. }
+                        disposition:
+                          type: string
+                          enum: [retry, permanent, auth, rate_limited]
+                          description: What the failure handler decided.
+                        retry: { type: integer, minimum: 0, maximum: 100, description: Retry count after the failure. }
+                        route: { type: string, description: Route template such as /api/v1/feeds/<slug>/episodes. It is never the concrete path. }
+                        method: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }
+                        status: { type: integer, minimum: 100, maximum: 599 }
+                        ms: { type: integer, minimum: 0, maximum: 3600000, description: Request duration in milliseconds. }
                   truncated:
                     type: boolean
+                  requests:
+                    type: array
+                    description: One entry per route and method seen in the range, counting every request, slowest first, at most 200.
+                    items:
+                      type: object
+                      required: [route, method, count, clientErrors, serverErrors, maxMs, slow]
+                      properties:
+                        route: { type: string }
+                        method: { type: string }
+                        count: { type: integer }
+                        clientErrors: { type: integer, description: Requests with a 4xx status. }
+                        serverErrors: { type: integer, description: Requests with a 5xx status. }
+                        maxMs: { type: integer }
+                        slow: { type: integer, description: Requests slower than 1000 ms. }
+                  system:
+                    type: object
+                    properties:
+                      version: { type: string }
+                      exportedAt: { type: string, format: date-time }
+                      platform: { type: string, description: CPU architecture. }
+                      os: { type: string, description: Lowercase operating system name. }
+                      runtime: { type: string, enum: [mac-app, container, other] }
+                      whisperBackend: { type: string }
+                      whisperDevice: { type: string }
+                      whisperModel: { type: string }
+                      gpuName: { type: string }
+                  setup:
+                    type: object
+                    description: Booleans and a provider name only; no URL, key or model name.
+                    properties:
+                      llmProvider:
+                        type: [string, 'null']
+                        enum: [anthropic, openrouter, openai-compatible, ollama, typesafe, systemone-compatible, null]
+                      llmCredentialConfigured: { type: boolean }
+                      detectionModelConfigured: { type: boolean }
+                      verificationModelConfigured: { type: boolean }
+                      chaptersModelConfigured: { type: boolean }
+                      customBaseUrl: { type: boolean }
+                      secondaryProviderEnabled: { type: boolean }
+                      failoverLlmEnabled: { type: boolean }
+                      failoverTranscriptionEnabled: { type: boolean }
+                      youtubeEnabled: { type: boolean }
+                      autoProcessEnabled: { type: boolean }
+                  runs:
+                    type: array
+                    description: Processing runs recorded in the range, newest first, at most 500, without feed or episode identity.
+                    items:
+                      type: object
+                      properties:
+                        finishedAt: { type: string, format: date-time }
+                        status: { type: string, enum: [completed, failed] }
+                        processingSeconds: { type: [number, 'null'] }
+                        audioSeconds: { type: [number, 'null'], description: Original audio length when known. }
+                        adsDetected: { type: [integer, 'null'] }
+                        reprocessNumber: { type: [integer, 'null'] }
+                        feedKind: { type: [string, 'null'], enum: [rss, youtube, one-off, local, null], description: Null for any other feed type. }
                   episodeRatings:
                     type: array
                     description: Episodes rated inside the range, newest first, at most 500.

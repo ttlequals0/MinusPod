@@ -16,7 +16,7 @@ from utils.errors import GpuMemoryBusyError
 
 
 class TestFailureLogLevel(unittest.TestCase):
-    def _failed_levels(self, error, retry_count=0):
+    def _failed_records(self, error, retry_count=0):
         episode_data = {'retry_count': retry_count}
         totals = {'input_tokens': 0, 'output_tokens': 0, 'cost': 0.0}
         with patch.object(processing, 'db') as db, \
@@ -31,7 +31,14 @@ class TestFailureLogLevel(unittest.TestCase):
             failure._handle_processing_failure(
                 'example-podcast', 'a1b2c3d4e5f6', 'An Episode', 'Example Show',
                 episode_data, error, start_time=0.0)
-        return [r.levelno for r in logs.records if ' Failed: ' in r.getMessage()]
+        return [r for r in logs.records if ' Failed: ' in r.getMessage()]
+
+    def _failed_levels(self, error, retry_count=0):
+        return [r.levelno for r in self._failed_records(error, retry_count)]
+
+    def _diag(self, error, retry_count=0):
+        (record,) = self._failed_records(error, retry_count)
+        return record.diag
 
     def test_retryable_not_ready_audio_warns(self):
         levels = self._failed_levels(AudioNotReadyError('CDN not ready (404)'))
@@ -68,6 +75,30 @@ class TestFailureLogLevel(unittest.TestCase):
         error = requests.HTTPError('502 Bad Gateway')
         error.auth_cause = True
         self.assertEqual(self._failed_levels(error), [logging.ERROR])
+
+    def test_failed_record_carries_class_disposition_and_retry(self):
+        error = requests.HTTPError('404 Client Error: Not Found for url: https://cdn.example.com/media.mp3')
+        self.assertEqual(self._diag(error, retry_count=1),
+                         {'errorClass': 'HTTPError', 'disposition': 'retry', 'retry': 2})
+
+    def test_permanent_failure_disposition(self):
+        self.assertEqual(self._diag(ModelNotConfiguredError('no model')),
+                         {'errorClass': 'ModelNotConfiguredError', 'disposition': 'permanent', 'retry': 0})
+
+    def test_exhausted_retries_are_permanent(self):
+        error = requests.HTTPError('404 Client Error: Not Found for url: https://cdn.example.com/media.mp3')
+        diag = self._diag(error, retry_count=failure.MAX_EPISODE_RETRIES - 1)
+        self.assertEqual(diag['disposition'], 'permanent')
+
+    def test_auth_outage_disposition(self):
+        error = requests.HTTPError('502 Bad Gateway')
+        error.auth_cause = True
+        self.assertEqual(self._diag(error)['disposition'], 'auth')
+
+    def test_rate_limited_disposition_keeps_the_retry_count(self):
+        error = requests.HTTPError('429 Too Many Requests: rate limit exceeded')
+        self.assertEqual(self._diag(error, retry_count=1),
+                         {'errorClass': 'HTTPError', 'disposition': 'rate_limited', 'retry': 1})
 
 
 if __name__ == '__main__':

@@ -2235,6 +2235,9 @@ TYPESAFE_BASE_URL = 'https://api.typesafe.ai/v1'
 TYPESAFE_SYSTEMONE_URL = 'https://api.typesafe.ai/v1/systemone'
 SYSTEMONE_COMPATIBLE_BASE_URL = ''
 SYSTEMONE_PROVIDERS = (PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE)
+KNOWN_PROVIDERS = frozenset((
+    PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER, PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA, *SYSTEMONE_PROVIDERS,
+))
 
 PRICING_OVERRIDE_REQUIRED = frozenset({'inputCostPerMtok', 'outputCostPerMtok'})
 PRICING_OVERRIDE_OPTIONAL = frozenset({'cacheReadCostPerMtok'})
@@ -2343,6 +2346,15 @@ class ModelNotConfiguredError(ValueError):
         super().__init__(message or (
             f"No model configured for {setting_key}. Set it in Settings > "
             "AI models, or set OPENAI_MODEL and restart."
+        ))
+
+
+class CredentialNotConfiguredError(ModelNotConfiguredError):
+    """Raised when the routed AI provider has no API key; never self-resolves on retry."""
+
+    def __init__(self, message: str | None = None):
+        super().__init__('api_key', message or (
+            "No API key configured for the AI provider. Add one in Settings > AI models."
         ))
 
 

@@ -19,7 +19,7 @@ from audio_enforcer import AudioEnforcer
 from cancel import STOP_EXCEPTIONS, _check_cancel
 from llm_client import (
     get_llm_client, get_api_key, route_has_credential, LLMClient,
-    is_connectivity_error, is_retryable_error, is_not_found_error,
+    is_connectivity_error, is_retryable_error, is_not_found_error, is_auth_error,
     is_rate_limit_error, is_limit_exceeded_error,
     is_permanent_request_rejection_status,
     get_effective_provider, model_matches_provider, LLMDisabledError,
@@ -368,7 +368,7 @@ def _model_not_found_hint(last_error, model) -> str:
         return ''
     return (
         f" model '{model}' not found on provider '{get_effective_provider()}'; "
-        f"verify the model ID -- the provider's advertised model list may be incomplete"
+        f"verify the model ID. The provider's advertised model list may be incomplete."
     )
 
 
@@ -427,6 +427,8 @@ def _windows_failed_response(stage: str, failed_windows: int, num_windows: int,
         # Lets processing raise a typed LimitExceededError so the episode
         # fails permanently instead of re-queuing on the 429 string (#491).
         "limit_exceeded": limit_exceeded,
+        # Credential rejected; evaluated on the typed error before it is stringified.
+        "auth_error": is_auth_error(last_error) if last_error else False,
         "rate_limited_hold": rate_limited_hold,
         "retry_after_seconds": getattr(last_error, 'retry_after_seconds', None),
         "provider_key": getattr(last_error, 'provider_key', None),
@@ -2159,7 +2161,8 @@ class AdDetector:
         """
         if not self._has_credential('detection'):
             logger.warning("Skipping ad detection - no API key")
-            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False}
+            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False,
+                    "credential_not_configured": True}
 
         if not segments:
             logger.warning(f"[{slug}:{episode_id}] No transcript segments, skipping ad detection")
@@ -3811,7 +3814,8 @@ class AdDetector:
         """
         if not self._has_credential('verification'):
             logger.warning("Skipping verification detection - no API key")
-            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False}
+            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False,
+                    "credential_not_configured": True}
 
         try:
             self.initialize_client()

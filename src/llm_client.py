@@ -2866,8 +2866,9 @@ def is_not_found_error(error: Exception) -> bool:
             return True
         if isinstance(error, o.APIError) and _provider_status_code(error) == 404:
             return True
-    if _provider_status_code(error) == 404:
-        return True
+    status = _provider_status_code(error)
+    if status is not None:
+        return status == 404
     err_text = str(error).lower()
     return 'not_found' in err_text or 'not found' in err_text
 

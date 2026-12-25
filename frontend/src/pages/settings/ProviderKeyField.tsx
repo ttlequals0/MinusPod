@@ -60,9 +60,13 @@ function ProviderKeyField({
       // key is now encrypted in the DB and we don't echo secrets back. Without
       // this notice, users misread the blank input as "save erased my key".
       setSavedNotice(true);
+    } catch (e) {
+      setError(getErrorMessage(e, 'Could not save settings.'));
+      setBusy(null);
+      return;
     }
-    catch (e) { setError(getErrorMessage(e, 'Could not save settings.')); }
-    finally { setBusy(null); }
+    // Check the saved key now; a failed test never undoes the save.
+    await handleTest();
   }
 
   async function doClear() {
@@ -154,14 +158,18 @@ function ProviderKeyField({
               Clear
             </button>
           )}
-          {testResult && (
-            <span className={`text-sm ${testResult.ok ? 'text-success' : 'text-destructive'}`}>
-              {testResult.msg}
-            </span>
-          )}
+        </div>
+      )}
+      {showActions && (testResult || savedNotice) && (
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
           {savedNotice && (
             <span className="text-sm text-success">
               Key saved.
+            </span>
+          )}
+          {testResult && (
+            <span role="status" className={`text-sm ${testResult.ok ? 'text-success' : 'text-destructive'}`}>
+              {testResult.msg}
             </span>
           )}
         </div>

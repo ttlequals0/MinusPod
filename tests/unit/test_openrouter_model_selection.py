@@ -55,6 +55,15 @@ class TestIsNotFoundError:
     def test_none_is_not_not_found(self):
         assert not is_not_found_error(None)
 
+    def test_401_user_not_found_is_not_a_missing_model(self):
+        assert not is_not_found_error(_err('User not found.', status=401))
+
+    def test_typed_not_found_error_still_matches(self):
+        import anthropic
+        import httpx
+        resp = httpx.Response(404, request=httpx.Request('POST', 'https://example.com'))
+        assert is_not_found_error(anthropic.NotFoundError('nope', response=resp, body=None))
+
 
 class TestModelNotFoundHint:
     def test_404_returns_hint_naming_model_and_provider(self, monkeypatch):
@@ -72,3 +81,15 @@ class TestModelNotFoundHint:
 
     def test_none_returns_empty(self):
         assert _model_not_found_hint(None, 'anything') == ''
+
+    def test_hint_has_no_dash_aside(self, monkeypatch):
+        monkeypatch.setattr(ad_detector, 'get_effective_provider', lambda: 'openrouter')
+        hint = _model_not_found_hint(_err(status=404), 'm')
+        assert ' -- ' not in hint
+        assert hint.endswith("verify the model ID. The provider's advertised model list may be incomplete.")
+
+    def test_all_windows_401_user_not_found_has_no_model_hint(self):
+        result = ad_detector._windows_failed_response(
+            'detection', 4, 4, _err('User not found.', status=401), 'm')
+        assert 'model' not in result['error'].split('User not found.')[-1]
+        assert 'verify the model ID' not in result['error']

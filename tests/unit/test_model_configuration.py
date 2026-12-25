@@ -9,7 +9,7 @@ bootstrap('model_config_test_')
 
 from ad_detector import AdDetector
 import chapters_generator
-from config import MAX_EPISODE_RETRIES, ModelNotConfiguredError
+from config import MAX_EPISODE_RETRIES, CredentialNotConfiguredError, ModelNotConfiguredError
 from llm_client import is_retryable_error
 from main_app import db, processing
 from main_app.episode_context import EpisodeContext
@@ -90,6 +90,13 @@ class TestPermanentClassification:
 
     def test_is_retryable_error_is_false(self):
         assert is_retryable_error(ModelNotConfiguredError('claude_model')) is False
+
+    def test_missing_credential_is_not_transient(self):
+        error = CredentialNotConfiguredError()
+        assert is_transient_error(error) is False
+        assert is_retryable_error(error) is False
+        assert str(error) == ('No API key configured for the AI provider. '
+                              'Add one in Settings > AI models.')
 
 
 MODEL_RETRY_SLUG = 'model-not-configured-retry-budget-feed'
@@ -254,3 +261,75 @@ class TestDetectAdsFirstPassPreservesModelNotConfiguredType:
         episode = db.get_episode(MODEL_RETRY_SLUG, seeded_model_episode)
         assert episode['retry_count'] == MAX_EPISODE_RETRIES - 1  # unchanged
         assert episode['status'] == 'permanently_failed'
+
+    def test_missing_credential_raises_typed_error_and_does_not_retry(self, seeded_model_episode):
+        ad_result = {'status': 'failed', 'error': 'No API key', 'ads': [],
+                     'retryable': False, 'credential_not_configured': True}
+
+        with pytest.raises(CredentialNotConfiguredError) as exc_info:
+            self._run_first_pass(ad_result)
+
+        assert is_transient_error(exc_info.value) is False
+        episode_data = db.get_episode(MODEL_RETRY_SLUG, seeded_model_episode)
+        with patch('main_app.processing.status_service'):
+            _handle_processing_failure(MODEL_RETRY_SLUG, seeded_model_episode, 'Episode 1',
+                                       'Model Retry Budget Test', episode_data,
+                                       exc_info.value, start_time=0.0)
+        episode = db.get_episode(MODEL_RETRY_SLUG, seeded_model_episode)
+        assert episode['retry_count'] == MAX_EPISODE_RETRIES - 1
+        assert episode['status'] == 'permanently_failed'
+
+    @staticmethod
+    def _windows_failure(error):
+        """The real detector failure dict for an all-windows failure with ``error``."""
+        import ad_detector
+        return ad_detector._windows_failed_response('detection', 4, 4, error, 'm')
+
+    @staticmethod
+    def _status_error(status, message):
+        import anthropic
+        import httpx
+        response = httpx.Response(status, request=httpx.Request('POST', 'https://example.com'))
+        cls = {401: anthropic.AuthenticationError, 404: anthropic.NotFoundError}[status]
+        return cls(message, response=response, body=None)
+
+    def _fail_through_handler(self, ad_result, episode_id):
+        with pytest.raises(Exception) as exc_info:
+            self._run_first_pass(ad_result)
+        episode_data = db.get_episode(MODEL_RETRY_SLUG, episode_id)
+        with patch('main_app.processing.status_service'):
+            _handle_processing_failure(MODEL_RETRY_SLUG, episode_id, 'Episode 1',
+                                       'Model Retry Budget Test', episode_data,
+                                       exc_info.value, start_time=0.0)
+        return exc_info.value, db.get_episode(MODEL_RETRY_SLUG, episode_id)
+
+    def test_all_windows_401_takes_the_auth_outage_path(self, seeded_model_episode, caplog):
+        import logging
+        from llm_client import is_auth_error
+        ad_result = self._windows_failure(self._status_error(401, 'User not found.'))
+        assert ad_result['auth_error'] is True
+
+        with caplog.at_level(logging.INFO):
+            error, episode = self._fail_through_handler(ad_result, seeded_model_episode)
+
+        assert is_auth_error(error)
+        assert 'Auth-class LLM failure; retry budget unchanged' in caplog.text
+        assert 'Permanent error' not in caplog.text
+        assert episode['retry_count'] == MAX_EPISODE_RETRIES - 1
+        assert episode['status'] == 'failed'
+
+    def test_billing_401_is_limit_exceeded_not_auth(self):
+        import anthropic
+        import httpx
+        response = httpx.Response(401, request=httpx.Request('POST', 'https://example.com'))
+        error = anthropic.AuthenticationError('Key limit exceeded (monthly limit)',
+                                              response=response, body=None)
+        ad_result = self._windows_failure(error)
+        assert ad_result['auth_error'] is False
+        assert ad_result['limit_exceeded'] is True
+
+    def test_model_not_found_404_keeps_hint_and_is_not_auth(self):
+        ad_result = self._windows_failure(self._status_error(404, 'model not found'))
+        assert ad_result['auth_error'] is False
+        assert ad_result['retryable'] is False
+        assert 'verify the model ID' in ad_result['error']

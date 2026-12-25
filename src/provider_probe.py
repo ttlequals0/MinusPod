@@ -86,8 +86,28 @@ def models_request(base_url: str, api_key: str):
     return url, headers
 
 
+def check_openrouter_key(base_url: str, api_key: str, result: dict) -> dict:
+    """On an OpenRouter base URL a models success proves nothing about the key; verify it."""
+    if not (result.get('ok') and api_key and llm_client._host_is(base_url, 'openrouter.ai')):
+        return result
+    key_result = probe_fixed_endpoint('openrouter', api_key)
+    if key_result['ok']:
+        return result
+    if key_result.get('status') in (401, 403):
+        return {**result, 'ok': False, 'status': key_result['status'],
+                'detail': key_result['detail']}
+    # Inconclusive: the models probe succeeded, so only note that the key is unverified.
+    if 'detail' not in result:
+        return result
+    return {**result, 'detail': f"{result['detail']} The key could not be checked."}
+
+
 def probe_models_endpoint(base_url: str, api_key: str) -> dict:
-    """Probe the same authenticated /models route used for startup discovery."""
+    """Probe the /models route used for startup discovery, plus the key on OpenRouter."""
+    return check_openrouter_key(base_url, api_key, _probe_models_request(base_url, api_key))
+
+
+def _probe_models_request(base_url: str, api_key: str) -> dict:
     url, headers = models_request(base_url, api_key)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
@@ -139,7 +159,12 @@ def probe_models_endpoint(base_url: str, api_key: str) -> dict:
 
 
 def probe_systemone_connection(provider: str, base_url: str | None, api_key: str) -> dict:
-    """Check native model discovery without making an inference request."""
+    """Check native model discovery without inference, plus the key on OpenRouter."""
+    result = _probe_systemone_catalog(provider, base_url, api_key)
+    return check_openrouter_key(base_url or '', api_key, result)
+
+
+def _probe_systemone_catalog(provider: str, base_url: str | None, api_key: str) -> dict:
     result = {'ok': False, 'reachable': False,
               'validation': 'model_catalog', 'inferenceChecked': False}
     if provider == PROVIDER_TYPESAFE:

@@ -10,10 +10,22 @@ release notes.
 
 ## [2.106.2] - 2026-12-25
 
+### Added
+
+- Saving a provider API key now tests it straight away and shows the result next to the field.
+- The diagnostics download adds a system summary, a setup summary of on/off flags, processing runs with status, timings and ad counts, and request counts and timings per route. `GET /api/v1/system/diagnostic-export` returns them as `system`, `setup`, `runs` and `requests`.
+
 ### Changed
 
 - When the transcription model cannot load because another process is using the GPU's memory, the episode says so and shows how much was free. The attempt is retried as before and no longer counts as a failed run in the history.
+- Warnings and errors in the diagnostics download show their wording with `{}` in place of each logged value, the error type, how the failure was handled and the retry number. Only failed or slow API requests are listed as events. Logged values, names, addresses and keys are still left out.
 - Empty lines from the transcription helper are no longer logged.
+
+### Fixed
+
+- An episode was retried four times when no AI provider key was set. It now fails once and says to add a key in **Settings > AI models**.
+- A provider that rejected the API key with a message containing "not found" was reported as a wrong model ID, and the episode was marked permanently failed. It is now handled as a rejected key: the episode stays failed and keeps its retries.
+- **Test** and **Test connection** passed with a wrong key when a custom base URL pointed at OpenRouter, because OpenRouter lists its models without checking the key. The key is now checked too.
 
 ## [2.106.1] - 2026-12-24
 

@@ -516,7 +516,7 @@ Key endpoints:
 - `POST /api/v1/system/podping/check` - Check every Podping RPC node without changing the listener's active node; the request is deduplicated while a check is running
 - `POST /api/v1/system/database/checkpoint` - Run a WAL checkpoint. Optional JSON body `{"mode": "passive" | "truncate"}` defaults to passive. Truncate also shrinks the WAL file.
   - Errors: 400 for any other mode, 409 when active readers prevent completion, 503 when SQLite fails to run it.
-- `GET /api/v1/system/diagnostic-export` - Download bounded operational diagnostics for an optional UTC `start`/`end` range (24 hours at most). Rate limited to 6/hour.
+- `GET /api/v1/system/diagnostic-export` - Download bounded operational diagnostics for an optional UTC `start`/`end` range (24 hours at most): events, per-route request counts, a system and setup summary, processing runs without feed or episode identity, and episode ratings. Rate limited to 6/hour.
   - Each event has time, level, category, source file and line. Warnings and errors also carry the static `message` template as written in the source and the `exception` class name.
   - Logged values, exception text, prompts, transcripts, identifiers, secrets and URLs are never included.
 - `GET /api/v1/system/backup` - Download an encrypted SQLite backup by default. Returns 409 when encryption is unavailable; `encrypted=false` explicitly requests plaintext. See the [security guide](security-and-storage.md#database-backup-sensitivity)

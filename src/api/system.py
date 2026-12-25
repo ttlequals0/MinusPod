@@ -3,6 +3,7 @@ import datetime
 import json
 import logging
 import os
+import platform
 import re
 import sqlite3
 import tempfile
@@ -28,15 +29,17 @@ import transcriber
 from changelog import load_sections, version_key
 import config
 from config import (
-    PARAKEET_MODEL_NAME, WHISPER_BACKEND_API, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, is_keep_like, is_pending_review,
+    PARAKEET_MODEL_NAME, SYSTEMONE_COMPATIBLE_BASE_URL, DEFAULT_OPENAI_BASE_URL, KNOWN_PROVIDERS,
+    WHISPER_BACKEND_API, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, is_keep_like, is_pending_review,
     resolve_whisper_device,
 )
-from database.settings import registry_default
+from database.settings import registry_bool, registry_current_value, registry_default
 from podping_listener import (
     get_node_health_summary, DEGRADED_SETTING, DEGRADED_SINCE_SETTING,
     get_node_check_status, MONITOR_HEARTBEAT_SETTING, NODE_CHECK_SETTING,
 )
-from llm_client import llm_disabled, require_llm
+from llm_client import llm_disabled, provider_has_credential, require_llm
+from llm_route import try_resolve_route
 from pricing_fetcher import force_refresh_pricing
 from secrets_crypto import (
     count_plaintext_secrets,
@@ -45,8 +48,11 @@ from secrets_crypto import (
     encrypt_backup_file,
 )
 from db_backup_service import backup_now, BackupDestinationError, BackupInProgressError
+import pairing_tokens
 from diagnostic_log import export as export_diagnostics, _parse_time
+from utils.gpu import get_gpu_device_name
 from utils.http import safe_url_for_log
+from utils.process_info import running_in_container
 from utils.markers import parse_ad_markers
 from utils.rating import rating_label
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
@@ -93,6 +99,20 @@ def _effective_whisper_config(db):
         # transcribes on CPU, and the UI should say so (#605).
         'whisperDevice': 'apple-gpu' if backend == WHISPER_BACKEND_MLX else resolve_whisper_device(),
         'whisperApiHost': None,
+    }
+
+
+def _system_block(db) -> dict:
+    """Version, transcription backend and host facts shared by the config and diagnostic exports."""
+    whisper = _effective_whisper_config(db)
+    return {
+        'version': _get_version(),
+        'exportedAt': utc_now_iso(),
+        'whisperBackend': whisper['whisperBackend'],
+        'whisperModel': whisper['whisperModel'],
+        'whisperDevice': whisper['whisperDevice'],
+        'gpuName': get_gpu_device_name(),
+        'platform': platform.machine(),
     }
 
 
@@ -554,13 +574,11 @@ def backup_database():
 @log_request
 def export_config():
     """Download instance settings and feed configuration as redacted JSON."""
-    import platform
     from urllib.parse import urlsplit
 
     from api.feeds import get_feeds_export_list
     from api.settings.core import _build_settings_payload
     from utils.config_export import build_domain_identity, redact_config
-    from utils.gpu import get_gpu_device_name
     from webhook_service import load_webhooks
 
     base_host = (urlsplit(get_base_url()).hostname or '').lower()
@@ -568,20 +586,11 @@ def export_config():
     domain_identity = build_domain_identity(base_host)
 
     db = get_database()
-    whisper = _effective_whisper_config(db)
     document = {
         'settings': _build_settings_payload(),
         'feeds': get_feeds_export_list(db),
         'webhooks': load_webhooks(db),
-        'system': {
-            'version': _get_version(),
-            'exportedAt': utc_now_iso(),
-            'whisperBackend': whisper['whisperBackend'],
-            'whisperModel': whisper['whisperModel'],
-            'whisperDevice': whisper['whisperDevice'],
-            'gpuName': get_gpu_device_name(),
-            'platform': platform.machine(),
-        },
+        'system': _system_block(db),
     }
     redacted = redact_config(document, instance_hosts=instance_hosts, domain_identity=domain_identity)
 
@@ -623,6 +632,48 @@ def _episode_ratings(db, start, end) -> list[dict]:
     } for row in rows]
 
 
+EXPORT_RUN_LIMIT = 500
+
+
+def _runtime() -> str:
+    if pairing_tokens.launcher_secret() is not None:
+        return 'mac-app'
+    return 'container' if running_in_container() else 'other'
+
+
+def _diagnostic_setup(db) -> dict:
+    """Booleans and known provider names only: no URL, key or model name leaves this function."""
+    llm_on = not llm_disabled()
+    detection, verification, chapters = (try_resolve_route(phase) if llm_on else None
+                                         for phase in ('detection', 'verification', 'chapters'))
+    provider = detection.provider_key if detection else None
+    return {
+        'llmProvider': provider if provider in KNOWN_PROVIDERS else None,
+        'llmCredentialConfigured': detection is not None and provider_has_credential(
+            detection.provider_key, detection.credential_slot),
+        'detectionModelConfigured': detection is not None,
+        'verificationModelConfigured': verification is not None,
+        'chaptersModelConfigured': chapters is not None,
+        'customBaseUrl': (registry_current_value(db, 'openai_base_url') != DEFAULT_OPENAI_BASE_URL
+                          or registry_current_value(db, 'systemone_base_url') != SYSTEMONE_COMPATIBLE_BASE_URL),
+        'secondaryProviderEnabled': registry_bool(db, 'secondary_provider_enabled'),
+        'failoverLlmEnabled': registry_bool(db, 'failover_llm_enabled'),
+        'failoverTranscriptionEnabled': registry_bool(db, 'failover_whisper_enabled'),
+        'youtubeEnabled': registry_bool(db, 'youtube_enabled'),
+        'autoProcessEnabled': registry_bool(db, 'auto_process_enabled'),
+    }
+
+
+def _processing_runs(db, start, end) -> list[dict]:
+    rows = db.get_processing_runs(start.strftime(ISO_FORMAT), end.strftime(ISO_FORMAT), EXPORT_RUN_LIMIT)
+    return [{
+        'finishedAt': row['processed_at'], 'status': row['status'],
+        'processingSeconds': row['processing_duration_seconds'], 'audioSeconds': row['original_duration'],
+        'adsDetected': row['ads_detected'], 'reprocessNumber': row['reprocess_number'],
+        'feedKind': row['feed_kind'],
+    } for row in rows]
+
+
 @api.route('/system/diagnostic-export', methods=['GET'])
 @limiter.limit('6 per hour')
 @log_request
@@ -636,9 +687,13 @@ def export_diagnostic_log():
         return error_response('start and end must be ISO timestamps with timezone', 400)
     if end <= start or end - start > datetime.timedelta(hours=24):
         return error_response('diagnostic range must be between 0 and 24 hours', 400)
+    db = get_database()
     document = export_diagnostics(get_storage().data_dir, start, end)
     document.update({
-        'episodeRatings': _episode_ratings(get_database(), start, end),
+        'system': {**_system_block(db), 'os': platform.system().lower(), 'runtime': _runtime()},
+        'setup': _diagnostic_setup(db),
+        'runs': _processing_runs(db, start, end),
+        'episodeRatings': _episode_ratings(db, start, end),
         'start': start.isoformat().replace('+00:00', 'Z'),
         'end': end.isoformat().replace('+00:00', 'Z'),
         'coverage': {

@@ -265,8 +265,18 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     will_retry = will_retry_nothing_processed or (
         transient and not auth_outage and new_status == EpisodeStatus.FAILED.value
         and common.is_known_upstream_error(error))
+    if auth_outage:
+        disposition = 'auth'
+    elif new_status == EpisodeStatus.PERMANENTLY_FAILED.value:
+        disposition = 'permanent'
+    elif transient and rate_limited:
+        disposition = 'rate_limited'
+    else:
+        disposition = 'retry'
     audio_logger.log(logging.WARNING if will_retry else logging.ERROR,
-                     f"[{slug}:{episode_id}] Failed: {error_text} ({processing_time:.1f}s)")
+                     f"[{slug}:{episode_id}] Failed: {error_text} ({processing_time:.1f}s)",
+                     extra={'diag': {'errorClass': type(error).__name__,
+                                     'disposition': disposition, 'retry': new_retry_count}})
 
     db.upsert_episode(slug, episode_id, status=new_status,
         retry_count=new_retry_count, error_message=error_text,

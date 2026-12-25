@@ -89,7 +89,7 @@ def test_diagnostic_export_is_bounded_and_payload_free(app_client, db):
     assert body['coverage']['description'] == 'structured operational metadata plus episode ratings and notes'
     assert body['coverage']['version']
     assert all('message' not in event for event in body['events'] if event['source'] == 'external')
-    assert all(diagnostic_log._templates(event['source']).get(event['line']) == event['message']
+    assert all(diagnostic_log._templates(event['source']).get(event['line'], (None,))[0] == event['message']
                for event in body['events'] if 'message' in event)
     assert all('private' not in json.dumps(event) for event in body['events'])
 
