@@ -350,7 +350,7 @@ Models can be changed from the Settings UI without a container restart.
 
 ## Using MartLLM
 
-[MartLLM](https://martllm.com) is an OpenAI-compatible API that reaches Claude, GPT, Gemini, DeepSeek, Qwen, Kimi, GLM and other models with one API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
+[MartLLM](https://martllm.com) is an OpenAI-compatible API that reaches Gemini, DeepSeek, Qwen, Kimi, GLM and other models with one API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
 
 ### Setup
 
@@ -369,10 +369,10 @@ Enter the same values under Settings > AI and transcription > LLM provider by ch
 
 The model dropdown lists the models MartLLM currently serves. IDs use the `vendor/model` form, for example:
 
-- `anthropic/claude-haiku-4.5`
-- `anthropic/claude-sonnet-4.6`
+- `google/gemini-3.7-flash`
 - `google/gemini-3-flash`
 - `deepseek/deepseek-v4-flash`
+- `deepseek/deepseek-v4-pro`
 
 The full list with prices is at [martllm.com/models](https://martllm.com/models). Any ID can also be seeded with `OPENAI_MODEL`.
 
