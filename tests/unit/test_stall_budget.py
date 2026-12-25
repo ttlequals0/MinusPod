@@ -15,6 +15,19 @@ from utils.safe_http import ResponseDeadlineError, StallBudgetExceeded, URLTrust
 TRUST = URLTrust.OPERATOR_CONFIGURED
 
 
+class _FrozenClock:
+    """The real time module with monotonic() pinned, so admission never sees a test deadline as spent."""
+
+    def __init__(self):
+        self._now = time.monotonic()
+
+    def monotonic(self):
+        return self._now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 @pytest.fixture
 def stalled_session():
     release = threading.Event()
@@ -23,8 +36,9 @@ def stalled_session():
         release.wait()  # unbounded: a timeout would free the host budget mid-test and hand late.close() a bool
         return None
 
-    # No DNS in the pre-flight: a slow lookup would eat the 0.02 s deadline before a worker starts.
-    with patch('utils.safe_http._validate_for_tier'), patch('utils.safe_http._RevalidatingSession') as session:
+    # Frozen clock: a slow pre-flight on a loaded runner must not spend the 0.02 s deadline before a worker starts.
+    with patch('utils.safe_http.time', _FrozenClock()), patch('utils.safe_http._validate_for_tier'), \
+            patch('utils.safe_http._RevalidatingSession') as session:
         session.return_value.get.side_effect = block
         session.return_value.head.side_effect = block
         yield release
