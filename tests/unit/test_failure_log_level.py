@@ -12,6 +12,7 @@ import main_app.processing as processing  # noqa: E402
 from config import ModelNotConfiguredError
 from main_app.pipeline import common, finalize, failure
 from main_app.pipeline.transcribe import AudioNotReadyError
+from utils.errors import GpuMemoryBusyError
 
 
 class TestFailureLogLevel(unittest.TestCase):
@@ -34,6 +35,10 @@ class TestFailureLogLevel(unittest.TestCase):
 
     def test_retryable_not_ready_audio_warns(self):
         levels = self._failed_levels(AudioNotReadyError('CDN not ready (404)'))
+        self.assertEqual(levels, [logging.WARNING])
+
+    def test_retryable_gpu_busy_load_warns(self):
+        levels = self._failed_levels(GpuMemoryBusyError('GPU memory is in use'))
         self.assertEqual(levels, [logging.WARNING])
 
     def test_not_ready_audio_on_the_last_attempt_is_an_error(self):

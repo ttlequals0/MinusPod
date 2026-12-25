@@ -8,6 +8,7 @@ _test_data_dir = bootstrap('transient_download_run_')
 import main_app.processing as processing  # noqa: E402
 from main_app.pipeline import common, transcribe, finalize, failure
 from main_app.pipeline.transcribe import AudioNotReadyError
+from utils.errors import GpuMemoryBusyError, ModelLoadError
 
 
 class TestDownloadRaisesTypedError(unittest.TestCase):
@@ -57,6 +58,32 @@ class TestHistoryRecording(unittest.TestCase):
                 'example-podcast', 'a1b2c3d4e5f6', 'An Episode', 'Example Show',
                 episode_data, error, start_time=0.0)
             return db, record
+
+    def test_a_retried_gpu_busy_load_records_no_run(self):
+        with self.assertLogs('podcast.audio', level='INFO') as logs:
+            db, record = self._run_failure(GpuMemoryBusyError('GPU memory is in use'))
+
+        record.assert_not_called()
+        kwargs = db.upsert_episode.call_args.kwargs
+        self.assertEqual(kwargs['retry_count'], 1)
+        self.assertEqual(kwargs['status'], processing.EpisodeStatus.FAILED.value)
+        text = '\n'.join(r.getMessage() for r in logs.records)
+        self.assertIn('GPU memory is in use, will retry (attempt 1/', text)
+        self.assertIn('not recording a processing run', text)
+
+    def test_the_final_gpu_busy_attempt_is_recorded(self):
+        db, record = self._run_failure(
+            GpuMemoryBusyError('GPU memory is in use'),
+            retry_count=failure.MAX_EPISODE_RETRIES - 1)
+
+        record.assert_called_once()
+        self.assertEqual(db.upsert_episode.call_args.kwargs['status'],
+                         processing.EpisodeStatus.PERMANENTLY_FAILED.value)
+
+    def test_a_plain_model_load_failure_is_still_a_run(self):
+        _db, record = self._run_failure(ModelLoadError('could not load'))
+
+        record.assert_called_once()
 
     def test_retryable_cdn_404_records_no_run(self):
         db, record = self._run_failure(AudioNotReadyError('CDN not ready (404)'))

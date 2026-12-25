@@ -28,7 +28,7 @@ from utils.constants import (
 )
 
 from utils.errors import (
-    AudioNotReadyError, ModelLoadError, ServiceUnavailableError,
+    AudioNotReadyError, GpuMemoryBusyError, ModelLoadError, ServiceUnavailableError,
 )
 
 from webhook_service import (
@@ -204,6 +204,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
         return
 
     transient = common.is_transient_error(error)
+    gpu_busy = isinstance(error, GpuMemoryBusyError)
     current_retry = (episode_data.get('retry_count', 0) or 0) if episode_data else 0
 
     # A 429 never uses retry_count (#238); rate limiting is bounded by age instead (#1122).
@@ -245,19 +246,23 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             audio_logger.warning(f"[{slug}:{episode_id}] Max retries reached ({MAX_EPISODE_RETRIES}), marking as permanently failed")
         else:
             new_status = EpisodeStatus.FAILED.value
-            cause = ('Transcription model failed to load' if isinstance(error, ModelLoadError)
-                     else 'Transient error')
+            if gpu_busy:
+                cause = 'GPU memory is in use'
+            elif isinstance(error, ModelLoadError):
+                cause = 'Transcription model failed to load'
+            else:
+                cause = 'Transient error'
             audio_logger.info(f"[{slug}:{episode_id}] {cause}, will retry (attempt {new_retry_count}/{MAX_EPISODE_RETRIES})")
     else:
         new_status = EpisodeStatus.PERMANENTLY_FAILED.value
         new_retry_count = current_retry
         audio_logger.warning(f"[{slug}:{episode_id}] Permanent error, not retrying: {type(error).__name__}: {error_text}")
 
-    # An enclosure not published yet that will be retried is expected, not an error.
-    will_retry_audio = (isinstance(error, AudioNotReadyError)
-                        and new_status == EpisodeStatus.FAILED.value)
+    # A retried failure before anything was processed (enclosure not ready, GPU full) is expected.
+    will_retry_nothing_processed = ((isinstance(error, AudioNotReadyError) or gpu_busy)
+                                    and new_status == EpisodeStatus.FAILED.value)
     # Only a recognized upstream condition is expected; auth outages need an operator, unknown errors may be bugs.
-    will_retry = will_retry_audio or (
+    will_retry = will_retry_nothing_processed or (
         transient and not auth_outage and new_status == EpisodeStatus.FAILED.value
         and common.is_known_upstream_error(error))
     audio_logger.log(logging.WARNING if will_retry else logging.ERROR,
@@ -270,12 +275,12 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     token_totals = get_episode_token_totals()
     audio_logger.info(f"[{slug}:{episode_id}] Token totals: in={token_totals['input_tokens']} out={token_totals['output_tokens']} cost=${token_totals['cost']:.6f}")
 
-    # A retryable failure to even fetch the enclosure processed nothing, so it
-    # is not a run: the row would only inflate the reprocess number the real
-    # run is stamped with. The episode row still carries the error and retry.
-    if will_retry_audio:
+    # A retryable failure before anything was processed is not a run: the row would only inflate
+    # the reprocess number the real run is stamped with. The episode row still carries the error and retry.
+    if will_retry_nothing_processed:
+        reason = 'The transcription model never loaded' if gpu_busy else 'Audio was never fetched'
         audio_logger.info(
-            f"[{slug}:{episode_id}] Audio was never fetched; not recording a "
+            f"[{slug}:{episode_id}] {reason}; not recording a "
             f"processing run for this attempt")
     else:
         try:

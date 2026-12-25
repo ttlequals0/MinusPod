@@ -8,6 +8,13 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.106.2] - 2026-12-25
+
+### Changed
+
+- When the transcription model cannot load because another process is using the GPU's memory, the episode says so and shows how much was free. The attempt is retried as before and no longer counts as a failed run in the history.
+- Empty lines from the transcription helper are no longer logged.
+
 ## [2.106.1] - 2026-12-24
 
 ### Added
