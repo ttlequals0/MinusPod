@@ -295,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
             if "auth" in query:
                 STATE["auth"] = query["auth"][0] == "1"
             return self.send_json(200, {"mode": STATE["mode"], "auth": STATE["auth"]})
+        if path == "/healthz":
+            return self.send_json(200, {"status": "ok", "version": server.VERSION})
         if not path.startswith("/api/"):
             return self.static(path)
         if method != "GET":

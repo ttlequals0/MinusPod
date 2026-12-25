@@ -750,7 +750,9 @@ register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])
 
 # Re-export public API for downstream consumers
-from main_app.feeds import refresh_rss_feed, refresh_all_feeds, invalidate_feed_cache, get_feed_map
+from main_app.feeds import (
+    refresh_rss_feed, refresh_all_feeds, invalidate_feed_cache, get_feed_map, replace_default_oneoffs_artwork,
+)
 from main_app.processing import start_background_processing
 from main_app.background import (
     background_rss_refresh, background_queue_processor,
@@ -900,6 +902,7 @@ def _startup():
         from main_app.feed_auth import ensure_feed_auth_key
         ensure_feed_auth_key(db)
         db_backup_service.warn_if_dest_unusable(db)
+        replace_default_oneoffs_artwork()
 
         if _background_threads_enabled():
             # A restart may follow a database restore, so make the sync compare once.

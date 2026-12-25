@@ -13,6 +13,7 @@ from database.episodes import normalize_published_at
 from database.youtube import arm_done_rechecks
 from utils.text import is_timezone_drift, normalize_title_for_match
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
+from youtube.urls import thumbnail_url
 
 logger = logging.getLogger(__name__)
 
@@ -2216,6 +2217,12 @@ class SchemaMixin(DeferredUpgradeMixin):
             logger.error(f"youtube private placeholder cleanup failed: {e}")
 
         try:
+            self._run_oneoffs_artwork_backfill(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"one-offs artwork backfill failed: {e}")
+
+        try:
             self._run_split_piece_bounds_repair(conn)
         except Exception as e:
             conn.rollback()
@@ -3657,6 +3664,20 @@ class SchemaMixin(DeferredUpgradeMixin):
                 for start in range(0, len(pairs), _COLLAPSE_BATCH_ROWS):
                     self._delete_indexed_episodes(conn, pairs[start:start + _COLLAPSE_BATCH_ROWS])
             logger.info(f"youtube-private-placeholders: removed {len(rows)} placeholder episode(s)")
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (name,))
+        conn.commit()
+
+    def _run_oneoffs_artwork_backfill(self, conn, name='oneoffs_artwork_backfill'):
+        """One-shot: give One-offs episodes that lost their thumbnail URL the video's standard one."""
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone():
+            return
+        rows = conn.execute(
+            "SELECT e.id, e.youtube_video_id FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
+            "WHERE p.feed_type = 'youtube' AND p.youtube_source_kind = 'oneoff' "
+            "AND COALESCE(e.artwork_url, '') = '' AND COALESCE(e.youtube_video_id, '') != ''"
+        ).fetchall()
+        conn.executemany("UPDATE episodes SET artwork_url = ? WHERE id = ? AND COALESCE(artwork_url, '') = ''",
+                         [(thumbnail_url(r['youtube_video_id']), r['id']) for r in rows])
         conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (name,))
         conn.commit()
 

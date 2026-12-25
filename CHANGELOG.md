@@ -8,6 +8,23 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.106.1] - 2026-12-24
+
+### Added
+
+- The admin dashboard's **Settings** page ends with the dashboard version, which links to its source on GitHub, and a **Documentation** link.
+
+### Changed
+
+- The One-offs feed has its own cover. A One-offs feed that still shows the Recents cover switches on upgrade. A cover you uploaded stays.
+- The log says how many SponsorBlock segments were added to the cut list after detection.
+
+### Fixed
+
+- A YouTube episode lost its thumbnail when processing started. Normal YouTube feeds got it back at the next refresh. One-offs episodes never did, so they had no cover in the app or the feed. The thumbnail now stays, and One-offs episodes that lost theirs get it back on upgrade.
+- A One-offs episode's cover appears in the feed as soon as processing ends.
+- A YouTube thumbnail is no longer downloaded a second time after processing.
+
 ## [2.106.0] - 2026-12-24
 
 ### Added

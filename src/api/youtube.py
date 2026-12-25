@@ -11,7 +11,7 @@ from api.episodes.core import _episode_base_json
 from api.feeds import _public_feed_url, youtube_channel_json
 from api.podcast_search import search_directory
 from database.podcasts import ONEOFF_KIND, ONEOFFS_SLUG, is_oneoffs_feed
-from utils.paths import RECENTS_ARTWORK_PATH
+from utils.paths import ONEOFFS_ARTWORK_PATH
 from utils.time import parse_iso_utc, utc_now
 from youtube import cookies, discovery, settings as yt_settings, urls, watch, ytdlp
 
@@ -85,8 +85,8 @@ def _create_oneoffs_feed(db, title) -> bool:
                               p20_channel_json=youtube_channel_json(feed_url))
     except sqlite3.IntegrityError:
         return False
-    if RECENTS_ARTWORK_PATH.exists():
-        get_storage().save_artwork(ONEOFFS_SLUG, RECENTS_ARTWORK_PATH.read_bytes(), 'image/png')
+    if ONEOFFS_ARTWORK_PATH.exists():
+        get_storage().save_artwork(ONEOFFS_SLUG, ONEOFFS_ARTWORK_PATH.read_bytes(), 'image/png')
     return True
 
 

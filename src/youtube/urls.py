@@ -93,6 +93,11 @@ def watch_url(video_id: str) -> str:
     return f'https://www.youtube.com/watch?v={video_id}'
 
 
+def thumbnail_url(video_id: str) -> str:
+    """The video's always-present standard thumbnail, for rows stored without one."""
+    return f'https://i.ytimg.com/vi/{video_id}/hqdefault.jpg'
+
+
 def channel_playlists(channel_id: str, include_shorts: bool) -> list[str]:
     """Candidate upload playlists in listing order; long-form uploads and past live streams are separate."""
     tail = channel_id[2:]

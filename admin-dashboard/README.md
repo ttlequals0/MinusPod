@@ -22,7 +22,7 @@ A small web page for people who run an AdSieve server or a Culvert server. It sh
 | AdSieve submitters | List submitters, read their submissions and votes, shadowban or lift a shadowban, shadowban a vote's network. |
 | AdSieve ad scopes | Approve candidates, retire entries, add networks and ad platforms. |
 | AdSieve shows | Archive a show or resume it, by show hash. |
-| Settings | Set each server's address and admin token, test the connection, pick a theme, sign out. |
+| Settings | Set each server's address and admin token, test the connection, pick a theme, sign out. The page ends with the dashboard's own version, which links to the source on GitHub, and a link to the documentation. |
 
 Every change asks for confirmation and names its target. Hashes are shortened, with a copy button. They never appear in the page address.
 

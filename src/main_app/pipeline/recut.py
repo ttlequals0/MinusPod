@@ -318,9 +318,11 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
 
         upsert_kwargs = dict(
             original_url=episode_url, title=episode_title,
-            description=episode_description, artwork_url=episode_artwork_url,
+            description=episode_description,
             status=EpisodeStatus.PROCESSING.value
         )
+        if episode_artwork_url:
+            upsert_kwargs['artwork_url'] = episode_artwork_url
         if episode_published_at:
             upsert_kwargs['published_at'] = episode_published_at
         db.upsert_episode(slug, episode_id, **upsert_kwargs)
@@ -401,6 +403,8 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
             slug, episode_id, episode_data, podcast, outcome=download_outcome))
         run_stats['downloaded_duration'] = round(duration, 2)
         run_stats['processed_mode'] = PROCESSING_MODE_PASSTHROUGH
+        if is_youtube_feed(podcast):
+            sponsorblock.cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
         finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                            pass1_cut_count=0, verification_count=0,
                            first_pass_count=0,

@@ -88,3 +88,37 @@ def test_is_oneoffs_feed():
     assert not is_oneoffs_feed({'feed_type': 'youtube', 'youtube_source_kind': 'channel'})
     assert not is_oneoffs_feed({'feed_type': 'subscribed', 'youtube_source_kind': 'oneoff'})
     assert not is_oneoffs_feed(None)
+
+
+def _artwork(slug, ep_id):
+    conn = db.get_connection()
+    return conn.execute(
+        'SELECT e.artwork_url FROM episodes e JOIN podcasts p ON p.id = e.podcast_id '
+        'WHERE p.slug = ? AND e.episode_id = ?', (slug, ep_id)).fetchone()['artwork_url']
+
+
+def test_backfill_fills_empty_oneoff_artwork_and_keeps_the_rest():
+    conn = db.get_connection()
+    db.create_podcast('oneoffs-art', 'https://example.com/oa.xml', 'Art')
+    db.create_podcast('oneoffs-art-chan', 'https://example.com/oc.xml', 'Chan')
+    conn.execute("UPDATE podcasts SET feed_type = 'youtube', youtube_source_kind = ? WHERE slug = 'oneoffs-art'",
+                 (ONEOFF_KIND,))
+    conn.execute("UPDATE podcasts SET feed_type = 'youtube', youtube_source_kind = 'channel' "
+                 "WHERE slug = 'oneoffs-art-chan'")
+    conn.commit()
+    keep = 'https://i.ytimg.com/vi/ccccccccccc/maxresdefault.jpg'
+    db.bulk_upsert_discovered_episodes('oneoffs-art', [
+        _episode('a1', video_id='aaaaaaaaaaa'), _episode('a2', video_id='bbbbbbbbbbb', artwork_url=keep)])
+    db.bulk_upsert_discovered_episodes('oneoffs-art-chan', [_episode('c1', video_id='ddddddddddd')])
+    conn.execute("DELETE FROM schema_migrations WHERE name = 'oneoffs_artwork_backfill'")
+    conn.commit()
+
+    db._run_schema_migrations()
+
+    assert _artwork('oneoffs-art', 'a1') == 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg'
+    assert _artwork('oneoffs-art', 'a2') == keep
+    assert not _artwork('oneoffs-art-chan', 'c1')
+    conn.execute("UPDATE episodes SET artwork_url = NULL WHERE episode_id = 'a1'")
+    conn.commit()
+    db._run_schema_migrations()
+    assert _artwork('oneoffs-art', 'a1') is None

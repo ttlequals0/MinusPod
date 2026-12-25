@@ -69,6 +69,7 @@ export function describeErrorText(err, noun) {
 export const session = () => call('GET', '/api/session');
 export const login = (password) => call('POST', '/api/login', { password });
 export const logout = () => call('POST', '/api/logout');
+export const getHealth = () => call('GET', '/healthz');
 export const getSettings = () => call('GET', '/api/settings');
 export const putSettings = (service, change) => call('PUT', `/api/settings/${service}`, change);
 export const testSettings = (service) => call('POST', `/api/settings/${service}/test`);

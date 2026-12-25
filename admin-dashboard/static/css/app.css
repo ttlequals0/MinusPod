@@ -16,6 +16,7 @@ ul.plain, .bottom-nav ul { list-style: none; padding: 0; margin: 0; }
 code, pre { font-family: var(--mono); }
 a { color: hsl(var(--primary)); }
 button, input, select, textarea { font-family: inherit; }
+.link-tap { display: inline-flex; align-items: center; gap: 0.25rem; }
 .muted { color: hsl(var(--muted-foreground)); }
 .small { font-size: 0.75rem; line-height: 1rem; }
 .tabular { font-variant-numeric: tabular-nums; }
@@ -100,6 +101,7 @@ html[data-mode="dark"] .logo-dark { display: block; }
 .stat-value { font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sparkline { width: 100%; max-width: 7rem; height: 2rem; fill: none; stroke: hsl(var(--primary)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .row-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.about-line { column-gap: 1rem; }
 .test-row { flex-wrap: nowrap; align-items: flex-start; font-size: 0.875rem; line-height: 1.25rem; }
 .test-row .badge { flex: none; margin-top: 0.125rem; }
 .test-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
@@ -147,7 +149,7 @@ html[data-mode="dark"] .logo-dark { display: block; }
   input, select, textarea { font-size: 16px; }
 }
 @media (max-width: 639.98px), (pointer: coarse) {
-  button, summary, .btn, .tab, .nav-link, .tab-link, .brand { min-height: 44px; min-width: 44px; }
+  button, summary, .link-tap, .btn, .tab, .nav-link, .tab-link, .brand { min-height: 44px; min-width: 44px; }
   .icon-btn { width: 2.75rem; height: 2.75rem; }
   input:not([type="checkbox"]):not([type="radio"]), select { min-height: 44px; height: 44px; }
   .check { min-height: 2.75rem; }

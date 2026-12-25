@@ -332,3 +332,17 @@ def test_later_add_is_listed_first(client):
         second = _add(client, 'https://youtu.be/bbbbbbbbbbb').get_json()['episode']['id']
     rows = _db().get_episodes(SLUG, sort_by='published_at', sort_dir='desc')[0]
     assert [r['episode_id'] for r in rows] == [second, first]
+
+
+def test_processing_upsert_without_artwork_keeps_the_stored_cover(client):
+    art = 'https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg'
+    with patch('api.youtube.discovery.fetch_one_off', side_effect=lambda db, vid: {**_video(vid), 'artwork_url': art}):
+        episode = _add(client).get_json()['episode']
+    # The queue worker and reprocess routes start processing with artwork_url=None.
+    _db().upsert_episode(SLUG, episode['id'], original_url='https://www.youtube.com/watch?v=aaaaaaaaaaa',
+                         title='Video aaaaaaaaaaa', description='About', artwork_url=None, status='processing')
+    listed = client.get(f'/api/v1/feeds/{SLUG}/episodes').get_json()['episodes'][0]
+    detail = client.get(f'/api/v1/feeds/{SLUG}/episodes/{episode["id"]}').get_json()
+    for body in (episode, listed, detail):
+        assert body['artworkUrl'] == art
+        assert body['artworkThumbUrl'].startswith(f'/api/v1/feeds/{SLUG}/episodes/{episode["id"]}/artwork?size=thumb&v=')

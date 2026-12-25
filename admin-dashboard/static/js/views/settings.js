@@ -1,4 +1,4 @@
-import { getSettings, logout, putSettings, testSettings } from '../api.js';
+import { getHealth, getSettings, logout, putSettings, testSettings } from '../api.js';
 import { setNavigationGuard } from '../router.js';
 import { THEMES, THEME_GROUPS } from '../themes-catalog.js';
 import { getMode, getThemeId, setThemeId } from '../theme.js';
@@ -45,7 +45,7 @@ export function mountSettings(root) {
     tone: 'danger',
     run: () => {},
   }));
-  root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard()));
+  root.append(pageHead('Settings'), h('div', { class: 'stack' }, services, appearanceCard(), sessionCard(), aboutLine()));
   const run = loader(services, 'settings', getSettings, (data, reload) => {
     dirtyChecks.clear();
     const build = (service, fresh) => {
@@ -236,4 +236,16 @@ function sessionCard() {
     button('Sign out', { variant: 'secondary', onclick: async () => {
       try { await logout(); location.reload(); } catch { toast('Could not sign out.', 'error'); }
     } }));
+}
+
+function aboutLine() {
+  const value = h('span', { text: '-' });
+  const line = h('div', { class: 'row-line about-line muted small' },
+    h('span', { class: 'link-tap' }, 'Dashboard version: ', value),
+    h('a', { class: 'link-tap', href: 'https://minuspod.app/docs/admin-dashboard/', target: '_blank', rel: 'noopener noreferrer', text: 'Documentation' }));
+  getHealth().then((data) => {
+    if (typeof data?.version !== 'string' || !data.version) return;
+    value.replaceWith(h('a', { class: 'link-tap', href: 'https://github.com/ttlequals0/MinusPod/tree/main/admin-dashboard', target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Dashboard version ${data.version} on GitHub`, text: data.version }));
+  }).catch(() => {});
+  return line;
 }

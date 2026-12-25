@@ -483,7 +483,9 @@ class EpisodeMixin:
                                'processed_size_bytes', 'first_fetched_at', 'yt_metadata_at',
                                'approval_pending_at', 'approved_at', 'processed_mode',
                                'passthrough_enabled'):
-                        fields.append(f"{key} = ?")
+                        # A caller without the cover (queue, reprocess) must not blank the stored one.
+                        fields.append("artwork_url = COALESCE(NULLIF(?, ''), artwork_url)" if key == 'artwork_url'
+                                      else f"{key} = ?")
                         values.append(redact_error(value) if key in _ERROR_KEYS and isinstance(value, str) else value)
 
                 if fields:
