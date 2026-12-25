@@ -484,7 +484,8 @@ def _is_retryable(error) -> bool:
     if isinstance(error, ContextOverflowError):
         return False
     if isinstance(error, CircuitBreakerOpen):
-        return True
+        # A rejected key cannot recover by waiting out the cooldown.
+        return not is_auth_error(error)
     return isinstance(error, EmptyCompletionError) or is_retryable_error(error)
 
 

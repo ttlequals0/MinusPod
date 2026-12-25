@@ -196,7 +196,7 @@ describe('LLMProviderSection: secondary provider block, once enabled', () => {
     for (const button of screen.getAllByRole('button', { name: 'Test connection' })) {
       await user.click(button);
     }
-    expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual([detail, detail]);
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual([detail, detail, detail, detail]);
     expect(onProviderKeyTest).toHaveBeenCalledWith('typesafe');
     expect(onConnectionTest).toHaveBeenCalledWith('typesafe', undefined);
     expect(onSecondaryConnectionTest).toHaveBeenCalledTimes(2);

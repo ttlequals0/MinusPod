@@ -35,7 +35,7 @@ describe('ProviderKeyField', () => {
   });
 
   describe('auto-test after save', () => {
-    function renderSaved(over: { onSave?: () => Promise<void>; onTest?: () => Promise<{ ok: boolean; detail?: string; error?: string }>; onClear?: () => Promise<void> } = {}) {
+    function renderSaved(over: { testOnSave?: boolean; source?: 'db' | 'env' | 'none'; onSave?: () => Promise<void>; onTest?: () => Promise<{ ok: boolean; detail?: string; error?: string }>; onClear?: () => Promise<void> } = {}) {
       const onSave = vi.fn(over.onSave ?? (async () => {}));
       const onTest = vi.fn(over.onTest ?? (async () => ({ ok: true, detail: 'Key works' })));
       const onClear = vi.fn(over.onClear ?? (async () => {}));
@@ -44,9 +44,10 @@ describe('ProviderKeyField', () => {
         <QueryClientProvider client={qc}>
           <ProviderKeyField
             provider="anthropic"
-            status={{ configured: true, source: 'db' }}
+            status={{ configured: true, source: over.source ?? 'db' }}
             cryptoReady
             placeholder="sk-ant-..."
+            testOnSave={over.testOnSave}
             onSave={onSave}
             onClear={onClear}
             onTest={onTest}
@@ -108,6 +109,25 @@ describe('ProviderKeyField', () => {
       await user.click(await screen.findByRole('button', { name: 'Remove key' }));
       await waitFor(() => expect(onClear).toHaveBeenCalledTimes(1));
       expect(onTest).not.toHaveBeenCalled();
+    });
+
+    it('skips the test after save when testOnSave is false', async () => {
+      const user = userEvent.setup();
+      const { onSave, onTest } = renderSaved({ testOnSave: false });
+      await typeAndSave(user);
+      expect(await screen.findByText('Key saved.')).toBeDefined();
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onTest).not.toHaveBeenCalled();
+      expect((screen.getByRole('button', { name: 'Test' }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByLabelText('API key') as HTMLInputElement).disabled).toBe(false);
+    });
+
+    it('shows the saved notice and test result on a first save while status is still unset', async () => {
+      const user = userEvent.setup();
+      renderSaved({ source: 'none' });
+      await typeAndSave(user);
+      expect(await screen.findByText('Key works')).toBeDefined();
+      expect(screen.getByText('Key saved.')).toBeDefined();
     });
 
     it('manual Test still runs one test', async () => {

@@ -20,6 +20,8 @@ interface ProviderKeyFieldProps {
   onSave: (provider: ProviderName, apiKey: string) => Promise<void>;
   onClear: (provider: ProviderName) => Promise<void>;
   onTest: (provider: ProviderName) => Promise<ProviderTestResult>;
+  // False when onTest is slow or billable and should only run on the Test button.
+  testOnSave?: boolean;
 }
 
 const CHIP: Record<ProviderStatus['source'], { tone: StatusDotTone; text: string }> = {
@@ -34,7 +36,7 @@ function StatusChip({ source }: { source: ProviderStatus['source'] }) {
 
 function ProviderKeyField({
   provider, status, cryptoReady, placeholder, label = 'API key', helper,
-  onSave, onClear, onTest,
+  onSave, onClear, onTest, testOnSave = true,
 }: ProviderKeyFieldProps) {
   const isMacApp = useIsMacApp();
   const [draft, setDraft] = useState('');
@@ -65,6 +67,7 @@ function ProviderKeyField({
       setBusy(null);
       return;
     }
+    if (!testOnSave) { setBusy(null); return; }
     // Check the saved key now; a failed test never undoes the save.
     await handleTest();
   }
@@ -160,7 +163,7 @@ function ProviderKeyField({
           )}
         </div>
       )}
-      {showActions && (testResult || savedNotice) && (
+      {(testResult || savedNotice) && (
         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
           {savedNotice && (
             <span className="text-sm text-success">

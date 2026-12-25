@@ -12,7 +12,7 @@ release notes.
 
 ### Added
 
-- Saving a provider API key now tests it straight away and shows the result next to the field.
+- Saving a provider API key now tests it straight away and shows the result under the field. The standby transcription key is the exception: its test sends audio, so it runs only from **Test**.
 - The diagnostics download adds a system summary, a setup summary of on/off flags, processing runs with status, timings and ad counts, and request counts and timings per route. `GET /api/v1/system/diagnostic-export` returns them as `system`, `setup`, `runs` and `requests`.
 
 ### Changed
@@ -26,6 +26,8 @@ release notes.
 - An episode was retried four times when no AI provider key was set. It now fails once and says to add a key in **Settings > AI models**.
 - A provider that rejected the API key with a message containing "not found" was reported as a wrong model ID, and the episode was marked permanently failed. It is now handled as a rejected key: the episode stays failed and keeps its retries.
 - **Test** and **Test connection** passed with a wrong key when a custom base URL pointed at OpenRouter, because OpenRouter lists its models without checking the key. The key is now checked too.
+- After a provider rejected the API key, the next call to it waited about a minute before failing. It now fails at once.
+- With the offline queue on, an episode stopped by a rejected API key was deferred as if the provider were unreachable. It now fails as a rejected key.
 
 ## [2.106.1] - 2026-12-24
 

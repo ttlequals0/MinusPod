@@ -159,6 +159,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     # so a deferred episode cannot drift toward permanently_failed; no history row
     # or webhook, since nothing "failed" yet.
     if (isinstance(error, (ServiceUnavailableError, CircuitBreakerOpen))
+            and not is_auth_error(error)  # a rejected key is not an unreachable endpoint
             and is_offline_queue_enabled(db)):
         service = getattr(error, 'service', 'llm')
         # deferred_at marks when the episode FIRST entered the offline queue and

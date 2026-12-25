@@ -492,6 +492,7 @@ function FailoverSection({
                     cryptoReady={cryptoReady}
                     placeholder="(optional, leave blank if not required)"
                     label="API key"
+                    testOnSave={false}
                     onSave={(_provider, apiKey) => onWhisperApiKeySave(apiKey)}
                     onClear={() => onWhisperApiKeyClear()}
                     onTest={async () => {

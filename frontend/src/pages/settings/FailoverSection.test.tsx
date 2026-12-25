@@ -306,6 +306,19 @@ describe('FailoverSection transcription failover', () => {
     expect(screen.getByLabelText('Language')).toBeDefined();
   });
 
+  it('does not run a connection test when the standby API key is saved', async () => {
+    const onWhisperApiKeySave = vi.fn().mockResolvedValue(undefined);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    renderSection({ onWhisperApiKeySave, whisper: { ...baseWhisper, enabled: true, backend: 'openai-api', apiBaseUrl: 'https://example.com/v1' } });
+    await openSection();
+    await userEvent.type(screen.getByLabelText('API key'), 'sk-example');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Key saved.')).toBeDefined();
+    expect(onWhisperApiKeySave).toHaveBeenCalledWith('sk-example');
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('/test'))).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
   it('edits standby attempts and clearing restores dynamic inheritance', async () => {
     const onWhisperChange = vi.fn();
     const { rerender } = renderSection({
