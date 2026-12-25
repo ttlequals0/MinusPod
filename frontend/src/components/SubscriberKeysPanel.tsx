@@ -7,7 +7,7 @@ import { createSubscriberKey, getSubscriberKeys } from '../api/feeds';
 import { getErrorMessage } from '../api/client';
 import { formatDate, keyLabel } from '../utils/format';
 import { btnBase, btnPrimary, btnOutline, btnDestructive } from './buttonStyles';
-import { inputBase } from './fieldStyles';
+import { focusRing, inputBase } from './fieldStyles';
 import { DemoDisabled } from './DemoDisabled';
 
 interface SubscriberKeysPanelProps {
@@ -64,16 +64,25 @@ function SubscriberKeysPanel({ slug }: SubscriberKeysPanelProps) {
         </DemoDisabled>
       </div>
       {createdFeedUrl && (
-        <div className="rounded-md border border-success/40 bg-success/10 p-3 text-sm">
-          <p className="font-medium text-success mb-2">Copy this URL now. It will not be shown again.</p>
-          <div className="flex gap-2">
+        <div className="rounded-md border border-success/40 bg-success/10 p-3 text-sm space-y-2">
+          <p className="font-medium text-success">Copy this URL now. It will not be shown again.</p>
+          {createdRemoteUrl && (
+            <p className="text-xs text-muted-foreground">Local feed URL. Copy menu also includes the remote Culvert URL.</p>
+          )}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <input
               readOnly
               value={createdFeedUrl}
-              aria-label="New subscriber feed URL"
-              className="h-auto min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 font-mono text-xs"
+              aria-label={createdRemoteUrl ? 'Local feed URL' : 'New subscriber feed URL'}
+              className={`h-auto min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 font-mono text-xs ${focusRing}`}
             />
-            <CopyButton text={createdFeedUrl} remoteText={createdRemoteUrl} label="Copy subscriber feed URL" className={`shrink-0 px-3 py-1 ${btnOutline}`} />
+            <CopyButton
+              text={createdFeedUrl}
+              remoteText={createdRemoteUrl}
+              label="Copy subscriber feed URL"
+              menuClassName="min-w-0 max-sm:w-full"
+              className={`shrink-0 max-sm:w-full justify-center px-3 py-1 ${btnOutline}`}
+            />
           </div>
         </div>
       )}

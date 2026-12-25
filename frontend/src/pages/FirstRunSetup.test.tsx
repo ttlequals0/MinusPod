@@ -141,10 +141,14 @@ describe('FirstRunSetup', () => {
     await fill(user, 'short', 'different', 'tok');
     await user.click(screen.getByRole('button', { name: 'Set password' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Passwords do not match.');
+    expect(screen.getByLabelText('Confirm password').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Confirm password').className).toContain('aria-invalid:border-destructive');
     await user.clear(screen.getByLabelText('Confirm password'));
     await user.type(screen.getByLabelText('Confirm password'), 'short');
     await user.click(screen.getByRole('button', { name: 'Set password' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Password must be at least 12 characters.');
+    expect(screen.getByLabelText('New password').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('New password').className).toContain('aria-invalid:border-destructive');
     expect(mockSetPassword).not.toHaveBeenCalled();
   });
 

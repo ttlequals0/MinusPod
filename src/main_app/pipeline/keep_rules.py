@@ -46,7 +46,7 @@ _OVERRIDE_STAMPS = ('keep_overridden_by_pattern', 'keep_overridden_by_differenti
                     'keep_override_corr', 'keep_override_action')
 
 
-def _resolve_keep_override(ad, action, actions_map, evidence=None, region_marker=None) -> str:
+def _resolve_keep_override(ad, action, actions_map, evidence=None, region_marker=None, mirrors=()) -> str:
     """The action a marker gets once the feed's override rows are applied to its category's `action`.
 
     Only a keep-like `action` changes (see config.overridden_keep_action). A marker a row decides is
@@ -54,35 +54,36 @@ def _resolve_keep_override(ad, action, actions_map, evidence=None, region_marker
     one the row sends to remove or beep also carries keep_override_action so the cut-list partition
     renders it that way. A keep-like marker no row decides loses those stamps. `region_marker`
     supplies the span tested against the differential regions, which are in original-audio
-    coordinates; it defaults to `ad`.
+    coordinates; it defaults to `ad`. For a keep-like `action`, `mirrors` end with exactly the
+    stamps `ad` ends with.
     """
     probe = region_marker if region_marker is not None else ad
-    region = {}
-
-    def differential_hit():
-        if evidence is None:
-            return False
-        region['hit'] = evidence.region_for(probe)
-        return region['hit'] is not None
-
-    resolved, rule = overridden_keep_action(ad, action, actions_map, differential_hit)
+    region_for = None if evidence is None else (lambda: evidence.region_for(probe))
+    resolved, rule, region = overridden_keep_action(ad, action, actions_map, region_for)
     if rule is None:
         if is_keep_like(action):
             for key in _OVERRIDE_STAMPS:
                 ad.pop(key, None)
-        return resolved
-    if rule == 'known_pattern':
-        ad['keep_overridden_by_pattern'] = True
-        ad.pop('keep_overridden_by_differential', None)
-        ad.pop('keep_override_corr', None)
     else:
-        ad['keep_overridden_by_differential'] = True
-        ad['keep_override_corr'] = region['hit'].get('corr')
-        ad.pop('keep_overridden_by_pattern', None)
-    if is_keep_like(resolved):
-        ad.pop('keep_override_action', None)
-    else:
-        ad['keep_override_action'] = resolved
+        if rule == 'known_pattern':
+            ad['keep_overridden_by_pattern'] = True
+            ad.pop('keep_overridden_by_differential', None)
+            ad.pop('keep_override_corr', None)
+        else:
+            ad['keep_overridden_by_differential'] = True
+            ad['keep_override_corr'] = region.get('corr')
+            ad.pop('keep_overridden_by_pattern', None)
+        if is_keep_like(resolved):
+            ad.pop('keep_override_action', None)
+        else:
+            ad['keep_override_action'] = resolved
+    if is_keep_like(action):
+        for marker in mirrors:
+            for key in _OVERRIDE_STAMPS:
+                if key in ad:
+                    marker[key] = ad[key]
+                else:
+                    marker.pop(key, None)
     return resolved
 
 

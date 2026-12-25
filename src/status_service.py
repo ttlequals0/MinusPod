@@ -381,19 +381,24 @@ class StatusService:
 
     def remove_queued_episode(self, slug: str, episode_id: str) -> bool:
         """Drop an episode from the display queue. Returns True if it was present."""
+        return self.remove_queued_episodes(slug, [episode_id]) > 0
+
+    def remove_queued_episodes(self, slug: str, episode_ids) -> int:
+        """Drop several episodes of one feed from the display queue. Returns count removed."""
+        ids = set(episode_ids)
         with self._status_transaction():
             status = self._load()
             queued = status.get('queued_episodes', [])
             remaining = [
                 e for e in queued
-                if not (e['slug'] == slug and e['episode_id'] == episode_id)
+                if not (e['slug'] == slug and e['episode_id'] in ids)
             ]
-            if len(remaining) == len(queued):
-                return False
-            status['queued_episodes'] = remaining
-            status['last_updated'] = time.time()
-            self._write_status_file(status)
-        return True
+            removed = len(queued) - len(remaining)
+            if removed:
+                status['queued_episodes'] = remaining
+                status['last_updated'] = time.time()
+                self._write_status_file(status)
+        return removed
 
     def remove_feed_from_queue(self, slug: str) -> int:
         """Drop all queued episodes for a feed. Returns count removed."""

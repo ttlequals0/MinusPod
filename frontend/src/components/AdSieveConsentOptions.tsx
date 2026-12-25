@@ -1,4 +1,6 @@
 import type { CommunityConsent } from '../api/community';
+import { useIsMacApp } from '../hooks/useIsMacApp';
+import { CRYPTO_NOTE, CRYPTO_NOTE_MAC } from '../utils/macCopy';
 import RadioCardGroup, { type RadioCardOption } from './RadioCardGroup';
 
 const CONSENT_OPTIONS: RadioCardOption<CommunityConsent>[] = [
@@ -19,8 +21,6 @@ const CONSENT_OPTIONS: RadioCardOption<CommunityConsent>[] = [
   },
 ];
 
-const CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
-
 interface Props {
   name: string;
   value: CommunityConsent | null;
@@ -30,8 +30,10 @@ interface Props {
 }
 
 function AdSieveConsentOptions({ name, value, onChange, cryptoReady, disabled = false }: Props) {
+  const isMacApp = useIsMacApp();
+  const note = isMacApp ? CRYPTO_NOTE_MAC : CRYPTO_NOTE;
   const options = CONSENT_OPTIONS.map((option) => (
-    option.value === 'contribute' && !cryptoReady ? { ...option, blocked: true, note: CRYPTO_NOTE } : option
+    option.value === 'contribute' && !cryptoReady ? { ...option, blocked: true, note } : option
   ));
   return <RadioCardGroup name={name} ariaLabel="AdSieve sharing" value={value} options={options} onChange={onChange} disabled={disabled} />;
 }

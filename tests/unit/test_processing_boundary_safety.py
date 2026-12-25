@@ -9,7 +9,7 @@ bootstrap('processing_boundary_safety_test_')
 
 from ad_detector import AdDetector
 from ad_reviewer import split_resurrection_pool
-from ad_detector.boundaries import (_merge_ad_pair, effective_resolved_action,
+from ad_detector.boundaries import (_clip_estimated_keep, _merge_ad_pair, effective_resolved_action,
                                    split_conflicting_action_span)
 from ad_validator import AdValidator, Decision, user_trimmed_keep_ranges
 from audio_processor import AudioProcessor
@@ -444,3 +444,141 @@ def test_disjoint_after_clip_both_survive_in_start_order(keep_first):
     out = ([new_last] if new_last else []) + entries
     assert [(a['start'], a['end']) for a in out] == [(100.0, 110.0), (150.0, 250.0)]
     assert next(a for a in out if a['category'] == 'sponsor') == read
+
+
+OUTRO_ACTIONS = {'sponsor': 'remove', 'outro': 'keep'}
+
+
+def _estimated_outro():
+    return {'start': 2176.8, 'end': 2260.23, 'category': 'outro', 'detection_stage': 'text_pattern',
+            'span_estimated': True, 'text_start': 2176.8, 'text_end': 2183.76, 'confidence': 0.78}
+
+
+def _fingerprint_ad(start, end, sponsor, partial=False):
+    return {'start': start, 'end': end, 'category': 'sponsor', 'detection_stage': 'fingerprint',
+            'fingerprint_partial': partial, 'fingerprint_match_start': start,
+            'fingerprint_match_end': end, 'fingerprint_coverage': 1.0, 'sponsor': sponsor,
+            'confidence': 0.93}
+
+
+def _differential(start, end, core=True):
+    ad = {'start': start, 'end': end, 'category': 'sponsor', 'detection_stage': 'dai_differential',
+          'confidence': 0.95}
+    if core:
+        ad['dai_core_spans'] = [{'start': start, 'end': end}]
+    return ad
+
+
+def _clip(remove):
+    clipped = _clip_estimated_keep(_estimated_outro(), 'keep', remove, 'remove')
+    return clipped['start'], clipped['end']
+
+
+def test_estimated_keep_clips_to_text_against_full_fingerprint_remove():
+    assert _clip(_fingerprint_ad(2207.4, 2236.82, 'Acme')) == (2176.8, 2183.76)
+
+
+def test_estimated_keep_clips_to_text_against_differential_with_core_spans():
+    assert _clip(_differential(2237.39, 2266.46)) == (2176.8, 2183.76)
+
+
+def test_estimated_keep_not_clipped_by_plain_llm_remove():
+    remove = {'start': 2237.39, 'end': 2266.46, 'category': 'sponsor',
+              'detection_stage': 'claude', 'confidence': 0.9}
+    assert _clip(remove) == (2176.8, 2260.23)
+
+
+def test_estimated_keep_not_clipped_by_partial_fingerprint_or_coreless_differential():
+    assert _clip(_fingerprint_ad(2207.4, 2236.82, 'Acme', partial=True)) == (2176.8, 2260.23)
+    assert _clip(_differential(2237.39, 2266.46, core=False)) == (2176.8, 2260.23)
+
+
+def test_differential_remove_does_not_leave_a_short_tail_of_the_fingerprint_ad():
+    ads = [_estimated_outro(), _fingerprint_ad(2207.4, 2236.82, 'Acme'),
+           _fingerprint_ad(2238.1, 2265.54, 'Globex'), _differential(2237.39, 2266.46)]
+    merged = AdDetector.__new__(AdDetector)._merge_detection_results(ads, action_map=OUTRO_ACTIONS)
+    removes = [a for a in merged if effective_resolved_action(a, OUTRO_ACTIONS) == 'remove']
+
+    assert any(a['start'] <= 2238.1 and a['end'] >= 2265.54 for a in removes)
+    assert all(a['end'] - a['start'] >= 10.0 for a in removes)
+
+
+
+def test_differential_keeps_its_leading_edge_outside_the_measured_outro():
+    ads = [_estimated_outro(), _differential(2237.39, 2266.46), _fingerprint_ad(2238.1, 2265.54, 'Globex')]
+    merged = AdDetector.__new__(AdDetector)._merge_detection_results(ads, action_map=OUTRO_ACTIONS)
+    assert [(a['start'], a['end']) for a in merged] == [(2176.8, 2183.76), (2237.39, 2266.46)]
+
+
+def _measured_outro():
+    outro = _estimated_outro()
+    for key in ('span_estimated', 'text_start', 'text_end'):
+        outro.pop(key)
+    return outro
+
+
+def _merge_outro_case(*extra, second_partial=False, second=True):
+    ads = [_measured_outro(), _fingerprint_ad(2207.4, 2236.82, 'Acme'), *extra]
+    if second:
+        ads.append(_fingerprint_ad(2238.1, 2265.54, 'Globex', partial=second_partial))
+    merged = AdDetector.__new__(AdDetector)._merge_detection_results(ads, action_map=OUTRO_ACTIONS)
+    removes = [a for a in merged if effective_resolved_action(a, OUTRO_ACTIONS) == 'remove']
+    keeps = [a for a in merged if effective_resolved_action(a, OUTRO_ACTIONS) == 'keep']
+    return merged, removes, keeps
+
+
+def _overlap(a, b):
+    return min(a['end'], b['end']) - max(a['start'], b['start'])
+
+
+def _assert_whole_and_disjoint(removes, keeps):
+    assert any(a['start'] <= 2238.1 and a['end'] >= 2265.54 for a in removes)
+    assert all(a['end'] - a['start'] >= 10.0 for a in removes)
+    assert not any(_overlap(r, k) > 0.01 for r in removes for k in keeps)
+
+
+def test_full_fingerprint_contests_the_measured_keep_before_a_later_starting_differential():
+    merged, removes, keeps = _merge_outro_case(_differential(2237.39, 2266.46))
+
+    _assert_whole_and_disjoint(removes, keeps)
+    for ad in removes:
+        for core in ad.get('dai_core_spans', []):
+            assert ad['start'] <= core['start'] < core['end'] <= ad['end']
+
+
+@pytest.mark.parametrize('extra', [[], [_differential(2238.1, 2266.46)], [_differential(2240.0, 2266.46)]])
+def test_fingerprint_ordering_keeps_other_differential_variants_whole(extra):
+    _, removes, keeps = _merge_outro_case(*extra)
+
+    _assert_whole_and_disjoint(removes, keeps)
+
+
+def test_differential_without_an_overlapping_fingerprint_still_loses_to_the_measured_keep():
+    _, removes, keeps = _merge_outro_case(_differential(2237.39, 2266.46), second=False)
+
+    assert [(round(r['start'], 2), round(r['end'], 2)) for r in removes] == [(2207.4, 2236.82), (2260.23, 2266.46)]
+    assert not any(_overlap(r, k) > 0.01 for r in removes for k in keeps)
+
+
+def test_partial_fingerprint_does_not_reorder_ahead_of_a_differential():
+    _, removes, _ = _merge_outro_case(_differential(2237.39, 2266.46), second_partial=True)
+
+    assert not any(a['start'] <= 2238.1 and a['end'] >= 2265.54 for a in removes)
+
+
+def _covered(markers, t):
+    return any(m['start'] <= t < m['end'] for m in markers)
+
+
+def test_clipped_estimated_keep_does_not_strand_the_weaker_removes_head():
+    keep = _estimated_promo(100.0, 200.0, 150.0, 190.0)
+    weaker = {'start': 120.0, 'end': 300.0, 'confidence': 0.9, 'detection_stage': 'claude',
+              'category': 'sponsor', 'reason': 'Acme sponsor read'}
+    owner = _fingerprint_ad(160.0, 190.0, 'Acme')
+    merged = _merge([keep, weaker, owner], SHORT_KEEP_MAP)
+    removes = [a for a in merged if effective_resolved_action(a, SHORT_KEEP_MAP) == 'remove']
+    keeps = [a for a in merged if effective_resolved_action(a, SHORT_KEEP_MAP) == 'keep']
+
+    assert not any(_overlap(r, k) > 0.01 for r in removes for k in keeps)
+    for t in range(120, 300):
+        assert _covered(removes, t) or _covered(keeps, t), t

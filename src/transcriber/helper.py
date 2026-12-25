@@ -22,9 +22,11 @@ import processing_timeouts
 from config import WHISPER_BACKEND_MLX
 from transcribe_helper import protocol
 from utils import subprocess_registry
+from utils.gpu import get_available_gpu_memory_gb
 from utils.http import redact_log_text
 from utils.errors import (
-    HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError, ModelLoadError)
+    GpuMemoryBusyError, HelperCrashedError, HelperRestartedError, LocalTranscriptionUnavailableError,
+    ModelLoadError)
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +126,22 @@ class _Helper:
         return self.info.backend if self.info is not None else None
 
 
-def _raise_for_error(frame: dict, op: str) -> None:
+_GPU_OOM_NEEDLES = ('failed to allocate memory', 'cuda_error_out_of_memory')
+
+
+# Whisper's reworded load-OOM message is left unmatched: it can mean the model never fits this GPU.
+def _is_gpu_oom(message: str) -> bool:
+    text = message.lower()
+    return any(n in text for n in _GPU_OOM_NEEDLES) or ('out of memory' in text and 'cuda' in text)
+
+
+def _gpu_busy_message() -> str:
+    free_gb = get_available_gpu_memory_gb()
+    free = f' ({free_gb:.1f} GB free)' if free_gb is not None else ''
+    return f'GPU memory is in use by another process{free}; the transcription model could not load'
+
+
+def _raise_for_error(frame: dict, op: str, device: str | None = None) -> None:
     kind = frame.get('kind')
     message = frame.get('message') or ''
     exc_type = frame.get('exc_type')
@@ -135,7 +152,11 @@ def _raise_for_error(frame: dict, op: str) -> None:
         # a cancel the parent did not ask for; the run's own cancel is re-raised by the consumer wait
         raise HelperCrashedError('transcription helper cancelled the request on its own')
     if op == 'load' and kind in ('load', 'oom'):
-        exc = ModelLoadError(message)
+        if device == 'cuda' and _is_gpu_oom(message):
+            exc = GpuMemoryBusyError(_gpu_busy_message())
+            exc.__cause__ = ModelLoadError(message)
+        else:
+            exc = ModelLoadError(message)
         exc.model_file_error = bool(frame.get('model_file_error')) and kind == 'load'
     else:
         exc = RuntimeError(message)
@@ -362,7 +383,7 @@ class HelperClient:
         request = self._submit(helper, 'load', {**fields, 'op': 'load', 'backend': backend})
         frame = self._wait_frame(helper, request)
         if frame['ev'] == 'error':
-            _raise_for_error(frame, 'load')
+            _raise_for_error(frame, 'load', fields.get('device'))
         fallback = frame.get('fallback')
         held = dict(requested)
         # Only an auto device re-requests the CPU it fell back to; an explicit device keeps its own request.
@@ -691,6 +712,8 @@ class HelperClient:
                 logging.getLogger(name).log(level, msg)
                 return
         line = ANSI_CSI_RE.sub('', line)[:STDERR_LINE_MAX]
+        if not line.strip():
+            return
         helper.stderr_tail.append(line)
         level = logging.INFO if all(part in line for part in BENIGN_STDERR_PARTS) else logging.WARNING
         logger.log(level, f"transcription helper stderr: {line}")

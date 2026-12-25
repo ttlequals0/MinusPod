@@ -43,6 +43,20 @@ def test_every_registry_payload_key_is_returned_by_get(client):
     )
 
 
+def test_writing_back_the_retired_switch_keeps_a_finer_inserted_ads_row(client):
+    def put(body):
+        return client.put(f'{BASE}/ad-detection', data=json.dumps(body),
+                          content_type='application/json')
+
+    try:
+        assert put({'segmentOverrideActions': {'inserted_ad': 'beep'}}).status_code in (200, 204)
+        assert client.get(BASE).get_json()['daiDifferentialOverridesKeep']['value'] is True
+        assert put({'daiDifferentialOverridesKeep': True}).status_code in (200, 204)
+        assert client.get(BASE).get_json()['segmentOverrideActions']['value']['inserted_ad'] == 'beep'
+    finally:
+        put({'segmentOverrideActions': {'inserted_ad': 'remove'}})
+
+
 def test_the_retired_keep_override_switch_maps_to_the_inserted_ads_row(client):
     assert client.get(BASE).get_json()['daiDifferentialOverridesKeep']['value'] is True
     try:

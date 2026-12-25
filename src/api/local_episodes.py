@@ -1,7 +1,6 @@
 """Local-feed episode upload, edit, bulk-edit, delete and per-episode artwork upload APIs (#625).
 
-Local feeds (``podcasts.feed_type == 'local'``) have no upstream RSS, so these routes exist
-only there; a subscribed feed 400s.
+The one-offs feed also supports episode deletion.
 """
 import json
 import hashlib
@@ -15,19 +14,18 @@ from pathlib import Path
 from flask import request
 
 from api import (api, limiter, log_request, json_response, error_response,
-                 get_database, get_storage, get_status_service)
+                 get_database, get_storage)
+from api.episode_delete import finish_hard_delete, rebuild_feed as _rebuild
 from api.episodes.core import _episode_base_json
 from api.feeds import _validate_p20_items, _p20_tag_attrs
 from cancel import request_cancellation, wait_for_cancellation
-from database.podcasts import is_local_feed
+from database.podcasts import is_local_feed, owns_episode_rows
 from database.queue import compute_queue_priority
-import local_feed_builder
 from local_import import (
     _release_import_lock, _try_acquire_import_lock, build_import_plan,
     bump_staging_generation, get_import_status, plan_hash,
     probe_and_save_chapters, read_staging_generation, start_commit,
 )
-import recents_feed
 from storage import _detect_image_mime
 from utils.audio import extract_embedded_artwork, get_audio_duration
 from utils.constants import EpisodeStatus
@@ -60,21 +58,23 @@ def _require_local_feed(db, slug):
     return podcast, None
 
 
-def _require_local_episode(db, slug, episode_id):
-    """_require_local_feed plus a 404 for a missing episode; returns (podcast, episode, None) or
-    (None, None, error_response)."""
-    podcast, err = _require_local_feed(db, slug)
-    if err:
-        return None, None, err
+def _require_episode(db, slug, episode_id, owns, message):
+    """Look up the feed and episode; returns (podcast, episode, None) or (None, None, error_response)."""
+    podcast = db.get_podcast_by_slug(slug)
+    if not podcast:
+        return None, None, error_response('Feed not found', 404)
+    if not owns(podcast):
+        return None, None, error_response(message, 400)
     episode = db.get_episode(slug, episode_id)
     if not episode:
         return None, None, error_response('Episode not found', 404)
     return podcast, episode, None
 
 
-def _rebuild(slug, podcast=None):
-    local_feed_builder.rebuild_local_feed(slug, podcast=podcast)
-    recents_feed.rebuild_recents_feed()
+def _require_local_episode(db, slug, episode_id):
+    """Local-feed guard plus a 404 for a missing episode."""
+    return _require_episode(db, slug, episode_id, is_local_feed,
+                            'This endpoint is only available for local feeds')
 
 
 def _parse_int_field(source, name, default=None):
@@ -471,7 +471,7 @@ def bulk_patch_local_episodes(slug):
 @api.route('/feeds/<slug>/episodes/<episode_id>', methods=['DELETE'])
 @log_request
 def delete_local_episode(slug, episode_id):
-    """Hard-delete a local episode: files + row (see delete_episode_rows).
+    """Hard-delete a local or one-offs episode: files + row (see delete_episode_rows).
 
     A subscribed-feed delete resets to 'discovered' for the next refresh to rediscover; a
     local feed has no upstream, so the row is dropped entirely.
@@ -479,11 +479,13 @@ def delete_local_episode(slug, episode_id):
     db = get_database()
     storage = get_storage()
 
-    podcast, episode, err = _require_local_episode(db, slug, episode_id)
+    podcast, episode, err = _require_episode(
+        db, slug, episode_id, owns_episode_rows,
+        'This endpoint is only available for local feeds and the one-offs feed')
     if err:
         return err
 
-    active = db.mark_episodes_for_deletion(slug, [episode_id])
+    active = db.mark_episodes_for_deletion(slug, [episode_id], removes_row=True)
     if active['uploading']:
         return json_response({
             'message': 'Episode deletion is waiting for its upload to finish',
@@ -492,6 +494,7 @@ def delete_local_episode(slug, episode_id):
     for active_episode_id in active['processing']:
         run_id = request_cancellation(slug, active_episode_id)
         if not run_id:
+            db.clear_episode_deletion_requests(slug, [episode_id])
             return error_response(
                 'Could not record cancellation; episode was not deleted', 503)
         if not wait_for_cancellation(run_id, timeout=2.0):
@@ -500,21 +503,14 @@ def delete_local_episode(slug, episode_id):
                 'episodeId': episode_id,
             }, 202)
 
-    active = db.mark_episodes_for_deletion(slug, [episode_id])
+    active = db.mark_episodes_for_deletion(slug, [episode_id], removes_row=True)
     if active['processing'] or active['uploading']:
         return json_response({
             'message': 'Episode deletion is waiting for active work to stop',
             'episodeId': episode_id,
         }, 202)
 
-    deleted = db.delete_episode_rows(slug, [episode_id], storage)
-
-    # delete_episode_rows already drops the auto_process_queue row; also drop it from the
-    # live display queue (a separate in-memory/JSON store) so a queued entry does not
-    # linger in the UI for a row that no longer exists.
-    get_status_service().remove_queued_episode(slug, episode_id)
-
-    _rebuild(slug, podcast=podcast)
+    deleted = finish_hard_delete(db, storage, podcast, slug, [episode_id])
     return json_response({'deleted': deleted, 'episodeId': episode_id}, 200)
 
 

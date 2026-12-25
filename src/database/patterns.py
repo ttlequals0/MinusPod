@@ -209,7 +209,7 @@ class PatternMixin:
         if for_matching or settled:
             query += self._matching_exclusion_sql('ap', community=for_matching)
 
-        query += " ORDER BY ap.created_at DESC"
+        query += " ORDER BY ap.created_at DESC, ap.id DESC"
 
         cursor = conn.execute(query, params)
         return [_row_with_category(dict(row)) for row in cursor.fetchall()]

@@ -125,8 +125,10 @@ def get_item_episode_urls(server: str, token: str, item_id: str) -> Result:
     result = _send('GET', server, _item_path(item_id, '?expanded=1'), token, max_bytes=LARGE_BODY_BYTES)
     if not result.ok:
         return result
-    media = (result.data.get('media') if isinstance(result.data, dict) else None) or {}
-    urls = [e['enclosure']['url'] for e in media.get('episodes') or []
+    media = result.data.get('media') if isinstance(result.data, dict) else None
+    if not isinstance(media, dict) or not isinstance(media.get('episodes'), list):
+        return Result(False, result.status, 'malformed', 'the server returned an unexpected episode list')
+    urls = [e['enclosure']['url'] for e in media['episodes']
             if isinstance(e, dict) and isinstance(e.get('enclosure'), dict) and isinstance(e['enclosure'].get('url'), str)]
     return Result(True, result.status, 'ok', '', urls)
 
@@ -141,7 +143,8 @@ def _trim_episode(raw) -> dict | None:
     # Audiobookshelf exits when asked to hard delete an episode that has no audio file path.
     audio_file = raw.get('audioFile')
     file_metadata = audio_file.get('metadata') if isinstance(audio_file, dict) else None
-    if not isinstance(file_metadata, dict) or not isinstance(file_metadata.get('path'), str):
+    path = file_metadata.get('path') if isinstance(file_metadata, dict) else None
+    if not isinstance(path, str) or not path.strip():
         return None
     enclosure = raw.get('enclosure')
     url = enclosure.get('url') if isinstance(enclosure, dict) else None
@@ -191,8 +194,10 @@ def get_queued_download_urls(server: str, token: str, item_id: str) -> Result:
     if not result.ok:
         return result
     rows = result.data.get('downloads') if isinstance(result.data, dict) else None
+    if not isinstance(rows, list):
+        return Result(False, result.status, 'malformed', 'the server returned an unexpected download queue')
     urls = [d['url'] for d in rows if isinstance(d, dict) and isinstance(d.get('url'), str)
-            and not d.get('isFinished') and not d.get('failed')] if isinstance(rows, list) else []
+            and not d.get('isFinished') and not d.get('failed')]
     return Result(True, result.status, 'ok', '', urls)
 
 

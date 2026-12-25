@@ -236,6 +236,16 @@ def run_cleanup():
         refresh_logger.error(f"Cleanup failed: {e}")
         db.clear_leaked_transaction(refresh_logger, 'cleanup')
 
+    # Marks left by a restart or an upload that finished: delete once the episode is idle.
+    try:
+        from api.episode_delete import sweep_requested_deletes  # api imports main_app at load
+        done = sweep_requested_deletes(db, storage, skip=hard_timeout.has_live_orphan)
+        if done:
+            refresh_logger.info(f"Cleanup: completed {done} requested episode delete(s)")
+    except Exception as e:
+        refresh_logger.error(f"Requested delete sweep failed: {e}")
+        db.clear_leaked_transaction(refresh_logger, 'requested delete sweep')
+
     # Clean orphan podcast directories (podcasts deleted from DB but directories remain)
     try:
         valid_slugs = {p['slug'] for p in db.get_all_podcast_rows()}

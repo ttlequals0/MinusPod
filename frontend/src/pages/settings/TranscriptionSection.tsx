@@ -19,6 +19,7 @@ import { subHeading } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { LlmGate } from './LlmGate';
 import { useLlmEnabled } from '../../hooks/useLlmEnabled';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 export interface NumberLimits {
   min: number;
@@ -223,6 +224,7 @@ function TranscriptionSection({
   const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY);
   const visible = useSectionVisible(STORAGE_KEY, open);
   const llmEnabled = useLlmEnabled();
+  const isMacApp = useIsMacApp();
   return (
     <CollapsibleSection title="Transcription" storageKey={STORAGE_KEY} onToggle={setOpen}>
       <div className="space-y-4">
@@ -274,12 +276,16 @@ function TranscriptionSection({
               <option value="auto">Auto (GPU when one is available)</option>
               <option value="cpu">CPU</option>
               <option value="cuda" disabled={!whisperDeviceCudaAvailable}>
-                {whisperDeviceCudaAvailable ? 'GPU (CUDA)' : 'GPU (CUDA) - no GPU available'}
+                {whisperDeviceCudaAvailable ? 'GPU (CUDA)' : isMacApp ? 'GPU (CUDA), unavailable' : 'GPU (CUDA) - no GPU available'}
               </option>
             </select>
             <p id="whisperDevice-help" className="mt-1 text-sm text-muted-foreground">
               Applies to faster-whisper and Parakeet. Changing it reloads the model on the next transcription; one already running finishes where it started.
-              {!whisperDeviceCudaAvailable && ' This container has no usable GPU, so CUDA cannot be selected.'}
+              {!whisperDeviceCudaAvailable && (
+                isMacApp
+                  ? " Parakeet runs on this Mac's CPU. Choose MLX Whisper above to use the Apple GPU."
+                  : ' This container has no usable GPU, so CUDA cannot be selected.'
+              )}
             </p>
           </div>
         )}
@@ -354,12 +360,18 @@ function TranscriptionSection({
               className={`w-full ${selectBase}`}
               aria-describedby="parakeetQuantization-help"
             >
-              <option value="auto">Auto (fp32 on CUDA, int8 on CPU)</option>
+              <option value="auto">{isMacApp ? 'Auto (int8 on this Mac)' : 'Auto (fp32 on CUDA, int8 on CPU)'}</option>
               <option value="int8">int8 (smaller download, lower RAM)</option>
-              <option value="fp32">fp32 (unquantized; fixes garbled int8 on older AVX2-only CPUs)</option>
+              <option value="fp32">
+                {isMacApp
+                  ? 'fp32 (full precision, higher RAM and disk)'
+                  : 'fp32 (unquantized; fixes garbled int8 on older AVX2-only CPUs)'}
+              </option>
             </select>
             <p id="parakeetQuantization-help" className="mt-1 text-sm text-muted-foreground">
-              Choose unquantized fp32 if int8 produces garbled or truncated text on CPUs without VNNI (e.g., Intel Skylake). fp32 uses about 2.4 GB of disk and 3.1 GB of RAM.
+              {isMacApp
+                ? 'Auto uses the compact int8 model on this Mac. Choose fp32 only if transcripts look garbled; it uses about 2.4 GB of disk and 3.1 GB of RAM.'
+                : 'Choose unquantized fp32 if int8 produces garbled or truncated text on CPUs without VNNI (e.g., Intel Skylake). fp32 uses about 2.4 GB of disk and 3.1 GB of RAM.'}
             </p>
           </div>
         )}
@@ -406,7 +418,7 @@ function TranscriptionSection({
                 id="whisperApiBaseUrl"
                 value={apiConfig.baseUrl}
                 onChange={(e) => onApiConfigChange('baseUrl', e.target.value)}
-                placeholder="http://host.docker.internal:8765/v1"
+                placeholder={isMacApp ? 'http://localhost:8765/v1' : 'http://host.docker.internal:8765/v1'}
                 className={`${inputBase} w-full font-mono`}
                 aria-describedby="whisperApiBaseUrl-help"
               />

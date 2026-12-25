@@ -30,6 +30,7 @@
 |---|---|---|
 | Podcast search | Finds shows from Add feed through iTunes or Podcast Index | [Finding feeds](feeds-and-usage.md#finding-podcast-rss-feeds) |
 | YouTube feeds | Turns a playlist or channel into a podcast feed | [YouTube feeds](youtube-feeds.md#what-a-youtube-feed-is) |
+| YouTube one-offs | Collects single YouTube links in one feed | [One-offs](youtube-feeds.md#one-offs) |
 | SponsorBlock cuts | Cuts YouTube ads from community SponsorBlock marks | [What decides the cuts](youtube-feeds.md#what-decides-the-cuts) |
 | SponsorBlock voting | Votes on the SponsorBlock segments used for an episode | [Voting](youtube-feeds.md#voting-on-sponsorblock-segments) |
 | SponsorBlock submission | Submits ads you confirmed to SponsorBlock | [Submitting](youtube-feeds.md#submitting-confirmed-ads-to-sponsorblock) |

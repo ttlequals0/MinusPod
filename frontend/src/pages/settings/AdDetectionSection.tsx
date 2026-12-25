@@ -438,7 +438,6 @@ function AdDetectionSection({
                 An uncorroborated differential candidate shorter than this is dropped, not held for review. 0 holds any length.
               </p>
             </div>
-
           </div>
         </div>
       </div>

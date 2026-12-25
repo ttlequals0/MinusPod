@@ -26,7 +26,7 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
   const hasUpstream = feedHasUpstream(feed);
 
   return (
-    <div className="bg-card rounded-lg border border-border p-3 flex items-center gap-3 sm:gap-4">
+    <div className="bg-card rounded-lg border border-border p-3 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 sm:gap-4">
       <FeedArtworkLink slug={feed.slug} className="block w-10 h-10 shrink-0 cursor-pointer">
         <Artwork
           src={artworkUrl}
@@ -71,15 +71,11 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
         </p>
         <FeedStatusSummary counts={feed.statusCounts} className="mt-1" />
       </div>
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+      <div className="w-full sm:w-auto flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
         <CopyButton text={feed.feedUrl} remoteText={feed.remoteFeedUrl} hideLabelOnMobile />
         <RemoteFeedQrButton feed={feed} className="h-8 w-8" />
         {hasUpstream && (
-          <>
-            <div>
-              <FeedRefreshMenu slug={feed.slug} onRefresh={onRefresh} isRefreshing={isRefreshing} compact />
-            </div>
-          </>
+          <FeedRefreshMenu slug={feed.slug} onRefresh={onRefresh} isRefreshing={isRefreshing} compact />
         )}
         <FeedDeleteButton slug={feed.slug} onDelete={onDelete} iconClassName="w-4 h-4" />
       </div>

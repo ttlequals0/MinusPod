@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ListMusic } from 'lucide-react';
-import { Feed, Episode, EpisodeSummary } from '../api/types';
+import { isOneOffsFeed, type Feed, type Episode, type EpisodeSummary } from '../api/types';
 import { feedDisplayTitle } from '../utils/feedTitle';
 import { feedArtworkSrc } from '../utils/artworkUrl';
 import { isFailedStatus } from '../utils/episodeStatus';
@@ -31,6 +31,7 @@ function toEpisode(summary: EpisodeSummary): Episode {
   return {
     id: summary.id,
     title: summary.title,
+    author: summary.author,
     published: summary.published,
     processedAt: summary.processedAt,
     duration: summary.duration,
@@ -109,6 +110,7 @@ function FeedEpisodeGroup({
   limit: number;
   bulkSignal: BulkCollapseSignal | null;
 }) {
+  const isOneOffs = isOneOffsFeed(feed);
   const episodes = (feed.latestEpisodes ?? []).slice(0, limit);
   const artworkUrl = feedArtworkSrc(feed.slug, feed.artworkUrl);
   const headingId = `episode-group-heading-${feed.slug}`;
@@ -201,6 +203,7 @@ function FeedEpisodeGroup({
                 feedSlug={feed.slug}
                 feedArtworkUrl={feed.artworkUrl}
                 selected={false}
+                showAuthor={isOneOffs}
                 renderActions={() => (
                   <EpisodeRowActions
                     feedSlug={feed.slug}
@@ -210,6 +213,7 @@ function FeedEpisodeGroup({
                     hasBeenProcessed={summary.hasBeenProcessed}
                     transcriptAvailable={summary.transcriptAvailable}
                     feedType={feed.feedType}
+                    hardDelete={feed.ownsEpisodeRows === true && feed.feedType !== 'local'}
                     processingMode={feed.processingMode}
                   />
                 )}

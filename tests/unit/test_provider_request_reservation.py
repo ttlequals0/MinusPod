@@ -12,6 +12,8 @@ import llm_client
 import run_context
 from database import Database
 from llm_client import OpenAICompatibleClient
+from provider_budget import daily_window
+from utils.time import ISO_FORMAT, utc_now
 from rate_limit_hold import manual_rate_limit_caps, reserve_provider_request
 from utils.llm_call import _reserved_tokens
 
@@ -24,6 +26,9 @@ def _attempt(label='w1'):
 def _caps(rpm=0, rpd=0, tpm=0):
     caps = manual_rate_limit_caps('primary')
     caps.update(rpm=rpm, rpd=rpd, tpm=tpm)
+    if rpd > 0:
+        start, caps['day_reset_at'] = daily_window('UTC', utc_now())
+        caps['day_since'] = start.strftime(ISO_FORMAT)
     return caps
 
 

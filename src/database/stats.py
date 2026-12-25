@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 from config import SYSTEMONE_PROVIDERS, normalize_model_key
 from database.error_text import STATS_ERROR_FIELDS as _STATS_ERROR_FIELDS, redact_error, redact_json_fields
+from database.podcasts import ONEOFF_KIND
 from utils.app_version import APP_VERSION as __version__
 from utils.sql import chunked
 from utils.time import ISO_FORMAT, parse_iso_utc, resolve_display_timezone
@@ -630,6 +631,11 @@ class StatsMixin:
         already met inside this transaction, else (None, None)."""
         if not caps:
             return None, None
+        day_since = caps.get('day_since')
+        if caps.get('rpd', 0) > 0 and day_since:
+            if self._count_llm_daily_requests(conn, provider_key, credential_slot,
+                                              day_since) >= caps['rpd']:
+                return 'rpd', None
         minute_since = caps.get('minute_since')
         if caps.get('rpm', 0) > 0 and minute_since:
             if self._count_llm_dispatches(conn, provider_key, credential_slot,
@@ -641,11 +647,6 @@ class StatsMixin:
                                     minute_since) >= caps['tpm']:
                 return 'tpm', self._oldest_llm_token_attempt(
                     conn, provider_key, credential_slot, minute_since)
-        day_since = caps.get('day_since')
-        if caps.get('rpd', 0) > 0 and day_since:
-            if self._count_llm_dispatches(conn, provider_key, credential_slot,
-                                          day_since) >= caps['rpd']:
-                return 'rpd', None
         return None, None
 
     @staticmethod
@@ -654,6 +655,23 @@ class StatsMixin:
         row = conn.execute(
             """SELECT COALESCE(SUM(CASE WHEN finalized_at IS NULL THEN MAX(COALESCE(dispatch_count, 1), 1)
                                 ELSE COALESCE(dispatch_count, 1) END), 0) AS n
+               FROM llm_call_usage
+               WHERE provider_key = ?
+                 AND (credential_slot = ? OR (credential_slot IS NULL AND ? = 'primary'))
+                 AND created_at >= ?""",
+            (provider_key, credential_slot, credential_slot, since_iso)
+        ).fetchone()
+        return int(row['n']) if row else 0
+
+    @staticmethod
+    def _count_llm_daily_requests(conn, provider_key: str, credential_slot: str,
+                                  since_iso: str) -> int:
+        """Requests using daily quota (in flight, succeeded, or output before failing); a finalized row counts once."""
+        row = conn.execute(
+            """SELECT COALESCE(SUM(CASE
+                        WHEN finalized_at IS NULL THEN MAX(COALESCE(dispatch_count, 1), 1)
+                        WHEN state = 'success' OR COALESCE(output_tokens, 0) > 0 THEN 1
+                        ELSE 0 END), 0) AS n
                FROM llm_call_usage
                WHERE provider_key = ?
                  AND (credential_slot = ? OR (credential_slot IS NULL AND ? = 'primary'))
@@ -725,6 +743,12 @@ class StatsMixin:
         Backs the manual per-provider RPM/RPD throttle.
         """
         return self._count_llm_dispatches(
+            self.get_connection(), provider_key, credential_slot, since_iso)
+
+    def count_daily_llm_requests(self, provider_key: str, credential_slot: str,
+                                 since_iso: str) -> int:
+        """Requests for one (provider, slot) since since_iso that count toward the manual daily cap."""
+        return self._count_llm_daily_requests(
             self.get_connection(), provider_key, credential_slot, since_iso)
 
     def oldest_recent_llm_attempt(self, provider_key: str, credential_slot: str,
@@ -1778,6 +1802,22 @@ class StatsMixin:
         except Exception:
             pass
         return cursor.lastrowid
+
+    def get_processing_runs(self, start_iso: str, end_iso: str, limit: int) -> list[dict]:
+        """Runs recorded inside [start_iso, end_iso], newest first, with no feed or episode identity."""
+        rows = self.get_connection().execute(
+            """SELECT h.processed_at, h.status, h.processing_duration_seconds, e.original_duration,
+                      h.ads_detected, h.reprocess_number,
+                      CASE WHEN p.feed_type = 'youtube' AND p.youtube_source_kind = ? THEN 'one-off'
+                           WHEN p.feed_type = 'youtube' THEN 'youtube'
+                           WHEN p.feed_type = 'local' THEN 'local'
+                           WHEN p.feed_type = 'subscribed' THEN 'rss' END AS feed_kind
+               FROM processing_history h
+               LEFT JOIN podcasts p ON p.id = h.podcast_id
+               LEFT JOIN episodes e ON e.podcast_id = h.podcast_id AND e.episode_id = h.episode_id
+               WHERE h.processed_at >= ? AND h.processed_at <= ?
+               ORDER BY h.processed_at DESC LIMIT ?""", (ONEOFF_KIND, start_iso, end_iso, limit)).fetchall()
+        return [dict(r) for r in rows]
 
     def get_history_log_pointers(self) -> dict:
         """Map of stored run log path to history row id, for the retention sweep."""

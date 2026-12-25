@@ -4,6 +4,7 @@
   var token = location.pathname.split('/').filter(Boolean).pop();
   var statusEl = document.getElementById('status');
   var helpEl = document.getElementById('help');
+  var copyStatusEl = document.getElementById('copy-status');
   var listEl = document.getElementById('feeds');
   var apiRoot = new URL('../api/v1/app/pairing/' + encodeURIComponent(token), location.href).href;
   var isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -22,22 +23,68 @@
       .then(function (ok) { clearTimeout(timer); return ok; });
   }
 
-  function copyText(text, anchor) {
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+  function announceCopy(message) {
+    if (!copyStatusEl) return;
+    copyStatusEl.textContent = '';
+    setTimeout(function () { copyStatusEl.textContent = message; }, 10);
+  }
+
+  function clearFallback(card) {
+    card.querySelectorAll('.copy-note, .fallback').forEach(function (el) { el.remove(); });
+  }
+
+  function showFallback(text, anchor) {
+    var card = anchor.parentNode;
+    var note = card.querySelector('.copy-note');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'copy-note';
+      note.textContent = 'Select and copy the address below.';
+      anchor.after(note);
     }
-    var input = document.createElement('input');
+    var input = card.querySelector('.fallback');
+    if (!input) {
+      input = document.createElement('input');
+      input.readOnly = true;
+      input.className = 'fallback';
+      note.after(input);
+    }
     input.value = text;
-    input.readOnly = true;
-    input.className = 'fallback';
-    anchor.after(input);
     input.focus();
     input.select();
     input.setSelectionRange(0, text.length);
+    return input;
+  }
+
+  function markCopied(anchor) {
+    clearFallback(anchor.parentNode);
+    announceCopy('Copied feed URL.');
+  }
+
+  function execCopyFallback(text, anchor) {
+    var prevFocus = document.activeElement;
+    showFallback(text, anchor);
     var ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    if (ok) input.remove();
-    return Promise.resolve(ok);
+    if (ok) {
+      markCopied(anchor);
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
+    } else {
+      announceCopy('Could not copy automatically. Copy the address from the field below.');
+    }
+    return ok;
+  }
+
+  function copyText(text, anchor) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () {
+        markCopied(anchor);
+        return true;
+      }, function () {
+        return execCopyFallback(text, anchor);
+      });
+    }
+    return Promise.resolve(execCopyFallback(text, anchor));
   }
 
   function artworkUrl(slug) {
@@ -99,10 +146,12 @@
     copy.type = 'button';
     copy.className = manual ? 'btn btn-primary' : 'btn btn-secondary';
     copy.textContent = 'Copy';
+    var resetTimer = null;
     copy.addEventListener('click', function () {
       copyText(url, actions).then(function (ok) {
         copy.textContent = ok ? 'Copied' : 'Copy';
-        if (ok) setTimeout(function () { copy.textContent = 'Copy'; }, 2000);
+        if (resetTimer) clearTimeout(resetTimer);
+        if (ok) resetTimer = setTimeout(function () { copy.textContent = 'Copy'; resetTimer = null; }, 2000);
       });
     });
     var addHref = addPage ? addPageHref(url) : null;
@@ -135,6 +184,8 @@
   }
 
   function failed(err) {
+    statusEl.setAttribute('role', 'alert');
+    statusEl.hidden = false;
     statusEl.textContent = err && err.message === 'expired'
       ? 'This code has expired. Open MinusPod on your Mac and choose Add to My Phone again.'
       : 'Could not load your feeds. Check that your phone is on the same network as your Mac, then reload.';

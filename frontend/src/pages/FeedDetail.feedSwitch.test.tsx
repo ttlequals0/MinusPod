@@ -128,12 +128,12 @@ it('clears selections on feed changes without restoring them when returning', as
   for (const slug of Object.keys(FEEDS)) client.setQueryData(['feed', slug], FEEDS[slug]);
   const user = userEvent.setup();
   renderFeed(client);
-  await user.click(await screen.findByRole('button', { name: 'Select episode' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Episode' }));
   expect(screen.getByText('1 episode selected')).toBeTruthy();
   await user.click(await feedLink('Feed B'));
-  await screen.findByRole('button', { name: 'Select episode' });
+  await screen.findByRole('checkbox', { name: 'Select Episode' });
   expect(screen.queryByText('1 episode selected')).toBeNull();
   await user.click(await feedLink('Feed A'));
-  await screen.findByRole('button', { name: 'Select episode' });
+  await screen.findByRole('checkbox', { name: 'Select Episode' });
   expect(screen.queryByText('1 episode selected')).toBeNull();
 });

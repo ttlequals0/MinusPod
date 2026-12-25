@@ -4,7 +4,7 @@ import { useGroupDisabled } from './DisabledGroup';
 
 interface CheckboxProps {
   checked: boolean;
-  onChange: (checked: boolean) => void;
+  onChange: (checked: boolean, meta?: { shiftKey: boolean }) => void;
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
@@ -34,7 +34,7 @@ function Checkbox({
         id={id}
         type="checkbox"
         checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
+        onChange={(e) => onChange(e.target.checked, { shiftKey: (e.nativeEvent as MouseEvent).shiftKey === true })}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}

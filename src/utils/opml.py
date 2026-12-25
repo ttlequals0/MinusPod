@@ -5,6 +5,7 @@ defusedxml has no SubElement/tostring, so stdlib ET builds only; untrusted OPML 
 import xml.etree.ElementTree as ET
 
 from culvert_urls import remote_slug
+from database.podcasts import is_oneoffs_feed
 
 
 def modified_feed_url(base_url: str, slug: str, key: str | None, slug_key: str | None = None) -> str:
@@ -39,8 +40,8 @@ def build_opml_xml(podcasts: list[dict], mode: str, base_url: str,
         if mode == 'modified':
             feed_url = modified_feed_url(base_url, podcast['slug'], feed_auth_key, slug_key)
         else:
-            # Local and recents feeds have no upstream to point at.
-            if podcast.get('feed_type') in ('local', 'recents'):
+            # Local, recents and one-offs feeds have no upstream to point at.
+            if podcast.get('feed_type') in ('local', 'recents') or is_oneoffs_feed(podcast):
                 continue
             feed_url = podcast.get('source_url', '')
         ET.SubElement(body, 'outline', type='rss', text=title, title=title,

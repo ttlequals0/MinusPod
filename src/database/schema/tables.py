@@ -185,6 +185,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     explicit INTEGER,
     categories TEXT,
     youtube_source_kind TEXT,
+    title_prefix_author INTEGER DEFAULT 1,
     youtube_source_id TEXT,
     youtube_include_shorts INTEGER,
     yt_process_delay_minutes_override INTEGER,
@@ -237,6 +238,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     ads_removed_secondpass INTEGER DEFAULT 0,
     pending_review_count INTEGER NOT NULL DEFAULT 0,
     pending_recut_at TEXT,
+    author TEXT,
     approval_pending_at TEXT,
     approved_at TEXT,
     error_message TEXT,
@@ -280,6 +282,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,
+    deletion_removes_row INTEGER,
     -- Per-episode pass-through override, issue #746.
     passthrough_enabled INTEGER,
     youtube_video_id TEXT,
@@ -1074,6 +1077,7 @@ TABLE_DDL['abs_pushed'] = """CREATE TABLE IF NOT EXISTS abs_pushed (
     slug TEXT NOT NULL,
     episode_id TEXT NOT NULL,
     pushed_at TEXT NOT NULL,
+    sent_slug TEXT,
     PRIMARY KEY (slug, episode_id)
 )"""
 # Podcasts whose episode limit is still to be applied; episode_ids is the JSON list of episodes delivered since the last time.
@@ -1365,6 +1369,7 @@ CREATE INDEX IF NOT EXISTS idx_episodes_feed_counts ON episodes(podcast_id, stat
 CREATE INDEX IF NOT EXISTS idx_episodes_sb_next_check ON episodes(sb_next_check_at) WHERE sb_next_check_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_episodes_sb_waiting ON episodes(sb_state) WHERE sb_state IN ('waiting','probing');
 CREATE INDEX IF NOT EXISTS idx_episodes_approval_pending ON episodes(approval_pending_at) WHERE approval_pending_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_episodes_pending_recut ON episodes(pending_recut_at) WHERE pending_recut_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_episodes_activity_at ON episodes(COALESCE(processed_at, updated_at));
 -- Covering indexes for the Add audio lookups over episodes that keep their original
 CREATE INDEX IF NOT EXISTS idx_episodes_retained_by_processed ON episodes(processed_at, id, podcast_id, episode_id) WHERE original_file IS NOT NULL;

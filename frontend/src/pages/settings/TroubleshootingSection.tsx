@@ -99,7 +99,7 @@ function TroubleshootingSection() {
               <div className="flex-1 min-w-0">
                 <h4 className={subHeading}>Diagnostic export</h4>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Downloads event times, source locations and, for warnings and errors, the message template and exception type. Logged values are excluded.
+                  Downloads event times and source locations, the wording and error type of warnings and errors, request timings, a system and setup summary, and processing results. Logged values, names, addresses and keys are left out.
                 </p>
               </div>
             </div>

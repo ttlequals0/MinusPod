@@ -32,6 +32,7 @@ from config import (
     is_keep_like, normalize_segment_category,
     VETO_MIN_CUT_SECONDS,
     resolve_splice_veto_enabled,
+    CredentialNotConfiguredError,
     ModelNotConfiguredError,
     coerce_bool_setting,
 )
@@ -151,6 +152,13 @@ def _detect_ads_first_pass(ctx, segments, audio_path,
             # Terminal limit error, not the stringified 429 text that
             # re-classifies as transient (#491).
             typed = LimitExceededError(f"Ad detection failed: {error_msg}")
+        elif ad_result.get('credential_not_configured'):
+            typed = CredentialNotConfiguredError()
+        elif ad_result.get('auth_error'):
+            # Rejected credential: auth_cause makes is_auth_error recognize this
+            # untyped wrapper, so the handler keeps the retry budget.
+            typed = Exception(f"Ad detection failed: {error_msg}")
+            typed.auth_cause = True
         elif ad_result.get('model_not_configured'):
             # A bare Exception would default to transient and burn the retry
             # ladder. error_msg is already the exact resolver message.

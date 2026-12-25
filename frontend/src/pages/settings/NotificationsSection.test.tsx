@@ -235,9 +235,10 @@ describe('NotificationsSection', () => {
     renderSection();
     const user = userEvent.setup();
     await waitFor(() => {
-      expect((screen.getByLabelText('Timezone') as HTMLSelectElement).value).toBe('UTC');
+      expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe('UTC');
     });
-    await user.selectOptions(screen.getByLabelText('Timezone'), 'America/New_York');
+    await user.click(screen.getByLabelText('Timezone'));
+    await user.type(screen.getByLabelText('Timezone'), 'America/New_York{Enter}');
     await user.click(screen.getByRole('button', { name: 'Save timezone' }));
     await waitFor(() => expect(mockUpdateTimezone).toHaveBeenCalledWith('America/New_York'));
   });
@@ -393,18 +394,19 @@ describe('independent notification drafts', () => {
     const original = makeSettings();
     await user.clear(host);
     await user.type(host, original.smtpHost + '.draft');
-    await user.selectOptions(screen.getByLabelText('Timezone'), 'America/New_York');
+    await user.click(screen.getByLabelText('Timezone'));
+    await user.type(screen.getByLabelText('Timezone'), 'America/New_York{Enter}');
     expect(hasUnsavedChanges()).toBe(true);
     act(() => {
       client.setQueryData(['emailNotifications'], { ...original, smtpPort: original.smtpPort + 1 });
       client.setQueryData(['notificationTimezone'], { timezone: 'Europe/London' });
     });
     expect((host as HTMLInputElement).value).toBe(original.smtpHost + '.draft');
-    expect((screen.getByLabelText('Timezone') as HTMLSelectElement).value).toBe('America/New_York');
+    expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe('America/New_York');
     mockUpdateTimezone.mockRejectedValueOnce(new Error('Save failed'));
     await user.click(screen.getByRole('button', { name: 'Save timezone' }));
     await screen.findByRole('alert');
-    expect((screen.getByLabelText('Timezone') as HTMLSelectElement).value).toBe('America/New_York');
+    expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe('America/New_York');
     expect(hasUnsavedChanges()).toBe(true);
     mockUpdateTimezone.mockResolvedValueOnce({ timezone: 'America/New_York' });
     await user.click(screen.getByRole('button', { name: 'Save timezone' }));

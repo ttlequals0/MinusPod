@@ -1946,6 +1946,37 @@ class TestCueGatedApproval:
         assert ad['validation']['decision'] == Decision.ACCEPT.value
 
 
+class TestMeasuredSplitFragmentDuration:
+    """A measured split fragment is not judged by its own length."""
+
+    def _ad(self, start, end, **kwargs):
+        base = {'start': start, 'end': end, 'confidence': 0.95, 'category': 'sponsor',
+                'detection_stage': 'claude', 'reason': 'Acme sponsor read'}
+        base.update(kwargs)
+        return base
+
+    def _flags(self, ad):
+        return AdValidator(episode_duration=3600.0, segments=[]).validate([ad]).ads[0]['validation']['flags']
+
+    def test_fragment_gets_info_flag_not_error(self):
+        flags = self._flags(self._ad(2260.23, 2266.46, _measured_split_fragment=True))
+        assert any(f.startswith('INFO: Very short') and 'split detection' in f for f in flags)
+        assert not any(f.startswith('ERROR:') and 'Very short' in f for f in flags)
+
+    def test_fragment_is_not_rejected_for_duration(self):
+        ad = AdValidator(episode_duration=3600.0, segments=[]).validate(
+            [self._ad(2260.23, 2266.46, _measured_split_fragment=True)]).ads[0]
+        assert ad['validation']['decision'] != Decision.REJECT.value
+
+    def test_unflagged_short_marker_still_errors(self):
+        flags = self._flags(self._ad(2260.23, 2266.46))
+        assert any(f.startswith('ERROR: Very short') for f in flags)
+
+    def test_flagged_sliver_still_errors(self):
+        flags = self._flags(self._ad(2260.0, 2260.5, _measured_split_fragment=True))
+        assert any(f.startswith('ERROR: Very short') for f in flags)
+
+
 class TestCueMatchMarkers:
     """cue_match markers (#874): short by nature, cue-backed, rule 6 applies."""
 

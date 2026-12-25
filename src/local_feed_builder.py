@@ -223,6 +223,9 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
     if duration:
         lines.append(f'  <itunes:duration>{int(duration)}</itunes:duration>')
 
+    if ep.get('author'):
+        lines.append(f'  <itunes:author>{rss_parser._escape_xml(ep["author"])}</itunes:author>')
+
     season = ep.get('season_number')
     if season:
         lines.append(f'  <itunes:season>{_safe_int_or_escaped(season)}</itunes:season>')
@@ -255,7 +258,7 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
 
 @scoped
 def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
-                         channel_link: str | None = None) -> str:
+                         channel_link: str | None = None, prefix_authors: bool = False) -> str:
     """Render a local feed's RSS from DB rows only. No upstream fetch."""
     slug = podcast['slug']
     base = rss_parser._resolved_base_url()
@@ -325,7 +328,9 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
 
     for ep in episodes:
         has_transcript, has_chapters = details.flags.get(ep['episode_id'], (False, False))
+        title_prefix = f"{ep['author']}: " if prefix_authors and ep.get('author') else ''
         _append_local_episode_item(lines, slug, ep, base, storage, feed_auth_key,
+                                   title_prefix=title_prefix,
                                    chapter_notes=chapter_notes, review_links=review_links,
                                    processing_summary=summaries.get(ep['episode_id']),
                                    has_transcript=has_transcript, has_chapters=has_chapters,

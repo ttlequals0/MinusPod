@@ -26,7 +26,7 @@ export function SetupEnvName({ children }: { children: string }) {
 
 // Where to find a generated token; no location means a container.
 const GENERATED_TOKEN_HINT: Record<SetupLogLocation, ReactNode> = {
-  file: <>Find it in the MinusPod log file, the path in <SetupEnvName>MINUSPOD_LOG_FILE</SetupEnvName></>,
+  file: <>Find it in the MinusPod log file (on Mac, choose Show Log from the menu bar; otherwise check <SetupEnvName>MINUSPOD_LOG_FILE</SetupEnvName>)</>,
   console: <>Find it in the log of the terminal or service that started MinusPod</>,
   container: <>Find it with <SetupEnvName>docker compose logs minuspod</SetupEnvName></>,
 };

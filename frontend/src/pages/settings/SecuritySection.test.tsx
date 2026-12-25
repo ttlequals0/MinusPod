@@ -31,6 +31,7 @@ const mockGetSettings = vi.fn();
 const mockUpdateSettings = vi.fn();
 
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   getSettings: (...args: unknown[]) => mockGetSettings(...args),
   updateSettings: (...args: unknown[]) => mockUpdateSettings(...args),
 }));
@@ -353,5 +354,24 @@ describe('SecuritySection first password from a remote device', () => {
   it('shows no token field when none is needed or a password exists', () => {
     renderSection({ isPasswordSet: false, setupAccess: 'none' });
     expect(screen.queryByLabelText('Setup token')).toBeNull();
+  });
+
+  it('uses Mac-aware provider key encryption copy when running in the Mac app', async () => {
+    const qc = makeClient();
+    qc.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(
+      <QueryClientProvider client={qc}>
+        <SecuritySection
+          isPasswordSet={true}
+          cryptoReady={true}
+          logout={vi.fn()}
+          refreshStatus={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Provider API keys are encrypted with this Mac's local encryption key.")).toBeDefined();
+    expect(screen.getByText('The encryption key is stored in the MinusPod data folder (choose Open Data Folder from the menu bar).')).toBeDefined();
+    expect(screen.queryByText(/MINUSPOD_MASTER_PASSPHRASE/)).toBeNull();
+    expect(screen.queryByText(/rotate_master_passphrase\.py/)).toBeNull();
   });
 });

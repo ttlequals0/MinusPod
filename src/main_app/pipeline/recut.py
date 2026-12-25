@@ -20,7 +20,8 @@ from utils.correction_guard import correction_skip_reason, id_suffix, same_span
 from utils.time import overlap_seconds
 
 from config import (
-    PROCESSING_MODE_PASSTHROUGH, count_not_cut, resolve_segment_category_actions_map,
+    DEFAULT_SEGMENT_OVERRIDE_ACTIONS, PROCESSING_MODE_PASSTHROUGH, count_not_cut,
+    resolve_segment_category_actions_map,
     resolve_transcript_differential,
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
@@ -318,9 +319,11 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
 
         upsert_kwargs = dict(
             original_url=episode_url, title=episode_title,
-            description=episode_description, artwork_url=episode_artwork_url,
+            description=episode_description,
             status=EpisodeStatus.PROCESSING.value
         )
+        if episode_artwork_url:
+            upsert_kwargs['artwork_url'] = episode_artwork_url
         if episode_published_at:
             upsert_kwargs['published_at'] = episode_published_at
         db.upsert_episode(slug, episode_id, **upsert_kwargs)
@@ -401,6 +404,8 @@ def _passthrough_episode(slug, episode_id, episode_url, episode_title,
             slug, episode_id, episode_data, podcast, outcome=download_outcome))
         run_stats['downloaded_duration'] = round(duration, 2)
         run_stats['processed_mode'] = PROCESSING_MODE_PASSTHROUGH
+        if is_youtube_feed(podcast):
+            sponsorblock.cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
         finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                            pass1_cut_count=0, verification_count=0,
                            first_pass_count=0,
@@ -456,10 +461,13 @@ def _log_segment_action_map(slug, episode_id, segment_actions, podcast):
     """Log the resolved action map; a run that folds approvals into a recut logs it twice."""
     feed_overrides = resolve_segment_category_actions_map(
         (podcast or {}).get('segment_category_actions'), baseline={})
+    override_rows = getattr(segment_actions, 'overrides', None) or DEFAULT_SEGMENT_OVERRIDE_ACTIONS
     audio_logger.info(
         f"[{slug}:{episode_id}] Segment action map: "
         + ', '.join(f"{k}={v}" for k, v in segment_actions.items())
-        + f"; feed overrides: {', '.join(feed_overrides) or 'none'}")
+        + f"; feed overrides: {', '.join(feed_overrides) or 'none'}"
+        + '; overrides: '
+        + ', '.join(f"{k}={v}" for k, v in override_rows.items()))
 
 
 def _recut_episode(slug, episode_id, episode_title, podcast_name,

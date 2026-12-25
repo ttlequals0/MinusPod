@@ -931,3 +931,35 @@ def test_explicit_low_on_native_ollama_steps_through_low(monkeypatch, no_retry_w
 
     assert error is None
     assert [c['reasoning_effort'] for c in client.call_kwargs] == ['high', 'low', 'none']
+
+
+def test_auth_opened_breaker_fails_without_waiting(no_retry_wait, caplog):
+    """A rejected key cannot recover by waiting out the breaker cooldown."""
+    breaker_open = CircuitBreakerOpen(
+        'llm-api:test', seconds_until_retry=60.0,
+        cause='Error code: 401 - User not found.', auth_cause=True)
+    client = _SequenceClient(breaker_open, breaker_open, breaker_open)
+
+    with caplog.at_level('WARNING'):
+        response, error = call_window(client, max_retries=3)
+
+    assert response is None
+    assert error is breaker_open
+    assert client.calls == 1
+    assert no_retry_wait == []
+    assert 'Retrying in' not in caplog.text
+
+
+def test_non_auth_opened_breaker_still_waits_and_retries(no_retry_wait):
+    breaker_open = CircuitBreakerOpen(
+        'llm-api:test', seconds_until_retry=5.0,
+        cause='Error code: 503', auth_cause=False)
+    answered = SimpleNamespace(content='[]')
+    client = _SequenceClient(breaker_open, answered)
+
+    response, error = call_window(client, max_retries=1)
+
+    assert error is None
+    assert response is answered
+    assert client.calls == 2
+    assert len(no_retry_wait) == 1

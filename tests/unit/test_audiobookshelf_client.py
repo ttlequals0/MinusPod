@@ -254,6 +254,7 @@ def test_podcast_for_trim_accepts_no_limit_no_date_and_no_enclosure(transport):
     _podcast_body(media={'maxEpisodesToKeep': 5}), _podcast_body(**_media('25')), _podcast_body(**_media(-1)),
     _podcast_body(**_media(True)), _podcast_body(episodeDownloadsQueued=None), _podcast_body(episodesDownloading={}),
     _podcast_body(**_media(id=None)), _podcast_body(**_media(id='')), _podcast_body(**_media(publishedAt='2026-01-01')),
+    _podcast_body(**_media(audioFile={'metadata': {'path': ' '}})),
     _podcast_body(**_media(audioFile=None)), _podcast_body(**_media(audioFile={'metadata': {}})),
     _podcast_body(media={'maxEpisodesToKeep': 5, 'episodes': ['x']}),
     _podcast_body(media={'maxEpisodesToKeep': 5, 'episodes': [{'id': 'ep_1', 'audioFile': {'metadata': {'path': '/p'}}}]}),

@@ -180,7 +180,7 @@ async function routeEpisode(page: Page, extra: Record<string, unknown>) {
 }
 
 async function seedOpen(page: Page) {
-  await page.addInitScript(() => { localStorage.setItem('settings-section-youtube', 'true'); localStorage.setItem('youtube-feed-example-youtube', 'true'); });
+  await page.addInitScript(() => localStorage.setItem('settings-section-youtube', 'true'));
 }
 
 async function expectNoOverflow(page: Page) {
@@ -199,13 +199,8 @@ async function expectTouchTargets(page: Page, scope: ReturnType<Page['locator']>
   expect(failures).toEqual([]);
 }
 
-// Episode-list rules the page already fails before this feature; the new panel is also scanned alone.
-const EPISODE_LIST_RULES = ['label', 'nested-interactive', 'select-name'];
-
-async function expectAxe(page: Page, opts: { include?: string; disableRules?: string[] } = {}) {
-  let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).disableRules(opts.disableRules ?? []);
-  if (opts.include) builder = builder.include(opts.include);
-  const scan = await builder.analyze();
+async function expectAxe(page: Page) {
+  const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   const bad = scan.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   expect(bad.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }))).toEqual([]);
 }
@@ -290,6 +285,7 @@ for (const width of WIDTHS) {
 
     test('hide private feed override', async ({ page }) => {
       await page.goto(`feeds/${SLUG}`);
+      await page.getByRole('tab', { name: 'YouTube' }).click();
       const select = page.getByLabel('Hide private and deleted episodes');
       await expect(select).toBeVisible({ timeout: 15_000 });
       await measureAndShoot(page, select, 'hide-private-feed', width);
@@ -324,6 +320,8 @@ for (const width of WIDTHS) {
       const card = page.locator('div.border.rounded-lg').filter({ has: page.getByRole('heading', { name: 'One Example Video' }) });
       await expect(card).toBeVisible();
       await expect(card.getByText('Video', { exact: true })).toBeVisible();
+      await expect(card.getByRole('button', { name: 'Add to One-offs' })).toBeVisible();
+      await expect(card.getByRole('button', { name: 'Create a feed for this video' })).toBeVisible();
       await card.scrollIntoViewIfNeeded();
       expect(page.viewportSize()!.width).toBe(width);
       await expectNoOverflow(page);
@@ -334,17 +332,19 @@ for (const width of WIDTHS) {
 
     test('feed detail youtube panel', async ({ page }) => {
       await page.goto(`feeds/${SLUG}`);
-      const panel = page.locator(`[data-search-key="youtube-feed-${SLUG}"]`);
-      await expect(panel.getByRole('heading', { name: 'YouTube' })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/Waiting for SponsorBlock, attempt 2/)).toBeVisible();
+      const lines = await page.locator('h1').evaluate((title) => title.clientHeight / parseFloat(getComputedStyle(title).lineHeight));
+      expect(lines).toBeLessThanOrEqual(3);
+      await page.getByRole('tab', { name: 'YouTube' }).click();
+      const panel = page.getByRole('tabpanel', { name: 'YouTube' });
+      await expect(panel.getByRole('heading', { name: 'YouTube' })).toBeVisible();
       const actionRow = page.getByRole('button', { name: 'Delete feed' }).locator('xpath=../..');
       await panel.scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
       expect(page.viewportSize()!.width).toBe(width);
       await expectNoOverflow(page);
       await expectTouchTargets(page, panel, width);
-      await expectAxe(page, { include: `[data-search-key="youtube-feed-${SLUG}"]` });
-      await expectAxe(page, { disableRules: EPISODE_LIST_RULES });
+      await expectAxe(page);
       await actionRow.scrollIntoViewIfNeeded();
       await expectTouchTargets(page, actionRow, width);
       await shoot(page, 'feed-detail', width);

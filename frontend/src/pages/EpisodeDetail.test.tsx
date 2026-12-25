@@ -3340,3 +3340,37 @@ describe('Zero-ads note without an LLM', () => {
     expect(screen.queryByTestId('no-llm-zero-ads')).toBeNull();
   });
 });
+
+describe('EpisodeDetail author and reviewer span typography', () => {
+  it('renders episode.author in the hero header when present', async () => {
+    renderDetail(makeEpisode({ author: 'Example Channel', pendingReviewMarkers: [] }));
+    expect(await screen.findByText('Example Channel')).toBeTruthy();
+  });
+
+  it('keeps font-mono on timestamps only in Confirmed by you prose', async () => {
+    const adjustedAd: AdSegment = {
+      start: 65,
+      end: 125,
+      confidence: 0.9,
+      reason: 'Sponsor',
+      reviewer_verdict: 'adjust',
+      reviewer_original_start: 60,
+      reviewer_original_end: 130,
+      validation: {
+        decision: 'ACCEPT',
+        adjusted_confidence: 0.9,
+        flags: [],
+        confirmed_span: { start: 65, end: 125 },
+      },
+    };
+    renderDetail(makeEpisode({ pendingReviewMarkers: [], adMarkers: [adjustedAd] }));
+    const prose = (await screen.findByText(/Confirmed by you:/)).closest('p')!;
+    expect(prose.className).not.toContain('font-mono');
+    const confirmedRange = within(prose).getByText(`${formatTimestamp(65)} - ${formatTimestamp(125)}`);
+    expect(confirmedRange.className).toContain('font-mono');
+    expect(confirmedRange.className).toContain('tabular-nums');
+    const reviewerRange = within(prose).getByText(`${formatTimestamp(60)} - ${formatTimestamp(130)}`);
+    expect(reviewerRange.className).toContain('font-mono');
+    expect(reviewerRange.className).toContain('tabular-nums');
+  });
+});

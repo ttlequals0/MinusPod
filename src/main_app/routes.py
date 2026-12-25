@@ -22,7 +22,7 @@ import config
 from base_url import get_base_url, local_name_base_url, served_base_url
 from culvert_urls import remote_address, rewrite_feed_links, to_remote
 from api import apply_url_prefix, image_response, limiter, public_path
-from api.app_pairing import PRIVATE_HEADERS, live_token_expiry
+from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
 import passthrough_stream
 from config import (
@@ -660,12 +660,14 @@ def register_routes(app):
     @app.route('/pair/<token>')
     @limiter.limit('30 per minute')
     def serve_pair_page(token):
-        """Serve the phone pairing page for a live token; 404 otherwise."""
-        if live_token_expiry(db, token) is None:
+        """Serve the phone pairing page under the Mac app; 404 when outside the app or expired."""
+        if pairing_tokens.launcher_secret() is None or not TOKEN_RE.fullmatch(token):
             abort(404)
         name_base = urlsplit(local_name_base_url() or '')
         connect = f"'self' {name_base.scheme}://{name_base.netloc}" if name_base.netloc else "'self'"
         response = send_from_directory(PAIR_PAGE_DIR, 'index.html', max_age=0)
+        if response.status_code == 200 and live_token_expiry(db, token) is None:
+            response.status_code = 404
         response.headers.update(PRIVATE_HEADERS)
         response.headers['Content-Security-Policy'] = (
             f"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {connect}; "

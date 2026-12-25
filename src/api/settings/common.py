@@ -30,6 +30,7 @@ PROVIDER_B_ALIASES = {
     'providerBApiKey': 'secondaryProviderApiKey',
     'providerBRequestsPerMin': 'secondaryProviderRequestsPerMin',
     'providerBRequestsPerDay': 'secondaryProviderRequestsPerDay',
+    'providerBRequestsPerDayResetTimezone': 'secondaryProviderRequestsPerDayResetTimezone',
     'providerBTokensPerMin': 'secondaryProviderTokensPerMin',
 }
 SLOT_ALIASES = {'a': 'primary', 'b': 'secondary'}

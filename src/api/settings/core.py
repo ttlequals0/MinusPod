@@ -30,7 +30,7 @@ from config import (
     WHISPER_BACKEND_LOCAL, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, resolve_whisper_device,
     resolve_tail_retranscribe_tunables,
     global_hold_for_review,
-    ad_chapter_compat_view,
+    ad_chapter_compat_view, legacy_switch_from_inserted_ad_row,
     MIN_CONTENT_BETWEEN_ADS_SECONDS,
     MAX_AD_DURATION, MAX_AD_DURATION_CONFIRMED, MAX_AD_DURATION_WINDOW, MAX_UNCORROBORATED_CUT_SHARE,
     get_env_backed_int, get_env_backed_str,
@@ -42,7 +42,6 @@ from config import (
     resolve_adaptive_refresh,
     resolve_dormant_feed_days,
     resolve_segment_category_actions_map, resolve_segment_override_actions_map,
-    SEGMENT_OVERRIDE_CATEGORY,
     resolve_community_sync_categories,
     resolve_jit_blocked_user_agents,
 )
@@ -484,6 +483,10 @@ def _build_settings_payload():
         'secondary_provider_requests_per_min', floor=0, settings=settings)
     secondary_provider_requests_per_day = get_env_backed_int(
         'secondary_provider_requests_per_day', floor=0, settings=settings)
+    provider_requests_per_day_reset_timezone = get_env_backed_str(
+        'provider_requests_per_day_reset_timezone', settings=settings)
+    secondary_provider_requests_per_day_reset_timezone = get_env_backed_str(
+        'secondary_provider_requests_per_day_reset_timezone', settings=settings)
     provider_tokens_per_min = get_env_backed_int(
         'provider_tokens_per_min', floor=0, settings=settings)
     secondary_provider_tokens_per_min = get_env_backed_int(
@@ -573,8 +576,8 @@ def _build_settings_payload():
         registry_default('audio_cue_cut_matches')))
 
     # Compatibility field: the retired switch, derived from the Inserted ads row.
-    dai_differential_overrides_keep = (
-        segment_override_actions['inserted_ad'] != SEGMENT_OVERRIDE_CATEGORY)
+    dai_differential_overrides_keep = legacy_switch_from_inserted_ad_row(
+        segment_override_actions['inserted_ad'])
     splice_veto_enabled = coerce_bool_setting(common._setting_value(
         settings, 'splice_veto_enabled', registry_default('splice_veto_enabled')))
     audio_analysis_enabled = coerce_bool_setting(common._setting_value(
@@ -792,6 +795,12 @@ def _build_settings_payload():
             'secondary_provider_requests_per_min', secondary_provider_requests_per_min),
         'secondaryProviderRequestsPerDay': _sv(
             'secondary_provider_requests_per_day', secondary_provider_requests_per_day),
+        'providerRequestsPerDayResetTimezone': _sv(
+            'provider_requests_per_day_reset_timezone',
+            provider_requests_per_day_reset_timezone),
+        'secondaryProviderRequestsPerDayResetTimezone': _sv(
+            'secondary_provider_requests_per_day_reset_timezone',
+            secondary_provider_requests_per_day_reset_timezone),
         'providerTokensPerMin': _sv('provider_tokens_per_min', provider_tokens_per_min),
         'secondaryProviderTokensPerMin': _sv(
             'secondary_provider_tokens_per_min', secondary_provider_tokens_per_min),

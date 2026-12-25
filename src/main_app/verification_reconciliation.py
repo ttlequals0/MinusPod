@@ -12,6 +12,7 @@ from config import (
     HOLD_REASON_VERIFICATION_KEPT_CONFLICT,
     HOLD_REASON_VERIFICATION_MISS,
     MIN_AD_DURATION,
+    MIN_SPLIT_FRAGMENT_SECONDS,
     MIN_AD_DURATION_FOR_REMOVAL,
     pass2_may_autoapprove, pass2_may_release,
     PASS2_AUTOAPPROVE_PROPOSED_IOU,
@@ -389,10 +390,6 @@ def _split_pass2_candidates_around_spans(processed_ads, original_ads,
             surviving_original.append(fragment_original)
 
     return surviving_processed, surviving_original
-
-
-# A carved fragment shorter than this in either timeline is an edge sliver, never an ad.
-MIN_SPLIT_FRAGMENT_SECONDS = 1.0
 
 
 def _is_sliver(processed, original):

@@ -31,7 +31,8 @@ from config import (
     LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX,
     PODCAST_SEARCH_PROVIDERS,
     SEGMENT_CATEGORIES, SEGMENT_ACTIONS,
-    SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS, SEGMENT_OVERRIDE_CATEGORY,
+    segment_override_actions_error, inserted_ad_row_for_legacy_switch,
+    legacy_switch_from_inserted_ad_row,
     LOW_AD_YIELD_ACTIONS,
     EPISODE_LOG_LEVELS,
     EPISODE_LOG_RETENTION_DAYS_MIN, EPISODE_LOG_RETENTION_DAYS_MAX,
@@ -1128,7 +1129,8 @@ def _apply_segment_override_actions(db, data):
     """Merge a partial segmentOverrideActions map over the stored global override rows.
 
     The retired daiDifferentialOverridesKeep field is accepted and sets the Inserted ads row:
-    true to remove, false to 'category'. An inserted_ad key in segmentOverrideActions wins over it.
+    true to remove, false to 'category', and no change when the row already implies that value.
+    An inserted_ad key in segmentOverrideActions wins over it.
     """
     value, issue = _segment_override_actions_value(db, data)
     if issue is not None:
@@ -1142,22 +1144,21 @@ def _apply_segment_override_actions(db, data):
 def _segment_override_actions_value(db, data):
     if 'segmentOverrideActions' not in data and 'daiDifferentialOverridesKeep' not in data:
         return None, None
+    merged = resolve_segment_override_actions_map(db.get_setting('segment_override_actions'))
     changes = {}
     if 'daiDifferentialOverridesKeep' in data:
-        changes['inserted_ad'] = ('remove' if coerce_bool_setting(data['daiDifferentialOverridesKeep'])
-                                  else SEGMENT_OVERRIDE_CATEGORY)
+        keeps = coerce_bool_setting(data['daiDifferentialOverridesKeep'])
+        # An echoed value must not flatten beep, mark or keep to remove.
+        if keeps != legacy_switch_from_inserted_ad_row(merged['inserted_ad']):
+            changes['inserted_ad'] = inserted_ad_row_for_legacy_switch(keeps)
     if 'segmentOverrideActions' in data:
         value = data['segmentOverrideActions']
         if not isinstance(value, dict):
             return None, ('segmentOverrideActions must be an object', 400)
-        for key, action in value.items():
-            if key not in SEGMENT_OVERRIDE_KEYS:
-                return None, (f"segmentOverrideActions: unknown override '{key}'", 400)
-            if action not in SEGMENT_OVERRIDE_ACTIONS:
-                return None, (
-                    f"segmentOverrideActions: unknown action '{action}' for '{key}'", 400)
+        issue = segment_override_actions_error(value)
+        if issue:
+            return None, (f'segmentOverrideActions: {issue}', 400)
         changes.update(value)
-    merged = resolve_segment_override_actions_map(db.get_setting('segment_override_actions'))
     merged.update(changes)
     return json.dumps(merged), None
 

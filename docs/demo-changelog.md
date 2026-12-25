@@ -19,6 +19,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 - The demo answers the new pattern audio routes (`/patterns/{id}/audio` and `/patterns/{id}/audio/matches`) and `/stats/audio-matching`, so the Audio section, Recent matches and the Audio matching stats tiles render in the hosted demo. A route with no recorded fixture gets empty data. Audio playback is disabled in the demo.
 - The demo export allowlist excludes the `reviewer_audio_enabled` and `reviewer_audio_padding_seconds` settings, so the demo starts with reviewer audio off at the registry defaults.
 - The demo answers `/stats/adsieve` with the not-chosen state, so the Stats page AdSieve section renders its explanation.
+- The demo export allowlist excludes the two daily limit reset timezone settings, next to the other provider rate limit settings.
 
 ### Changed
 

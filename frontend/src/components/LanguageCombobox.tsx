@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { WHISPER_LANGUAGES, labelForLanguage } from '../utils/whisperLanguages';
-import { useOutsideClick } from '../hooks/useOutsideClick';
+import { selectedIndex, useComboboxNav } from '../hooks/useComboboxNav';
 import { inputBase } from './fieldStyles';
 
 interface LanguageComboboxProps {
@@ -27,109 +27,78 @@ function normalize(s: string) {
   return s.trim().toLowerCase();
 }
 
+const ALL_OPTIONS: Option[] = [
+  ...PINNED,
+  ...WHISPER_LANGUAGES
+    .filter((l) => l.code !== 'en')
+    .map<Option>((l) => ({ code: l.code, label: l.name, sub: l.code })),
+];
+
 function LanguageCombobox({ id, value, onChange, className = '' }: LanguageComboboxProps) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [highlight, setHighlight] = useState(0);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
+  const normalizedValue = (value || 'en').toLowerCase();
+  const initialIndex = useMemo(() => selectedIndex(ALL_OPTIONS, (o) => o.code === normalizedValue), [normalizedValue]);
+  const { open, setOpen, query, setQuery, highlight, setHighlight, rootRef, listRef, listId, close, onBlur, onKeyDown } = useComboboxNav(initialIndex);
 
   const display = labelForLanguage(value);
 
   const options: Option[] = useMemo(() => {
     const q = normalize(query);
-    const rest = WHISPER_LANGUAGES
-      .filter((l) => l.code !== 'en')
-      .map<Option>((l) => ({ code: l.code, label: l.name, sub: l.code }));
-    const combined = [...PINNED, ...rest];
-    if (!q) return combined;
-    return combined.filter(
+    if (!q) return ALL_OPTIONS;
+    return ALL_OPTIONS.filter(
       (o) => o.code.toLowerCase().includes(q) || o.label.toLowerCase().includes(q),
     );
   }, [query]);
 
   const canUseCustom = options.length === 0 && CUSTOM_CODE.test(query.trim());
 
-  useOutsideClick(rootRef, open, () => { setOpen(false); setQuery(''); }, { touch: false });
-
-  const [lastQuery, setLastQuery] = useState(query);
-  const [lastOpen, setLastOpen] = useState(open);
-  if (query !== lastQuery || open !== lastOpen) {
-    setLastQuery(query);
-    setLastOpen(open);
-    setHighlight(0);
-  }
-
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const el = listRef.current.children[highlight] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [highlight, open]);
-
   const commit = (code: string) => {
     onChange(code.toLowerCase());
-    setOpen(false);
-    setQuery('');
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setOpen(true);
-      const max = options.length + (canUseCustom ? 1 : 0);
-      if (max === 0) return;
-      setHighlight((h) => (h + 1) % max);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setOpen(true);
-      const max = options.length + (canUseCustom ? 1 : 0);
-      if (max === 0) return;
-      setHighlight((h) => (h - 1 + max) % max);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (canUseCustom && highlight === options.length) {
-        commit(query.trim());
-      } else if (options[highlight]) {
-        commit(options[highlight].code);
-      }
-    } else if (e.key === 'Escape' || e.key === 'Tab') {
-      setOpen(false);
-      setQuery('');
-    }
+    close();
   };
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
       <input
-        ref={inputRef}
         id={id}
         type="text"
         role="combobox"
         aria-expanded={open}
         aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && (options[highlight] || canUseCustom) ? `${listId}-${highlight}` : undefined}
         value={open ? query : display}
         placeholder="Type a language or code"
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onBlur={onBlur}
         onChange={(e) => {
           setOpen(true);
           setQuery(e.target.value);
         }}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => onKeyDown(e, {
+          count: options.length + (canUseCustom ? 1 : 0),
+          onEnter: (h) => {
+            if (canUseCustom && h === options.length) commit(query.trim());
+            else if (options[h]) commit(options[h].code);
+          },
+        })}
         className={`${inputBase} w-full`}
       />
       {open && (
         <ul
           ref={listRef}
+          id={listId}
           role="listbox"
-          className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
+          aria-label="Languages"
+          className="absolute z-40 mt-1 w-full max-h-72 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
         >
           {options.map((opt, i) => {
-            const selected = opt.code === (value || 'en').toLowerCase();
+            const selected = opt.code === normalizedValue;
             const active = i === highlight;
             return (
               <li
                 key={opt.code}
+                id={`${listId}-${i}`}
                 role="option"
                 aria-selected={selected}
                 onMouseEnter={() => setHighlight(i)}
@@ -148,6 +117,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
           })}
           {canUseCustom && (
             <li
+              id={`${listId}-${options.length}`}
               role="option"
               aria-selected={false}
               onMouseEnter={() => setHighlight(options.length)}
@@ -163,7 +133,7 @@ function LanguageCombobox({ id, value, onChange, className = '' }: LanguageCombo
             </li>
           )}
           {options.length === 0 && !canUseCustom && (
-            <li className="px-3 py-2 text-sm text-muted-foreground">No matches</li>
+            <li className="px-3 py-2 text-sm text-muted-foreground">No matches.</li>
           )}
         </ul>
       )}

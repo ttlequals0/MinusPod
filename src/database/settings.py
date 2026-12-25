@@ -1177,6 +1177,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'secondary_provider_requests_per_day': SettingSpec(
         env_backed=True, payload_key='secondaryProviderRequestsPerDay',
         payload_kind='int'),
+    'provider_requests_per_day_reset_timezone': SettingSpec(
+        env_backed=True, payload_key='providerRequestsPerDayResetTimezone',
+        validator=config.validate_day_reset_timezone),
+    'secondary_provider_requests_per_day_reset_timezone': SettingSpec(
+        env_backed=True, payload_key='secondaryProviderRequestsPerDayResetTimezone',
+        validator=config.validate_day_reset_timezone),
     'provider_tokens_per_min': SettingSpec(
         env_backed=True, payload_key='providerTokensPerMin', payload_kind='int'),
     'secondary_provider_tokens_per_min': SettingSpec(

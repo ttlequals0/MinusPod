@@ -10,6 +10,7 @@ import { KEY_META, ProviderFields, keyMetaForType, keyProviderFor } from './Prov
 import type { ConnectionTestResult, ProviderName, ProviderStatus, ProviderTestResult, ProvidersResponse } from '../../api/providers';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import NumberInput from '../../components/NumberInput';
+import TimezoneCombobox from '../../components/TimezoneCombobox';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import { selectBase, labelBase, underToggle } from '../../components/fieldStyles';
 import { LlmGate, NONE_SAVED_NOTE } from './LlmGate';
@@ -56,10 +57,14 @@ interface LLMProviderSectionProps {
   onProviderRequestsPerMinChange: (value: number) => void;
   providerRequestsPerDay: number;
   onProviderRequestsPerDayChange: (value: number) => void;
+  providerRequestsPerDayResetTimezone: string;
+  onProviderRequestsPerDayResetTimezoneChange: (value: string) => void;
   secondaryProviderRequestsPerMin: number;
   onSecondaryProviderRequestsPerMinChange: (value: number) => void;
   secondaryProviderRequestsPerDay: number;
   onSecondaryProviderRequestsPerDayChange: (value: number) => void;
+  secondaryProviderRequestsPerDayResetTimezone: string;
+  onSecondaryProviderRequestsPerDayResetTimezoneChange: (value: string) => void;
   providerTokensPerMin: number;
   onProviderTokensPerMinChange: (value: number) => void;
   secondaryProviderTokensPerMin: number;
@@ -99,7 +104,7 @@ const parseIntOrZero = (s: string) => {
 // provider account. Shown for every provider type. Drafts committed to form
 // state; the page Save button persists them.
 function RateLimitFields({
-  idPrefix, legend, rpm, onRpmChange, rpd, onRpdChange, tpm, onTpmChange,
+  idPrefix, legend, rpm, onRpmChange, rpd, onRpdChange, rpdTimezone, onRpdTimezoneChange, tpm, onTpmChange,
 }: {
   idPrefix: string;
   legend: string;
@@ -107,6 +112,8 @@ function RateLimitFields({
   onRpmChange: (value: number) => void;
   rpd: number;
   onRpdChange: (value: number) => void;
+  rpdTimezone: string;
+  onRpdTimezoneChange: (value: string) => void;
   tpm: number;
   onTpmChange: (value: number) => void;
 }) {
@@ -146,6 +153,18 @@ function RateLimitFields({
             onCommit={onRpdChange}
           />
         </div>
+        <div className="w-full sm:w-auto">
+          <label htmlFor={`${idPrefix}RpdTimezone`} className={labelBase}>
+            Daily limit resets in
+          </label>
+          <TimezoneCombobox
+            id={`${idPrefix}RpdTimezone`}
+            value={rpdTimezone}
+            onChange={onRpdTimezoneChange}
+            describedBy={`${idPrefix}RpdTimezoneHelp`}
+            className="w-full sm:w-72"
+          />
+        </div>
         <div>
           <label htmlFor={`${idPrefix}Tpm`} className={labelBase}>
             Tokens per minute
@@ -162,8 +181,11 @@ function RateLimitFields({
           />
         </div>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        0 means no limit. Keeps requests under this account's rate limits, useful for free tiers.
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        0 means unlimited. At a minute limit, calls wait up to 5 minutes before the queue pauses.
+      </p>
+      <p id={`${idPrefix}RpdTimezoneHelp`} className="mt-1 text-sm text-muted-foreground">
+        Resets at midnight in the chosen timezone.
       </p>
     </fieldset>
   );
@@ -203,10 +225,14 @@ function LLMProviderSection({
   onProviderRequestsPerMinChange,
   providerRequestsPerDay,
   onProviderRequestsPerDayChange,
+  providerRequestsPerDayResetTimezone,
+  onProviderRequestsPerDayResetTimezoneChange,
   secondaryProviderRequestsPerMin,
   onSecondaryProviderRequestsPerMinChange,
   secondaryProviderRequestsPerDay,
   onSecondaryProviderRequestsPerDayChange,
+  secondaryProviderRequestsPerDayResetTimezone,
+  onSecondaryProviderRequestsPerDayResetTimezoneChange,
   providerTokensPerMin,
   onProviderTokensPerMinChange,
   secondaryProviderTokensPerMin,
@@ -346,6 +372,8 @@ function LLMProviderSection({
             onRpmChange={onProviderRequestsPerMinChange}
             rpd={providerRequestsPerDay}
             onRpdChange={onProviderRequestsPerDayChange}
+            rpdTimezone={providerRequestsPerDayResetTimezone}
+            onRpdTimezoneChange={onProviderRequestsPerDayResetTimezoneChange}
             tpm={providerTokensPerMin}
             onTpmChange={onProviderTokensPerMinChange}
           />
@@ -427,6 +455,8 @@ function LLMProviderSection({
                 onRpmChange={onSecondaryProviderRequestsPerMinChange}
                 rpd={secondaryProviderRequestsPerDay}
                 onRpdChange={onSecondaryProviderRequestsPerDayChange}
+                rpdTimezone={secondaryProviderRequestsPerDayResetTimezone}
+                onRpdTimezoneChange={onSecondaryProviderRequestsPerDayResetTimezoneChange}
                 tpm={secondaryProviderTokensPerMin}
                 onTpmChange={onSecondaryProviderTokensPerMinChange}
               />

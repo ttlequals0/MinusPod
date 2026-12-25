@@ -367,6 +367,8 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     'youtube_ytdlp_last_check_at', 'youtube_ytdlp_last_error',
     'provider_requests_per_min', 'provider_requests_per_day',
     'secondary_provider_requests_per_min', 'secondary_provider_requests_per_day',
+    'provider_requests_per_day_reset_timezone',
+    'secondary_provider_requests_per_day_reset_timezone',
     'provider_tokens_per_min', 'secondary_provider_tokens_per_min',
     # Per-operator YouTube SponsorBlock identity (flagged secret)
     'youtube_sb_user_id', 'youtube_sb_user_id_generated',

@@ -161,7 +161,7 @@ class TestEvaluate:
 
 class TestEnforce:
     def test_records_hold_pausing_the_slot(self, temp_db):
-        temp_db.set_setting('provider_requests_per_min', '1', is_default=False)
+        temp_db.set_setting('provider_requests_per_day', '1', is_default=False)
         now = utc_now()
         _insert(temp_db, 'anthropic', 'primary',
                 (now - timedelta(seconds=10)).strftime(ISO_FORMAT), 'a1')

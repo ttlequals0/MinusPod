@@ -248,13 +248,19 @@ def dispatch_systemone_request(payload, *, url, api_key, model, timeout,
     db = metadata['database']
     last_error = None
 
+    def wait_for_cap(delay):
+        waited = _sleep_retry(delay, metadata, deadline_at)
+        if deadline_at is not None and time.monotonic() >= deadline_at:
+            raise APITimeoutError(request=httpx.Request('POST', url))
+        return waited
+
     for attempt in range(retries + 1):
         _check_cancel(metadata)
         if deadline_at is not None and time.monotonic() >= deadline_at:
             request = httpx.Request('POST', url)
             raise APITimeoutError(request=request) from last_error
         attempt_id, hold_until = metadata['reserve_request'](
-            db, provider, slot,
+            db, provider, slot, wait=wait_for_cap,
             attempt={
                 'run_id': metadata.get('run_id'),
                 'logical_call_id': metadata.get('logical_call_id'),

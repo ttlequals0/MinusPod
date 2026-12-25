@@ -95,6 +95,7 @@ Key endpoints:
   - `processingSummaryInNotes` (`on`, `off` or `null`): overrides the global processing summary setting for one feed.
   - `usePublisherAssets` (`on`, `off` or `null`): overrides the global setting for one feed. It takes effect only in the skip_detection processing mode.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first` or `null`): order of the feed's queued episodes within one priority. `null` follows the global `queueOrder` saved with `PUT /api/v1/settings/ad-detection`.
+  - `segmentOverrideActions` (object with `known_pattern` and `inserted_ad`, each `category`, `remove`, `beep`, `mark` or `keep`, or `null`): per-feed override of what happens to known ad pattern matches and inserted ads in categories set to Keep or Mark. An unlisted row inherits the global value, each PATCH replaces the whole object, and `null` clears every row to inherit.
   - `snipShortAsks` (`true`, `false` or `null`): overrides the global short host asks setting. `null` inherits.
   - `holdForReview` (`true`, `false` or `null`): overrides the global hold-for-review setting. `null` inherits.
   - `showNotesChapters` (`true` or `false`): chapters built from the description's timestamps.
@@ -116,7 +117,7 @@ Key endpoints:
   - Sends an `ETag` and `Cache-Control: no-cache`, and answers a matching `If-None-Match` with 304.
   - The feed object's `artworkUrl` carries a `v` query value that changes when the stored artwork changes.
   - Traversal-like or over-200-character legacy slugs are rejected before this public exemption.
-- `POST /api/v1/feeds` with `feedType: "youtube"` - Create a YouTube feed. Send `sourceKind` (`playlist` or `channel`), `sourceId` and `title`; `artworkUrl`, `includeShorts` and `maxEpisodes` are optional. Needs YouTube feeds enabled. The first listing runs before the response
+- `POST /api/v1/feeds` with `feedType: "youtube"` - Enable YouTube feeds first. Send `sourceKind` (`playlist`, `channel` or `video`), `sourceId` and `title`. The first listing runs in the background.
 - `GET/PUT /api/v1/settings/youtube` - Read or update the global YouTube settings, yt-dlp status, cookie status and setting bounds.
   - The Data API key is write-only (`apiKeyConfigured` in responses).
   - A generated SponsorBlock ID cannot be cleared or replaced: `PUT` with `sbUserId` returns 409 `error: "generated"` while one is stored, and `sbUserIdGenerated` reports it.
@@ -145,7 +146,9 @@ Key endpoints:
 - `POST /api/v1/settings/audiobookshelf/sync` - Sync now. Returns `ran`, `ok`, `detail` (`ok` or a reason code), `created`, `pushed`, `updated`, `removed` and `trimmed` (episodes deleted to apply a limit). It answers 200 with `ran: false` when sync is off or blocked, and 409 while a sync is already running (10 per minute)
 - `GET /api/v1/settings/youtube/sb-user-id` - Reveal the stored SponsorBlock private user ID as `sbUserId`, or 404 `not_configured` (10 per minute)
 - `POST /api/v1/settings/youtube/sb-user-id/generate` - Create and store a SponsorBlock private user ID for people without the browser extension. Returns 409 with `error: "configured"` whenever an ID is stored, and 409 with `error: "provider_crypto_unavailable"` when secret encryption is unavailable (10 per minute)
-- `POST /api/v1/youtube/preview` - Resolve a pasted playlist, channel or handle URL to a source plus RSS directory matches. Returns `enabled: false` with no lookup when the feature is off
+- `POST /api/v1/youtube/preview` - Look up a channel, handle, playlist or video and matching RSS feeds. A watch link with a playlist returns the playlist and a separate `videoId`.
+- `POST /api/v1/youtube/one-offs` - Add a video to One-offs. A watch link with a playlist adds only the video. Both YouTube endpoints return `enabled: false` without a lookup when YouTube feeds are off.
+- `DELETE /api/v1/feeds/{slug}/episodes/{episode_id}` - Delete a local or One-offs episode and its files. HTTP 202 means the episode is busy. A processing episode is told to stop, and the server deletes it when its processing or upload ends. No retry is needed.
 - `POST /api/v1/youtube/test-key` - Check a Data API key, or the stored one when `apiKey` is omitted
 - `POST /api/v1/youtube/cookies`, `DELETE /api/v1/youtube/cookies` - Save or remove the Netscape cookies file used by yt-dlp
 - `POST /api/v1/youtube/ytdlp/update` - Update the data-volume yt-dlp now (6 per hour)
@@ -159,6 +162,7 @@ Key endpoints:
   - The `selection` array contains `id`, `status`, `jobState`, `titleSkipped`, `descriptionSkipped` and `durationSkipped`. `episodes` is empty.
   - Pagination is ignored. Bulk actions still accept at most 500 episode IDs.
 - `POST /api/v1/feeds/{slug}/episodes/bulk` - Bulk episode actions (process, reprocess, reprocess_full, reprocess_llm, delete)
+  - On the One-offs feed, `delete` removes the files and the episode rows for every listed episode, whatever its status. An episode that is processing or uploading is reported in `skippedEpisodes` with the reason `Deleting when processing stops`: a processing episode is told to stop, and the server deletes it when its processing or upload ends.
 - `GET /api/v1/feeds/{slug}/episodes/{id}` - Episode detail with ad markers, transcript, live `jobState` and processing-run statistics.
   - `episodeNumber` and `seasonNumber` are the episode's `itunes:episode` and `itunes:season` on a subscribed feed, or the values you set on a local feed. Each is `null` when there is none.
   - A marker whose pattern still exists carries `patternAudioState`: `active`, `off` or `none`, the state of that pattern's audio fingerprint.
@@ -513,7 +517,7 @@ Key endpoints:
 - `POST /api/v1/system/podping/check` - Check every Podping RPC node without changing the listener's active node; the request is deduplicated while a check is running
 - `POST /api/v1/system/database/checkpoint` - Run a WAL checkpoint. Optional JSON body `{"mode": "passive" | "truncate"}` defaults to passive. Truncate also shrinks the WAL file.
   - Errors: 400 for any other mode, 409 when active readers prevent completion, 503 when SQLite fails to run it.
-- `GET /api/v1/system/diagnostic-export` - Download bounded operational diagnostics for an optional UTC `start`/`end` range (24 hours at most). Rate limited to 6/hour.
+- `GET /api/v1/system/diagnostic-export` - Download bounded operational diagnostics for an optional UTC `start`/`end` range (24 hours at most): events, per-route request counts, a system and setup summary, processing runs without feed or episode identity, and episode ratings. Rate limited to 6/hour.
   - Each event has time, level, category, source file and line. Warnings and errors also carry the static `message` template as written in the source and the `exception` class name.
   - Logged values, exception text, prompts, transcripts, identifiers, secrets and URLs are never included.
 - `GET /api/v1/system/backup` - Download an encrypted SQLite backup by default. Returns 409 when encryption is unavailable; `encrypted=false` explicitly requests plaintext. See the [security guide](security-and-storage.md#database-backup-sensitivity)
@@ -538,6 +542,7 @@ Key endpoints:
   - `processingSummaryInNotes` reports whether served episode descriptions end with a processing summary: a cut line such as `3 ads removed (4:12)` and a `Mode: Standard` line. Set it with `PUT /api/v1/settings/ad-detection`.
   - `usePublisherAssets` reports whether Skip ad detection feeds use the publisher's transcript and chapters instead of Whisper and the chapter model (default off). Set it with `PUT /api/v1/settings/ad-detection`; it does not rebuild served feeds. Processing stats on an episode's runs add `transcriptSource`, `upstreamTranscript` and `chaptersSource`.
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
+  - `segmentOverrideActions` (object with `known_pattern` and `inserted_ad`, each `category`, `remove`, `beep`, `mark` or `keep`): what happens to known ad pattern matches and inserted ads whose category is set to Keep or Mark. Send only the rows you change; both default to `remove`. `daiDifferentialOverridesKeep` is still accepted and maps to the `inserted_ad` row.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
 - `GET /api/v1/settings/culvert` - The Culvert (feed relay) state: `enabled`, `serverUrl`, `defaultServerUrl`, `identityExists`, `identityState` (`ok`, `missing`, `partial`, `unreadable`), `cryptoReady`, `active` (on and usable), `feedAuthEnabled` and `status`. The route token, instance secret and slug key are never returned.

@@ -164,7 +164,17 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         with _cancel_events_lock:
             _cancel_events.pop(run_id, None)
         run_context.end(ctx)
+        _finish_requested_delete(slug, episode_id)
         _trim_when_drained(queue)
+
+
+def _finish_requested_delete(slug, episode_id):
+    """Complete a requested delete now that the lease is released; never raises into the worker."""
+    try:
+        from api.episode_delete import complete_requested_delete  # api imports main_app at load
+        complete_requested_delete(db, storage, slug, episode_id)
+    except Exception:
+        audio_logger.exception(f"[{slug}:{episode_id}] Requested delete failed")
 
 
 def start_background_processing(slug, episode_id, original_url, title, podcast_name, description, artwork_url,
@@ -507,9 +517,11 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
         upsert_kwargs = dict(
             original_url=episode_url, title=episode_title,
-            description=episode_description, artwork_url=episode_artwork_url,
+            description=episode_description,
             status=EpisodeStatus.PROCESSING.value
         )
+        if episode_artwork_url:
+            upsert_kwargs['artwork_url'] = episode_artwork_url
         if episode_published_at:
             upsert_kwargs['published_at'] = episode_published_at
         db.upsert_episode(slug, episode_id, **upsert_kwargs)
@@ -925,7 +937,10 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             if not detection_off and yt_run and yt_run.markers:
                 ads_to_remove, all_ads_with_validation, keep_ads, dropped = sb_stage.merge_marks(
                     yt_run, ads_to_remove, all_ads_with_validation, keep_ads, segment_actions)
-                first_pass_count += len(yt_run.markers) - dropped
+                added = len(yt_run.markers) - dropped
+                first_pass_count += added
+                if added:
+                    audio_logger.info(f"[{slug}:{episode_id}] Added {added} SponsorBlock segment(s) to the cut list")
                 run_stats['detected'] = first_pass_count
             _check_cancel(cancel_event, slug, episode_id)
 
@@ -1279,6 +1294,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 held_count = run_stats['markers']['held']
                 not_cut_count = count_not_cut(all_ads_with_validation)
 
+            if yt_run:
+                sb_stage.cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
             finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                                pass1_cut_count, verification_count, first_pass_count,
                                original_duration, new_duration, start_time,

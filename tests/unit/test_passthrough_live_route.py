@@ -52,6 +52,7 @@ class FakeUpstream:
 
     def get(self, *args, **kwargs):
         self.requests += 1
+        self.requested.set()
         upstream = self
 
         class Response:
@@ -79,7 +80,8 @@ class FakeUpstream:
 
 
 class Harness:
-    def __init__(self):
+    def __init__(self, upstream):
+        upstream.requested = self.reached = threading.Event()
         self.jobs = []
         self.results = []
 
@@ -89,13 +91,19 @@ class Harness:
         episode = db.get_episode(slug, episode_id) or {}
 
         def run():
-            self.results.append(recut._passthrough_episode(
-                slug, episode_id, url, title, podcast_name, description, artwork_url, published_at,
-                time.time(), episode, podcast=db.get_podcast_by_slug(slug), hold_for_approval=True))
+            try:
+                self.results.append(recut._passthrough_episode(
+                    slug, episode_id, url, title, podcast_name, description, artwork_url, published_at,
+                    time.time(), episode, podcast=db.get_podcast_by_slug(slug), hold_for_approval=True))
+            finally:
+                self.reached.set()
 
+        self.reached.clear()
         job = threading.Thread(target=run, daemon=True)
         self.jobs.append(job)
         job.start()
+        # The route's wait must time the upstream, not this thread's setup.
+        self.reached.wait(DEADLINE)
         return True, 'started'
 
     def join(self):
@@ -110,7 +118,7 @@ def world(tmp_path):
     db.get_connection().execute("UPDATE podcasts SET passthrough_enabled = 1 WHERE slug = ?", (SLUG,))
     db.get_connection().commit()
     upstream = FakeUpstream()
-    harness = Harness()
+    harness = Harness(upstream)
     converted = tmp_path / 'converted.mp3'
     converted.write_bytes(b'ID3transcoded')
     codec = {'value': 'mp3'}

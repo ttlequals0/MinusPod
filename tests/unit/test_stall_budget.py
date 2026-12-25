@@ -15,6 +15,19 @@ from utils.safe_http import ResponseDeadlineError, StallBudgetExceeded, URLTrust
 TRUST = URLTrust.OPERATOR_CONFIGURED
 
 
+class _FrozenClock:
+    """The real time module with monotonic() pinned, so admission never sees a test deadline as spent."""
+
+    def __init__(self):
+        self._now = time.monotonic()
+
+    def monotonic(self):
+        return self._now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 @pytest.fixture
 def stalled_session():
     release = threading.Event()
@@ -23,7 +36,9 @@ def stalled_session():
         release.wait()  # unbounded: a timeout would free the host budget mid-test and hand late.close() a bool
         return None
 
-    with patch('utils.safe_http._RevalidatingSession') as session:
+    # Frozen clock: a slow pre-flight on a loaded runner must not spend the 0.02 s deadline before a worker starts.
+    with patch('utils.safe_http.time', _FrozenClock()), patch('utils.safe_http._validate_for_tier'), \
+            patch('utils.safe_http._RevalidatingSession') as session:
         session.return_value.get.side_effect = block
         session.return_value.head.side_effect = block
         yield release
@@ -33,6 +48,8 @@ def stalled_session():
 def _stall(url):
     with pytest.raises(ResponseDeadlineError) as info:
         safe_get(url, TRUST, deadline=time.monotonic() + 0.02)
+    # A deadline spent before the worker started would stall nothing and leave the count short.
+    assert isinstance(info.value, safe_http._WorkerAbandoned), info.value
     return info.value
 
 
@@ -62,7 +79,7 @@ def test_a_host_at_its_cap_fails_fast_and_other_hosts_are_unaffected(stalled_ses
 
 def test_safe_head_is_budgeted_by_host_too(stalled_session):
     for _ in range(safe_http._MAX_STALLED_PER_HOST):
-        with pytest.raises(ResponseDeadlineError):
+        with pytest.raises(safe_http._WorkerAbandoned):
             safe_head('http://h.example.com/x', TRUST, deadline=time.monotonic() + 0.02)
     with pytest.raises(StallBudgetExceeded):
         safe_head('http://h.example.com/x', TRUST, deadline=time.monotonic() + 5)

@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import EpisodeList from './EpisodeList';
 import type { Episode } from '../api/types';
@@ -47,7 +48,7 @@ describe('EpisodeList', () => {
         <EpisodeList feedSlug="show" episodes={[episode]} selectedIds={new Set()} onToggle={() => {}} />
       </MemoryRouter>
     );
-    expect(screen.queryByLabelText('Select episode')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Select Queued one' })).toBeNull();
   });
 
   it('leaves a sibling idle row selectable while another row is queued', () => {
@@ -62,7 +63,7 @@ describe('EpisodeList', () => {
         <EpisodeList feedSlug="show" episodes={[queued, idle]} selectedIds={new Set()} onToggle={() => {}} />
       </MemoryRouter>
     );
-    expect(screen.getAllByLabelText('Select episode')).toHaveLength(1);
+    expect(screen.getAllByRole('checkbox', { name: /^Select / })).toHaveLength(1);
   });
 
   it('offers a select checkbox for a row with jobState idle', () => {
@@ -74,20 +75,29 @@ describe('EpisodeList', () => {
         <EpisodeList feedSlug="show" episodes={[episode]} selectedIds={new Set()} onToggle={() => {}} />
       </MemoryRouter>
     );
-    expect(screen.getByLabelText('Select episode')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Select Idle one' })).toBeTruthy();
   });
 
-  it('leaves taps to the select button so the checkbox input is never clicked itself', () => {
+  it('renders the checkbox directly without a nested button wrapper and preserves shiftKey', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
     const episode = {
       id: 'ep9', title: 'Tap me', published: '2026-09-10T00:00:00Z', status: 'completed', jobState: 'idle',
     } as Episode;
     render(
       <MemoryRouter>
-        <EpisodeList feedSlug="show" episodes={[episode]} selectedIds={new Set()} onToggle={() => {}} />
+        <EpisodeList feedSlug="show" episodes={[episode]} selectedIds={new Set()} onToggle={onToggle} />
       </MemoryRouter>
     );
     const input = screen.getByRole('checkbox', { name: 'Select Tap me' });
-    expect(input.parentElement?.className).toContain('pointer-events-none');
+    expect(input.closest('button')).toBeNull();
+    expect(input.parentElement?.className).not.toContain('pointer-events-none');
+    await user.click(input);
+    expect(onToggle).toHaveBeenCalledWith('ep9', false);
+    await user.keyboard('{Shift>}');
+    await user.click(input);
+    await user.keyboard('{/Shift}');
+    expect(onToggle).toHaveBeenLastCalledWith('ep9', true);
   });
 
   it('shows a Pass-through chip when passthroughEnabled is true', () => {
@@ -220,5 +230,15 @@ describe('EpisodeList', () => {
     const statusEl = screen.getByText('Completed');
     expect(durationEl.parentElement).toBe(statusEl.parentElement);
     expect(adsEl.parentElement).toBe(statusEl.parentElement);
+  });
+
+  it('names the channel on a one-offs row only', () => {
+    const episode = {
+      id: 'ep9', title: 'Clip', published: '2026-09-10T00:00:00Z', status: 'completed', author: 'Example Channel',
+    } as Episode;
+    const { rerender } = render(<MemoryRouter><EpisodeList feedSlug="one-offs" episodes={[episode]} showAuthor /></MemoryRouter>);
+    expect(screen.getByText('Example Channel')).toBeTruthy();
+    rerender(<MemoryRouter><EpisodeList feedSlug="show" episodes={[episode]} /></MemoryRouter>);
+    expect(screen.queryByText('Example Channel')).toBeNull();
   });
 });

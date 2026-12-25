@@ -297,6 +297,7 @@ def test_served_spec_carries_running_version(seeded):
 
 
 MUTATIONS = [
+    ('post', '/youtube/one-offs', {'url': 'https://youtu.be/aaaaaaaaaaa'}),
     ('put', '/settings/processing-schedule',
      {'enabled': True, 'start': '22:00', 'end': '06:00', 'days': ['mon', 'fri']}),
     ('patch', '/feeds/{slug}', {'titleOverride': 'Renamed', 'descriptionOverride': 'About'}),
@@ -371,10 +372,12 @@ def test_pattern_stats_with_sponsorless_patterns_matches_spec(seeded):
         db.delete_ad_pattern(outro)
 
 
-def test_processing_with_an_active_job_matches_spec(seeded):
+def test_processing_with_an_active_job_matches_spec(seeded, tmp_path, monkeypatch):
     from api import get_status_service
     client, headers = seeded
     service = get_status_service()
+    # A file collected earlier may have built the singleton against the unwritable default data dir.
+    monkeypatch.setattr(service, 'status_file', str(tmp_path / 'processing_status.json'))
     service.start_job(SLUG, EPISODE_ID, 'Episode 1', 'Conformance Test Show')
     try:
         response = client.get('/api/v1/episodes/processing', headers=headers)

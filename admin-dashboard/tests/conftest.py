@@ -100,11 +100,21 @@ class Dashboard:
         if body is not None:
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             hdrs.setdefault("Content-Type", "application/json")
+        hdrs.setdefault("Connection", "close")
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             conn.request(method, path, body=data, headers=hdrs)
-            r = conn.getresponse()
-            return Resp(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+            done = conn.sock.dup()
+            try:
+                r = conn.getresponse()
+                resp = Resp(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+                # The server logs after it responds; wait for it to close so the log line exists.
+                done.settimeout(10)
+                while done.recv(4096):
+                    pass
+            finally:
+                done.close()
+            return resp
         finally:
             conn.close()
 

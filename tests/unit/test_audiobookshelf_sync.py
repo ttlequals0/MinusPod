@@ -977,7 +977,8 @@ def test_a_remote_target_keeps_what_it_pushed_when_culvert_goes_off(db, abs_):
     assert next(iter(abs_.items.values()))['feed_url'] == remote_feed(address)
 
 
-def test_a_remote_target_does_not_repush_an_episode_already_present_under_either_name(db, abs_):
+@pytest.mark.parametrize('target', ['local', 'remote'])
+def test_does_not_repush_an_episode_already_present_under_its_remote_name(db, abs_, target):
     address = culvert_on(db)
     feed(db)
     episode(db, EP1)
@@ -988,6 +989,8 @@ def test_a_remote_target_does_not_repush_an_episode_already_present_under_either
     db.get_connection().commit()
     item = next(iter(abs_.items.values()))
     item['episodes'] = [remote_episode(address, EP1)]
+    item['queued'] = []
+    db.set_setting('abs_address', target, is_default=False)
     before = len(abs_.pushed_urls())
     sync.reconcile(db)
     assert len(abs_.pushed_urls()) == before
@@ -1339,13 +1342,27 @@ def test_a_large_trim_is_split_and_the_podcast_is_read_again_between_batches(db,
     assert stored(limited) == ['abs4', 'abs5', f'new-{EP1}'] and db.abs_pending_trims(['subscribed']) == []
 
 
-def test_an_episode_found_in_the_queue_is_trimmed_for_as_well(db, limited):
-    """The answer to an earlier hand-over got lost, so the episode is found queued rather than sent."""
+@pytest.mark.parametrize('arrived', [True, False])
+def test_existing_or_queued_episode_never_authorizes_a_deletion(db, limited, arrived):
     episode(db, EP1)
     limited.items['li_1']['queued'] = [url(EP1)]
+    if arrived:
+        arrive(limited, day=0)
     sync.reconcile(db)
-    arrive(limited)
+    if not arrived:
+        arrive(limited, day=0)
+    assert sync.reconcile(db)['trimmed'] == 0
+    deliver(db, limited, EP2)
     assert sync.reconcile(db)['trimmed'] == 1
+    assert limited.args('delete_episode') == [('li_1', 'abs1')]
+    assert f'new-{EP1}' in stored(limited)
+
+
+def test_wrong_feed_cannot_confirm_delivery(db, limited):
+    deliver(db, limited, EP1)
+    limited.items['li_1']['stored'][-1]['url'] = url(EP1, slug=OTHER)
+    assert sync.reconcile(db)['trimmed'] == 0
+    assert 'delete_episode' not in limited.names()
 
 
 def test_a_delivered_episode_is_recognised_under_its_remote_address(db, limited):

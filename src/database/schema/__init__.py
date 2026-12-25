@@ -13,6 +13,7 @@ from database.episodes import normalize_published_at
 from database.youtube import arm_done_rechecks
 from utils.text import is_timezone_drift, normalize_title_for_match
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
+from youtube.urls import thumbnail_url
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ from config import (
     PASS2_AUTOAPPROVE_SNIPPET_PREFIX, count_pending_review, env_backed_value_set,
     RSS_REFRESH_MINUTES_DEFAULT, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
     SEGMENT_CATEGORIES, SEGMENT_ACTIONS, resolve_segment_category_actions_map,
-    SEGMENT_OVERRIDE_CATEGORY, coerce_bool_setting, resolve_segment_override_actions_map,
+    inserted_ad_row_for_legacy_switch, coerce_bool_setting, resolve_segment_override_actions_map,
 )
 from utils.markers import EDGE_TOLERANCE, collapse_duplicate_markers
 from utils.text import extract_text_in_range
@@ -474,6 +475,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Manual approval: set while a processed episode waits to be served.
             ('approval_pending_at', 'TEXT'),
             ('approved_at', 'TEXT'),
+            ('author', 'TEXT'),
         ]
         for col, definition in episodes_migrations:
             self._add_column_if_missing(conn, 'episodes', col, definition, ep_cols)
@@ -879,6 +881,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('yt_captions_override', 'INTEGER'),
             ('yt_hide_private_override', 'INTEGER'),
             ('yt_transcribe_override', 'INTEGER'),
+            ('title_prefix_author', 'INTEGER DEFAULT 1'),
         ]
         for col, definition in podcasts_migrations:
             self._add_column_if_missing(conn, 'podcasts', col, definition, pod_cols)
@@ -888,6 +891,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             episode_cols = self._get_table_columns(conn, 'episodes')
             self._add_column_if_missing(
                 conn, 'episodes', 'deletion_requested_at', 'TEXT', episode_cols)
+            self._add_column_if_missing(
+                conn, 'episodes', 'deletion_removes_row', 'INTEGER', episode_cols)
             for col, definition in (
                     ('quality_rating', 'INTEGER'),
                     ('quality_notes', 'TEXT'),
@@ -925,6 +930,8 @@ class SchemaMixin(DeferredUpgradeMixin):
                          "ON episodes(sb_state) WHERE sb_state IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_waiting "
                          "ON episodes(sb_state) WHERE sb_state IN ('waiting','probing')")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_pending_recut "
+                         "ON episodes(pending_recut_at) WHERE pending_recut_at IS NOT NULL")
             if 'approval_pending_at' in self._get_table_columns(conn, 'episodes'):
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_approval_pending "
                              "ON episodes(approval_pending_at) WHERE approval_pending_at IS NOT NULL")
@@ -1048,6 +1055,19 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
             conn.commit()
 
+        # Delete marks from before auto-finish were never completed; clear them so the sweep deletes nothing on upgrade.
+        marker = 'clear_stale_episode_deletion_marks_once'
+        if (self._table_exists(conn, 'episodes')
+                and not conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)
+        ).fetchone()):
+            conn.execute(
+                "UPDATE episodes SET deletion_requested_at = NULL, deletion_removes_row = NULL "
+                "WHERE deletion_requested_at IS NOT NULL"
+            )
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
+            conn.commit()
+
         # 2.0.19 -> 2.0.20: convert only_expose_processed_episodes from INTEGER DEFAULT 0
         # to nullable INTEGER, treating the old 0 default as NULL ("use global default").
         # Explicit per-feed 1 values are preserved. Idempotent via the PRAGMA check below.
@@ -1118,6 +1138,9 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._add_column_if_missing(
             conn, 'abs_podcasts', 'max_episodes_to_keep', 'INTEGER', self._get_table_columns(conn, 'abs_podcasts'))
+        # Older records also include episodes found in the library. Leave those unverified.
+        self._add_column_if_missing(
+            conn, 'abs_pushed', 'sent_slug', 'TEXT', self._get_table_columns(conn, 'abs_pushed'))
 
         # Ad patterns table columns
         ap_cols = self._get_table_columns(conn, 'ad_patterns')
@@ -2197,6 +2220,12 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"youtube private placeholder cleanup failed: {e}")
+
+        try:
+            self._run_oneoffs_artwork_backfill(conn)
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"one-offs artwork backfill failed: {e}")
 
         try:
             self._run_split_piece_bounds_repair(conn)
@@ -3475,7 +3504,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             current = conn.execute(
                 "SELECT value FROM settings WHERE key = 'segment_override_actions'").fetchone()
             overrides = resolve_segment_override_actions_map(current['value'] if current else None)
-            overrides['inserted_ad'] = SEGMENT_OVERRIDE_CATEGORY
+            overrides['inserted_ad'] = inserted_ad_row_for_legacy_switch(False)
             conn.execute(
                 """INSERT INTO settings (key, value, is_default, updated_at)
                    VALUES ('segment_override_actions', ?, 0,
@@ -3683,6 +3712,20 @@ class SchemaMixin(DeferredUpgradeMixin):
                 for start in range(0, len(pairs), _COLLAPSE_BATCH_ROWS):
                     self._delete_indexed_episodes(conn, pairs[start:start + _COLLAPSE_BATCH_ROWS])
             logger.info(f"youtube-private-placeholders: removed {len(rows)} placeholder episode(s)")
+        conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (name,))
+        conn.commit()
+
+    def _run_oneoffs_artwork_backfill(self, conn, name='oneoffs_artwork_backfill'):
+        """One-shot: give One-offs episodes that lost their thumbnail URL the video's standard one."""
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone():
+            return
+        rows = conn.execute(
+            "SELECT e.id, e.youtube_video_id FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
+            "WHERE p.feed_type = 'youtube' AND p.youtube_source_kind = 'oneoff' "
+            "AND COALESCE(e.artwork_url, '') = '' AND COALESCE(e.youtube_video_id, '') != ''"
+        ).fetchall()
+        conn.executemany("UPDATE episodes SET artwork_url = ? WHERE id = ? AND COALESCE(artwork_url, '') = ''",
+                         [(thumbnail_url(r['youtube_video_id']), r['id']) for r in rows])
         conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (name,))
         conn.commit()
 

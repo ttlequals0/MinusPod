@@ -124,6 +124,31 @@ def is_youtube_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'youtube'
 
 
+# Built-in feed that collects pasted single-video links.
+ONEOFFS_SLUG = 'one-offs'
+ONEOFF_KIND = 'oneoff'
+BUILTIN_FEED_SLUGS = frozenset({RECENTS_SLUG, ONEOFFS_SLUG})
+
+
+def is_oneoffs_feed(podcast: dict | None) -> bool:
+    return is_youtube_feed(podcast) and podcast.get('youtube_source_kind') == ONEOFF_KIND
+
+
+def owns_episode_rows(podcast: dict | None) -> bool:
+    """True when the feed owns its episode rows, so a single delete removes files and row."""
+    return is_local_feed(podcast) or is_oneoffs_feed(podcast)
+
+
+def bulk_delete_removes_episodes(podcast: dict | None) -> bool:
+    """True when the bulk delete action removes files and rows, not just processed output."""
+    return is_oneoffs_feed(podcast)
+
+
+def oneoffs_title_prefix_enabled(podcast: dict | None) -> bool:
+    """True when episode titles in the one-offs feed carry the channel name."""
+    return is_oneoffs_feed(podcast) and podcast.get('title_prefix_author') != 0
+
+
 def recents_cutoff(podcast: dict) -> str:
     """Membership starts on the day the row was created: a date-only string
     sorts before any timestamp of that day, so `published_at >= cutoff` works."""
@@ -575,7 +600,7 @@ class PodcastMixin:
                 'yt_probe_interval_minutes_override', 'yt_llm_fallback_override',
                 'yt_ceiling_llm_fallback_override',
                 'yt_llm_on_top_override', 'yt_captions_override', 'yt_hide_private_override',
-                'yt_transcribe_override',
+                'yt_transcribe_override', 'title_prefix_author',
             ):
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key in ('network_id_override', 'dai_platform_override')

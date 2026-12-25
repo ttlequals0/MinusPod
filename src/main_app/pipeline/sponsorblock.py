@@ -264,7 +264,6 @@ def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
             sb_seen_uuids=json.dumps(sorted(
                 set(load_json_list((episode_data or {}).get('sb_seen_uuids'))) | set(run.seen_uuids)
                 | set(sponsorblock.uuid_set(run.markers)))))
-        _cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
     except Exception as exc:
         # The episode is already served; a failed settle must not mark it failed.
         audio_logger.warning(f"[{slug}:{episode_id}] Could not save SponsorBlock watch state: {exc}")
@@ -276,13 +275,18 @@ def settle_passthrough(slug, episode_id, episode_data=None):
     after_success(slug, episode_id, run, episode_data)
 
 
-def _cache_thumbnail(slug, episode_id, artwork_url):
-    """Cache the video thumbnail so the served feed can emit itunes:image."""
+def cache_thumbnail(slug, episode_id, artwork_url):
+    """Cache the video thumbnail so the served feed can emit itunes:image; never raises."""
     if not artwork_url:
         return
     try:
         if not storage.has_episode_artwork(slug, episode_id):
-            storage.download_episode_artwork(slug, episode_id, artwork_url)
+            # Reuse the URL-keyed cover the UI already cached rather than fetching it again.
+            cached = storage.url_artwork_file(slug, artwork_url)
+            if cached:
+                storage.save_episode_artwork(slug, episode_id, cached[0].read_bytes(), cached[1])
+            else:
+                storage.download_episode_artwork(slug, episode_id, artwork_url)
     except Exception as exc:
         audio_logger.debug(f"[{slug}:{episode_id}] Thumbnail cache failed: {exc}")
 

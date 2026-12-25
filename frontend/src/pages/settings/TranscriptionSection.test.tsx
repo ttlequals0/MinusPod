@@ -24,7 +24,7 @@ vi.mock('../../api/settings', async (importOriginal) => ({
 
 function renderSection(
   overrides: Partial<React.ComponentProps<typeof TranscriptionSection>> = {},
-  { open = true }: { open?: boolean } = {},
+  { open = true, macApp = false }: { open?: boolean; macApp?: boolean } = {},
 ) {
   const noop = () => {};
   const props = {
@@ -66,6 +66,7 @@ function renderSection(
     ...overrides,
   } as React.ComponentProps<typeof TranscriptionSection>;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (macApp) client.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
   const result = render(<MemoryRouter><QueryClientProvider client={client}><TranscriptionSection {...props} /></QueryClientProvider></MemoryRouter>);
   // Section starts collapsed; the capacity poll only runs once visible, so
   // open it for cases that need the query to fire. Content itself stays in
@@ -521,5 +522,18 @@ describe('TranscriptionSection device and failover link', () => {
   it('links to the Failover section', () => {
     renderSection();
     expect(screen.getByRole('link', { name: 'Failover' }).getAttribute('href')).toBe('/settings#failover');
+  });
+
+  it('uses Mac-aware copy for device, Parakeet precision, and API base URL placeholder when baseUrlSource is app', () => {
+    renderSection({ whisperBackend: 'parakeet', apiConfig: { baseUrl: '', model: 'whisper-1' } }, { macApp: true });
+    expect(screen.getByRole('option', { name: 'GPU (CUDA), unavailable' })).toBeTruthy();
+    expect(screen.getByText(/Parakeet runs on this Mac's CPU\. Choose MLX Whisper above to use the Apple GPU\./)).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'fp32 (full precision, higher RAM and disk)' })).toBeTruthy();
+    expect(screen.getByText(/Auto uses the compact int8 model on this Mac/)).toBeTruthy();
+  });
+
+  it('uses localhost placeholder for remote API base URL when running in the Mac app', () => {
+    renderSection({ whisperBackend: 'openai-api', apiConfig: { baseUrl: '', model: 'whisper-1' } }, { macApp: true });
+    expect((screen.getByLabelText('API base URL') as HTMLInputElement).placeholder).toBe('http://localhost:8765/v1');
   });
 });

@@ -37,7 +37,12 @@ export interface Feed {
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
   feedType?: 'subscribed' | 'local' | 'recents' | 'youtube';
-  youtubeSourceKind?: 'playlist' | 'channel' | 'video' | null;
+  // Server-declared delete rules; absent on older backends.
+  ownsEpisodeRows?: boolean;
+  bulkDeleteRemovesEpisodes?: boolean;
+  youtubeSourceKind?: 'playlist' | 'channel' | 'video' | 'oneoff' | null;
+  // Set only on the one-offs feed.
+  prefixTitlesWithChannel?: boolean | null;
   youtubeSourceId?: string | null;
   youtubeSourceUrl?: string | null;
   youtubeIncludeShorts?: boolean | null;
@@ -237,6 +242,8 @@ export interface Feed {
   latestEpisodes?: EpisodeSummary[];
 }
 
+export const isOneOffsFeed = (feed: Pick<Feed, 'youtubeSourceKind'> | null | undefined): boolean => feed?.youtubeSourceKind === 'oneoff';
+
 // Authoritative queue/run state from the backend; 'submitting' is a
 // client-only optimistic state.
 export type JobState = 'idle' | 'submitting' | 'queued' | 'processing';
@@ -247,6 +254,7 @@ export type JobState = 'idle' | 'submitting' | 'queued' | 'processing';
 export interface EpisodeSummary {
   id: string;
   title: string;
+  author?: string | null;
   published: string;
   createdAt: string;
   processedAt?: string | null;
@@ -293,6 +301,8 @@ export interface AdDistribution {
 export interface Episode {
   id: string;
   title: string;
+  // Channel name; set only on one-offs episodes.
+  author?: string | null;
   // Set on rows of the recents feed: the feed the episode belongs to.
   feedSlug?: string;
   feedTitle?: string;
@@ -1242,8 +1252,10 @@ export interface Settings {
   // Manual per-provider request-rate limits (#747); 0 = unlimited.
   providerRequestsPerMin: SettingValueNumber;
   providerRequestsPerDay: SettingValueNumber;
+  providerRequestsPerDayResetTimezone: SettingValue;
   secondaryProviderRequestsPerMin: SettingValueNumber;
   secondaryProviderRequestsPerDay: SettingValueNumber;
+  secondaryProviderRequestsPerDayResetTimezone: SettingValue;
   providerTokensPerMin: SettingValueNumber;
   secondaryProviderTokensPerMin: SettingValueNumber;
   // Provider failover (#806): a dedicated LLM/Whisper account traffic moves
@@ -1375,8 +1387,10 @@ export interface Settings {
     localUploadMaxMb: number;
     providerRequestsPerMin: number;
     providerRequestsPerDay: number;
+    providerRequestsPerDayResetTimezone: string;
     secondaryProviderRequestsPerMin: number;
     secondaryProviderRequestsPerDay: number;
+    secondaryProviderRequestsPerDayResetTimezone: string;
     providerTokensPerMin: number;
     secondaryProviderTokensPerMin: number;
     adDetectionParallelWindows: number;
@@ -1648,8 +1662,10 @@ export interface UpdateSettingsPayload {
   secondaryProviderApiKey?: string;
   providerRequestsPerMin?: number;
   providerRequestsPerDay?: number;
+  providerRequestsPerDayResetTimezone?: string;
   secondaryProviderRequestsPerMin?: number;
   secondaryProviderRequestsPerDay?: number;
+  secondaryProviderRequestsPerDayResetTimezone?: string;
   providerTokensPerMin?: number;
   secondaryProviderTokensPerMin?: number;
   // Provider failover (#806).

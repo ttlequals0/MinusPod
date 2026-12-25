@@ -13,7 +13,7 @@ from config import (
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
-from database.podcasts import is_local_feed, is_youtube_feed
+from database.podcasts import bulk_delete_removes_episodes, is_local_feed, is_youtube_feed
 from ad_validator import user_trimmed_keep_ranges
 from audio_processor import AudioProcessor
 from cancel import request_cancellation, wait_for_cancellation
@@ -32,6 +32,7 @@ from utils.constants import EpisodeStatus
 from utils.markers import overlaps_any_span
 from utils.text import parse_transcript_segments
 from utils.time import epoch_to_iso, utc_now_iso
+from api.episode_delete import finish_hard_delete
 from api.episodes import common
 
 logger = logging.getLogger('podcast.api')
@@ -402,6 +403,37 @@ def bulk_episode_action(slug):
             if queued:
                 enqueue_ids = eligible_ids
 
+    elif action == 'delete' and bulk_delete_removes_episodes(podcast):
+        eligible_ids = [episode_id for episode_id in episode_ids if episode_id in episodes_by_id]
+        skipped += len(episode_ids) - len(eligible_ids)
+        if eligible_ids:
+            busy = set()
+            try:
+                active = db.mark_episodes_for_deletion(slug, eligible_ids, removes_row=True)
+                busy = set(active['processing']) | set(active['uploading'])
+                cancel_failed = [episode_id for episode_id in active['processing']
+                                 if not request_cancellation(slug, episode_id)]
+                if cancel_failed:
+                    db.clear_episode_deletion_requests(slug, cancel_failed)
+                for episode_id in eligible_ids:
+                    if episode_id in busy:
+                        skipped += 1
+                        skipped_episodes.append({
+                            'episodeId': episode_id,
+                            'reason': 'Deleting when processing stops',
+                        })
+                ready_ids = [episode_id for episode_id in eligible_ids if episode_id not in busy]
+                if ready_ids:
+                    queued = finish_hard_delete(db, storage, podcast, slug, ready_ids)
+            except Exception as e:
+                logger.error(f"Bulk delete error for {slug}: {e}")
+                errors.append('bulk delete failed')
+                stuck = [episode_id for episode_id in eligible_ids if episode_id not in busy]
+                try:
+                    db.clear_episode_deletion_requests(slug, stuck)
+                except Exception:
+                    logger.exception(f"Could not clear deletion marks for {slug}")
+
     elif action == 'delete':
         # Collect eligible IDs, let delete_episodes handle batching
         eligible_ids = []
@@ -432,7 +464,7 @@ def bulk_episode_action(slug):
                         from recents_feed import rebuild_recents_feed
                         rebuild_recents_feed()
                 finally:
-                    db.clear_episode_deletion_requests(slug, eligible_ids)
+                    db.clear_episode_deletion_requests(slug, eligible_ids, soft_only=True)
             except Exception as e:
                 logger.error(f"Bulk delete error for {slug}: {e}")
                 errors.append('bulk delete failed')

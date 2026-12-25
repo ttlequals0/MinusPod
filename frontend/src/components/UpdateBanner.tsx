@@ -39,9 +39,13 @@ export default function UpdateBanner() {
         {status.macDownloadUrl ? (
           <>
             {' '}
-            <a href={status.macDownloadUrl} className={`font-medium underline ${focusRing}`}>
+            <a
+              href={status.macDownloadUrl}
+              className={`font-medium underline ${focusRing}`}
+            >
               Download update
             </a>
+            <span className="mt-1 block">Quit MinusPod, then drag the new app into Applications.</span>
           </>
         ) : null}
       </span>

@@ -2384,7 +2384,8 @@ def _apply_pattern_imports(db, conn, valid_patterns, mode):
         existing = [p for p in existing if is_own(p)]
     by_key = {}
     # An own row wins a key it shares with a community row, so the file updates the operator's own copy.
-    for p in sorted(existing, key=lambda row: not is_own(row)):
+    # Among equals the lowest id wins, whatever order the query returned them in.
+    for p in sorted(existing, key=lambda row: (not is_own(row), row['id'])):
         by_key.setdefault(_import_row_key(p), p)
 
     if mode == 'replace':

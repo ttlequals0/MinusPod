@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import audiobookshelf_client
 from base_url import configured_base_url
 from community_hold import backoff_delay
+from culvert_identity import load_identity
 from culvert_urls import RemoteAddress, remote_slug
 from config import episode_matches_feed_filters
 from database.error_text import redact_error
@@ -146,20 +147,9 @@ def _trim_due(row: dict) -> bool:
     return next_attempt is None or datetime.now(timezone.utc) >= next_attempt
 
 
-def _episode_keys(podcast: dict) -> dict[str, tuple]:
-    """Audiobookshelf episode id to the (slug, episode id) its URL names, for MinusPod URLs only."""
-    keys = {ep['id']: episode_key(ep['url']) for ep in podcast['episodes']}
-    return {abs_id: key for abs_id, key in keys.items() if key}
-
-
-def _delivered_in(keys: dict[str, tuple], episode_ids: set[str]) -> dict[str, str]:
-    """Audiobookshelf episode id to MinusPod episode id, for the given episodes the podcast has."""
-    return {abs_id: key[1] for abs_id, key in keys.items() if key[1] in episode_ids}
-
-
-def _sent_by_minuspod(keys: dict[str, tuple], slugs: set[str], pushed: set[str]) -> set[str]:
-    """Audiobookshelf ids of the episodes whose URL names one of the slugs and an episode MinusPod recorded as sent."""
-    return {abs_id for abs_id, key in keys.items() if key[0] in slugs and key[1] in pushed}
+def _sent_episodes(podcast: dict, sent_keys: set[tuple[str, str]]) -> dict[str, str]:
+    """Match the enclosure as sent, even after a relay address change."""
+    return {ep['id']: key[1] for ep in podcast['episodes'] if (key := episode_key(ep['url'])) in sent_keys}
 
 
 def episodes_over_limit(podcast: dict, delivered: set[str], sent: set[str]) -> list[dict]:
@@ -206,6 +196,8 @@ class _Pass:
         self.token = token
         self.base_url = base_url
         self.remote = remote
+        identity = remote or load_identity(db).identity
+        self.slug_key = identity.slug_key if identity else None
         self.key = active_feed_key(db)
         self.library_id = registry_current_value(db, 'abs_library_id') or ''
         self.folder_id = registry_current_value(db, 'abs_folder_id') or ''
@@ -336,16 +328,18 @@ class _Pass:
         queued = audiobookshelf_client.get_queued_download_urls(self.server, self.token, item_id)
         if not queued.ok:
             raise _FeedError(_fail(queued))
-        present = {k for k in map(episode_key, [*have.data, *queued.data]) if k}
-        # An item filled over either address names the episode by the slug or by its hash.
-        names = {slug, self.url_slug(slug, 'serve_episode')}
-        already = [ep['episode_id'] for ep in episodes if any((n, ep['episode_id']) in present for n in names)]
-        todo = [ep for ep in episodes if not any((n, ep['episode_id']) in present for n in names)]
+        names = {slug}
+        if self.slug_key:
+            names.add(remote_slug(self.slug_key, slug, 'serve_episode'))
+        present = {key[1] for url in (*have.data, *queued.data) if (key := episode_key(url)) and key[0] in names}
+        already = [ep['episode_id'] for ep in episodes if ep['episode_id'] in present]
+        todo = [ep for ep in episodes if ep['episode_id'] not in present]
+        sent_slug = self.url_slug(slug, 'serve_episode')
         sent = 0
         for start in range(0, len(todo), PUSH_BATCH):
             batch = todo[start:start + PUSH_BATCH]
             payload = [_episode_payload(ep, episode_public_url(
-                self.base_url, self.url_slug(slug, 'serve_episode'), ep['episode_id'], published_episode_version(ep), key=self.key)) for ep in batch]
+                self.base_url, sent_slug, ep['episode_id'], published_episode_version(ep), key=self.key)) for ep in batch]
             result = audiobookshelf_client.download_episodes(self.server, self.token, item_id, payload)
             if not result.ok:
                 if result.kind == 'not_found':
@@ -356,11 +350,12 @@ class _Pass:
                     self._recreate(slug, item_id, episodes)
                     return
                 raise _FeedError(_fail(result))
-            self.db.abs_record_pushed(slug, [ep['episode_id'] for ep in batch], trim=self.enforce_limit)
+            self.db.abs_record_pushed(slug, [ep['episode_id'] for ep in batch], trim=self.enforce_limit,
+                                      sent_slug=sent_slug)
             self.pushed += len(batch)
             sent += len(batch)
         if already:
-            self.db.abs_record_pushed(slug, already, trim=self.enforce_limit)
+            self.db.abs_record_existing(slug, already)
 
     def _podcast_for_trim(self, item_id: str) -> dict | None:
         """The podcast as Audiobookshelf has it, or None when the item is gone."""
@@ -375,20 +370,18 @@ class _Pass:
         """Apply the podcast's own episode limit, once nothing is left to download for it."""
         slug, item_id = row['slug'], row['library_item_id']
         podcast = self._podcast_for_trim(item_id)
-        keys = _episode_keys(podcast) if podcast else {}
-        if podcast and not podcast['downloading'] and set(_delivered_in(keys, row['episode_ids']).values()) != row['episode_ids']:
-            # A download that ends while Audiobookshelf answers shows up neither as an episode nor as a download.
-            podcast = self._podcast_for_trim(item_id)
-            keys = _episode_keys(podcast) if podcast else {}
         if podcast and podcast['downloading']:
             return
-        delivered = _delivered_in(keys, row['episode_ids'])
-        # Downloads that all failed added nothing, so there is nothing to make room for.
-        doomed = []
-        if delivered:
-            slugs = {slug, self.url_slug(slug, 'serve_episode')}
-            sent = _sent_by_minuspod(keys, slugs, self.db.abs_pushed_episode_ids(slug)) | set(delivered)
-            doomed = episodes_over_limit(podcast, set(delivered), sent)
+        sent_keys = self.db.abs_sent_keys(slug) if podcast else set()
+        sent = _sent_episodes(podcast, sent_keys) if podcast else {}
+        if podcast and not row['episode_ids'].issubset(sent.values()):
+            # A download can finish between the episode and queue reads.
+            podcast = self._podcast_for_trim(item_id)
+            if podcast and podcast['downloading']:
+                return
+            sent = _sent_episodes(podcast, sent_keys) if podcast else {}
+        delivered = {key for key, eid in sent.items() if eid in row['episode_ids']}
+        doomed = episodes_over_limit(podcast, delivered, set(sent)) if delivered else []
         for ep in doomed[:TRIM_BATCH]:
             result = audiobookshelf_client.delete_episode(self.server, self.token, item_id, ep['id'])
             if result.ok:
