@@ -30,8 +30,8 @@ from config import (
     resolve_feed_processing_mode, resolve_jit_blocked_user_agents,
     skip_transcription_error,
     resolve_segment_category_actions_map, resolve_max_ad_duration_confirmed,
-    resolve_segment_override_actions_map, SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS,
-    SEGMENT_OVERRIDE_CATEGORY,
+    resolve_segment_override_actions_map, segment_override_actions_error,
+    inserted_ad_row_for_legacy_switch,
     SEARCH_PROVIDER_ITUNES, SEARCH_PROVIDER_PODCASTINDEX,
     AUTO_PROCESS_MAX_AGE_ERROR, valid_auto_process_max_age,
 )
@@ -613,17 +613,14 @@ def _translate_retired_settings(settings):
                   if key != 'dai_differential_overrides_keep'}
     if 'segment_override_actions' not in translated:
         translated['segment_override_actions'] = {
-            'inserted_ad': 'remove' if legacy else SEGMENT_OVERRIDE_CATEGORY}
+            'inserted_ad': inserted_ad_row_for_legacy_switch(legacy)}
     return translated
 
 
 def _validate_segment_override_actions_setting(value):
-    for key, action in value.items():
-        if key not in SEGMENT_OVERRIDE_KEYS:
-            raise ConfigTransferError(f"segment_override_actions: unknown override '{key}'")
-        if action not in SEGMENT_OVERRIDE_ACTIONS:
-            raise ConfigTransferError(
-                f"segment_override_actions: unknown action '{action}' for '{key}'")
+    issue = segment_override_actions_error(value)
+    if issue:
+        raise ConfigTransferError(f'segment_override_actions: {issue}')
 
 
 def _validate_pattern_cleanup_settings(settings):

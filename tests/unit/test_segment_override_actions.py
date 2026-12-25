@@ -38,6 +38,10 @@ def _actions(category_action='keep', **rows):
     return SegmentActions({'sponsor': category_action, 'cross_promo': 'remove'}, rows)
 
 
+def _region():
+    return {'corr': 0.1}
+
+
 def _pattern_marker(start=10.0, end=40.0, category='sponsor', **extra):
     return {'start': start, 'end': end, 'category': category, 'confidence': 0.95,
             'pattern_defined': True, **extra}
@@ -76,21 +80,21 @@ class TestResolution:
     @pytest.mark.parametrize('row', ROW_VALUES)
     def test_remove_and_beep_categories_are_unaffected(self, category_action, row):
         actions = _actions(category_action, known_pattern=row, inserted_ad=row)
-        assert overridden_keep_action(_pattern_marker(), category_action, actions, True) == (category_action, None)
+        assert overridden_keep_action(_pattern_marker(), category_action, actions, _region) == (category_action, None, None)
 
     def test_known_pattern_row_decides_when_both_apply(self):
         actions = _actions('keep', known_pattern='mark', inserted_ad='remove')
-        assert overridden_keep_action(_pattern_marker(), 'keep', actions, True) == ('mark', 'known_pattern')
+        assert overridden_keep_action(_pattern_marker(), 'keep', actions, _region) == ('mark', 'known_pattern', None)
 
     def test_inserted_ads_row_applies_when_known_pattern_row_is_category(self):
         actions = _actions('keep', known_pattern='category', inserted_ad='beep')
-        assert overridden_keep_action(_pattern_marker(), 'keep', actions, True) == ('beep', 'inserted_ad')
+        assert overridden_keep_action(_pattern_marker(), 'keep', actions, _region) == ('beep', 'inserted_ad', {'corr': 0.1})
 
     def test_differential_test_is_skipped_when_the_row_is_category(self):
         def fail():
             raise AssertionError('differential evaluated')
         actions = _actions('keep', inserted_ad='category')
-        assert overridden_keep_action(_inserted_marker(), 'keep', actions, fail) == ('keep', None)
+        assert overridden_keep_action(_inserted_marker(), 'keep', actions, fail) == ('keep', None, None)
 
 
 class TestDefaultsReproduceTheStandingRules:

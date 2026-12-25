@@ -20,7 +20,8 @@ from utils.correction_guard import correction_skip_reason, id_suffix, same_span
 from utils.time import overlap_seconds
 
 from config import (
-    PROCESSING_MODE_PASSTHROUGH, count_not_cut, resolve_segment_category_actions_map,
+    DEFAULT_SEGMENT_OVERRIDE_ACTIONS, PROCESSING_MODE_PASSTHROUGH, count_not_cut,
+    resolve_segment_category_actions_map,
     resolve_transcript_differential,
     resolve_max_ad_duration_override,
     resolve_ad_detection_exclude_start_seconds,
@@ -460,10 +461,13 @@ def _log_segment_action_map(slug, episode_id, segment_actions, podcast):
     """Log the resolved action map; a run that folds approvals into a recut logs it twice."""
     feed_overrides = resolve_segment_category_actions_map(
         (podcast or {}).get('segment_category_actions'), baseline={})
+    override_rows = getattr(segment_actions, 'overrides', None) or DEFAULT_SEGMENT_OVERRIDE_ACTIONS
     audio_logger.info(
         f"[{slug}:{episode_id}] Segment action map: "
         + ', '.join(f"{k}={v}" for k, v in segment_actions.items())
-        + f"; feed overrides: {', '.join(feed_overrides) or 'none'}")
+        + f"; feed overrides: {', '.join(feed_overrides) or 'none'}"
+        + '; overrides: '
+        + ', '.join(f"{k}={v}" for k, v in override_rows.items()))
 
 
 def _recut_episode(slug, episode_id, episode_title, podcast_name,

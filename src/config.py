@@ -307,6 +307,14 @@ def user_agent_is_jit_blocked(user_agent: str | None, patterns: list[str]) -> bo
     return False
 
 
+def _merge_known_actions(merged: dict[str, str], parsed: dict, keys, actions) -> dict[str, str]:
+    """Overlay the entries of `parsed` whose key and action are both known onto `merged`."""
+    for key, action in parsed.items():
+        if key in keys and action in actions:
+            merged[key] = action
+    return merged
+
+
 def resolve_segment_category_actions_map(
         raw_json: str | None,
         baseline: dict[str, str] | None = None) -> dict[str, str]:
@@ -326,10 +334,7 @@ def resolve_segment_category_actions_map(
         return merged
     if not isinstance(parsed, dict):
         return merged
-    for cat, action in parsed.items():
-        if cat in SEGMENT_CATEGORIES and action in SEGMENT_ACTIONS:
-            merged[cat] = action
-    return merged
+    return _merge_known_actions(merged, parsed, SEGMENT_CATEGORIES, SEGMENT_ACTIONS)
 
 
 def resolve_segment_override_actions_map(
@@ -351,10 +356,27 @@ def resolve_segment_override_actions_map(
             return merged
     if not isinstance(parsed, dict):
         return merged
-    for key, action in parsed.items():
-        if key in SEGMENT_OVERRIDE_KEYS and action in SEGMENT_OVERRIDE_ACTIONS:
-            merged[key] = action
-    return merged
+    return _merge_known_actions(merged, parsed, SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS)
+
+
+def segment_override_actions_error(value: dict) -> str | None:
+    """The first unknown override row or action in `value`, as a message without a field prefix."""
+    for key, action in value.items():
+        if key not in SEGMENT_OVERRIDE_KEYS:
+            return f"unknown override '{key}'"
+        if action not in SEGMENT_OVERRIDE_ACTIONS:
+            return f"unknown action '{action}' for '{key}'"
+    return None
+
+
+def inserted_ad_row_for_legacy_switch(keeps: bool) -> str:
+    """The Inserted ads row the retired dai_differential_overrides_keep switch maps to."""
+    return 'remove' if keeps else SEGMENT_OVERRIDE_CATEGORY
+
+
+def legacy_switch_from_inserted_ad_row(row: str) -> bool:
+    """The retired dai_differential_overrides_keep value derived from the Inserted ads row."""
+    return row != SEGMENT_OVERRIDE_CATEGORY
 
 
 class SegmentActions(dict):
@@ -376,28 +398,29 @@ def segment_override_action(actions: dict | None, key: str) -> str:
 
 
 def overridden_keep_action(marker: dict, action: str | None, actions: dict | None,
-                           differential_hit=False) -> tuple[str | None, str | None]:
+                           differential_region=None) -> tuple[str | None, str | None, dict | None]:
     """Apply the override rows to a marker whose category resolves to `action`.
 
     Only a keep-like `action` is overridden. A defined-pattern match takes the 'known_pattern' row; a
-    marker overlapping a measured differential region (`differential_hit`, a bool or a zero-argument
-    callable evaluated only when that row can apply) takes the 'inserted_ad' row. A row set to
-    'category' does not apply, and the next rule is tried.
+    marker overlapping a measured differential region (`differential_region`, a zero-argument lookup
+    returning the region or None, called only when that row can apply) takes the 'inserted_ad' row.
+    A row set to 'category' does not apply, and the next rule is tried.
 
     Returns:
-        The resulting action and the key of the row that decided it, or None when no row applied.
+        The resulting action, the key of the row that decided it (None when no row applied) and the
+        differential region that decided it (None unless the 'inserted_ad' row did).
     """
     if not is_keep_like(action):
-        return action, None
+        return action, None, None
     pattern_row = segment_override_action(actions, 'known_pattern')
     if marker.get('pattern_defined') and pattern_row != SEGMENT_OVERRIDE_CATEGORY:
-        return pattern_row, 'known_pattern'
+        return pattern_row, 'known_pattern', None
     inserted_row = segment_override_action(actions, 'inserted_ad')
-    if inserted_row != SEGMENT_OVERRIDE_CATEGORY:
-        hit = differential_hit() if callable(differential_hit) else differential_hit
-        if hit:
-            return inserted_row, 'inserted_ad'
-    return action, None
+    if inserted_row != SEGMENT_OVERRIDE_CATEGORY and differential_region is not None:
+        region = differential_region()
+        if region is not None:
+            return inserted_row, 'inserted_ad', region
+    return action, None, None
 
 
 # Ad chapters: segments left in the audio published as skippable chapters.
@@ -619,9 +642,9 @@ def refreshed_keep_like_action(marker, actions: dict[str, str] | None) -> str | 
     category = marker.get('category')
     if (actions is not None and is_keep_like(action) and not is_pending_review(marker)
             and category in SEGMENT_CATEGORIES):
-        resolved, _rule = overridden_keep_action(
+        resolved = overridden_keep_action(
             marker, actions.get(category, action), actions,
-            differential_hit=bool(marker.get('keep_overridden_by_differential')))
+            differential_region=lambda: {} if marker.get('keep_overridden_by_differential') else None)[0]
         if is_keep_like(resolved):
             return resolved
     return action

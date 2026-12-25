@@ -89,7 +89,7 @@ from config import (
     PASS2_AUTOAPPROVE_SNIPPET_PREFIX, count_pending_review, env_backed_value_set,
     RSS_REFRESH_MINUTES_DEFAULT, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN,
     SEGMENT_CATEGORIES, SEGMENT_ACTIONS, resolve_segment_category_actions_map,
-    SEGMENT_OVERRIDE_CATEGORY, coerce_bool_setting, resolve_segment_override_actions_map,
+    inserted_ad_row_for_legacy_switch, coerce_bool_setting, resolve_segment_override_actions_map,
 )
 from utils.markers import EDGE_TOLERANCE, collapse_duplicate_markers
 from utils.text import extract_text_in_range
@@ -3504,7 +3504,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             current = conn.execute(
                 "SELECT value FROM settings WHERE key = 'segment_override_actions'").fetchone()
             overrides = resolve_segment_override_actions_map(current['value'] if current else None)
-            overrides['inserted_ad'] = SEGMENT_OVERRIDE_CATEGORY
+            overrides['inserted_ad'] = inserted_ad_row_for_legacy_switch(False)
             conn.execute(
                 """INSERT INTO settings (key, value, is_default, updated_at)
                    VALUES ('segment_override_actions', ?, 0,

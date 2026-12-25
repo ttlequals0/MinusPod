@@ -36,7 +36,7 @@ from config import (
     FEED_REFRESH_FAILURE_ALERT_THRESHOLD,
     PODPING_HOST_ACTIVE_DAYS,
     VALID_CHAPTERS_MODES, SETTING_CONSTRAINTS,
-    SEGMENT_CATEGORIES, SEGMENT_ACTIONS, SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS,
+    SEGMENT_CATEGORIES, SEGMENT_ACTIONS, segment_override_actions_error,
     differential_fetch_effective,
     apply_ad_chapter_compat, ad_chapter_compat_view,
     resolve_differential_fetch_mode, resolve_show_notes_chapters,
@@ -518,11 +518,9 @@ def _normalize_segment_override_actions(value):
         return None, None
     if not isinstance(value, dict):
         return None, 'segmentOverrideActions must be an object or null'
-    for key, action in value.items():
-        if key not in SEGMENT_OVERRIDE_KEYS:
-            return None, f"segmentOverrideActions: unknown override '{key}'"
-        if action not in SEGMENT_OVERRIDE_ACTIONS:
-            return None, f"segmentOverrideActions: unknown action '{action}' for '{key}'"
+    issue = segment_override_actions_error(value)
+    if issue:
+        return None, f'segmentOverrideActions: {issue}'
     return json.dumps(value), None
 
 

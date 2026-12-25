@@ -227,7 +227,7 @@ class TestProcessEpisodePartitionIntegration:
                  if 'Segment action map' in r.getMessage()]
         assert len(lines) == 1
         assert 'self_promo=keep' in lines[0] and 'sponsor=remove' in lines[0]
-        assert lines[0].endswith('feed overrides: self_promo')
+        assert '; feed overrides: self_promo; overrides: ' in lines[0]
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,

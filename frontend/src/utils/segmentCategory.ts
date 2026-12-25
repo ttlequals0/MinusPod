@@ -117,6 +117,10 @@ export const SEGMENT_OVERRIDE_ACTION_LABELS: Record<SegmentOverrideAction, strin
   ...SEGMENT_ACTION_LABELS,
 };
 
+export const SEGMENT_OVERRIDE_ACTION_ARIA_LABELS: Partial<Record<SegmentOverrideAction, string>> = {
+  category: 'Use category action',
+};
+
 export const DEFAULT_SEGMENT_OVERRIDE_ACTIONS: Record<SegmentOverrideKey, SegmentOverrideAction> = {
   known_pattern: 'remove',
   inserted_ad: 'remove',

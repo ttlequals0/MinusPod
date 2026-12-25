@@ -182,13 +182,7 @@ def _partition_pass2_category_actions(processed_ads, original_ads, actions_map,
             processed.get('pattern_defined') or original.get('pattern_defined'))}
         action = keep_rules._resolve_keep_override(
             probe, category_action, actions_map, differential_evidence,
-            region_marker=original)
-        if is_keep_like(category_action):
-            for marker in (processed, original):
-                for key in keep_rules._OVERRIDE_STAMPS:
-                    marker.pop(key, None)
-                marker.update({k: v for k, v in probe.items()
-                               if k in keep_rules._OVERRIDE_STAMPS})
+            region_marker=original, mirrors=(processed, original))
         if is_keep_like(action):
             for marker in (processed, original):
                 marker['was_cut'] = False

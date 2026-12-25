@@ -95,6 +95,7 @@ Key endpoints:
   - `processingSummaryInNotes` (`on`, `off` or `null`): overrides the global processing summary setting for one feed.
   - `usePublisherAssets` (`on`, `off` or `null`): overrides the global setting for one feed. It takes effect only in the skip_detection processing mode.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first` or `null`): order of the feed's queued episodes within one priority. `null` follows the global `queueOrder` saved with `PUT /api/v1/settings/ad-detection`.
+  - `segmentOverrideActions` (object with `known_pattern` and `inserted_ad`, each `category`, `remove`, `beep`, `mark` or `keep`, or `null`): per-feed override of what happens to known ad pattern matches and inserted ads in categories set to Keep or Mark. An unlisted row inherits the global value, each PATCH replaces the whole object, and `null` clears every row to inherit.
   - `snipShortAsks` (`true`, `false` or `null`): overrides the global short host asks setting. `null` inherits.
   - `holdForReview` (`true`, `false` or `null`): overrides the global hold-for-review setting. `null` inherits.
   - `showNotesChapters` (`true` or `false`): chapters built from the description's timestamps.
@@ -541,6 +542,7 @@ Key endpoints:
   - `processingSummaryInNotes` reports whether served episode descriptions end with a processing summary: a cut line such as `3 ads removed (4:12)` and a `Mode: Standard` line. Set it with `PUT /api/v1/settings/ad-detection`.
   - `usePublisherAssets` reports whether Skip ad detection feeds use the publisher's transcript and chapters instead of Whisper and the chapter model (default off). Set it with `PUT /api/v1/settings/ad-detection`; it does not rebuild served feeds. Processing stats on an episode's runs add `transcriptSource`, `upstreamTranscript` and `chaptersSource`.
   - Full show notes from the source feed are served as `content:encoded` with the same chapter block (`chaptersInNotes`) and timestamp shift. `description` keeps the summary.
+  - `segmentOverrideActions` (object with `known_pattern` and `inserted_ad`, each `category`, `remove`, `beep`, `mark` or `keep`): what happens to known ad pattern matches and inserted ads whose category is set to Keep or Mark. Send only the rows you change; both default to `remove`. `daiDifferentialOverridesKeep` is still accepted and maps to the `inserted_ad` row.
   - `queueOrder` (`queued`, `oldest_first`, `newest_first`) sets the default processing order of queued episodes within one priority.
   - The entries for the four fingerprint numbers, `sessionLifetimeHours` and `sessionRememberDays` also carry `min` and `max` (and `step` for the fingerprint numbers). `queueOrder` carries `options`. A client can build its inputs from the response.
 - `GET /api/v1/settings/culvert` - The Culvert (feed relay) state: `enabled`, `serverUrl`, `defaultServerUrl`, `identityExists`, `identityState` (`ok`, `missing`, `partial`, `unreadable`), `cryptoReady`, `active` (on and usable), `feedAuthEnabled` and `status`. The route token, instance secret and slug key are never returned.

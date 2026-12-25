@@ -3436,6 +3436,7 @@ class AdDetector:
         ads = sorted(ads, key=lambda x: x['start'])
 
         released_gaps = _released_gap_keys(ads)
+        known_pattern_action = segment_override_action(action_map, 'known_pattern')
         merged = [_with_category_span(ads[0].copy())]
         pending = ads[1:]
         idx = 0
@@ -3472,7 +3473,7 @@ class AdDetector:
                     # an intro/outro inside a remove match) collapse to nothing.
                     new_last, new_entries = split_conflicting_action_span(
                         last, current, last_action, current_action,
-                        known_pattern_action=segment_override_action(action_map, 'known_pattern'))
+                        known_pattern_action=known_pattern_action)
                     if new_last is None:
                         merged.pop()
                     else:

@@ -10486,8 +10486,8 @@ paths:
                   type: boolean
                   deprecated: true
                   description: >-
-                    Deprecated. Sets segmentOverrideActions.inserted_ad: true
-                    to remove, false to category. An inserted_ad sent in
+                    Deprecated. Sets segmentOverrideActions.inserted_ad: false
+                    to category, true to remove only when the row is category. An inserted_ad sent in
                     segmentOverrideActions in the same request wins.
                 spliceVetoEnabled:
                   type: boolean

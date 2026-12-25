@@ -1,11 +1,11 @@
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import SegmentActionToggle from '../../components/SegmentActionToggle';
-import SegmentOverrideToggle from '../../components/SegmentOverrideToggle';
 import { subHeading } from '../../components/pageStyles';
 import {
   SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
   SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_LABELS, SEGMENT_OVERRIDE_DESCRIPTIONS, DEFAULT_SEGMENT_OVERRIDE_ACTIONS,
+  SEGMENT_OVERRIDE_ACTIONS, SEGMENT_OVERRIDE_ACTION_LABELS, SEGMENT_OVERRIDE_ACTION_ARIA_LABELS,
   type SegmentCategory, type SegmentAction, type SegmentOverrideKey, type SegmentOverrideAction,
 } from '../../utils/segmentCategory';
 
@@ -73,7 +73,11 @@ function SegmentActionsSection({
                   <span className="text-sm text-foreground block">{SEGMENT_OVERRIDE_LABELS[key]}</span>
                   <span className="text-xs text-muted-foreground block">{SEGMENT_OVERRIDE_DESCRIPTIONS[key]}</span>
                 </div>
-                <SegmentOverrideToggle
+                <SegmentActionToggle
+                  actions={SEGMENT_OVERRIDE_ACTIONS}
+                  labels={SEGMENT_OVERRIDE_ACTION_LABELS}
+                  ariaLabels={SEGMENT_OVERRIDE_ACTION_ARIA_LABELS}
+                  inheritGrid
                   value={segmentOverrideActions[key] ?? DEFAULT_SEGMENT_OVERRIDE_ACTIONS[key]}
                   onChange={(action) => onSegmentOverrideActionChange(key, action)}
                   ariaLabel={`${SEGMENT_OVERRIDE_LABELS[key]} action`}
