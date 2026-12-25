@@ -13,11 +13,12 @@ A small web page for people who run an AdSieve server or a Culvert server. It sh
 | Area | What you can do |
 | --- | --- |
 | Overview | See whether each server is up, its version, and the numbers to check first. It refreshes every 60 seconds. |
-| Culvert usage | See today's requests, data and daily caps, and the 20 busiest instances. |
-| Culvert health | See today's error classes with counts and shares. |
+| Culvert usage | See how many instances are registered, today's requests, data and daily caps, and the 20 busiest instances. |
+| Culvert health | See instances registered, seen and with traffic, and today's error classes with counts and shares. |
 | Culvert instance | Look up one instance by token hash, set its limit overrides, ban or unban its token, ban its network. |
 | Culvert bans | List the newest 200 bans, lift a ban, ban from a pasted feed address. |
 | Culvert limits | Read the global limits, turn the kill switch on (you type `stop` to confirm) or lift it. |
+| AdSieve users | See how many users and contributors AdSieve has, above the tabs on the AdSieve page and on the Overview. |
 | AdSieve patterns | Filter and page through patterns, then remove, restore, lock, unlock, correct and link them. |
 | AdSieve submitters | List submitters, read their submissions and votes, shadowban or lift a shadowban, shadowban a vote's network. |
 | AdSieve ad scopes | Approve candidates, retire entries, add networks and ad platforms. |
@@ -35,7 +36,9 @@ These limits come from the servers' admin APIs.
 - Culvert webhook settings and daily caps are not exposed. They stay in the relay's deployment.
 - A kill switch set by the deploy variable cannot be cleared here.
 - A Culvert network ban can be lifted only from the Bans tab, where its hash is listed.
-- AdSieve has no total count, no text search and no list of shows. Patterns come in a fixed order, 50 at a time.
+- AdSieve has no pattern list total, no text search and no list of shows. Patterns come in a fixed order, 50 at a time.
+- The dashboard shows AdSieve users (instances that ever submitted a pattern or voted) and contributors (instances with at least one active pattern). It cannot count instances that only sync patterns, because AdSieve records nothing on reads.
+- Only newer Culvert relays report the registered instance count. Older relays show a dash.
 - You cannot reactivate a retired ad scope. The API needs a show count the dashboard does not have.
 
 ## Run it
@@ -98,6 +101,6 @@ Tokens and addresses you save in Settings go to `/data/config.json` as plain tex
 
 The page is plain HTML, CSS and JavaScript modules in `static/`. There is no build step and no npm dependency.
 
-- `python3 scripts/dev_mock.py` serves `static/` with placeholder data. It reuses the host check, CSRF rules, settings validation and route allowlist from `server.py`. Set `MOCK_MODE` to `normal`, `empty`, `error` or `unconfigured`. Set `MOCK_AUTH=1` to require the password `demo`.
+- `python3 scripts/dev_mock.py` serves `static/` with placeholder data. It reuses the host check, CSRF rules, settings validation and route allowlist from `server.py`. Set `MOCK_MODE` to `normal`, `empty`, `error`, `unconfigured` or `legacy` (a Culvert relay that omits `instancesTotal`). Set `MOCK_AUTH=1` to require the password `demo`.
 - `static/themes.css` and `static/js/themes-catalog.js` are generated from the MinusPod app's themes. Run `node scripts/sync-themes.mjs` after a theme change. The `design:check` script in `frontend` fails when they are stale.
 - `static/fonts/` holds Roboto (latin 400, 500 and 700, SIL Open Font License, licence file included), the font the MinusPod app uses, so the page loads nothing from other sites. `static/img/` holds the MinusPod logo and the Culvert icons; `static/img/README` names the source of each. The AdSieve mark is inline in `static/js/ui.js`.

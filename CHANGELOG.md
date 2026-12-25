@@ -14,6 +14,7 @@ release notes.
 
 - Saving a provider API key now tests it straight away and shows the result under the field. The standby transcription key is the exception: its test sends audio, so it runs only from **Test**.
 - The diagnostics download adds a system summary, a setup summary of on/off flags, processing runs with status, timings and ad counts, and request counts and timings per route. `GET /api/v1/system/diagnostic-export` returns them as `system`, `setup`, `runs` and `requests`.
+- The admin dashboard shows how many AdSieve users and contributors there are, on the Overview and above the tabs on the AdSieve page. It also shows how many instances are registered with Culvert, on the Overview and on the Culvert **Usage** and **Health** tabs, once the relay reports that number.
 
 ### Changed
 

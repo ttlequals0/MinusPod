@@ -309,10 +309,10 @@ function tabs(items, current, label) {
 }
 
 // A page with a title, a tab strip and one view per tab; an unknown path shows the first tab.
-export function tabbedPage(root, { title, label, items, views }, { path, state }) {
+export function tabbedPage(root, { title, label, items, views, lead }, { path, state }) {
   const current = items.some(([p]) => p === path) ? path : items[0][0];
   const body = h('div', { class: 'stack' });
-  root.append(pageHead(title), tabs(items, current, label), body);
+  root.append(pageHead(title), ...(lead ? [lead] : []), tabs(items, current, label), body);
   views[current](body, state);
 }
 

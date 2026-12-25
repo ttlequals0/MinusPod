@@ -1,5 +1,5 @@
 import { adsieve } from '../api.js';
-import { button, callout, confirmDialog, errorLine, field, h, input, readHash, select, shortHash, tabbedPage } from '../ui.js';
+import { button, callout, confirmDialog, errorLine, field, h, input, loader, num, readHash, select, shortHash, stat, statGrid, tabbedPage } from '../ui.js';
 import { mountPatterns } from './patterns.js';
 import { mountScopes } from './scopes.js';
 import { mountSubmitters } from './submitters.js';
@@ -9,14 +9,39 @@ const TABS = [
   ['/adsieve/scopes', 'Ad scopes'], ['/adsieve/shows', 'Shows'],
 ];
 
+const STATS_TTL_MS = 60000;
+let statsCache = null;
+
+// Each tab switch remounts the page, so reuse a recent success instead of refetching.
+async function loadStats(signal) {
+  if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return statsCache.data;
+  try {
+    const data = await adsieve.get('/v1/stats', signal);
+    statsCache = { at: Date.now(), data };
+    return data;
+  } catch (err) {
+    if (err?.code === 'not_configured') return 'not_configured';
+    return null;
+  }
+}
+
 export function mountAdsieve(root, ctx) {
+  const totals = h('div', { class: 'stack' });
+  // A failed fetch resolves to null so the tiles show a dash, not an error panel above the tabs.
+  const reload = loader(totals, 'AdSieve totals', loadStats, (s) => {
+    totals.hidden = s === 'not_configured';
+    if (totals.hidden) return;
+    const hint = s ? undefined : 'Could not be loaded';
+    totals.append(statGrid([stat('Users', num(s?.active_users), hint), stat('Contributors', num(s?.contributors), hint)]));
+  }, { rows: 2 });
   tabbedPage(root, {
-    title: 'AdSieve', label: 'AdSieve sections', items: TABS,
+    title: 'AdSieve', label: 'AdSieve sections', items: TABS, lead: totals,
     views: {
       '/adsieve/patterns': mountPatterns, '/adsieve/submitters': mountSubmitters,
       '/adsieve/scopes': mountScopes, '/adsieve/shows': mountShows,
     },
   }, ctx);
+  return () => reload.abort();
 }
 
 function mountShows(body) {

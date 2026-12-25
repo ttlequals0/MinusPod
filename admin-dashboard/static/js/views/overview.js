@@ -88,7 +88,10 @@ function culvertCard(onState) {
         lines.push(callout(formatCardError(reason, 'admin figures'), 'error'));
       }
     }
-    if (!failed(metrics)) {
+    const instances = stat('Instances registered', failed(health) ? '-' : num(health.value.instancesTotal));
+    if (failed(metrics)) {
+      if (!failed(health)) lines.push(statGrid([instances]));
+    } else {
       const m = metrics.value;
       const top = [...m.caps].sort((a, b) => b.percent - a.percent)[0];
       const errorTotal = failed(health) ? null : Object.values(health.value.errorPercentToday).reduce((a, b) => a + b, 0);
@@ -97,6 +100,7 @@ function culvertCard(onState) {
         stat('Data today', bytes(m.bytes)),
         stat('Highest cap', top ? percent(top.percent) : '-', top ? capInfo(top.cap)[0] : undefined),
         stat('Error rate', errorTotal === null ? '-' : percent(errorTotal), failed(health) ? undefined : `of ${num(health.value.listenerRequestsToday)} listener requests, refused ones included`),
+        instances,
       ]));
       lines.push(h('p', { class: 'muted small', text: `Estimates. Relay metrics lag by up to ${duration(m.lagSeconds)}.` }));
     }
@@ -135,6 +139,7 @@ function adsieveCard(onState) {
       const week = s.added_per_day.reduce((a, d) => a + d.patterns, 0);
       lines.push(statGrid([
         stat('Patterns', num(s.patterns)),
+        stat('Users', num(s.active_users)),
         stat('Contributors', num(s.contributors)),
         stat('Shows', num(s.shows)),
         stat('Added in 7 days', num(week), sparkline(s.added_per_day)),

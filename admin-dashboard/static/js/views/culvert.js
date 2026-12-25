@@ -21,11 +21,21 @@ function usage(body) {
   const holder = h('div', { class: 'stack' });
   const refresh = button('Refresh', { onclick: () => run() });
   body.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title', text: 'Today' }), refresh), holder);
-  const run = loader(holder, 'usage', (signal) => whileBusy(refresh, () => culvert.get('/admin/v1/metrics', signal)), (m) => {
+  const run = loader(holder, 'usage', (signal) => whileBusy(refresh, async () => {
+    const [m, registered] = await Promise.all([
+      culvert.get('/admin/v1/metrics', signal),
+      // The registered count is optional: a failed health fetch must not hide usage.
+      culvert.get('/admin/v1/health', signal).catch(() => null),
+    ]);
+    return { m, registered };
+  }), ({ m, registered }) => {
     const lag = h('p', { class: 'muted small', text: `Estimates, not billing figures. They lag by up to ${duration(m.lagSeconds)}. Day: ${m.day} (UTC).` });
     holder.append(
       lag,
-      statGrid([stat('Relayed requests', num(m.requests)), stat('Data', bytes(m.bytes)), stat('Active time', duration(m.activeSeconds))], 3),
+      statGrid([
+        stat('Instances registered', num(registered?.instancesTotal), registered ? undefined : 'Could not be loaded'),
+        stat('Relayed requests', num(m.requests)), stat('Data', bytes(m.bytes)), stat('Active time', duration(m.activeSeconds)),
+      ], 4),
       card('Daily caps', h('div', { class: 'caps' }, m.caps.map(capRow))),
       card('Busiest instances today',
         callout('The relay has no instance list. Only the 20 busiest instances show here. To open any other instance, paste its token hash on the Instance tab.'),
@@ -60,9 +70,10 @@ function health(body) {
     holder.append(
       h('p', { class: 'muted small', text: `Day ${d.day} (UTC). Version ${d.version}, ${d.environment}. Counts lag slightly behind the relay.` }),
       statGrid([
-        stat('Instances seen', num(d.instancesSeenToday)), stat('Instances with traffic', num(d.instancesWithTrafficToday)),
+        stat('Instances registered', num(d.instancesTotal)), stat('Instances seen', num(d.instancesSeenToday)),
+        stat('Instances with traffic', num(d.instancesWithTrafficToday)),
         stat('Listener requests', num(d.listenerRequestsToday), 'Relayed plus refused (offline, limited)'),
-      ], 3),
+      ], 4),
       card('Errors today',
         h('p', { class: 'muted small', text: 'Only requests that reached a Durable Object are counted. Percent is of listener requests.' }),
         classes.length ? dataTable([
