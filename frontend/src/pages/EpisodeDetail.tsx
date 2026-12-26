@@ -58,7 +58,7 @@ import CollapsibleSection from '../components/CollapsibleSection';
 import TranscriptViewer from '../components/TranscriptViewer';
 import CueDetectionsSection from '../components/CueDetectionsSection';
 import CueCandidatesSection from '../components/CueCandidatesSection';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { useSyncFromQuery } from '../hooks/useSyncFromQuery';
 import { useUrlParams } from '../hooks/useUrlParams';
 import { formatStorage, formatDuration, formatTokenRange } from './settings/settingsUtils';
@@ -477,10 +477,7 @@ function EpisodeDetail() {
   // (issue #563). Independent of showEditor/AdEditor state.
   const [reviewMarker, setReviewMarker] = useState<{ segment: AdSegment; key: string; fromHeld: boolean } | null>(null);
   const [savedScrollY, setSavedScrollY] = useState<number | null>(null);
-  const [reviewMode, setReviewMode] = useLocalStorageState<'processed' | 'original'>(
-    'ad-editor-review-mode',
-    'processed',
-  );
+  const [reviewMode, setReviewMode] = useUiPref('adEditorReviewMode');
   // When a "Confirm & Recut" action fires, this flag signals the correctionMutation
   // onSuccess to chain a recut immediately after the correction is stored.
   const pendingRecutRef = useRef(false);

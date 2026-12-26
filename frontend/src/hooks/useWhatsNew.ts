@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getChangelog, getHealth, getSettings } from '../api/settings';
-import { useLocalStorageState } from './useLocalStorageState';
-
-export const WHATS_NEW_SEEN_KEY = 'whatsNewSeenVersion';
+import { useUiPref } from '../utils/uiPrefs';
 
 /** Opens the changelog once per browser after the app version changes, or on its first load. */
 export function useWhatsNew(enabled: boolean) {
-  const [seen, setSeen] = useLocalStorageState(WHATS_NEW_SEEN_KEY, '');
+  const [seen, setSeen] = useUiPref('whatsNewSeenVersion');
   const [closed, setClosed] = useState(false);
   const health = useQuery({
     queryKey: ['health'],

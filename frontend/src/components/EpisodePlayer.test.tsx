@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EpisodePlayer from './EpisodePlayer';
-import { RATE_STORAGE_KEY } from '../hooks/useEpisodePlayer';
+vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
+import { getUiPrefs, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
 
 const CHAPTERS = {
   version: '1.2.0',
@@ -43,6 +44,7 @@ function ready(container: HTMLElement, at = 0) {
 beforeEach(() => {
   paused = true;
   localStorage.clear();
+  reloadUiPrefsFromStorage();
   play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     paused = false;
     fireEvent.play(this);
@@ -113,7 +115,7 @@ describe('EpisodePlayer', () => {
     fireEvent.click(speed());
     expect(speed().textContent).toContain('1.25x');
     expect(audio.playbackRate).toBe(1.25);
-    expect(localStorage.getItem(RATE_STORAGE_KEY)).toBe('1.25');
+    expect(getUiPrefs().playbackRate).toBe(1.25);
     for (let i = 0; i < 4; i++) fireEvent.click(speed());
     expect(speed().textContent).toContain('0.8x');
     fireEvent.click(speed());
@@ -121,7 +123,7 @@ describe('EpisodePlayer', () => {
   });
 
   it('starts at the stored speed', () => {
-    localStorage.setItem(RATE_STORAGE_KEY, '2');
+    setUiPref('playbackRate', 2);
     render(<EpisodePlayer src="/a.mp3" />);
     expect(screen.getByRole('button', { name: 'Playback speed 2x' })).toBeTruthy();
   });

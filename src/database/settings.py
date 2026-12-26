@@ -1354,6 +1354,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='auto', seeded=True,
         payload_key='weekStart', validator=_one_of(*WEEK_START_VALUES)),
 
+    # Web UI preferences: JSON object holding only the keys set explicitly (see ui_preferences.py).
+    # Read and written through /settings/preferences, so it has no payload_key.
+    'ui_preferences': SettingSpec(default='{}', resettable=False, payload_factory=dict),
+
     # Notifications
     # IANA zone for timestamp_local in webhook/email payloads: the container TZ
     # when valid, else UTC with a warning (notifications are never rejected).

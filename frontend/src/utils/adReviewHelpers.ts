@@ -4,7 +4,6 @@ import type { KeyboardEvent } from 'react';
 // here keeps the modal focused on composition and lets us unit-test the
 // pure pieces without mounting React.
 
-const PLAY_WHILE_DRAG_KEY = 'minuspod.adInbox.playWhileDragging';
 
 const INT_PART = /^\d+$/;
 const LAST_PART = /^\d+(\.\d+)?$/;
@@ -89,19 +88,3 @@ export const timeInputKeyDown =
       (e.target as HTMLInputElement).blur();
     }
   };
-
-export function loadPlayWhileDragging(): boolean {
-  try {
-    return localStorage.getItem(PLAY_WHILE_DRAG_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function savePlayWhileDragging(v: boolean) {
-  try {
-    localStorage.setItem(PLAY_WHILE_DRAG_KEY, v ? '1' : '0');
-  } catch {
-    /* private mode etc */
-  }
-}

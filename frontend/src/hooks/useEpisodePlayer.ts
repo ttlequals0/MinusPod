@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
-import { useLocalStorageState } from './useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { apiRequest } from '../api/client';
 
 interface PlayerChapter {
@@ -8,7 +8,6 @@ interface PlayerChapter {
 }
 
 const SPEED_PRESETS = [1, 1.25, 1.5, 1.75, 2, 0.8] as const;
-export const RATE_STORAGE_KEY = 'minuspod.playbackRate';
 export const SKIP_BACK_SECONDS = 15;
 export const SKIP_FORWARD_SECONDS = 30;
 const NO_CHAPTERS: PlayerChapter[] = [];
@@ -67,7 +66,7 @@ export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, c
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [storedRate, setStoredRate] = useLocalStorageState<number>(RATE_STORAGE_KEY, 1);
+  const [storedRate, setStoredRate] = useUiPref('playbackRate');
   const rate = validRate(storedRate);
   const [loaded, setLoaded] = useState<{ url: string; list: PlayerChapter[]; failed?: boolean } | null>(null);
   const [chapterAttempt, setChapterAttempt] = useState(0);

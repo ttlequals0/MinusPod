@@ -9,7 +9,7 @@ import { SkeletonRows } from './Skeleton';
 import { formatTimestamp } from '../utils/format';
 import { parseTimeInput } from '../utils/adReviewHelpers';
 import { usePagedList } from '../hooks/usePagedList';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { useTransientState } from '../hooks/useTransientState';
 import SegmentedToggle from './SegmentedToggle';
 import { groupParagraphs } from '../utils/transcriptParagraphs';
@@ -18,16 +18,12 @@ import { focusRing, inputBase, invalidField, selectBase, filterLabel, filterCont
 import { badgeBase, tint } from './badgeStyles';
 
 type Source = 'original' | 'processed';
-type View = 'paragraphs' | 'lines';
 
-const VIEW_KEY = 'minuspod.transcript.view';
 const VIEW_OPTIONS = [
   { value: 'paragraphs', label: 'Paragraphs' },
   { value: 'lines', label: 'Lines' },
 ] as const;
 
-type Context = 0 | 1 | 3;
-const CONTEXT_KEY = 'minuspod.transcript.context';
 const CONTEXT_OPTIONS = [
   { value: 0, label: 'None' },
   { value: 1, label: '1' },
@@ -38,22 +34,6 @@ const FLASH_MS = 1500;
 interface Flash {
   seg: OriginalSegment;
   block: 'start' | 'center';
-}
-
-function readView(): View {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'lines' ? 'lines' : 'paragraphs';
-  } catch {
-    return 'paragraphs';
-  }
-}
-
-function writeView(v: View) {
-  try {
-    localStorage.setItem(VIEW_KEY, v);
-  } catch {
-    // storage unavailable: the choice lasts for this session only
-  }
 }
 
 interface Props {
@@ -189,8 +169,8 @@ function TranscriptViewer({ slug, episodeId, episode, focusTime }: Props) {
   const [startText, setStartText] = useState('');
   const [endText, setEndText] = useState('');
   const [highlight, setHighlight] = useState(false);
-  const [view, setView] = useState<View>(readView);
-  const [context, setContext] = useLocalStorageState<Context>(CONTEXT_KEY, 0);
+  const [view, setView] = useUiPref('transcriptView');
+  const [context, setContext] = useUiPref('transcriptContext');
   const [showAll, setShowAll] = useState(false);
   const [cursorSeg, setCursorSeg] = useState<OriginalSegment | null>(null);
   const [flash, setFlash] = useTransientState<Flash | null>(null, FLASH_MS);
@@ -454,7 +434,7 @@ function TranscriptViewer({ slug, episodeId, episode, focusTime }: Props) {
               tall
               options={VIEW_OPTIONS}
               value={view}
-              onChange={(v) => { writeView(v); setView(v); reset(); }}
+              onChange={(v) => { setView(v); reset(); }}
               ariaLabel="Transcript view"
             />
           </div>

@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router';
 import Dashboard from './Dashboard';
 import { useQuickSearchHotkey } from '../components/QuickSearch';
 import type { Feed, EpisodeSummary } from '../api/types';
+import { getUiPrefs, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
 
 // A different title than the search fixture below, so grid and results
 // panel text never collide in a getByText query.
@@ -99,6 +100,13 @@ const mockSearch = vi.fn();
 vi.mock('../api/search', () => ({
   search: (...a: unknown[]) => mockSearch(...a),
 }));
+
+vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
+
+function resetPrefs() {
+  localStorage.clear();
+  reloadUiPrefsFromStorage();
+}
 
 const mockNavigate = vi.fn();
 vi.mock('react-router', async (importOriginal) => ({
@@ -260,10 +268,10 @@ describe('Dashboard OPML export', () => {
 describe('Dashboard mobile view menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.removeItem('dashboardView');
+    resetPrefs();
   });
 
-  afterEach(() => localStorage.removeItem('dashboardView'));
+  afterEach(resetPrefs);
 
   it('switches and persists the selected dashboard view', async () => {
     renderDashboard();
@@ -275,17 +283,17 @@ describe('Dashboard mobile view menu', () => {
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Episodes' }));
 
     expect(screen.getByRole('button', { name: 'View by Episodes' })).toBeDefined();
-    await waitFor(() => expect(localStorage.getItem('dashboardView')).toBe('"episodes"'));
+    await waitFor(() => expect(getUiPrefs().dashboardView).toBe('episodes'));
     await userEvent.click(screen.getByRole('button', { name: 'View by Episodes' }));
     expect(screen.getByRole('menuitemradio', { name: 'Episodes' }).getAttribute('aria-checked')).toBe('true');
   });
 });
 
 describe('Dashboard loading state', () => {
-  afterEach(() => localStorage.removeItem('dashboardViewMode'));
+  afterEach(resetPrefs);
 
   it('shows a card-grid skeleton in grid view, not a page spinner', () => {
-    localStorage.setItem('dashboardViewMode', JSON.stringify('grid'));
+    setUiPref('dashboardViewMode', 'grid');
     mockFeedsQueryFn.mockReturnValueOnce(new Promise<never>(() => {}));
     renderDashboard();
     expect(screen.getByTestId('skeleton-stat-cards')).toBeDefined();
@@ -293,7 +301,7 @@ describe('Dashboard loading state', () => {
   });
 
   it('shows a list skeleton when the persisted view mode is list', () => {
-    localStorage.setItem('dashboardViewMode', JSON.stringify('list'));
+    setUiPref('dashboardViewMode', 'list');
     mockFeedsQueryFn.mockReturnValueOnce(new Promise<never>(() => {}));
     renderDashboard();
     expect(screen.getByTestId('skeleton-rows')).toBeDefined();
@@ -303,9 +311,7 @@ describe('Dashboard loading state', () => {
 
 describe('Dashboard Episodes view', () => {
   afterEach(() => {
-    localStorage.removeItem('dashboardView');
-    localStorage.removeItem('dashboardSortBy');
-    localStorage.removeItem('dashboardEpisodesPerPodcast');
+    resetPrefs();
   });
 
   it('groups by podcast at the default cap and excludes the Recents pseudo-feed', async () => {
@@ -369,7 +375,7 @@ describe('Dashboard Episodes view', () => {
     expect(headings.map((h) => h.textContent)).toEqual(['Zulu Show', 'Alpha Show']);
 
     await userEvent.click(screen.getByRole('button', { name: 'Feeds' }));
-    expect(JSON.parse(localStorage.getItem('dashboardSortBy') ?? '""')).toBe('title');
+    expect(getUiPrefs().dashboardSortBy).toBe('title');
   });
 });
 
@@ -381,8 +387,7 @@ describe('Dashboard feed pagination', () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem('dashboardView');
-    localStorage.removeItem('dashboardSortBy');
+    resetPrefs();
     feedsQueryParams.length = 0;
   });
 
@@ -430,8 +435,7 @@ describe('Dashboard episodes view: list continuity', () => {
   const episodesResponse = page([ZULU_FEED, ALPHA_FEED, RECENTS_FEED]);
 
   afterEach(() => {
-    localStorage.removeItem('dashboardView');
-    localStorage.removeItem('dashboardEpisodesPerPodcast');
+    resetPrefs();
     mockEpisodesQueryFn.mockImplementation(async () => episodesResponse);
   });
 
@@ -456,8 +460,7 @@ describe('Dashboard episodes view: list continuity', () => {
 
 describe('Dashboard toolbar heights', () => {
   afterEach(() => {
-    localStorage.removeItem('dashboardView');
-    localStorage.removeItem('dashboardEpisodesPerPodcast');
+    resetPrefs();
   });
 
   it('sizes the Feeds/Episodes switch like the buttons beside it', async () => {
@@ -521,7 +524,7 @@ describe('Dashboard page in the URL', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     feedsQueryParams.length = 0;
-    localStorage.removeItem('dashboardView');
+    resetPrefs();
     mockFeedsQueryFn.mockImplementation(async () => ({ ...page([FEED]), total: 48, totalPages: 2 }));
   });
 

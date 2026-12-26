@@ -13339,6 +13339,53 @@ paths:
           description: Error "configured" when an ID is already stored, or "provider_crypto_unavailable" when secret encryption is unavailable
         '429':
           $ref: '#/components/responses/RateLimited'
+  /settings/preferences:
+    get:
+      tags:
+        - Settings
+      summary: Get the web UI preferences
+      description: >-
+        Preferences the web UI keeps on the server so they follow the user to another browser:
+        theme, playback rate, transcript view and dashboard layout, and dismissed banners. Every
+        key is returned, with its default when it has not been set.
+      operationId: getUiPreferences
+      responses:
+        '200':
+          description: Effective preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UiPreferencesResponse'
+    put:
+      tags:
+        - Settings
+      summary: Update the web UI preferences
+      description: >-
+        Accepts any subset of the keys. Every value is validated before any is written. null
+        resets a key to its default. Returns 400 naming the key for an unknown key, a wrong type
+        or a value outside the allowed set.
+      operationId: updateUiPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UiPreferences'
+            example:
+              theme: dark
+              playbackRate: 1.5
+      responses:
+        '200':
+          description: Effective preferences after the update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UiPreferencesResponse'
+        '400':
+          description: A key or value is invalid; the error names the key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /settings/gpodder:
     get:
       tags:
@@ -17769,6 +17816,30 @@ components:
           type: integer
         updatedAt:
           type: [string, 'null']
+    UiPreferences:
+      type: object
+      additionalProperties: false
+      properties:
+        theme: { type: [string, 'null'], enum: [light, dark, system, null], default: system }
+        themeId: { type: [string, 'null'], minLength: 1, maxLength: 40, default: ayu }
+        playbackRate: { type: [number, 'null'], enum: [0.8, 1, 1.25, 1.5, 1.75, 2, null], default: 1 }
+        transcriptView: { type: [string, 'null'], enum: [paragraphs, lines, null], default: paragraphs }
+        transcriptContext: { type: [integer, 'null'], enum: [0, 1, 3, null], default: 0 }
+        adInboxPlayWhileDragging: { type: [boolean, 'null'], default: false }
+        adEditorReviewMode: { type: [string, 'null'], enum: [processed, original, null], default: processed }
+        dashboardViewMode: { type: [string, 'null'], enum: [grid, list, null], default: grid }
+        dashboardView: { type: [string, 'null'], enum: [podcasts, episodes, null], default: podcasts }
+        dashboardEpisodesPerPodcast: { type: [integer, 'null'], minimum: 1, maximum: 10, default: 3 }
+        dashboardSortBy: { type: [string, 'null'], enum: [recent, title, null], default: recent }
+        updateBannerDismissedVersion: { type: [string, 'null'], maxLength: 40, default: '' }
+        whatsNewSeenVersion: { type: [string, 'null'], maxLength: 40, default: '' }
+        patternServerHoldDismissed: { type: [string, 'null'], maxLength: 64, default: '' }
+    UiPreferencesResponse:
+      type: object
+      required: [preferences]
+      properties:
+        preferences:
+          $ref: '#/components/schemas/UiPreferences'
     GpodderSettingsUpdate:
       type: object
       properties:

@@ -3,10 +3,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UpdateBanner from './UpdateBanner';
+import { getUiPrefs, reloadUiPrefsFromStorage } from '../utils/uiPrefs';
 
 const mockGetStatus = vi.fn();
 const mockGetSettings = vi.fn();
 
+vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
 vi.mock('../api/updates', () => ({
   getUpdateStatus: () => mockGetStatus(),
   getUpdateCheckSettings: () => mockGetSettings(),
@@ -32,6 +34,7 @@ function renderBanner() {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  reloadUiPrefsFromStorage();
   mockGetSettings.mockResolvedValue({ enabled: true, channel: 'stable' });
 });
 
@@ -72,7 +75,7 @@ describe('UpdateBanner', () => {
     renderBanner();
     await userEvent.click(await screen.findByRole('button', { name: /dismiss/i }));
     expect(screen.queryByText(/2\.75\.0 is available/i)).toBeNull();
-    expect(JSON.parse(localStorage.getItem('update-banner-dismissed') ?? '""')).toBe('2.75.0');
+    expect(getUiPrefs().updateBannerDismissedVersion).toBe('2.75.0');
   });
 
   it('does not query when the daily check is disabled', async () => {

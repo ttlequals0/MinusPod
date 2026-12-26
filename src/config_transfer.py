@@ -42,6 +42,7 @@ from db_backup_service import (
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
+import ui_preferences
 from sync_common import field_error
 from systemone.tuning import (
     LEGACY_REVIEW_FIELDS, SystemOneSettingsError, drop_legacy_review_fields, merge_profile,
@@ -136,6 +137,7 @@ STRUCTURED_SETTING_TYPES = {
     'segment_override_actions': dict,
     'community_sync_categories': list,
     'webhooks': list,
+    'ui_preferences': dict,
     **{key: dict for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()},
 }
 
@@ -687,6 +689,11 @@ def _validate_setting_value(key, value):
         raise ConfigTransferError(f'{key} must be a {STRUCTURED_SETTING_TYPES[key].__name__}')
     if key == 'segment_override_actions':
         _validate_segment_override_actions_setting(value)
+    if key == 'ui_preferences':
+        try:
+            ui_preferences.validate_changes(value)
+        except ValueError as exc:
+            raise ConfigTransferError(f'ui_preferences: {exc}') from None
     if spec:
         if spec.payload_factory:
             contract = spec.payload_factory()

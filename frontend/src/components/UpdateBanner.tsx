@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { getUpdateCheckSettings, getUpdateStatus } from '../api/updates';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { focusRing } from './fieldStyles';
 
 export default function UpdateBanner() {
-  const [dismissed, setDismissed] = useLocalStorageState<string>('update-banner-dismissed', '');
+  const [dismissed, setDismissed] = useUiPref('updateBannerDismissedVersion');
   const { data: settings } = useQuery({
     queryKey: ['update-check-settings'],
     queryFn: getUpdateCheckSettings,
