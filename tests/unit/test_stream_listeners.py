@@ -204,7 +204,7 @@ def test_a_paused_stream_is_resumed_the_moment_bytes_run_out(temp_db, temp_dir, 
     out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused', 'done': False})
     calls = []
 
-    def resume(db, storage, slug, episode_id, *, relay, source):
+    def resume(db, storage, slug, episode_id, *, relay, source, allow_start):
         calls.append((relay, source, clock.monotonic()))
         streaming_jit._update_manifest(manifest, state='done', done=True)
         return 'started'

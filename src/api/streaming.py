@@ -35,6 +35,9 @@ def streaming_audio_route(slug: str, episode_id: str):
     Once the run's cut is published, the streamed file exactly duplicates
     the published audio and is removed at publish; the route then serves the
     published file, so stream URLs keep working.
+
+    Operator-only: no feed key, user-agent or approval gate applies and a resume is always
+    permitted; eligibility, the feed filters and the episode-state checks still apply.
     """
     import re
 

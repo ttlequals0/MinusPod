@@ -36,21 +36,24 @@ try:
 except ImportError:
     fcntl = None
 
+import episode_gate
 import run_context
 from cancel import STOP_EXCEPTIONS, ProcessingCancelled, _check_cancel
 from transcriber import common
 from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, LANE_STREAM,
                     PROCESSING_MODE_PASSTHROUGH, REPROCESS_MODE_STREAMING,
+                    episode_matches_feed_filters,
                     STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
                     resolve_env_backed_default, resolve_processing_mode,
                     resolve_stream_slots)
-from database.podcasts import is_youtube_feed
+from database.podcasts import has_upstream_audio, is_youtube_feed
 from processing_queue import ProcessingQueue, is_processing_paused
 from utils.subprocess_registry import tracked_popen, tracked_run
 from database.queue import compute_queue_priority
 from database.stream_listeners import LISTENER_LIVE_SECONDS
 from utils.time import parse_iso_utc, utc_now_iso
 from utils.constants import REPROCESS_SOURCE_JIT, EpisodeStatus
+from utils.episode_paths import published_episode_version
 
 logger = logging.getLogger('podcast.streaming')
 
@@ -108,12 +111,52 @@ def streaming_enabled(db) -> bool:
 
 
 def stream_eligible(db, podcast, episode, *, relay) -> bool:
-    """Whether this episode may be streamed: the one check every serving path uses."""
+    """Whether this episode may be streamed: the one check every serving path uses.
+
+    A feed-filtered episode of an upstream feed is served as the original, never streamed.
+    """
     return (not relay
             and streaming_enabled(db)
             and resolve_stream_slots(db) > 0
             and not is_youtube_feed(podcast)
-            and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH)
+            and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH
+            and not (has_upstream_audio(podcast)
+                     and episode_matches_feed_filters(episode or {}, podcast)))
+
+
+def _published_exists(storage, slug, episode_id, episode):
+    version = published_episode_version(episode)
+    return (version is not None
+            and storage.get_episode_path(slug, episode_id, version=version).exists())
+
+
+def episode_may_stream(db, storage, slug, episode_id):
+    """False once the episode has moved on: published, awaiting approval or permanently failed."""
+    episode = db.get_episode(slug, episode_id)
+    if not episode:
+        return True
+    published = (episode.get('status') == EpisodeStatus.PROCESSED
+                 and _published_exists(storage, slug, episode_id, episode))
+    return episode_gate.start_refusal(episode, published_exists=published) is None
+
+
+def retire_manifest(storage, slug, episode_id, *, published):
+    """A normal run ended: a waiting or paused stream can no longer be resumed."""
+    try:
+        _, manifest_path = stream_paths(storage, slug, episode_id)
+        if not os.path.exists(manifest_path):
+            return
+        with _manifest_lock(manifest_path):
+            manifest = _read_manifest(manifest_path)
+            if manifest.get('state') not in ('waiting', 'paused'):
+                return
+            if published:
+                manifest.update(state='done', done=True)
+            else:
+                manifest.update(state='error', error='the full processing run failed')
+            _write_manifest(manifest_path, manifest)
+    except Exception as e:
+        logger.warning(f"[{slug}:{episode_id}] Could not retire the stream manifest: {e}")
 
 
 def stream_admission_block(db) -> str | None:
@@ -1310,18 +1353,22 @@ def _start_source(db, slug, episode):
     }
 
 
-def request_stream_start(db, storage, slug, episode_id, *, relay, source=None):
+def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, allow_start=True):
     """Stamp, admit and start a stream run, or hand it to the leader worker.
 
     Returns 'started', 'queued' (the leader picks it up), 'running' (one already runs), or None when
     refused. ``source`` carries the feed lookup's fields; without it they come from the stored rows.
+    ``allow_start`` is false for a public caller who may not start processing. The episode row is
+    re-read here, so a hold that outlived an approval, a publish or a failure cannot start a run.
     """
     from main_app import status_service  # deferred: importing main_app builds the app
     from main_app.processing import start_background_processing
 
     podcast = db.get_podcast_by_slug(slug)
     episode = db.get_episode(slug, episode_id)
-    if episode is None or not stream_eligible(db, podcast, episode, relay=relay):
+    if (episode is None or not allow_start
+            or not stream_eligible(db, podcast, episode, relay=relay)
+            or not episode_may_stream(db, storage, slug, episode_id)):
         return None
     previous = episode.get('reprocess_mode')
     _, manifest_path = stream_paths(storage, slug, episode_id)
@@ -1333,6 +1380,8 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None):
         return None
     if stream_running(slug, episode_id):
         return 'running'
+    if ProcessingQueue().is_processing(slug, episode_id):
+        return None
     if stream_admission_block(db) is not None:
         return None
     source = source or _start_source(db, slug, episode)
@@ -1406,13 +1455,15 @@ def _resume_wanted(manifest, size, off):
 
 
 def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
-                          declared_size=None, relay=False, start_source=None):
+                          declared_size=None, relay=False, start_source=None, may_start=None):
     """Tail the streamed cut file between ``start`` and ``end`` inclusive.
 
     The generator keeps a listener row in the database: the byte it needs next paces the run in
     whichever worker holds it, and a client that stops reading for LISTENER_STALL_SECONDS has its
     response closed (a paused player keeps the connection open without reading). When it needs
-    bytes a waiting or paused stream does not have, it asks for the run to resume.
+    bytes a waiting or paused stream does not have, it asks for the run to resume, unless
+    ``may_start`` (read at each ask) says the caller may not start processing. It ends once the
+    episode can no longer be streamed, after the bytes that exist.
     """
     if end is None and isinstance(declared_size, int) and declared_size > 0:
         end = declared_size - 1
@@ -1424,6 +1475,8 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
     listener_id = uuid.uuid4().hex
     last_beat = time.monotonic()
     last_ask = None
+    last_check = None
+    streamable = True
 
     def beat(force=False):
         nonlocal last_beat
@@ -1473,15 +1526,22 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
                         return
                 if not manifest.get('done'):
                     now = time.monotonic()
+                    if last_check is None or now - last_check >= LISTENER_HEARTBEAT_SECONDS:
+                        last_check = now
+                        streamable = episode_may_stream(db, storage, slug, episode_id)
+                    if not streamable and off >= size:
+                        return
                     if _resume_wanted(manifest, size, off):
                         if last_ask is None or now - last_ask >= RESUME_ASK_SECONDS:
                             last_ask = now
                             if not stream_in_flight(db, slug, episode_id):
+                                allowed = may_start() if may_start is not None else True
                                 refused = request_stream_start(
-                                    db, storage, slug, episode_id,
-                                    relay=relay, source=start_source) is None
+                                    db, storage, slug, episode_id, relay=relay,
+                                    source=start_source, allow_start=allowed) is None
                                 # A reader on a paused stream gets what exists, never a dead wait.
-                                if refused and manifest.get('state') == 'paused':
+                                if refused and (manifest.get('state') == 'paused'
+                                                or (not allowed and off >= size)):
                                     return
                     elif (manifest.get('error') and off >= size
                             and not stream_in_flight(db, slug, episode_id)):
