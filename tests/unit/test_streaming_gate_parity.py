@@ -237,7 +237,7 @@ def test_a_running_stream_is_still_joined_by_a_request_that_may_not_start_proces
 
 def test_a_stream_that_appears_before_the_queue_busy_answer_is_joined():
     _setup()
-    real = streaming_jit.serve_facts
+    real = streaming_jit.decide_serve
     calls = []
 
     def facts(*args, **kwargs):
@@ -246,7 +246,7 @@ def test_a_stream_that_appears_before_the_queue_busy_answer_is_joined():
             _queued_stream()
         return real(*args, **kwargs)
 
-    with patch('streaming_jit.serve_facts', side_effect=facts), \
+    with patch('streaming_jit.decide_serve', side_effect=facts), \
          patch('main_app.routes._stream_hold_response', return_value=app.response_class('held')) as hold:
         response, data, start, _, _ = _request()
     assert len(calls) == 2

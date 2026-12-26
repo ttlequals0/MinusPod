@@ -1,7 +1,6 @@
 """Stream runs mixin: one row per episode's stream, and the atomic transitions between its states."""
 import json
 
-from database.episodes import normalize_published_at
 from database.error_text import redact_error
 from utils.constants import EpisodeStatus
 
@@ -10,11 +9,15 @@ FINISHED_STATES = ('done', 'error', 'cancelled')
 UNFINISHED_STATES = ('error', 'cancelled')
 # States a new run continues from; a crash leaves 'streaming'.
 RESUMABLE_STATES = ('streaming', 'waiting', 'paused')
+# A stopped stream a listener or its normal run can still pick up.
+PARKED_STATES = ('waiting', 'paused')
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 _PODCAST_ID = "(SELECT id FROM podcasts WHERE slug = ?)"
+_INSERT_RUN = ("INSERT OR IGNORE INTO stream_runs (podcast_id, episode_id, state, started_at) "  # noqa: S608
+               f"SELECT id, ?, 'fetching', {_NOW} FROM podcasts WHERE slug = ?")
 _UPDATABLE = frozenset({
-    'declared_size', 'source_length', 'duration_seconds', 'stream_format', 'idle_since', 'emitted_bytes',
+    'declared_size', 'source_length', 'duration_seconds', 'stream_format', 'idle_since',
     'output_seconds', 'ads_removed', 'ads_seconds', 'error', 'retired', 'no_resume',
 })
 
@@ -35,12 +38,12 @@ class StreamRunMixin:
             "WHERE p.slug = ? AND sr.episode_id = ?", (slug, episode_id)).fetchone()
         return _decode(row) if row else None
 
-    def get_stream_hold_state(self, slug: str, episode_id: str) -> tuple | None:
-        """The narrow row a held response polls: (updated_at, state, retired, no_resume, error, stream_format JSON)."""
+    def get_stream_hold_state(self, slug: str, episode_id: str) -> dict | None:
+        """The narrow row a held response polls, decoded as get_stream_run does."""
         row = self.get_connection().execute(
             "SELECT updated_at, state, retired, no_resume, error, stream_format FROM stream_runs "  # noqa: S608
             f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?", (slug, episode_id)).fetchone()
-        return tuple(row) if row else None
+        return _decode(row) if row else None
 
     def delete_stream_runs(self, slug: str, episode_ids: list[str]) -> None:
         if not episode_ids:
@@ -129,11 +132,9 @@ class StreamRunMixin:
     def begin_stream_run(self, slug: str, episode_id: str, *, resuming: bool, prior_status: str) -> None:
         """A stream run starts: the row goes to 'fetching' and the episode to 'processing'."""
         with self.transaction(immediate=True) as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO stream_runs (podcast_id, episode_id, state, started_at) "  # noqa: S608
-                f"SELECT id, ?, 'fetching', {_NOW} FROM podcasts WHERE slug = ?", (episode_id, slug))
+            conn.execute(_INSERT_RUN, (episode_id, slug))
             keep = "" if resuming else (
-                ", prior_status = ?, emitted_bytes = 0, output_seconds = NULL, ads_removed = NULL, "
+                ", prior_status = ?, output_seconds = NULL, ads_removed = NULL, "
                 "ads_seconds = NULL, stream_format = NULL")
             conn.execute(
                 "UPDATE stream_runs SET state = 'fetching', error = NULL, ended_at = NULL, retired = 0, "  # noqa: S608
@@ -143,14 +144,14 @@ class StreamRunMixin:
             self.upsert_episode(slug, episode_id, commit=False, status=EpisodeStatus.PROCESSING.value)
 
     def record_stream_chunk(self, slug: str, episode_id: str, *, output_seconds: float, ads_removed: int,
-                            ads_seconds: float, emitted_bytes: int) -> None:
+                            ads_seconds: float) -> None:
         """A chunk is emitted: progress columns move and the stream is 'streaming'."""
         conn = self.get_connection()
         conn.execute(
             "UPDATE stream_runs SET state = 'streaming', output_seconds = ?, ads_removed = ?, "  # noqa: S608
-            f"ads_seconds = ?, emitted_bytes = ?, updated_at = {_NOW} "  # noqa: S608
+            f"ads_seconds = ?, updated_at = {_NOW} "  # noqa: S608
             f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?",
-            (output_seconds, ads_removed, ads_seconds, emitted_bytes, slug, episode_id))
+            (output_seconds, ads_removed, ads_seconds, slug, episode_id))
         conn.commit()
 
     def request_stream_run(self, slug: str, episode_id: str, *, requested_at: str, source: str) -> bool:
@@ -159,9 +160,7 @@ class StreamRunMixin:
         True when this call created the row.
         """
         with self.transaction(immediate=True) as conn:
-            cursor = conn.execute(
-                "INSERT OR IGNORE INTO stream_runs (podcast_id, episode_id, state, started_at) "  # noqa: S608
-                f"SELECT id, ?, 'fetching', {_NOW} FROM podcasts WHERE slug = ?", (episode_id, slug))
+            cursor = conn.execute(_INSERT_RUN, (episode_id, slug))
             self.upsert_episode(slug, episode_id, commit=False,
                                 reprocess_requested_at=requested_at, reprocess_source=source)
             return cursor.rowcount > 0
@@ -172,14 +171,13 @@ class StreamRunMixin:
             conn = self.get_connection()
             conn.execute(
                 f"DELETE FROM stream_runs WHERE podcast_id = {_PODCAST_ID} AND episode_id = ? "  # noqa: S608
-                "AND state = 'fetching' AND emitted_bytes = 0", (slug, episode_id))
+                "AND state = 'fetching' AND output_seconds IS NULL", (slug, episode_id))
             conn.commit()
 
     def conclude_stream_run(self, slug: str, episode_id: str, state: str, *, produced: bool,
                             priority: int, error: str | None = None, no_resume: bool = False,
                             ads_removed: int | None = None, ads_seconds: float | None = None) -> None:
-        """A stream ended ('done', 'paused' or 'error'): the episode becomes streamed (or is restored when nothing was
-        served) and its normal run is queued, all in one transaction."""
+        """A stream ended: the episode becomes streamed (or is restored when nothing was served) and its normal run is queued."""
         with self.transaction(immediate=True) as conn:
             row = conn.execute(
                 "SELECT prior_status FROM stream_runs "  # noqa: S608
@@ -196,14 +194,12 @@ class StreamRunMixin:
                 f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?", [*values, slug, episode_id])
             failure = {}
             if state == 'error':
-                conn.execute(
-                    "UPDATE episodes SET retry_count = COALESCE(retry_count, 0) + 1 "  # noqa: S608
-                    f"WHERE episode_id = ? AND podcast_id = {_PODCAST_ID}", (episode_id, slug))
+                self.bump_episode_retry_count_in(conn, slug, episode_id)
                 failure = {'error_message': error}
             self.upsert_episode(
                 slug, episode_id, commit=False,
                 status=EpisodeStatus.STREAMED.value if produced else prior, **failure)
-            self._queue_normal_run_in(conn, slug, episode_id, priority)
+            self.queue_normal_run_in(conn, slug, episode_id, priority)
 
     def enter_stream_waiting(self, slug: str, episode_id: str) -> None:
         """The run stops ahead of its listeners: the row waits, the queue row closes and the episode is streamed."""
@@ -212,10 +208,7 @@ class StreamRunMixin:
                 "UPDATE stream_runs SET state = 'waiting', error = NULL, idle_since = NULL, "  # noqa: S608
                 f"ended_at = {_NOW}, updated_at = {_NOW} "
                 f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?", (slug, episode_id))
-            conn.execute(
-                "UPDATE auto_process_queue SET status = 'completed', "  # noqa: S608
-                f"updated_at = {_NOW} WHERE podcast_id = {_PODCAST_ID} AND episode_id = ? "
-                "AND status IN ('pending', 'processing', 'failed')", (slug, episode_id))
+            self.close_queue_rows_for_episode_in(conn, slug, episode_id)
             self.upsert_episode(slug, episode_id, commit=False, status=EpisodeStatus.STREAMED.value)
 
     def stop_stream_run(self, slug: str, episode_id: str, state: str, error: str) -> None:
@@ -230,34 +223,13 @@ class StreamRunMixin:
     def retire_stream_run(self, slug: str, episode_id: str, *, published: bool) -> None:
         """A normal run ended: a waiting or paused stream can no longer resume, and a new one may start."""
         conn = self.get_connection()
+        end = "state = 'done'" if published else "state = 'error', error = 'the full processing run failed'"
+        where = f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ? AND state"
+        marks = ', '.join('?' for _ in PARKED_STATES)
         conn.execute(
-            "UPDATE stream_runs SET retired = 1, "  # noqa: S608
-            "state = CASE WHEN state IN ('waiting', 'paused') THEN ? ELSE state END, "
-            "error = CASE WHEN state IN ('waiting', 'paused') AND ? = 0 "
-            f"THEN 'the full processing run failed' ELSE error END, updated_at = {_NOW} "  # noqa: S608
-            f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?",
-            ('done' if published else 'error', int(published), slug, episode_id))
+            f"UPDATE stream_runs SET retired = 1, {end}, updated_at = {_NOW} {where} IN ({marks})",  # noqa: S608
+            (slug, episode_id, *PARKED_STATES))
+        conn.execute(
+            f"UPDATE stream_runs SET retired = 1, updated_at = {_NOW} {where} NOT IN ({marks})",  # noqa: S608
+            (slug, episode_id, *PARKED_STATES))
         conn.commit()
-
-    def _queue_normal_run_in(self, conn, slug: str, episode_id: str, priority: int) -> None:
-        """Queue the ordinary run that publishes the real file: reopen the claimed row, else insert a fresh one."""
-        reopened = conn.execute(
-            f"UPDATE auto_process_queue SET status = 'pending', lane = NULL, updated_at = {_NOW} "  # noqa: S608
-            f"WHERE episode_id = ? AND status = 'processing' AND podcast_id = {_PODCAST_ID}",
-            (episode_id, slug)).rowcount
-        if reopened:
-            return
-        conn.execute(
-            "DELETE FROM auto_process_queue WHERE episode_id = ? AND status IN ('completed', 'failed') "  # noqa: S608
-            f"AND podcast_id = {_PODCAST_ID}", (episode_id, slug))
-        episode = conn.execute(
-            "SELECT e.original_url, e.title, e.published_at, e.description, e.podcast_id FROM episodes e "  # noqa: S608
-            f"WHERE e.podcast_id = {_PODCAST_ID} AND e.episode_id = ?", (slug, episode_id)).fetchone()
-        if episode is None:
-            return
-        conn.execute(
-            "INSERT INTO auto_process_queue (podcast_id, episode_id, original_url, title, published_at, "
-            "description, priority) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET lane = NULL",
-            (episode['podcast_id'], episode_id, episode['original_url'] or '', episode['title'],
-             normalize_published_at(episode['published_at']), episode['description'], priority))

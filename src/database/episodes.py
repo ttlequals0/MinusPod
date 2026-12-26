@@ -616,13 +616,17 @@ class EpisodeMixin:
             (slug, episode_id)).fetchone()
         return dict(row) if row else None
 
-    def bump_episode_retry_count(self, slug: str, episode_id: str) -> None:
-        """Spend one retry atomically, as a failed run does."""
-        conn = self.get_connection()
+    def bump_episode_retry_count_in(self, conn, slug: str, episode_id: str) -> None:
+        """bump_episode_retry_count inside the caller's transaction."""
         conn.execute(
             "UPDATE episodes SET retry_count = COALESCE(retry_count, 0) + 1 "
             "WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
             (episode_id, slug))
+
+    def bump_episode_retry_count(self, slug: str, episode_id: str) -> None:
+        """Spend one retry atomically, as a failed run does."""
+        conn = self.get_connection()
+        self.bump_episode_retry_count_in(conn, slug, episode_id)
         conn.commit()
 
     def claim_chapters_regen(self, slug: str, episode_id: str) -> str | None:

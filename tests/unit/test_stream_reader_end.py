@@ -95,10 +95,10 @@ def test_a_release_turns_the_row_ordinary_and_drops_the_stream_row_that_never_st
 
 def test_a_release_keeps_the_stream_row_of_a_stream_that_has_output():
     _stream_row_episode()
-    db.update_stream_run(SLUG, EPISODE, emitted_bytes=10)
+    db.update_stream_run(SLUG, EPISODE, output_seconds=10.0)
     db.set_setting('stream_slots', '0')
     assert streaming_jit.release_unrunnable_streams(db) == 1
-    assert db.get_stream_run(SLUG, EPISODE)['emitted_bytes'] == 10
+    assert db.get_stream_run(SLUG, EPISODE)['output_seconds'] == 10.0
 
 
 def test_settings_put_with_no_slots_releases_the_stream_row_and_leaves_a_normal_run_queued():

@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import episode_gate
@@ -33,7 +34,7 @@ from utils.safe_http import stream_to_file_capped
 from utils.subprocess_registry import tracked_popen, tracked_run
 from database.queue import compute_queue_priority
 from database.stream_listeners import LISTENER_LIVE_SECONDS
-from database.stream_runs import FINISHED_STATES, RESUMABLE_STATES, UNFINISHED_STATES
+from database.stream_runs import FINISHED_STATES, PARKED_STATES, RESUMABLE_STATES, UNFINISHED_STATES
 from utils.time import parse_iso_utc, utc_now_iso
 from utils.constants import REPROCESS_SOURCE_JIT, EpisodeStatus
 from utils.episode_paths import published_episode_version
@@ -150,10 +151,14 @@ def keeps_preview(storage, db, slug, episode_id):
     return servable_stream_run(storage, db, slug, episode_id, episode) is not None
 
 
-# What serve_decision tells the route to do with a request.
+# What the serve decision tells the route to do with a request.
 SERVE_HOLD = 'hold'      # serve the preview, or join the stream in flight, holding the connection
 SERVE_START = 'start'    # a stream may be requested once the route's later gates pass
 SERVE_NONE = 'none'      # not a stream request
+
+
+def _always() -> bool:
+    return True
 
 
 @dataclass(frozen=True)
@@ -162,25 +167,28 @@ class ServeFacts:
     running: bool = False
     queued: bool = False
     preview_exists: bool = False
-    may_start: bool = True
+    may_start: Callable[[], bool] = _always  # called only when the decision depends on it
 
 
-def serve_facts(db, storage, slug, episode_id, podcast, episode, *, relay, head, may_start=True) -> ServeFacts:
-    """The request facts serve_decision needs; a HEAD never holds a response, so only a GET waits on the per-worker hold cap."""
+def decide_serve(db, storage, slug, episode_id, podcast, episode, *, relay, head, may_start) -> str:
+    """The one streaming decision of a request, gathering only the facts it needs; a HEAD never holds a response."""
     if not (stream_eligible(db, podcast, episode, relay=relay) and (head or holds_available(db))):
-        return ServeFacts(False)
-    return ServeFacts(True, running=stream_running(slug, episode_id),
-                      queued=db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM),
-                      preview_exists=_preview_file_exists(storage, slug, episode_id), may_start=may_start)
+        return SERVE_NONE
+    running = stream_running(slug, episode_id)
+    queued = not running and db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM)
+    status = (episode or {}).get('status')
+    wants_preview = status == EpisodeStatus.STREAMED or (status == EpisodeStatus.PROCESSING and not (running or queued))
+    facts = ServeFacts(True, running=running, queued=queued, may_start=may_start,
+                       preview_exists=wants_preview and _preview_file_exists(storage, slug, episode_id))
+    return serve_decision(episode, db.get_stream_run(slug, episode_id), facts)
 
 
 def serve_decision(episode, run, facts: ServeFacts) -> str:
     """What a request does with streaming, from the episode row, its stream row and the request facts.
 
     A streamed episode's preview is served until its normal run publishes; a processing one is held while its stream
-    runs, is queued or waits for a reader, or while its preview is still servable and not retired. Anywhere else a
-    stream may start, unless one is already in flight to join. A request that may not start processing joins
-    only a stream that is running or finished; one that is merely queued answers as with streaming off.
+    is in flight or its preview is servable and not retired. Elsewhere a stream starts unless one is in flight to
+    join; a request that may not start processing joins only a stream that is running or finished.
     """
     if not facts.eligible:
         return SERVE_NONE
@@ -196,7 +204,7 @@ def serve_decision(episode, run, facts: ServeFacts) -> str:
         return SERVE_NONE
     # A failed episode answers to its retry ladder before any stream starts or is joined.
     if in_flight and status != EpisodeStatus.FAILED:
-        return SERVE_HOLD if facts.may_start else SERVE_NONE
+        return SERVE_HOLD if facts.may_start() else SERVE_NONE
     return SERVE_START
 
 
@@ -849,10 +857,9 @@ def _conclude_stream(db, slug, episode_id, out_path, state, *, error=None, no_re
 
 
 def _begin_stream(db, slug, episode_id, out_path, manifest_path, episode_row):
-    """Resume from a crashed run's layout or start fresh, and mark the row 'fetching'.
+    """Resume from the layout file or start fresh, then mark the row 'fetching'; files first, so a crash leaves the row behind them.
 
-    Files first, row second: a crash between leaves a row behind its files, and the next run re-derives from the
-    layout file. Returns (run, resuming, chunks, emitted_bytes, stream_format).
+    Returns (run, resuming, chunks, emitted_bytes, stream_format).
     """
     run = db.get_stream_run(slug, episode_id) or {}
     chunks = _read_manifest(manifest_path).get('chunks')
@@ -1189,8 +1196,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
             # Layout first: a crash before the row update leaves the row one chunk behind, and a resume follows the layout.
             _write_manifest(manifest_path, {'chunks': done_chunks})
             db.record_stream_chunk(slug, episode_id, output_seconds=round(chunk_end, 1),
-                                   ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1),
-                                   emitted_bytes=emitted_bytes)
+                                   ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1))
             if duration:
                 status_service.update_job_stage(
                     slug, episode_id, 'transcribing', round(chunk_end / duration * 100, 1))
@@ -1298,7 +1304,7 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
     if episode.get('reprocess_mode'):
         return None
     # A streamed episode keeps its preview: only a waiting or paused stream resumes.
-    if episode.get('status') == EpisodeStatus.STREAMED and run_state not in ('waiting', 'paused'):
+    if episode.get('status') == EpisodeStatus.STREAMED and run_state not in PARKED_STATES:
         return None
     if stream_running(slug, episode_id):
         return 'running'
@@ -1364,14 +1370,14 @@ def _reader_can_wait(db, storage, slug, episode_id, relay, run):
         return True
     if not stream_eligible(db, db.get_podcast_by_slug(slug), episode, relay=relay):
         return False
-    return run.get('state') in ('waiting', 'paused') or stream_in_flight(db, slug, episode_id)
+    return run.get('state') in PARKED_STATES or stream_in_flight(db, slug, episode_id)
 
 
 def _resume_wanted(run, size, off):
     """Whether this reader needs a stream run: a paused stream out of bytes, or a waiting one nearly out."""
     state = run.get('state')
     if off >= size:
-        return state in ('waiting', 'paused')
+        return state in PARKED_STATES
     if state != 'waiting':
         return False
     fmt = run.get('stream_format') or {}
@@ -1460,7 +1466,7 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
     last_ask = None
     last_check = None
     streamable = True
-    run, run_sig = {}, None
+    run = {}
 
     def beat(force=False):
         nonlocal last_beat
@@ -1475,14 +1481,8 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                 logger.warning(f"[{slug}:{episode_id}] Could not record the listener: {e}")
 
     def refresh_run():
-        # One narrow SELECT per pass; the row is decoded only when it changed.
-        nonlocal run, run_sig
-        sig = db.get_stream_hold_state(slug, episode_id)
-        if sig != run_sig:
-            run_sig = sig
-            run = {} if sig is None else {
-                'state': sig[1], 'retired': bool(sig[2]), 'no_resume': bool(sig[3]), 'error': sig[4],
-                'stream_format': json.loads(sig[5]) if sig[5] else None}
+        nonlocal run
+        run = db.get_stream_hold_state(slug, episode_id) or {}
 
     beat(force=True)
     try:
@@ -1515,7 +1515,8 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                     return
                 if not done:
                     now = time.monotonic()
-                    if last_check is None or now - last_check >= STREAMABLE_CHECK_SECONDS:
+                    check_due = last_check is None or now - last_check >= STREAMABLE_CHECK_SECONDS
+                    if check_due:
                         last_check = now
                         streamable = _reader_can_wait(db, storage, slug, episode_id, relay, run)
                     if not streamable and off >= size:
@@ -1532,7 +1533,7 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                                 if refused and (run.get('state') == 'paused'
                                                 or (not allowed and off >= size)):
                                     return
-                    elif (run.get('error') and off >= size
+                    elif (check_due and run.get('error') and off >= size
                             and not stream_in_flight(db, slug, episode_id)):
                         return
             except GeneratorExit:

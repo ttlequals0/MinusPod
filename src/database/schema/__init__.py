@@ -2022,7 +2022,7 @@ class SchemaMixin(DeferredUpgradeMixin):
                 "UPDATE processing_history SET is_stream = 1, "
                 "stream_outcome = json_extract(processing_stats_json, '$.stream_outcome'), "
                 "stream_speed = json_extract(processing_stats_json, '$.stream_speed') "
-                "WHERE is_stream = 0 AND json_valid(processing_stats_json) "
+                "WHERE is_stream = 0 AND processing_stats_json LIKE '%stream%' AND json_valid(processing_stats_json) "
                 "AND json_extract(processing_stats_json, '$.mode') = 'stream'")
             conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
             conn.commit()

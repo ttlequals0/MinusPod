@@ -345,7 +345,7 @@ def test_run_resumes_from_the_manifest(state):
         {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[1.0, 2.0]], 'ads_removed': 1, 'ads_seconds': 1.0,
          'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    seed_stream_run(db, SLUG, EPISODE, state, emitted_bytes=4)
+    seed_stream_run(db, SLUG, EPISODE, state)
     encode_calls = []
     statuses = []
 
@@ -699,7 +699,7 @@ def test_resume_carries_a_cut_that_crosses_the_resume_boundary():
         {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[25.0, 45.0]], 'ads_removed': 1, 'ads_seconds': 5.0,
          'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    seed_stream_run(db, SLUG, EPISODE, 'streaming', emitted_bytes=4)
+    seed_stream_run(db, SLUG, EPISODE, 'streaming')
     encode_calls = []
 
     def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
@@ -909,7 +909,7 @@ def test_stream_format_is_decided_once_stored_and_reused_on_resume():
     write_layout(storage, SLUG, EPISODE, [
         {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [], 'ads_removed': 0, 'ads_seconds': 0.0, 'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    seed_stream_run(db, SLUG, EPISODE, 'streaming', emitted_bytes=4,
+    seed_stream_run(db, SLUG, EPISODE, 'streaming',
                     stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 22050})
     pieces.clear()
     _run(db, storage, encode=recording_encode, listener=True, layout=(2, 44100))
@@ -926,7 +926,7 @@ def test_history_row_counts_audio_over_busy_time_for_this_run_only():
     write_layout(storage, SLUG, EPISODE, [
         {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [], 'ads_removed': 0, 'ads_seconds': 0.0, 'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    seed_stream_run(db, SLUG, EPISODE, 'streaming', emitted_bytes=4,
+    seed_stream_run(db, SLUG, EPISODE, 'streaming',
                     stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
 
     class SlowDetector:
@@ -1102,7 +1102,7 @@ def test_a_crash_between_the_layout_write_and_the_row_update_resumes_without_a_g
     lagging = db.get_stream_run(SLUG, EPISODE)
     layout = _manifest(storage)
     # The layout file is one chunk ahead of the row, and the file holds both chunks.
-    assert len(layout['chunks']) == 2 and lagging['emitted_bytes'] == layout['chunks'][0]['emitted_bytes']
+    assert len(layout['chunks']) == 2 and lagging['output_seconds'] == layout['chunks'][0]['chunk_end']
     assert out_path.stat().st_size == layout['chunks'][1]['emitted_bytes']
 
     encode_calls = []

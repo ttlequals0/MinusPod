@@ -666,6 +666,18 @@ class QueueMixin:
         return self._update_queue_status(queue_id, status, error_message,
                                          expect_status='processing')
 
+    def reopen_claimed_queue_row_in(self, conn, slug: str, episode_id: str, *, clear_lane: bool = False) -> bool:
+        """reopen_claimed_queue_row inside the caller's transaction; ``clear_lane`` also unbinds the lane."""
+        return conn.execute(
+            """UPDATE auto_process_queue
+               SET status = 'pending',
+                   lane = CASE WHEN ? THEN NULL ELSE lane END,
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+               WHERE episode_id = ? AND status = 'processing'
+                 AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""",
+            (int(clear_lane), episode_id, slug),
+        ).rowcount > 0
+
     def reopen_claimed_queue_row(self, slug: str, episode_id: str) -> bool:
         """Put an episode's claimed ('processing') queue row back to pending.
 
@@ -673,16 +685,29 @@ class QueueMixin:
         Returns False when no claimed row exists (run started outside the queue processor).
         """
         conn = self.get_connection()
-        cursor = conn.execute(
-            """UPDATE auto_process_queue
-               SET status = 'pending',
-                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-               WHERE episode_id = ? AND status = 'processing'
-                 AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""",
-            (episode_id, slug),
-        )
+        reopened = self.reopen_claimed_queue_row_in(conn, slug, episode_id)
         conn.commit()
-        return cursor.rowcount > 0
+        return reopened
+
+    def queue_normal_run_in(self, conn, slug: str, episode_id: str, priority: int) -> None:
+        """Queue the ordinary run for an episode in the caller's transaction: reopen its claimed row, else insert one."""
+        if self.reopen_claimed_queue_row_in(conn, slug, episode_id, clear_lane=True):
+            return
+        conn.execute(
+            "DELETE FROM auto_process_queue WHERE episode_id = ? AND status IN ('completed', 'failed') "
+            "AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (episode_id, slug))
+        episode = conn.execute(
+            "SELECT e.original_url, e.title, e.published_at, e.description, e.podcast_id FROM episodes e "
+            "WHERE e.podcast_id = (SELECT id FROM podcasts WHERE slug = ?) AND e.episode_id = ?",
+            (slug, episode_id)).fetchone()
+        if episode is None:
+            return
+        conn.execute(
+            "INSERT INTO auto_process_queue (podcast_id, episode_id, original_url, title, published_at, "
+            "description, priority) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET lane = NULL",
+            (episode['podcast_id'], episode_id, episode['original_url'] or '', episode['title'],
+             normalize_published_at(episode['published_at']), episode['description'], priority))
 
     def get_queue_row_status(self, queue_id: int) -> str | None:
         """Current status of one queue row, or None when it is gone."""
@@ -709,10 +734,10 @@ class QueueMixin:
         return row['lane'] if row else None
 
     def release_unrunnable_stream_rows(self, all_feeds: bool, global_on: bool) -> int:
-        """Turn queued stream rows no stream lane can run into ordinary rows, and drop their never-started stream rows.
+        """Turn queued stream rows no stream lane can run into ordinary rows and drop their never-started stream rows.
 
-        ``all_feeds`` releases every queued stream row (no stream slot); otherwise only feeds whose override
-        is off, or unset while the global switch is off. A running stream keeps its lane.
+        ``all_feeds`` releases every queued row (no stream slot); otherwise only feeds whose override is off,
+        or unset while the global switch is off. A running stream keeps its lane.
         """
         conn = self.get_connection()
         unrunnable = (
@@ -728,13 +753,24 @@ class QueueMixin:
             return 0
         with self.transaction(immediate=True) as conn:
             conn.execute(
-                "DELETE FROM stream_runs WHERE state = 'fetching' AND emitted_bytes = 0 "  # noqa: S608
+                "DELETE FROM stream_runs WHERE state = 'fetching' AND output_seconds IS NULL "  # noqa: S608
                 "AND EXISTS (SELECT 1 FROM auto_process_queue q "
                 f"WHERE q.podcast_id = stream_runs.podcast_id AND q.episode_id = stream_runs.episode_id AND {unrunnable})",
                 params)
             return conn.execute(
                 "UPDATE auto_process_queue AS q SET lane = NULL, "  # noqa: S608
                 f"updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE {unrunnable}", params).rowcount
+
+    def close_queue_rows_for_episode_in(self, conn, slug: str, episode_id: str) -> int:
+        """close_queue_rows_for_episode inside the caller's transaction."""
+        return conn.execute(
+            """UPDATE auto_process_queue
+               SET status = 'completed',
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+               WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)
+                 AND episode_id = ?
+                 AND status IN ('pending', 'processing', 'failed')""",
+            (slug, episode_id)).rowcount
 
     def close_queue_rows_for_episode(self, slug: str, episode_id: str) -> int:
         """Mark any non-terminal queue rows for this episode as completed.
@@ -744,22 +780,11 @@ class QueueMixin:
         the episode. Safe on every successful finalize (no-op without a matching
         pending/processing/failed row). Returns rows touched.
         """
-        podcast = self.get_podcast_row(slug)
-        if not podcast:
-            return 0
         conn = self.get_connection()
         try:
-            cursor = conn.execute(
-                """UPDATE auto_process_queue
-                   SET status = 'completed',
-                       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                   WHERE podcast_id = ?
-                     AND episode_id = ?
-                     AND status IN ('pending', 'processing', 'failed')""",
-                (podcast['id'], episode_id)
-            )
+            rowcount = self.close_queue_rows_for_episode_in(conn, slug, episode_id)
             conn.commit()
-            return cursor.rowcount
+            return rowcount
         except Exception:
             conn.rollback()
             raise

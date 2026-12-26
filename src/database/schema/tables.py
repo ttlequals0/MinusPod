@@ -1086,7 +1086,6 @@ TABLE_DDL['stream_runs'] = """CREATE TABLE IF NOT EXISTS stream_runs (
     error TEXT,
     declared_size INTEGER,
     source_length INTEGER,
-    emitted_bytes INTEGER NOT NULL DEFAULT 0,
     output_seconds REAL,
     duration_seconds REAL,
     ads_removed INTEGER,

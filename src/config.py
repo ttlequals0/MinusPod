@@ -2987,28 +2987,25 @@ def _validate_stream_bitrate(value: str) -> bool:
     return value in STREAM_BITRATES
 
 
-def resolve_stream_slots(db) -> int:
-    """Concurrent stream runs allowed (0 turns streaming off); read live so a change needs no restart."""
+def _resolve_stream_int(db, key: str, default: int) -> int:
     try:
-        stored = db.get_setting('stream_slots')
+        stored = db.get_setting(key)
     except Exception:
         stored = None
-    for candidate in (stored, resolve_env_backed_default('stream_slots')):
-        if candidate is not None and SETTING_CONSTRAINTS['stream_slots'].stored_valid(str(candidate).strip()):
+    for candidate in (stored, resolve_env_backed_default(key)):
+        if candidate is not None and SETTING_CONSTRAINTS[key].stored_valid(str(candidate).strip()):
             return int(str(candidate).strip())
-    return STREAM_SLOTS_DEFAULT
+    return default
+
+
+def resolve_stream_slots(db) -> int:
+    """Concurrent stream runs allowed (0 turns streaming off); read live so a change needs no restart."""
+    return _resolve_stream_int(db, 'stream_slots', STREAM_SLOTS_DEFAULT)
 
 
 def resolve_stream_holds_per_worker(db) -> int:
     """Stream connections one web worker holds at once; read live so a change needs no restart."""
-    try:
-        stored = db.get_setting('stream_holds_per_worker')
-    except Exception:
-        stored = None
-    for candidate in (stored, resolve_env_backed_default('stream_holds_per_worker')):
-        if candidate is not None and SETTING_CONSTRAINTS['stream_holds_per_worker'].stored_valid(str(candidate).strip()):
-            return int(str(candidate).strip())
-    return STREAM_HOLDS_PER_WORKER_DEFAULT
+    return _resolve_stream_int(db, 'stream_holds_per_worker', STREAM_HOLDS_PER_WORKER_DEFAULT)
 
 
 def _validate_audio_encoder_compression_level(value: str) -> bool:

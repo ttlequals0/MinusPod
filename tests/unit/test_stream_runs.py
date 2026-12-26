@@ -1,5 +1,7 @@
 """The stream_runs table: every transition moves the episode, the stream row and the queue row together."""
 import shutil
+import threading
+from contextlib import nullcontext
 from unittest.mock import patch
 
 import pytest
@@ -10,7 +12,11 @@ from tests.stream_helpers import seed_stream_run
 bootstrap('stream_runs_')
 
 import streaming_jit  # noqa: E402
-from main_app import db, storage  # noqa: E402
+from cancel import ProcessingCancelled, ProcessingHardTimeout  # noqa: E402
+from config import LANE_STREAM  # noqa: E402
+from main_app import db, processing, storage  # noqa: E402
+from main_app.pipeline import finalize  # noqa: E402
+from processing_queue import ProcessingQueue  # noqa: E402
 
 SLUG = 'runsfeed'
 EPISODE = 'abcdef123456'
@@ -137,9 +143,9 @@ def test_retiring_closes_a_resumable_stream_and_keeps_a_finished_one(state, publ
 
 def test_a_failure_while_concluding_rolls_every_record_back():
     out_path = _running()
-    db.record_stream_chunk(SLUG, EPISODE, output_seconds=30.0, ads_removed=0, ads_seconds=0.0, emitted_bytes=10)
+    db.record_stream_chunk(SLUG, EPISODE, output_seconds=30.0, ads_removed=0, ads_seconds=0.0)
     before = _records()
-    with patch.object(type(db), '_queue_normal_run_in', side_effect=RuntimeError('disk full')), \
+    with patch.object(type(db), 'queue_normal_run_in', side_effect=RuntimeError('disk full')), \
             pytest.raises(RuntimeError):
         streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='boom')
     after = _records()
@@ -250,3 +256,32 @@ def test_only_a_stream_lane_run_with_streaming_on_runs_the_stream_pipeline(lane,
         assert run.called is streams and fell_through is (not streams)
     finally:
         db.set_setting('stream_jit_enabled', 'false')
+
+
+@pytest.mark.parametrize('stop,state,status', [
+    (ProcessingCancelled('cancelled'), 'cancelled', 'pending'),
+    (ProcessingHardTimeout(100), 'error', 'failed')])
+def test_a_stopped_stream_row_is_always_settled_with_the_episode_and_queue_by_the_run_handler(stop, state, status):
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane=LANE_STREAM)
+    assert db.claim_next_queued_episode(lane=LANE_STREAM)['episode_id'] == EPISODE
+    run_id = ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
+    assert run_id
+
+    def stream_run(*args, **kwargs):
+        with patch.object(streaming_jit, '_start_or_follow_download', side_effect=stop):
+            streaming_jit.run_streaming_episode(db, storage, None, None, SLUG, EPISODE, f'local://{EPISODE}',
+                                                'Episode', 'Podcast', 'Description')
+
+    try:
+        with patch.object(processing, 'process_episode', side_effect=stream_run), \
+                patch.object(processing, 'pattern_catalog_scope', return_value=nullcontext()), \
+                patch.object(finalize, '_start_run_log', return_value=None), \
+                patch.object(finalize, '_end_run_log'):
+            processing._process_episode_background(
+                SLUG, EPISODE, f'local://{EPISODE}', 'Episode', 'Podcast', None, None,
+                cancel_event=threading.Event(), run_id=run_id, lane=LANE_STREAM)
+        episode, run, queue = _records()
+        assert (run['state'], episode['status']) == (state, status)
+        assert queue != 'pending'  # the dispatcher closes the claimed row; the handler never requeues it
+    finally:
+        ProcessingQueue().clear_all()

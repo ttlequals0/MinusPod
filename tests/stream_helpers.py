@@ -4,7 +4,7 @@ import json
 import streaming_jit
 
 _DEFAULT_COLUMNS = ('state', 'retired', 'no_resume', 'prior_status', 'error', 'declared_size', 'source_length',
-                    'emitted_bytes', 'output_seconds', 'duration_seconds', 'ads_removed', 'ads_seconds',
+                    'output_seconds', 'duration_seconds', 'ads_removed', 'ads_seconds',
                     'stream_format', 'idle_since', 'ended_at')
 
 
@@ -52,8 +52,7 @@ def set_stream_state(db, slug, episode_id, state, **columns):
 
 
 def decide(db, storage, slug, episode_id, *, relay=False, head=False):
-    """What serve_decision says for the episode's stored rows."""
-    episode = db.get_episode_stream_state(slug, episode_id)
-    facts = streaming_jit.serve_facts(
-        db, storage, slug, episode_id, db.get_podcast_by_slug(slug), episode, relay=relay, head=head)
-    return streaming_jit.serve_decision(episode, db.get_stream_run(slug, episode_id), facts)
+    """What the serve decision says for the episode's stored rows."""
+    return streaming_jit.decide_serve(
+        db, storage, slug, episode_id, db.get_podcast_by_slug(slug), db.get_episode_stream_state(slug, episode_id),
+        relay=relay, head=head, may_start=lambda: True)

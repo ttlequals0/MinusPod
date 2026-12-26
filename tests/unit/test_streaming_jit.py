@@ -611,16 +611,13 @@ def test_a_failing_response_factory_releases_its_slot(temp_db):
     assert streaming_jit.active_holds() == 0
 
 
-def test_the_hold_generator_polls_one_narrow_row_and_decodes_only_on_change(temp_dir, temp_db, monkeypatch):
+def test_the_hold_generator_polls_one_narrow_row(temp_dir, temp_db, monkeypatch):
     out = _hold_args(temp_dir, temp_db)
     _set_run(temp_db, 'streaming', stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
     polls = []
     real = temp_db.get_stream_hold_state
     monkeypatch.setattr(temp_db, 'get_stream_hold_state',
                         lambda slug, episode_id: (polls.append(1), real(slug, episode_id))[1])
-    decodes = []
-    real_loads = streaming_jit.json.loads
-    monkeypatch.setattr(streaming_jit.json, 'loads', lambda text: (decodes.append(1), real_loads(text))[1])
     naps = []
 
     def nap(seconds):
@@ -634,7 +631,6 @@ def test_the_hold_generator_polls_one_narrow_row_and_decodes_only_on_change(temp
         assert b''.join(_hold(temp_db, out)) == b'abcdef'
     assert len(naps) == 5
     assert len(polls) == 6
-    assert len(decodes) == 1
 
 
 def test_partial_audio_is_probed_again_only_after_it_grew(temp_dir):
@@ -758,7 +754,7 @@ def test_serve_decision_for_an_eligible_request(status, run, facts, expected):
 ])
 def test_serve_decision_for_a_request_that_may_not_start_processing(status, run, facts, expected):
     decision = streaming_jit.serve_decision(
-        {'status': status}, run, streaming_jit.ServeFacts(True, may_start=False, **facts))
+        {'status': status}, run, streaming_jit.ServeFacts(True, may_start=lambda: False, **facts))
     assert decision == expected
 
 
