@@ -1080,7 +1080,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
             bitrate = streaming_jit.resolved_stream_bitrate(db)
             declared_cap = streaming_jit.declared_size_cap_bytes()
             declared_sizes = {}
-            episodes_dir = storage.get_podcast_dir(slug) / 'episodes'
+            stored_sizes = db.get_stream_declared_sizes(podcast['id'])
             sized_ids = {ep['episode_id'] for ep in extra_episodes if ep.get('processed_size_bytes')}
             for entry in (parsed_feed.entries if parsed_feed else []):
                 for enclosure in entry.get('enclosures', []):
@@ -1092,10 +1092,8 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                         break
                     duration = rss_parser._parse_itunes_duration(
                         entry.get('itunes_duration'))
-                    manifest = streaming_jit._read_manifest(
-                        episodes_dir / f'{episode_id}-stream.json')
-                    declared = manifest.get('declared_size')
-                    if not (isinstance(declared, int) and declared > 0):
+                    declared = stored_sizes.get(episode_id)
+                    if not declared:
                         declared = streaming_jit.declared_size_from_hints(
                             duration, enclosure.get('length'), bitrate,
                             max_bytes=declared_cap)

@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.stream_helpers import seed_stream_run, stream_view, write_layout
 
 bootstrap('streaming_jit_run_')
 
@@ -163,9 +164,10 @@ def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
         _listen()
     thread_ns = (SimpleNamespace(Thread=SyncThread, Event=threading.Event)
                  if download else threading)
+    probe = {'side_effect': duration} if callable(duration) else {'return_value': duration}
     with patch.object(streaming_jit, '_ParallelTranscriber', pipeline), \
          patch.object(streaming_jit, 'threading', thread_ns), \
-         patch.object(streaming_jit, '_ffprobe_duration', return_value=duration), \
+         patch.object(streaming_jit, '_ffprobe_duration', **probe), \
          patch.object(streaming_jit, '_probe_audio_layout', return_value=layout), \
          patch.object(streaming_jit, '_encode_piece', side_effect=encode or _fake_encode), \
          patch.object(streaming_jit, '_download_progressive', side_effect=download), \
@@ -179,8 +181,11 @@ def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
 
 
 def _manifest(storage):
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    return streaming_jit._read_manifest(manifest_path)
+    return stream_view(storage, _db(), SLUG, EPISODE)
+
+
+def _stream_outcome(history_row):
+    return json.loads(history_row['processing_stats_json'])['stream_outcome']
 
 
 def _history_rows(db):
@@ -335,16 +340,12 @@ def test_run_resumes_from_the_manifest(state):
     storage = _storage()
     _settings(db)
     _episode()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    write_layout(storage, SLUG, EPISODE, [
+        {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[1.0, 2.0]], 'ads_removed': 1, 'ads_seconds': 1.0,
+         'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    streaming_jit._write_manifest(manifest_path, {
-        'state': state, 'done': False, 'declared_size': None,
-        'emitted_bytes': 4,
-        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[1.0, 2.0]],
-                    'ads_removed': 1, 'ads_seconds': 1.0}],
-    })
+    seed_stream_run(db, SLUG, EPISODE, state, emitted_bytes=4)
     encode_calls = []
     statuses = []
 
@@ -531,20 +532,24 @@ def test_download_renames_the_temp_file_on_completion(temp_dir):
 
     part = os.path.join(temp_dir, 'eid-original.part.mp3')
     final = os.path.join(temp_dir, 'eid-original.mp3')
-    manifest_path = os.path.join(temp_dir, 'eid-stream.json')
+    db = _db()
+    db.create_podcast('slug', 'local://slug', feed_type='local')
+    db.upsert_episode('slug', 'eid', original_url='local://eid', title='Episode', status='discovered')
+    seed_stream_run(db, 'slug', 'eid', 'fetching')
     with patch('transcriber.safe_get', side_effect=fake_get), \
          patch.object(streaming_jit, 'stream_to_file_capped', side_effect=fake_stream), \
          patch('transcriber.download_user_agent', return_value='ua'):
         done = threading.Event()
         errors = []
         streaming_jit._download_progressive(
-            'slug', 'eid', 'https://example.com/a.mp3', part, final, manifest_path, done, errors)
+            'slug', 'eid', 'https://example.com/a.mp3', part, final, db, done, errors)
         done.wait(5)
 
     assert errors == []
     assert not os.path.exists(part)
     assert open(final, 'rb').read() == b'0123456789AB'
-    assert streaming_jit._read_manifest(manifest_path)['source_length'] == 12
+    assert db.get_stream_run('slug', 'eid')['source_length'] == 12
+    db.delete_podcast('slug')
     assert calls == ['https://example.com/a.mp3']
 
 
@@ -596,7 +601,7 @@ def test_slices_read_the_partial_download_then_the_renamed_original():
     state = {}
     sources = []
 
-    def download(slug, eid, url, part_path, final_path, manifest_path, done, errors):
+    def download(slug, eid, url, part_path, final_path, db, done, errors):
         Path(part_path).write_bytes(b'partial')
         state['done'] = done
 
@@ -691,15 +696,12 @@ def test_resume_carries_a_cut_that_crosses_the_resume_boundary():
     storage = _storage()
     _settings(db)
     _episode()
-    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    write_layout(storage, SLUG, EPISODE, [
+        {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[25.0, 45.0]], 'ads_removed': 1, 'ads_seconds': 5.0,
+         'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'streaming', 'done': False, 'declared_size': None,
-        'emitted_bytes': 4,
-        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[25.0, 45.0]],
-                    'ads_removed': 1, 'ads_seconds': 5.0}],
-    })
+    seed_stream_run(db, SLUG, EPISODE, 'streaming', emitted_bytes=4)
     encode_calls = []
 
     def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
@@ -719,12 +721,9 @@ def test_declared_size_ignores_the_size_of_a_partial_download():
     _settings(db)
     original = _episode()
     original.unlink()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    streaming_jit._write_manifest(
-        manifest_path, {'source_length': 5_000_000, 'duration': 60.0})
+    seed_stream_run(db, SLUG, EPISODE, 'fetching', source_length=5_000_000, duration_seconds=60.0)
 
-    def download(slug, eid, url, part_path, final_path, manifest_path, done, errors):
+    def download(slug, eid, url, part_path, final_path, db, done, errors):
         Path(part_path).write_bytes(bytes(6_000_000))
 
     _run(db, storage, listener=True, download=download,
@@ -908,16 +907,12 @@ def test_stream_format_is_decided_once_stored_and_reused_on_resume():
     assert _manifest(storage)['stream_format'] == {
         'bitrate': '96k', 'channels': 2, 'sample_rate': 44100}
 
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    write_layout(storage, SLUG, EPISODE, [
+        {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [], 'ads_removed': 0, 'ads_seconds': 0.0, 'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'streaming', 'done': False, 'declared_size': None,
-        'emitted_bytes': 4,
-        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 22050},
-        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [],
-                    'ads_removed': 0, 'ads_seconds': 0.0}],
-    })
+    seed_stream_run(db, SLUG, EPISODE, 'streaming', emitted_bytes=4,
+                    stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 22050})
     pieces.clear()
     _run(db, storage, encode=recording_encode, listener=True, layout=(2, 44100))
     assert set(pieces) == {('64k', 1, 22050)}
@@ -928,18 +923,13 @@ def test_history_row_counts_audio_over_busy_time_for_this_run_only():
     storage = _storage()
     _settings(db)
     _episode()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     storage.get_original_path(SLUG, EPISODE).parent.mkdir(parents=True, exist_ok=True)
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    write_layout(storage, SLUG, EPISODE, [
+        {'pos': 0.0, 'chunk_end': 30.0, 'cuts': [], 'ads_removed': 0, 'ads_seconds': 0.0, 'emitted_bytes': 4}])
     out_path.write_bytes(b'AAAABCDEAD')
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'streaming', 'done': False, 'declared_size': None,
-        'emitted_bytes': 4,
-        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000},
-        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [],
-                    'ads_removed': 0, 'ads_seconds': 0.0}],
-    })
+    seed_stream_run(db, SLUG, EPISODE, 'streaming', emitted_bytes=4,
+                    stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
 
     class SlowDetector:
         def detect_ads(self, segments, **kwargs):
@@ -1058,6 +1048,89 @@ def test_a_source_that_cannot_fit_even_at_the_lowest_rate_hands_off_without_spen
     row = _history_rows(db)[0]
     assert row['status'] == 'completed'
     assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
+
+
+def test_a_source_whose_real_duration_shows_after_chunks_were_emitted_hands_off_cleanly():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    db.set_setting('stream_jit_enabled', 'true')
+    db.set_setting('stream_slots', '1')
+    _listen(wanted_offset=10**9)
+    _episode_with_hint(60.0)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    calls = []
+
+    def probe(path=None):
+        return 2000.0 if out_path.exists() and out_path.stat().st_size > 0 else 60.0
+
+    _run(db, storage, duration=probe, encode=_sized_encode(calls), listener=False)
+
+    run = db.get_stream_run(SLUG, EPISODE)
+    episode = db.get_episode_stream_state(SLUG, EPISODE)
+    assert run['state'] == 'paused' and run['no_resume'] and not run['error']
+    assert len(calls) > 0 and out_path.stat().st_size > 0
+    assert _retry_count(db) == 0
+    assert episode['status'] == 'streamed' and db.has_open_queue_row(SLUG, EPISODE)
+    assert _stream_outcome(_history_rows(db)[0]) == 'abandoned'
+    # A reader gets the bytes that exist and the response ends; no resume is started.
+    with patch.object(streaming_jit, 'time', FakeClock()):
+        got = b''.join(streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE))
+    assert got == out_path.read_bytes()
+
+
+def test_a_crash_between_the_layout_write_and_the_row_update_resumes_without_a_gap_or_a_repeat():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+
+    class Crash(BaseException):
+        pass
+
+    real = db.record_stream_chunk
+    seen = []
+
+    def crash_on_second(*args, **kwargs):
+        seen.append(1)
+        if len(seen) == 2:
+            raise Crash()
+        return real(*args, **kwargs)
+
+    with patch.object(db, 'record_stream_chunk', side_effect=crash_on_second), pytest.raises(Crash):
+        _run(db, storage, listener=True)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    lagging = db.get_stream_run(SLUG, EPISODE)
+    layout = _manifest(storage)
+    # The layout file is one chunk ahead of the row, and the file holds both chunks.
+    assert len(layout['chunks']) == 2 and lagging['emitted_bytes'] == layout['chunks'][0]['emitted_bytes']
+    assert out_path.stat().st_size == layout['chunks'][1]['emitted_bytes']
+
+    encode_calls = []
+
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        encode_calls.append((start, end))
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    _run(db, storage, encode=recording_encode, listener=True)
+
+    assert encode_calls == []
+    view = _manifest(storage)
+    assert view['state'] == 'done' and [c['pos'] for c in view['chunks']] == [0.0, 30.0]
+    assert out_path.stat().st_size == view['declared_size']
+    assert out_path.read_bytes().startswith(b'piecepiece')
+
+
+def test_the_layout_file_holds_only_the_chunk_layout_and_markers():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    _run(db, storage, listener=True)
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    layout = streaming_jit._read_manifest(manifest_path)
+    assert set(layout) == {'chunks', 'ad_markers'}
 
 
 def test_a_handed_off_stream_is_never_resumed_by_a_reader():

@@ -1,6 +1,5 @@
 """Canonical JIT byte layout: stable HEAD/GET/Range responses while a stream runs."""
 import concurrent.futures
-import os
 import random
 import shutil
 import threading
@@ -10,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.stream_helpers import seed_stream_run, set_stream_state
 from utils.episode_paths import episode_relative_path
 
 bootstrap('streaming_jit_canonical_')
@@ -48,15 +48,13 @@ def _live_episode(declared, canonical, *, done=True, produced=None, lease=True):
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
                       title='Episode', status='processing',
                       reprocess_mode='streaming')
-    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(canonical if produced is None else canonical[:produced])
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'done' if done else 'streaming', 'done': done, 'declared_size': declared,
-    })
+    seed_stream_run(db, SLUG, EPISODE, 'done' if done else 'streaming', declared_size=declared)
     if lease:
         assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
-    return out_path, manifest_path
+    return out_path
 
 
 def test_stream_keeps_the_same_etag_and_length_for_head_get_and_ranges():
@@ -137,7 +135,7 @@ def test_head_before_processing_reports_the_declared_contract_without_starting_a
     out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     assert not out_path.exists()
     assert not manifest_path.exists()
-    assert not os.path.exists(str(manifest_path) + '.lock')
+    assert db.get_stream_run(SLUG, EPISODE) is None
 
 
 @patch.object(streaming_jit, '_reader_can_wait', new=lambda *a, **kw: True)
@@ -149,7 +147,7 @@ def test_stream_player_initial_open_range_stays_a_full_200():
     out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(b'0123456789')
-    streaming_jit._write_manifest(manifest_path, {'state': 'done', 'done': True})
+    seed_stream_run(db, SLUG, EPISODE, 'done')
     created = db.create_api_token('stream-player-test')
     headers = {'Authorization': f"Bearer {created['token']}"}
     try:
@@ -188,14 +186,14 @@ def test_stream_player_holds_until_the_first_chunk_is_written():
                       title='Episode', status='discovered')
     out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    streaming_jit._write_manifest(manifest_path, {'state': 'fetching', 'done': False})
+    seed_stream_run(db, SLUG, EPISODE, 'fetching')
     created = db.create_api_token('stream-player-hold-test')
     headers = {'Authorization': f"Bearer {created['token']}"}
 
     def produce():
         time.sleep(0.2)
         out_path.write_bytes(b'first-chunk')
-        streaming_jit._update_manifest(manifest_path, state='done', done=True)
+        set_stream_state(db, SLUG, EPISODE, 'done')
 
     producer = threading.Thread(target=produce)
     try:
@@ -281,7 +279,7 @@ def test_resume_joins_the_bytes_written_so_far_with_the_rest():
     declared = 4096
     downloaded = 1000
     canonical = _audio_bytes(declared)
-    out_path, manifest_path = _live_episode(declared, canonical, done=False, produced=downloaded)
+    out_path = _live_episode(declared, canonical, done=False, produced=downloaded)
     etag = streaming_jit.canonical_etag(SLUG, EPISODE, declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
         with app.test_client() as client:
@@ -291,7 +289,7 @@ def test_resume_joins_the_bytes_written_so_far_with_the_rest():
             live_data = live.get_data()
 
             out_path.write_bytes(canonical)
-            streaming_jit._update_manifest(manifest_path, state='done', done=True)
+            set_stream_state(db, SLUG, EPISODE, 'done')
 
             resumed = client.get(
                 f'/episodes/{SLUG}/{EPISODE}.mp3',
@@ -312,13 +310,13 @@ def test_resume_joins_the_bytes_written_so_far_with_the_rest():
 def test_live_suffix_range_waits_for_the_tail_to_be_written():
     declared = 2048
     canonical = _audio_bytes(declared)
-    out_path, manifest_path = _live_episode(
+    out_path = _live_episode(
         declared, canonical, done=False, produced=declared - 500)
 
     def finish():
         time.sleep(0.1)
         out_path.write_bytes(canonical)
-        streaming_jit._update_manifest(manifest_path, state='done', done=True)
+        set_stream_state(db, SLUG, EPISODE, 'done')
 
     producer = threading.Thread(target=finish)
     try:
@@ -341,7 +339,7 @@ def test_live_suffix_range_waits_for_the_tail_to_be_written():
 def test_processing_get_does_not_start_another_run_or_truncate_the_stream():
     declared = 512
     canonical = _audio_bytes(declared)
-    out_path, manifest_path = _live_episode(declared, canonical, done=False, produced=100)
+    out_path = _live_episode(declared, canonical, done=False, produced=100)
     before = out_path.read_bytes()
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()), \
          patch('main_app.processing.start_background_processing') as start:
@@ -366,13 +364,11 @@ def test_completed_get_does_not_start_another_run_or_truncate_the_stream():
         processed_file=episode_relative_path(EPISODE, 1),
         processed_size_bytes=declared,
     )
-    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(canonical)
     storage.get_episode_path(SLUG, EPISODE, version=1).write_bytes(canonical)
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'done', 'done': True, 'declared_size': declared,
-    })
+    seed_stream_run(db, SLUG, EPISODE, 'done', declared_size=declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()), \
          patch('main_app.processing.start_background_processing') as start:
         with app.test_client() as client:
@@ -395,6 +391,7 @@ def test_canonical_identity_first_writer_wins_across_sqlite_connections():
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
                       title='Episode', status='discovered')
+    db.request_stream_run(SLUG, EPISODE, requested_at='2026-01-01T00:00:00Z', source='jit')
     other = _new_database(db.data_dir)
     barrier = threading.Barrier(2)
 
@@ -412,10 +409,8 @@ def test_canonical_identity_first_writer_wins_across_sqlite_connections():
     finally:
         other.get_connection().close()
 
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    manifest = streaming_jit._read_manifest(manifest_path)
     assert first['declared_size'] == second['declared_size']
-    assert manifest['declared_size'] == first['declared_size']
+    assert db.get_stream_run(SLUG, EPISODE)['declared_size'] == first['declared_size']
     assert first['etag'] == second['etag']
 
 
@@ -425,16 +420,14 @@ def test_random_ranges_always_return_the_canonical_slice(temp_dir):
     canonical = _audio_bytes(declared)
     rng = random.Random(1234)
     out_path = str(temp_dir + '/stream.mp3')
-    manifest_path = str(temp_dir + '/stream.json')
+    db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     for _ in range(20):
         produced = rng.randint(0, declared)
         start = rng.randint(0, declared - 1)
         end = rng.randint(start, declared - 1)
         with open(out_path, 'wb') as f:
             f.write(canonical[:produced])
-        streaming_jit._write_manifest(manifest_path, {
-            'state': 'streaming', 'done': False, 'declared_size': declared,
-        })
+        seed_stream_run(db, SLUG, EPISODE, 'streaming', declared_size=declared)
         got = []
 
         def consume():
@@ -443,13 +436,13 @@ def test_random_ranges_always_return_the_canonical_slice(temp_dir):
 
         with patch.object(streaming_jit, 'stream_paths',
                           side_effect=lambda storage, slug, episode_id: (
-                              out_path, manifest_path)):
+                              out_path, out_path + '.json')):
             thread = threading.Thread(target=consume)
             thread.start()
             time.sleep(0.02)
             with open(out_path, 'wb') as f:
                 f.write(canonical)
-            streaming_jit._update_manifest(manifest_path, state='done', done=True)
+            set_stream_state(db, SLUG, EPISODE, 'done')
             thread.join(timeout=5)
 
         assert not thread.is_alive()
@@ -545,12 +538,10 @@ def _unprocessed(*, enabled='true', slots='1'):
 
 
 def _finished_stream_files(declared=64):
-    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(_audio_bytes(declared))
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'done', 'done': True, 'declared_size': declared,
-        'retired': True})
+    seed_stream_run(db, SLUG, EPISODE, 'done', declared_size=declared, retired=True)
     return _audio_bytes(declared)
 
 
@@ -647,11 +638,10 @@ def test_a_second_listener_joins_the_running_stream():
 def _waiting_stream(produced=64, declared=64):
     """A stream whose run went waiting: stamp and a waiting manifest, no lease, no queue row."""
     canonical = _finished_stream_files(declared)
-    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.write_bytes(canonical[:produced])
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'waiting', 'done': False, 'declared_size': declared,
-        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000}})
+    seed_stream_run(db, SLUG, EPISODE, 'waiting', declared_size=declared,
+                    stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
     db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
     return canonical
 
@@ -667,12 +657,11 @@ def test_a_second_request_joins_a_waiting_stream():
 def test_a_request_joining_a_waiting_stream_resumes_it_when_it_needs_more_bytes():
     _unprocessed()
     canonical = _waiting_stream(produced=10)
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
 
     def resume(*args, **kwargs):
         out_path.write_bytes(canonical)
-        streaming_jit._update_manifest(manifest_path, state='done', done=True)
+        set_stream_state(db, SLUG, EPISODE, 'done')
         return 'started'
 
     with patch('streaming_jit.request_stream_start', side_effect=resume) as ask:
@@ -687,10 +676,9 @@ def test_a_request_joining_a_waiting_stream_resumes_it_when_it_needs_more_bytes(
 def test_a_paused_stream_is_not_joined_by_the_route():
     _unprocessed()
     _waiting_stream()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    streaming_jit._update_manifest(manifest_path, state='paused')
+    set_stream_state(db, SLUG, EPISODE, 'paused')
     db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess')
-    assert not streaming_jit.stream_pending(storage, db, SLUG, EPISODE)
+    assert not streaming_jit.stream_pending(db, SLUG, EPISODE)
 
 
 def _request(start=(True, 'started')):
@@ -742,8 +730,7 @@ def test_request_stream_start_refuses_while_paused_or_without_a_slot():
 def test_a_paused_stream_is_resumed_and_the_stamp_restored_when_refused():
     _unprocessed()
     _waiting_stream()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    streaming_jit._update_manifest(manifest_path, state='paused')
+    set_stream_state(db, SLUG, EPISODE, 'paused')
     db.upsert_episode(SLUG, EPISODE, status='streamed', reprocess_mode=None)
     outcome, _ = _request(start=(False, 'queue_busy:other:x'))
     assert outcome is None
@@ -766,12 +753,11 @@ def test_a_finished_stream_is_never_restarted():
 def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
     _unprocessed()
     _waiting_stream()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     assert streaming_jit.settle_waiting_streams(db, storage) == 0
-    assert streaming_jit._read_manifest(manifest_path)['idle_since'] is not None
-    streaming_jit._update_manifest(manifest_path, idle_since=time.time() - 200)
+    assert db.get_stream_run(SLUG, EPISODE)['idle_since'] is not None
+    set_stream_state(db, SLUG, EPISODE, 'waiting', idle_since=time.time() - 200)
     assert streaming_jit.settle_waiting_streams(db, storage) == 1
-    assert streaming_jit._read_manifest(manifest_path)['state'] == 'paused'
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'paused'
     assert _stamp() is None
     assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
     assert db.has_open_queue_row(SLUG, EPISODE)
@@ -780,15 +766,14 @@ def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
 def test_a_waiting_stream_with_a_listener_is_left_alone():
     _unprocessed()
     _waiting_stream()
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    streaming_jit._update_manifest(manifest_path, idle_since=time.time() - 200)
+    set_stream_state(db, SLUG, EPISODE, 'waiting', idle_since=time.time() - 200)
     db.upsert_stream_listener('lst', SLUG, EPISODE, read_offset=0, wanted_offset=0)
     try:
         assert streaming_jit.settle_waiting_streams(db, storage) == 0
     finally:
         db.delete_stream_listener('lst')
-    assert streaming_jit._read_manifest(manifest_path)['state'] == 'waiting'
-    assert streaming_jit._read_manifest(manifest_path)['idle_since'] is None
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'waiting'
+    assert db.get_stream_run(SLUG, EPISODE)['idle_since'] is None
     assert _stamp() == 'streaming'
 
 
@@ -860,7 +845,7 @@ def test_stream_pending_is_a_running_stream_lease_or_a_stamped_handed_off_row():
     queue = ProcessingQueue()
 
     def pending():
-        return streaming_jit.stream_pending(storage, db, SLUG, EPISODE)
+        return streaming_jit.stream_pending(db, SLUG, EPISODE)
 
     assert not pending()
     db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
@@ -882,7 +867,7 @@ def test_a_main_lane_run_is_not_a_running_stream():
     _unprocessed()
     assert ProcessingQueue().acquire(SLUG, EPISODE, main_limit=1)
     assert not streaming_jit.stream_running(SLUG, EPISODE)
-    assert not streaming_jit.stream_pending(storage, db, SLUG, EPISODE)
+    assert not streaming_jit.stream_pending(db, SLUG, EPISODE)
 
 
 @pytest.mark.parametrize('setup,message', [

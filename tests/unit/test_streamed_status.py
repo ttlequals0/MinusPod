@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.stream_helpers import seed_stream_run, write_layout
 from utils.episode_paths import episode_relative_path
 
 bootstrap('streamed_status_')
@@ -51,11 +52,10 @@ def _streamed(*, produced=DECLARED, state='done', manifest=True):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(_bytes(produced))
     if manifest:
-        streaming_jit._write_manifest(manifest_path, {
-            'state': state, 'done': state == 'done', 'declared_size': DECLARED,
-            'ads_removed': 2, 'ads_seconds': 61.5, 'ended_at': '2026-01-01T00:00:00Z',
-            'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'markers': [
-                {'start': 5.0, 'end': 20.0, 'confidence': 0.9, 'reason': 'sponsor read'}]}]})
+        write_layout(storage, SLUG, EPISODE, [{'pos': 0.0, 'chunk_end': 30.0, 'markers': [
+            {'start': 5.0, 'end': 20.0, 'confidence': 0.9, 'reason': 'sponsor read'}]}])
+        seed_stream_run(db, SLUG, EPISODE, state, declared_size=DECLARED, ads_removed=2, ads_seconds=61.5,
+                        ended_at='2026-01-01T00:00:00Z')
     return out_path, manifest_path
 
 
@@ -155,11 +155,10 @@ def test_the_detail_carries_the_stream_preview_while_streamed():
         'adMarkers': [{'start': 5.0, 'end': 20.0, 'confidence': 0.9, 'reason': 'sponsor read'}]}
 
 
-def test_the_detail_has_no_stream_preview_without_a_manifest_or_once_processed():
+def test_the_detail_has_no_stream_preview_without_a_stream_row_or_once_processed():
     _streamed(manifest=False)
     assert _detail()['streamPreview'] is None
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    streaming_jit._write_manifest(manifest_path, {'state': 'done', 'done': True})
+    seed_stream_run(db, SLUG, EPISODE, 'done')
     db.upsert_episode(SLUG, EPISODE, status='processed')
     assert _detail()['streamPreview'] is None
 
@@ -206,19 +205,17 @@ def test_a_failure_without_a_preview_is_an_ordinary_failed_episode():
     assert episode['status'] == 'failed'
 
 
-def test_a_failed_run_retires_a_resumable_manifest():
-    _, manifest_path = _streamed(state='paused')
+def test_a_failed_run_retires_a_resumable_stream():
+    _streamed(state='paused')
     _fail(ConnectionError('connection reset by peer'))
-    manifest = streaming_jit._read_manifest(manifest_path)
-    assert manifest['state'] == 'error'
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'error'
 
 
 def test_a_finished_stream_queues_an_ordinary_main_lane_run():
     _streamed()
     db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
-    streaming_jit._conclude_stream(db, SLUG, EPISODE, manifest_path, out_path, 'done')
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
     episode = db.get_episode(SLUG, EPISODE)
     assert episode['status'] == 'streamed' and episode['reprocess_mode'] is None
     assert db.claim_next_queued_episode(lane=LANE_STREAM) is None
@@ -305,11 +302,11 @@ def test_a_processing_episode_serves_the_preview_only_while_no_stream_run_and_no
     _streamed()
     db.upsert_episode(SLUG, EPISODE, status='processing')
     episode = db.get_episode(SLUG, EPISODE)
-    assert streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode)
+    assert streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode)
     with patch.object(streaming_jit, 'stream_running', return_value=True):
-        assert not streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode)
-    streaming_jit.retire_manifest(storage, SLUG, EPISODE, published=True)
-    assert not streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode)
+        assert not streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode)
+    streaming_jit.retire_stream(db, SLUG, EPISODE, published=True)
+    assert not streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode)
 
 
 def test_a_reader_of_a_complete_preview_finishes_it_after_the_episode_publishes():
@@ -351,11 +348,10 @@ def test_the_streamed_and_failed_gates_answer_the_same():
 
 
 def _conclude_failed(produced):
-    out_path, manifest_path = _streamed(produced=produced, state='streaming')
+    out_path, _ = _streamed(produced=produced, state='streaming')
     db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming', retry_count=0)
-    streaming_jit._update_manifest(manifest_path, error='boom', prior_status='pending')
-    streaming_jit._conclude_stream(db, SLUG, EPISODE, manifest_path, out_path, 'error')
-    return manifest_path
+    db.update_stream_run(SLUG, EPISODE, error='boom')
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='boom')
 
 
 @pytest.mark.parametrize('produced,status', [(DECLARED, 'streamed'), (0, 'pending')])
@@ -373,10 +369,10 @@ def test_a_failed_stream_spends_one_retry_and_cannot_be_restarted(produced, stat
 
 
 def test_a_finished_stream_cannot_restart_and_a_published_episode_cannot_resume():
-    _, manifest_path = _streamed(state='paused')
-    streaming_jit.retire_manifest(storage, SLUG, EPISODE, published=True)
-    manifest = streaming_jit._read_manifest(manifest_path)
-    assert manifest['state'] == 'done' and manifest['retired']
+    _streamed(state='paused')
+    streaming_jit.retire_stream(db, SLUG, EPISODE, published=True)
+    run = db.get_stream_run(SLUG, EPISODE)
+    assert run['state'] == 'done' and run['retired']
     db.upsert_episode(SLUG, EPISODE, status='processed', processed_version=0,
                       processed_file=episode_relative_path(EPISODE, 0))
     published = storage.get_episode_path(SLUG, EPISODE, version=0)

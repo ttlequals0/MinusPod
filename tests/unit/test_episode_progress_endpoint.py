@@ -192,17 +192,12 @@ def test_idle_episode_skips_the_backlog_lookup(app_client, seeded_feed):
 
 
 def _manifest(slug, episode_id, **fields):
-    import json
-    import streaming_jit
-    from api import get_storage
-    _, path = streaming_jit.stream_paths(get_storage(), slug, episode_id)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w') as fh:
-        json.dump(fields, fh)
-    return path
+    from tests.stream_helpers import seed_stream_run
+    from api import get_database
+    seed_stream_run(get_database(), slug, episode_id, fields.pop('state'), **fields)
 
 
-def test_stream_object_reports_the_manifest(app_client, seeded_feed):
+def test_stream_object_reports_the_stream_row(app_client, seeded_feed):
     _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processing')
     _manifest(SLUG, 'a1b2c3d4e5f6', state='streaming', output_seconds=95.5, ads_removed=2)
     _authed(app_client)
@@ -212,7 +207,7 @@ def test_stream_object_reports_the_manifest(app_client, seeded_feed):
     assert body['stream'] == {'state': 'streaming', 'readySeconds': 95.5, 'adsRemoved': 2, 'lane': 'stream'}
 
 
-def test_retired_manifest_has_no_stream_object(app_client, seeded_feed):
+def test_retired_stream_has_no_stream_object(app_client, seeded_feed):
     _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processed')
     _manifest(SLUG, 'a1b2c3d4e5f6', state='done', output_seconds=10, ads_removed=0, retired=True)
     _authed(app_client)

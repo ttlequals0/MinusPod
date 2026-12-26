@@ -35,7 +35,7 @@ _EMPTIED = (
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
-    'community_sponsors', 'stream_listeners',
+    'community_sponsors', 'stream_listeners', 'stream_runs',
 )
 
 # Dropped before export; startup recreates them.
@@ -131,6 +131,7 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'episode_downloads': ('podcast_id', 'id'),
     'processing_history': ('podcast_id', 'id'),
     'auto_process_queue': ('podcast_id', 'id'),
+    'stream_runs': ('podcast_id', 'id'),
     'ad_reviewer_log': ('podcast_id', 'slug'),
     'audio_cue_templates': ('podcast_id', 'id'),
     'cue_detections': ('podcast_id', 'id'),
@@ -159,6 +160,7 @@ EPISODE_REF: dict[str, tuple[str, str, str]] = {
     'episode_downloads': ('podcast_id', 'episode_id', 'id'),
     'processing_history': ('podcast_id', 'episode_id', 'id'),
     'auto_process_queue': ('podcast_id', 'episode_id', 'id'),
+    'stream_runs': ('podcast_id', 'episode_id', 'id'),
     'ad_reviewer_log': ('podcast_id', 'episode_id', 'slug'),
     'cue_detections': ('podcast_id', 'episode_id', 'id'),
     'cue_candidate_scans': ('podcast_id', 'episode_id', 'id'),

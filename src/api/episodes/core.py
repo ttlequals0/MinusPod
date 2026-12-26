@@ -432,7 +432,7 @@ def get_episode(slug, episode_id):
                             if resolve_chapters_in_notes(db, podcast) else '')
     status = base['status']
     base['jobState'] = common._episode_job_state(db, slug, episode_id, status)
-    base['streamPreview'] = streaming_jit.preview_summary(storage, slug, episode_id, episode)
+    base['streamPreview'] = streaming_jit.preview_summary(storage, db, slug, episode_id, episode)
 
     # Get file size and Podcasting 2.0 asset availability if processed
     file_size = None

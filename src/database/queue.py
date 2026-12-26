@@ -723,15 +723,6 @@ class QueueMixin:
         conn.commit()
         return cursor.rowcount
 
-    def drop_finished_queue_rows(self, slug: str, episode_id: str) -> int:
-        """Delete the episode's completed or failed queue rows so a fresh row can be queued."""
-        conn = self.get_connection()
-        cursor = conn.execute(
-            "DELETE FROM auto_process_queue WHERE episode_id = ? AND status IN ('completed', 'failed') "
-            "AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (episode_id, slug))
-        conn.commit()
-        return cursor.rowcount
-
     def close_queue_rows_for_episode(self, slug: str, episode_id: str) -> int:
         """Mark any non-terminal queue rows for this episode as completed.
 

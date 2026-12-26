@@ -2215,6 +2215,7 @@ class EpisodeMixin:
             self.detach_pattern_cuts(conn, slug, ids_to_reset)
             conn.commit()
             self.batch_clear_episode_details(slug, ids_to_reset)
+            self.delete_stream_runs(slug, ids_to_reset)
             if keep_original:
                 for episode_id in ids_to_reset:
                     freed_bytes += storage.remove_chapter_images(slug, episode_id)
@@ -2353,6 +2354,10 @@ class EpisodeMixin:
         conn.execute(
             f"DELETE FROM stream_listeners WHERE slug = ? AND episode_id IN ({placeholders})",  # noqa: S608
             [slug] + list(episode_ids)
+        )
+        conn.execute(
+            f"DELETE FROM stream_runs WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            params
         )
         delete_matches_for_episodes(conn, slug, episode_ids)
         self.detach_pattern_cuts(conn, slug, episode_ids)

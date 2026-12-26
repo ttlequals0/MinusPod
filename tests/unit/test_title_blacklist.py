@@ -708,6 +708,7 @@ class TestStreamingJitServeGates:
         mock_db.get_setting_bool.side_effect = (
             lambda key, default=False: key == 'feed_auth_enabled' or default)
         mock_db.get_podcast_queue_priority.return_value = 0
+        mock_db.get_stream_run.return_value = None
         return mock_db
 
     def _get(self, client, mock_start, culvert=False):

@@ -3015,11 +3015,10 @@ paths:
                           type: string
                         state:
                           type: string
-                          enum: [fetching, streaming, waiting, paused, done, error, cancelled, unknown]
+                          enum: [fetching, streaming, waiting, paused, done, error, cancelled]
                           description: |
                             fetching and streaming are running; waiting is a run that gave its slot back
-                            with listeners still attached; paused is a run with no listener; unknown is a
-                            manifest that carries no state.
+                            with listeners still attached; paused is a run with no listener.
                         duration:
                           type: [number, 'null']
                           description: Source audio duration in seconds, when the episode row knows it.
@@ -3889,7 +3888,7 @@ paths:
                     description: "The episode row's status. `streamed` means a streaming preview exists and the normal run is still to come; `queuePosition` then reports that run's place when it is queued."
                   stream:
                     type: [object, 'null']
-                    description: The episode's streaming preview, or null when it has none or its manifest is retired.
+                    description: The episode's streaming preview, or null when it has none or its stream is retired.
                     required: [state, readySeconds, adsRemoved, lane]
                     properties:
                       state:
@@ -21050,7 +21049,7 @@ components:
               type:
                 - object
                 - 'null'
-              description: The stream preview's provisional result while a stream manifest exists and the episode is not processed; null otherwise. Its markers are not corrections targets.
+              description: The stream preview's provisional result while the episode has a stream and is not processed; null otherwise. Its markers are not corrections targets.
               properties:
                 state:
                   type: [string, 'null']

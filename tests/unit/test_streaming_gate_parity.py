@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.stream_helpers import seed_stream_run
 from utils.episode_paths import episode_relative_path
 
 bootstrap('streaming_gate_parity_')
@@ -55,15 +56,13 @@ def _setup(*, feed_type='local', status='discovered', **episode):
 def _running_stream(declared=64, state='streaming'):
     """A stream with its lease, stamp and file: what a joiner meets."""
     db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
-    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(_bytes(declared))
-    streaming_jit._write_manifest(manifest_path, {
-        'state': 'done' if state == 'done' else state, 'done': state == 'done',
-        'declared_size': declared,
-        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000}})
+    seed_stream_run(db, SLUG, EPISODE, state, declared_size=declared,
+                    stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
     assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
-    return out_path, manifest_path
+    return out_path
 
 
 def _ep_data():
@@ -178,7 +177,7 @@ def test_public_processing_refused_gives_the_classic_503_and_starts_nothing():
 
 def test_a_public_reader_of_a_waiting_stream_gets_the_existing_bytes_and_no_resume():
     _setup()
-    out_path, _ = _running_stream(declared=64, state='waiting')
+    out_path = _running_stream(declared=64, state='waiting')
     ProcessingQueue().clear_all()
     out_path.write_bytes(_bytes(10))
     db.set_setting('allow_public_processing', 'false')
@@ -218,7 +217,7 @@ def _held(may_start=None, **kwargs):
 
 def test_a_held_connection_resume_is_refused_when_public_processing_is_off():
     _setup()
-    out_path, _ = _running_stream(declared=64, state='waiting')
+    out_path = _running_stream(declared=64, state='waiting')
     ProcessingQueue().clear_all()
     out_path.write_bytes(_bytes(10))
     db.set_setting('allow_public_processing', 'false')
@@ -238,7 +237,7 @@ def test_a_held_connection_resume_is_refused_when_public_processing_is_off():
 
 def test_the_setting_is_read_again_at_each_resume():
     _setup()
-    out_path, manifest_path = _running_stream(declared=64, state='waiting')
+    out_path = _running_stream(declared=64, state='waiting')
     ProcessingQueue().clear_all()
     out_path.write_bytes(_bytes(10))
     answers = iter([True, False])
@@ -319,7 +318,7 @@ def test_a_resume_refuses_while_a_normal_run_holds_the_episode():
 
 def test_a_held_reader_ends_after_the_episode_is_published():
     _setup()
-    out_path, manifest_path = _running_stream(declared=64, state='waiting')
+    out_path = _running_stream(declared=64, state='waiting')
     ProcessingQueue().clear_all()
     out_path.write_bytes(_bytes(10))
     db.upsert_episode(SLUG, EPISODE, status='processed', processed_version=0,
@@ -333,16 +332,16 @@ def test_a_held_reader_ends_after_the_episode_is_published():
 
 
 @pytest.mark.parametrize('state', ['waiting', 'paused'])
-def test_a_normal_run_that_publishes_or_fails_retires_a_resumable_manifest(state):
+def test_a_normal_run_that_publishes_or_fails_retires_a_resumable_stream(state):
     _setup()
-    _, manifest_path = _running_stream(state=state)
-    streaming_jit.retire_manifest(storage, SLUG, EPISODE, published=True)
-    assert streaming_jit._read_manifest(manifest_path)['state'] == 'done'
-    streaming_jit._update_manifest(manifest_path, state=state, done=False)
-    streaming_jit.retire_manifest(storage, SLUG, EPISODE, published=False)
-    manifest = streaming_jit._read_manifest(manifest_path)
-    assert manifest['state'] == 'error'
-    assert manifest['error']
+    _running_stream(state=state)
+    streaming_jit.retire_stream(db, SLUG, EPISODE, published=True)
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'done'
+    seed_stream_run(db, SLUG, EPISODE, state)
+    streaming_jit.retire_stream(db, SLUG, EPISODE, published=False)
+    run = db.get_stream_run(SLUG, EPISODE)
+    assert run['state'] == 'error'
+    assert run['error']
 
 
 @pytest.mark.parametrize('running', [False, True])

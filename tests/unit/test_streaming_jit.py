@@ -10,6 +10,7 @@ import pytest
 from flask import Response
 
 import streaming_jit
+from tests.stream_helpers import seed_stream_run
 
 
 class _StubDb:
@@ -93,33 +94,47 @@ def test_plan_keeps_whole_chunk_ad_emits_nothing():
     assert streaming_jit.plan_keeps([(0.0, 180.0)], 180.0) == []
 
 
-def _hold_with_paths(temp_dir):
-    """Hold generator with stream_paths pointed at temp files in temp_dir."""
-    out = os.path.join(temp_dir, 'out.bin')
-    manifest = os.path.join(temp_dir, 'm.json')
-    return out, manifest
+HOLD_SLUG, HOLD_EPISODE = 'holdfeed', 'aabbccddeeff'
+
+
+def _hold_with_paths(temp_dir, temp_db):
+    """The preview file in temp_dir and a stream row for the hold generator to poll."""
+    if temp_db.get_podcast_row(HOLD_SLUG) is None:
+        temp_db.create_podcast(HOLD_SLUG, f'local://{HOLD_SLUG}', feed_type='local')
+    return os.path.join(temp_dir, 'out.bin')
+
+
+def _set_run(temp_db, state, **columns):
+    seed_stream_run(temp_db, HOLD_SLUG, HOLD_EPISODE, state, **columns)
+
+
+def _hold(temp_db, out, **kwargs):
+    """A hold generator over ``out``."""
+    return streaming_jit.stream_hold_generator(None, temp_db, HOLD_SLUG, HOLD_EPISODE, **kwargs)
+
+
+def _paths_at(out):
+    return mock.patch.object(streaming_jit, 'stream_paths',
+                             side_effect=lambda storage, slug, episode_id: (out, out + '.json'))
 
 
 def test_stream_hold_generator_tails_growing_file(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'chunk-one-')
-    streaming_jit._update_manifest(manifest, state='streaming', done=False)
+    _set_run(temp_db, 'streaming')
 
     picked = []
     stop = threading.Event()
 
     def consume():
-        for piece in streaming_jit.stream_hold_generator(None, temp_db, temp_dir, 'eid'):
+        for piece in _hold(temp_db, out):
             picked.append(piece)
             if len(picked) == 2:
-                streaming_jit._update_manifest(manifest, done=True)
+                _set_run(temp_db, 'done')
                 stop.set()
 
-    def fake_paths(storage, slug, episode_id):
-        return out, manifest
-
-    with mock.patch.object(streaming_jit, 'stream_paths', side_effect=fake_paths), \
+    with _paths_at(out), \
             mock.patch.object(streaming_jit, '_reader_can_wait', return_value=True):
         t = threading.Thread(target=consume)
         t.start()
@@ -133,22 +148,20 @@ def test_stream_hold_generator_tails_growing_file(temp_dir, temp_db):
 
 
 def test_stream_hold_generator_ends_on_error_manifest(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
-    streaming_jit._write_manifest(manifest, {'state': 'error', 'error': 'boom', 'done': False})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        got = list(streaming_jit.stream_hold_generator(None, temp_db, temp_dir, 'eid'))
+    out = _hold_with_paths(temp_dir, temp_db)
+    _set_run(temp_db, 'error', error='boom')
+    with _paths_at(out):
+        got = list(_hold(temp_db, out))
     assert got == []
 
 
 def test_stream_hold_generator_ends_when_done_without_more_bytes(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'all-of-it')
-    streaming_jit._write_manifest(manifest, {'state': 'done', 'done': True})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        got = list(streaming_jit.stream_hold_generator(None, temp_db, temp_dir, 'eid'))
+    _set_run(temp_db, 'done')
+    with _paths_at(out):
+        got = list(_hold(temp_db, out))
     assert b''.join(got) == b'all-of-it'
 
 
@@ -213,27 +226,22 @@ def test_pad_stream_file_is_idempotent_when_already_full(temp_dir):
 
 
 def test_stream_hold_generator_stops_at_the_requested_end(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'abcdef')
-    streaming_jit._write_manifest(manifest, {'state': 'done', 'done': True})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        got = b''.join(streaming_jit.stream_hold_generator(
-            None, temp_db, temp_dir, 'eid', start=2, end=5))
+    _set_run(temp_db, 'done')
+    with _paths_at(out):
+        got = b''.join(_hold(temp_db, out, start=2, end=5))
     assert got == b'cdef'
 
 
 def test_stream_hold_generator_can_serve_a_range_from_a_declared_file(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'0123456789' + bytes(90))
-    streaming_jit._write_manifest(manifest, {'state': 'done', 'done': True,
-                                             'declared_size': 100})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        got = b''.join(streaming_jit.stream_hold_generator(
-            None, temp_db, temp_dir, 'eid', start=90, end=99))
+    _set_run(temp_db, 'done', declared_size=100)
+    with _paths_at(out):
+        got = b''.join(_hold(temp_db, out, start=90, end=99))
     assert got == bytes(10)
 
 
@@ -302,37 +310,34 @@ def test_padded_mp3_decodes_to_the_same_samples_and_reports_finite_duration(temp
     assert duration <= declared * 8 / 64000 + 0.25
 
 
-def test_hold_generator_generator_exit_leaves_the_stream_and_manifest_intact(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
+def test_hold_generator_generator_exit_leaves_the_stream_and_row_intact(temp_dir, temp_db):
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'chunk-one-')
-    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': False})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        generator = streaming_jit.stream_hold_generator(None, temp_db, temp_dir, 'eid')
+    _set_run(temp_db, 'streaming')
+    with _paths_at(out):
+        generator = _hold(temp_db, out)
         assert next(generator)
         generator.close()
         with open(out, 'rb') as f:
             assert f.read() == b'chunk-one-'
-        assert streaming_jit._read_manifest(manifest)['state'] == 'streaming'
+        assert temp_db.get_stream_run(HOLD_SLUG, HOLD_EPISODE)['state'] == 'streaming'
         with open(out, 'ab') as f:
             f.write(b'chunk-two-')
-        streaming_jit._update_manifest(manifest, state='done', done=True)
-        rest = b''.join(streaming_jit.stream_hold_generator(
-            None, temp_db, temp_dir, 'eid', start=10))
+        _set_run(temp_db, 'done')
+        rest = b''.join(_hold(temp_db, out, start=10))
     assert rest == b'chunk-two-'
 
 
 def test_hold_generator_closes_after_the_listener_stall(temp_dir, temp_db, monkeypatch):
     """A connected client that stops reading has its response closed."""
-    out, manifest = _hold_with_paths(temp_dir)
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'chunk-one-')
-    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': False})
+    _set_run(temp_db, 'streaming')
     monkeypatch.setattr(streaming_jit, 'LISTENER_STALL_SECONDS', 0.2)
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        generator = streaming_jit.stream_hold_generator(None, temp_db, temp_dir, 'eid')
+    with _paths_at(out):
+        generator = _hold(temp_db, out)
         assert next(generator)
         started = time.monotonic()
         rest = b''.join(generator)
@@ -341,14 +346,13 @@ def test_hold_generator_closes_after_the_listener_stall(temp_dir, temp_db, monke
 
 
 def test_hold_generator_removes_its_listener_row_when_it_ends(temp_dir, temp_db):
-    out, manifest = _hold_with_paths(temp_dir)
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'chunk-one-chunk-two-')
-    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': True})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
-        list(streaming_jit.stream_hold_generator(None, temp_db, temp_dir, 'eid'))
-    assert temp_db.stream_listener_summary(temp_dir, 'eid')['count'] == 0
+    _set_run(temp_db, 'done')
+    with _paths_at(out):
+        list(_hold(temp_db, out))
+    assert temp_db.stream_listener_summary(HOLD_SLUG, HOLD_EPISODE)['count'] == 0
 
 
 def test_declared_size_handles_non_finite_duration():
@@ -382,18 +386,15 @@ def test_pad_stream_file_writes_a_large_gap_in_chunks(temp_dir):
     assert int.from_bytes(footer[12:16], 'little') == gap - 32
 
 
-def test_canonical_identity_caps_a_hostile_existing_declared_size(temp_dir):
-    out, manifest = _hold_with_paths(temp_dir)
-    streaming_jit._write_manifest(manifest, {
-        'declared_size': 10 ** 15,
-    })
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
+def test_canonical_identity_caps_a_hostile_existing_declared_size(temp_dir, temp_db):
+    out = _hold_with_paths(temp_dir, temp_db)
+    _set_run(temp_db, 'fetching', declared_size=10 ** 15)
+    with _paths_at(out):
         identity = streaming_jit.canonical_identity(
-            None, _StubDb({}), 'feed', 'abcdef123456', persist=True)
+            None, temp_db, HOLD_SLUG, HOLD_EPISODE, persist=True)
     cap = streaming_jit.declared_size_cap_bytes()
     assert identity['declared_size'] == cap
-    assert streaming_jit._read_manifest(manifest)['declared_size'] == cap
+    assert temp_db.get_stream_run(HOLD_SLUG, HOLD_EPISODE)['declared_size'] == cap
 
 
 def _sweep_fixture(temp_db, storage, slug, eid, *, processed_at, version=1,
@@ -409,9 +410,8 @@ def _sweep_fixture(temp_db, storage, slug, eid, *, processed_at, version=1,
     out_path, manifest_path = streaming_jit.stream_paths(storage, slug, eid)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(b'x' * 9)
-    manifest = {'state': 'done' if done else 'streaming', 'done': done,
-                'declared_size': declared}
-    streaming_jit._write_manifest(manifest_path, manifest)
+    seed_stream_run(temp_db, slug, eid, 'done' if done else 'streaming', declared_size=declared)
+    streaming_jit._write_manifest(manifest_path, {'chunks': []})
     (manifest_path.parent / f'{eid}-v{version}.mp3').write_bytes(b'x' * 9)
     part = manifest_path.parent / f'{eid}-stream-part.mp3'
     part.write_bytes(b'partial')
@@ -432,6 +432,7 @@ def test_sweep_removes_a_replaced_stream_file_after_the_grace(temp_db, storage):
     assert not out_path.exists()
     assert not part.exists()
     assert not manifest_path.exists()
+    assert temp_db.get_stream_run(slug, eid) is None
     assert (manifest_path.parent / f'{eid}-v1.mp3').exists()
 
 
@@ -450,6 +451,7 @@ def test_sweep_keeps_a_recent_stream_file(temp_db, storage):
 
     assert removed == 0
     assert out_path.exists()
+    assert temp_db.get_stream_run(slug, eid) is not None
 
 
 def test_sweep_keeps_a_stream_file_for_an_unprocessed_episode(temp_db, storage):
@@ -491,34 +493,33 @@ def test_sweep_keeps_a_streamed_episode_whose_normal_run_has_not_published(temp_
     assert out_path.exists() and manifest_path.exists()
 
 
-def _hold_args(temp_dir):
-    out, manifest = _hold_with_paths(temp_dir)
+def _hold_args(temp_dir, temp_db):
+    out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:
         f.write(b'abcdef')
-    return out, manifest
+    return out
 
 
 def test_the_hold_count_returns_to_zero_after_every_way_a_generator_can_end(temp_dir, temp_db):
-    out, manifest = _hold_args(temp_dir)
-    streaming_jit._write_manifest(manifest, {'state': 'done', 'done': True})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)):
+    out = _hold_args(temp_dir, temp_db)
+    _set_run(temp_db, 'done')
+    with _paths_at(out):
         assert streaming_jit.active_holds() == 0
-        built = streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')
+        built = _hold(temp_db, out)
         assert streaming_jit.active_holds() == 0  # built, never iterated
         built.close()
         assert streaming_jit.active_holds() == 0
 
-        early = streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')
+        early = _hold(temp_db, out)
         next(early)
         assert streaming_jit.active_holds() == 1
         early.close()
         assert streaming_jit.active_holds() == 0
 
-        assert b''.join(streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')) == b'abcdef'
+        assert b''.join(_hold(temp_db, out)) == b'abcdef'
         assert streaming_jit.active_holds() == 0
 
-        failing = streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')
+        failing = _hold(temp_db, out)
         with mock.patch.object(streaming_jit, '_hold_loop', side_effect=RuntimeError('boom')), \
                 pytest.raises(RuntimeError):
             next(failing)
@@ -526,13 +527,12 @@ def test_the_hold_count_returns_to_zero_after_every_way_a_generator_can_end(temp
 
 
 def test_holds_are_available_only_below_the_per_worker_cap(temp_dir, temp_db):
-    out, manifest = _hold_args(temp_dir)
-    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': False})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)), \
+    out = _hold_args(temp_dir, temp_db)
+    _set_run(temp_db, 'streaming')
+    with _paths_at(out), \
             mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 1):
         assert streaming_jit.holds_available()
-        held = streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')
+        held = _hold(temp_db, out)
         next(held)
         assert not streaming_jit.holds_available()
         held.close()
@@ -565,7 +565,7 @@ def test_simultaneous_admissions_admit_exactly_the_cap():
 def test_a_response_closed_without_iteration_releases_its_slot(temp_db):
     with mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 1):
         response = streaming_jit.admit_hold(lambda release: Response(
-            streaming_jit.stream_hold_generator(None, temp_db, 's', 'e', release=release)))
+            _hold(temp_db, None, release=release)))
         assert streaming_jit.active_holds() == 1
         assert streaming_jit.admit_hold(lambda release: Response(b'x')) is None
         response.close()
@@ -573,13 +573,12 @@ def test_a_response_closed_without_iteration_releases_its_slot(temp_db):
 
 
 def test_a_slot_is_released_once_whether_the_generator_or_the_close_runs_first(temp_dir, temp_db):
-    out, manifest = _hold_args(temp_dir)
-    streaming_jit._write_manifest(manifest, {'state': 'done', 'done': True})
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)), \
+    out = _hold_args(temp_dir, temp_db)
+    _set_run(temp_db, 'done')
+    with _paths_at(out), \
             mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 2):
         first = streaming_jit.admit_hold(lambda release: Response(
-            streaming_jit.stream_hold_generator(None, temp_db, 's', 'e', release=release)))
+            _hold(temp_db, out, release=release)))
         other = streaming_jit.admit_hold(lambda release: Response(b'x'))
         assert b''.join(first.response) == b'abcdef'
         assert streaming_jit.active_holds() == 1
@@ -598,28 +597,30 @@ def test_a_failing_response_factory_releases_its_slot():
     assert streaming_jit.active_holds() == 0
 
 
-def test_the_hold_generator_rereads_the_manifest_only_when_it_changed(temp_dir, temp_db, monkeypatch):
-    out, manifest = _hold_args(temp_dir)
-    streaming_jit._write_manifest(manifest, {'state': 'streaming', 'done': False})
-    reads = []
-    real = streaming_jit._read_manifest
-    monkeypatch.setattr(streaming_jit, '_read_manifest',
-                        lambda path: (reads.append(path), real(path))[1])
+def test_the_hold_generator_polls_one_narrow_row_and_decodes_only_on_change(temp_dir, temp_db, monkeypatch):
+    out = _hold_args(temp_dir, temp_db)
+    _set_run(temp_db, 'streaming', stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
+    polls = []
+    real = temp_db.get_stream_hold_state
+    monkeypatch.setattr(temp_db, 'get_stream_hold_state',
+                        lambda slug, episode_id: (polls.append(1), real(slug, episode_id))[1])
+    decodes = []
+    real_loads = streaming_jit.json.loads
+    monkeypatch.setattr(streaming_jit.json, 'loads', lambda text: (decodes.append(1), real_loads(text))[1])
     naps = []
 
     def nap(seconds):
         naps.append(seconds)
         if len(naps) == 5:
-            streaming_jit._write_manifest(manifest, {'state': 'done', 'done': True})
+            _set_run(temp_db, 'done')
 
     monkeypatch.setattr(streaming_jit, 'time', types.SimpleNamespace(
         monotonic=time.monotonic, time=time.time, sleep=nap))
-    with mock.patch.object(streaming_jit, 'stream_paths',
-                           side_effect=lambda storage, slug, episode_id: (out, manifest)), \
-            mock.patch.object(streaming_jit, '_reader_can_wait', return_value=True):
-        assert b''.join(streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')) == b'abcdef'
+    with _paths_at(out), mock.patch.object(streaming_jit, '_reader_can_wait', return_value=True):
+        assert b''.join(_hold(temp_db, out)) == b'abcdef'
     assert len(naps) == 5
-    assert len(reads) == 2
+    assert len(polls) == 6
+    assert len(decodes) == 1
 
 
 def test_partial_audio_is_probed_again_only_after_it_grew(temp_dir):
@@ -648,27 +649,24 @@ def test_parse_open_range_matches_both_stream_routes():
         streaming_jit.parse_open_range('bytes=9-5')
 
 
-def test_list_streams_filters_and_caps_to_the_newest(temp_db, storage):
+def test_list_streams_filters_and_caps_to_the_newest(temp_db):
     slug = 'listone'
-    paths = []
+    temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
+    eids = []
     for i in range(3):
         eid = f'aabbccdd{i:04x}'
-        _, manifest_path = streaming_jit.stream_paths(storage, slug, eid)
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        streaming_jit._write_manifest(manifest_path, {'state': 'done', 'title': f'T{i}'})
-        os.utime(manifest_path, (1700000000 + i, 1700000000 + i))
-        paths.append((eid, manifest_path))
-    assert [s['episodeId'] for s in streaming_jit.list_streams(temp_db, storage)] == [
-        paths[2][0], paths[1][0], paths[0][0]]
-    assert [s['episodeId'] for s in streaming_jit.list_streams(temp_db, storage, slug='listone')] == [
-        paths[2][0], paths[1][0], paths[0][0]]
-    assert streaming_jit.list_streams(temp_db, storage, slug='other') == []
-    one = streaming_jit.list_streams(temp_db, storage, slug=slug, episode_id=paths[1][0])
+        temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}', title=f'T{i}', status='streamed')
+        seed_stream_run(temp_db, slug, eid, 'done', updated_at=f'2026-01-01T00:00:0{i}Z')
+        eids.append(eid)
+    newest_first = [eids[2], eids[1], eids[0]]
+    assert [s['episodeId'] for s in streaming_jit.list_streams(temp_db)] == newest_first
+    assert [s['episodeId'] for s in streaming_jit.list_streams(temp_db, slug='listone')] == newest_first
+    assert streaming_jit.list_streams(temp_db, slug='other') == []
+    one = streaming_jit.list_streams(temp_db, slug=slug, episode_id=eids[1])
     assert [s['title'] for s in one] == ['T1']
-    assert streaming_jit.list_streams(temp_db, storage, slug=slug, episode_id='ffffffffffff') == []
+    assert streaming_jit.list_streams(temp_db, slug=slug, episode_id='ffffffffffff') == []
     with mock.patch.object(streaming_jit, 'STREAM_LIST_LIMIT', 2):
-        assert [s['episodeId'] for s in streaming_jit.list_streams(temp_db, storage)] == [
-            paths[2][0], paths[1][0]]
+        assert [s['episodeId'] for s in streaming_jit.list_streams(temp_db)] == newest_first[:2]
 
 
 def test_a_failed_stream_spends_one_retry_in_sql(temp_db, storage):
@@ -676,15 +674,13 @@ def test_a_failed_stream_spends_one_retry_in_sql(temp_db, storage):
     temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
     temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}', title='Episode',
                            status='processing', retry_count=1)
-    _, manifest_path = streaming_jit.stream_paths(storage, slug, eid)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    streaming_jit._write_manifest(manifest_path, {'error': 'boom'})
+    seed_stream_run(temp_db, slug, eid, 'streaming')
     out_path, _ = streaming_jit.stream_paths(storage, slug, eid)
-    with mock.patch.object(streaming_jit, '_queue_normal_run'):
-        streaming_jit._conclude_stream(temp_db, slug, eid, manifest_path, out_path, 'error')
+    streaming_jit._conclude_stream(temp_db, slug, eid, out_path, 'error', error='boom')
     state = temp_db.get_episode_stream_state(slug, eid)
     assert state['retry_count'] == 2
     assert state['status'] == 'pending'
+    assert temp_db.get_stream_run(slug, eid)['error'] == 'boom'
 
 
 def test_release_unrunnable_stamps_only_acts_with_no_stream_slots(temp_db):

@@ -1003,7 +1003,7 @@ def register_routes(app):
             # The stream's preview stands in until the normal run publishes; no preview or
             # no streaming for this caller falls through to the failed episode's retry gate.
             if (status == EpisodeStatus.STREAMED and jit_eligible()
-                    and streaming_jit.preview_manifest(storage, slug, episode_id, episode) is not None):
+                    and streaming_jit.servable_stream_run(storage, db, slug, episode_id, episode) is not None):
                 return jit_hold_response()
             retry_count = episode.get('retry_count', 0) or 0
             refusal = episode_gate.failed_retry_refusal(episode)
@@ -1036,8 +1036,8 @@ def register_routes(app):
             feed_logger.info(f"[{slug}:{episode_id}] Currently processing")
             # Listeners keep a stream's preview until its normal run publishes, and join a stream in flight.
             if jit_eligible() and (
-                    streaming_jit.processing_preview_servable(storage, slug, episode_id, episode)
-                    or streaming_jit.stream_pending(storage, db, slug, episode_id)):
+                    streaming_jit.processing_preview_servable(storage, db, slug, episode_id, episode)
+                    or streaming_jit.stream_pending(db, slug, episode_id)):
                 return jit_hold_response()
             if serves_own_audio:
                 original_response = _routes._local_original_response(slug, episode_id, requested_version)
@@ -1180,7 +1180,7 @@ def register_routes(app):
             )
         # Hold the connection until the stream lane emits the cut: no 503. Remote feeds too,
         # since the streaming pipeline downloads the original itself.
-        if jit_eligible(ep_data) and streaming_jit.stream_pending(storage, db, slug, episode_id):
+        if jit_eligible(ep_data) and streaming_jit.stream_pending(db, slug, episode_id):
             return jit_hold_response(ep_data)
         if serves_own_audio:
             original_response = _routes._local_original_response(slug, episode_id, requested_version)

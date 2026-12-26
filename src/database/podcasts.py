@@ -694,6 +694,7 @@ class PodcastMixin:
         conn.execute(
             "DELETE FROM addressing_log WHERE podcast_slug = ?", (slug,))
         conn.execute("DELETE FROM stream_listeners WHERE slug = ?", (slug,))
+        conn.execute("DELETE FROM stream_runs WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (slug,))
         self.detach_pattern_cuts(conn, slug)
         delete_matches_for_podcast(conn, slug)
         conn.execute(

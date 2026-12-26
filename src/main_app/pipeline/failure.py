@@ -110,7 +110,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up GPU memory: {cleanup_err}")
 
     common._publish_status('fail_job', slug, episode_id)
-    streaming_jit.retire_manifest(storage, slug, episode_id, published=False)
+    streaming_jit.retire_stream(db, slug, episode_id, published=False)
 
     # Provider account change: this run's routes were frozen against a replaced
     # account, so its endpoint and the slot's current key no longer match.

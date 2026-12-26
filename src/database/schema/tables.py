@@ -1068,6 +1068,36 @@ STREAM_LISTENERS_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_stream_listeners_episode ON stream_listeners(slug, episode_id)",
 )
 
+# One row per episode that has or had a stream: the scalar state every reader and transition goes through.
+TABLE_DDL['stream_runs'] = """CREATE TABLE IF NOT EXISTS stream_runs (
+    podcast_id INTEGER NOT NULL,
+    episode_id TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'fetching'
+        CHECK(state IN ('fetching','streaming','waiting','paused','done','error','cancelled')),
+    retired INTEGER NOT NULL DEFAULT 0,
+    no_resume INTEGER NOT NULL DEFAULT 0,
+    prior_status TEXT,
+    error TEXT,
+    declared_size INTEGER,
+    source_length INTEGER,
+    emitted_bytes INTEGER NOT NULL DEFAULT 0,
+    output_seconds REAL,
+    duration_seconds REAL,
+    ads_removed INTEGER,
+    ads_seconds REAL,
+    stream_format TEXT,
+    idle_since REAL,
+    started_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    ended_at TEXT,
+    PRIMARY KEY (podcast_id, episode_id),
+    FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE
+)"""
+STREAM_RUNS_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_stream_runs_state ON stream_runs(state)",
+    "CREATE INDEX IF NOT EXISTS idx_stream_runs_updated ON stream_runs(updated_at DESC)",
+)
+
 # What was sent to a gPodder server, per target device; the diff compares on url.
 TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
     device_id TEXT NOT NULL,
@@ -1516,4 +1546,6 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['abs_pending_trims'] + """;
 """ + TABLE_DDL['stream_listeners'] + """;
 """ + ";\n".join(STREAM_LISTENERS_INDEX_SQL) + """;
+""" + TABLE_DDL['stream_runs'] + """;
+""" + ";\n".join(STREAM_RUNS_INDEX_SQL) + """;
 """

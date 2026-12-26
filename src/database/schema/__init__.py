@@ -60,7 +60,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -292,6 +292,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'abs_pushed',
         'abs_pending_trims',
         'stream_listeners',
+        'stream_runs',
     )
 
     def _create_new_tables_only(self, conn):
@@ -303,7 +304,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
-        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL:
+        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
             conn.execute(statement)
 
         # Create indexes for processing_history
@@ -561,6 +562,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         ('pattern_corrections', 'pc', 'pc.podcast_id = e.podcast_id AND pc.episode_id = e.episode_id'),
         ('processing_runs', 'r', 'r.podcast_id = e.podcast_id AND r.episode_id = e.episode_id'),
         ('auto_process_queue', 'q', 'q.podcast_id = e.podcast_id AND q.episode_id = e.episode_id'),
+        ('stream_runs', 'sr', 'sr.podcast_id = e.podcast_id AND sr.episode_id = e.episode_id'),
         ('cue_detections', 'cd', 'cd.podcast_id = e.podcast_id AND cd.episode_id = e.episode_id'),
         ('addressing_log', 'al', 'al.podcast_slug = p.slug AND al.episode_id = e.episode_id'),
         ('ad_reviewer_log', 'rl', 'rl.episode_id = e.episode_id'),

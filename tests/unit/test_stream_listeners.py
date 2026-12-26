@@ -7,6 +7,7 @@ import pytest
 
 import streaming_jit
 from tests.conftest import _new_isolated_database
+from tests.stream_helpers import seed_stream_run
 
 
 class FakeClock:
@@ -90,13 +91,16 @@ def test_a_row_written_by_one_connection_is_seen_by_another(temp_db):
     assert temp_db.stream_listener_summary('s', 'e', now=1000.0)['count'] == 0
 
 
-def _hold(temp_dir, size=0, manifest=None):
+def _hold(temp_dir, size=0, manifest=None, db=None):
+    """A preview file of ``size`` bytes; ``manifest`` (state, error) seeds the stream row of feed 's', episode 'e'."""
     out = os.path.join(temp_dir, 'out.bin')
-    manifest_path = os.path.join(temp_dir, 'm.json')
     with open(out, 'wb') as f:
         f.write(bytes(size))
-    streaming_jit._write_manifest(manifest_path, manifest or {'state': 'streaming', 'done': False})
-    return out, manifest_path
+    if manifest:
+        if db.get_podcast_row('s') is None:
+            db.create_podcast('s', 'local://s', feed_type='local')
+        seed_stream_run(db, 's', 'e', manifest['state'], error=manifest.get('error'))
+    return out, os.path.join(temp_dir, 'm.json')
 
 
 @pytest.fixture(autouse=True)
@@ -208,12 +212,12 @@ def test_resume_is_wanted_under_the_two_rules(state, size, off, wanted):
 
 
 def test_a_paused_stream_is_resumed_the_moment_bytes_run_out(temp_db, temp_dir, clock):
-    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused', 'done': False})
+    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused'}, db=temp_db)
     calls = []
 
     def resume(db, storage, slug, episode_id, *, relay, source, allow_start):
         calls.append((relay, source, clock.monotonic()))
-        streaming_jit._update_manifest(manifest, state='done', done=True)
+        seed_stream_run(temp_db, 's', 'e', 'done')
         return 'started'
 
     with mock.patch.object(streaming_jit, 'request_stream_start', side_effect=resume), \
@@ -227,7 +231,7 @@ def test_a_paused_stream_is_resumed_the_moment_bytes_run_out(temp_db, temp_dir, 
 
 def test_a_refused_resume_ends_a_paused_reader_after_the_bytes_that_exist(
         temp_db, temp_dir, clock):
-    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused', 'done': False})
+    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused'}, db=temp_db)
     with mock.patch.object(streaming_jit, 'request_stream_start', return_value=None) as ask, \
          mock.patch.object(streaming_jit, 'stream_in_flight', return_value=False):
         started = clock.monotonic()
@@ -239,7 +243,7 @@ def test_a_refused_resume_ends_a_paused_reader_after_the_bytes_that_exist(
 
 def test_a_paused_reader_waits_while_a_start_is_already_in_flight(temp_db, temp_dir, clock,
                                                                   monkeypatch):
-    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused', 'done': False})
+    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'paused'}, db=temp_db)
     monkeypatch.setattr(streaming_jit, 'LISTENER_STALL_SECONDS', 20)
     with mock.patch.object(streaming_jit, 'request_stream_start') as ask, \
          mock.patch.object(streaming_jit, 'stream_in_flight', return_value=True):
@@ -249,7 +253,7 @@ def test_a_paused_reader_waits_while_a_start_is_already_in_flight(temp_db, temp_
 
 def test_a_waiting_reader_keeps_asking_every_five_seconds_until_the_stall(
         temp_db, temp_dir, clock, monkeypatch):
-    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'waiting', 'done': False})
+    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'waiting'}, db=temp_db)
     monkeypatch.setattr(streaming_jit, 'LISTENER_STALL_SECONDS', 60)
     asked_at = []
 
@@ -266,7 +270,6 @@ def test_a_waiting_reader_keeps_asking_every_five_seconds_until_the_stall(
 
 
 def test_an_errored_stream_gives_its_bytes_then_ends(temp_db, temp_dir, clock):
-    out, manifest = _hold(temp_dir, size=10,
-                          manifest={'state': 'error', 'error': 'boom', 'done': False})
+    out, manifest = _hold(temp_dir, size=10, manifest={'state': 'error', 'error': 'boom'}, db=temp_db)
     with mock.patch.object(streaming_jit, 'stream_in_flight', return_value=False):
         assert _drain(_generator(temp_db, temp_dir, out, manifest)) == bytes(10)

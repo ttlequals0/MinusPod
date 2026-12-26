@@ -12,14 +12,13 @@ logger = logging.getLogger('podcast.api')
 @api.route('/streaming/streams', methods=['GET'])
 def streaming_streams_route():
     """List streaming JIT runs, newest first; slug and episodeId narrow it. Empty while streaming is unusable."""
-    from main_app import db, storage
+    from main_app import db
 
     if not streaming_jit.streams_usable(db):
         return json_response({'streams': []})
     try:
         return json_response({'streams': streaming_jit.list_streams(
-            db, storage, slug=request.args.get('slug'),
-            episode_id=request.args.get('episodeId'))})
+            db, slug=request.args.get('slug'), episode_id=request.args.get('episodeId'))})
     except Exception as e:
         logger.warning(f"Streaming stream listing failed: {e}")
         return json_response({'streams': []})
@@ -38,16 +37,16 @@ def streaming_audio_route(slug: str, episode_id: str):
                                           db.get_episode_stream_state(slug, episode_id), relay=False)
             or not streaming_jit.holds_available()):
         abort(404)
-    path, manifest_path = streaming_jit.stream_paths(storage, slug, episode_id)
-    manifest = streaming_jit._read_manifest(manifest_path)
-    if not path.exists() and (not manifest or manifest.get('error') or manifest.get('done')):
+    path, _ = streaming_jit.stream_paths(storage, slug, episode_id)
+    run = db.get_stream_run(slug, episode_id) or {}
+    if not path.exists() and (not run or run['error'] or run['state'] == 'done'):
         abort(404)
     try:
         start, end, status, headers = streaming_jit.parse_open_range(
             request.headers.get('Range'), partial_from_zero=False)
     except streaming_jit.RangeNotSatisfiable:
         return Response('', status=416, headers={'Content-Range': 'bytes */*'})
-    if end is not None and (manifest.get('state') in streaming_jit.FINISHED_STATES or manifest.get('retired')):
+    if end is not None and (run.get('state') in streaming_jit.FINISHED_STATES or run.get('retired')):
         # A bounded range past the end of a stream that will not grow is cut to the file, so Content-Length matches the body.
         size = streaming_jit._file_size(path)
         if start >= size:

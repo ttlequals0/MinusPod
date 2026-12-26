@@ -918,7 +918,7 @@ def get_episode_progress(slug, episode_id):
         'progress': None, 'startedAt': None, 'elapsed': None, 'stageDetail': None,
         'queuePosition': None, 'queueTotal': None, 'priority': None,
         'episodeStatus': episode.get('status'),
-        'stream': streaming_jit.progress_summary(get_storage(), slug, episode_id),
+        'stream': streaming_jit.progress_summary(db, slug, episode_id),
     }
     status = get_status_service().get_status()
     key = (slug, episode_id)

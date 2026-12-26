@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from tests.stream_helpers import seed_stream_run
 
 bootstrap('stream_consistency_')
 
@@ -42,16 +43,15 @@ def _ep_data():
             'artwork_url': None, 'published': None, 'rss_duration': 120.0, 'enclosure_length': 1_000_000}
 
 
-def _streamed(state, produced=PARTIAL, **manifest):
-    """A streamed episode with a preview of ``produced`` bytes and a manifest in ``state``."""
+def _streamed(state, produced=PARTIAL, **columns):
+    """A streamed episode with a preview of ``produced`` bytes and a stream row in ``state``."""
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}', title='Episode',
                       status='streamed', retry_count=1)
     out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(_audio(produced))
-    streaming_jit._write_manifest(manifest_path, {
-        'state': state, 'done': state == 'done', 'declared_size': DECLARED, **manifest})
+    seed_stream_run(db, SLUG, EPISODE, state, **{'declared_size': DECLARED, **columns})
     return out_path, manifest_path
 
 
@@ -95,18 +95,18 @@ def test_a_failed_partial_stream_gets_the_classic_response_of_an_unprocessed_epi
 def test_failed_streams_are_not_servable_previews(state):
     _streamed(state)
     episode = db.get_episode_stream_state(SLUG, EPISODE)
-    assert streaming_jit.preview_manifest(storage, SLUG, EPISODE, episode) is None
+    assert streaming_jit.servable_stream_run(storage, db, SLUG, EPISODE, episode) is None
     assert streaming_jit.keeps_preview(storage, db, SLUG, EPISODE) is False
-    assert streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode) is False
+    assert streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode) is False
 
 
 @pytest.mark.parametrize('state', ['waiting', 'paused', 'done'])
 def test_resumable_and_finished_streams_stay_servable_previews(state):
     _streamed(state)
     episode = db.get_episode_stream_state(SLUG, EPISODE)
-    assert streaming_jit.preview_manifest(storage, SLUG, EPISODE, episode) is not None
+    assert streaming_jit.servable_stream_run(storage, db, SLUG, EPISODE, episode) is not None
     assert streaming_jit.keeps_preview(storage, db, SLUG, EPISODE) is True
-    assert streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode) is True
+    assert streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode) is True
 
 
 def test_a_preview_that_will_not_grow_is_identified_by_its_actual_size():
@@ -118,14 +118,14 @@ def test_a_preview_that_will_not_grow_is_identified_by_its_actual_size():
 
 
 def test_a_stream_that_ends_in_error_under_a_held_response_never_exceeds_its_header():
-    _, manifest_path = _streamed('error')
+    _streamed('error')
     # A response that raced the failure still gets a header equal to what exists.
-    with patch.object(streaming_jit, 'preview_manifest', return_value={'state': 'streaming'}):
+    with patch.object(streaming_jit, 'servable_stream_run', return_value={'state': 'streaming'}):
         response, data = _request('get', {'Range': 'bytes=0-4095'})
     assert response.status_code == 206
     assert response.headers['Content-Range'] == f'bytes 0-{PARTIAL - 1}/{PARTIAL}'
     assert len(data) == int(response.headers['Content-Length']) == PARTIAL
-    with patch.object(streaming_jit, 'preview_manifest', return_value={'state': 'streaming'}):
+    with patch.object(streaming_jit, 'servable_stream_run', return_value={'state': 'streaming'}):
         past, _ = _request('get', {'Range': 'bytes=2000-'})
     assert past.status_code == 416
     assert past.headers['Content-Range'] == f'bytes */{PARTIAL}'
@@ -142,8 +142,7 @@ def test_a_done_preview_is_served_with_a_body_equal_to_its_declared_size():
 
 
 def test_a_done_preview_without_a_declared_size_uses_its_file_size():
-    out_path, manifest_path = _streamed('done', produced=3000)
-    streaming_jit._update_manifest(manifest_path, declared_size=None, duration=60.0, source_length=2_000_000)
+    _streamed('done', produced=3000, declared_size=None, duration_seconds=60.0, source_length=2_000_000)
     response, data = _request()
     assert int(response.headers['Content-Length']) == len(data) == 3000
 
@@ -165,17 +164,16 @@ def test_the_operator_player_cuts_a_bounded_range_to_a_finished_stream():
     assert past.status_code == 416
 
 
-def test_head_and_get_agree_on_length_and_etag_before_and_after_the_manifest_exists():
+def test_head_and_get_agree_on_length_and_etag_before_and_after_the_stream_row_exists():
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}', title='Episode', status='discovered')
-    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     with patch.object(streaming_jit, 'stream_hold_generator', side_effect=lambda *a, **kw: iter(())), \
          patch.object(streaming_jit, 'request_stream_start', side_effect=streaming_jit.request_stream_start) as start:
         head_before, _ = _request('head')
-        assert not manifest_path.exists()
+        assert db.get_stream_run(SLUG, EPISODE) is None
         get, _ = _request('get', start=(True, 'started'))
         head_after, _ = _request('head')
     assert start.call_count >= 1
-    assert manifest_path.exists()
+    assert db.get_stream_run(SLUG, EPISODE) is not None
     assert head_before.headers['Content-Length'] == get.headers['Content-Length'] == head_after.headers['Content-Length']
     assert head_before.headers['ETag'] == get.headers['ETag'] == head_after.headers['ETag']
