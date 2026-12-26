@@ -468,15 +468,18 @@ def _jit_audio_response(slug, episode_id, identity, start_source=None, may_start
         length = end - start + 1 if end is not None else None
     if request.method == 'HEAD':
         return _empty_status_response(status, headers, length)
-    return Response(
+    response = streaming_jit.admit_hold(lambda release: Response(
         stream_with_context(streaming_jit.stream_hold_generator(
             storage, db, slug, episode_id, start=start, end=end,
             relay=is_culvert_request(), start_source=start_source,
-            may_start=may_start)),
+            may_start=may_start, release=release)),
         mimetype='audio/mpeg',
         headers=headers,
         status=status,
-    )
+    ))
+    if response is None:
+        return Response('', status=503, headers={'Retry-After': '5'})
+    return response
 
 
 def _head_local(slug, episode_id, episode, podcast, requested_version=None):

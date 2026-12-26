@@ -48,11 +48,14 @@ def streaming_audio_route(slug: str, episode_id: str):
     except streaming_jit.RangeNotSatisfiable:
         return Response('', status=416, headers={'Content-Range': 'bytes */*'})
     headers['Cache-Control'] = 'no-store'
-    return Response(
+    response = streaming_jit.admit_hold(lambda release: Response(
         stream_with_context(
             streaming_jit.stream_hold_generator(storage, db, slug, episode_id,
-                                                start=start, end=end)),
+                                                start=start, end=end, release=release)),
         mimetype='audio/mpeg',
         headers=headers,
         status=status,
-    )
+    ))
+    if response is None:
+        abort(404)
+    return response

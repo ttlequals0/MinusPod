@@ -1369,7 +1369,7 @@ _HOLDS_LOCK = threading.Lock()
 
 
 def holds_available() -> bool:
-    """Whether this worker process can take another held response."""
+    """Whether this worker process can take another held response (a cheap pre-check; admission is reserve_hold)."""
     with _HOLDS_LOCK:
         return _HOLDS < MAX_STREAM_HOLDS_PER_WORKER
 
@@ -1379,17 +1379,57 @@ def active_holds() -> int:
         return _HOLDS
 
 
-def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
-                          relay=False, start_source=None, may_start=None):
-    """Tail the streamed cut from ``start`` to ``end`` inclusive; counted as a hold from first iteration, so an unread response holds nothing."""
+def reserve_hold() -> bool:
+    """Take a hold slot if one is free; the check and the increment are one step."""
     global _HOLDS
     with _HOLDS_LOCK:
+        if _HOLDS >= MAX_STREAM_HOLDS_PER_WORKER:
+            return False
         _HOLDS += 1
+        return True
+
+
+def release_hold() -> None:
+    global _HOLDS
+    with _HOLDS_LOCK:
+        _HOLDS = max(0, _HOLDS - 1)
+
+
+def admit_hold(make_response):
+    """Reserve a slot, then build the response with ``make_response(release)``; None when the cap is full.
+
+    ``release`` is idempotent and runs when the generator ends or the response closes, iterated or not.
+    """
+    if not reserve_hold():
+        return None
+    released = threading.Event()
+
+    def release():
+        if not released.is_set():
+            released.set()
+            release_hold()
+
+    try:
+        response = make_response(release)
+    except BaseException:
+        release()
+        raise
+    response.call_on_close(release)
+    return response
+
+
+def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
+                          relay=False, start_source=None, may_start=None, release=None):
+    """Tail the streamed cut from ``start`` to ``end`` inclusive. Without ``release`` (a slot from admit_hold) it counts as a hold from first iteration."""
+    global _HOLDS
+    if release is None:
+        with _HOLDS_LOCK:
+            _HOLDS += 1
+        release = release_hold
     try:
         yield from _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, may_start)
     finally:
-        with _HOLDS_LOCK:
-            _HOLDS -= 1
+        release()
 
 
 def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, may_start):
