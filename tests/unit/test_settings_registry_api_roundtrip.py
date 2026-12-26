@@ -394,3 +394,17 @@ def test_vad_gap_cut_speechless_override_api(client, temp_db):
     assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is False
     assert client.patch(route, json={'vadGapCutSpeechlessOverride': None}).status_code == 200
     assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is None
+
+
+def test_stream_jit_override_api(client, temp_db):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
+    route = '/api/v1/feeds/example-feed'
+    assert client.get(route).get_json()['streamJitOverride'] is None
+    assert client.patch(route, json={'streamJitOverride': True}).status_code == 200
+    assert client.get(route).get_json()['streamJitOverride'] is True
+    assert client.patch(route, json={'streamJitOverride': False}).status_code == 200
+    assert client.get(route).get_json()['streamJitOverride'] is False
+    assert client.patch(route, json={'streamJitOverride': 'true'}).status_code == 400
+    assert client.get(route).get_json()['streamJitOverride'] is False
+    assert client.patch(route, json={'streamJitOverride': None}).status_code == 200
+    assert client.get(route).get_json()['streamJitOverride'] is None

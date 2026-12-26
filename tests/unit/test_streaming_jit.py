@@ -25,6 +25,10 @@ class _StubDb:
     def get_setting(self, key):
         return self._raw.get(key)
 
+    def resolve_feed_bool(self, slug, column, setting_key, podcast=None):
+        per_feed = (podcast or {}).get(column)
+        return bool(per_feed) if per_feed is not None else self.get_setting_bool(setting_key, False)
+
 
 def test_streaming_enabled_reads_setting():
     assert streaming_jit.streaming_enabled(_StubDb({'stream_jit_enabled': 'true'})) is True

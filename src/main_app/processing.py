@@ -375,7 +375,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             sb_stage.release_recheck_markers(slug, episode_id)
         return recut_ok
 
-    if reprocess_mode == 'streaming' and streaming_jit.streaming_enabled(db):
+    if reprocess_mode == 'streaming' and streaming_jit.streaming_enabled(
+            db, db.get_podcast_row(slug)):
         # Streaming JIT (#1235): chunked preview served to the held connection;
         # the normal queue run that follows publishes the real audio.
         streaming_jit.run_streaming_episode(

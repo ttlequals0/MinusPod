@@ -501,7 +501,7 @@ type FeedPatchKey =
   | 'processingMode' | 'cueOnlySafety' | 'skipTranscription' | 'maxEpisodes'
   | 'onlyExposeProcessedEpisodes' | 'requireManualApproval' | 'retentionDaysOverride'
   | 'keepOriginalAudioOverride' | 'audioReplacementSoundOverride' | 'audioMp3StreamCopyOverride'
-  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride'
+  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride' | 'streamJitOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
   | 'segmentCategoryActions' | 'segmentOverrideActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'

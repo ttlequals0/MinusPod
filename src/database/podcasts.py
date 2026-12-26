@@ -593,6 +593,7 @@ class PodcastMixin:
                 'retention_days_override', 'keep_original_audio_override',
                 'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
                 'audio_normalize_override', 'vad_gap_cut_speechless_override',
+                'stream_jit_override',
                 'p20_channel_json', 'author', 'explicit', 'categories',
                 'artwork_failure_state',
                 'youtube_source_kind', 'youtube_source_id', 'youtube_include_shorts',
@@ -816,6 +817,12 @@ class PodcastMixin:
                                      podcast: dict | None = None) -> bool:
         """Resolve detect_show_segments: per-feed value if non-NULL, else the global setting, else False."""
         return self.resolve_feed_bool(slug, 'detect_show_segments', 'detect_show_segments', podcast)
+
+    def any_stream_jit_override_on(self) -> bool:
+        """Whether any feed forces streaming on; one EXISTS over a small table."""
+        return self.get_connection().execute(
+            "SELECT EXISTS(SELECT 1 FROM podcasts WHERE stream_jit_override = 1)"
+        ).fetchone()[0] == 1
 
     def resolve_feed_bool(self, slug: str, column: str, setting_key: str,
                           podcast: dict | None = None) -> bool:

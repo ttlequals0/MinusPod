@@ -87,6 +87,7 @@ Key endpoints:
     - `retentionDaysOverride` (per-feed retention window or archive).
     - `keepOriginalAudioOverride` (keep the pre-cut original audio).
     - `vadGapCutSpeechlessOverride` (`true`, `false` or `null`: cut speech-free gaps next to ads; `null` inherits `vadGapCutSpeechlessAdjacent`).
+    - `streamJitOverride` (`true`, `false` or `null`: stream unprocessed episodes of this feed; `null` inherits `streamJitEnabled`, `true` wins over the global switch off, zero stream slots still disable it).
     - `processingMode` (standard, keep_content, skip_detection or passthrough, applied before the first refresh; cue_only must be set after creation).
   - Leading and trailing whitespace is stripped from `sourceUrl`. One still holding whitespace or a control character is a 400, here and on `PATCH /api/v1/feeds/{slug}`.
 - `PATCH /api/v1/feeds/{slug}` - Update feed settings, including title and description rules and duration limits. The OpenAPI spec lists all supported fields. Notable fields:

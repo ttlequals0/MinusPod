@@ -764,6 +764,9 @@ paths:
                 vadGapCutSpeechlessOverride:
                   type: [boolean, 'null']
                   description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
+                streamJitOverride:
+                  type: [boolean, 'null']
+                  description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1581,6 +1584,9 @@ paths:
                 vadGapCutSpeechlessOverride:
                   type: [boolean, 'null']
                   description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
+                streamJitOverride:
+                  type: [boolean, 'null']
+                  description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -20058,6 +20064,9 @@ components:
         vadGapCutSpeechlessOverride:
           type: [boolean, 'null']
           description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
+        streamJitOverride:
+          type: [boolean, 'null']
+          description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
         keepOriginalAudioOverride:
           type:
             - boolean

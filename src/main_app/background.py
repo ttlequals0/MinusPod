@@ -784,7 +784,7 @@ def _idle_wait(event: threading.Event, timeout: float, stream_cap: int = 0, bloc
 
     Streaming off (no stream slots, or the switch off) waits exactly as before.
     """
-    if stream_cap <= 0 or not streaming_jit.streaming_enabled(db):
+    if stream_cap <= 0 or not streaming_jit.streams_usable(db):
         return event.wait(timeout=timeout)
     deadline = time.monotonic() + timeout
     while True:

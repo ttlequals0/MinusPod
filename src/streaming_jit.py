@@ -105,9 +105,10 @@ class RangeNotSatisfiable(ValueError):
     pass
 
 
-def streaming_enabled(db) -> bool:
-    """Whether the stream_jit_enabled setting is on (default off)."""
-    return db.get_setting_bool('stream_jit_enabled', False)
+def streaming_enabled(db, podcast=None) -> bool:
+    """Whether streaming is on: the feed's override when ``podcast`` has one, else the global switch (default off)."""
+    return db.resolve_feed_bool((podcast or {}).get('slug'), 'stream_jit_override',
+                                'stream_jit_enabled', podcast or {})
 
 
 def stream_eligible(db, podcast, episode, *, relay) -> bool:
@@ -116,7 +117,8 @@ def stream_eligible(db, podcast, episode, *, relay) -> bool:
     A feed-filtered episode of an upstream feed is served as the original, never streamed.
     """
     return (not relay
-            and streams_usable(db)
+            and resolve_stream_slots(db) > 0
+            and streaming_enabled(db, podcast)
             and not is_youtube_feed(podcast)
             and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH
             and not (episode is not None and has_upstream_audio(podcast)
@@ -1615,8 +1617,9 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
 
 
 def streams_usable(db) -> bool:
-    """Whether streaming can run at all: the switch is on and at least one stream slot is set."""
-    return streaming_enabled(db) and resolve_stream_slots(db) > 0
+    """Whether any stream can run: a slot is set and the switch or some feed's override is on."""
+    return resolve_stream_slots(db) > 0 and (
+        streaming_enabled(db) or db.any_stream_jit_override_on())
 
 
 def list_streams(db, storage):

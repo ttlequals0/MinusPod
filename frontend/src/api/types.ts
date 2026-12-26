@@ -200,6 +200,8 @@ export interface Feed {
   audioNormalizeOverride?: boolean | null;
   // Per-feed cut of speech-free gaps next to ads: null inherits the global setting.
   vadGapCutSpeechlessOverride?: boolean | null;
+  // Per-feed streaming of unprocessed episodes: null inherits the global switch.
+  streamJitOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];

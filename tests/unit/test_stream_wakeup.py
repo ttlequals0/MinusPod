@@ -57,7 +57,7 @@ def clean():
 def test_the_wait_ends_within_a_second_of_a_pending_stream_request(clock):
     event = FakeEvent(clock)
     answers = iter([False, False, True])
-    with patch.object(background.streaming_jit, 'streaming_enabled', return_value=True), \
+    with patch.object(background.streaming_jit, 'streams_usable', return_value=True), \
          patch.object(background, '_stream_request_pending',
                       side_effect=lambda *a: next(answers)) as pending:
         result = background._idle_wait(event, 30.0, stream_cap=1)
@@ -68,7 +68,7 @@ def test_the_wait_ends_within_a_second_of_a_pending_stream_request(clock):
 
 def test_the_wait_keeps_its_full_length_when_nothing_is_pending(clock):
     event = FakeEvent(clock)
-    with patch.object(background.streaming_jit, 'streaming_enabled', return_value=True), \
+    with patch.object(background.streaming_jit, 'streams_usable', return_value=True), \
          patch.object(background, '_stream_request_pending', return_value=False):
         assert background._idle_wait(event, 5.0, stream_cap=1) is False
     assert sum(event.waits) == 5.0
@@ -77,7 +77,7 @@ def test_the_wait_keeps_its_full_length_when_nothing_is_pending(clock):
 def test_an_event_set_during_the_wait_ends_it():
     event = threading.Event()
     event.set()
-    with patch.object(background.streaming_jit, 'streaming_enabled', return_value=True), \
+    with patch.object(background.streaming_jit, 'streams_usable', return_value=True), \
          patch.object(background, '_stream_request_pending', return_value=False):
         assert background._idle_wait(event, 30.0, stream_cap=1) is True
 
@@ -85,7 +85,7 @@ def test_an_event_set_during_the_wait_ends_it():
 @pytest.mark.parametrize('stream_cap,enabled', [(0, True), (2, False)])
 def test_with_streaming_off_the_wait_is_one_plain_wait_and_asks_nothing(clock, stream_cap, enabled):
     event = FakeEvent(clock)
-    with patch.object(background.streaming_jit, 'streaming_enabled', return_value=enabled), \
+    with patch.object(background.streaming_jit, 'streams_usable', return_value=enabled), \
          patch.object(background, '_stream_request_pending') as pending:
         background._idle_wait(event, 30.0, stream_cap=stream_cap)
     assert event.waits == [30.0]
@@ -94,7 +94,7 @@ def test_with_streaming_off_the_wait_is_one_plain_wait_and_asks_nothing(clock, s
 
 def test_zero_slots_do_not_even_read_the_switch(clock):
     event = FakeEvent(clock)
-    with patch.object(background.streaming_jit, 'streaming_enabled') as enabled:
+    with patch.object(background.streaming_jit, 'streams_usable') as enabled:
         background._idle_wait(event, 30.0, stream_cap=0)
     enabled.assert_not_called()
 
