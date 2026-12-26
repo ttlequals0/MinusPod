@@ -27,6 +27,13 @@ export async function downloadEpisodeAudio(
   window.location.assign(apiUrl(path));
 }
 
+// Saves an episode's VTT transcript or chapters file; the link navigates with the session cookie.
+export function episodeTextDownloadHref(
+  slug: string, episodeId: string, file: 'transcript.vtt' | 'chapters',
+): string {
+  return apiUrl(`/feeds/${slug}/episodes/${episodeId}/${file}?download=1`);
+}
+
 // Direct URL for a run's raw JSONL log; the browser downloads it with the
 // session cookie (GET needs no CSRF).
 export function episodeRunLogDownloadUrl(

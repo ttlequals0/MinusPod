@@ -411,6 +411,15 @@ def _build_settings_payload():
     vad_gap_mid = _db_float('vad_gap_mid_min_seconds', default_vad_gap_mid)
     vad_gap_tail = _db_float('vad_gap_tail_min_seconds', default_vad_gap_tail)
     min_content_between_ads = _db_float('min_content_between_ads_seconds', MIN_CONTENT_BETWEEN_ADS_SECONDS)
+    volume_threshold_db = _db_float('volume_threshold_db', registry_get_default('volume_threshold_db'))
+    transition_threshold_db = _db_float(
+        'transition_threshold_db', registry_get_default('transition_threshold_db'))
+    max_failed_window_ratio = _db_float(
+        'ad_detection_max_failed_window_ratio',
+        registry_get_default('ad_detection_max_failed_window_ratio'))
+    calibration_on_change = coerce_bool_setting(common._setting_value(
+        settings, 'reviewer_calibration_on_change',
+        registry_get_default('reviewer_calibration_on_change')))
     ad_detection_exclude_start = _db_float('ad_detection_exclude_start_seconds', 0.0)
     max_ad_duration = _db_float('max_ad_duration_seconds', MAX_AD_DURATION)
     max_ad_duration_confirmed = _db_float('max_ad_duration_confirmed_seconds',
@@ -791,6 +800,12 @@ def _build_settings_payload():
         'patternCleanupProvider': _sv('pattern_cleanup_provider'),
         'patternCleanupModel': _sv('pattern_cleanup_model'),
         'minCutConfidence': _sv('min_cut_confidence', min_cut_confidence),
+        'volumeThresholdDb': _sv('volume_threshold_db', volume_threshold_db),
+        'transitionThresholdDb': _sv('transition_threshold_db', transition_threshold_db),
+        'adDetectionMaxFailedWindowRatio': _sv(
+            'ad_detection_max_failed_window_ratio', max_failed_window_ratio),
+        'reviewerCalibrationOnChange': _sv(
+            'reviewer_calibration_on_change', calibration_on_change),
         'llmProvider': _sv('llm_provider', llm_provider),
         'llmEnabled': not llm_disabled(llm_provider),
         'omitTemperature': _sv('omit_temperature', omit_temperature),

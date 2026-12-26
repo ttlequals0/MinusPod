@@ -576,6 +576,7 @@ describe('AIModelsSection: ad reviewer stage', () => {
     return {
       enabled: true, provider: 'same_as_pass', model: 'same_as_pass', catalog: reviewCatalog,
       onProviderChange: vi.fn(), onModelChange: vi.fn(),
+      calibrationOnChange: true, onCalibrationOnChangeChange: vi.fn(),
       primaryIsSystemOne: false, secondaryIsSystemOne: false, ...over,
     };
   }
@@ -614,6 +615,16 @@ describe('AIModelsSection: ad reviewer stage', () => {
     expect(ids).not.toContain('jev-latest');
     await userEvent.setup().selectOptions(model, 'claude-opus-5');
     expect(r.onModelChange).toHaveBeenCalledWith('claude-opus-5');
+  });
+
+  it('shows the reviewer self-test switch and reports a change', async () => {
+    const r = review({ calibrationOnChange: true });
+    renderReview(r);
+    const toggle = screen.getByRole('switch', { name: 'Self-test the reviewer when its model changes' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Each run makes 8 LLM calls.')).toBeDefined();
+    await userEvent.setup().click(toggle);
+    expect(r.onCalibrationOnChangeChange).toHaveBeenCalledWith(false);
   });
 
   it('disables both controls with a link to Ad reviewer while the reviewer is off', () => {

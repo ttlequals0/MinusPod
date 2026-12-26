@@ -304,6 +304,8 @@ DEMO_SETTINGS_ALLOW: frozenset[str] = frozenset(
 # dropped on purpose (provider/model/failover wiring, spend and rate limits,
 # per-operator identifiers, runtime state). The demo uses registry defaults.
 DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
+    # Browser UI preferences belong to the operator's browsers; the demo UI keeps its own in localStorage
+    'ui_preferences',
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',

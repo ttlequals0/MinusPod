@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, ReactNode } from 'react';
+import { useUiPref } from '../utils/uiPrefs';
 import { DEFAULT_THEME_ID, getThemeById, applyThemeVariables, clearThemeVariables } from '../themes';
 
 type Theme = 'light' | 'dark';
@@ -13,17 +14,11 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem('theme');
-    if (stored === 'light' || stored === 'dark') {
-      return stored;
-    }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
-
-  const [themeId, setThemeId] = useState<string>(() => {
-    return localStorage.getItem('themeId') || DEFAULT_THEME_ID;
-  });
+  const [themePref, setThemePref] = useUiPref('theme');
+  const [themeId, setThemeId] = useUiPref('themeId');
+  const theme: Theme = themePref === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : themePref;
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -32,12 +27,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } else {
       root.classList.remove('dark');
     }
-    localStorage.setItem('theme', theme);
   }, [theme]);
-
-  useEffect(() => {
-    localStorage.setItem('themeId', themeId);
-  }, [themeId]);
 
   // Layout effect so a non-CSS-default theme applies before first paint.
   useLayoutEffect(() => {
@@ -59,7 +49,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [theme, themeId]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setThemePref(theme === 'dark' ? 'light' : 'dark');
   };
 
   return (

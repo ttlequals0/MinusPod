@@ -2462,3 +2462,54 @@ class TestRetentionSaveAtomicity:
         assert resp.status_code == 500
         assert db.get_setting('retention_days') == '30'
         assert db.get_setting('original_retention_days') == '7'
+
+
+class TestDetectionAndReviewerSettings:
+    """volumeThresholdDb, transitionThresholdDb, adDetectionMaxFailedWindowRatio, reviewerCalibrationOnChange."""
+    KEYS = ('volume_threshold_db', 'transition_threshold_db',
+            'ad_detection_max_failed_window_ratio', 'reviewer_calibration_on_change')
+
+    @pytest.fixture(autouse=True)
+    def _restore(self, preserve_setting):
+        for key in self.KEYS:
+            preserve_setting(key)
+
+    def _put(self, client, payload):
+        return client.put('/api/v1/settings/ad-detection', data=json.dumps(payload),
+                          content_type='application/json')
+
+    def test_get_reports_all_four_with_defaults(self, client):
+        body = client.get('/api/v1/settings').get_json()
+        for key in ('volumeThresholdDb', 'transitionThresholdDb',
+                    'adDetectionMaxFailedWindowRatio', 'reviewerCalibrationOnChange'):
+            assert set(('value', 'isDefault')) <= set(body[key])
+            assert key in body['defaults']
+        assert body['defaults']['adDetectionMaxFailedWindowRatio'] == 0.25
+        assert body['defaults']['reviewerCalibrationOnChange'] is True
+
+    @pytest.mark.parametrize('field,value', [
+        ('volumeThresholdDb', 0.5), ('volumeThresholdDb', 24), ('volumeThresholdDb', 6.5),
+        ('transitionThresholdDb', 0.5), ('transitionThresholdDb', 24), ('transitionThresholdDb', 9),
+        ('adDetectionMaxFailedWindowRatio', 0), ('adDetectionMaxFailedWindowRatio', 1),
+        ('adDetectionMaxFailedWindowRatio', 0.4),
+        ('reviewerCalibrationOnChange', True), ('reviewerCalibrationOnChange', False),
+    ])
+    def test_accepts_in_range_and_round_trips(self, client, field, value):
+        assert self._put(client, {field: value}).status_code == 200
+        got = client.get('/api/v1/settings').get_json()[field]
+        assert got['value'] == value
+        assert got['isDefault'] is False
+
+    @pytest.mark.parametrize('field,value', [
+        ('volumeThresholdDb', 0.4), ('volumeThresholdDb', 24.5), ('volumeThresholdDb', 'loud'),
+        ('volumeThresholdDb', True), ('volumeThresholdDb', None),
+        ('transitionThresholdDb', 0), ('transitionThresholdDb', 25), ('transitionThresholdDb', '9'),
+        ('adDetectionMaxFailedWindowRatio', -0.1), ('adDetectionMaxFailedWindowRatio', 1.5),
+        ('adDetectionMaxFailedWindowRatio', 'half'),
+        ('reviewerCalibrationOnChange', 'yes'), ('reviewerCalibrationOnChange', 1),
+        ('reviewerCalibrationOnChange', None),
+    ])
+    def test_rejects_out_of_range_and_wrong_type(self, client, field, value):
+        resp = self._put(client, {field: value})
+        assert resp.status_code == 400
+        assert field in resp.get_json()['error']

@@ -32,10 +32,9 @@ import {
   commitTimeInput,
   timeInputKeyDown,
   getThemeWaveformColors,
-  loadPlayWhileDragging,
-  savePlayWhileDragging,
 } from '../utils/adReviewHelpers';
 import Checkbox from './Checkbox';
+import { useUiPref } from '../utils/uiPrefs';
 import {
   SEGMENT_CATEGORIES,
   SEGMENT_CATEGORY_DESCRIPTIONS,
@@ -307,7 +306,7 @@ function AdReviewModal({
     totalDuration,
     resetTick,
   );
-  const [playWhileDrag, setPlayWhileDrag] = useState<boolean>(loadPlayWhileDragging);
+  const [playWhileDrag, setPlayWhileDrag] = useUiPref('adInboxPlayWhileDragging');
   const wasPlayingBeforeDragRef = useRef(false);
   // Save the playhead position before a pin drag (with playWhileDrag) so
   // we can put it back where the user was listening, instead of stranding
@@ -1114,7 +1113,7 @@ function AdReviewModal({
             <Checkbox
               className="select-none"
               checked={playWhileDrag}
-              onChange={(v) => { setPlayWhileDrag(v); savePlayWhileDragging(v); }}
+              onChange={setPlayWhileDrag}
               label="Play audio while dragging pin"
               labelClassName=""
             />

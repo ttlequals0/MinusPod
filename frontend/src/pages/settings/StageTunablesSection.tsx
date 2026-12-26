@@ -44,6 +44,8 @@ interface StageTunablesSectionProps {
   saveError: string | null;
   parallelWindows: number;
   parallelWindowsDefault: number;
+  failedWindowRatio: number;
+  failedWindowRatioDefault: number;
   omitTemperature: boolean;
   reasoningFallbackLevel: string;
   reasoningFallbackLevelDefault: string;
@@ -118,6 +120,9 @@ const REASONING_LEVEL_OPTIONS: { value: ReasoningLevel; label: string }[] = [
 // its own settings field) but it is edited in this section's draft.
 const PARALLEL_KEY = 'adDetectionParallelWindows';
 
+// Stored as a 0 to 1 fraction, edited as a whole percent.
+const FAILED_RATIO_KEY = 'adDetectionMaxFailedWindowRatio';
+
 // 'omitTemperature' is likewise a standalone global setting, edited here
 // because it sits right next to the per-stage temperature controls it governs.
 const OMIT_TEMPERATURE_KEY = 'omitTemperature';
@@ -141,7 +146,7 @@ const TUNABLE_KEYS: (keyof StageTunables)[] = [
 
 // Every key this section edits, in a stable order. Used for diffing the draft
 // against the server baseline and for building the save payload.
-const DRAFT_KEYS: string[] = [...TUNABLE_KEYS, PARALLEL_KEY, OMIT_TEMPERATURE_KEY, FALLBACK_KEY];
+const DRAFT_KEYS: string[] = [...TUNABLE_KEYS, PARALLEL_KEY, FAILED_RATIO_KEY, OMIT_TEMPERATURE_KEY, FALLBACK_KEY];
 
 // Server truth as a flat draft. null means "not set" (resolves to env/default
 // at read time); a value means an explicit override.
@@ -198,12 +203,14 @@ export function useServerDraft<K extends string, V>(
 function buildBaseline(
   tunables: StageTunables,
   parallelWindows: number,
+  failedWindowRatio: number,
   omitTemperature: boolean,
   fallbackLevel: string,
 ): DraftRecord {
   return {
     ...baselineFromTunables(tunables, TUNABLE_KEYS),
     [PARALLEL_KEY]: parallelWindows,
+    [FAILED_RATIO_KEY]: failedWindowRatio,
     [OMIT_TEMPERATURE_KEY]: omitTemperature,
     [FALLBACK_KEY]: fallbackLevel,
   };
@@ -527,10 +534,14 @@ function WindowConfigBlock({
 function ConcurrencyConfigBlock({
   value,
   defaultValue,
+  failedRatio,
+  failedRatioDefault,
   setField,
 }: {
   value: number;
   defaultValue: number;
+  failedRatio: number;
+  failedRatioDefault: number;
   setField: (key: string, value: DraftValue) => void;
 }) {
   return (
@@ -564,6 +575,28 @@ function ConcurrencyConfigBlock({
             setField(PARALLEL_KEY, parsed);
           }}
           help={`1 to 32. Default ${defaultValue}.`}
+        />
+        <NumberFieldRow
+          label="Failed window limit"
+          id={FAILED_RATIO_KEY}
+          resetDisabled={failedRatio === failedRatioDefault}
+          onReset={() => setField(FAILED_RATIO_KEY, failedRatioDefault)}
+          value={Math.round(failedRatio * 100)}
+          fallback={Math.round(failedRatioDefault * 100)}
+          min={0}
+          max={100}
+          step={1}
+          parse={(raw) => {
+            if (raw.trim() === '') return Math.round(failedRatioDefault * 100);
+            const v = parseInt(raw, 10);
+            if (!Number.isFinite(v)) return null;
+            return Math.max(0, Math.min(100, v));
+          }}
+          onChange={(parsed) => {
+            if (parsed === null) return;
+            setField(FAILED_RATIO_KEY, parsed / 100);
+          }}
+          help={`0 to 100 percent. Default ${Math.round(failedRatioDefault * 100)}. A pass fails when more than this share of windows fail.`}
         />
       </div>
     </div>
@@ -649,14 +682,16 @@ function StageTunablesSection({
   saveError,
   parallelWindows,
   parallelWindowsDefault,
+  failedWindowRatio,
+  failedWindowRatioDefault,
   omitTemperature,
   reasoningFallbackLevel,
   reasoningFallbackLevelDefault,
 }: StageTunablesSectionProps) {
   const llmEnabled = useLlmEnabled();
   const serverBaseline = useMemo(
-    () => buildBaseline(tunables, parallelWindows, omitTemperature, reasoningFallbackLevel),
-    [tunables, parallelWindows, omitTemperature, reasoningFallbackLevel],
+    () => buildBaseline(tunables, parallelWindows, failedWindowRatio, omitTemperature, reasoningFallbackLevel),
+    [tunables, parallelWindows, failedWindowRatio, omitTemperature, reasoningFallbackLevel],
   );
   const { draft, dirty, setField, buildPayload } = useServerDraft(DRAFT_KEYS, serverBaseline, llmEnabled);
 
@@ -737,6 +772,8 @@ function StageTunablesSection({
         <ConcurrencyConfigBlock
           value={draft[PARALLEL_KEY] as number}
           defaultValue={parallelWindowsDefault}
+          failedRatio={draft[FAILED_RATIO_KEY] as number}
+          failedRatioDefault={failedWindowRatioDefault}
           setField={setField}
         />
 

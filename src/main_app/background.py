@@ -13,6 +13,7 @@ import failover
 import geo_lookup
 import run_context
 import run_log
+import system_jobs
 from community_sync_engine import community_sync_tick
 from audiobookshelf_sync import audiobookshelf_tick
 from gpodder_sync import gpodder_tick
@@ -40,6 +41,7 @@ from main_app import db, hard_timeout, storage, shutdown_event
 import streaming_jit
 from main_app.pipeline.admission import _active_phases_for_admission, _admission_gates, _required_providers_for_admission, _resolve_route_snapshot
 import recents_feed
+from youtube import metadata as youtube_metadata
 
 refresh_logger = logging.getLogger('podcast.refresh')
 audio_logger = logging.getLogger('podcast.audio')
@@ -133,11 +135,27 @@ def _blocked_queue_entries(db, held_pairs: set, legacy_hold: bool = False) -> se
     return blocked
 
 
+# Tick name -> job name shown by GET /system/jobs.
+_TICK_JOBS = {
+    'offline_queue_tick': 'offline_queue',
+    'rate_limit_hold_tick': 'rate_limit_hold',
+    'youtube_sponsorblock_tick': 'sponsorblock_watch',
+    'community_outbox_tick': 'community_outbox_drain',
+    'youtube_metadata_backfill_tick': 'youtube_metadata_backfill',
+}
+
+
 def _run_tick(tick_fn, name):
     """Run one scheduled tick, logging (never raising) on failure; None if it raised."""
+    job = _TICK_JOBS.get(name)
     try:
-        return tick_fn(db)
+        result = tick_fn(db)
+        if job:
+            system_jobs.record_run(job, True)
+        return result
     except Exception as e:
+        if job:
+            system_jobs.record_run(job, False, f'{type(e).__name__}: {e}')
         refresh_logger.warning(f"{name} failed: {e}")
         # A tick that died mid-write may have left a transaction open; clear
         # it here so the next write in this iteration cannot commit the
@@ -183,7 +201,8 @@ def _offline_queue_target_resolver(settings_db):
 
 def _run_geo_lookup_safely():
     try:
-        geo_lookup.run_geo_lookup(db)
+        with system_jobs.track('geo_lookup'):
+            geo_lookup.run_geo_lookup(db)
     except Exception as e:
         refresh_logger.error(f"Download geo lookup failed: {e}")
 
@@ -210,6 +229,7 @@ def _run_deferred_upgrade_safely(clock=time.time):
         ok = False
     finally:
         run_context.clear_background_thread()
+    system_jobs.record_run('deferred_upgrade_steps', ok)
     _UPGRADE_STATE['retry_at'] = None if ok else clock() + UPGRADE_RETRY_SECONDS
 
 
@@ -242,24 +262,27 @@ def run_cleanup():
     # Marks left by a restart or an upload that finished: delete once the episode is idle.
     try:
         from api.episode_delete import sweep_requested_deletes  # api imports main_app at load
-        done = sweep_requested_deletes(db, storage, skip=hard_timeout.has_live_orphan)
-        if done:
-            refresh_logger.info(f"Cleanup: completed {done} requested episode delete(s)")
+        with system_jobs.track('requested_delete_sweep') as sweep:
+            done = sweep_requested_deletes(db, storage, skip=hard_timeout.has_live_orphan)
+            sweep.detail = f'{done} deleted' if done else None
+            if done:
+                refresh_logger.info(f"Cleanup: completed {done} requested episode delete(s)")
     except Exception as e:
         refresh_logger.error(f"Requested delete sweep failed: {e}")
         db.clear_leaked_transaction(refresh_logger, 'requested delete sweep')
 
     # Clean orphan podcast directories (podcasts deleted from DB but directories remain)
     try:
-        valid_slugs = {p['slug'] for p in db.get_all_podcast_rows()}
-        podcast_base = os.path.join(storage.data_dir, 'podcasts')
-        if os.path.exists(podcast_base):
-            for slug in os.listdir(podcast_base):
-                if slug not in valid_slugs:
-                    orphan_path = os.path.join(podcast_base, slug)
-                    if os.path.isdir(orphan_path):
-                        refresh_logger.warning(f"Removing orphan podcast directory: {slug}")
-                        shutil.rmtree(orphan_path, ignore_errors=True)
+        with system_jobs.track('orphan_directory_sweep'):
+            valid_slugs = {p['slug'] for p in db.get_all_podcast_rows()}
+            podcast_base = os.path.join(storage.data_dir, 'podcasts')
+            if os.path.exists(podcast_base):
+                for slug in os.listdir(podcast_base):
+                    if slug not in valid_slugs:
+                        orphan_path = os.path.join(podcast_base, slug)
+                        if os.path.isdir(orphan_path):
+                            refresh_logger.warning(f"Removing orphan podcast directory: {slug}")
+                            shutil.rmtree(orphan_path, ignore_errors=True)
     except Exception as e:
         refresh_logger.error(f"Orphan cleanup failed: {e}")
 
@@ -706,14 +729,18 @@ def _run_maintenance_tick(registry):
     from offline_queue import offline_queue_tick
     # A live slot means the run is still going, whatever the row's
     # age says: updated_at is only written at a stage change.
-    reset_count, failed_count = db.reset_orphaned_queue_items(
-        stuck_minutes=65, exclude_running=registry.get_current())
-    if reset_count > 0 or failed_count > 0:
-        refresh_logger.info(f"Reset {reset_count} orphaned queue items, {failed_count} exceeded max attempts")
+    with system_jobs.track('queue_hygiene') as hygiene:
+        reset_count, failed_count = db.reset_orphaned_queue_items(
+            stuck_minutes=65, exclude_running=registry.get_current())
+        if reset_count > 0 or failed_count > 0:
+            refresh_logger.info(f"Reset {reset_count} orphaned queue items, {failed_count} exceeded max attempts")
+            hygiene.detail = f'{reset_count} reset, {failed_count} failed'
 
-    retry_count = db.reset_failed_queue_items(max_retries=MAX_EPISODE_RETRIES)
-    if retry_count > 0:
-        refresh_logger.info(f"Reset {retry_count} failed queue items for automatic retry")
+    with system_jobs.track('failed_queue_retry') as retry:
+        retry_count = db.reset_failed_queue_items(max_retries=MAX_EPISODE_RETRIES)
+        if retry_count > 0:
+            refresh_logger.info(f"Reset {retry_count} failed queue items for automatic retry")
+            retry.detail = f'{retry_count} rows reset'
 
     # A waiting stream no one listens to goes to the normal queue before the stuck reset can touch it.
     _run_tick(lambda settings_db: streaming_jit.settle_waiting_streams(settings_db, storage),
@@ -722,7 +749,8 @@ def _run_maintenance_tick(registry):
     # Episode rows orphaned in 'processing' by a killed worker.
     # This ran at startup only, so a row could sit unprocessable
     # until the next restart.
-    reset_stuck_processing_episodes()
+    with system_jobs.track('stuck_processing_reset'):
+        reset_stuck_processing_episodes()
 
     # Offline queue (#482): expire deferred episodes past their
     # TTL and re-queue the rest once their service is reachable.
@@ -741,6 +769,35 @@ def _run_maintenance_tick(registry):
     start_deferred_upgrade_steps()
 
     _maybe_checkpoint_wal(registry)
+
+    _run_tick(system_jobs.flush, 'system_jobs_flush')
+
+
+# Runs a web worker can hand to the leader; each takes the settings db.
+REQUESTED_RUNNERS = {
+    'stuck_processing_reset': lambda settings_db: reset_stuck_processing_episodes(),
+    'failed_queue_retry': lambda settings_db: settings_db.reset_failed_queue_items(
+        max_retries=MAX_EPISODE_RETRIES, force=True),
+    'youtube_metadata_backfill': lambda settings_db: youtube_metadata.backfill_tick(settings_db, force=True),
+    'community_outbox_drain': lambda settings_db: community_outbox.outbox_tick(settings_db),
+}
+
+
+def run_requested_jobs(settings_db):
+    """Run the jobs a web worker asked for, record each and flush once after them."""
+    requested = system_jobs.take_requested(settings_db)
+    if not requested:
+        return
+    for name in requested:
+        try:
+            with system_jobs.track(name) as run:
+                result = REQUESTED_RUNNERS[name](settings_db)
+                if name == 'failed_queue_retry':
+                    run.detail = f'{result} rows reset'
+        except Exception as e:
+            refresh_logger.warning(f"Requested run of {name} failed: {e}")
+            settings_db.clear_leaked_transaction(refresh_logger, name)
+    system_jobs.flush(settings_db)
 
 
 def _wal_bytes() -> int:
@@ -845,6 +902,8 @@ def background_queue_processor():
                     if requested:
                         _run_tick(lambda tick_db: failover.probe_tick(tick_db, requested),
                                   'failover_probe_tick')
+
+                _run_tick(run_requested_jobs, 'system_jobs_run_requests')
 
                 for waiter in list(running):
                     if not waiter.is_alive():

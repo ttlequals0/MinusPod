@@ -29,6 +29,7 @@ function baseReviewer(): ReviewerState {
     parallelAds: 4,
     audioEnabled: false,
     audioPadding: 30,
+    calibrationOnChange: true,
     updatePatterns: true,
     minTrimThreshold: 20,
   };

@@ -9,7 +9,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import GlobalStatusBar from './GlobalStatusBar';
 import { makeFailoverTarget } from '../test/failover';
+import { getUiPrefs, reloadUiPrefsFromStorage } from '../utils/uiPrefs';
 
+vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
 const retryCommunityHold = vi.hoisted(() => vi.fn());
 vi.mock('../api/community', async (importActual) => ({
   ...(await importActual<typeof import('../api/community')>()),
@@ -578,6 +580,7 @@ describe('GlobalStatusBar pattern server hold', () => {
   beforeEach(() => {
     FakeEventSource.instances = [];
     localStorage.clear();
+    reloadUiPrefsFromStorage();
     installStatusFetch();
   });
 
@@ -621,7 +624,7 @@ describe('GlobalStatusBar pattern server hold', () => {
     await renderBar(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
     act(() => { screen.getByRole('button', { name: 'Dismiss' }).click(); });
     expect(screen.queryByText(/AdSieve rate limit/)).toBeNull();
-    expect(localStorage.getItem('patternServerHoldDismissed')).toContain('2026-12-01T10:00:00Z');
+    expect(getUiPrefs().patternServerHoldDismissed).toContain('2026-12-01T10:00:00Z');
     await FakeEventSource.instances[0].emit(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
     expect(screen.queryByText(/AdSieve rate limit/)).toBeNull();
     cleanup();

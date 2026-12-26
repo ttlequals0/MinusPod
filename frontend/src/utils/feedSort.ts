@@ -3,11 +3,6 @@ import { feedDisplayTitle } from './feedTitle';
 
 export type FeedSortBy = 'recent' | 'title';
 
-// Shared so the dashboard list and the feed-detail prev/next nav read the same
-// persisted sort. A rename here can't silently desync the two.
-export const DASHBOARD_SORT_KEY = 'dashboardSortBy';
-export const DEFAULT_FEED_SORT: FeedSortBy = 'recent';
-
 // Direction each sort reads as, shared by the dashboard's server-side sort
 // params and sortFeeds below so the two orderings stay identical.
 export function feedSortDirection(sortBy: FeedSortBy): 'asc' | 'desc' {

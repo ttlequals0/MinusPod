@@ -10,10 +10,10 @@ import { getErrorMessage, jobStateOf } from '../api/client';
 import { isActionBlocked } from '../utils/processingStage';
 import { applyEpisodeJobState } from '../utils/jobStateCache';
 import { PendingRecutsBar } from './patterns/PendingRecutsBar';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { useUrlParams } from '../hooks/useUrlParams';
 import { SEARCH_DEBOUNCE_MS } from '../hooks/useDebouncedValue';
-import { sortFeeds, FeedSortBy, DASHBOARD_SORT_KEY, DEFAULT_FEED_SORT } from '../utils/feedSort';
+import { sortFeeds } from '../utils/feedSort';
 import PrevNextLink from '../components/PrevNextLink';
 import Artwork from '../components/Artwork';
 import { feedArtworkSrc } from '../utils/artworkUrl';
@@ -192,7 +192,7 @@ function FeedDetail() {
   // Prev/next nav across feeds (issue #417 follow-up). Reuse the dashboard's
   // cached list and its sort so adjacency matches the list the user clicked from.
   const { data: feeds } = useQuery({ ...feedsQueryOptions, select: (r) => r.feeds });
-  const [feedSortBy] = useLocalStorageState<FeedSortBy>(DASHBOARD_SORT_KEY, DEFAULT_FEED_SORT);
+  const [feedSortBy] = useUiPref('dashboardSortBy');
   const { prevFeed, nextFeed } = useMemo(() => {
     if (!feeds || !slug) return { prevFeed: null, nextFeed: null };
     const ordered = sortFeeds(feeds, feedSortBy);

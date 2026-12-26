@@ -29,6 +29,7 @@ if str(_REPO_SRC) not in sys.path:
 
 import database
 import llm_client as provider_clients
+from database.error_text import redact_error
 from ad_reviewer import AdReviewer
 from llm_capabilities import SYSTEMONE_REVIEWER_ERROR, is_systemone_route
 from llm_route import resolve_route
@@ -408,18 +409,19 @@ def calibration_revision() -> str:
     return calibration_route_revision()[0]
 
 
-def trigger_reviewer_calibration(db, previous_revision: str | None):
+def trigger_reviewer_calibration(db, previous_revision: str | None, *, force: bool = False):
     """Self-test the committed review route when it differs from previous_revision.
 
     Returns the started Thread, or None. A run already in flight adopts the new
     revision instead of queueing a second, so one configuration is calibrated once.
+    force=True skips the reviewer_calibration_on_change check only.
     """
     if provider_clients.llm_disabled():
         return None
     revision, route = calibration_route_revision()
     if revision == previous_revision or route is None:
         return None
-    if not db.get_setting_bool('reviewer_calibration_on_change', True):
+    if not force and not db.get_setting_bool('reviewer_calibration_on_change', True):
         return None
 
     with _CALIBRATION_LOCK:
@@ -452,8 +454,10 @@ def _calibration_worker(db):
         except provider_clients.LLMDisabledError:
             logger.debug("Reviewer calibration stopped: the LLM provider is none")
             result = None
-        except Exception:
+        except Exception as exc:
             logger.exception("Reviewer calibration self-test failed")
+            result = {'ran_at': utc_now_iso(), 'revision': revision,
+                      'error': redact_error(f'{type(exc).__name__}: {exc}', 300)}
 
         with _CALIBRATION_LOCK:
             superseded = _CALIBRATION_STATE['revision'] != revision
@@ -475,7 +479,7 @@ def _calibration_worker(db):
         if superseded:
             logger.info("Reviewer calibration result superseded during save")
             continue
-        if result is None:
+        if result is None or 'error' in result:
             return
         agreement = result.get('agreement', 0.0)
         msg = (f"Reviewer calibration for {result.get('model')!r}: "

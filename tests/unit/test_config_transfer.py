@@ -1623,3 +1623,20 @@ def test_smtp_has_no_env_source_so_a_db_key_is_cleared_and_a_supplied_key_kept(e
 def test_blank_website_url_clears_the_field(temp_db, value):
     updates = config_transfer._validated_feed_updates(temp_db, None, {'website_url': value}, 'subscribed')
     assert updates['website_url'] is None
+
+
+def test_import_drops_unknown_and_invalid_ui_preferences():
+    document = _document({'ui_preferences': {
+        'theme': 'dark', 'futurePref': 1, 'dashboardView': 'bogus', 'playbackRate': None}})
+
+    checked = config_transfer._validate_document(document)
+
+    assert checked['settings']['ui_preferences'] == {'theme': 'dark'}
+    assert {'ui_preferences.futurePref', 'ui_preferences.dashboardView',
+            'ui_preferences.playbackRate'} <= set(checked['unknown'])
+    assert document['settings']['ui_preferences']['futurePref'] == 1
+
+
+def test_import_rejects_non_object_ui_preferences():
+    with pytest.raises(ConfigTransferError, match='ui_preferences'):
+        config_transfer._validate_document(_document({'ui_preferences': ['theme']}))

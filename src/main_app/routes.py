@@ -38,8 +38,7 @@ from config import (
     resolve_processing_mode,
     user_agent_is_jit_blocked,
 )
-from ad_chapters import ID3_CHAPTER_SOURCE_KEY, public_chapters
-from storage import is_chapter_image_filename
+from ad_chapters import served_chapters_body
 from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
@@ -1224,21 +1223,15 @@ def register_routes(app):
         # Podcasting 2.0 chapters.json is fetched cross-origin by
         # podcast players; the wildcard Access-Control-Allow-Origin
         # is intentional. No credentials travel with the request.
-        entries = public_chapters(chapters.get('chapters'))
-        image_prefix = f'/episodes/{slug}/{episode_id}/chapter-images/'
         remote = _remote_address_or_503() if is_culvert_request() else None
         supplied_key = request.args.get('key') if (remote or feed_auth_enabled(db)) else None
-        for chapter in entries:
-            image = chapter.get('img')
-            if (isinstance(image, str)
-                    and image.startswith(image_prefix)
-                    and is_chapter_image_filename(image[len(image_prefix):])):
-                chapter['img'] = (to_remote(image, get_base_url(), remote) if remote
-                                  else served_base_url().rstrip('/') + image)
-                if supplied_key:
-                    chapter['img'] += '?' + urlencode({'key': supplied_key})
-        body = {key: value for key, value in chapters.items() if key != ID3_CHAPTER_SOURCE_KEY}
-        body['chapters'] = entries
+
+        def image_url(path, _filename):
+            url = (to_remote(path, get_base_url(), remote) if remote
+                   else served_base_url().rstrip('/') + path)
+            return url + '?' + urlencode({'key': supplied_key}) if supplied_key else url
+
+        body = served_chapters_body(chapters, slug, episode_id, image_url)
         response = Response(json.dumps(body), mimetype='application/json+chapters')
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Cache-Control'] = 'private, no-cache'

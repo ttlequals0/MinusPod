@@ -12,7 +12,6 @@ import DropdownMenu from '../components/DropdownMenu';
 import FeedCard from '../components/FeedCard';
 import FeedListItem from '../components/FeedListItem';
 import DashboardEpisodeGroups, {
-  DEFAULT_EPISODES_PER_PODCAST,
   MIN_EPISODES_PER_PODCAST,
   MAX_EPISODES_PER_PODCAST,
   clampEpisodesPerPodcast,
@@ -21,9 +20,9 @@ import { Skeleton, SkeletonRows, SkeletonStatCards } from '../components/Skeleto
 import SearchResults from '../components/SearchResults';
 import type { SearchResultRow } from '../components/SearchResults';
 import { useUnifiedSearch } from '../hooks/useUnifiedSearch';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { useOutsideClick } from '../hooks/useOutsideClick';
-import { feedSortDirection, FeedSortBy, DASHBOARD_SORT_KEY, DEFAULT_FEED_SORT } from '../utils/feedSort';
+import { feedSortDirection } from '../utils/feedSort';
 import { Pagination } from '../components/Pagination';
 import { deleteStopsProcessingMessage } from '../utils/feedTitle';
 import { formatDateTime } from '../utils/format';
@@ -34,9 +33,6 @@ import { focusRing, inputBase } from '../components/fieldStyles';
 import { pageTitle } from '../components/pageStyles';
 import { DemoDisabled } from '../components/DemoDisabled';
 
-type DashboardView = 'podcasts' | 'episodes';
-const DASHBOARD_VIEW_KEY = 'dashboardView';
-const DASHBOARD_EPISODES_PER_PODCAST_KEY = 'dashboardEpisodesPerPodcast';
 
 const DASHBOARD_VIEW_OPTIONS = [
   { value: 'podcasts' as const, label: 'Feeds', title: 'Group by feed' },
@@ -59,15 +55,10 @@ function Dashboard() {
   const queryClient = useQueryClient();
   const [refreshingSlug, setRefreshingSlug] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useLocalStorageState<'grid' | 'list'>('dashboardViewMode', 'grid');
-  const [sortBy, setSortBy] = useLocalStorageState<FeedSortBy>(DASHBOARD_SORT_KEY, DEFAULT_FEED_SORT);
-  const [dashboardView, setDashboardView] = useLocalStorageState<DashboardView>(DASHBOARD_VIEW_KEY, 'podcasts');
-  const [episodesPerPodcastRaw, setEpisodesPerPodcast] = useLocalStorageState<number>(
-    DASHBOARD_EPISODES_PER_PODCAST_KEY, DEFAULT_EPISODES_PER_PODCAST,
-  );
-  // Clamped defensively: a hand-edited or stale localStorage value could sit
-  // outside the 1-10 range the select and the backend projection expect.
-  const episodesPerPodcast = clampEpisodesPerPodcast(episodesPerPodcastRaw);
+  const [viewMode, setViewMode] = useUiPref('dashboardViewMode');
+  const [sortBy, setSortBy] = useUiPref('dashboardSortBy');
+  const [dashboardView, setDashboardView] = useUiPref('dashboardView');
+  const [episodesPerPodcast, setEpisodesPerPodcast] = useUiPref('dashboardEpisodesPerPodcast');
   const [actionError, setActionError] = useState<string | null>(null);
   // The modified OPML is what a podcast app imports, so it's offered here and
   // not only under Settings > Data Management.
@@ -83,7 +74,7 @@ function Dashboard() {
   // must not re-sort what it receives.
   const pageParams = {
     page: feedsPage, limit: FEEDS_PER_PAGE,
-    sortBy: sortBy as FeedSortBy, sortDir: feedSortDirection(sortBy),
+    sortBy, sortDir: feedSortDirection(sortBy),
   };
 
   // Each view fetches only its own projection: the Podcasts grid never pays

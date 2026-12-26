@@ -1250,3 +1250,58 @@ def test_patch_resending_passthrough_does_not_refresh(app_client, seeded_feed):
     with patch('main_app.feeds.refresh_rss_feed') as refresh:
         app_client.patch(f'/api/v1/feeds/{slug}', json={'processingMode': 'passthrough'}, headers=headers)
     refresh.assert_not_called()
+
+
+REFRESH_STATE_KEYS = {
+    'lastRefreshAttemptAt', 'lastRefreshFailureAt', 'retryAfterUntil', 'httpHintSeconds',
+    'updateHintSeconds', 'feedComplete', 'parseFailureCount', 'lastParseFailureAt',
+    'channelMetadataAt', 'artworkFailureState',
+}
+
+
+def test_get_feed_refresh_state_defaults(app_client, seeded_feed):
+    _authed(app_client)
+    state = app_client.get(f'/api/v1/feeds/{seeded_feed["slug"]}').get_json()['refreshState']
+    assert set(state) == REFRESH_STATE_KEYS
+    assert state['feedComplete'] is False
+    assert state['parseFailureCount'] == 0
+    assert state['retryAfterUntil'] is None
+    assert state['httpHintSeconds'] is None
+    assert state['artworkFailureState'] is None
+
+
+def test_get_feed_refresh_state_passes_stored_values(app_client, seeded_feed):
+    slug = seeded_feed['slug']
+    seeded_feed['db'].update_podcast(
+        slug,
+        last_refresh_attempt_at='2026-01-02T03:04:05Z',
+        last_refresh_failure_at='2026-01-02T03:00:00Z',
+        retry_after_until='2026-01-02T04:00:00Z',
+        http_hint_seconds=900,
+        update_hint_seconds=3600,
+        feed_complete=1,
+        parse_failure_count=2,
+        last_parse_failure_at='2026-01-01T00:00:00Z',
+        channel_metadata_at='2026-01-02T00:00:00Z',
+        artwork_failure_state='{"https://example.com/a.jpg": 1}',
+    )
+    _authed(app_client)
+    assert app_client.get(f'/api/v1/feeds/{slug}').get_json()['refreshState'] == {
+        'lastRefreshAttemptAt': '2026-01-02T03:04:05Z',
+        'lastRefreshFailureAt': '2026-01-02T03:00:00Z',
+        'retryAfterUntil': '2026-01-02T04:00:00Z',
+        'httpHintSeconds': 900,
+        'updateHintSeconds': 3600,
+        'feedComplete': True,
+        'parseFailureCount': 2,
+        'lastParseFailureAt': '2026-01-01T00:00:00Z',
+        'channelMetadataAt': '2026-01-02T00:00:00Z',
+        'artworkFailureState': '{"https://example.com/a.jpg": 1}',
+    }
+
+
+def test_feed_list_has_no_refresh_state(app_client, seeded_feed):
+    _authed(app_client)
+    feeds = app_client.get('/api/v1/feeds').get_json()['feeds']
+    row = next(f for f in feeds if f['slug'] == seeded_feed['slug'])
+    assert 'refreshState' not in row

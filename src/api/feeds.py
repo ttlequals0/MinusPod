@@ -701,6 +701,22 @@ def _refresh_schedule_fields(podcast) -> dict:
     }
 
 
+def _refresh_state_fields(podcast) -> dict:
+    """Raw scheduler inputs for the single-feed response, passed through as stored."""
+    return {
+        'lastRefreshAttemptAt': podcast.get('last_refresh_attempt_at'),
+        'lastRefreshFailureAt': podcast.get('last_refresh_failure_at'),
+        'retryAfterUntil': podcast.get('retry_after_until'),
+        'httpHintSeconds': podcast.get('http_hint_seconds'),
+        'updateHintSeconds': podcast.get('update_hint_seconds'),
+        'feedComplete': bool(podcast.get('feed_complete')),
+        'parseFailureCount': podcast.get('parse_failure_count') or 0,
+        'lastParseFailureAt': podcast.get('last_parse_failure_at'),
+        'channelMetadataAt': podcast.get('channel_metadata_at'),
+        'artworkFailureState': podcast.get('artwork_failure_state'),
+    }
+
+
 def _slug_from_url_path(source_url: str) -> str | None:
     # Final-resort slug when neither an OPML title nor an RSS <title> exists. Strips
     # ``.xml``/``.rss`` suffixes; returns None if the URL has no usable path or hostname.
@@ -2034,6 +2050,7 @@ def get_feed(slug):
         **_podcast_listing_fields(podcast, _podping_context_for_feed(db)),
         'description': podcast.get('description'),
         'daiLikely': dai_likely,
+        'refreshState': _refresh_state_fields(podcast),
         'ytCeilingLlmFallbackApplies': (
             yt_settings.resolve_feed(db, podcast).ceiling_applies if is_youtube_feed(podcast) else None),
         'websiteUrl': podcast.get('website_url'),

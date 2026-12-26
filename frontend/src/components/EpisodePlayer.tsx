@@ -13,7 +13,7 @@ import { DemoDisabled } from './DemoDisabled';
 
 interface EpisodePlayerProps {
   src: string | null;
-  chaptersUrl?: string;
+  chaptersPath?: string;
   timeSaved?: number;
   originalDuration?: number;
   // Invoked when play is pressed with no audio yet (src null): lets a caller
@@ -45,12 +45,12 @@ function RetryNote({ message, label, onRetry }: { message: string; label: string
   );
 }
 
-export default function EpisodePlayer({ src, chaptersUrl, timeSaved, originalDuration, onPlayEmpty, playSignal, live, projectedDuration }: EpisodePlayerProps) {
+export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDuration, onPlayEmpty, playSignal, live, projectedDuration }: EpisodePlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const chapterMenuRef = useRef<HTMLDivElement>(null);
   const chapterTriggerRef = useRef<HTMLButtonElement>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
-  const p = useEpisodePlayer(audioRef, chaptersUrl, live);
+  const p = useEpisodePlayer(audioRef, chaptersPath, live);
   const hasChapters = p.chapters.length > 0;
   const noAudio = src === null;
   // While live, the scrubber scale is the projected final cut length, not the

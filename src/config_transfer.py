@@ -42,6 +42,7 @@ from db_backup_service import (
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
+import ui_preferences
 from sync_common import field_error
 from systemone.tuning import (
     LEGACY_REVIEW_FIELDS, SystemOneSettingsError, drop_legacy_review_fields, merge_profile,
@@ -136,6 +137,7 @@ STRUCTURED_SETTING_TYPES = {
     'segment_override_actions': dict,
     'community_sync_categories': list,
     'webhooks': list,
+    'ui_preferences': dict,
     **{key: dict for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()},
 }
 
@@ -594,6 +596,10 @@ def _validate_document(document):
                 'author', 'explicit', 'categories', 'p20_channel_json'}:
             raise ConfigTransferError(f'Feed {slug} contains local-only metadata')
         checked_feeds.append(feed)
+    if isinstance(settings.get('ui_preferences'), dict):
+        kept = _importable_ui_preferences(settings['ui_preferences'])
+        unknown += sorted(f'ui_preferences.{key}' for key in set(settings['ui_preferences']) - set(kept))
+        settings = {**settings, 'ui_preferences': kept}
     for key, value in settings.items():
         if key in PORTABLE_SETTINGS:
             _validate_setting_value(key, value)
@@ -617,6 +623,17 @@ def _translate_retired_settings(settings):
         translated['segment_override_actions'] = {
             'inserted_ad': inserted_ad_row_for_legacy_switch(legacy)}
     return translated
+
+
+def _importable_ui_preferences(value):
+    """Keep the preferences this build knows and accepts, as ui_preferences.stored() does."""
+    kept = {}
+    for key, item in value.items():
+        try:
+            kept[key] = ui_preferences.validate_value(key, item)
+        except ValueError:
+            continue
+    return kept
 
 
 def _validate_segment_override_actions_setting(value):
@@ -689,6 +706,11 @@ def _validate_setting_value(key, value):
         raise ConfigTransferError(f'{key} must be a {STRUCTURED_SETTING_TYPES[key].__name__}')
     if key == 'segment_override_actions':
         _validate_segment_override_actions_setting(value)
+    if key == 'ui_preferences':
+        try:
+            ui_preferences.validate_changes(value)
+        except ValueError as exc:
+            raise ConfigTransferError(f'ui_preferences: {exc}') from None
     if spec:
         if spec.payload_factory:
             contract = spec.payload_factory()
