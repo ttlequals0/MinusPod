@@ -4,6 +4,7 @@ import logging
 import threading
 from contextlib import contextmanager
 
+from database.error_text import redact_error
 from tools.reviewer_calibration import CALIBRATION_AGREEMENT_THRESHOLD
 from utils.time import utc_now_iso
 
@@ -43,7 +44,7 @@ _dirty = False
 def record_run(name: str, ok: bool, detail: str | None = None) -> None:
     """Note a run in memory only; flush writes it."""
     entry = {'lastRunAt': utc_now_iso(), 'lastOk': bool(ok),
-             'lastDetail': detail[:DETAIL_MAX] if detail else None}
+             'lastDetail': redact_error(detail, DETAIL_MAX) if detail else None}
     global _dirty
     with _LOCK:
         _STATE[name] = entry
@@ -67,7 +68,11 @@ def track(name: str):
 
 
 def _stored(db) -> dict:
-    return db.get_json_setting(STATE_SETTING, {})
+    state = db.get_json_setting(STATE_SETTING, {})
+    for run in state.values():
+        if isinstance(run, dict) and run.get('lastDetail'):
+            run['lastDetail'] = redact_error(run['lastDetail'], DETAIL_MAX)
+    return state
 
 
 def flush(db) -> None:
@@ -111,7 +116,7 @@ def _calibration_state(db) -> dict:
         return {}
     agreement = last.get('agreement')
     if last.get('error'):
-        ok, detail = False, str(last['error'])[:DETAIL_MAX]
+        ok, detail = False, redact_error(last['error'], DETAIL_MAX)
     elif isinstance(agreement, (int, float)):
         ok = agreement >= CALIBRATION_AGREEMENT_THRESHOLD
         detail = f'agreement {agreement:.3f}'

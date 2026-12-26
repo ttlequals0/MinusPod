@@ -29,6 +29,7 @@ if str(_REPO_SRC) not in sys.path:
 
 import database
 import llm_client as provider_clients
+from database.error_text import redact_error
 from ad_reviewer import AdReviewer
 from llm_capabilities import SYSTEMONE_REVIEWER_ERROR, is_systemone_route
 from llm_route import resolve_route
@@ -456,7 +457,7 @@ def _calibration_worker(db):
         except Exception as exc:
             logger.exception("Reviewer calibration self-test failed")
             result = {'ran_at': utc_now_iso(), 'revision': revision,
-                      'error': f'{type(exc).__name__}: {exc}'}
+                      'error': redact_error(f'{type(exc).__name__}: {exc}', 300)}
 
         with _CALIBRATION_LOCK:
             superseded = _CALIBRATION_STATE['revision'] != revision

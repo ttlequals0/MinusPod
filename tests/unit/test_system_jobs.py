@@ -12,6 +12,8 @@ from main_app import background
 from tools import reviewer_calibration as calib
 
 JOBS_URL = '/api/v1/system/jobs'
+LEAKY_KEY = 'sk-test-' + '1234567890abcdef'
+LEAKY_URL = 'https://user:' + 'secret@example.com/v1?api_key=' + LEAKY_KEY
 LEADER_TRIGGERS = ('stuck_processing_reset', 'failed_queue_retry',
                    'youtube_metadata_backfill', 'community_outbox_drain')
 
@@ -333,3 +335,51 @@ def test_run_tick_records_a_named_job_and_still_swallows_the_error(db):
     state = system_jobs.read_state(db)
     assert state['rate_limit_hold']['lastOk'] is True
     assert state['offline_queue']['lastOk'] is False
+
+
+def _store_raw(db, key, value):
+    """Write past the write-time redaction, as an earlier build would have."""
+    db.get_connection().execute(
+        "INSERT OR REPLACE INTO settings (key, value, is_default) VALUES (?, ?, 0)", (key, value))
+    db.get_connection().commit()
+
+
+def _assert_clean(text):
+    assert 'secret' not in text and LEAKY_KEY not in text
+
+
+def test_track_failure_detail_is_redacted_when_stored_and_returned(app_client, db):
+    with pytest.raises(ValueError):
+        with system_jobs.track('queue_hygiene'):
+            raise ValueError(f'fetch {LEAKY_URL} failed')
+    system_jobs.flush(db)
+    stored = db.get_setting(system_jobs.STATE_SETTING)
+    assert 'ValueError' in stored
+    _assert_clean(stored)
+    body = app_client.get(JOBS_URL).get_json()
+    job = {j['name']: j for j in body['jobs']}['queue_hygiene']
+    assert 'ValueError' in job['lastDetail']
+    _assert_clean(job['lastDetail'])
+
+
+def test_record_run_redacts_a_direct_detail():
+    system_jobs.record_run('queue_hygiene', False, f'OSError: {LEAKY_URL}')
+    detail = system_jobs._STATE['queue_hygiene']['lastDetail']
+    assert detail.startswith('OSError')
+    _assert_clean(detail)
+
+
+def test_previously_stored_job_detail_is_redacted_on_read(app_client, db):
+    _store_raw(db, system_jobs.STATE_SETTING, json.dumps(
+        {'queue_hygiene': {'lastRunAt': 'x', 'lastOk': False, 'lastDetail': f'OSError: {LEAKY_URL}'}}))
+    job = {j['name']: j for j in app_client.get(JOBS_URL).get_json()['jobs']}['queue_hygiene']
+    assert job['lastDetail'].startswith('OSError')
+    _assert_clean(job['lastDetail'])
+
+
+def test_previously_stored_calibration_error_is_redacted_on_read(app_client, db):
+    _store_raw(db, system_jobs.CALIBRATION_SETTING,
+               json.dumps({'ran_at': 'x', 'error': f'RuntimeError: {LEAKY_URL}'}))
+    job = {j['name']: j for j in app_client.get(JOBS_URL).get_json()['jobs']}['reviewer_calibration']
+    assert job['lastDetail'].startswith('RuntimeError')
+    _assert_clean(job['lastDetail'])
