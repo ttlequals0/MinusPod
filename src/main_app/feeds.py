@@ -1072,6 +1072,35 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
         if review_links:
             review_link_ids = statuses.keys() - awaiting_ids
 
+    declared_sizes = None
+    if not processed_only:
+        import streaming_jit
+        # The cached feed is shared, so it declares sizes as for any non-relay listener.
+        if streaming_jit.stream_eligible(db, podcast, None, relay=False):
+            bitrate = streaming_jit.resolved_stream_bitrate(db)
+            declared_cap = streaming_jit.declared_size_cap_bytes()
+            declared_sizes = {}
+            stored_sizes = db.get_stream_declared_sizes(podcast['id'])
+            sized_ids = {ep['episode_id'] for ep in extra_episodes if ep.get('processed_size_bytes')}
+            for entry in (parsed_feed.entries if parsed_feed else []):
+                for enclosure in entry.get('enclosures', []):
+                    if 'audio' not in enclosure.get('type', ''):
+                        continue
+                    episode_id = rss_parser.generate_episode_id(
+                        enclosure.get('href', ''), entry.get('id'))
+                    if episode_id in sized_ids:
+                        break
+                    duration = rss_parser._parse_itunes_duration(
+                        entry.get('itunes_duration'))
+                    declared = stored_sizes.get(episode_id)
+                    if not declared:
+                        declared = streaming_jit.declared_size_from_hints(
+                            duration, enclosure.get('length'), bitrate,
+                            max_bytes=declared_cap)
+                    if declared:
+                        declared_sizes[episode_id] = min(int(declared), declared_cap)
+                    break
+
     watermark_artwork = db.get_setting_bool('artwork_watermark_enabled', False)
     # None while feed auth is disabled, so serving reverts to keyless URLs
     # even though the stored key is retained for re-enable.
@@ -1101,7 +1130,8 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           processing_summaries=processing_summaries,
                                           itunes_block=itunes_block,
                                           podcasting2_flags=details.flags,
-                                          podcast_row=podcast)
+                                          podcast_row=podcast,
+                                          declared_sizes=declared_sizes)
     storage.save_rss(slug, modified_rss)
 
 

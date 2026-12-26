@@ -1214,6 +1214,8 @@ def resolve_processing_mode(podcast_row, episode_row):
 # Processing lanes: a cheap run never waits behind a Whisper+LLM job. The main lane is bounded by max_episodes.
 LANE_MAIN = 'main'
 LANE_LIGHT = 'light'
+# Streaming JIT previews run here, bounded by the stream_slots setting.
+LANE_STREAM = 'stream'
 # One light run at a time: a recut re-encodes with ffmpeg.
 LIGHT_LANE_LIMIT = 1
 # reprocess_mode of a standalone recut, which reuses the saved detections.
@@ -1221,7 +1223,10 @@ REPROCESS_MODE_RECUT = 'recut'
 
 
 def resolve_run_lane(podcast_row, episode_row):
-    """Lane for a run known to be cheap up front (pass-through or standalone recut); everything else is main."""
+    """Lane for a run: the queue row's own (episode_row['queue_lane']) when set, light for a recut or pass-through run, else main."""
+    queue_lane = (episode_row or {}).get('queue_lane')
+    if queue_lane:
+        return queue_lane
     if (episode_row or {}).get('reprocess_mode') == REPROCESS_MODE_RECUT:
         return LANE_LIGHT
     if resolve_processing_mode(podcast_row, episode_row) == PROCESSING_MODE_PASSTHROUGH:
@@ -2966,6 +2971,43 @@ def _validate_audio_bitrate(value: str) -> bool:
     return value in ALLOWED_AUDIO_BITRATES
 
 
+# Streaming JIT encodes (#1235), chunked at stream_chunk_seconds with
+# lookahead. 'auto' follows the normal audio_bitrate setting.
+STREAM_BITRATES = ('auto', '64k', '96k', '128k')
+STREAM_BITRATE_DEFAULT = 'auto'
+STREAM_CHUNK_SECONDS_DEFAULT = 60
+STREAM_CHUNK_SECONDS_RANGE = (60, 600)
+STREAM_SLOTS_DEFAULT = 1
+STREAM_SLOTS_RANGE = (0, 8)
+STREAM_HOLDS_PER_WORKER_DEFAULT = 4
+STREAM_HOLDS_PER_WORKER_RANGE = (1, 64)
+
+
+def _validate_stream_bitrate(value: str) -> bool:
+    return value in STREAM_BITRATES
+
+
+def _resolve_stream_int(db, key: str, default: int) -> int:
+    try:
+        stored = db.get_setting(key)
+    except Exception:
+        stored = None
+    for candidate in (stored, resolve_env_backed_default(key)):
+        if candidate is not None and SETTING_CONSTRAINTS[key].stored_valid(str(candidate).strip()):
+            return int(str(candidate).strip())
+    return default
+
+
+def resolve_stream_slots(db) -> int:
+    """Concurrent stream runs allowed (0 turns streaming off); read live so a change needs no restart."""
+    return _resolve_stream_int(db, 'stream_slots', STREAM_SLOTS_DEFAULT)
+
+
+def resolve_stream_holds_per_worker(db) -> int:
+    """Stream connections one web worker holds at once; read live so a change needs no restart."""
+    return _resolve_stream_int(db, 'stream_holds_per_worker', STREAM_HOLDS_PER_WORKER_DEFAULT)
+
+
 def _validate_audio_encoder_compression_level(value: str) -> bool:
     return value in ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS
 
@@ -3252,6 +3294,10 @@ SETTING_CONSTRAINTS = {
     'gpodder_full_check_hours': SettingConstraint('int', 0, 168),
     'abs_max_episodes_to_keep': SettingConstraint('int', 0, 1000),
     'whisper_cpu_threads': SettingConstraint('int', 0, 64),
+    'stream_first_chunk_seconds': SettingConstraint('int', 0, 600),
+    'stream_chunk_seconds': SettingConstraint('int', *STREAM_CHUNK_SECONDS_RANGE),
+    'stream_slots': SettingConstraint('int', *STREAM_SLOTS_RANGE),
+    'stream_holds_per_worker': SettingConstraint('int', *STREAM_HOLDS_PER_WORKER_RANGE),
     'community_consent': SettingConstraint('choice', options=CONSENTS),
     'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),
     'community_server_url': SettingConstraint('url'),
@@ -3459,6 +3505,16 @@ ENV_BACKED_SETTINGS = (
     ('auto_process_enabled', 'AUTO_PROCESS_ENABLED', 'true', _validate_bool_string),
     # On for a new install; the schema step pins an existing install's value before this default applies.
     ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'true', _validate_bool_string),
+    ('stream_jit_enabled', 'STREAM_JIT_ENABLED', 'false', _validate_bool_string),
+    ('stream_bitrate', 'STREAM_BITRATE', STREAM_BITRATE_DEFAULT, _validate_stream_bitrate),
+    ('stream_chunk_seconds', 'STREAM_CHUNK_SECONDS', str(STREAM_CHUNK_SECONDS_DEFAULT),
+     lambda value: SETTING_CONSTRAINTS['stream_chunk_seconds'].stored_valid(value)),
+    ('stream_first_chunk_seconds', 'STREAM_FIRST_CHUNK_SECONDS', '30',
+     lambda value: SETTING_CONSTRAINTS['stream_first_chunk_seconds'].stored_valid(value)),
+    ('stream_slots', 'STREAM_SLOTS', str(STREAM_SLOTS_DEFAULT),
+     lambda value: SETTING_CONSTRAINTS['stream_slots'].stored_valid(value)),
+    ('stream_holds_per_worker', 'STREAM_HOLDS_PER_WORKER', str(STREAM_HOLDS_PER_WORKER_DEFAULT),
+     lambda value: SETTING_CONSTRAINTS['stream_holds_per_worker'].stored_valid(value)),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
     # Off unless the Mac app's server.env turns it on; sends listener IPs to an outside lookup service.
     ('download_geo_lookup_enabled', 'DOWNLOAD_GEO_LOOKUP_ENABLED', 'false', _validate_bool_string),

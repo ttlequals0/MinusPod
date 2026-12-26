@@ -172,6 +172,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     audio_mp3_stream_copy_override INTEGER,
     audio_normalize_override INTEGER,
     vad_gap_cut_speechless_override INTEGER,
+    stream_jit_override INTEGER,
     max_episodes INTEGER,
     only_expose_processed_episodes INTEGER,
     require_manual_approval INTEGER,
@@ -213,7 +214,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     content_encoded TEXT,
     -- Upstream item-level <itunes:summary>, passed through as itunes:summary.
     itunes_summary TEXT,
-    status TEXT DEFAULT 'pending' CHECK(status IN ('discovered','pending','processing','processed','failed','permanently_failed','deferred')),
+    status TEXT DEFAULT 'pending' CHECK(status IN ('discovered','pending','processing','processed','failed','permanently_failed','deferred','streamed')),
     retry_count INTEGER DEFAULT 0,
     processed_file TEXT,
     original_file TEXT,
@@ -840,6 +841,10 @@ TABLE_DDL['processing_history'] = """CREATE TABLE IF NOT EXISTS processing_histo
     -- phase-cost breakdown. NULL for runs recorded before this column
     -- existed and for runs outside a bound run context (recuts).
     run_id TEXT,
+    -- Stream preview runs: real columns, so totals skip them without parsing the stats blob
+    is_stream INTEGER NOT NULL DEFAULT 0,
+    stream_outcome TEXT,
+    stream_speed REAL,
     FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE
 )"""
 
@@ -857,6 +862,8 @@ TABLE_DDL['auto_process_queue'] = """CREATE TABLE IF NOT EXISTS auto_process_que
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     slot_created_at TEXT,
     slot_id INTEGER,
+    -- Lane that claims the row; NULL decides at claim time (main or light)
+    lane TEXT,
     updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE,
     UNIQUE(podcast_id, episode_id)
@@ -1051,6 +1058,50 @@ TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
 )"""
 COMMUNITY_OUTBOX_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
+
+# One row per open stream response; the run reads the aggregate, whichever worker holds the response.
+TABLE_DDL['stream_listeners'] = """CREATE TABLE IF NOT EXISTS stream_listeners (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    connected_at REAL NOT NULL,
+    last_read_at REAL,
+    read_offset INTEGER NOT NULL DEFAULT 0,
+    wanted_offset INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL
+)"""
+STREAM_LISTENERS_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_stream_listeners_episode ON stream_listeners(slug, episode_id)",
+)
+
+# One row per episode that has or had a stream: the scalar state every reader and transition goes through.
+TABLE_DDL['stream_runs'] = """CREATE TABLE IF NOT EXISTS stream_runs (
+    podcast_id INTEGER NOT NULL,
+    episode_id TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'fetching'
+        CHECK(state IN ('fetching','streaming','waiting','paused','done','error','cancelled')),
+    retired INTEGER NOT NULL DEFAULT 0,
+    no_resume INTEGER NOT NULL DEFAULT 0,
+    prior_status TEXT,
+    error TEXT,
+    declared_size INTEGER,
+    source_length INTEGER,
+    output_seconds REAL,
+    duration_seconds REAL,
+    ads_removed INTEGER,
+    ads_seconds REAL,
+    stream_format TEXT,
+    idle_since REAL,
+    started_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    ended_at TEXT,
+    PRIMARY KEY (podcast_id, episode_id),
+    FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE
+)"""
+STREAM_RUNS_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_stream_runs_state ON stream_runs(state)",
+    "CREATE INDEX IF NOT EXISTS idx_stream_runs_updated ON stream_runs(updated_at DESC)",
+)
 
 # What was sent to a gPodder server, per target device; the diff compares on url.
 TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
@@ -1349,6 +1400,7 @@ CREATE INDEX IF NOT EXISTS idx_history_podcast_episode ON processing_history(pod
 CREATE INDEX IF NOT EXISTS idx_history_podcast_episode_status ON processing_history(podcast_id, episode_id, status);
 CREATE INDEX IF NOT EXISTS idx_history_episode_podcast ON processing_history(episode_id, podcast_id);
 CREATE INDEX IF NOT EXISTS idx_history_status ON processing_history(status);
+CREATE INDEX IF NOT EXISTS idx_history_is_stream ON processing_history(is_stream, processed_at DESC);
 
 -- auto_process_queue table (queue for automatic episode processing)
 """ + TABLE_DDL['auto_process_queue'] + """;
@@ -1498,4 +1550,8 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['abs_podcasts'] + """;
 """ + TABLE_DDL['abs_pushed'] + """;
 """ + TABLE_DDL['abs_pending_trims'] + """;
+""" + TABLE_DDL['stream_listeners'] + """;
+""" + ";\n".join(STREAM_LISTENERS_INDEX_SQL) + """;
+""" + TABLE_DDL['stream_runs'] + """;
+""" + ";\n".join(STREAM_RUNS_INDEX_SQL) + """;
 """

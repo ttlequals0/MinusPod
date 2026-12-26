@@ -60,3 +60,17 @@ describe('ProcessingJobProgress stage detail', () => {
     expect(screen.getAllByRole('progressbar')).toHaveLength(1);
   });
 });
+
+describe('ProcessingJobProgress lane tag', () => {
+  it('tags a stream-lane job', () => {
+    renderJob({ lane: 'stream' } as never);
+    expect(screen.getByText('Stream')).toBeTruthy();
+  });
+
+  it('adds nothing for main and light jobs', () => {
+    renderJob({ lane: 'main' } as never);
+    expect(screen.queryByText('Stream')).toBeNull();
+    renderJob({ lane: 'light' } as never);
+    expect(screen.queryByText('Stream')).toBeNull();
+  });
+});

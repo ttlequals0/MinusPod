@@ -15,6 +15,7 @@ export const EPISODE_STATUS_KEYS = [
   'failed',
   'permanently_failed',
   'deferred',
+  'streamed',
 ] as const;
 
 export type EpisodeStatusKey = typeof EPISODE_STATUS_KEYS[number];
@@ -200,6 +201,8 @@ export interface Feed {
   audioNormalizeOverride?: boolean | null;
   // Per-feed cut of speech-free gaps next to ads: null inherits the global setting.
   vadGapCutSpeechlessOverride?: boolean | null;
+  // Per-feed streaming of unprocessed episodes: null inherits the global switch.
+  streamJitOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];
@@ -448,6 +451,14 @@ interface CoverageGap {
   failureClasses?: Record<string, number> | null;
 }
 
+export interface StreamPreview {
+  state: string | null;
+  adMarkers: { start: number; end: number; confidence?: number; reason?: string }[];
+  adsRemoved: number | null;
+  adsSeconds: number | null;
+  endedAt: string | null;
+}
+
 export interface EpisodeDetail extends Episode {
   description?: string;
   // Local feeds only; absent on a subscribed feed's episodes. Authoritative season/episode source: the id (e.g.
@@ -472,6 +483,8 @@ export interface EpisodeDetail extends Episode {
   // Chapter regeneration runs in the background; the error is the last failure.
   chaptersRegenerating?: boolean;
   chaptersRegenError?: string | null;
+  // Provisional result of a stream preview; replaced when full processing finishes.
+  streamPreview?: StreamPreview | null;
   adMarkers?: AdSegment[];
   rejectedAdMarkers?: AdSegment[];
   pendingReviewMarkers?: AdSegment[];
@@ -1110,6 +1123,13 @@ export interface Settings {
   sessionLifetimeHours: SettingValueRange;
   sessionRememberDays: SettingValueRange;
   audioBitrate: SettingValue;
+  streamJitEnabled: SettingValueBoolean;
+  episodeStreamPlayerEnabled: SettingValueBoolean;
+  streamFirstChunkSeconds: SettingValueNumber;
+  streamBitrate: SettingValue;
+  streamChunkSeconds: SettingValue;
+  streamSlots: SettingValueNumber;
+  streamHoldsPerWorker: SettingValueNumber;
   audioEncoderCompressionLevel: SettingValue;
   audioReplacementSoundEnabled: SettingValueBoolean;
   audioMp3StreamCopyEnabled: SettingValueBoolean;
@@ -1382,6 +1402,13 @@ export interface Settings {
     whisperComputeType: string;
     whisperDevice: string;
     audioBitrate: string;
+    streamFirstChunkSeconds: number;
+    streamJitEnabled: boolean;
+    episodeStreamPlayerEnabled: boolean;
+    streamBitrate: string;
+    streamChunkSeconds: number;
+    streamSlots: number;
+    streamHoldsPerWorker: number;
     audioEncoderCompressionLevel: string;
     audioReplacementSoundEnabled: boolean;
     audioMp3StreamCopyEnabled: boolean;
@@ -1556,6 +1583,13 @@ export interface UpdateSettingsPayload {
   sessionLifetimeHours?: number;
   sessionRememberDays?: number;
   audioBitrate?: string;
+  streamFirstChunkSeconds?: number | null;
+  streamJitEnabled?: boolean | null;
+  episodeStreamPlayerEnabled?: boolean | null;
+  streamBitrate?: string;
+  streamChunkSeconds?: number;
+  streamSlots?: number;
+  streamHoldsPerWorker?: number;
   audioEncoderCompressionLevel?: string;
   audioReplacementSoundEnabled?: boolean | null;
   audioMp3StreamCopyEnabled?: boolean | null;
@@ -1976,6 +2010,8 @@ export interface ProcessingHistoryEntry {
   processingDurationSeconds: number;
   status: 'completed' | 'failed';
   mode?: string | null;
+  streamSpeed?: number | null;
+  streamOutcome?: 'completed' | 'abandoned' | 'failed' | 'waiting' | null;
   adsDetected: number;
   errorMessage?: string;
   reprocessNumber: number;

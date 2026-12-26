@@ -53,12 +53,25 @@ _SAVED_SECONDS_CASE_SQL = (
     "THEN e.original_duration - e.new_duration END"
 )
 
+def _not_chapters_sql(alias=''):
+    """SQL true for history rows whose processing_stats mode is not a chapters-only run."""
+    column = f"{alias}.processing_stats_json" if alias else "processing_stats_json"
+    return (f"COALESCE(CASE WHEN json_valid({column}) "
+            f"THEN json_extract({column}, '$.mode') END, '') != 'chapters'")
+
+
+# Stream previews are not processing runs: totals skip them, the history list keeps them.
+_NOT_STREAM_SQL = "is_stream = 0"
+_NOT_STREAM_H_SQL = "h.is_stream = 0"
+_NOT_CHAPTERS_OR_STREAM_SQL = f"{_NOT_STREAM_SQL} AND {_not_chapters_sql()}"
+_NOT_CHAPTERS_OR_STREAM_H_SQL = f"{_NOT_STREAM_H_SQL} AND {_not_chapters_sql('h')}"
+
 # An episode counts toward episode-scoped stats once it has at least one
 # completed processing_history row. Shared for the same reason as above.
 _PROCESSED_EPISODE_EXISTS_SQL = (
-    "EXISTS (SELECT 1 FROM processing_history h "
+    "EXISTS (SELECT 1 FROM processing_history h "  # noqa: S608
     "WHERE h.episode_id = e.episode_id AND h.podcast_id = e.podcast_id "
-    "AND h.status = 'completed')"
+    f"AND h.status = 'completed' AND {_NOT_STREAM_H_SQL})"
 )
 
 
@@ -1762,18 +1775,21 @@ class StatsMixin:
                                    llm_cost: float = 0.0,
                                    audio_cues_detected: int = 0,
                                    processing_stats: dict = None,
-                                   run_id: str = None) -> int:
+                                   run_id: str = None, is_stream: bool = False,
+                                   stream_outcome: str = None, stream_speed: float = None) -> int:
         """Record a processing attempt in history. Returns history entry ID.
 
         ``processing_stats`` is the per-run stats dict (#519), JSON-encoded here.
         ``run_id`` links the row to its llm_call_usage attempts for the phase-cost
-        breakdown; None outside a bound run (recuts, offline-queue expiry)."""
+        breakdown; None outside a bound run (recuts, offline-queue expiry).
+        ``is_stream`` marks a stream preview run, which totals skip; ``stream_outcome`` and
+        ``stream_speed`` describe it."""
         conn = self.get_connection()
 
-        # Calculate reprocess number (count existing entries + 1)
+        # Calculate reprocess number (count existing real runs + 1; stream previews do not count)
         cursor = conn.execute(
-            """SELECT COUNT(*) FROM processing_history
-               WHERE podcast_id = ? AND episode_id = ?""",
+            f"""SELECT COUNT(*) FROM processing_history
+               WHERE podcast_id = ? AND episode_id = ? AND {_NOT_STREAM_SQL}""",  # noqa: S608
             (podcast_id, episode_id)
         )
         existing_count = cursor.fetchone()[0]
@@ -1784,14 +1800,15 @@ class StatsMixin:
                (podcast_id, podcast_slug, podcast_title, episode_id, episode_title,
                 processed_at, processing_duration_seconds, status, ads_detected,
                 error_message, reprocess_number, input_tokens, output_tokens, llm_cost,
-                audio_cues_detected, processing_stats_json, app_version, run_id)
-               VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                audio_cues_detected, processing_stats_json, app_version, run_id,
+                is_stream, stream_outcome, stream_speed)
+               VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (podcast_id, podcast_slug, podcast_title, episode_id, episode_title,
              processing_duration_seconds, status, ads_detected, redact_error(error_message),
              reprocess_number, input_tokens, output_tokens, llm_cost,
              audio_cues_detected,
              redact_json_fields(json.dumps(processing_stats), _STATS_ERROR_FIELDS) if processing_stats else None,
-             __version__, run_id)
+             __version__, run_id, int(is_stream), stream_outcome, stream_speed)
         )
         conn.commit()
         # Logger errors must not propagate: callers (e.g. _record_history_and_event)
@@ -1806,7 +1823,7 @@ class StatsMixin:
     def get_processing_runs(self, start_iso: str, end_iso: str, limit: int) -> list[dict]:
         """Runs recorded inside [start_iso, end_iso], newest first, with no feed or episode identity."""
         rows = self.get_connection().execute(
-            """SELECT h.processed_at, h.status, h.processing_duration_seconds, e.original_duration,
+            f"""SELECT h.processed_at, h.status, h.processing_duration_seconds, e.original_duration,
                       h.ads_detected, h.reprocess_number,
                       CASE WHEN p.feed_type = 'youtube' AND p.youtube_source_kind = ? THEN 'one-off'
                            WHEN p.feed_type = 'youtube' THEN 'youtube'
@@ -1816,7 +1833,9 @@ class StatsMixin:
                LEFT JOIN podcasts p ON p.id = h.podcast_id
                LEFT JOIN episodes e ON e.podcast_id = h.podcast_id AND e.episode_id = h.episode_id
                WHERE h.processed_at >= ? AND h.processed_at <= ?
-               ORDER BY h.processed_at DESC LIMIT ?""", (ONEOFF_KIND, start_iso, end_iso, limit)).fetchall()
+                 AND {_NOT_STREAM_H_SQL}
+               ORDER BY h.processed_at DESC LIMIT ?""",  # noqa: S608
+            (ONEOFF_KIND, start_iso, end_iso, limit)).fetchall()
         return [dict(r) for r in rows]
 
     def get_history_log_pointers(self) -> dict:
@@ -1859,18 +1878,16 @@ class StatsMixin:
         """Add token usage to the latest completed audio run; return whether it was updated."""
         conn = self.get_connection()
         cursor = conn.execute(
-            """UPDATE processing_history
+            f"""UPDATE processing_history
                SET input_tokens = input_tokens + ?,
                    output_tokens = output_tokens + ?,
                    llm_cost = llm_cost + ?
                WHERE id = (
                    SELECT id FROM processing_history
                    WHERE podcast_id = ? AND episode_id = ? AND status = 'completed'
-                     AND CASE WHEN json_valid(processing_stats_json)
-                              THEN json_extract(processing_stats_json, '$.mode')
-                         END IS NOT 'chapters'
+                     AND {_NOT_CHAPTERS_OR_STREAM_SQL}
                    ORDER BY processed_at DESC LIMIT 1
-               )""",
+               )""",  # noqa: S608
             (input_tokens, output_tokens, llm_cost, podcast_id, episode_id)
         )
         conn.commit()
@@ -1962,7 +1979,8 @@ class StatsMixin:
             f"""SELECT *, CASE WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.downloaded_duration')
                        END AS downloaded_duration,
-                       CASE WHEN json_valid(processing_stats_json)
+                       CASE WHEN is_stream = 1 THEN 'stream'
+                            WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.mode')
                        END AS mode
                 FROM processing_history
@@ -1980,7 +1998,7 @@ class StatsMixin:
         conn = self.get_connection()
 
         cursor = conn.execute(
-            """SELECT
+            f"""SELECT
                 COUNT(*) AS total_processed,
                 COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_count,
                 COUNT(CASE WHEN status = 'failed' THEN 1 END) AS failed_count,
@@ -1992,7 +2010,8 @@ class StatsMixin:
                 COALESCE(SUM(CASE WHEN status = 'completed' THEN input_tokens END), 0) AS total_input_tokens,
                 COALESCE(SUM(CASE WHEN status = 'completed' THEN output_tokens END), 0) AS total_output_tokens,
                 COALESCE(SUM(CASE WHEN status = 'completed' THEN llm_cost END), 0.0) AS total_llm_cost
-            FROM processing_history"""
+            FROM processing_history
+            WHERE {_NOT_STREAM_SQL}"""  # noqa: S608
         )
         row = cursor.fetchone()
 
@@ -2019,7 +2038,8 @@ class StatsMixin:
             f"""SELECT *, CASE WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.downloaded_duration')
                        END AS downloaded_duration,
-                       CASE WHEN json_valid(processing_stats_json)
+                       CASE WHEN is_stream = 1 THEN 'stream'
+                            WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.mode')
                        END AS mode
                 FROM processing_history
@@ -2042,18 +2062,16 @@ class StatsMixin:
         """
         conn = self.get_connection()
         row = conn.execute(
-            """SELECT h.episode_id, h.podcast_slug, h.episode_title,
+            f"""SELECT h.episode_id, h.podcast_slug, h.episode_title,
                       h.processing_duration_seconds, h.llm_cost, h.ads_detected,
                       e.original_duration, e.new_duration, h.podcast_title
                FROM processing_history h
                LEFT JOIN episodes e ON e.episode_id = h.episode_id
                    AND e.podcast_id = h.podcast_id
                WHERE h.status = 'completed'
-                 AND CASE WHEN json_valid(h.processing_stats_json)
-                          THEN json_extract(h.processing_stats_json, '$.mode')
-                     END IS NOT 'chapters'
+                 AND {_NOT_CHAPTERS_OR_STREAM_H_SQL}
                ORDER BY h.processed_at DESC
-               LIMIT 1"""
+               LIMIT 1"""  # noqa: S608
         ).fetchone()
         if row is None:
             return None
@@ -2072,7 +2090,7 @@ class StatsMixin:
     def get_dashboard_stats(self, podcast_slug: str = None) -> dict:
         """Get aggregate dashboard stats with avg/min/max, optionally filtered by podcast."""
         conn = self.get_connection()
-        run_where = ["h.status = 'completed'"]
+        run_where = ["h.status = 'completed'", _NOT_STREAM_H_SQL]
         run_params = []
         if podcast_slug:
             run_where.append("h.podcast_slug = ?")
@@ -2180,7 +2198,7 @@ class StatsMixin:
     def get_stats_by_day(self, podcast_slug: str = None, tz_name: str = None) -> list[dict]:
         """Get episode processing counts by weekday in the viewer's zone (`tz_name`, else UTC)."""
         conn = self.get_connection()
-        where_clauses = ["status = 'completed'"]
+        where_clauses = ["status = 'completed'", _NOT_STREAM_SQL]
         params = []
         if podcast_slug:
             where_clauses.append("podcast_slug = ?")
@@ -2220,7 +2238,7 @@ class StatsMixin:
         """Get per-podcast aggregate stats, ordered by total ads removed."""
         conn = self.get_connection()
         run_rows = conn.execute(
-            """SELECT
+            f"""SELECT
                 h.podcast_slug,
                 h.podcast_title,
                 COUNT(*) AS run_count,
@@ -2231,9 +2249,9 @@ class StatsMixin:
                 COALESCE(SUM(h.output_tokens), 0) AS total_output_tokens,
                 COALESCE(AVG(h.input_tokens + h.output_tokens), 0) AS avg_tokens_per_episode
             FROM processing_history h
-            WHERE h.status = 'completed'
+            WHERE h.status = 'completed' AND {_NOT_STREAM_H_SQL}
             GROUP BY h.podcast_slug
-            ORDER BY total_ads DESC"""
+            ORDER BY total_ads DESC"""  # noqa: S608
         ).fetchall()
 
         ep_rows = conn.execute(

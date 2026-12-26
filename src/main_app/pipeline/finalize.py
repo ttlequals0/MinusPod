@@ -19,6 +19,7 @@ from llm_client import get_episode_token_totals, llm_disabled
 
 import run_context
 import run_log
+import streaming_jit
 from database.episodes import EPISODE_FRESH_START
 from reprocess_modes import REPROCESS_MODE_NEEDS_TRANSCRIPT
 
@@ -104,6 +105,7 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         detection_degraded=detection_degraded,
         **mode_kwargs,
         **approval)
+    streaming_jit.retire_stream(db, slug, episode_id, published=True)
 
     # A completed run cuts from the markers it loaded, so only decisions
     # waiting when it started are now in the audio; a stamp from mid-run

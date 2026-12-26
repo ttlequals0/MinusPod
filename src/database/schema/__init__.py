@@ -60,7 +60,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -93,6 +93,9 @@ from config import (
 )
 from utils.markers import EDGE_TOLERANCE, collapse_duplicate_markers
 from utils.text import extract_text_in_range
+
+# The episodes status CHECK, tolerant of whitespace; group 1 ends at the last listed status.
+_STATUS_CHECK_RE = re.compile(r"(CHECK\s*\(\s*\"?status\"?\s+IN\s*\([^)]*?'deferred')(\s*\))", re.I)
 
 # 2.63.2-2.67.0 snippets named the differential hold by its short form.
 _LEGACY_SNIPPET_REASONS = {'differential': HOLD_REASON_DIFFERENTIAL_UNCORROBORATED}
@@ -288,6 +291,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         'abs_podcasts',
         'abs_pushed',
         'abs_pending_trims',
+        'stream_listeners',
+        'stream_runs',
     )
 
     def _create_new_tables_only(self, conn):
@@ -299,7 +304,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
-        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL:
+        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
             conn.execute(statement)
 
         # Create indexes for processing_history
@@ -401,6 +406,74 @@ class SchemaMixin(DeferredUpgradeMixin):
         cursor = conn.execute(f"PRAGMA table_info({table})")
         return {row['name'] for row in cursor.fetchall()}
 
+    def _add_streamed_episode_status(self, conn):
+        """Add 'streamed' to the episodes status CHECK by rebuilding the table from its own DDL, keeping every column and index."""
+        gate = 'episodes_status_streamed_v1'
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='episodes'").fetchone()
+        try:
+            if row and "'streamed'" not in row[0]:
+                logger.info("Migration: Updating episodes table CHECK constraint for streamed status...")
+                new_sql, hits = _STATUS_CHECK_RE.subn(r"\1,'streamed'\2", row[0], count=1)
+                if not hits:
+                    raise RuntimeError(
+                        "episodes status CHECK not recognised (expected CHECK(status IN (..., 'deferred'))); "
+                        "table left unchanged")
+                self._rebuild_episodes_table(conn, new_sql, gate)
+                logger.info("Migration: Successfully updated episodes table CHECK constraint for streamed status")
+            else:
+                conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+                conn.commit()
+        except Exception as e:
+            logger.error(f"Migration failed for episodes streamed CHECK constraint: {e}")
+            raise
+
+    def _rebuild_episodes_table(self, conn, new_sql, gate):
+        """Swap in the episodes table defined by ``new_sql`` with every row, in one transaction."""
+        if "'streamed'" not in new_sql:
+            raise RuntimeError("episodes status CHECK not recognised; table left unchanged")
+        new_sql = re.sub(r'^CREATE TABLE (IF NOT EXISTS )?"?episodes"?', 'CREATE TABLE episodes_new',
+                         new_sql, count=1)
+        columns = ', '.join(f'"{r["name"]}"' for r in conn.execute("PRAGMA table_info(episodes)"))
+        seq_row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'episodes'").fetchone()
+        seq = seq_row[0] if seq_row else None
+        dependents = conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL "
+            "AND ((type = 'index' AND tbl_name = 'episodes' AND name NOT LIKE 'sqlite_autoindex%') "
+            "OR (type IN ('trigger', 'view') AND (tbl_name = 'episodes' OR sql LIKE '%episodes%')))"
+        ).fetchall()
+        conn.commit()
+        # Foreign-key enforcement can only change outside a transaction.
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DROP TABLE IF EXISTS episodes_new")
+            for dep in dependents:
+                if dep['type'] != 'index':
+                    conn.execute(f'DROP {dep["type"].upper()} IF EXISTS "{dep["name"]}"')
+            conn.execute(new_sql)
+            conn.execute(f"INSERT INTO episodes_new ({columns}) SELECT {columns} FROM episodes")  # noqa: S608
+            conn.execute("DROP TABLE episodes")
+            conn.execute("ALTER TABLE episodes_new RENAME TO episodes")
+            if seq is not None:
+                # AUTOINCREMENT: keep the old high-water mark so deleted ids are never reused.
+                conn.execute("DELETE FROM sqlite_sequence WHERE name = 'episodes'")
+                conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('episodes', ?)", (seq,))
+            for dep in dependents:
+                conn.execute(dep['sql'])
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
+        broken = conn.execute("PRAGMA foreign_key_check(episodes)").fetchall()
+        if broken:
+            logger.warning(f"Migration: {len(broken)} episodes row(s) fail a foreign key after the rebuild")
+
     def _add_episode_columns(self, conn):
         """Add every additive episodes column. Re-run after each table rebuild
         below, whose hardcoded DDL carries only the columns of its own era."""
@@ -489,6 +562,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         ('pattern_corrections', 'pc', 'pc.podcast_id = e.podcast_id AND pc.episode_id = e.episode_id'),
         ('processing_runs', 'r', 'r.podcast_id = e.podcast_id AND r.episode_id = e.episode_id'),
         ('auto_process_queue', 'q', 'q.podcast_id = e.podcast_id AND q.episode_id = e.episode_id'),
+        ('stream_runs', 'sr', 'sr.podcast_id = e.podcast_id AND sr.episode_id = e.episode_id'),
         ('cue_detections', 'cd', 'cd.podcast_id = e.podcast_id AND cd.episode_id = e.episode_id'),
         ('addressing_log', 'al', 'al.podcast_slug = p.slug AND al.episode_id = e.episode_id'),
         ('ad_reviewer_log', 'rl', 'rl.episode_id = e.episode_id'),
@@ -852,6 +926,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('audio_mp3_stream_copy_override', 'INTEGER'),
             ('audio_normalize_override', 'INTEGER'),
             ('vad_gap_cut_speechless_override', 'INTEGER'),
+            ('stream_jit_override', 'INTEGER'),
             # Local feeds: 'subscribed' (upstream RSS) or 'local' (imported
             # archive with no upstream). Immutable after creation.
             ('feed_type', "TEXT NOT NULL DEFAULT 'subscribed'"),
@@ -1496,6 +1571,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             logger.error(f"Migration failed for episodes deferred CHECK constraint: {e}")
             raise
 
+        self._add_streamed_episode_status(conn)
+
         # Migration: Create auto_process_queue table if not exists
         try:
             fresh = not self._table_exists(conn, 'auto_process_queue')
@@ -1576,6 +1653,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         queue_columns = {row['name'] for row in conn.execute("PRAGMA table_info(auto_process_queue)")}
         self._add_column_if_missing(conn, 'auto_process_queue', 'slot_created_at', 'TEXT', queue_columns)
         self._add_column_if_missing(conn, 'auto_process_queue', 'slot_id', 'INTEGER', queue_columns)
+        self._add_column_if_missing(conn, 'auto_process_queue', 'lane', 'TEXT', queue_columns)
         conn.commit()
 
         # Queued rows can carry the raw feed date; the processing order needs ISO 8601.
@@ -1927,8 +2005,27 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('log_file', 'TEXT'),
             # Ledger correlation key: links to llm_call_usage.run_id
             ('run_id', 'TEXT'),
+            # Stream preview runs, kept out of totals
+            ('is_stream', 'INTEGER NOT NULL DEFAULT 0'),
+            ('stream_outcome', 'TEXT'),
+            ('stream_speed', 'REAL'),
         ]:
             self._add_column_if_missing(conn, 'processing_history', col, definition, hist_cols)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_history_is_stream ON processing_history(is_stream, processed_at DESC)")
+        conn.commit()
+
+        # Stream rows written before the history columns existed carry mode, outcome and speed only in the stats JSON.
+        marker = 'backfill_stream_history_columns_once'
+        if not conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)).fetchone():
+            conn.execute(
+                "UPDATE processing_history SET is_stream = 1, "
+                "stream_outcome = json_extract(processing_stats_json, '$.stream_outcome'), "
+                "stream_speed = json_extract(processing_stats_json, '$.stream_speed') "
+                "WHERE is_stream = 0 AND processing_stats_json LIKE '%stream%' AND json_valid(processing_stats_json) "
+                "AND json_extract(processing_stats_json, '$.mode') = 'stream'")
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
+            conn.commit()
 
         # Migration: retention_period_minutes -> retention_days
         try:

@@ -764,6 +764,9 @@ paths:
                 vadGapCutSpeechlessOverride:
                   type: [boolean, 'null']
                   description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
+                streamJitOverride:
+                  type: [boolean, 'null']
+                  description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1581,6 +1584,9 @@ paths:
                 vadGapCutSpeechlessOverride:
                   type: [boolean, 'null']
                   description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
+                streamJitOverride:
+                  type: [boolean, 'null']
+                  description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -2073,10 +2079,12 @@ paths:
         - $ref: '#/components/parameters/slug'
         - name: status
           in: query
-          description: Filter by episode status. `filtered` lists the episodes the feed's title, description, and duration filters match.
+          description: >-
+            Filter by episode status. `filtered` lists the episodes the feed's title, description, and duration filters match.
+            `streamed` lists episodes whose stream preview ended and whose full processing run is queued.
           schema:
             type: string
-            enum: [all, discovered, pending, processing, processed, failed, permanently_failed, deferred, filtered]
+            enum: [all, discovered, pending, processing, processed, failed, permanently_failed, deferred, streamed, filtered]
             default: all
         - name: limit
           in: query
@@ -2872,7 +2880,7 @@ paths:
       description: |
         Queues an episode for reprocessing. Full and default reprocesses retain
         the saved transcript until fresh transcription begins.
-        Supports four modes:
+        Supports five modes:
         - `reprocess` (default): Uses learned patterns from the pattern database plus AI analysis
         - `full`: Skips the pattern database entirely for a fresh AI-only analysis.
           Always transcribes the audio: YouTube captions and a publisher
@@ -2880,6 +2888,9 @@ paths:
         - `llm`: Re-runs ad detection and re-cut using the SAVED transcript,
           skipping re-transcription. Returns 400 if no Whisper transcript is
           saved; a publisher transcript does not count, so use `full` instead.
+        - `streaming`: Starts the streaming JIT pipeline (requires the Stream
+          JIT setting); holds the connection and serves cut audio while the
+          run processes.
 
         On a pass-through feed, `reprocess`, `full` and `llm` process the
         episode through the normal pipeline and keep it processed (its own
@@ -2900,7 +2911,7 @@ paths:
               properties:
                 mode:
                   type: string
-                  enum: [reprocess, full, llm, recut]
+                  enum: [reprocess, full, llm, recut, streaming]
                   default: reprocess
                   description: |
                     Processing mode:
@@ -2912,6 +2923,8 @@ paths:
                       detections (applying edits) and re-time the saved
                       transcript; no transcription or AI. Requires the retained
                       original audio, saved segments, and existing ad markers
+                    - streaming: Start the streaming JIT pipeline; the response
+                      holds and serves cut audio while the run processes
       responses:
         '202':
           description: Reprocessing started, or queued behind the active run
@@ -2954,6 +2967,109 @@ paths:
                         enum: [processing]
         '500':
           $ref: '#/components/responses/ServerError'
+
+  /streaming/streams:
+    get:
+      tags:
+        - Episodes
+      summary: List streaming JIT runs
+      description: |
+        Active, finished and failed streaming JIT runs, for the Queue page's
+        Streaming tab. Returns an empty list (not an error) while streaming is
+        unusable: the Stream JIT setting is off or the stream slot count is 0.
+        The unfiltered list is capped at the 100 most recently updated runs;
+        slug and episodeId narrow it, and with both given only that one run is read.
+      operationId: streamingStreams
+      parameters:
+        - name: slug
+          in: query
+          description: Only runs of this feed.
+          schema:
+            type: string
+        - name: episodeId
+          in: query
+          description: Only runs of this episode id.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Streaming runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [streams]
+                properties:
+                  streams:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        slug:
+                          type: string
+                        episodeId:
+                          type: string
+                        title:
+                          type: string
+                        feed:
+                          type: string
+                        state:
+                          type: string
+                          enum: [fetching, streaming, waiting, paused, done, error, cancelled]
+                          description: |
+                            fetching and streaming are running; waiting is a run that gave its slot back
+                            with listeners still attached; paused is a run with no listener.
+                        duration:
+                          type: [number, 'null']
+                          description: Source audio duration in seconds, when the episode row knows it.
+                        outputSeconds:
+                          type: [number, 'null']
+                          description: Seconds of source audio whose cut is ready to play.
+                        adsRemoved:
+                          type: [integer, 'null']
+                          description: Ad segments cut so far.
+                        adsSeconds:
+                          type: [number, 'null']
+                          description: Seconds of ads cut so far.
+                        endedAt:
+                          type: [string, 'null']
+                          description: UTC time the run last stopped (done, waiting, paused or failed); null while running.
+                        error:
+                          type: [string, 'null']
+                          description: Why the run failed or was cancelled; null otherwise.
+
+  /streaming/{slug}/{episode_id}/audio:
+    get:
+      tags:
+        - Episodes
+      summary: Serve the streamed cut for one episode
+      description: |
+        Serves the episode's streamed cut file. While the run processes, the
+        response grows with each finished chunk and stays open until the run
+        ends; a Range request resumes at that byte. Once the episode's normal
+        processing has published its audio, the published file is served
+        instead. Requires the Stream JIT setting.
+      operationId: streamingAudio
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+      responses:
+        '200':
+          description: The streamed audio (or, after the normal run published, the published audio)
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: A byte range of the streamed audio
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /feeds/{slug}/episodes/{episode_id}/regenerate-chapters:
     post:
@@ -3726,7 +3842,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [slug, episodeId, state, stage, progress, startedAt, elapsed, stageDetail, queuePosition, queueTotal, priority, episodeStatus]
+                required: [slug, episodeId, state, stage, progress, startedAt, elapsed, stageDetail, queuePosition, queueTotal, priority, episodeStatus, stream]
                 properties:
                   slug:
                     type: string
@@ -3769,7 +3885,24 @@ paths:
                     description: Dequeue priority of the pending queue row; null for a display-list entry with no row.
                   episodeStatus:
                     type: [string, 'null']
-                    description: The episode row's status.
+                    description: "The episode row's status. `streamed` means a streaming preview exists and the normal run is still to come; `queuePosition` then reports that run's place when it is queued."
+                  stream:
+                    type: [object, 'null']
+                    description: The episode's streaming preview, or null when it has none or its stream is retired.
+                    required: [state, readySeconds, adsRemoved, lane]
+                    properties:
+                      state:
+                        type: [string, 'null']
+                        description: 'One of `fetching`, `streaming`, `waiting`, `paused`, `done`, `cancelled` or `error`.'
+                      readySeconds:
+                        type: [number, 'null']
+                        description: Seconds of cut audio the preview holds so far.
+                      adsRemoved:
+                        type: [integer, 'null']
+                        description: Ads cut from the preview so far.
+                      lane:
+                        type: string
+                        enum: [stream]
         '404':
           description: Feed or episode not found
 
@@ -4311,6 +4444,7 @@ paths:
           description: >-
             Segment is kept for this feed; recategorize instead of confirm, reject, adjust, or split.
             A create answers 409 when its category resolves to Keep or Mark for the feed.
+            Every correction answers 409 while the episode is `streamed`, until its full run finishes.
           content:
             application/json:
               schema:
@@ -4344,6 +4478,12 @@ paths:
                   correctionId: { type: integer }
         '404':
           description: Feed, episode or correction not found for this episode
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The episode is `streamed`; corrections are locked until its full run finishes
           content:
             application/json:
               schema:
@@ -10861,6 +11001,31 @@ paths:
               minimum: 0
               maximum: 100
               description: Priority added to bulk work (Reprocess All, segment re-renders). Default 0 keeps backlog runs behind everything else. Default 0.
+        streamJitEnabled:
+          type: boolean
+        streamBitrate:
+          type: string
+          enum: [auto, 64k, 96k, 128k]
+        streamChunkSeconds:
+          type: integer
+          minimum: 60
+          maximum: 600
+        streamFirstChunkSeconds:
+          type: integer
+          minimum: 0
+          maximum: 600
+        streamSlots:
+          type: integer
+          minimum: 0
+          maximum: 8
+          description: Stream runs allowed at once, in their own lane apart from normal processing. 0 turns streaming off. Default 1.
+        streamHoldsPerWorker:
+          type: integer
+          minimum: 1
+          maximum: 64
+          description: Stream connections one web worker holds at once; a request past that gets an HTTP 503 with Retry-After. Default 4.
+        episodeStreamPlayerEnabled:
+          type: boolean
       responses:
         '200':
           description: Settings updated
@@ -14876,6 +15041,10 @@ paths:
                           description: Higher runs first; feed base (10/0/-10) plus manual (+20) and fresh-episode (+5) boosts
                         createdAt:
                           type: string
+                        lane:
+                          type: string
+                          enum: [main, light, stream]
+                          description: Lane the row runs in, or will be admitted to while it waits.
                         attempts:
                           type: integer
                           description: Present with `state`.
@@ -19895,6 +20064,8 @@ components:
             'processed' is exposed under its API alias 'completed', matching
             episode responses. 'deferred' counts episodes waiting in the
             offline queue for the LLM or Whisper endpoint to come back.
+            'streamed' counts episodes that were played through a stream
+            preview and wait for the full processing run that publishes them.
           properties:
             discovered:
               type: integer
@@ -19909,6 +20080,8 @@ components:
             permanently_failed:
               type: integer
             deferred:
+              type: integer
+            streamed:
               type: integer
         lastRefreshed:
           type:
@@ -20467,6 +20640,9 @@ components:
         vadGapCutSpeechlessOverride:
           type: [boolean, 'null']
           description: Override cutting speech-free gaps next to ads for this feed; null inherits the global vadGapCutSpeechlessAdjacent setting, true cuts them with the ad, false keeps them. Applies from the next episode processed; processed episodes are not changed.
+        streamJitOverride:
+          type: [boolean, 'null']
+          description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -20621,7 +20797,9 @@ components:
           description: Original duration in seconds.
         status:
           type: string
-          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred]
+          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred, streamed]
+          description: >-
+            'streamed' means a stream preview ended and a full processing run is queued to publish the real file.
         jobState:
           type: string
           enum: [idle, queued, processing]
@@ -20706,7 +20884,9 @@ components:
           type: string
         status:
           type: string
-          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred]
+          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred, streamed]
+          description: >-
+            'streamed' means a stream preview ended and a full processing run is queued to publish the real file.
         jobState:
           type: string
           enum: [idle, queued, processing]
@@ -20773,7 +20953,9 @@ components:
             ratedAt: { type: string, format: date-time }
         status:
           type: string
-          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred]
+          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred, streamed]
+          description: >-
+            'streamed' means a stream preview ended and a full processing run is queued to publish the real file.
         jobState:
           type: string
           enum: [idle, submitting, queued, processing]
@@ -20868,6 +21050,29 @@ components:
         - $ref: '#/components/schemas/EpisodeSummary'
         - type: object
           properties:
+            streamPreview:
+              type:
+                - object
+                - 'null'
+              description: The stream preview's provisional result while the episode has a stream and is not processed; null otherwise. Its markers are not corrections targets.
+              properties:
+                state:
+                  type: [string, 'null']
+                  description: The stream's state (fetching, streaming, waiting, paused, done, error, cancelled).
+                adMarkers:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      start: { type: number }
+                      end: { type: number }
+                      confidence: { type: number }
+                      reason: { type: string }
+                adsRemoved: { type: [integer, 'null'] }
+                adsSeconds: { type: [number, 'null'] }
+                endedAt:
+                  type: [string, 'null']
+                  description: When the stream last ended (done, abandoned, waiting or failed); null while it runs.
             episodeNumber:
               type: [integer, 'null']
               description: Episode number. Edited on a local feed; on a subscribed feed it is the source's itunes:episode, or null.
@@ -23692,6 +23897,71 @@ components:
               enum: ['64k', '96k', '128k', '192k', '256k']
             isDefault:
               type: boolean
+        streamJitEnabled:
+          type: object
+          description: Whether an unprocessed episode is streamed as a cut preview while it is processed.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        streamSlots:
+          type: object
+          description: Stream runs allowed at once (0 turns streaming off, default 1).
+          properties:
+            value:
+              type: integer
+              minimum: 0
+              maximum: 8
+            isDefault:
+              type: boolean
+        streamHoldsPerWorker:
+          type: object
+          description: Stream connections one web worker holds at once (default 4).
+          properties:
+            value:
+              type: integer
+              minimum: 1
+              maximum: 64
+            isDefault:
+              type: boolean
+        streamBitrate:
+          type: object
+          description: Bitrate of the streamed preview; auto follows the normal audio output setting.
+          properties:
+            value:
+              type: string
+              enum: [auto, 64k, 96k, 128k]
+            isDefault:
+              type: boolean
+        streamChunkSeconds:
+          type: object
+          description: Seconds of source audio per streamed chunk after the first.
+          properties:
+            value:
+              type: integer
+              minimum: 60
+              maximum: 600
+            isDefault:
+              type: boolean
+        streamFirstChunkSeconds:
+          type: object
+          description: Seconds of source audio in the first streamed chunk (0 uses the chunk length).
+          properties:
+            value:
+              type: integer
+              minimum: 0
+              maximum: 600
+            isDefault:
+              type: boolean
+        episodeStreamPlayerEnabled:
+          type: object
+          description: Whether the episode page plays the streamed cut while a stream runs.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
         audioEncoderCompressionLevel:
           type: object
           properties:
@@ -25767,7 +26037,7 @@ components:
 
     ProcessingEpisode:
       type: object
-      required: [episodeId, slug, title, podcast, startedAt, stage, queueTotal]
+      required: [episodeId, slug, title, podcast, startedAt, stage, lane, queueTotal]
       properties:
         episodeId:
           type: string
@@ -25794,6 +26064,10 @@ components:
           description: >-
             Active pipeline label, "queued" for a waiting episode, or null
             when live stage detail is unavailable.
+        lane:
+          type: string
+          enum: [main, light, stream]
+          description: Processing lane of the run, or of the lane a waiting episode will be admitted to. A stream is a preview run with its own slots.
         queuedAt:
           type:
             - string
@@ -26345,6 +26619,10 @@ components:
             elapsed:
               type: number
               description: Seconds since the job started
+            lane:
+              type: string
+              enum: [main, light, stream]
+              description: Processing lane the run holds a slot in.
             stageDetail:
               type:
                 - object
@@ -26384,6 +26662,10 @@ components:
               elapsed:
                 type: number
                 description: Seconds since the job started
+              lane:
+                type: string
+                enum: [main, light, stream]
+                description: Processing lane the run holds a slot in.
               stageDetail:
                 type:
                   - object
@@ -26666,7 +26948,18 @@ components:
           type:
             - string
             - 'null'
-          description: Processing mode. Chapters-only regeneration uses chapters; older runs may omit it.
+          description: Processing mode. Chapters-only regeneration uses chapters and a streaming preview run uses stream; older runs may omit it.
+        streamSpeed:
+          type:
+            - number
+            - 'null'
+          description: Audio seconds a stream run processed per second of work, so 1 is real time. Null for runs that are not streams.
+        streamOutcome:
+          type:
+            - string
+            - 'null'
+          enum: [completed, abandoned, failed, waiting, null]
+          description: How a stream run ended. Null for runs that are not streams.
 
     Sponsor:
       type: object

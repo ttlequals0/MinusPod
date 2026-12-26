@@ -208,6 +208,26 @@ class _ChunkPlanContext:
 _NOVAD_LABELS = {'novad_tail': 'Tail', 'novad_hole': 'Hole'}
 
 
+def open_audio_stream(url, timeout=(10, 300), user_agent=None, on_response=None):
+    """GET an enclosure as a streamed, SSRF-checked response; ``on_response`` runs before raise_for_status."""
+    response = safe_get(
+        url,
+        trust=URLTrust.FEED_CONTENT,
+        timeout=timeout,
+        max_redirects=HTTP_MAX_REDIRECTS_FEED,
+        stream=True,
+        headers={
+            'User-Agent': user_agent or download_user_agent(),
+            'Accept': '*/*',
+            'Accept-Language': 'en-US,en;q=0.9',
+        },
+    )
+    if on_response is not None:
+        on_response(response)
+    response.raise_for_status()
+    return response
+
+
 def _word_count(segs: list[dict]) -> int:
     return sum(len(seg.get('words') or (seg.get('text') or '').split()) for seg in segs)
 
@@ -796,22 +816,11 @@ class Transcriber:
         try:
             logger.info("Downloading audio from: "
                         f"{safe_url_for_log(url, keep_path=True, keep_query=keep_query)}", extra=mark)
-            headers = {
-                'User-Agent': user_agent or download_user_agent(),
-                'Accept': '*/*',
-                'Accept-Language': 'en-US,en;q=0.9',
-            }
-            response = safe_get(
-                url,
-                trust=URLTrust.FEED_CONTENT,
-                timeout=timeout,
-                max_redirects=HTTP_MAX_REDIRECTS_FEED,
-                stream=True,
-                headers=headers,
-            )
-            for line in redirect_chain_for_log(response, keep_query=keep_query):
-                logger.info(line, extra=mark)
-            response.raise_for_status()
+            def log_redirects(resp):
+                for line in redirect_chain_for_log(resp, keep_query=keep_query):
+                    logger.info(line, extra=mark)
+
+            response = open_audio_stream(url, timeout, user_agent, on_response=log_redirects)
         except SSRFError as e:
             log_ssrf_failure(logger, 'download_audio', e, url)
             return None

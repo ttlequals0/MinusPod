@@ -4,7 +4,11 @@ import {
   displayStatusLabel,
   EPISODE_STATUS_COLORS,
   EPISODE_STATUS_LABELS,
+  EPISODE_STATUS_SHORT_LABELS,
+  EPISODE_STATUS_TEXT_COLORS,
 } from './episodeStatus';
+import { EPISODE_STATUS_KEYS } from '../api/types';
+import { tint } from '../components/badgeStyles';
 
 describe('displayStatusLabel', () => {
   it('returns "queued" when jobState is queued, regardless of the underlying status', () => {
@@ -38,5 +42,19 @@ describe('EPISODE_STATUS_LABELS', () => {
   it('has a distinct "queued" entry that does not overload "pending"', () => {
     expect(EPISODE_STATUS_LABELS.queued).toBe('queued');
     expect(EPISODE_STATUS_LABELS.pending).toBe('pending');
+  });
+});
+
+describe('streamed status', () => {
+  it('has an entry in every status map, using the queued tone', () => {
+    for (const key of EPISODE_STATUS_KEYS) {
+      expect(EPISODE_STATUS_COLORS[key]).toBeDefined();
+      expect(EPISODE_STATUS_LABELS[key]).toBeDefined();
+      expect(EPISODE_STATUS_TEXT_COLORS[key]).toBeDefined();
+      expect(EPISODE_STATUS_SHORT_LABELS[key]).toBeDefined();
+    }
+    expect(displayStatusColor('streamed')).toBe(tint.purple);
+    expect(displayStatusLabel('streamed')).toBe('Streamed');
+    expect(EPISODE_STATUS_SHORT_LABELS.streamed).toBe('Streamed');
   });
 });

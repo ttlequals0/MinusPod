@@ -6,6 +6,7 @@ import math
 import sqlite3
 from collections.abc import Mapping
 from flask import request
+import streaming_jit
 from account_switch import attach_account_change, parse_choice, snapshot_account_identities
 from api import (
     api, log_request, json_response, error_response, coded_error_response,
@@ -14,6 +15,10 @@ from api import (
 from config import (
     CUT_EDGE_CROSSFADE_MS_MAX, CUT_EDGE_CROSSFADE_MS_MIN,
     CUT_EDGE_PAUSE_DROP_DB_MAX, CUT_EDGE_PAUSE_DROP_DB_MIN,
+    STREAM_BITRATES,
+    STREAM_CHUNK_SECONDS_RANGE,
+    STREAM_HOLDS_PER_WORKER_RANGE,
+    STREAM_SLOTS_RANGE,
     HELD_WIDEN_MAX_SECONDS, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN, global_hold_for_review, resolve_adaptive_refresh, resolve_refresh_floor_seconds,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     ALLOWED_AUDIO_BITRATES, ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS, AD_DETECTION_PARALLEL_WINDOWS_MIN,
@@ -1334,6 +1339,8 @@ def _apply_audio_fields(db, data):
         else:
             db.set_setting(db_key, str(value), is_default=False)
         logger.info(f"Updated {db_key} to: {value}")
+    if any(db_key in ('stream_slots', 'stream_jit_enabled') for db_key, _ in writes):
+        streaming_jit.release_unrunnable_streams(db)
     return None
 
 
@@ -1341,7 +1348,9 @@ def _audio_field_writes(data):
     writes = []
     for payload_key, db_key in (
             ('audioReplacementSoundEnabled', 'audio_replacement_sound_enabled'),
-            ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled')):
+            ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled'),
+            ('episodeStreamPlayerEnabled', 'episode_stream_player_enabled'),
+            ('streamJitEnabled', 'stream_jit_enabled')):
         if payload_key in data:
             value = data[payload_key]
             if value is not None and not isinstance(value, bool):
@@ -1353,6 +1362,47 @@ def _audio_field_writes(data):
             return None, (
                 f'audioBitrate must be one of: {", ".join(ALLOWED_AUDIO_BITRATES)}', 400)
         writes.append(('audio_bitrate', val))
+    if 'streamBitrate' in data:
+        val = str(data['streamBitrate']).strip()
+        if val not in STREAM_BITRATES:
+            return None, (
+                f'streamBitrate must be one of: {", ".join(STREAM_BITRATES)}', 400)
+        writes.append(('stream_bitrate', val))
+    if 'streamFirstChunkSeconds' in data:
+        try:
+            val = int(data['streamFirstChunkSeconds'])
+        except (TypeError, ValueError):
+            return None, ('streamFirstChunkSeconds must be an integer', 400)
+        if not 0 <= val <= 600:
+            return None, ('streamFirstChunkSeconds must be between 0 and 600', 400)
+        writes.append(('stream_first_chunk_seconds', val))
+    if 'streamChunkSeconds' in data:
+        try:
+            val = int(data['streamChunkSeconds'])
+        except (TypeError, ValueError):
+            return None, ('streamChunkSeconds must be an integer', 400)
+        low, high = STREAM_CHUNK_SECONDS_RANGE
+        if not low <= val <= high:
+            return None, (f'streamChunkSeconds must be between {low} and {high}', 400)
+        writes.append(('stream_chunk_seconds', val))
+    if 'streamSlots' in data:
+        try:
+            val = int(data['streamSlots'])
+        except (TypeError, ValueError):
+            return None, ('streamSlots must be an integer', 400)
+        low, high = STREAM_SLOTS_RANGE
+        if not low <= val <= high:
+            return None, (f'streamSlots must be between {low} and {high}', 400)
+        writes.append(('stream_slots', val))
+    if 'streamHoldsPerWorker' in data:
+        try:
+            val = int(data['streamHoldsPerWorker'])
+        except (TypeError, ValueError):
+            return None, ('streamHoldsPerWorker must be an integer', 400)
+        low, high = STREAM_HOLDS_PER_WORKER_RANGE
+        if not low <= val <= high:
+            return None, (f'streamHoldsPerWorker must be between {low} and {high}', 400)
+        writes.append(('stream_holds_per_worker', val))
 
     if 'audioEncoderCompressionLevel' in data:
         val = str(data['audioEncoderCompressionLevel']).strip()

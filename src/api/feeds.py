@@ -59,6 +59,7 @@ from llm_capabilities import chapters_capability_error
 # rss_parser.RSSParser take effect at call time.
 import rss_parser
 import run_context
+import streaming_jit
 import run_log
 from storage import _detect_image_mime
 from utils.constants import EpisodeStatus
@@ -626,6 +627,7 @@ _NULLABLE_BOOL_FIELDS = [
     ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override'),
     ('audioNormalizeOverride',     'audio_normalize_override'),
     ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override'),
+    ('streamJitOverride',          'stream_jit_override'),
     ('silenceSnapEnabled',       'silence_snap_enabled'),
     ('transitionSnapEnabled',    'transition_snap_enabled'),
     ('spliceVetoEnabled',        'splice_veto_enabled'),
@@ -1686,7 +1688,8 @@ def add_feed():
             ('audioReplacementSoundOverride', 'audio_replacement_sound_override'),
             ('audioMp3StreamCopyOverride', 'audio_mp3_stream_copy_override'),
             ('audioNormalizeOverride', 'audio_normalize_override'),
-            ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override')):
+            ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override'),
+            ('streamJitOverride', 'stream_jit_override')):
         if json_key in data:
             value, error = _normalize_cue_bool_override(data[json_key], json_key)
             if error:
@@ -2582,6 +2585,8 @@ def update_feed(slug):
         else:
             db.update_podcast(slug, **updates)
         logger.info(f"Updated feed {slug}: {updates}")
+        if 'stream_jit_override' in updates:
+            streaming_jit.release_unrunnable_streams(db)
 
         # A priority change re-stamps still-pending queue rows so it takes
         # effect immediately instead of waiting for their next re-enqueue.

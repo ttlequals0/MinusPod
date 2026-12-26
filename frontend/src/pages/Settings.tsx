@@ -62,6 +62,7 @@ import SystemOneTunablesSection from './settings/SystemOneTunablesSection';
 import { effectiveReviewModels, effectiveStageModel, hasAllSystemOneProfiles, isSystemOneRoute, systemOneRouteLabel } from './settings/systemoneWarnings';
 import TranscriptionSection from './settings/TranscriptionSection';
 import AudioSection from './settings/AudioSection';
+import StreamingSettingsSection from './settings/StreamingSettingsSection';
 import CoverArtSection from './settings/CoverArtSection';
 import { feedsQueryOptions, refreshAllArtwork } from '../api/feeds';
 import { activePricingModelIds, verificationPricingEnabled } from './settings/modelPricing';
@@ -335,6 +336,13 @@ function Settings() {
   const [episodeLogRetentionDays, setEpisodeLogRetentionDays] = useState(30);
   const [episodeLogLevel, setEpisodeLogLevel] = useState<EpisodeLogLevel>('debug');
   const [audioBitrate, setAudioBitrate] = useState('');
+  const [streamJitEnabled, setStreamJitEnabled] = useState(false);
+  const [episodeStreamPlayerEnabled, setEpisodeStreamPlayerEnabled] = useState(false);
+  const [streamFirstChunkSeconds, setStreamFirstChunkSeconds] = useState(0);
+  const [streamBitrate, setStreamBitrate] = useState('');
+  const [streamChunkSeconds, setStreamChunkSeconds] = useState(0);
+  const [streamSlots, setStreamSlots] = useState(0);
+  const [streamHoldsPerWorker, setStreamHoldsPerWorker] = useState(0);
   const [audioEncoderCompressionLevel, setAudioEncoderCompressionLevel] = useState('');
   const [audioReplacementSoundEnabled, setAudioReplacementSoundEnabled] = useState(true);
   const [audioMp3StreamCopyEnabled, setAudioMp3StreamCopyEnabled] = useState(false);
@@ -1045,6 +1053,13 @@ function Settings() {
     { key: 'whisperPoolMaxRequests', kind: 'val', useDefault: true, literal: 4, value: whisperPoolMaxRequests, set: setWhisperPoolMaxRequests },
     { key: 'whisperPoolMaxEpisodes', kind: 'val', useDefault: true, literal: 1, value: whisperPoolMaxEpisodes, set: setWhisperPoolMaxEpisodes },
     // Audio output
+    { key: 'streamJitEnabled', kind: 'val', useDefault: true, value: streamJitEnabled, set: setStreamJitEnabled },
+    { key: 'episodeStreamPlayerEnabled', kind: 'val', useDefault: true, value: episodeStreamPlayerEnabled, set: setEpisodeStreamPlayerEnabled },
+    { key: 'streamFirstChunkSeconds', kind: 'val', useDefault: true, literal: 0, value: streamFirstChunkSeconds, set: setStreamFirstChunkSeconds },
+    { key: 'streamBitrate', kind: 'str', useDefault: true, value: streamBitrate, set: setStreamBitrate },
+    { key: 'streamChunkSeconds', kind: 'val', useDefault: true, value: streamChunkSeconds, set: setStreamChunkSeconds },
+    { key: 'streamSlots', kind: 'val', useDefault: true, value: streamSlots, set: setStreamSlots },
+    { key: 'streamHoldsPerWorker', kind: 'val', useDefault: true, value: streamHoldsPerWorker, set: setStreamHoldsPerWorker },
     { key: 'audioBitrate', kind: 'str', useDefault: true, value: audioBitrate, set: setAudioBitrate },
     { key: 'audioEncoderCompressionLevel', kind: 'str', useDefault: true, value: audioEncoderCompressionLevel, set: setAudioEncoderCompressionLevel },
     { key: 'audioReplacementSoundEnabled', kind: 'val', useDefault: true, value: audioReplacementSoundEnabled, set: setAudioReplacementSoundEnabled },
@@ -1638,6 +1653,23 @@ function Settings() {
         onTextRecurrenceHintsChange={(v) => tunableMutation.mutate({ textRecurrenceHints: v })}
         differentialFetchMode={(settings?.differentialFetchMode?.value ?? settings?.defaults?.differentialFetchMode ?? 'auto') as 'auto' | 'on' | 'off'}
         onDifferentialFetchModeChange={(v) => tunableMutation.mutate({ differentialFetchMode: v })}
+      />
+
+      <StreamingSettingsSection
+        streamJitEnabled={streamJitEnabled}
+        onStreamJitEnabledChange={setStreamJitEnabled}
+        streamFirstChunkSeconds={streamFirstChunkSeconds}
+        onStreamFirstChunkSecondsChange={setStreamFirstChunkSeconds}
+        streamBitrate={streamBitrate}
+        onStreamBitrateChange={setStreamBitrate}
+        streamChunkSeconds={streamChunkSeconds}
+        onStreamChunkSecondsChange={setStreamChunkSeconds}
+        streamSlots={streamSlots}
+        onStreamSlotsChange={setStreamSlots}
+        streamHoldsPerWorker={streamHoldsPerWorker}
+        onStreamHoldsPerWorkerChange={setStreamHoldsPerWorker}
+        episodeStreamPlayerEnabled={episodeStreamPlayerEnabled}
+        onEpisodeStreamPlayerEnabledChange={setEpisodeStreamPlayerEnabled}
       />
 
       <SettingsGroupHeader title="Integrations" />

@@ -1551,6 +1551,18 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               >
                 Evens out quiet and loud passages. Intensity stays global.
               </GlobalOverrideRow>
+              {!isYouTube && processingMode !== 'passthrough' && (
+                <GlobalOverrideRow
+                  label="Streaming"
+                  ariaLabel="Streaming"
+                  value={feed.streamJitOverride == null ? null : feed.streamJitOverride ? 'on' : 'off'}
+                  globalOn={settingsReady ? !!settings.streamJitEnabled?.value : undefined}
+                  disabled={updateMutation.isPending}
+                  onChange={(value) => updateMutation.mutate({ streamJitOverride: value === null ? null : value === 'on' })}
+                >
+                  Play unprocessed episodes while they process. Apps that download in the background keep the streamed preview.
+                </GlobalOverrideRow>
+              )}
               {/* Hide unprocessed episodes from the served feed. Local feeds list every episode and ignore it. */}
               {!isLocal && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">

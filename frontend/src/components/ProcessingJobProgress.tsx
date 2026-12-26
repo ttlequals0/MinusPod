@@ -5,6 +5,7 @@ import { focusRing } from './fieldStyles';
 import { formatElapsed, formatStageDetail } from '../utils/format';
 import type { StageDetail } from '../api/status';
 import StageBar, { clampProgress } from './StageBar';
+import { Badge } from './Badge';
 
 interface ProcessingJobProgressData {
   slug: string;
@@ -14,6 +15,7 @@ interface ProcessingJobProgressData {
   stage: string;
   progress: number;
   stageDetail?: StageDetail | null;
+  lane?: string;
 }
 
 export default function ProcessingJobProgress({
@@ -49,7 +51,10 @@ export default function ProcessingJobProgress({
       <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-1">
         <div className="min-w-0 flex-1">
           {title}
-          <p className={`${compact ? 'text-xs' : 'text-sm'} text-muted-foreground truncate`}>{job.podcastName}</p>
+          <div className="flex items-center gap-2 min-w-0">
+            <p className={`${compact ? 'text-xs' : 'text-sm'} text-muted-foreground truncate`}>{job.podcastName}</p>
+            {job.lane === 'stream' && <Badge tone="secondary" className="shrink-0">Stream</Badge>}
+          </div>
         </div>
         <div className="sm:shrink-0 sm:text-right">
           <p className="text-sm font-medium text-primary">{stageLabel}</p>

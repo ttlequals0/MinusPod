@@ -19,7 +19,7 @@ from audiobookshelf_sync import audiobookshelf_tick
 from gpodder_sync import gpodder_tick
 from config import (
     resolve_download_history_retention_days,
-    DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER, LANE_LIGHT, LANE_MAIN,
+    DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER, LANE_LIGHT, LANE_MAIN, LANE_STREAM,
     FEED_REFRESH_OUTAGE_MIN_FEEDS, MAX_EPISODE_RETRIES,
     PROCESSING_MODE_CUE_ONLY, resolve_run_lane,
     resolve_episode_log_retention_days, resolve_processing_mode, resolve_refresh_floor_seconds,
@@ -38,6 +38,7 @@ from whisper_pool import get_pool
 # is loaded by the explicit `from main_app.background import ...` at
 # the bottom of that file, so the apparent circular import is safe.
 from main_app import db, hard_timeout, storage, shutdown_event
+import streaming_jit
 from main_app.pipeline.admission import _active_phases_for_admission, _admission_gates, _required_providers_for_admission, _resolve_route_snapshot
 import recents_feed
 from youtube import metadata as youtube_metadata
@@ -50,6 +51,8 @@ WAITER_POLL_SECONDS = 10
 # Idle wait while a hold blocks every pending row: the scan reads up to
 # BLOCKED_SCAN_MAX_ROWS, so repeating it on the short tick is wasted work.
 HELD_IDLE_WAIT_SECONDS = 30.0
+# While streaming is usable the idle waits poll this often for a stream start a follower worker queued.
+STREAM_POLL_SECONDS = 1.0
 MAINTENANCE_INTERVAL_SECONDS = 300.0
 # The refresh loop wakes on this short tick and refreshes only the feeds due
 # this tick, so feed writes spread across the interval instead of landing in
@@ -139,6 +142,7 @@ _TICK_JOBS = {
     'youtube_sponsorblock_tick': 'sponsorblock_watch',
     'community_outbox_tick': 'community_outbox_drain',
     'youtube_metadata_backfill_tick': 'youtube_metadata_backfill',
+    'stream_waiting_settle': 'stream_settle',
 }
 
 
@@ -297,6 +301,19 @@ def run_cleanup():
                     f"Cleanup: removed {pruned} expired run log(s) and {orphans} orphan file(s)")
     except Exception as e:
         refresh_logger.error(f"Run log cleanup failed: {e}")
+
+    # Streamed JIT cut files that duplicate published audio: removed once the
+    # published version has been the served audio for the grace period.
+    try:
+        with system_jobs.track('stream_file_sweep') as stream_sweep:
+            removed, freed = streaming_jit.sweep_published_stream_files(storage, db)
+            if removed:
+                stream_sweep.detail = f'{removed} removed'
+                refresh_logger.info(
+                    f"Cleanup: removed {removed} published stream artifact(s), "
+                    f"freed {freed / 1e6:.1f} MB")
+    except Exception as e:
+        refresh_logger.error(f"Stream artifact sweep failed: {e}")
 
     # Stale peaks temp files from interrupted writes: one directory scan per feed, hourly.
     try:
@@ -609,7 +626,7 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
             if episode is None:
                 deleted = True
                 break
-            if episode['status'] in ('processed', 'failed', 'permanently_failed', 'deferred', 'discovered'):
+            if episode['status'] in ('processed', 'failed', 'permanently_failed', 'deferred', 'discovered', 'streamed'):
                 break
             # A rate-limit hold put the row back to pending.
             if episode['status'] == 'pending' and any_hold_active(db):
@@ -665,6 +682,10 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
             # not counted as a failure; the re-drive re-opens it as pending.
             db.close_claimed_queue_row(queue_id, 'completed')
             refresh_logger.info(f"[{slug}:{episode_id}] Deferred to offline queue (endpoint unreachable)")
+        elif (episode and episode['status'] == 'streamed'
+                and db.get_queue_row_status(queue_id) in ('pending', 'completed')):
+            # A stream ended: its normal run is queued (or a waiting stream closed its row).
+            refresh_logger.info(f"[{slug}:{episode_id}] Stream ended; the normal run stays queued")
         elif episode and episode['status'] == 'discovered':
             # A YouTube episode stepped aside to wait for SponsorBlock marks;
             # the watcher re-queues it, so the row closes without a failure.
@@ -723,6 +744,13 @@ def _run_maintenance_tick(registry):
         if retry_count > 0:
             refresh_logger.info(f"Reset {retry_count} failed queue items for automatic retry")
             retry.detail = f'{retry_count} rows reset'
+
+    # A waiting stream no one listens to goes to the normal queue before the stuck reset can touch it.
+    _run_tick(lambda settings_db: streaming_jit.settle_waiting_streams(settings_db, storage),
+              'stream_waiting_settle')
+
+    # Backstop for every way a stamp becomes unrunnable (settings, imports, feed overrides, restarts).
+    _run_tick(streaming_jit.release_unrunnable_streams, 'stream_release')
 
     # Episode rows orphaned in 'processing' by a killed worker.
     # This ran at startup only, so a row could sit unprocessable
@@ -807,11 +835,33 @@ def _idle_checks() -> None:
     hard_timeout.enforce_if_due()
 
 
-def _wait_for_a_run_to_end(running: set) -> None:
+def _stream_request_pending(stream_cap: int, blocked) -> bool:
+    """Whether a stream-stamped row is claimable and the stream lane has a free slot."""
+    from processing_queue import ProcessingQueue
+    return (ProcessingQueue().slot_count(LANE_STREAM) < stream_cap
+            and db.has_claimable_queued_episode(blocked, LANE_STREAM))
+
+
+def _idle_wait(event: threading.Event, timeout: float, stream_cap: int = 0, blocked=()) -> bool:
+    """event.wait(timeout), cut short within STREAM_POLL_SECONDS by a queued stream start (plain wait while streaming is off)."""
+    if stream_cap <= 0 or not streaming_jit.streams_usable(db):
+        return event.wait(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if event.wait(timeout=min(STREAM_POLL_SECONDS, remaining)):
+            return True
+        if _stream_request_pending(stream_cap, blocked):
+            return False
+
+
+def _wait_for_a_run_to_end(running: set, stream_cap: int = 0, blocked=()) -> None:
     """Block until any claimed run ends or one idle interval passes, then run the idle checks."""
     if not any(waiter.is_alive() for waiter in running):
         return _idle_checks()
-    _run_ended.wait(timeout=IDLE_WAIT_SECONDS)
+    _idle_wait(_run_ended, IDLE_WAIT_SECONDS, stream_cap, blocked)
     _run_ended.clear()
     _idle_checks()
 
@@ -826,6 +876,8 @@ def background_queue_processor():
     try:
         refresh_logger.info("Auto-process queue processor started")
         registry = ProcessingQueue()
+        # A stamp left from before a restart may no longer be runnable.
+        _run_tick(streaming_jit.release_unrunnable_streams, 'stream_release')
         running: set[threading.Thread] = set()
         # Backdated so the very first pass always runs the maintenance block.
         last_maintenance = time.monotonic() - MAINTENANCE_INTERVAL_SECONDS
@@ -894,19 +946,23 @@ def background_queue_processor():
 
                 # Idle-wait while held instead of claiming and bouncing, which
                 # would ramp the backoff to its 5-minute ceiling and stall resume (#992).
-                if is_processing_paused(db):
+                # The schedule never holds the stream lane: a stream is an interactive play.
+                lanes = (LANE_STREAM, LANE_MAIN, LANE_LIGHT)
+                paused = is_processing_paused(db)
+                if paused:
                     message = "New processing paused by operator; queue holds until resumed"
                 elif is_schedule_closed(db):
                     message = "Outside the processing schedule; queue holds until the window opens"
+                    lanes = (LANE_STREAM,)
                 else:
                     message = None
-                if message:
-                    if message != held_message:
+                if message != held_message:
+                    if message:
                         refresh_logger.info(message)
                     held_message = message
+                if paused:
                     shutdown_event.wait(timeout=IDLE_WAIT_SECONDS)
                     continue
-                held_message = None
 
                 # Refreshed every pass (cheap: the settings reader has its own
                 # TTL) so an operator raising max_episodes takes effect without
@@ -917,11 +973,14 @@ def background_queue_processor():
                 claimed_any = False
                 bounced = False
                 nothing_to_claim = False
+                stream_cap = 0
                 # The registry, not `running`: it also sees runs a Play or
                 # Reprocess started on this leader outside the dispatcher.
                 # Each lane fills to its own bound, so a full lane never blocks the other.
-                for lane in (LANE_MAIN, LANE_LIGHT):
-                    lane_cap = lane_limit(lane, limit)
+                for lane in lanes:
+                    lane_cap = lane_limit(lane, limit, db)
+                    if lane == LANE_STREAM:
+                        stream_cap = lane_cap
                     while registry.slot_count(lane) < lane_cap and not shutdown_event.is_set():
                         # A plain read first: the claim opens a write transaction even when it finds nothing.
                         if not db.has_claimable_queued_episode(blocked_episodes, lane):
@@ -946,6 +1005,9 @@ def background_queue_processor():
                     # instead of reclaiming the same row at full speed.
                     shutdown_event.wait(timeout=backoff)
                     backoff = min(backoff * 2, 300)  # Max 5 minutes
+                elif message and not claimed_any:
+                    # Schedule closed and no stream to claim: check again on the idle tick.
+                    _idle_wait(shutdown_event, IDLE_WAIT_SECONDS, stream_cap, blocked_episodes)
                 elif not claimed_any:
                     # No queued episodes, wait before checking again. Under a hold
                     # an empty claim means the scan just scored every pending row,
@@ -953,13 +1015,14 @@ def background_queue_processor():
                     if nothing_to_claim and (legacy_until or held_pairs):
                         shutdown_event.wait(timeout=HELD_IDLE_WAIT_SECONDS)
                     elif any(waiter.is_alive() for waiter in running):
-                        _wait_for_a_run_to_end(running)
+                        _wait_for_a_run_to_end(running, stream_cap, blocked_episodes)
                     else:
                         busy = pool.active or registry.slot_count() > 0
-                        shutdown_event.wait(timeout=IDLE_WAIT_SECONDS if busy else 30)
+                        _idle_wait(shutdown_event, IDLE_WAIT_SECONDS if busy else 30,
+                                   stream_cap, blocked_episodes)
                 elif running:
                     # The other lane may have work; wait for a run to end, then claim again.
-                    _wait_for_a_run_to_end(running)
+                    _wait_for_a_run_to_end(running, stream_cap, blocked_episodes)
 
             except Exception as e:
                 refresh_logger.error(f"Queue processor error: {e}")

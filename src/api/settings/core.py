@@ -143,6 +143,22 @@ def _build_settings_payload():
         settings, 'differential_fetch_mode', registry_default('differential_fetch_mode'))
     chapters_in_notes = coerce_bool_setting(common._setting_value(
         settings, 'chapters_in_notes', registry_default('chapters_in_notes')))
+    stream_jit_enabled = coerce_bool_setting(common._setting_value(
+        settings, 'stream_jit_enabled', registry_default('stream_jit_enabled')))
+    episode_stream_player_enabled = coerce_bool_setting(common._setting_value(
+        settings, 'episode_stream_player_enabled',
+        registry_default('episode_stream_player_enabled')))
+    stream_first_chunk_seconds = int(common._setting_value(
+        settings, 'stream_first_chunk_seconds',
+        registry_default('stream_first_chunk_seconds')) or 0)
+    stream_bitrate = common._setting_value(
+        settings, 'stream_bitrate', registry_default('stream_bitrate'))
+    stream_chunk_seconds = int(common._setting_value(
+        settings, 'stream_chunk_seconds', registry_default('stream_chunk_seconds')))
+    stream_slots = int(common._setting_value(
+        settings, 'stream_slots', registry_default('stream_slots')))
+    stream_holds_per_worker = int(common._setting_value(
+        settings, 'stream_holds_per_worker', registry_default('stream_holds_per_worker')))
     review_links_in_notes = coerce_bool_setting(common._setting_value(
         settings, 'review_links_in_notes', registry_default('review_links_in_notes')))
     processing_summary_in_notes = coerce_bool_setting(common._setting_value(
@@ -748,6 +764,14 @@ def _build_settings_payload():
         'dateFormat': _sv('date_format', _display_setting(settings, 'date_format')),
         'timeFormat': _sv('time_format', _display_setting(settings, 'time_format')),
         'weekStart': _sv('week_start', _display_setting(settings, 'week_start')),
+        'streamJitEnabled': _sv('stream_jit_enabled', stream_jit_enabled),
+        'streamFirstChunkSeconds': _sv('stream_first_chunk_seconds', stream_first_chunk_seconds),
+        'episodeStreamPlayerEnabled': _sv(
+            'episode_stream_player_enabled', episode_stream_player_enabled),
+        'streamBitrate': _sv('stream_bitrate', stream_bitrate),
+        'streamChunkSeconds': _sv('stream_chunk_seconds', stream_chunk_seconds),
+        'streamSlots': _sv('stream_slots', stream_slots),
+        'streamHoldsPerWorker': _sv('stream_holds_per_worker', stream_holds_per_worker),
         'reviewLinksInNotes': _sv('review_links_in_notes', review_links_in_notes),
         'processingSummaryInNotes': _sv('processing_summary_in_notes', processing_summary_in_notes),
         'usePublisherAssets': _sv('use_publisher_assets', use_publisher_assets),

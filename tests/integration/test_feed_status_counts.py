@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='feed-status-test-'))
 
 ALL_KEYS = {'discovered', 'pending', 'processing', 'completed',
-            'failed', 'permanently_failed', 'deferred'}
+            'failed', 'permanently_failed', 'deferred', 'streamed'}
 
 
 @pytest.fixture

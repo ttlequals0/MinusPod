@@ -34,6 +34,21 @@ Processing happens on demand when you play an episode, or automatically when new
 | **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, no ads cut | Feed page > Feed Settings > Processing mode |
 | **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > AI and transcription > Transcription > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
 | **Transcript Diff** | Diffs the Whisper transcript against the publisher's ad-free transcript; gaps corroborate or hold, never auto-cut | Automatic, per-feed opt-out |
+| **Streaming JIT** | A request for an unprocessed episode holds the requesting HTTP session open and sends cut (processed, ad-free) audio as it becomes ready; off by default | `STREAM_JIT_ENABLED=true` |
+
+See detailed sections below for configuration and usage.
+
+### Streaming JIT
+
+When streaming is on (`STREAM_JIT_ENABLED=true`, off by default), a request for an unprocessed episode does not return 503. If processing is not paused and a stream slot is free, MinusPod queues the episode on the stream lane and holds the request open. With no slot, or for a Culvert relay request, the normal 503 and queue apply.
+
+The stream run downloads the original and handles it in chunks (60 seconds by default, the first 30). It transcribes each chunk, detects ads with the LLM and encodes the cut audio into a preview file that the held response tails. Chunks are processed with a lookahead of up to 60 seconds, so a cut that crosses a chunk edge is decided before its audio is sent.
+
+The run stays at most 600 seconds ahead of the furthest listener. That far ahead, the stream waits and costs no work, and a listener who gets within 300 seconds of the end of the audio wakes it. A stream with no listener for 120 seconds is settled: the run stops and the episode goes to the normal queue.
+
+A download that sends no data for 30 seconds before any audio exists ends the stream. The request gets the normal 503 and the episode goes to the normal queue. After the first chunk the limit is 300 seconds.
+
+When all chunks are done, or the stream stops, the episode status is `streamed` and a normal run is queued. The preview stays playable unless the stream failed or was cancelled, in which case its files are removed. That run does the full pipeline and its audio replaces the preview. The preview skips audio fingerprints, text patterns, the ad validator and the reviewer. It also skips loudness leveling, the verification pass, chapters and Podcasting 2.0 assets. Its ads are provisional, and corrections are locked until the normal run finishes. Preview files of an episode that finished normal processing are removed after 48 hours.
 
 ### Verification Pass
 

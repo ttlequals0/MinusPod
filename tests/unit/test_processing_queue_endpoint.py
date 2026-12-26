@@ -132,6 +132,33 @@ def test_pagination_returns_offset_aware_positions(app_client, seeded_feed):
     assert queued[0]['queueTotal'] == 5
 
 
+def test_every_row_carries_the_lane_of_its_run(app_client, seeded_feed):
+    from api import get_status_service
+    from processing_queue import ProcessingQueue
+    db, podcast_id, slug = seeded_feed['db'], seeded_feed['podcast_id'], seeded_feed['slug']
+    _queue_row(db, podcast_id, 'ep-waiting-main')
+    _queue_row(db, podcast_id, 'ep-waiting-stream')
+    db.upsert_episode(slug, 'ep-waiting-stream', title='Waiting', status='pending',
+                      original_url='https://example.com/w.mp3')
+    db.upsert_episode_for_processing(slug, 'ep-waiting-stream', 'https://example.com/w.mp3', title='Waiting', lane='stream')
+    db.upsert_episode(slug, 'ep-live', title='Live', status='processing',
+                      original_url='https://example.com/l.mp3')
+    queue = ProcessingQueue()
+    assert queue.acquire(slug, 'ep-live', lane='stream')
+    status_service = get_status_service()
+    status_service.start_job(slug, 'ep-live', 'Live', 'Queue Endpoint Pod', lane='stream')
+    _authed(app_client)
+    try:
+        body = app_client.get('/api/v1/episodes/processing').get_json()
+        jobs = app_client.get('/api/v1/status').get_json()['jobs']
+    finally:
+        status_service.clear_if_matches(slug, 'ep-live')
+        queue.clear_all()
+    lanes = {e['episodeId']: e['lane'] for e in body}
+    assert lanes == {'ep-live': 'stream', 'ep-waiting-main': 'main', 'ep-waiting-stream': 'stream'}
+    assert [j['lane'] for j in jobs if j['episodeId'] == 'ep-live'] == ['stream']
+
+
 def _csrf(client):
     with client.session_transaction() as sess:
         sess['authenticated'] = True

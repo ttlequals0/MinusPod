@@ -182,6 +182,33 @@ describe('FeedSettingsPanel audio leveling override', () => {
   });
 });
 
+describe('FeedSettingsPanel streaming override', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSettings.mockResolvedValue({ streamJitEnabled: { value: false, isDefault: true } });
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it('shows the global value and saves on, off and inherit', async () => {
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ streamJitOverride: null }));
+    const select = await screen.findByLabelText('Streaming');
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Use global (off)' })).toBeDefined());
+    await user.selectOptions(select, 'on');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamJitOverride: true }));
+    await user.selectOptions(select, 'off');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamJitOverride: false }));
+    await user.selectOptions(select, '');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamJitOverride: null }));
+  });
+
+  it('is hidden for YouTube and pass-through feeds', async () => {
+    renderPanel(makeFeed({ processingMode: 'passthrough' }));
+    await screen.findByLabelText('Audio leveling');
+    expect(screen.queryByLabelText('Streaming')).toBeNull();
+  });
+});
+
 describe('FeedSettingsPanel processing mode preset', () => {
   beforeEach(() => {
     vi.clearAllMocks();

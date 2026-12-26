@@ -14,8 +14,8 @@ from urllib.parse import urlencode, urlsplit
 
 import requests
 import requests.exceptions
-from flask import Response, g, send_file, abort, redirect, send_from_directory, request
-from werkzeug.exceptions import NotFound
+from flask import Response, g, send_file, abort, redirect, send_from_directory, request, stream_with_context
+from werkzeug.exceptions import HTTPException
 from werkzeug.utils import safe_join
 
 import config
@@ -24,17 +24,18 @@ from culvert_urls import remote_address, rewrite_feed_links, to_remote
 from api import apply_url_prefix, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
+import episode_gate
 import passthrough_stream
+import streaming_jit
 from config import (
     FEED_REQUEST_TOUCH_INTERVAL_SECONDS,
     HTTP_MAX_REDIRECTS_FEED,
     HTTP_TIMEOUT_API,
-    JIT_RETRY_COOLDOWN_SECONDS,
     MAX_EPISODE_RETRIES,
     PROCESSING_MODE_PASSTHROUGH,
     episode_matches_feed_filters,
-    resolve_processing_mode,
     resolve_jit_blocked_user_agents,
+    resolve_processing_mode,
     user_agent_is_jit_blocked,
 )
 from ad_chapters import served_chapters_body
@@ -53,7 +54,7 @@ from youtube.feed import source_link as youtube_source_link
 from utils.constants import EpisodeStatus, REPROCESS_SOURCE_JIT
 from utils.episode_paths import published_episode_version
 from utils.safe_http import ResponseDeadlineError, URLTrust, safe_head
-from utils.time import parse_iso_datetime, parse_iso_utc, utc_now_iso
+from utils.time import parse_iso_utc, utc_now_iso
 from utils.url import SSRFError
 from utils.validation import (
     validate_slug_param,
@@ -260,11 +261,10 @@ def log_request_detailed(f):
             return result
         except Exception as e:
             elapsed = (time.time() - start_time) * 1000
-            if isinstance(e, NotFound):
-                # Scanners probe unknown paths constantly, so a 404 to a
-                # stranger is not an operator problem.
+            if isinstance(e, HTTPException) and e.code is not None and e.code < 500:
+                # A 404 from a scanner or a 416 from a stale client offset is the client's condition, not an operator problem.
                 path = redact_feed_credentials(request.path)
-                feed_logger.info(f"{request.method} {path} 404 {elapsed:.0f}ms [{ip}] - {e}")
+                feed_logger.info(f"{request.method} {path} {e.code} {elapsed:.0f}ms [{ip}] - {e}")
             else:
                 path = redact_feed_credentials(request.path)
                 feed_logger.error(f"{request.method} {path} ERROR {elapsed:.0f}ms [{ip}] - {e}")
@@ -416,6 +416,91 @@ def _audio_head_response(size=None):
     return resp
 
 
+def _empty_status_response(status, headers, length=None):
+    response = Response(status=status, headers=headers)
+    response.headers['Content-Type'] = 'audio/mpeg'
+    response.automatically_set_content_length = False
+    if length is not None:
+        response.content_length = length
+    return response
+
+
+def _jit_audio_response(slug, episode_id, identity, start_source=None, may_start=None):
+    """Hold-open JIT audio: the canonical declared-size layout when known, open-ended otherwise."""
+    total = identity.get('declared_size')
+    headers = {'Cache-Control': 'no-store'}
+    if total:
+        headers['Accept-Ranges'] = 'bytes'
+        etag = identity.get('etag')
+        if etag:
+            headers['ETag'] = etag
+        if_none_match = request.headers.get('If-None-Match', '')
+        if etag and if_none_match and (
+                if_none_match.strip() == '*'
+                or etag in [tag.strip() for tag in if_none_match.split(',')]):
+            return Response(status=304, headers=headers)
+        range_header = request.headers.get('Range')
+        if_range = request.headers.get('If-Range')
+        if range_header and if_range and if_range != etag:
+            range_header = None
+        try:
+            parsed = streaming_jit.parse_range_header(range_header, total)
+        except streaming_jit.RangeNotSatisfiable:
+            headers['Content-Range'] = f'bytes */{total}'
+            return Response('', status=416, headers=headers)
+        if parsed is None:
+            start, end, status = 0, total - 1, 200
+        else:
+            start, end = parsed
+            status = 206
+            headers['Content-Range'] = f'bytes {start}-{end}/{total}'
+        length = end - start + 1
+        headers['Content-Length'] = str(length)
+    else:
+        try:
+            start, end, status, range_headers = streaming_jit.parse_open_range(
+                request.headers.get('Range'))
+        except streaming_jit.RangeNotSatisfiable:
+            return Response('', status=416, headers={'Content-Range': 'bytes */*'})
+        headers.update(range_headers)
+        length = end - start + 1 if end is not None else None
+    if request.method == 'HEAD':
+        return _empty_status_response(status, headers, length)
+    def hold_response(release):
+        gen = streaming_jit.stream_hold_generator(
+            storage, db, slug, episode_id, start=start, end=end,
+            relay=is_culvert_request(), start_source=start_source,
+            may_start=may_start, release=release)
+        # Headers go out with the first byte: a stream that fails before one answers as with streaming off.
+        try:
+            first = next(gen)
+        except (StopIteration, streaming_jit.StreamTruncated):
+            release()
+            return Response("Episode is being processed", status=503, headers={'Retry-After': '30'})
+        return Response(
+            stream_with_context(_replay_first(first, gen)),
+            mimetype='audio/mpeg',
+            headers=headers,
+            status=status,
+        )
+
+    response = streaming_jit.admit_hold(db, hold_response)
+    if response is None:
+        return Response('', status=503, headers={'Retry-After': '5'})
+    return response
+
+
+def _replay_first(first, gen):
+    """Yield a chunk already taken from ``gen``, then the rest; closing it closes ``gen``."""
+    try:
+        yield first
+        yield from gen
+    finally:
+        close = getattr(gen, 'close', None)
+        if close:
+            close()
+
+
 def _head_local(slug, episode_id, episode, podcast, requested_version=None):
     """HEAD the published local cut or retained original."""
     path = _published_processed_path(
@@ -439,6 +524,49 @@ def _stamp_jit_play(slug, episode_id, episode):
                       reprocess_requested_at=utc_now_iso(),
                       reprocess_source=REPROCESS_SOURCE_JIT)
     return True
+
+
+def _may_start_processing():
+    """Whether this caller may start processing; read again at each resume of a held stream."""
+    return feed_auth_enabled(db) or allow_public_processing(db)
+
+
+def _jit_start_source(slug, podcast, ep_data, podcast_name=None):
+    """The feed lookup's fields a resumed stream starts with; None falls back to the stored rows."""
+    if not ep_data:
+        return None
+    return {
+        'original_url': ep_data['url'], 'title': ep_data.get('title', 'Unknown'),
+        'podcast_name': podcast_name or (podcast or {}).get('title') or slug,
+        'description': ep_data.get('description'),
+        'artwork_url': ep_data.get('artwork_url'), 'published': ep_data.get('published'),
+        'rss_duration': ep_data.get('rss_duration'),
+        'enclosure_length': ep_data.get('enclosure_length'),
+    }
+
+
+def _stream_hold_response(slug, episode_id, podcast, episode, ep_data=None, *, persist=True):
+    """Serve the canonical JIT byte layout of a stream, holding until the bytes exist."""
+    if episode_gate.awaiting_approval(db.get_episode_stream_state(slug, episode_id)):
+        return _awaiting_approval_response(slug, episode_id)
+    identity = streaming_jit.canonical_identity(
+        storage, db, slug, episode_id,
+        duration_hint=((ep_data or {}).get('rss_duration') or (episode or {}).get('rss_duration')),
+        source_length=(ep_data or {}).get('enclosure_length'),
+        persist=persist)
+    return _jit_audio_response(
+        slug, episode_id, identity,
+        start_source=_jit_start_source(slug, podcast, ep_data),
+        may_start=_may_start_processing)
+
+
+def _feed_filtered(podcast, ep_data, episode=None):
+    """Whether the feed's title or duration filters send this episode to its upstream audio (a feed with its own audio has none)."""
+    if not has_upstream_audio(podcast):
+        return False
+    return episode_matches_feed_filters({
+        'title': ep_data.get('title', 'Unknown'), 'description': ep_data.get('description'),
+        'rss_duration': ep_data.get('rss_duration', (episode or {}).get('rss_duration'))}, podcast)
 
 
 def _record_download(slug, episode_id):
@@ -830,6 +958,9 @@ def register_routes(app):
         import main_app.routes as _routes
         from main_app.processing import start_background_processing
 
+        relay = is_culvert_request()
+        head = request.method == 'HEAD'
+
         feed_map = _routes.get_feed_map()
 
         if slug not in feed_map:
@@ -888,10 +1019,16 @@ def register_routes(app):
                     return original_response
             return _permanently_failed_response()
 
-        elif status == EpisodeStatus.FAILED:
+        stream_action = streaming_jit.decide_serve(
+            db, storage, slug, episode_id, podcast, episode, relay=relay, head=head, may_start=_may_start_processing)
+        if stream_action == streaming_jit.SERVE_HOLD:
+            return _stream_hold_response(slug, episode_id, podcast, episode, persist=not head)
+
+        if status in (EpisodeStatus.FAILED, EpisodeStatus.STREAMED):
+            # No preview or no streaming for this caller: the failed episode's retry gate.
             retry_count = episode.get('retry_count', 0) or 0
-            if retry_count >= MAX_EPISODE_RETRIES:
-                # Mark as permanently failed
+            refusal = episode_gate.failed_retry_refusal(episode)
+            if refusal and refusal[0] == 'max_retries':
                 feed_logger.warning(f"[{slug}:{episode_id}] Max retries ({MAX_EPISODE_RETRIES}) exceeded, marking permanently failed")
                 db.upsert_episode(slug, episode_id, status=EpisodeStatus.PERMANENTLY_FAILED.value)
                 if serves_own_audio:
@@ -900,24 +1037,18 @@ def register_routes(app):
                         return original_response
                 return _permanently_failed_response()
             # Cooldown check - don't retry if failed recently (gives CDN time to propagate)
-            updated_at = episode.get('updated_at')
-            if updated_at and retry_count > 0:
-                last_update = parse_iso_datetime(updated_at)
-                now = datetime.now(timezone.utc)
-                cooldown_seconds = JIT_RETRY_COOLDOWN_SECONDS * (2 ** (retry_count - 1))
-                elapsed = (now - last_update).total_seconds()
-                if elapsed < cooldown_seconds:
-                    wait_remaining = int(cooldown_seconds - elapsed)
-                    feed_logger.debug(f"[{slug}:{episode_id}] Failed {elapsed:.0f}s ago, cooldown {cooldown_seconds}s (retry {retry_count})")
-                    if serves_own_audio:
-                        original_response = _routes._local_original_response(slug, episode_id, requested_version)
-                        if original_response is not None:
-                            return original_response
-                    return Response(
-                        "Episode processing failed recently, retrying soon",
-                        status=503,
-                        headers={'Retry-After': str(max(wait_remaining, 30))}
-                    )
+            if refusal:
+                wait_remaining = refusal[1]
+                feed_logger.debug(f"[{slug}:{episode_id}] Failed recently, cooldown {wait_remaining}s left (retry {retry_count})")
+                if serves_own_audio:
+                    original_response = _routes._local_original_response(slug, episode_id, requested_version)
+                    if original_response is not None:
+                        return original_response
+                return Response(
+                    "Episode processing failed recently, retrying soon",
+                    status=503,
+                    headers={'Retry-After': str(max(wait_remaining, 30))}
+                )
 
             feed_logger.info(f"[{slug}:{episode_id}] Retrying failed episode (attempt {retry_count + 1}/{MAX_EPISODE_RETRIES})")
             status = None
@@ -934,10 +1065,13 @@ def register_routes(app):
                 headers={'Retry-After': '30'}
             )
 
-        # HEAD requests should not trigger processing - proxy upstream headers
-        if request.method == 'HEAD' and status != EpisodeStatus.PROCESSED:
+        # HEAD requests should not trigger processing; they report the same
+        # response GET would, without starting a run.
+        if head and status != EpisodeStatus.PROCESSED:
             ep_data, _ = _routes._lookup_episode(slug, episode_id, feed_map, episode_row=episode)
             if ep_data:
+                if stream_action == streaming_jit.SERVE_START and not _feed_filtered(podcast, ep_data):
+                    return _stream_hold_response(slug, episode_id, podcast, episode, ep_data, persist=False)
                 if serves_own_audio:
                     return _routes._head_local(
                         slug, episode_id, episode, podcast, requested_version)
@@ -965,15 +1099,26 @@ def register_routes(app):
 
         # Filtered subscribed episodes serve upstream audio without processing.
         # Reuses the podcast row fetched above instead of separate per-column queries.
-        if not serves_own_audio:
-            jit_episode = {
-                'title': episode_title,
-                'description': episode_description,
-                'rss_duration': ep_data.get('rss_duration', (episode or {}).get('rss_duration')),
-            }
-            if episode_matches_feed_filters(jit_episode, podcast):
-                feed_logger.info(f"[{slug}:{episode_id}] Matched feed filters, serving original: {episode_title}")
-                return redirect(original_url, code=302)
+        if _feed_filtered(podcast, ep_data, episode):
+            feed_logger.info(f"[{slug}:{episode_id}] Matched feed filters, serving original: {episode_title}")
+            return redirect(original_url, code=302)
+
+        def enqueue_play():
+            feed_priority = db.get_podcast_queue_priority(slug)
+            priority = compute_queue_priority(
+                feed_priority, ep_data.get('published'), manual=True)
+            db.upsert_episode_for_processing(
+                slug, episode_id, original_url, episode_title,
+                ep_data.get('published'), episode_description, priority=priority)
+            status_service.queue_episode(slug, episode_id, episode_title, podcast_name)
+
+        # Streaming JIT (#1235): request a stream and hold the connection while the stream lane runs it;
+        # a refusal leaves nothing queued and the classic path below answers.
+        if stream_action == streaming_jit.SERVE_START and episode is not None:
+            if streaming_jit.request_stream_start(
+                    db, storage, slug, episode_id, relay=relay,
+                    source=_jit_start_source(slug, podcast, ep_data, podcast_name)):
+                return _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
 
         # An own-audio play is user intent; acquire treats a stamp as manual, never over an existing one.
         if serves_own_audio:
@@ -1009,22 +1154,14 @@ def register_routes(app):
                 stored = _stored_after_live_miss(slug, episode_id, requested_version)
                 if stored is not None:
                     return stored
-            if serves_own_audio:
-                original_response = _routes._local_original_response(slug, episode_id, requested_version)
-                if original_response is not None:
-                    return original_response
-            return Response(
+            busy = Response(
                 "Episode processing started, please retry",
                 status=503,
                 headers={'Retry-After': '30'}
             )
         elif reason == "already_processing":
             feed_logger.info(f"[{slug}:{episode_id}] Already processing")
-            if serves_own_audio:
-                original_response = _routes._local_original_response(slug, episode_id, requested_version)
-                if original_response is not None:
-                    return original_response
-            return Response(
+            busy = Response(
                 "Episode is being processed",
                 status=503,
                 headers={'Retry-After': '30'}
@@ -1037,20 +1174,10 @@ def register_routes(app):
             # play request would let automatic policies act on their run.
             if not serves_own_audio:
                 _stamp_jit_play(slug, episode_id, episode)
-            feed_priority = db.get_podcast_queue_priority(slug)
-            priority = compute_queue_priority(
-                feed_priority, ep_data.get('published'), manual=True)
-            db.upsert_episode_for_processing(
-                slug, episode_id, original_url, episode_title,
-                ep_data.get('published'), episode_description, priority=priority)
-            status_service.queue_episode(slug, episode_id, episode_title, podcast_name)
+            enqueue_play()
             queue_position = status_service.get_queue_position(slug, episode_id)
             feed_logger.info(f"[{slug}:{episode_id}] Queue busy ({reason}), queued at position {queue_position}")
-            if serves_own_audio:
-                original_response = _routes._local_original_response(slug, episode_id, requested_version)
-                if original_response is not None:
-                    return original_response
-            return Response(
+            busy = Response(
                 json.dumps({
                     'status': 'queued',
                     'message': f'Episode queued for processing at position {queue_position}',
@@ -1061,6 +1188,16 @@ def register_routes(app):
                 mimetype='application/json',
                 headers={'Retry-After': '60'}
             )
+        # A stream another request started since the early decision is joined, not answered with the queue 503.
+        if streaming_jit.decide_serve(
+                db, storage, slug, episode_id, podcast, db.get_episode_stream_state(slug, episode_id),
+                relay=relay, head=head, may_start=_may_start_processing) == streaming_jit.SERVE_HOLD:
+            return _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
+        if serves_own_audio:
+            original_response = _routes._local_original_response(slug, episode_id, requested_version)
+            if original_response is not None:
+                return original_response
+        return busy
 
     @app.route('/episodes/<slug>/<episode_id>.vtt')
     @validate_slug_and_episode_params

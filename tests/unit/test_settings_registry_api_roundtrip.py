@@ -394,3 +394,32 @@ def test_vad_gap_cut_speechless_override_api(client, temp_db):
     assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is False
     assert client.patch(route, json={'vadGapCutSpeechlessOverride': None}).status_code == 200
     assert client.get(route).get_json()['vadGapCutSpeechlessOverride'] is None
+
+
+def test_stream_jit_override_api(client, temp_db):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
+    route = '/api/v1/feeds/example-feed'
+    assert client.get(route).get_json()['streamJitOverride'] is None
+    assert client.patch(route, json={'streamJitOverride': True}).status_code == 200
+    assert client.get(route).get_json()['streamJitOverride'] is True
+    assert client.patch(route, json={'streamJitOverride': False}).status_code == 200
+    assert client.get(route).get_json()['streamJitOverride'] is False
+    assert client.patch(route, json={'streamJitOverride': 'true'}).status_code == 400
+    assert client.get(route).get_json()['streamJitOverride'] is False
+    assert client.patch(route, json={'streamJitOverride': None}).status_code == 200
+    assert client.get(route).get_json()['streamJitOverride'] is None
+
+
+def test_stream_holds_per_worker_round_trips_and_is_validated(client):
+    def put(value):
+        return client.put(f'{BASE}/ad-detection', data=json.dumps({'streamHoldsPerWorker': value}),
+                          content_type='application/json')
+
+    assert client.get(BASE).get_json()['streamHoldsPerWorker'] == {
+        'value': 4, 'isDefault': True, 'min': 1, 'max': 64}
+    assert put(12).status_code == 200
+    assert client.get(BASE).get_json()['streamHoldsPerWorker']['value'] == 12
+    for bad in (0, 65, 'many', None):
+        assert put(bad).status_code == 400
+    assert client.get(BASE).get_json()['streamHoldsPerWorker']['value'] == 12
+    assert put(4).status_code == 200

@@ -35,7 +35,7 @@ _EMPTIED = (
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
-    'community_sponsors',
+    'community_sponsors', 'stream_listeners', 'stream_runs',
 )
 
 # Dropped before export; startup recreates them.
@@ -131,6 +131,7 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'episode_downloads': ('podcast_id', 'id'),
     'processing_history': ('podcast_id', 'id'),
     'auto_process_queue': ('podcast_id', 'id'),
+    'stream_runs': ('podcast_id', 'id'),
     'ad_reviewer_log': ('podcast_id', 'slug'),
     'audio_cue_templates': ('podcast_id', 'id'),
     'cue_detections': ('podcast_id', 'id'),
@@ -159,6 +160,7 @@ EPISODE_REF: dict[str, tuple[str, str, str]] = {
     'episode_downloads': ('podcast_id', 'episode_id', 'id'),
     'processing_history': ('podcast_id', 'episode_id', 'id'),
     'auto_process_queue': ('podcast_id', 'episode_id', 'id'),
+    'stream_runs': ('podcast_id', 'episode_id', 'id'),
     'ad_reviewer_log': ('podcast_id', 'episode_id', 'slug'),
     'cue_detections': ('podcast_id', 'episode_id', 'id'),
     'cue_candidate_scans': ('podcast_id', 'episode_id', 'id'),
@@ -196,6 +198,9 @@ _ALLOW_GENERAL = (
     'fetched_retention_grace_days', 'queue_manual_boost', 'queue_fresh_boost',
     'queue_bulk_boost', 'queue_order', 'session_lifetime_hours', 'session_remember_days',
     'podping_enabled', 'only_expose_processed_default',
+    'stream_jit_enabled', 'stream_chunk_seconds', 'stream_first_chunk_seconds', 'stream_slots',
+    'stream_holds_per_worker',
+    'episode_stream_player_enabled',
     'feed_itunes_block', 'require_manual_approval_default',
     'whats_new_on_upgrade', 'detect_show_segments', 'snip_short_asks', 'hold_for_review',
     'precise_cut_edges',
@@ -239,6 +244,8 @@ _ALLOW_LLM_PROVIDER = (
     'download_history_enabled', 'download_geo_lookup_enabled',
     'download_history_retention_days', 'artwork_watermark_enabled', 'allow_public_processing',
     'artwork_badge_position', 'audio_bitrate', 'audio_encoder_compression_level',
+    'download_history_retention_days', 'artwork_watermark_enabled',
+    'artwork_badge_position', 'audio_bitrate', 'stream_bitrate', 'audio_encoder_compression_level',
     'skip_flac_compression', 'transcribe_raw_api_chunks', 'ad_detection_max_failed_window_ratio',
     'low_ad_yield_action', 'episode_log_retention_days', 'episode_log_level',
     'local_upload_max_mb', 'youtube_enabled', 'youtube_llm_fallback',

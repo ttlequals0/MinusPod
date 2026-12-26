@@ -15,6 +15,7 @@ import type { UpdateSettingsPayload } from '../api/types';
 import { getProcessingStatus } from '../api/status';
 import type { ProcessingStatus } from '../api/status';
 import ProcessingQueueSection, { QUEUE_PAGE_SIZE } from './settings/ProcessingQueueSection';
+import StreamingTab from './settings/StreamingSection';
 import QueueControlSection from './settings/QueueControlSection';
 import ReviewTab from './queue/ReviewTab';
 import PageTabs from '../components/PageTabs';
@@ -143,6 +144,7 @@ function ActiveQueue({
 const QUEUE_TABS = [
   { value: 'queue', label: 'Queue' },
   { value: 'review', label: 'Episode review' },
+  { value: 'streaming', label: 'Streaming' },
 ] as const;
 
 // Tab and queue page live in the URL so Back and reload return to the same place.
@@ -214,7 +216,11 @@ function QueuePage() {
       <PageTabs id="queue" label="Queue sections" tabs={QUEUE_TABS} active={activeTab}
         onChange={(value) => write({ tab: value })} />
 
-      {activeTab === 'review' ? <ReviewTab /> : (
+      {activeTab === 'review' ? <ReviewTab /> : activeTab === 'streaming' ? (
+      <div role="tabpanel" id="queue-panel-streaming" aria-labelledby="queue-tab-streaming">
+        <StreamingTab />
+      </div>
+      ) : (
       <div role="tabpanel" id="queue-panel-queue" aria-labelledby="queue-tab-queue" className="space-y-4">
         <ActiveQueue
           status={status.data}

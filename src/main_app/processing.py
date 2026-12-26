@@ -21,6 +21,7 @@ from utils.markers import finalize_holds, reject_barriers
 from utils.pattern_catalog import pattern_catalog_scope
 from whisper_pool import get_pool, is_background_follower
 from config import (
+    LANE_STREAM,
     PROCESSING_MODE_PASSTHROUGH,
     PROCESSING_MODE_SPONSORBLOCK,
     PROCESSING_MODE_SKIP_DETECTION,
@@ -74,6 +75,7 @@ from main_app import hard_timeout
 from main_app.pipeline import cancel_outcome, common, transcribe, signals, detect, review, cuts, keep_rules, verify, publish, finalize, admission, failure, recut
 from main_app.pipeline import sponsorblock as sb_stage
 # Stage modules resolve every singleton through this module (pipeline.shared).
+import streaming_jit
 from main_app import (db, storage, transcriber, ad_detector, audio_processor,
                       status_service, shutdown_event)
 # Patch surface: tests rebind processing.<name>; pipeline.shared proxies read it here.
@@ -94,7 +96,7 @@ def _trim_when_drained(queue):
         audio_logger.debug("Idle memory trim check failed: %s", exc)
 
 
-def _process_episode_background(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None, cancel_event=None, run_id=None):
+def _process_episode_background(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None, cancel_event=None, run_id=None, lane=None):
     """Background thread wrapper for process_episode with queue management."""
     ctx = run_context.begin(slug, episode_id, run_id=run_id)
     ctx.llm_cancel_check = lambda: _check_cancel(cancel_event, slug, episode_id, run_id)
@@ -113,7 +115,7 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         with pattern_catalog_scope():
             process_episode(slug, episode_id, original_url, title, podcast_name,
                             description, artwork_url, published_at,
-                            cancel_event=cancel_event, run_id=run_id)
+                            cancel_event=cancel_event, run_id=run_id, lane=lane)
     except ProcessingHardTimeout as exc:
         ctx.disarm_deadline()
         db.clear_leaked_transaction(audio_logger, 'episode processing (hard timeout)')
@@ -190,7 +192,8 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         - (False, "queue_busy:slug:episode_id") if another episode is processing
         - (False, "rate_limit_paused") while a rate-limit hold is active
         - (False, "processing_paused") while the operator has paused new processing
-        - (False, "outside_schedule") while the processing schedule window is closed
+        - (False, "outside_schedule") while the processing schedule window is closed (never for a stream run)
+        - (False, "shutdown_draining") while the process is shutting down
     """
     queue = ProcessingQueue()
 
@@ -198,7 +201,10 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         return False, "shutdown_draining"
     if is_processing_paused(db):
         return False, "processing_paused"
-    if is_schedule_closed(db):
+    # The lane is fixed here, once, and bounds only that lane's runs.
+    lane = lane or admission.resolve_admission_lane(slug, episode_id)
+    # The schedule holds queued and automatic work; a stream is an interactive play and ignores it.
+    if lane != LANE_STREAM and is_schedule_closed(db):
         return False, "outside_schedule"
 
     # Only the leader's dispatcher refreshes on a loop, so a non-leader worker
@@ -232,8 +238,6 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         if any(is_queue_paused(db, provider, slot) for provider, slot in required_providers):
             return False, "rate_limit_paused"
 
-    # The lane is fixed here, once, and bounds only that lane's runs.
-    lane = lane or admission.resolve_admission_lane(slug, episode_id)
     run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=get_pool().max_episodes)
     if not run_id:
         current = queue.get_current(lane)
@@ -243,7 +247,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
 
     # Update StatusService IMMEDIATELY after lock acquired (prevents race condition)
     # This ensures the new episode is tracked before any other episode can start
-    status_service.start_job(slug, episode_id, title, podcast_name, run_id=run_id)
+    status_service.start_job(slug, episode_id, title, podcast_name, run_id=run_id, lane=lane)
 
     # Create cancel event for cooperative cancellation
     cancel_event = threading.Event()
@@ -253,7 +257,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
     # Start background thread
     processing_thread = threading.Thread(
         target=_process_episode_background,
-        args=(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at, cancel_event, run_id),
+        args=(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at, cancel_event, run_id, lane),
         daemon=True
     )
     try:
@@ -305,7 +309,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                    episode_title: str = "Unknown", podcast_name: str = "Unknown",
                    episode_description: str = None, episode_artwork_url: str = None,
                    episode_published_at: str = None, cancel_event: threading.Event = None,
-                   run_id: str = None):
+                   run_id: str = None, lane: str = None):
     """Process a single episode through the full ad removal pipeline.
 
     Pipeline stages:
@@ -370,6 +374,17 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         elif sb_markers:
             sb_stage.release_recheck_markers(slug, episode_id)
         return recut_ok
+
+    # A stream-lane run with streaming since disabled drains through the classic pipeline instead.
+    if lane == LANE_STREAM and streaming_jit.streaming_enabled(db, db.get_podcast_row(slug)):
+        # Streaming JIT (#1235): chunked preview served to the held connection;
+        # the normal queue run that follows publishes the real audio.
+        streaming_jit.run_streaming_episode(
+            db, storage, transcriber, ad_detector,
+            slug, episode_id, episode_url, episode_title, podcast_name,
+            episode_description, episode_artwork_url,
+            cancel_event=cancel_event)
+        return
 
     podcast_settings = db.get_podcast_by_slug(slug)
     podcast_description = (podcast_settings or {}).get('description') or None

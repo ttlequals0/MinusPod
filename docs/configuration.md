@@ -683,6 +683,36 @@ A YouTube feed can override the delay, probe attempts, probe interval, LLM fallb
 - API: `GET` and `PUT /api/v1/settings/youtube`. `POST /api/v1/settings/youtube/reset` restores the settings in this table; see [YouTube Feeds](youtube-feeds.md#yt-dlp) for what it keeps.
 - Per-feed fields on `PATCH /api/v1/feeds/{slug}` are listed in [YouTube Feeds](youtube-feeds.md#per-feed-overrides).
 
+### Streaming JIT
+
+With streaming on, a request for an unprocessed episode is answered with cut audio as it becomes ready. Without streaming it gets an HTTP 503. See [How it works > Streaming JIT](how-it-works.md#streaming-jit). The streamed file is a preview: when the stream ends the episode goes through the normal queue, and that run publishes the processed audio.
+
+The settings are under Settings > Streaming. Each reads its environment variable as the default until a value is saved.
+
+| Setting (API field) | Environment variable | Range | Default |
+|---------------------|----------------------|-------|---------|
+| Stream unprocessed episodes (`streamJitEnabled`) | `STREAM_JIT_ENABLED` | `true` or `false` | `false` |
+| Concurrent streams (`streamSlots`) | `STREAM_SLOTS` | 0 to 8; 0 turns streaming off | `1` |
+| Listeners per worker (`streamHoldsPerWorker`) | `STREAM_HOLDS_PER_WORKER` | 1 to 64 | `4` |
+| Stream bitrate (`streamBitrate`) | `STREAM_BITRATE` | `auto` (shown as Match output setting), `64k`, `96k`, `128k` | `auto` |
+| First chunk length, seconds (`streamFirstChunkSeconds`) | `STREAM_FIRST_CHUNK_SECONDS` | 0 to 600; 0 uses the chunk length, other values are held to 10 seconds up to the chunk length | `30` |
+| Chunk length, seconds (`streamChunkSeconds`) | `STREAM_CHUNK_SECONDS` | 60 to 600 | `60` |
+| Show the stream player on the episode page (`episodeStreamPlayerEnabled`) | none | on or off | off |
+
+- Match output setting uses the Audio bitrate from the Output settings. A fixed bitrate is lowered when the episode's declared file size cannot hold it.
+- Lookahead is the smaller of 60 seconds and a third of the chunk length.
+- Each feed can override the switch under Feed Settings > Streaming (inherit, on or off); API field `streamJitOverride` on `PATCH /api/v1/feeds/{slug}`. The other settings are global.
+- Streams run in their own lane. The processing schedule does not hold them; pausing processing blocks new ones. A request that finds no free slot gets the normal 503 and the episode is queued as usual.
+- An episode on a YouTube feed, a pass-through episode, a Culvert relay request and an episode the feed filters skip are not streamed.
+
+Operator notes:
+
+- Podcast apps that download episodes in the background can keep the streamed preview until they fetch the episode again after the normal run.
+- A held stream uses one web worker thread for as long as the app is connected. A worker holds at most 4 stream connections by default (Listeners per worker), and a request past that gets an HTTP 503 with `Retry-After`. A value below `GUNICORN_THREADS` (default 8) keeps the UI and API responsive.
+- Behind a reverse proxy, turn response buffering off for the audio routes and raise the read and idle timeouts. The response stays open between chunks, so a proxy that buffers it or times it out cuts the stream off. On nginx that is `proxy_buffering off` and `proxy_read_timeout` (and `proxy_send_timeout`); Apache's equivalent is `proxy_io_timeout`.
+- A stream that fails after the response has started drops the connection, so the app sees an incomplete download.
+- The preview and the normal run both transcribe the episode and call the LLM.
+
 ### Per-feed retention
 
 Global retention is in Settings > Data and security > Storage and retention and applies to every feed. A feed can override it with the **Retention** control on its settings page:

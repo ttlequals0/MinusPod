@@ -10,7 +10,7 @@ from api import (
     get_database, get_storage, get_status_service,
 )
 from config import (
-    episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
+    LANE_MAIN, LANE_STREAM, episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
@@ -24,6 +24,7 @@ from database.queue import (
 )
 from llm_client import start_episode_token_tracking, get_episode_token_totals, llm_disabled
 import run_context
+import streaming_jit
 from processing_schedule import schedule_state
 from reprocess_modes import (
     REPROCESS_MODE_NEEDS_TRANSCRIPT, batch_clear_episodes_for_mode, clear_episode_for_mode, reset_episode_for_reprocess,
@@ -37,6 +38,22 @@ from api.episode_delete import finish_hard_delete
 from api.episodes import common
 
 logger = logging.getLogger('podcast.api')
+
+
+_STREAM_REFUSALS = {
+    'paused': 'Processing is paused, so no stream can start now.',
+    'no_slot': 'No stream slot is free. Try again when a stream finishes.',
+}
+
+
+def _check_streaming_preconditions(db, slug, episode_id, episode):
+    """409 unless streaming is on for this episode, processing runs and a stream slot is free."""
+    if not streaming_jit.stream_eligible(db, db.get_podcast_row(slug), episode, relay=False):
+        return error_response(
+            'Streaming is not available for this episode: it is off, has no stream slots, '
+            'or the feed is pass-through or YouTube.', 409)
+    block = streaming_jit.stream_admission_block(db)
+    return error_response(_STREAM_REFUSALS[block], 409) if block else None
 
 
 def _check_recut_preconditions(db, slug, episode_id, episode):
@@ -174,6 +191,11 @@ REPROCESS_MODE_SPECS = {
     'recut': {
         'contexts': ('single',),
         'preconditions': _check_recut_preconditions,
+    },
+    # Streaming JIT: chunked pipeline serving a cut preview live; the normal run that follows publishes.
+    'streaming': {
+        'contexts': ('single',),
+        'preconditions': _check_streaming_preconditions,
     },
 }
 
@@ -770,6 +792,8 @@ def get_processing_episodes():
     paginated with `offset`/`limit` (default 200, cap 1000), rows carry an offset-aware
     `queuePosition` (#696) and an `admission` object saying whether and by what it is blocked.
     """
+    from main_app.pipeline.admission import resolve_admission_lane  # cycle: main_app imports this package
+
     db = get_database()
     conn = db.get_connection()
 
@@ -784,6 +808,9 @@ def get_processing_episodes():
         WHERE e.status = 'processing'
         ORDER BY e.updated_at DESC
     """)
+    run_lanes = {(r['slug'], r['episode_id']): r['lane'] for r in conn.execute(
+        "SELECT p.slug, r.episode_id, r.lane FROM processing_runs r JOIN podcasts p ON p.id = r.podcast_id "
+        "WHERE r.state IN ('running', 'cancel_requested')")}
     episodes = [{
         'episodeId': ep['episode_id'],
         'slug': ep['slug'],
@@ -791,6 +818,7 @@ def get_processing_episodes():
         'podcast': ep['podcast'] or ep['slug'],
         'startedAt': None,
         'stage': None,
+        'lane': run_lanes.get((ep['slug'], ep['episode_id']), LANE_MAIN),
     } for ep in cursor.fetchall()]
 
     status = get_status_service().get_status()
@@ -802,6 +830,7 @@ def get_processing_episodes():
             match['podcast'] = job.podcast_name or match['podcast']
             match['startedAt'] = epoch_to_iso(job.started_at)
             match['stage'] = job.stage
+            match['lane'] = run_lanes.get((job.slug, job.episode_id), job.lane)
         else:
             episodes.append({
                 'episodeId': job.episode_id,
@@ -810,6 +839,7 @@ def get_processing_episodes():
                 'podcast': job.podcast_name or job.slug,
                 'startedAt': epoch_to_iso(job.started_at),
                 'stage': job.stage,
+                'lane': run_lanes.get((job.slug, job.episode_id), job.lane),
             })
 
     # Append the waiting queue after the active job(s). auto_process_queue rows are the
@@ -837,6 +867,7 @@ def get_processing_episodes():
             'queuedAt': row['created_at'],
             'priority': row['priority'],
             'stage': 'queued',
+            'lane': resolve_admission_lane(row['podcast_slug'], row['episode_id'], queue_row=row),
         })
 
     # Extras trail the DB backlog at virtual positions pending_total.., so
@@ -855,6 +886,7 @@ def get_processing_episodes():
             'queuedAt': epoch_to_iso(q.get('queued_at')),
             'priority': None,
             'stage': 'queued',
+            'lane': resolve_admission_lane(q['slug'], q['episode_id']),
         })
 
     _annotate_queue_admission(db, queued, pending_rows)
@@ -886,12 +918,15 @@ def get_episode_progress(slug, episode_id):
         'progress': None, 'startedAt': None, 'elapsed': None, 'stageDetail': None,
         'queuePosition': None, 'queueTotal': None, 'priority': None,
         'episodeStatus': episode.get('status'),
+        'stream': streaming_jit.progress_summary(db, slug, episode_id),
     }
     status = get_status_service().get_status()
     key = (slug, episode_id)
     job = next((j for j in status.jobs if (j.slug, j.episode_id) == key), None)
     owned = None if job else db.get_episode_job_states([episode_id]).get(key)
-    if not job and not owned and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes):
+    # A streamed episode's normal run waits in the database queue only, never the display queue.
+    if (not job and not owned and episode.get('status') != EpisodeStatus.STREAMED
+            and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes)):
         return json_response(out)
 
     place = db.get_pending_queue_place(slug, episode_id)
@@ -1318,7 +1353,9 @@ def reprocess_episode_with_mode(slug, episode_id):
     Modes: reprocess (default; pattern DB + Claude), full (skip the pattern DB), llm (re-run
     detection and re-cut from the saved transcript, #349; needs a transcript), recut (re-cut
     the retained original from the current ad detections and re-time the saved transcript;
-    no transcription or LLM, #422; needs the original audio, saved segments and ad markers).
+    no transcription or LLM, #422; needs the original audio, saved segments and ad markers),
+    streaming (chunked JIT preview of the cut audio, run in the stream lane; 409 when streaming
+    is off, processing is paused or no stream slot is free; the normal run that follows publishes).
     """
     return _reprocess_episode_with_mode(slug, episode_id)
 
@@ -1335,7 +1372,7 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
     mode = data.get('mode', 'reprocess')
 
     if not _mode_allowed(mode, 'single'):
-        return error_response('Invalid mode. Use "reprocess", "full", "llm", or "recut"', 400)
+        return error_response('Invalid mode. Use "reprocess", "full", "llm", "recut", or "streaming"', 400)
     mode_spec = REPROCESS_MODE_SPECS[mode]
 
     episode = db.get_episode(slug, episode_id)
@@ -1388,7 +1425,8 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
 
         started, reason = start_background_processing(
             slug, episode_id, episode_url, episode_title,
-            podcast_name, episode_description, None, episode_published_at
+            podcast_name, episode_description, None, episode_published_at,
+            lane=LANE_STREAM if mode == 'streaming' else None,
         )
 
         if started:
@@ -1404,9 +1442,11 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
         else:
             priority = compute_queue_priority(
                 podcast.get('queue_priority'), episode_published_at, manual=True)
+            # A stream queued by a follower worker is claimed by the leader's stream lane; a lost slot race queues a normal run.
             db.upsert_episode_for_processing(
                 slug, episode_id, episode_url, episode_title,
-                episode_published_at, episode_description, priority=priority
+                episode_published_at, episode_description, priority=priority,
+                lane=LANE_STREAM if mode == 'streaming' and reason == 'queue_only' else None
             )
             get_status_service().queue_episode(slug, episode_id, episode_title, podcast_name)
             logger.info(f"[{slug}:{episode_id}] Queue busy ({reason}), added to processing queue")

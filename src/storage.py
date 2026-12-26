@@ -1656,6 +1656,32 @@ class Storage:
             return False, 0
 
 
+    def delete_stream_files(self, slug: str, episode_id: str) -> int:
+        """Delete the stream preview, its manifest and every sidecar; returns bytes freed."""
+        freed = 0
+        directory = self._validated_episode_leaf(slug, episode_id, f'{episode_id}-stream.mp3').parent
+        for path in directory.glob(f'{episode_id}-stream[.-]*'):
+            try:
+                if path.is_file():
+                    freed += path.stat().st_size
+                    path.unlink()
+            except OSError as e:
+                logger.warning(f"Failed to delete {path}: {e}")
+        return freed
+
+    def list_stream_file_episodes(self) -> dict[tuple[str, str], float]:
+        """(slug, episode_id) of every episode with stream files on disk, mapped to its newest file mtime."""
+        found: dict[tuple[str, str], float] = {}
+        for episodes_dir in self.podcasts_dir.glob('*/episodes'):
+            for path in episodes_dir.glob('*-stream[.-]*'):
+                try:
+                    mtime = path.stat().st_mtime
+                except OSError:
+                    continue
+                key = (episodes_dir.parent.name, path.name.split('-stream', 1)[0])
+                found[key] = max(found.get(key, 0.0), mtime)
+        return found
+
     def cleanup_episode_files(self, slug: str, episode_id: str) -> int:
         """Delete all files for an episode. Returns bytes freed.
 
@@ -1685,6 +1711,7 @@ class Storage:
         if self.delete_peaks_file(slug, episode_id):
             freed += peaks_size
         freed += self.remove_chapter_images(slug, episode_id)
+        freed += self.delete_stream_files(slug, episode_id)
         return freed
 
     def cleanup_podcast_dir(self, slug: str) -> bool:

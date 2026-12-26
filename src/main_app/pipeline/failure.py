@@ -23,6 +23,7 @@ from rate_limit_hold import (
 
 from utils.circuit_breaker import CircuitBreakerOpen
 import run_context
+import streaming_jit
 from utils.constants import (
     EpisodeStatus, REPROCESS_SOURCE_JIT,
 )
@@ -38,7 +39,7 @@ from webhook_service import (
 
 from main_app.pipeline import common, finalize, admission
 from main_app.pipeline import sponsorblock as sb_stage
-from main_app.pipeline.shared import db
+from main_app.pipeline.shared import db, storage
 
 audio_logger = logging.getLogger('podcast.audio')
 
@@ -109,6 +110,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             audio_logger.warning(f"[{slug}:{episode_id}] Failed to clean up GPU memory: {cleanup_err}")
 
     common._publish_status('fail_job', slug, episode_id)
+    streaming_jit.retire_stream(db, slug, episode_id, published=False)
 
     # Provider account change: this run's routes were frozen against a replaced
     # account, so its endpoint and the slot's current key no longer match.
@@ -279,7 +281,12 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
                      extra={'diag': {'errorClass': type(error).__name__,
                                      'disposition': disposition, 'retry': new_retry_count}})
 
-    db.upsert_episode(slug, episode_id, status=new_status,
+    # A failed normal run after a stream keeps the preview servable: back to streamed, same ladder.
+    stored_status = new_status
+    if (new_status == EpisodeStatus.FAILED.value
+            and streaming_jit.keeps_preview(storage, db, slug, episode_id)):
+        stored_status = EpisodeStatus.STREAMED.value
+    db.upsert_episode(slug, episode_id, status=stored_status,
         retry_count=new_retry_count, error_message=error_text,
         **({'rate_limited_since': first_rate_limit_stamp} if first_rate_limit_stamp else {}))
 

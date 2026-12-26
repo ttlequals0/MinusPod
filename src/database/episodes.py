@@ -88,6 +88,7 @@ _NO_MARKERS = (None, '', '[]', 'null')
 _STATUS_MATCH_PRIORITY = {
     EpisodeStatus.PROCESSED.value: 2,
     EpisodeStatus.PROCESSING.value: 1,
+    EpisodeStatus.STREAMED.value: 1,
 }
 
 # What a fresh start clears on an episode. Paths that keep part of it (crash resets, cancel,
@@ -602,6 +603,31 @@ class EpisodeMixin:
         )
         row = cursor.fetchone()
         return dict(row) if row else None
+
+    def get_episode_stream_state(self, slug: str, episode_id: str) -> dict | None:
+        """The episode columns the streaming paths read, without transcripts, prompts or markers."""
+        row = self.get_connection().execute(
+            """SELECT e.episode_id, e.status, e.approval_pending_at, e.approved_at, e.retry_count,
+                      e.updated_at, e.passthrough_enabled, e.processed_version, e.processed_file, e.processed_at, e.reprocess_mode,
+                      e.reprocess_source, e.title, e.description, e.original_url, e.artwork_url,
+                      e.published_at, e.original_duration, e.rss_duration
+               FROM episodes e JOIN podcasts p ON e.podcast_id = p.id
+               WHERE p.slug = ? AND e.episode_id = ?""",
+            (slug, episode_id)).fetchone()
+        return dict(row) if row else None
+
+    def bump_episode_retry_count_in(self, conn, slug: str, episode_id: str) -> None:
+        """bump_episode_retry_count inside the caller's transaction."""
+        conn.execute(
+            "UPDATE episodes SET retry_count = COALESCE(retry_count, 0) + 1 "
+            "WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+            (episode_id, slug))
+
+    def bump_episode_retry_count(self, slug: str, episode_id: str) -> None:
+        """Spend one retry atomically, as a failed run does."""
+        conn = self.get_connection()
+        self.bump_episode_retry_count_in(conn, slug, episode_id)
+        conn.commit()
 
     def claim_chapters_regen(self, slug: str, episode_id: str) -> str | None:
         """Stamp a chapter regeneration as in flight and return the stamp that owns
@@ -2174,7 +2200,8 @@ class EpisodeMixin:
 
         for episode_id in episode_ids:
             episode = episodes_by_id.get(episode_id)
-            if not episode or not episode.get('processed_file'):
+            if not episode or not (episode.get('processed_file')
+                                   or episode.get('status') == EpisodeStatus.STREAMED):
                 continue
 
             if keep_original:
@@ -2182,6 +2209,7 @@ class EpisodeMixin:
                     if path.exists():
                         freed_bytes += path.stat().st_size
                 storage.delete_processed_file(slug, episode_id, keep_original=True)
+                freed_bytes += storage.delete_stream_files(slug, episode_id)
             else:
                 freed_bytes += storage.cleanup_episode_files(slug, episode_id)
             ids_to_reset.append(episode_id)
@@ -2191,6 +2219,7 @@ class EpisodeMixin:
             self.detach_pattern_cuts(conn, slug, ids_to_reset)
             conn.commit()
             self.batch_clear_episode_details(slug, ids_to_reset)
+            self.delete_stream_runs(slug, ids_to_reset)
             if keep_original:
                 for episode_id in ids_to_reset:
                     freed_bytes += storage.remove_chapter_images(slug, episode_id)
@@ -2324,6 +2353,14 @@ class EpisodeMixin:
         params = [podcast['id']] + list(episode_ids)
         conn.execute(
             f"DELETE FROM auto_process_queue WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            params
+        )
+        conn.execute(
+            f"DELETE FROM stream_listeners WHERE slug = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            [slug] + list(episode_ids)
+        )
+        conn.execute(
+            f"DELETE FROM stream_runs WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params
         )
         delete_matches_for_episodes(conn, slug, episode_ids)

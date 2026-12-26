@@ -482,7 +482,7 @@ interface ReprocessEpisodeResult {
 export async function reprocessEpisode(
   slug: string,
   episodeId: string,
-  mode: 'reprocess' | 'full' | 'llm' | 'recut' = 'reprocess'
+  mode: 'reprocess' | 'full' | 'llm' | 'recut' | 'streaming' = 'reprocess'
 ): Promise<ReprocessEpisodeResult> {
   return apiRequest<ReprocessEpisodeResult>(
     `/episodes/${slug}/${episodeId}/reprocess`,
@@ -508,7 +508,7 @@ type FeedPatchKey =
   | 'processingMode' | 'cueOnlySafety' | 'skipTranscription' | 'maxEpisodes'
   | 'onlyExposeProcessedEpisodes' | 'requireManualApproval' | 'retentionDaysOverride'
   | 'keepOriginalAudioOverride' | 'audioReplacementSoundOverride' | 'audioMp3StreamCopyOverride'
-  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride'
+  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride' | 'streamJitOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
   | 'segmentCategoryActions' | 'segmentOverrideActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'
