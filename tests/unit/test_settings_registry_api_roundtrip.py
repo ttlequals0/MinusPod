@@ -415,7 +415,8 @@ def test_stream_holds_per_worker_round_trips_and_is_validated(client):
         return client.put(f'{BASE}/ad-detection', data=json.dumps({'streamHoldsPerWorker': value}),
                           content_type='application/json')
 
-    assert client.get(BASE).get_json()['streamHoldsPerWorker'] == {'value': 4, 'isDefault': True}
+    assert client.get(BASE).get_json()['streamHoldsPerWorker'] == {
+        'value': 4, 'isDefault': True, 'min': 1, 'max': 64}
     assert put(12).status_code == 200
     assert client.get(BASE).get_json()['streamHoldsPerWorker']['value'] == 12
     for bad in (0, 65, 'many', None):
