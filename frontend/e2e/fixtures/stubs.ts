@@ -125,6 +125,7 @@ const setupState: SetupState = {
 };
 
 export const settingsPageStubs: Record<string, unknown> = {
+  '/settings/preferences': { preferences: {} },
   '/stats/dashboard': dashboardStats,
   '/episodes/pending-recuts': { count: 0, episodes: [] },
   '/feeds/example-podcast/episodes': { episodes: [], total: 0 },

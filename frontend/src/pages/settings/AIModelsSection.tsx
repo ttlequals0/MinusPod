@@ -9,6 +9,7 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import RefreshModelsButton from './RefreshModelsButton';
 import type { ModelsRefresh } from '../../hooks/useModelsRefresh';
 import ModelSelect from './ModelSelect';
+import { ToggleRow } from './Podcasting20Section';
 import StageProviderSelect, { detectionSlotOptions, inheritedSlotOptions } from './StageProviderSelect';
 import { isSystemOneRoute } from './systemoneWarnings';
 import { pricingOverrideKey } from './modelPricing';
@@ -27,6 +28,8 @@ export interface ReviewStageControls {
   catalog: ModelCatalog;
   onProviderChange: (slot: string) => void;
   onModelChange: (model: string) => void;
+  calibrationOnChange: boolean;
+  onCalibrationOnChangeChange: (enabled: boolean) => void;
   primaryIsSystemOne: boolean;
   secondaryIsSystemOne: boolean;
 }
@@ -270,7 +273,7 @@ function ReviewStageRow({ review, secondaryProviderEnabled, llmEnabled }: {
             : <>Ad reviewer is off. <Link to="#ad-reviewer" className={`${touchTarget} text-primary hover:underline ${focusRing}`}>Open Ad reviewer</Link> to turn it on.</>}
         </p>
       )}
-      <LlmGate disabled={!llmEnabled || locked} id="review-stage" describedBy={locked ? reasonId : undefined}>
+      <LlmGate disabled={!llmEnabled || locked} id="review-stage" describedBy={locked ? reasonId : undefined} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
           <StageProviderSelect
             id="reviewProvider"
@@ -292,10 +295,17 @@ function ReviewStageRow({ review, secondaryProviderEnabled, llmEnabled }: {
             disabled={sameAsPass}
             description={sameAsPass
               ? 'Ignored while the provider is "Same as pass": the model comes from the pass too.'
-              : '"Same as pass model" reuses each pass\'s own model for its review. Pick a specific model to use one for both passes.'}
+              : '"Same as pass model" reviews each pass with its own model. A specific model reviews both.'}
             aligned
           />
         </div>
+        <ToggleRow
+          checked={review.calibrationOnChange}
+          onChange={review.onCalibrationOnChangeChange}
+          label="Self-test the reviewer when its model changes"
+        >
+          Each run makes 8 LLM calls.
+        </ToggleRow>
       </LlmGate>
     </div>
   );

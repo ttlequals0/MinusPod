@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
-import { useLocalStorageState } from './useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
+import { apiRequest } from '../api/client';
 
 interface PlayerChapter {
   startTime: number;
@@ -7,7 +8,6 @@ interface PlayerChapter {
 }
 
 const SPEED_PRESETS = [1, 1.25, 1.5, 1.75, 2, 0.8] as const;
-export const RATE_STORAGE_KEY = 'minuspod.playbackRate';
 export const SKIP_BACK_SECONDS = 15;
 export const SKIP_FORWARD_SECONDS = 30;
 const NO_CHAPTERS: PlayerChapter[] = [];
@@ -59,35 +59,32 @@ export function parseChapters(json: unknown): PlayerChapter[] {
     .sort((a, b) => a.startTime - b.startTime);
 }
 
-export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, chaptersUrl?: string) {
+export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, chaptersPath?: string) {
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [storedRate, setStoredRate] = useLocalStorageState<number>(RATE_STORAGE_KEY, 1);
+  const [storedRate, setStoredRate] = useUiPref('playbackRate');
   const rate = validRate(storedRate);
   const [loaded, setLoaded] = useState<{ url: string; list: PlayerChapter[]; failed?: boolean } | null>(null);
   const [chapterAttempt, setChapterAttempt] = useState(0);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!chaptersUrl) return;
+    if (!chaptersPath) return;
     const ctrl = new AbortController();
-    fetch(chaptersUrl, { credentials: 'include', signal: ctrl.signal })
-      .then((r) => {
-        if (!r.ok) throw new Error('Could not load chapters.');
-        return r.json().catch((err) => { console.warn('chapters response was not JSON'); throw err; });
-      })
-      .then((json) => setLoaded({ url: chaptersUrl, list: parseChapters(json) }))
-      .catch(() => {
-        if (!ctrl.signal.aborted) setLoaded({ url: chaptersUrl, list: [], failed: true });
+    apiRequest<unknown>(chaptersPath, { signal: ctrl.signal, retry: false })
+      .then((json) => setLoaded({ url: chaptersPath, list: parseChapters(json) }))
+      .catch((err) => {
+        if (err instanceof SyntaxError) console.warn('chapters response was not JSON');
+        if (!ctrl.signal.aborted) setLoaded({ url: chaptersPath, list: [], failed: true });
       });
     return () => ctrl.abort();
-  }, [chaptersUrl, chapterAttempt]);
+  }, [chaptersPath, chapterAttempt]);
 
-  const chapters = loaded && loaded.url === chaptersUrl ? loaded.list : NO_CHAPTERS;
+  const chapters = loaded && loaded.url === chaptersPath ? loaded.list : NO_CHAPTERS;
 
   const readDuration = () => {
     const d = audioRef.current?.duration ?? 0;
@@ -153,7 +150,7 @@ export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, c
     rate,
     chapters,
     chapterIndex,
-    chaptersFailed: loaded?.url === chaptersUrl && !!loaded?.failed,
+    chaptersFailed: loaded?.url === chaptersPath && !!loaded?.failed,
     retryChapters: () => { setLoaded(null); setChapterAttempt((n) => n + 1); },
     chapterTitle,
     prevTarget,

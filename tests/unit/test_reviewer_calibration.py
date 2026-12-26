@@ -26,6 +26,9 @@ from tools.reviewer_calibration import (  # noqa: E402
 )
 from tests.unit.reviewer_test_utils import _resp  # noqa: E402
 
+_LEAKY_KEY = 'sk-test-' + '1234567890abcdef'
+_LEAKY_URL = 'https://user:' + 'secret@example.com/v1?api_key=' + _LEAKY_KEY
+
 
 def _build_db():
     db = Database()
@@ -251,9 +254,28 @@ def test_trigger_calibration_swallows_a_failing_run(calibration_runs, monkeypatc
     assert thread is not None
     thread.join(timeout=5)
 
-    # Failure never blocks/raises and never writes a stale/partial result.
-    assert db.get_setting('reviewer_calibration_last') is None
+    # Failure never raises; it stores an error record without a partial result.
+    stored = json.loads(db.get_setting('reviewer_calibration_last'))
+    assert stored['error'] == 'RuntimeError: llm unreachable'
+    assert stored['revision'] == calibration_revision()
+    assert 'agreement' not in stored and 'cases' not in stored
     assert calib_mod._CALIBRATION_STATE['running'] is False
+
+
+def test_trigger_calibration_redacts_secrets_in_a_failure(calibration_runs, monkeypatch):
+    db = _build_db()
+    db.clear_setting('reviewer_calibration_last')
+
+    def _boom(**kw):
+        raise RuntimeError(f'call to {_LEAKY_URL} failed')
+
+    monkeypatch.setattr(calib_mod, 'run_calibration', _boom)
+    thread = trigger_reviewer_calibration(db, 'a-stale-revision')
+    thread.join(timeout=5)
+
+    raw = db.get_setting('reviewer_calibration_last')
+    assert 'RuntimeError' in raw
+    assert 'secret' not in raw and _LEAKY_KEY not in raw
 
 
 def test_reviewer_calibration_on_change_defaults_true():

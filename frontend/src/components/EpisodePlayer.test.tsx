@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EpisodePlayer from './EpisodePlayer';
-import { RATE_STORAGE_KEY } from '../hooks/useEpisodePlayer';
+vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
+import { getUiPrefs, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
 
 const CHAPTERS = {
   version: '1.2.0',
@@ -11,6 +12,13 @@ const CHAPTERS = {
     { startTime: 250, title: 'Wrap up' },
   ],
 };
+
+const jsonResponse = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  headers: new Headers({ 'content-type': 'application/json+chapters' }),
+  json: () => Promise.resolve(body),
+});
 
 let paused = true;
 let play: ReturnType<typeof vi.spyOn>;
@@ -36,6 +44,7 @@ function ready(container: HTMLElement, at = 0) {
 beforeEach(() => {
   paused = true;
   localStorage.clear();
+  reloadUiPrefsFromStorage();
   play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     paused = false;
     fireEvent.play(this);
@@ -45,7 +54,7 @@ beforeEach(() => {
     paused = true;
     fireEvent.pause(this);
   });
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(CHAPTERS) }));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(CHAPTERS)));
 });
 
 afterEach(() => {
@@ -61,8 +70,14 @@ describe('EpisodePlayer', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('loads chapters through the API route', async () => {
+    render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(vi.mocked(fetch).mock.calls[0][0]).toMatch(/\/api\/v1\/feeds\/example-podcast\/episodes\/a1b2c3d4e5f6\/chapters$/);
+  });
+
   it('shows the current chapter title and clock', async () => {
-    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     await screen.findByText('Intro');
     ready(container, 125);
     expect(screen.getByText('Middle part')).toBeTruthy();
@@ -100,7 +115,7 @@ describe('EpisodePlayer', () => {
     fireEvent.click(speed());
     expect(speed().textContent).toContain('1.25x');
     expect(audio.playbackRate).toBe(1.25);
-    expect(localStorage.getItem(RATE_STORAGE_KEY)).toBe('1.25');
+    expect(getUiPrefs().playbackRate).toBe(1.25);
     for (let i = 0; i < 4; i++) fireEvent.click(speed());
     expect(speed().textContent).toContain('0.8x');
     fireEvent.click(speed());
@@ -108,14 +123,14 @@ describe('EpisodePlayer', () => {
   });
 
   it('starts at the stored speed', () => {
-    localStorage.setItem(RATE_STORAGE_KEY, '2');
+    setUiPref('playbackRate', 2);
     render(<EpisodePlayer src="/a.mp3" />);
     expect(screen.getByRole('button', { name: 'Playback speed 2x' })).toBeTruthy();
   });
 
   it('shows no chapter title before the first chapter and offers only next', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ chapters: [{ startTime: 10, title: 'First' }] }) }));
-    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ chapters: [{ startTime: 10, title: 'First' }] })));
+    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     const next = await screen.findByRole('button', { name: 'Next chapter' });
     ready(container, 2);
     expect(screen.queryByText('First')).toBeNull();
@@ -125,8 +140,8 @@ describe('EpisodePlayer', () => {
 
   it('warns once when the chapters response is not JSON', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.reject(new Error('bad')) }));
-    render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ...jsonResponse({}), json: () => Promise.reject(new SyntaxError('bad')) }));
+    render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     await waitFor(() => expect(warn).toHaveBeenCalledWith('chapters response was not JSON'));
     expect(screen.queryByRole('button', { name: 'Next chapter' })).toBeNull();
   });
@@ -141,7 +156,7 @@ describe('EpisodePlayer', () => {
   });
 
   it('navigates chapters with the 3 s rule and disables at the ends', async () => {
-    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     await screen.findByText('Intro');
     const audio = ready(container, 1);
     const prev = screen.getByRole('button', { name: 'Previous chapter' }) as HTMLButtonElement;
@@ -198,7 +213,7 @@ describe('EpisodePlayer', () => {
 
   it('keeps playing without chapters when the fetch fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
-    render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Next chapter' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
@@ -245,8 +260,8 @@ describe('EpisodePlayer', () => {
   });
 
   it('retries chapter failures without replacing the audio player', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue({ ok: true, json: () => Promise.resolve(CHAPTERS) }));
-    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(jsonResponse(CHAPTERS)));
+    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     const audio = ready(container, 125);
     fireEvent.click(await screen.findByRole('button', { name: 'Retry chapters' }));
     expect(await screen.findByText('Middle part')).toBeTruthy();
@@ -280,7 +295,7 @@ describe('EpisodePlayer', () => {
   });
 
   it('opens the chapter list popover, seeks to a selected chapter, and closes on Escape', async () => {
-    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersUrl="/c.json" />);
+    const { container } = render(<EpisodePlayer src="/a.mp3" chaptersPath="/feeds/example-podcast/episodes/a1b2c3d4e5f6/chapters" />);
     await screen.findByText('Intro');
     const audio = ready(container, 10);
     const trigger = screen.getByRole('button', { name: 'Intro' });

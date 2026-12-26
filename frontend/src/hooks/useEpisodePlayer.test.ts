@@ -11,7 +11,6 @@ const chapters = [
 
 afterEach(() => {
   vi.restoreAllMocks();
-  localStorage.clear();
 });
 
 describe('nextRate', () => {

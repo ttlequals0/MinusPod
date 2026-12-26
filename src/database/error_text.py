@@ -6,6 +6,8 @@ from utils.http import redact_log_text, redact_stored_text
 FAILOVER_STATE_PREFIX = 'failover_state:'
 FAILOVER_PROBE_PREFIX = 'failover_probe:'
 NODE_HEALTH_KEY = 'podping_node_health'
+CALIBRATION_KEY = 'reviewer_calibration_last'
+JOBS_STATE_KEY = 'system_jobs_state'
 _ERROR_SETTING_SUFFIX = '_last_error'
 _SETTING_TABLES = ('settings', 'system_settings')
 STATS_ERROR_FIELDS = ('error', 'chapters_degraded_reason')
@@ -86,6 +88,10 @@ def redact_setting_value(key: str, value):
         return redact_json_fields(value, ('detail',))
     if key == NODE_HEALTH_KEY:
         return redact_json_fields(value, ('last_failure_reason',))
+    if key == CALIBRATION_KEY:
+        return redact_json_fields(value, ('error',))
+    if key == JOBS_STATE_KEY:
+        return redact_json_fields(value, ('lastDetail',))
     return value
 
 
@@ -107,6 +113,10 @@ def redaction_units():
                   "key LIKE ? ESCAPE '\\'", ('failover\\_probe:%',)))
     units.append(('setting:node_health', 'settings', 'value',
                   lambda v: redact_json_fields(v, ('last_failure_reason',)), 'key = ?', (NODE_HEALTH_KEY,)))
+    units.append(('setting:reviewer_calibration', 'settings', 'value',
+                  lambda v: redact_json_fields(v, ('error',)), 'key = ?', (CALIBRATION_KEY,)))
+    units.append(('setting:system_jobs_state', 'settings', 'value',
+                  lambda v: redact_json_fields(v, ('lastDetail',)), 'key = ?', (JOBS_STATE_KEY,)))
     units += [(f'json:{table}.{column}', table, column, redact_json_error, '1', ())
               for table, column in STORED_ERROR_JSON_COLUMNS]
     units.append(('json:processing_history.processing_stats_json', 'processing_history', 'processing_stats_json',

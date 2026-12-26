@@ -14,7 +14,7 @@ import { sponsorBlockLabel } from '../utils/sponsorBlock';
 import { formatElapsed, formatTime } from '../utils/format';
 import { focusRing } from './fieldStyles';
 import { btnBase, btnSecondary } from './buttonStyles';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
+import { useUiPref } from '../utils/uiPrefs';
 import { badgeBase, tint } from './badgeStyles';
 import { RetryHoldButton } from './AdSieveWriteNotice';
 
@@ -224,7 +224,6 @@ function jobElapsed(job: ProcessingJob, now: number, receivedAt: number): number
   return job.elapsed + (now - receivedAt) / 1000;
 }
 
-const PATTERN_HOLD_DISMISSED_KEY = 'patternServerHoldDismissed';
 const STATUS_POLL_MS = 2000;
 const STATUS_RETRY_MAX_MS = 30000;
 
@@ -259,7 +258,7 @@ function GlobalStatusBar() {
   const queryClient = useQueryClient();
 
   // Dismissal is keyed by the hold's start, so a later hold shows again.
-  const [dismissedHold, setDismissedHold] = useLocalStorageState<string>(PATTERN_HOLD_DISMISSED_KEY, '');
+  const [dismissedHold, setDismissedHold] = useUiPref('patternServerHoldDismissed');
 
   const jobs = status?.jobs ?? (status?.currentJob ? [status.currentJob] : []);
 

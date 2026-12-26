@@ -3,6 +3,7 @@
 import copy
 import logging
 import threading
+import time
 from flask import request
 from api import (
     api, limiter, log_request, json_response, error_response,
@@ -745,6 +746,20 @@ def _annotate_queue_admission(db, queued: list[dict], pending_rows: list[dict]) 
             entry['admission'] = dict(idle)
 
 
+def _waiting_extras(db, status, seen):
+    """Display-queue entries not in `seen` (which is extended) and not owned by a queue row or run."""
+    candidates = []
+    for q in status.queued_episodes:
+        key = (q['slug'], q['episode_id'])
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append(q)
+    owned_keys = (set(db.get_episode_job_states([q['episode_id'] for q in candidates]))
+                  if candidates else set())
+    return [q for q in candidates if (q['slug'], q['episode_id']) not in owned_keys]
+
+
 @api.route('/episodes/processing', methods=['GET'])
 @log_request
 def get_processing_episodes():
@@ -827,17 +842,7 @@ def get_processing_episodes():
     # Extras trail the DB backlog at virtual positions pending_total.., so
     # they dedup against the whole backlog, not just this page: `seen` covers
     # the active job and display-queue repeats, the ownership lookup the rest.
-    candidates = []
-    for q in status.queued_episodes:
-        key = (q['slug'], q['episode_id'])
-        if key in seen:
-            continue
-        seen.add(key)
-        candidates.append(q)
-    owned_keys = (set(db.get_episode_job_states([q['episode_id'] for q in candidates]))
-                  if candidates else set())
-    valid_extras = [q for q in candidates
-                    if (q['slug'], q['episode_id']) not in owned_keys]
+    valid_extras = _waiting_extras(db, status, seen)
     start = max(0, offset - pending_total)
     page_extras = valid_extras[start:start + limit - len(pending_rows)]
     for q in page_extras:
@@ -865,6 +870,54 @@ def get_processing_episodes():
         entry['queueTotal'] = queue_total
 
     return json_response(episodes + queued)
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/progress', methods=['GET'])
+@log_request
+def get_episode_progress(slug, episode_id):
+    """One episode's live state: processing, queued or idle, with the job and queue fields that apply."""
+    db = get_database()
+    episode = db.get_episode(slug, episode_id)
+    if not episode:
+        return error_response('Episode not found' if db.get_podcast_row(slug) else 'Feed not found', 404)
+
+    out = {
+        'slug': slug, 'episodeId': episode_id, 'state': 'idle', 'stage': None,
+        'progress': None, 'startedAt': None, 'elapsed': None, 'stageDetail': None,
+        'queuePosition': None, 'queueTotal': None, 'priority': None,
+        'episodeStatus': episode.get('status'),
+    }
+    status = get_status_service().get_status()
+    key = (slug, episode_id)
+    job = next((j for j in status.jobs if (j.slug, j.episode_id) == key), None)
+    owned = None if job else db.get_episode_job_states([episode_id]).get(key)
+    if not job and not owned and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes):
+        return json_response(out)
+
+    place = db.get_pending_queue_place(slug, episode_id)
+    if owned == 'processing' and not place:
+        # A registered or cancel-requested run with no published job yet.
+        out['state'] = 'processing'
+        return json_response(out)
+
+    pending_total = place['total'] if place else db.count_pending_queued_episodes()
+    # Display-queue extras trail the DB backlog, as in get_processing_episodes.
+    extras = [(q['slug'], q['episode_id'])
+              for q in _waiting_extras(db, status, {(j.slug, j.episode_id) for j in status.jobs})]
+
+    if job:
+        out.update(
+            state='processing', stage=job.stage, progress=job.progress,
+            startedAt=epoch_to_iso(job.started_at),
+            elapsed=max(0.0, time.time() - job.started_at), stageDetail=job.stage_detail,
+            queueTotal=pending_total + len(extras))
+    elif place:
+        out.update(state='queued', priority=place['priority'], queuePosition=place['position'],
+                   queueTotal=pending_total + len(extras))
+    elif key in extras:
+        out.update(state='queued', queuePosition=pending_total + extras.index(key) + 1,
+                   queueTotal=pending_total + len(extras))
+    return json_response(out)
 
 
 def _request_run_cancel(db, status_service, slug, episode_id):
@@ -951,6 +1004,22 @@ def cancel_episode_processing(slug, episode_id):
     })
 
 
+_BULK_PRIORITY_MAX_ITEMS = 500
+
+
+def _queue_priority_change(data: dict):
+    """(priority, delta, problem) from a body holding exactly one in-range integer of the two."""
+    priority, delta = data.get('priority'), data.get('delta')
+    if (priority is None) == (delta is None):
+        return None, None, 'Provide exactly one of priority or delta'
+    given = priority if delta is None else delta
+    if not isinstance(given, int) or isinstance(given, bool):
+        return None, None, 'priority and delta must be integers'
+    if not QUEUE_PRIORITY_MIN <= given <= QUEUE_PRIORITY_MAX:
+        return None, None, f'Value must be between {QUEUE_PRIORITY_MIN} and {QUEUE_PRIORITY_MAX}'
+    return priority, delta, None
+
+
 @api.route('/feeds/<slug>/episodes/<episode_id>/queue-priority', methods=['POST'])
 @log_request
 def set_episode_queue_priority(slug, episode_id):
@@ -964,15 +1033,9 @@ def set_episode_queue_priority(slug, episode_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return error_response('Body must be a JSON object', 400)
-    priority, delta = data.get('priority'), data.get('delta')
-    if (priority is None) == (delta is None):
-        return error_response('Provide exactly one of priority or delta', 400)
-    given = priority if delta is None else delta
-    if not isinstance(given, int) or isinstance(given, bool):
-        return error_response('priority and delta must be integers', 400)
-    if not QUEUE_PRIORITY_MIN <= given <= QUEUE_PRIORITY_MAX:
-        return error_response(
-            f'Value must be between {QUEUE_PRIORITY_MIN} and {QUEUE_PRIORITY_MAX}', 400)
+    priority, delta, problem = _queue_priority_change(data)
+    if problem:
+        return error_response(problem, 400)
 
     db = get_database()
     if not db.get_podcast_row(slug):
@@ -987,6 +1050,38 @@ def set_episode_queue_priority(slug, episode_id):
         'slug': slug,
         'priority': stored,
     })
+
+
+@api.route('/episodes/processing/queue-priority', methods=['POST'])
+@log_request
+def set_queue_priority_bulk():
+    """Set or nudge the priority of many queued episodes in one transaction.
+
+    Body: {"items": [{"slug", "episodeId"}], "priority": int | "delta": int}; the value rules match the single route.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response('Body must be a JSON object', 400)
+    items = data.get('items')
+    if not isinstance(items, list) or not 1 <= len(items) <= _BULK_PRIORITY_MAX_ITEMS:
+        return error_response(f'items must be a list of 1 to {_BULK_PRIORITY_MAX_ITEMS} objects', 400)
+    pairs: list[tuple[str, str]] = []
+    for item in items:
+        if (not isinstance(item, dict) or not isinstance(item.get('slug'), str)
+                or not isinstance(item.get('episodeId'), str)):
+            return error_response('Each item needs a string slug and episodeId', 400)
+        pairs.append((item['slug'], item['episodeId']))
+    pairs = list(dict.fromkeys(pairs))
+    priority, delta, problem = _queue_priority_change(data)
+    if problem:
+        return error_response(problem, 400)
+
+    stored = get_database().set_queue_rows_priority(pairs, priority=priority, delta=delta)
+    updated = [{'slug': s, 'episodeId': e, 'priority': stored[(s, e)]}
+               for s, e in pairs if stored[(s, e)] is not None]
+    not_queued = [{'slug': s, 'episodeId': e} for s, e in pairs if stored[(s, e)] is None]
+    logger.info(f"Bulk queue priority: {len(updated)} updated, {len(not_queued)} not queued")
+    return json_response({'updated': updated, 'notQueued': not_queued})
 
 
 def _recut_handled_by_own_run(row) -> bool:

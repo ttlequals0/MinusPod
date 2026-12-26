@@ -13,6 +13,7 @@ vi.mock('../api/settings', () => ({
   getHealth: () => new Promise(() => {}),
   getChangelog: () => new Promise(() => {}),
 }));
+vi.mock('../api/preferences', () => ({ getUiPreferences: () => new Promise(() => {}), putUiPreferences: vi.fn() }));
 vi.mock('../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: vi.fn() }) }));
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ isPasswordSet: false, isAuthenticated: true, logout: vi.fn() }),

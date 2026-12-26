@@ -1,13 +1,16 @@
 """Audio, peaks and transcript routes."""
 
+import json
 import time
 
-from flask import request, send_file, abort
+from flask import Response, request, send_file, abort
 from werkzeug.utils import secure_filename
 from api import (
     api, log_request, json_response, error_response, retry_after_response,
     get_database, get_storage, extract_transcript_segment, _resolve_original_audio,
 )
+from ad_chapters import served_chapters_body
+from storage import is_chapter_image_filename
 from utils.audio import get_audio_duration
 import audio_peaks
 from audio_peaks import PeaksError
@@ -103,10 +106,19 @@ def _wants_download():
     return request.args.get('download') == '1'
 
 
-def _download_name(title, episode_id, suffix):
-    """`<Title_words>-<suffix>.mp3`, title capped so the name stays under
+def _download_name(title, episode_id, suffix, ext='mp3'):
+    """`<Title_words>-<suffix>.<ext>`, title capped so the name stays under
     filesystem limits; falls back to the episode id."""
-    return f"{secure_filename(title or '')[:120] or episode_id}-{suffix}.mp3"
+    return f"{secure_filename(title or '')[:120] or episode_id}-{suffix}.{ext}"
+
+
+def _attach(response, slug, episode_id, suffix, ext):
+    """Mark the response as a titled download when ?download=1 is set."""
+    if _wants_download():
+        episode = get_database().get_episode(slug, episode_id)
+        name = _download_name((episode or {}).get('title'), episode_id, suffix, ext)
+        response.headers['Content-Disposition'] = f'attachment; filename={name}'
+    return response
 
 
 def _audio_response(path, download_name=None):
@@ -151,6 +163,47 @@ def serve_processed_audio(slug, episode_id):
         return error_response('Processed audio not available for this episode', 404)
     name = _download_name(episode.get('title'), episode_id, 'cut') if _wants_download() else None
     return _audio_response(path, name)
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/chapters', methods=['GET'])
+@log_request
+def serve_chapters(slug, episode_id):
+    """Podcasting 2.0 chapters JSON; local chapter images point at the API image route."""
+    chapters = get_storage().get_chapters_json(slug, episode_id)
+    if not chapters:
+        return error_response('Chapters not found', 404)
+    image_base = f'/api/v1/feeds/{slug}/episodes/{episode_id}/chapter-images/'
+    body = served_chapters_body(chapters, slug, episode_id, lambda _path, name: image_base + name)
+    response = Response(json.dumps(body), mimetype='application/json+chapters')
+    response.headers['Cache-Control'] = 'private, no-cache'
+    return _attach(response, slug, episode_id, 'chapters', 'json')
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/transcript.vtt', methods=['GET'])
+@log_request
+def serve_transcript_vtt(slug, episode_id):
+    """WebVTT transcript for an episode."""
+    vtt = get_storage().get_transcript_vtt(slug, episode_id)
+    if not vtt:
+        return error_response('Transcript not found', 404)
+    response = Response(vtt, mimetype='text/vtt')
+    response.headers['Cache-Control'] = 'private, no-cache'
+    return _attach(response, slug, episode_id, 'transcript', 'vtt')
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/chapter-images/<filename>', methods=['GET'])
+@log_request
+def serve_chapter_image(slug, episode_id, filename):
+    """A local JPEG/PNG extracted from an embedded chapter."""
+    result = None if not is_chapter_image_filename(filename) else get_storage().get_chapter_image(
+        slug, episode_id, filename)
+    if not result:
+        return error_response('Chapter image not found', 404)
+    image_data, content_type = result
+    response = Response(image_data, mimetype=content_type)
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Content-Security-Policy'] = "default-src 'none'"
+    return response
 
 
 def _peaks_pending_response():

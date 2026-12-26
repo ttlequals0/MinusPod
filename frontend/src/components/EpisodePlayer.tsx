@@ -13,7 +13,7 @@ import { DemoDisabled } from './DemoDisabled';
 
 interface EpisodePlayerProps {
   src: string | null;
-  chaptersUrl?: string;
+  chaptersPath?: string;
   timeSaved?: number;
   originalDuration?: number;
 }
@@ -32,12 +32,12 @@ function RetryNote({ message, label, onRetry }: { message: string; label: string
   );
 }
 
-export default function EpisodePlayer({ src, chaptersUrl, timeSaved, originalDuration }: EpisodePlayerProps) {
+export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDuration }: EpisodePlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const chapterMenuRef = useRef<HTMLDivElement>(null);
   const chapterTriggerRef = useRef<HTMLButtonElement>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
-  const p = useEpisodePlayer(audioRef, chaptersUrl);
+  const p = useEpisodePlayer(audioRef, chaptersPath);
   const hasChapters = p.chapters.length > 0;
   const noAudio = src === null;
   const canSeek = !noAudio && p.duration > 0 && !p.error;

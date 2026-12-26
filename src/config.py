@@ -3094,10 +3094,7 @@ def _validate_parallel_windows(value: str) -> bool:
 
 
 def _validate_failed_window_ratio(value: str) -> bool:
-    try:
-        return 0.0 <= float(value) <= 1.0
-    except (ValueError, TypeError):
-        return False
+    return SETTING_CONSTRAINTS['ad_detection_max_failed_window_ratio'].stored_valid(value)
 
 
 def _validate_reviewer_parallel(value: str) -> bool:
@@ -3269,6 +3266,10 @@ SETTING_CONSTRAINTS = {
     'tail_retranscribe_max_seconds': SettingConstraint('float', 0.0, 7200.0),
     'whisper_device': SettingConstraint('choice', options=WHISPER_DEVICE_CHOICES),
     'reviewer_audio_enabled': SettingConstraint('bool'),
+    'volume_threshold_db': SettingConstraint('float', 0.5, 24.0),
+    'transition_threshold_db': SettingConstraint('float', 0.5, 24.0),
+    'ad_detection_max_failed_window_ratio': SettingConstraint('float', 0.0, 1.0),
+    'reviewer_calibration_on_change': SettingConstraint('bool'),
     'reviewer_audio_padding_seconds': SettingConstraint(
         'int', REVIEWER_AUDIO_PADDING_MIN, REVIEWER_AUDIO_PADDING_MAX),
 }

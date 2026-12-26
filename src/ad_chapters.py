@@ -9,6 +9,7 @@ from config import (
     resolve_chapters_mode,
 )
 from database.settings import registry_current_value, registry_default
+from storage import is_chapter_image_filename
 from utils.time import adjust_timestamp
 
 # Keys the merge adds for its own bookkeeping; never served or embedded.
@@ -93,6 +94,20 @@ def public_chapters(entries, *, for_embedding=False) -> list[dict]:
     return [{k: v for k, v in ch.items()
              if k not in INTERNAL_CHAPTER_KEYS or (for_embedding and k == '_id3_id')}
             for ch in (entries or []) if not ch.get('hidden') or (for_embedding and ch.get('_id3_id'))]
+
+
+def served_chapters_body(chapters, slug, episode_id, image_url) -> dict:
+    """Chapters JSON body for serving; image_url(local_path, filename) rewrites each local chapter image."""
+    prefix = f'/episodes/{slug}/{episode_id}/chapter-images/'
+    entries = public_chapters(chapters.get('chapters'))
+    for chapter in entries:
+        image = chapter.get('img')
+        if (isinstance(image, str) and image.startswith(prefix)
+                and is_chapter_image_filename(image[len(prefix):])):
+            chapter['img'] = image_url(image, image[len(prefix):])
+    body = {key: value for key, value in chapters.items() if key != ID3_CHAPTER_SOURCE_KEY}
+    body['chapters'] = entries
+    return body
 
 
 def _marker_confidence(marker) -> float:

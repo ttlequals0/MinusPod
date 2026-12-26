@@ -45,3 +45,10 @@ def test_every_registered_route_is_in_the_spec():
 def test_every_spec_operation_has_a_route():
     missing = sorted(_spec_ops() - _registered() - SPEC_ONLY)
     assert not missing, f'openapi.yaml operations with no registered route: {missing}'
+
+
+def test_every_spec_head_has_a_get_route():
+    heads = {_norm(p) for p, item in SPEC['paths'].items() if 'head' in item}
+    gets = {p for m, p in _registered() | SPEC_ONLY if m == 'get'}
+    missing = sorted(heads - gets)
+    assert not missing, f'spec HEAD operations with no GET route: {missing}'

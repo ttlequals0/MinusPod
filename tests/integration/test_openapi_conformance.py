@@ -82,6 +82,7 @@ GET_ROUTES = [
     ('/feeds/{slug}/cue-candidate-dismissals', ''),
     ('/feeds/{slug}/cue-detections/advisory', ''),
     ('/feeds/{slug}/cue-templates', ''),
+    ('/feeds/{slug}/episodes/{episode_id}/progress', ''),
     ('/feeds/{slug}/episodes/{episode_id}/transcript', ''),
     ('/feeds/{slug}/episodes/{episode_id}/original-transcript', ''),
     ('/feeds/{slug}/episodes/{episode_id}/original-segments', ''),
@@ -148,6 +149,7 @@ GET_ROUTES = [
     ('/settings/update-check', ''),
     ('/settings/youtube', ''),
     ('/settings/gpodder', ''),
+    ('/settings/preferences', ''),
     ('/settings/audiobookshelf', ''),
     ('/settings/culvert', ''),
     ('/youtube/search', 'q=example'),
@@ -167,6 +169,7 @@ GET_ROUTES = [
     ('/system/token-usage', ''),
     ('/system/model-pricing', ''),
     ('/system/queue', ''),
+    ('/system/jobs', ''),
     ('/podping/hosts', ''),
     ('/podping/nodes', ''),
     ('/community-patterns/sync-status', ''),
@@ -314,7 +317,8 @@ MUTATIONS = [
 ]
 
 # GET carries read-only fields (enabled, nextSyncAt) that PUT refuses; its PUT is covered in test_community_sync_settings_routes.
-ECHO_EXCLUDED = {'/settings/community-sync'}
+# GET wraps the keys in `preferences`; PUT takes them bare (test_ui_preferences_api).
+ECHO_EXCLUDED = {'/settings/community-sync', '/settings/preferences'}
 
 ECHO_PUTS = [p for p in _spec_paths_with_json_200('get', '/settings')
              if p not in ECHO_EXCLUDED and p in _spec_paths_with_json_200('put', '/settings')]

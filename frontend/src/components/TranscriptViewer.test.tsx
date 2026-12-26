@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getUiPrefs, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -9,6 +10,7 @@ import { ApiError } from '../api/client';
 const mockOriginal = vi.fn();
 const mockFinal = vi.fn();
 const mockOriginalTranscript = vi.fn();
+vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
 vi.mock('../api/feeds', () => ({
   getOriginalSegments: (...a: unknown[]) => mockOriginal(...a),
   getFinalSegments: (...a: unknown[]) => mockFinal(...a),
@@ -38,7 +40,9 @@ function renderViewer(ep: EpisodeDetail = episode) {
 describe('TranscriptViewer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.setItem('minuspod.transcript.view', 'lines');
+    localStorage.clear();
+    reloadUiPrefsFromStorage();
+    setUiPref('transcriptView', 'lines');
     mockOriginal.mockResolvedValue({ episodeId: 'a1b2c3d4e5f6', segments: SEGS });
     mockFinal.mockResolvedValue({ episodeId: 'a1b2c3d4e5f6', segments: [SEGS[0], SEGS[2]] });
   });
@@ -149,6 +153,7 @@ describe('TranscriptViewer paragraphs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    reloadUiPrefsFromStorage();
     mockOriginal.mockResolvedValue({ episodeId: 'a1b2c3d4e5f6', segments: PSEGS });
   });
 
@@ -169,14 +174,14 @@ describe('TranscriptViewer paragraphs', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Lines' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(PSEGS.length);
     expect(screen.getByText('0:00 - 0:02')).toBeTruthy();
-    expect(localStorage.getItem('minuspod.transcript.view')).toBe('lines');
+    expect(getUiPrefs().transcriptView).toBe('lines');
     await userEvent.click(screen.getByRole('button', { name: 'Paragraphs' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
-    expect(localStorage.getItem('minuspod.transcript.view')).toBe('paragraphs');
+    expect(getUiPrefs().transcriptView).toBe('paragraphs');
   });
 
   it('restores a stored Lines choice', async () => {
-    localStorage.setItem('minuspod.transcript.view', 'lines');
+    setUiPref('transcriptView', 'lines');
     renderViewer(adEpisode);
     await waitFor(() => screen.getByText('Welcome to the show.'));
     expect(screen.getAllByRole('listitem')).toHaveLength(PSEGS.length);
@@ -233,7 +238,8 @@ describe('TranscriptViewer search context and navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    localStorage.setItem('minuspod.transcript.view', 'lines');
+    reloadUiPrefsFromStorage();
+    setUiPref('transcriptView', 'lines');
     mockOriginal.mockResolvedValue({ episodeId: 'a1b2c3d4e5f6', segments: CSEGS });
     Element.prototype.scrollIntoView = scroll;
   });
@@ -246,7 +252,7 @@ describe('TranscriptViewer search context and navigation', () => {
     expect(document.querySelector('[aria-describedby="transcript-context-hint"]')).not.toBeNull();
     await userEvent.type(screen.getByLabelText('Search'), 'blog');
     await userEvent.click(screen.getByRole('button', { name: '1' }));
-    expect(localStorage.getItem('minuspod.transcript.context')).toBe('1');
+    expect(getUiPrefs().transcriptContext).toBe(1);
     expect(screen.getByText('Welcome to the show.').className).toContain('text-muted-foreground');
     expect(screen.getAllByText('blog', { selector: 'mark' })).toHaveLength(2);
     expect(screen.getByText(/Our/).className).not.toContain('text-muted-foreground');
@@ -255,8 +261,8 @@ describe('TranscriptViewer search context and navigation', () => {
   });
 
   it('adds neighbours to paragraphs before grouping', async () => {
-    localStorage.setItem('minuspod.transcript.view', 'paragraphs');
-    localStorage.setItem('minuspod.transcript.context', '1');
+    setUiPref('transcriptView', 'paragraphs');
+    setUiPref('transcriptContext', 1);
     renderViewer();
     await waitFor(() => screen.getByText(/Welcome to the show\./));
     await userEvent.type(screen.getByLabelText('Search'), 'blog');
@@ -299,7 +305,7 @@ describe('TranscriptViewer search context and navigation', () => {
   });
 
   it('counts one match per paragraph row in paragraphs view', async () => {
-    localStorage.setItem('minuspod.transcript.view', 'paragraphs');
+    setUiPref('transcriptView', 'paragraphs');
     mockOriginal.mockResolvedValue({ episodeId: 'a1b2c3d4e5f6', segments: [
       { start: 0, end: 2, text: 'Blog one.' },
       { start: 2, end: 4, text: 'Blog two.' },

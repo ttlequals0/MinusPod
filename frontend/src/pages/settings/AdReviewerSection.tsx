@@ -46,6 +46,7 @@ export interface ReviewerState {
   parallelAds: number;
   audioEnabled: boolean;
   audioPadding: number;
+  calibrationOnChange: boolean;
   updatePatterns: boolean;
   minTrimThreshold: number;
 }

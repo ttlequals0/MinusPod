@@ -3488,6 +3488,21 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
+    head:
+      tags:
+        - Episodes
+      summary: Check the pre-cut (original) audio
+      description: Same parameters and auth as GET, headers only and no body.
+      operationId: headOriginalAudio
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/audio_download'
+      responses:
+        '200':
+          description: Original audio exists (headers only)
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /feeds/{slug}/episodes/{episode_id}/processed.mp3:
     get:
@@ -3510,6 +3525,101 @@ paths:
           description: Processed audio stream
           content:
             audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+    head:
+      tags:
+        - Episodes
+      summary: Check the current cut (ad-free) audio
+      description: Same parameters and auth as GET, headers only and no body.
+      operationId: headProcessedAudio
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/audio_download'
+      responses:
+        '200':
+          description: Processed audio exists (headers only)
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /feeds/{slug}/episodes/{episode_id}/chapters:
+    get:
+      tags:
+        - Episodes
+      summary: Get the episode's Podcasting 2.0 chapters
+      description: |
+        Same chapters the public feed route serves, under session or token
+        auth and with no feed key. Local chapter images point at the
+        chapter-images route below. 404 when the episode has no chapters.
+      operationId: serveEpisodeChapters
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/text_download'
+      responses:
+        '200':
+          description: Chapters document
+          content:
+            application/json+chapters:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /feeds/{slug}/episodes/{episode_id}/transcript.vtt:
+    get:
+      tags:
+        - Episodes
+      summary: Get the episode's WebVTT transcript
+      description: |
+        Same transcript the public feed route serves, under session or token
+        auth and with no feed key. 404 when the episode has no VTT transcript.
+      operationId: serveEpisodeTranscriptVtt
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/text_download'
+      responses:
+        '200':
+          description: WebVTT transcript
+          content:
+            text/vtt:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /feeds/{slug}/episodes/{episode_id}/chapter-images/{filename}:
+    get:
+      tags:
+        - Episodes
+      summary: Get a local chapter image
+      description: |
+        A JPEG or PNG extracted from an embedded chapter. 404 when the file
+        does not exist or the name is not a stored chapter image name.
+      operationId: serveEpisodeChapterImage
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chapter image
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
               schema:
                 type: string
                 format: binary
@@ -3585,6 +3695,83 @@ paths:
             given, or the value is not an integer within bounds
         '404':
           description: Feed not found, or the episode has no pending queue row
+
+  /feeds/{slug}/episodes/{episode_id}/progress:
+    get:
+      tags:
+        - Processing
+      summary: Get one episode's processing progress
+      description: >-
+        Live state of a single episode. `state` is `processing` when a job is
+        running for it, `queued` when it has a pending queue row or a waiting
+        display-list entry, and `idle` otherwise. Fields that do not apply to
+        the state are null. `queuePosition` and `queueTotal` use the same
+        counting as the listing of processing episodes.
+      operationId: getEpisodeProgress
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: episode_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Episode progress
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, episodeId, state, stage, progress, startedAt, elapsed, stageDetail, queuePosition, queueTotal, priority, episodeStatus]
+                properties:
+                  slug:
+                    type: string
+                  episodeId:
+                    type: string
+                  state:
+                    type: string
+                    enum: [processing, queued, idle]
+                  stage:
+                    type: [string, 'null']
+                    description: Active pipeline stage (processing only).
+                  progress:
+                    type: [number, 'null']
+                    description: Overall progress, 0 to 100 (processing only).
+                  startedAt:
+                    type: [string, 'null']
+                    format: date-time
+                    description: When the job started (processing only).
+                  elapsed:
+                    type: [number, 'null']
+                    description: Seconds since startedAt (processing only).
+                  stageDetail:
+                    type: [object, 'null']
+                    description: Sub-stage progress of the running stage, when reported.
+                    properties:
+                      processed:
+                        type: number
+                      total:
+                        type: number
+                      unit:
+                        type: string
+                  queuePosition:
+                    type: [integer, 'null']
+                    description: 1-based position in dequeue order (queued only).
+                  queueTotal:
+                    type: [integer, 'null']
+                    description: Full waiting count, excluding active jobs (processing and queued).
+                  priority:
+                    type: [integer, 'null']
+                    description: Dequeue priority of the pending queue row; null for a display-list entry with no row.
+                  episodeStatus:
+                    type: [string, 'null']
+                    description: The episode row's status.
+        '404':
+          description: Feed or episode not found
 
   /feeds/{slug}/episodes/{episode_id}/cancel:
     post:
@@ -4194,6 +4381,84 @@ paths:
                     description: Entries removed from the in-memory waiting display list; a separate count from the durable rows.
         '429':
           $ref: '#/components/responses/RateLimited'
+
+  /episodes/processing/queue-priority:
+    post:
+      tags:
+        - Processing
+      summary: Change the priority of many queued episodes
+      description: >-
+        Applies the same `priority` (absolute) or `delta` (added to each stored
+        value) to every listed episode in one transaction. Exactly one of the
+        two is required; both clamp to [-1000, 1000] like the single-episode
+        route. Duplicate items count once. Items with no pending queue row, or
+        an unknown feed, come back in `notQueued`.
+      operationId: setQueuePriorityBulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [slug, episodeId]
+                    properties:
+                      slug:
+                        type: string
+                      episodeId:
+                        type: string
+                priority:
+                  type: integer
+                  minimum: -1000
+                  maximum: 1000
+                  description: New dequeue priority; higher processes sooner.
+                delta:
+                  type: integer
+                  minimum: -1000
+                  maximum: 1000
+                  description: Amount to add to each stored priority, then clamped.
+      responses:
+        '200':
+          description: Priorities updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated, notQueued]
+                properties:
+                  updated:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        slug:
+                          type: string
+                        episodeId:
+                          type: string
+                        priority:
+                          type: integer
+                          description: The priority now stored, after clamping.
+                  notQueued:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        slug:
+                          type: string
+                        episodeId:
+                          type: string
+        '400':
+          description: >-
+            Body is not a JSON object, items is not a list of 1 to 500 objects
+            with string slug and episodeId, neither or both of priority/delta
+            were given, or the value is not an integer within bounds
 
   /episodes/processing:
     get:
@@ -9832,6 +10097,27 @@ paths:
                   maximum: 0.95
                   description: Minimum confidence threshold to cut an ad from audio. Lower = more aggressive (removes more potential ads), higher = more conservative
                   example: 0.80
+                volumeThresholdDb:
+                  type: number
+                  format: float
+                  minimum: 0.5
+                  maximum: 24
+                  description: Volume change, in dB, that the audio analysis flags as an anomaly (default 3.0). Outside 0.5 to 24 is a 400.
+                transitionThresholdDb:
+                  type: number
+                  format: float
+                  minimum: 0.5
+                  maximum: 24
+                  description: Jump in dB between adjacent frames that the audio analysis flags as a transition (default 3.5). Outside 0.5 to 24 is a 400.
+                adDetectionMaxFailedWindowRatio:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 1
+                  description: Share of a detection pass's windows that may fail before the pass fails (default 0.25). Seeded by AD_DETECTION_MAX_FAILED_WINDOW_RATIO.
+                reviewerCalibrationOnChange:
+                  type: boolean
+                  description: Run the reviewer calibration self-test when the review model changes (default true, 8 LLM calls per run). Seeded by REVIEWER_CALIBRATION_ON_CHANGE.
                 vttTranscriptsEnabled:
                   type: boolean
                   description: Generate a VTT transcript sidecar for each processed episode.
@@ -12009,6 +12295,76 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /system/jobs:
+    get:
+      tags: [System]
+      summary: List background maintenance jobs
+      description: |
+        Every periodic background job with its last run, recorded by the background leader and
+        written at most once per 5 minute maintenance tick. `reviewer_calibration` reports the
+        stored calibration result instead. `requestedAt` is set while a triggered run waits for
+        the leader.
+      operationId: getSystemJobs
+      responses:
+        '200':
+          description: The jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        description: { type: string }
+                        triggerable: { type: boolean }
+                        lastRunAt: { type: [string, 'null'], description: UTC time of the last run, null before the first recorded run }
+                        lastOk: { type: [boolean, 'null'] }
+                        lastDetail: { type: [string, 'null'], description: Short note such as a row count, when the job reports one }
+                        requestedAt: { type: [string, 'null'], description: UTC time a triggered run was requested and has not started yet }
+
+  /system/jobs/{name}/run:
+    post:
+      tags: [System]
+      summary: Run a background job now
+      description: |
+        Triggerable jobs: `stuck_processing_reset`, `failed_queue_retry`, `reviewer_calibration`,
+        `youtube_metadata_backfill` and `community_outbox_drain`. All but `reviewer_calibration`
+        are handed to the background leader, which runs them within seconds; a second request
+        while one is pending changes nothing. `failed_queue_retry` ignores the backoff and the
+        retry window and keeps only the episode retry limit. Rate limited to 6 per minute.
+      operationId: runSystemJob
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202':
+          description: The run was started or requested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  requested: { type: boolean }
+        '404':
+          description: Unknown job name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The job cannot be triggered, or a calibration could not start (LLM provider none, no review route, or a run already in progress)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /system/db-backup/run:
     post:
       summary: Run a scheduled-style DB backup now
@@ -12983,6 +13339,53 @@ paths:
           description: Error "configured" when an ID is already stored, or "provider_crypto_unavailable" when secret encryption is unavailable
         '429':
           $ref: '#/components/responses/RateLimited'
+  /settings/preferences:
+    get:
+      tags:
+        - Settings
+      summary: Get the web UI preferences
+      description: >-
+        Preferences the web UI keeps on the server so they follow the user to another browser:
+        theme, playback rate, transcript view and dashboard layout, and dismissed banners. Every
+        key is returned, with its default when it has not been set.
+      operationId: getUiPreferences
+      responses:
+        '200':
+          description: Effective preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UiPreferencesResponse'
+    put:
+      tags:
+        - Settings
+      summary: Update the web UI preferences
+      description: >-
+        Accepts any subset of the keys. Every value is validated before any is written. null
+        resets a key to its default. Returns 400 naming the key for an unknown key, a wrong type
+        or a value outside the allowed set.
+      operationId: updateUiPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UiPreferences'
+            example:
+              theme: dark
+              playbackRate: 1.5
+      responses:
+        '200':
+          description: Effective preferences after the update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UiPreferencesResponse'
+        '400':
+          description: A key or value is invalid; the error names the key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /settings/gpodder:
     get:
       tags:
@@ -14400,6 +14803,34 @@ paths:
       summary: Get auto-process queue status
       description: Returns the current status of the auto-process queue for new episodes
       operationId: getQueueStatus
+      parameters:
+        - name: state
+          in: query
+          description: >-
+            List only this state's rows in `items`, with `attempts`,
+            `errorMessage` and `updatedAt` on each and `itemsTotal` in the
+            response. Pending rows are in dequeue order, processing rows keep
+            the default order, and failed and completed rows list the most
+            recently updated first. Without it, `items` holds the pending and
+            processing rows capped at 100 and `offset` and `limit` are ignored.
+          schema:
+            type: string
+            enum: [pending, processing, failed, completed]
+        - name: offset
+          in: query
+          description: Rows to skip within the state (0-based). Used with `state`.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          description: Maximum rows to return within the state. Used with `state`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         '200':
           description: Queue status
@@ -14445,6 +14876,24 @@ paths:
                           description: Higher runs first; feed base (10/0/-10) plus manual (+20) and fresh-episode (+5) boosts
                         createdAt:
                           type: string
+                        attempts:
+                          type: integer
+                          description: Present with `state`.
+                        errorMessage:
+                          type: [string, 'null']
+                          description: Last error recorded for the row. Present with `state`.
+                        updatedAt:
+                          type: string
+                          description: Present with `state`.
+                  itemsTotal:
+                    type: integer
+                    description: Rows in the requested state, before paging. Present with `state`.
+        '400':
+          description: state is not one of the listed values, offset is not a non-negative integer, or limit is outside 1 to 1000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     delete:
       tags:
         - System
@@ -17286,6 +17735,16 @@ components:
       schema:
         type: string
         enum: ['1']
+    text_download:
+      name: download
+      in: query
+      required: false
+      description: >-
+        When `1`, the file is sent as an attachment named after the episode
+        title instead of served inline.
+      schema:
+        type: string
+        enum: ['1']
     episode_id:
       name: episode_id
       in: path
@@ -17357,6 +17816,30 @@ components:
           type: integer
         updatedAt:
           type: [string, 'null']
+    UiPreferences:
+      type: object
+      additionalProperties: false
+      properties:
+        theme: { type: [string, 'null'], enum: [light, dark, system, null], default: system }
+        themeId: { type: [string, 'null'], minLength: 1, maxLength: 40, default: ayu }
+        playbackRate: { type: [number, 'null'], enum: [0.8, 1, 1.25, 1.5, 1.75, 2, null], default: 1 }
+        transcriptView: { type: [string, 'null'], enum: [paragraphs, lines, null], default: paragraphs }
+        transcriptContext: { type: [integer, 'null'], enum: [0, 1, 3, null], default: 0 }
+        adInboxPlayWhileDragging: { type: [boolean, 'null'], default: false }
+        adEditorReviewMode: { type: [string, 'null'], enum: [processed, original, null], default: processed }
+        dashboardViewMode: { type: [string, 'null'], enum: [grid, list, null], default: grid }
+        dashboardView: { type: [string, 'null'], enum: [podcasts, episodes, null], default: podcasts }
+        dashboardEpisodesPerPodcast: { type: [integer, 'null'], minimum: 1, maximum: 10, default: 3 }
+        dashboardSortBy: { type: [string, 'null'], enum: [recent, title, null], default: recent }
+        updateBannerDismissedVersion: { type: [string, 'null'], maxLength: 40, default: '' }
+        whatsNewSeenVersion: { type: [string, 'null'], maxLength: 40, default: '' }
+        patternServerHoldDismissed: { type: [string, 'null'], maxLength: 64, default: '' }
+    UiPreferencesResponse:
+      type: object
+      required: [preferences]
+      properties:
+        preferences:
+          $ref: '#/components/schemas/UiPreferences'
     GpodderSettingsUpdate:
       type: object
       properties:
@@ -19479,6 +19962,61 @@ components:
             - 'null'
           format: date-time
           description: Last successful refresh. Falls back to lastRefreshed for feeds that succeeded before this field existed.
+        refreshState:
+          type: object
+          description: Raw refresh scheduler state. Present on the single-feed response only, never on the list.
+          properties:
+            lastRefreshAttemptAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When the last refresh attempt started, successful or not.
+            lastRefreshFailureAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When the last refresh attempt failed.
+            retryAfterUntil:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: Earliest time a host-supplied Retry-After lets the next fetch happen.
+            httpHintSeconds:
+              type:
+                - integer
+                - 'null'
+              description: Wait in seconds taken from the feed response Cache-Control max-age.
+            updateHintSeconds:
+              type:
+                - integer
+                - 'null'
+              description: Wait in seconds derived from the feed own update period hints.
+            feedComplete:
+              type: boolean
+              description: True when the feed declares itself complete, so no more episodes are expected.
+            parseFailureCount:
+              type: integer
+              description: Consecutive times the feed body could not be parsed; 0 when it parses cleanly.
+            lastParseFailureAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When the feed body last failed to parse.
+            channelMetadataAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When channel level metadata was last refreshed.
+            artworkFailureState:
+              type:
+                - string
+                - 'null'
+              description: Stored JSON record of artwork URLs that failed to download, or null.
         lastPodpingAt:
           type:
             - string
@@ -23696,6 +24234,47 @@ components:
               description: Minimum confidence threshold to cut an ad from audio (0.50-0.95)
             isDefault:
               type: boolean
+        volumeThresholdDb:
+          type: object
+          description: Volume change in dB flagged as an anomaly (0.5 to 24, default 3.0).
+          properties:
+            value:
+              type: number
+              format: float
+              minimum: 0.5
+              maximum: 24
+            isDefault:
+              type: boolean
+        transitionThresholdDb:
+          type: object
+          description: Frame-to-frame dB jump flagged as a transition (0.5 to 24, default 3.5).
+          properties:
+            value:
+              type: number
+              format: float
+              minimum: 0.5
+              maximum: 24
+            isDefault:
+              type: boolean
+        adDetectionMaxFailedWindowRatio:
+          type: object
+          description: Share of a detection pass's windows that may fail before the pass fails (0 to 1, default 0.25).
+          properties:
+            value:
+              type: number
+              format: float
+              minimum: 0
+              maximum: 1
+            isDefault:
+              type: boolean
+        reviewerCalibrationOnChange:
+          type: object
+          description: Whether the reviewer calibration self-test runs when the review model changes (default true).
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
         vttTranscriptsEnabled:
           type: object
           description: Generate a VTT transcript sidecar for each processed episode.
@@ -24710,6 +25289,17 @@ components:
             minCutConfidence:
               type: number
               format: float
+            volumeThresholdDb:
+              type: number
+              format: float
+            transitionThresholdDb:
+              type: number
+              format: float
+            adDetectionMaxFailedWindowRatio:
+              type: number
+              format: float
+            reviewerCalibrationOnChange:
+              type: boolean
             minContentBetweenAdsSeconds:
               type: number
               format: float

@@ -510,6 +510,23 @@ class QueueMixin:
         )
         return [dict(row) for row in cursor.fetchall()]
 
+    def get_pending_queue_place(self, slug: str, episode_id: str) -> dict | None:
+        """One pending row's priority, 1-based dequeue position and the pending total, or None."""
+        cte, params = self._ordered_pending()
+        row = self.get_connection().execute(
+            f"""{cte}
+               SELECT priority, position, total FROM (
+                   SELECT q.episode_id, p.slug, q.priority,
+                          ROW_NUMBER() OVER (ORDER BY {_ORDERED_BY}) AS position,
+                          COUNT(*) OVER () AS total
+                   FROM ordered o
+                   JOIN auto_process_queue q ON q.id = o.id
+                   JOIN podcasts p ON q.podcast_id = p.id
+               ) WHERE slug = ? AND episode_id = ?""",  # noqa: S608
+            [*params, slug, episode_id],
+        ).fetchone()
+        return dict(row) if row else None
+
     def set_queue_row_priority(self, slug: str, episode_id: str,
                                priority: int | None = None,
                                delta: int | None = None) -> int | None:
@@ -519,32 +536,30 @@ class QueueMixin:
         lower. A delta is applied in SQL so racing nudges on a stale read cannot
         cancel out. Re-enqueueing and restamp_pending_priorities still override it.
         """
+        return self.set_queue_rows_priority([(slug, episode_id)], priority=priority, delta=delta)[(slug, episode_id)]
+
+    def set_queue_rows_priority(self, pairs: list[tuple[str, str]], priority: int | None = None,
+                                delta: int | None = None) -> dict[tuple[str, str], int | None]:
+        """set_queue_row_priority for many (slug, episode_id) pairs in one transaction; None marks no pending row."""
         expr, value = ('?', priority) if delta is None else ('priority + ?', delta)
-        where = ("""WHERE episode_id = ? AND status = 'pending'
-                      AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""")
         conn = self.get_connection()
-        cursor = conn.execute(
-            f"""UPDATE auto_process_queue
-                SET priority = MAX(?, MIN(?, {expr})),
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                {where}""",  # noqa: S608
-            (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug)
-        )
-        if not cursor.rowcount:
-            # An UPDATE that matched nothing still opens a transaction; close
-            # it rather than leave one for the #566 leak guard to find.
-            conn.rollback()
-            return None
-        if delta is None:
+        stored: dict[tuple[str, str], int | None] = {}
+        try:
+            for slug, episode_id in pairs:
+                row = conn.execute(
+                    f"""UPDATE auto_process_queue
+                        SET priority = MAX(?, MIN(?, {expr})),
+                            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                        WHERE episode_id = ? AND status = 'pending'
+                          AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)
+                        RETURNING priority""",  # noqa: S608
+                    (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug)).fetchone()
+                stored[(slug, episode_id)] = row['priority'] if row else None
             conn.commit()
-            return max(QUEUE_PRIORITY_MIN, min(QUEUE_PRIORITY_MAX, int(value)))
-        # A relative write is the only case whose result we cannot predict.
-        row = conn.execute(
-            f"SELECT priority FROM auto_process_queue {where}",  # noqa: S608
-            (episode_id, slug)
-        ).fetchone()
-        conn.commit()
-        return row['priority'] if row else None
+        except Exception:
+            conn.rollback()
+            raise
+        return stored
 
     def count_pending_queued_episodes(self) -> int:
         """Uncapped pending-row count for the paginated queue view: the
@@ -721,11 +736,9 @@ class QueueMixin:
             conn.rollback()
             raise
 
-    def get_queue_status(self) -> dict:
-        """Auto-process queue status summary, plus the pending/processing rows
-        (with priority) driving the dequeue order (#625)."""
-        conn = self.get_connection()
-        cursor = conn.execute(
+    def get_queue_counts(self) -> dict:
+        """Auto-process queue row counts per status and in total."""
+        cursor = self.get_connection().execute(
             """SELECT
                COUNT(*) FILTER (WHERE status = 'pending') as pending,
                COUNT(*) FILTER (WHERE status = 'processing') as processing,
@@ -735,10 +748,14 @@ class QueueMixin:
                FROM auto_process_queue"""
         )
         row = cursor.fetchone()
-        result = dict(row) if row else {'pending': 0, 'processing': 0, 'completed': 0, 'failed': 0, 'total': 0}
+        return dict(row) if row else {'pending': 0, 'processing': 0, 'completed': 0, 'failed': 0, 'total': 0}
 
+    def get_queue_status(self) -> dict:
+        """Auto-process queue status summary, plus the pending/processing rows
+        (with priority) driving the dequeue order (#625)."""
+        result = self.get_queue_counts()
         cte, params = self._ordered_pending()
-        items = conn.execute(
+        items = self.get_connection().execute(
             f"""{cte}
                SELECT q.id, q.episode_id, q.status, q.priority, q.created_at,
                       p.slug as podcast_slug
@@ -753,6 +770,48 @@ class QueueMixin:
         ).fetchall()
         result['items'] = [dict(r) for r in items]
         return result
+
+    def list_queue_rows(self, state: str, offset: int = 0, limit: int = 100) -> tuple[list[dict], int]:
+        """One state's queue rows, paged, with the state's total.
+
+        Pending and processing keep the get_queue_status order; failed and completed list newest update first.
+        """
+        conn = self.get_connection()
+        total = conn.execute(
+            "SELECT COUNT(*) AS n FROM auto_process_queue WHERE status = ?", (state,)).fetchone()['n']
+        columns = """q.id, q.episode_id, q.status, q.priority, q.created_at, p.slug as podcast_slug,
+                      q.attempts, q.error_message, q.updated_at"""
+        if state == 'processing':
+            # The ordering CTE holds pending rows only, so a processing row sorts on its slot stamps.
+            sql = f"""SELECT {columns}
+               FROM auto_process_queue q
+               JOIN podcasts p ON q.podcast_id = p.id
+               WHERE q.status = ?
+               ORDER BY q.priority DESC, COALESCE(q.slot_created_at, q.created_at) ASC,
+                        COALESCE(q.slot_id, q.id) ASC
+               LIMIT ? OFFSET ?"""  # noqa: S608
+            args = [state, limit, offset]
+        elif state == 'pending':
+            cte, params = self._ordered_pending()
+            sql = f"""{cte}
+               SELECT {columns}
+               FROM auto_process_queue q
+               JOIN podcasts p ON q.podcast_id = p.id
+               LEFT JOIN ordered o ON o.id = q.id
+               WHERE q.status = ?
+               ORDER BY q.priority DESC, COALESCE(o.sort_created_at, q.slot_created_at, q.created_at) ASC,
+                        COALESCE(o.sort_id, q.slot_id, q.id) ASC
+               LIMIT ? OFFSET ?"""  # noqa: S608
+            args = [*params, state, limit, offset]
+        else:
+            sql = f"""SELECT {columns}
+               FROM auto_process_queue q
+               JOIN podcasts p ON q.podcast_id = p.id
+               WHERE q.status = ?
+               ORDER BY q.updated_at DESC, q.id DESC
+               LIMIT ? OFFSET ?"""  # noqa: S608
+            args = [state, limit, offset]
+        return [dict(r) for r in conn.execute(sql, args).fetchall()], total
 
     def restamp_pending_priorities(self, podcast_id: int, feed_priority: int) -> int:
         """Re-stamp pending queue rows for a podcast after its feed priority changes.
@@ -880,12 +939,14 @@ class QueueMixin:
         return len(reset_items), len(failed_items)
 
     def reset_failed_queue_items(self, max_retries: int = 4,
-                                 max_age_hours: int = FAILED_RETRY_WINDOW_HOURS) -> int:
+                                 max_age_hours: int = FAILED_RETRY_WINDOW_HOURS,
+                                 *, force: bool = False) -> int:
         """Reset failed queue items eligible for automatic retry with backoff.
 
         Default max_retries=4 gives initial + 3 retries, 5m/15m/30m apart. Resets only
         episodes with status 'failed' (not 'permanently_failed'), retry_count <
-        max_retries and a failure within max_age_hours.
+        max_retries and a failure within max_age_hours. force=True ignores the backoff
+        and the window and keeps only the retry limit.
         """
         conn = self.get_connection()
         cursor = conn.execute(
@@ -900,18 +961,20 @@ class QueueMixin:
                    WHERE q.status = 'failed'
                      AND e.status = 'failed'
                      AND e.retry_count < ?
-                     AND datetime(q.updated_at) > datetime('now', '-' || ? || ' hours')
-                     AND datetime(q.updated_at) < datetime('now',
-                         CASE
-                             WHEN q.attempts <= 1 THEN '-5 minutes'
-                             WHEN q.attempts = 2 THEN '-15 minutes'
-                             WHEN q.attempts = 3 THEN '-30 minutes'
-                             ELSE '-60 minutes'
-                         END
-                     )
+                     AND (? OR (
+                         datetime(q.updated_at) > datetime('now', '-' || ? || ' hours')
+                         AND datetime(q.updated_at) < datetime('now',
+                             CASE
+                                 WHEN q.attempts <= 1 THEN '-5 minutes'
+                                 WHEN q.attempts = 2 THEN '-15 minutes'
+                                 WHEN q.attempts = 3 THEN '-30 minutes'
+                                 ELSE '-60 minutes'
+                             END
+                         )
+                     ))
                )
                RETURNING id, episode_id""",
-            (max_retries, max_age_hours)
+            (max_retries, int(force), max_age_hours)
         )
         reset_items = cursor.fetchall()
         conn.commit()

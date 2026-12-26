@@ -14,6 +14,7 @@ import { SkeletonPageHeader, SkeletonRows } from './Skeleton';
 import QuickSearch, { useQuickSearchHotkey } from './QuickSearch';
 import { getProcessingStatus } from '../api/status';
 import { useSyncDisplayPrefs } from '../hooks/useSyncDisplayPrefs';
+import { useSyncUiPrefs } from '../hooks/useSyncUiPrefs';
 import { btnBase, btnPrimary, btnGhost, touchTarget } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 import { countPill, tint } from './badgeStyles';
@@ -94,6 +95,7 @@ function Layout() {
   useQuickSearchHotkey(openSearch);
   const whatsNew = useWhatsNew(isAuthenticated === true);
   const displayPrefs = useSyncDisplayPrefs(isAuthenticated === true);
+  useSyncUiPrefs(isAuthenticated === true);
 
   const handleLogout = async () => {
     await logout();
