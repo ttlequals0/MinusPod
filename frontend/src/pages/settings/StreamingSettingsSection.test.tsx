@@ -53,7 +53,7 @@ describe('StreamingSettingsSection', () => {
     expect((slots as HTMLInputElement).disabled).toBe(false);
     fireEvent.change(slots, { target: { value: '3' } });
     expect(handlers.onStreamSlotsChange).toHaveBeenCalledWith(3);
-    expect(screen.getByText('Episodes that can stream at once. 0 turns streaming off.')).toBeDefined();
+    expect(screen.getByText('0 turns streaming off.')).toBeDefined();
   });
 
   it('offers Match output setting and shows it selected for auto', async () => {
@@ -67,7 +67,7 @@ describe('StreamingSettingsSection', () => {
 
   it('explains background downloads under the main switch', () => {
     renderCard();
-    expect(screen.getByText(/Apps that download in the background keep the streamed preview\./)).toBeDefined();
+    expect(screen.getByText(/Apps that auto-download keep the streamed preview\./)).toBeDefined();
   });
 
   it('warns about slow streams but ignores failed runs', async () => {

@@ -80,9 +80,7 @@ function StreamingSettingsSection({
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            Plays an unprocessed episode while it processes. A normal run then publishes the final file.
-            Apps that download in the background keep the streamed preview. For shows you play on demand,
-            turn streaming on per feed.
+            Plays unprocessed episodes while they process. Apps that auto-download keep the streamed preview.
           </p>
         </div>
 
@@ -104,7 +102,7 @@ function StreamingSettingsSection({
             aria-describedby="streamSlots-help"
           />
           <p id="streamSlots-help" className="mt-1 text-sm text-muted-foreground">
-            Episodes that can stream at once. 0 turns streaming off.
+            0 turns streaming off.
           </p>
         </div>
 
@@ -120,9 +118,6 @@ function StreamingSettingsSection({
               Show the stream player on the episode page
             </span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Shown while the episode processes.
-          </p>
         </div>
 
         <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
@@ -144,7 +139,7 @@ function StreamingSettingsSection({
             aria-describedby="streamFirstChunkSeconds-help"
           />
           <p id="streamFirstChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
-            0 uses the chunk length below. A shorter first chunk, such as 15 to 20, starts audio sooner.
+            0 uses the chunk length below. 15 to 20 starts audio sooner.
           </p>
         </div>
 
@@ -189,7 +184,7 @@ function StreamingSettingsSection({
             aria-describedby="streamChunkSeconds-help"
           />
           <p id="streamChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
-            60 to 600. Audio processed before each new chunk plays.
+            60 to 600. Audio processed per chunk.
           </p>
         </div>
       </div>

@@ -8,7 +8,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import QueryError from '../../components/QueryError';
 import { pageDescription } from '../../components/pageStyles';
 import { rowCard, tableBody, tableCard, tableHead, tableLink, tableRow, td, th } from '../../components/tableStyles';
-import { formatTimestamp } from '../../utils/format';
+import { formatTimestamp, plural } from '../../utils/format';
 
 type StateView = { label: string; tone: keyof typeof tint };
 
@@ -35,6 +35,13 @@ const adsTime = (run: StreamRun) => (run.adsSeconds == null ? '' : ` (${formatTi
 
 function adsText(run: StreamRun): string {
   return run.adsRemoved == null ? '-' : `${run.adsRemoved}${adsTime(run)}`;
+}
+
+function cardSummary(run: StreamRun): string {
+  const progress = progressText(run);
+  if (run.adsRemoved == null) return progress;
+  const ads = `${plural(run.adsRemoved, 'ad')} removed${adsTime(run)}`;
+  return progress === '-' ? ads : `${progress}, ${ads}`;
 }
 
 function StateCell({ run }: { run: StreamRun }) {
@@ -116,7 +123,7 @@ export default function StreamingTab() {
             <div className="text-muted-foreground">{feedLink(run)}</div>
             <div><StateCell run={run} /></div>
             <p className="text-muted-foreground tabular-nums">
-              {progressText(run)}, {run.adsRemoved ?? '-'} ads removed{adsTime(run)}
+              {cardSummary(run)}
             </p>
           </div>
         ))}

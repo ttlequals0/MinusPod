@@ -1750,9 +1750,9 @@ function EpisodeDetail() {
                 ? 'Stream finished. The player switches to the published episode when it is ready.'
                 : liveStream
                 ? <>Streaming while processing: {liveStream.outputSeconds != null
-                    ? `${Math.round(liveStream.outputSeconds)}s`
+                    ? formatTimestamp(liveStream.outputSeconds)
                     : '0s'} of {liveStream.duration != null
-                    ? `${Math.round(liveStream.duration)}s`
+                    ? formatTimestamp(liveStream.duration)
                     : '?'} ready.</>
                 : streamAudioUrl
                 ? null
