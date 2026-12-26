@@ -9,7 +9,7 @@ const SPEED_OUTCOMES: readonly string[] = ['completed', 'waiting', 'abandoned'];
 
 function useRecentStreamSpeed(enabled: boolean) {
   return useQuery({
-    enabled,
+    enabled: enabled === true,
     queryKey: ['streaming-run-speed'],
     queryFn: async () => {
       const data = await getProcessingHistory({ limit: 20 });
