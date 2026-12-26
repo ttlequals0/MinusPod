@@ -111,6 +111,12 @@ On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app
 
 Details are in [macOS app](https://minuspod.app/docs/installation/#macos-app).
 
+## Community apps
+
+Apps made by other people that work with a MinusPod server. They are not part of MinusPod.
+
+- [SubCast](https://github.com/GarmonBz/SubCast): a podcast client for Windows and Android that uses the MinusPod API. It plays and downloads episodes, starts processing, shows the queue and lets you review cuts.
+
 ## Documentation
 
 | Topic | |
