@@ -116,7 +116,8 @@ class TestQueueListing:
         for ep in ('a1b2c3d4e5f1', 'a1b2c3d4e5f2', 'a1b2c3d4e5f3'):
             _row(db, pid, ep)
             db.upsert_episode(SLUG, ep, title=ep, status='pending')
-        db.upsert_episode(SLUG, 'a1b2c3d4e5f1', reprocess_mode='streaming')
+        db.get_connection().execute("UPDATE auto_process_queue SET lane = 'stream' WHERE episode_id = 'a1b2c3d4e5f1'")
+        db.get_connection().commit()
         db.upsert_episode(SLUG, 'a1b2c3d4e5f2', reprocess_mode='recut')
         _authed(app_client)
 

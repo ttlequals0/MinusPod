@@ -213,7 +213,7 @@ def test_a_failed_run_retires_a_resumable_stream():
 
 def test_a_finished_stream_queues_an_ordinary_main_lane_run():
     _streamed()
-    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
+    db.upsert_episode(SLUG, EPISODE, status='processing')
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
     episode = db.get_episode(SLUG, EPISODE)
@@ -349,7 +349,7 @@ def test_the_streamed_and_failed_gates_answer_the_same():
 
 def _conclude_failed(produced):
     out_path, _ = _streamed(produced=produced, state='streaming')
-    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming', retry_count=0)
+    db.upsert_episode(SLUG, EPISODE, status='processing', retry_count=0)
     db.update_stream_run(SLUG, EPISODE, error='boom')
     streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='boom')
 

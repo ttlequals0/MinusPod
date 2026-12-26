@@ -2586,7 +2586,7 @@ def update_feed(slug):
             db.update_podcast(slug, **updates)
         logger.info(f"Updated feed {slug}: {updates}")
         if 'stream_jit_override' in updates:
-            streaming_jit.release_unrunnable_stamps(db)
+            streaming_jit.release_unrunnable_streams(db)
 
         # A priority change re-stamps still-pending queue rows so it takes
         # effect immediately instead of waiting for their next re-enqueue.

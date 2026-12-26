@@ -140,7 +140,7 @@ def test_every_row_carries_the_lane_of_its_run(app_client, seeded_feed):
     _queue_row(db, podcast_id, 'ep-waiting-stream')
     db.upsert_episode(slug, 'ep-waiting-stream', title='Waiting', status='pending',
                       original_url='https://example.com/w.mp3')
-    db.upsert_episode(slug, 'ep-waiting-stream', reprocess_mode='streaming')
+    db.upsert_episode_for_processing(slug, 'ep-waiting-stream', 'https://example.com/w.mp3', title='Waiting', lane='stream')
     db.upsert_episode(slug, 'ep-live', title='Live', status='processing',
                       original_url='https://example.com/l.mp3')
     queue = ProcessingQueue()

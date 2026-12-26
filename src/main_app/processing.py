@@ -96,7 +96,7 @@ def _trim_when_drained(queue):
         audio_logger.debug("Idle memory trim check failed: %s", exc)
 
 
-def _process_episode_background(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None, cancel_event=None, run_id=None):
+def _process_episode_background(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at=None, cancel_event=None, run_id=None, lane=None):
     """Background thread wrapper for process_episode with queue management."""
     ctx = run_context.begin(slug, episode_id, run_id=run_id)
     ctx.llm_cancel_check = lambda: _check_cancel(cancel_event, slug, episode_id, run_id)
@@ -115,7 +115,7 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         with pattern_catalog_scope():
             process_episode(slug, episode_id, original_url, title, podcast_name,
                             description, artwork_url, published_at,
-                            cancel_event=cancel_event, run_id=run_id)
+                            cancel_event=cancel_event, run_id=run_id, lane=lane)
     except ProcessingHardTimeout as exc:
         ctx.disarm_deadline()
         db.clear_leaked_transaction(audio_logger, 'episode processing (hard timeout)')
@@ -257,7 +257,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
     # Start background thread
     processing_thread = threading.Thread(
         target=_process_episode_background,
-        args=(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at, cancel_event, run_id),
+        args=(slug, episode_id, original_url, title, podcast_name, description, artwork_url, published_at, cancel_event, run_id, lane),
         daemon=True
     )
     try:
@@ -309,7 +309,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                    episode_title: str = "Unknown", podcast_name: str = "Unknown",
                    episode_description: str = None, episode_artwork_url: str = None,
                    episode_published_at: str = None, cancel_event: threading.Event = None,
-                   run_id: str = None):
+                   run_id: str = None, lane: str = None):
     """Process a single episode through the full ad removal pipeline.
 
     Pipeline stages:
@@ -375,8 +375,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             sb_stage.release_recheck_markers(slug, episode_id)
         return recut_ok
 
-    if reprocess_mode == 'streaming' and streaming_jit.streaming_enabled(
-            db, db.get_podcast_row(slug)):
+    # A stream-lane run with streaming since disabled drains through the classic pipeline instead.
+    if lane == LANE_STREAM and streaming_jit.streaming_enabled(db, db.get_podcast_row(slug)):
         # Streaming JIT (#1235): chunked preview served to the held connection;
         # the normal queue run that follows publishes the real audio.
         streaming_jit.run_streaming_episode(
@@ -385,11 +385,6 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             episode_description, episode_artwork_url,
             cancel_event=cancel_event)
         return
-
-    # A streaming stamp survives a later Stream JIT disable: drain such
-    # episodes through the classic pipeline instead of streaming.
-    if reprocess_mode == 'streaming':
-        reprocess_mode = None
 
     podcast_settings = db.get_podcast_by_slug(slug)
     podcast_description = (podcast_settings or {}).get('description') or None

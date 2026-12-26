@@ -21,7 +21,7 @@ from cancel import STOP_EXCEPTIONS, ProcessingCancelled, _check_cancel
 from transcriber import common, open_audio_stream
 from transcriber.settings import _max_download_mb
 from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, FFPROBE_TIMEOUT, LANE_STREAM,
-                    PROCESSING_MODE_PASSTHROUGH, REPROCESS_MODE_STREAMING,
+                    PROCESSING_MODE_PASSTHROUGH,
                     episode_matches_feed_filters,
                     STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
                     resolve_env_backed_default, resolve_processing_mode,
@@ -1215,23 +1215,16 @@ def stream_running(slug, episode_id) -> bool:
 
 
 def stream_in_flight(db, slug, episode_id) -> bool:
-    """Whether a stream run is running or admitted (stamp plus an open queue row); a stamp alone does not count."""
-    if stream_running(slug, episode_id):
-        return True
-    episode = db.get_episode_stream_state(slug, episode_id) or {}
-    return (episode.get('reprocess_mode') == REPROCESS_MODE_STREAMING
-            and db.has_open_queue_row(slug, episode_id))
+    """Whether a stream run is running or admitted (an open queue row bound to the stream lane)."""
+    return stream_running(slug, episode_id) or db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM)
 
 
 def stream_pending(db, slug, episode_id) -> bool:
     """Whether a stream for this episode is in flight or waiting for its next reader to resume it."""
     if stream_in_flight(db, slug, episode_id):
         return True
-    episode = db.get_episode_stream_state(slug, episode_id) or {}
-    if episode.get('reprocess_mode') != REPROCESS_MODE_STREAMING:
-        return False
     run = db.get_stream_run(slug, episode_id)
-    return run is not None and run['state'] == 'waiting'
+    return run is not None and run['state'] == 'waiting' and not run['retired']
 
 
 def _start_source(db, slug, episode):
@@ -1250,7 +1243,7 @@ def _start_source(db, slug, episode):
 
 
 def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, allow_start=True):
-    """Stamp, admit and start a stream run: 'started', 'queued' (the leader picks it up), 'running', or None when refused.
+    """Admit and start a stream run: 'started', 'queued' (the leader picks it up), 'running', or None when refused.
 
     The episode row is re-read, so a hold that outlived an approval, publish or failure cannot start a run.
     """
@@ -1263,7 +1256,6 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
             or not stream_eligible(db, podcast, episode, relay=relay)
             or not episode_may_stream(db, storage, slug, episode_id, episode)):
         return None
-    previous = episode.get('reprocess_mode')
     run = db.get_stream_run(slug, episode_id) or {}
     run_state = run.get('state')
     # A finished or failed stream stays closed until its normal run has ended and retired it.
@@ -1271,9 +1263,10 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
         return None
     if run.get('no_resume'):
         return None
-    # A streamed episode keeps its preview: only a waiting or paused stream resumes.
-    if previous not in (None, '', REPROCESS_MODE_STREAMING):
+    # A reprocess in flight owns the episode.
+    if episode.get('reprocess_mode'):
         return None
+    # A streamed episode keeps its preview: only a waiting or paused stream resumes.
     if episode.get('status') == EpisodeStatus.STREAMED and run_state not in ('waiting', 'paused'):
         return None
     if stream_running(slug, episode_id):
@@ -1294,19 +1287,19 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
         source['description'], source['artwork_url'], published_at=source['published'],
         lane=LANE_STREAM)
     if reason == 'queue_only':
-        # A follower worker cannot run it: the leader's dispatcher claims the stamped row.
+        # A follower worker cannot run it: the leader's dispatcher claims the stream-lane row.
         priority = compute_queue_priority(
             db.get_podcast_queue_priority(slug), source['published'], manual=True)
         db.upsert_episode_for_processing(
             slug, episode_id, source['original_url'], source['title'], source['published'],
-            source['description'], priority=priority)
+            source['description'], priority=priority, lane=LANE_STREAM)
         status_service.queue_episode(slug, episode_id, source['title'], source['podcast_name'])
         return 'queued'
     if started:
         return 'started'
     if stream_running(slug, episode_id):
         return 'running'
-    db.withdraw_stream_request(slug, episode_id, created=created, previous_mode=previous)
+    db.withdraw_stream_request(slug, episode_id, created=created)
     return None
 
 
@@ -1526,9 +1519,9 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
         db.delete_stream_listener(listener_id)
 
 
-def release_unrunnable_stamps(db) -> int:
-    """Queue stamped episodes as normal runs when no stream lane can run them: no slot, or the feed's streaming is off."""
-    return db.release_unrunnable_stream_stamps(
+def release_unrunnable_streams(db) -> int:
+    """Queue stream-lane rows as normal runs when no stream lane can run them: no slot, or the feed's streaming is off."""
+    return db.release_unrunnable_stream_rows(
         all_feeds=resolve_stream_slots(db) == 0, global_on=streaming_enabled(db))
 
 

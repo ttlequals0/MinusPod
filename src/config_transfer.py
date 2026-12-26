@@ -1850,7 +1850,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
             raise ConfigTransferError(
                 (body or {}).get('error', 'Settings failed validation'), status) from rejected
     common.run_post_commit(_deferred)
-    streaming_jit.release_unrunnable_stamps(db)
+    streaming_jit.release_unrunnable_streams(db)
     if previous_calibration is not None:
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(

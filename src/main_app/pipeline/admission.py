@@ -97,9 +97,12 @@ def _admission_mode_rows(settings_db, slug: str, episode_id: str | None,
                  'detection_mode': queue_row.get('detection_mode'),
                  'chapters_mode': queue_row.get('chapters_mode')},
                 {'passthrough_enabled': queue_row.get('episode_passthrough_enabled'),
-                 'reprocess_mode': queue_row.get('episode_reprocess_mode')})
+                 'reprocess_mode': queue_row.get('episode_reprocess_mode'),
+                 'queue_lane': queue_row.get('queue_lane')})
     episode_row = (settings_db.get_episode_state(slug, episode_id)
                    if episode_id else None)
+    if episode_row is not None:
+        episode_row = {**episode_row, 'queue_lane': settings_db.get_queue_row_lane(slug, episode_id)}
     return settings_db.get_podcast_row(slug), episode_row
 
 

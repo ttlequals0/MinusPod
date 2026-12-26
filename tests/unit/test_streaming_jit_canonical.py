@@ -42,12 +42,11 @@ def _feed_map():
 
 
 def _live_episode(declared, canonical, *, done=True, produced=None, lease=True):
-    """A streaming episode: stream stamp, stream-lane lease, output file and manifest."""
+    """A streaming episode: stream row, stream-lane lease and output file."""
     db.set_setting('stream_jit_enabled', 'true')
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
-                      title='Episode', status='processing',
-                      reprocess_mode='streaming')
+                      title='Episode', status='processing')
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(canonical if produced is None else canonical[:produced])
@@ -556,8 +555,13 @@ def _get(method='get', relay=False, headers=None, start=(False, 'queue_busy:othe
     return response, data, mock_start
 
 
-def _stamp():
-    return db.get_episode(SLUG, EPISODE).get('reprocess_mode')
+def _requested():
+    """'stream' while the episode has a stream row or a stream-lane queue row, else None."""
+    return 'stream' if db.get_stream_run(SLUG, EPISODE) or _lane() == 'stream' else None
+
+
+def _lane():
+    return db.get_queue_row_lane(SLUG, EPISODE)
 
 
 def _classic_503(response, mock_start):
@@ -565,10 +569,10 @@ def _classic_503(response, mock_start):
     assert response.get_json()['status'] == 'queued'
     assert mock_start.call_count == 1
     assert 'lane' not in mock_start.call_args.kwargs
-    assert _stamp() != 'streaming'
+    assert _lane() != 'stream'
 
 
-def test_no_free_stream_slot_gives_the_classic_503_and_no_stamp():
+def test_no_free_stream_slot_gives_the_classic_503_and_no_requested():
     _unprocessed()
     assert ProcessingQueue().acquire(SLUG, OTHER, lane=LANE_STREAM)
     response, _, mock_start = _get()
@@ -576,7 +580,7 @@ def test_no_free_stream_slot_gives_the_classic_503_and_no_stamp():
     assert db.has_open_queue_row(SLUG, EPISODE)
 
 
-def test_paused_gives_the_classic_503_and_no_stamp():
+def test_paused_gives_the_classic_503_and_no_requested():
     _unprocessed()
     set_processing_paused(True, db)
     try:
@@ -593,7 +597,7 @@ def test_switch_off_or_zero_slots_behaves_as_without_streaming(enabled, slots):
     _classic_503(response, mock_start)
 
 
-def test_a_free_slot_stamps_starts_in_the_stream_lane_and_holds():
+def test_a_free_slot_requests_starts_in_the_stream_lane_and_holds():
     _unprocessed()
     canonical = _finished_stream_files()
     response, data, mock_start = _get(start=(True, 'started'))
@@ -601,33 +605,33 @@ def test_a_free_slot_stamps_starts_in_the_stream_lane_and_holds():
     assert data == canonical
     assert mock_start.call_count == 1
     assert mock_start.call_args.kwargs['lane'] == LANE_STREAM
-    assert _stamp() == 'streaming'
+    assert _requested() == 'stream'
 
 
-def test_a_refused_start_clears_the_stamp_and_falls_through_to_the_classic_path():
+def test_a_refused_start_withdraws_the_request_and_falls_through_to_the_classic_path():
     _unprocessed()
     response, _, mock_start = _get(start=(False, 'rate_limit_paused'))
     assert response.status_code == 503
     assert mock_start.call_count == 2
     assert mock_start.call_args_list[0].kwargs['lane'] == LANE_STREAM
     assert 'lane' not in mock_start.call_args_list[1].kwargs
-    assert _stamp() is None
+    assert _requested() is None
 
 
-def test_a_follower_hands_the_stamped_episode_to_the_leader_and_holds():
+def test_a_follower_hands_the_requested_episode_to_the_leader_and_holds():
     _unprocessed()
     canonical = _finished_stream_files()
     response, data, mock_start = _get(start=(False, 'queue_only'))
     assert response.status_code == 200 and data == canonical
     assert mock_start.call_count == 1
-    assert _stamp() == 'streaming'
-    assert db.has_open_queue_row(SLUG, EPISODE)
+    assert _requested() == 'stream'
+    assert db.has_open_queue_row(SLUG, EPISODE, lane='stream')
 
 
 def test_a_second_listener_joins_the_running_stream():
     _unprocessed()
     canonical = _finished_stream_files()
-    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
+    db.upsert_episode(SLUG, EPISODE, status='processing')
     assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
     for _ in range(2):
         response, data, mock_start = _get()
@@ -636,13 +640,13 @@ def test_a_second_listener_joins_the_running_stream():
 
 
 def _waiting_stream(produced=64, declared=64):
-    """A stream whose run went waiting: stamp and a waiting manifest, no lease, no queue row."""
+    """A stream whose run went waiting: a waiting stream row, no lease, no queue row."""
     canonical = _finished_stream_files(declared)
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.write_bytes(canonical[:produced])
     seed_stream_run(db, SLUG, EPISODE, 'waiting', declared_size=declared,
                     stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
-    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
+    db.upsert_episode(SLUG, EPISODE, status='processing')
     return canonical
 
 
@@ -687,20 +691,20 @@ def _request(start=(True, 'started')):
     return outcome, mock_start
 
 
-def test_request_stream_start_stamps_and_starts_in_the_stream_lane():
+def test_request_stream_start_starts_in_the_stream_lane():
     _unprocessed()
     outcome, mock_start = _request()
     assert outcome == 'started'
     assert mock_start.call_args.kwargs['lane'] == LANE_STREAM
     assert mock_start.call_args.args[:3] == (SLUG, EPISODE, f'local://{EPISODE}')
-    assert _stamp() == 'streaming'
+    assert _requested() == 'stream'
 
 
 def test_request_stream_start_hands_a_follower_start_to_the_leader():
     _unprocessed()
     outcome, _ = _request(start=(False, 'queue_only'))
     assert outcome == 'queued'
-    assert db.has_open_queue_row(SLUG, EPISODE)
+    assert db.has_open_queue_row(SLUG, EPISODE, lane='stream')
 
 
 @pytest.mark.parametrize('relay,enabled', [(True, 'true'), (False, 'false')])
@@ -709,7 +713,7 @@ def test_request_stream_start_refuses_what_is_not_eligible(relay, enabled):
     with patch('main_app.processing.start_background_processing') as mock_start:
         assert streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=relay) is None
     mock_start.assert_not_called()
-    assert _stamp() is None
+    assert _requested() is None
 
 
 def test_request_stream_start_refuses_while_paused_or_without_a_slot():
@@ -727,17 +731,16 @@ def test_request_stream_start_refuses_while_paused_or_without_a_slot():
     mock_start.assert_not_called()
 
 
-def test_a_paused_stream_is_resumed_and_the_stamp_restored_when_refused():
+def test_a_paused_stream_is_resumed_and_a_refused_resume_queues_nothing_for_the_stream_lane():
     _unprocessed()
     _waiting_stream()
     set_stream_state(db, SLUG, EPISODE, 'paused')
     db.upsert_episode(SLUG, EPISODE, status='streamed', reprocess_mode=None)
     outcome, _ = _request(start=(False, 'queue_busy:other:x'))
     assert outcome is None
-    assert _stamp() is None
+    assert _lane() is None
     outcome, _ = _request()
     assert outcome == 'started'
-    assert _stamp() == 'streaming'
 
 
 def test_a_finished_stream_is_never_restarted():
@@ -747,7 +750,7 @@ def test_a_finished_stream_is_never_restarted():
     outcome, mock_start = _request()
     assert outcome is None
     mock_start.assert_not_called()
-    assert _stamp() is None
+    assert _lane() is None
 
 
 def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
@@ -758,7 +761,7 @@ def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
     set_stream_state(db, SLUG, EPISODE, 'waiting', idle_since=time.time() - 200)
     assert streaming_jit.settle_waiting_streams(db, storage) == 1
     assert db.get_stream_run(SLUG, EPISODE)['state'] == 'paused'
-    assert _stamp() is None
+    assert _lane() is None
     assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
     assert db.has_open_queue_row(SLUG, EPISODE)
 
@@ -774,30 +777,28 @@ def test_a_waiting_stream_with_a_listener_is_left_alone():
         db.delete_stream_listener('lst')
     assert db.get_stream_run(SLUG, EPISODE)['state'] == 'waiting'
     assert db.get_stream_run(SLUG, EPISODE)['idle_since'] is None
-    assert _stamp() == 'streaming'
+    assert _requested() == 'stream'
 
 
 @pytest.mark.parametrize('race', [True, False])
-def test_the_loser_of_a_slot_race_joins_the_winner_without_clearing_its_stamp(race):
+def test_the_loser_of_a_slot_race_joins_the_winner_without_withdrawing_its_request(race):
     _unprocessed()
     canonical = _finished_stream_files()
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
     assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
     # race: both requests saw a free slot; otherwise the winner's lease already fills it
     with patch('streaming_jit.stream_admission_block', return_value=None if race else 'no_slot'):
         response, data, _ = _get(start=(False, 'already_processing'))
     assert response.status_code == 200 and data == canonical
-    assert _stamp() == 'streaming'
+    assert _requested() == 'stream'
 
 
 def test_relay_requests_get_the_classic_503_in_every_branch():
     _unprocessed()
     canonical = _finished_stream_files()
-    # start branch: no stamp, no stream-lane start
+    # start branch: no stream request, no stream-lane start
     response, _, mock_start = _get(relay=True, start=(False, 'queue_busy:other:x'))
     _classic_503(response, mock_start)
     # already-processing branch while a stream for the episode runs
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
     assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
     response, data, mock_start = _get(relay=True, start=(False, 'already_processing'))
     assert response.status_code == 503
@@ -815,7 +816,7 @@ def test_relay_requests_get_the_classic_503_in_every_branch():
 def test_relay_to_a_processing_stream_gets_no_hold():
     _unprocessed()
     canonical = _finished_stream_files()
-    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
+    db.upsert_episode(SLUG, EPISODE, status='processing')
     assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
     response, data, mock_start = _get(relay=True)
     assert response.status_code == 503
@@ -840,22 +841,25 @@ def test_a_head_before_processing_declares_the_stream_size_only_when_eligible():
     assert 'ETag' in on.headers
 
 
-def test_stream_pending_is_a_running_stream_lease_or_a_stamped_handed_off_row():
+def test_stream_pending_is_a_running_lease_an_open_stream_lane_row_or_a_waiting_stream():
     _unprocessed()
     queue = ProcessingQueue()
+    url = f'local://{EPISODE}'
 
     def pending():
         return streaming_jit.stream_pending(db, SLUG, EPISODE)
 
     assert not pending()
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
-    assert not pending()  # a stamp alone is not a stream
-    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', title='Episode')
-    assert pending()  # stamped and handed to the leader
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode=None)
-    assert not pending()  # stamp cleared: just a queued normal run
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
+    db.upsert_episode_for_processing(SLUG, EPISODE, url, title='Episode')
+    assert not pending()  # an ordinary queued run is not a stream
+    db.upsert_episode_for_processing(SLUG, EPISODE, url, title='Episode', lane=LANE_STREAM)
+    assert pending()  # handed to the leader's stream lane
+    db.upsert_episode_for_processing(SLUG, EPISODE, url, title='Episode')
+    assert not pending()  # lane replaced: just a queued normal run
     db.close_queue_rows_for_episode(SLUG, EPISODE)
+    seed_stream_run(db, SLUG, EPISODE, 'waiting')
+    assert pending()  # waiting for its next reader
+    set_stream_state(db, SLUG, EPISODE, 'waiting', retired=1)
     assert not pending()
     run_id = queue.acquire(SLUG, EPISODE, lane=LANE_STREAM)
     assert pending() and streaming_jit.stream_running(SLUG, EPISODE)
@@ -877,7 +881,7 @@ def test_a_main_lane_run_is_not_a_running_stream():
     (dict(paused=True), 'paused'),
     (dict(full=True), 'No stream slot is free'),
 ])
-def test_the_player_reprocess_mode_refuses_with_a_409_and_stamps_nothing(setup, message):
+def test_the_player_reprocess_mode_refuses_with_a_409_and_requests_nothing(setup, message):
     from api.episodes.runs import _check_streaming_preconditions
     _unprocessed(enabled=setup.get('enabled', 'true'), slots=setup.get('slots', '1'))
     if setup.get('paused'):
@@ -894,4 +898,4 @@ def test_the_player_reprocess_mode_refuses_with_a_409_and_stamps_nothing(setup, 
                 assert message in result.get_json()['error']
     finally:
         set_processing_paused(False, db)
-    assert _stamp() != 'streaming'
+    assert _lane() != 'stream'

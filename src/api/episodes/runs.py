@@ -1428,9 +1428,6 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
             podcast_name, episode_description, None, episode_published_at,
             lane=LANE_STREAM if mode == 'streaming' else None,
         )
-        if not started and mode == 'streaming' and reason != 'queue_only':
-            # Lost a slot race after the check: queue it as a normal run, not a stream.
-            db.upsert_episode(slug, episode_id, reprocess_mode=None)
 
         if started:
             return json_response({
@@ -1445,9 +1442,11 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
         else:
             priority = compute_queue_priority(
                 podcast.get('queue_priority'), episode_published_at, manual=True)
+            # A stream queued by a follower worker is claimed by the leader's stream lane; a lost slot race queues a normal run.
             db.upsert_episode_for_processing(
                 slug, episode_id, episode_url, episode_title,
-                episode_published_at, episode_description, priority=priority
+                episode_published_at, episode_description, priority=priority,
+                lane=LANE_STREAM if mode == 'streaming' and reason == 'queue_only' else None
             )
             get_status_service().queue_episode(slug, episode_id, episode_title, podcast_name)
             logger.info(f"[{slug}:{episode_id}] Queue busy ({reason}), added to processing queue")

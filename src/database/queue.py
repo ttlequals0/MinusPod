@@ -7,7 +7,7 @@ from config import (
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     FEED_ADD_BACKFILL_COUNT_BOUNDS, FEED_ADD_BACKFILL_COUNT_DEFAULT,
     DEFER_SERVICE_LLM, LANE_LIGHT, LANE_STREAM, QUEUE_ORDERS, REPROCESS_MODE_RECUT,
-    REPROCESS_MODE_STREAMING, resolve_dormant_feed_days,
+    resolve_dormant_feed_days,
 )
 from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
 from database.error_text import redact_error
@@ -109,16 +109,14 @@ WITH ordered AS (
 )
 """
 
-# Mirrors config.resolve_run_lane over one joined episodes row `e` (IS keeps a missing row at 0/1, never NULL):
-# a streaming stamp is the stream lane; else a recut or a flagged episode is light;
+# Mirrors config.resolve_run_lane over one joined episodes row `e` (IS keeps a missing row at 0/1, never NULL)
+# for rows with no lane of their own: a recut or a flagged episode is light;
 # a pass-through feed is light unless the episode is forced to process (0).
 _LANE_JOIN_SQL = "\nLEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id"
 _LIGHT_ROW_SQL = (
     f"(e.reprocess_mode IS '{REPROCESS_MODE_RECUT}' OR e.passthrough_enabled IS 1 "
     "OR (COALESCE(p.passthrough_enabled, 0) != 0 AND e.passthrough_enabled IS NOT 0))"
 )
-
-_STREAM_ROW_SQL = f"e.reprocess_mode IS '{REPROCESS_MODE_STREAMING}'"
 
 _ORDERED_BY = "o.priority DESC, o.sort_created_at ASC, o.sort_id ASC"
 
@@ -278,7 +276,8 @@ class QueueMixin:
                                       original_url: str, title: str = None,
                                       published_at: str = None,
                                       description: str = None,
-                                      priority: int = 0, *, expected_episode_pk=None) -> int | None:
+                                      priority: int = 0, *, expected_episode_pk=None,
+                                      lane: str | None = None) -> int | None:
         """Add or reset an episode in the auto-process queue to 'pending'.
 
         Unlike queue_episode_for_processing (which skips already-queued rows), this
@@ -287,6 +286,7 @@ class QueueMixin:
         restart the retry ladder. Used by bulk process/reprocess actions.
 
         A watcher can supply the row it probed to avoid queuing a deleted or replaced episode.
+        ``lane`` names the lane that must claim the row (None decides at claim time) and replaces any earlier one.
         Returns the queue row ID or None on failure.
         """
         conn = self.get_connection()
@@ -302,8 +302,8 @@ class QueueMixin:
             cursor = conn.execute(
                 """INSERT INTO auto_process_queue
                    (podcast_id, episode_id, original_url, title, published_at, description,
-                    priority, status, attempts, error_message)
-                   SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL
+                    priority, status, attempts, error_message, lane)
+                   SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?
                    WHERE ? IS NULL OR EXISTS (
                        SELECT 1 FROM episodes WHERE id = ? AND podcast_id = ? AND episode_id = ?
                          AND deletion_requested_at IS NULL)
@@ -324,10 +324,11 @@ class QueueMixin:
                      title = COALESCE(excluded.title, auto_process_queue.title),
                      published_at = COALESCE(excluded.published_at, auto_process_queue.published_at),
                      description = COALESCE(excluded.description, auto_process_queue.description),
+                     lane = excluded.lane,
                      updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                    RETURNING id""",
                 (podcast_id, episode_id, original_url, title, normalize_published_at(published_at),
-                 description, priority, expected_episode_pk, expected_episode_pk, podcast_id, episode_id)
+                 description, priority, lane, expected_episode_pk, expected_episode_pk, podcast_id, episode_id)
             )
             row = cursor.fetchone()
             conn.commit()
@@ -458,12 +459,12 @@ class QueueMixin:
             rows_sql = ",".join("(?,?)" for _ in exclude_pairs)
             exclude_sql = f" AND (p.slug, q.episode_id) NOT IN (VALUES {rows_sql})"
         join_sql = ''
-        if lane is not None:
+        if lane == LANE_STREAM:
+            exclude_sql += " AND q.lane = ?"
+            exclude_params.append(LANE_STREAM)
+        elif lane is not None:
             join_sql = _LANE_JOIN_SQL
-            if lane == LANE_STREAM:
-                exclude_sql += f" AND {_STREAM_ROW_SQL}"
-            else:
-                exclude_sql += f" AND NOT {_STREAM_ROW_SQL} AND {'' if lane == LANE_LIGHT else 'NOT '}{_LIGHT_ROW_SQL}"
+            exclude_sql += f" AND q.lane IS NULL AND {'' if lane == LANE_LIGHT else 'NOT '}{_LIGHT_ROW_SQL}"
         if skip_dormant:
             dormant_sql, dormant_params = self._dormant_exclusion()
             exclude_sql += dormant_sql
@@ -505,6 +506,7 @@ class QueueMixin:
                       p.skip_ad_detection, p.skip_second_pass, p.detection_mode, p.chapters_mode,
                       e.passthrough_enabled as episode_passthrough_enabled,
                       e.reprocess_mode as episode_reprocess_mode,
+                      q.lane as queue_lane,
                       COUNT(*) OVER () as total_pending
                FROM ordered o
                JOIN auto_process_queue q ON q.id = o.id
@@ -689,39 +691,50 @@ class QueueMixin:
         ).fetchone()
         return row['status'] if row else None
 
-    def has_open_queue_row(self, slug: str, episode_id: str) -> bool:
-        """Whether the episode has a pending or claimed queue row."""
+    def has_open_queue_row(self, slug: str, episode_id: str, lane: str | None = None) -> bool:
+        """Whether the episode has a pending or claimed queue row (of ``lane``, when given)."""
         return self.get_connection().execute(
             "SELECT 1 FROM auto_process_queue q JOIN podcasts p ON q.podcast_id = p.id "
-            "WHERE p.slug = ? AND q.episode_id = ? AND q.status IN ('pending', 'processing') LIMIT 1",
-            (slug, episode_id),
+            "WHERE p.slug = ? AND q.episode_id = ? AND q.status IN ('pending', 'processing') "
+            "AND (? IS NULL OR q.lane = ?) LIMIT 1",
+            (slug, episode_id, lane, lane),
         ).fetchone() is not None
 
-    def release_unrunnable_stream_stamps(self, all_feeds: bool, global_on: bool) -> int:
-        """Drop the streaming stamp from queued episodes no stream lane can run; a running stream keeps it.
+    def get_queue_row_lane(self, slug: str, episode_id: str) -> str | None:
+        """The lane an episode's pending or claimed queue row is bound to, or None."""
+        row = self.get_connection().execute(
+            "SELECT q.lane FROM auto_process_queue q JOIN podcasts p ON q.podcast_id = p.id "
+            "WHERE p.slug = ? AND q.episode_id = ? AND q.status IN ('pending', 'processing')",
+            (slug, episode_id)).fetchone()
+        return row['lane'] if row else None
 
-        ``all_feeds`` releases every queued stamp (no stream slot); otherwise only feeds whose override
-        is off, or unset while the global switch is off.
+    def release_unrunnable_stream_rows(self, all_feeds: bool, global_on: bool) -> int:
+        """Turn queued stream rows no stream lane can run into ordinary rows, and drop their never-started stream rows.
+
+        ``all_feeds`` releases every queued stream row (no stream slot); otherwise only feeds whose override
+        is off, or unset while the global switch is off. A running stream keeps its lane.
         """
         conn = self.get_connection()
-        # Read-only probe driven from the small pending set, so a no-op tick takes no write lock and scans no episodes.
-        ids = [row[0] for row in conn.execute(
-            "SELECT e.id FROM auto_process_queue q "
-            "JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id "
-            "WHERE q.status = 'pending' AND e.reprocess_mode = ? AND e.status != 'processing' "
-            "AND (? OR EXISTS (SELECT 1 FROM podcasts p WHERE p.id = e.podcast_id "
-            "AND (p.stream_jit_override = 0 OR (p.stream_jit_override IS NULL AND NOT ?))))",
-            (REPROCESS_MODE_STREAMING, int(all_feeds), int(global_on))).fetchall()]
-        if not ids:
+        unrunnable = (
+            "q.lane = 'stream' AND q.status = 'pending' "
+            "AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.podcast_id = q.podcast_id "
+            "AND e.episode_id = q.episode_id AND e.status = 'processing') "
+            "AND (? OR EXISTS (SELECT 1 FROM podcasts p WHERE p.id = q.podcast_id "
+            "AND (p.stream_jit_override = 0 OR (p.stream_jit_override IS NULL AND NOT ?))))")
+        params = (int(all_feeds), int(global_on))
+        # Read-only probe driven from the small pending set, so a no-op tick takes no write lock.
+        if conn.execute(f"SELECT 1 FROM auto_process_queue q WHERE {unrunnable} LIMIT 1",  # noqa: S608
+                        params).fetchone() is None:
             return 0
-        marks = ','.join('?' for _ in ids)
-        cursor = conn.execute(
-            "UPDATE episodes SET reprocess_mode = NULL, "  # noqa: S608
-            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
-            f"WHERE reprocess_mode = ? AND id IN ({marks})",
-            [REPROCESS_MODE_STREAMING, *ids])
-        conn.commit()
-        return cursor.rowcount
+        with self.transaction(immediate=True) as conn:
+            conn.execute(
+                "DELETE FROM stream_runs WHERE state = 'fetching' AND emitted_bytes = 0 "  # noqa: S608
+                "AND EXISTS (SELECT 1 FROM auto_process_queue q "
+                f"WHERE q.podcast_id = stream_runs.podcast_id AND q.episode_id = stream_runs.episode_id AND {unrunnable})",
+                params)
+            return conn.execute(
+                "UPDATE auto_process_queue AS q SET lane = NULL, "  # noqa: S608
+                f"updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE {unrunnable}", params).rowcount
 
     def close_queue_rows_for_episode(self, slug: str, episode_id: str) -> int:
         """Mark any non-terminal queue rows for this episode as completed.
@@ -803,7 +816,8 @@ class QueueMixin:
                       p.passthrough_enabled as feed_passthrough_enabled,
                       p.skip_ad_detection, p.skip_second_pass, p.detection_mode, p.chapters_mode,
                       e.passthrough_enabled as episode_passthrough_enabled,
-                      e.reprocess_mode as episode_reprocess_mode
+                      e.reprocess_mode as episode_reprocess_mode,
+                      q.lane as queue_lane
                FROM auto_process_queue q
                JOIN podcasts p ON q.podcast_id = p.id
                LEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id
@@ -830,7 +844,8 @@ class QueueMixin:
                       p.passthrough_enabled as feed_passthrough_enabled,
                       p.skip_ad_detection, p.skip_second_pass, p.detection_mode, p.chapters_mode,
                       e.passthrough_enabled as episode_passthrough_enabled,
-                      e.reprocess_mode as episode_reprocess_mode"""
+                      e.reprocess_mode as episode_reprocess_mode,
+                      q.lane as queue_lane"""
         if state == 'processing':
             # The ordering CTE holds pending rows only, so a processing row sorts on its slot stamps.
             sql = f"""SELECT {columns}

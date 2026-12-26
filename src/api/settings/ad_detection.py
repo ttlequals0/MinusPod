@@ -1339,7 +1339,7 @@ def _apply_audio_fields(db, data):
             db.set_setting(db_key, str(value), is_default=False)
         logger.info(f"Updated {db_key} to: {value}")
     if any(db_key in ('stream_slots', 'stream_jit_enabled') for db_key, _ in writes):
-        streaming_jit.release_unrunnable_stamps(db)
+        streaming_jit.release_unrunnable_streams(db)
     return None
 
 

@@ -1653,6 +1653,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         queue_columns = {row['name'] for row in conn.execute("PRAGMA table_info(auto_process_queue)")}
         self._add_column_if_missing(conn, 'auto_process_queue', 'slot_created_at', 'TEXT', queue_columns)
         self._add_column_if_missing(conn, 'auto_process_queue', 'slot_id', 'INTEGER', queue_columns)
+        self._add_column_if_missing(conn, 'auto_process_queue', 'lane', 'TEXT', queue_columns)
         conn.commit()
 
         # Queued rows can carry the raw feed date; the processing order needs ISO 8601.

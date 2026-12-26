@@ -1,7 +1,6 @@
 """Stream runs mixin: one row per episode's stream, and the atomic transitions between its states."""
 import json
 
-from config import REPROCESS_MODE_STREAMING
 from database.episodes import normalize_published_at
 from database.error_text import redact_error
 from utils.constants import EpisodeStatus
@@ -155,7 +154,7 @@ class StreamRunMixin:
         conn.commit()
 
     def request_stream_run(self, slug: str, episode_id: str, *, requested_at: str, source: str) -> bool:
-        """A stream is requested: its row exists and the episode carries the stamp that selects the stream lane.
+        """A stream is requested: its row exists and the episode is marked as a person's request.
 
         True when this call created the row.
         """
@@ -163,18 +162,18 @@ class StreamRunMixin:
             cursor = conn.execute(
                 "INSERT OR IGNORE INTO stream_runs (podcast_id, episode_id, state, started_at) "  # noqa: S608
                 f"SELECT id, ?, 'fetching', {_NOW} FROM podcasts WHERE slug = ?", (episode_id, slug))
-            self.upsert_episode(slug, episode_id, commit=False, reprocess_mode=REPROCESS_MODE_STREAMING,
+            self.upsert_episode(slug, episode_id, commit=False,
                                 reprocess_requested_at=requested_at, reprocess_source=source)
             return cursor.rowcount > 0
 
-    def withdraw_stream_request(self, slug: str, episode_id: str, *, created: bool, previous_mode: str | None) -> None:
-        """A requested stream could not start: drop its row if this request created it and restore the stamp."""
-        with self.transaction(immediate=True) as conn:
-            if created:
-                conn.execute(
-                    f"DELETE FROM stream_runs WHERE podcast_id = {_PODCAST_ID} AND episode_id = ? "  # noqa: S608
-                    "AND state = 'fetching' AND emitted_bytes = 0", (slug, episode_id))
-            self.upsert_episode(slug, episode_id, commit=False, reprocess_mode=previous_mode or None)
+    def withdraw_stream_request(self, slug: str, episode_id: str, *, created: bool) -> None:
+        """A requested stream could not start: drop its row when this request created it and nothing ran."""
+        if created:
+            conn = self.get_connection()
+            conn.execute(
+                f"DELETE FROM stream_runs WHERE podcast_id = {_PODCAST_ID} AND episode_id = ? "  # noqa: S608
+                "AND state = 'fetching' AND emitted_bytes = 0", (slug, episode_id))
+            conn.commit()
 
     def conclude_stream_run(self, slug: str, episode_id: str, state: str, *, produced: bool,
                             priority: int, error: str | None = None, no_resume: bool = False,
@@ -202,7 +201,7 @@ class StreamRunMixin:
                     f"WHERE episode_id = ? AND podcast_id = {_PODCAST_ID}", (episode_id, slug))
                 failure = {'error_message': error}
             self.upsert_episode(
-                slug, episode_id, commit=False, reprocess_mode=None,
+                slug, episode_id, commit=False,
                 status=EpisodeStatus.STREAMED.value if produced else prior, **failure)
             self._queue_normal_run_in(conn, slug, episode_id, priority)
 
@@ -243,7 +242,7 @@ class StreamRunMixin:
     def _queue_normal_run_in(self, conn, slug: str, episode_id: str, priority: int) -> None:
         """Queue the ordinary run that publishes the real file: reopen the claimed row, else insert a fresh one."""
         reopened = conn.execute(
-            f"UPDATE auto_process_queue SET status = 'pending', updated_at = {_NOW} "  # noqa: S608
+            f"UPDATE auto_process_queue SET status = 'pending', lane = NULL, updated_at = {_NOW} "  # noqa: S608
             f"WHERE episode_id = ? AND status = 'processing' AND podcast_id = {_PODCAST_ID}",
             (episode_id, slug)).rowcount
         if reopened:
@@ -259,6 +258,6 @@ class StreamRunMixin:
         conn.execute(
             "INSERT INTO auto_process_queue (podcast_id, episode_id, original_url, title, published_at, "
             "description, priority) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(podcast_id, episode_id) DO NOTHING",
+            "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET lane = NULL",
             (episode['podcast_id'], episode_id, episode['original_url'] or '', episode['title'],
              normalize_published_at(episode['published_at']), episode['description'], priority))

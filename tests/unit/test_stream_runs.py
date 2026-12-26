@@ -107,12 +107,21 @@ def test_resuming_a_waiting_stream_leaves_the_row_waiting_until_the_run_begins()
     assert (run['state'], episode['status']) == ('fetching', 'processing')
 
 
-def test_a_request_that_cannot_start_withdraws_its_row_and_stamp():
+def test_a_request_that_cannot_start_withdraws_its_row():
     assert db.request_stream_run(SLUG, EPISODE, requested_at='2026-01-01T00:00:00Z', source='jit') is True
-    assert db.get_episode_stream_state(SLUG, EPISODE)['reprocess_mode'] == 'streaming'
-    db.withdraw_stream_request(SLUG, EPISODE, created=True, previous_mode=None)
     episode, run, _ = _records()
-    assert run is None and episode['reprocess_mode'] is None
+    assert run['state'] == 'fetching'
+    assert db.get_episode(SLUG, EPISODE)['reprocess_requested_at'] == '2026-01-01T00:00:00Z'
+    assert episode['reprocess_mode'] is None
+    db.withdraw_stream_request(SLUG, EPISODE, created=True)
+    assert _records()[1] is None
+
+
+def test_a_request_never_withdraws_a_row_it_did_not_create():
+    seed_stream_run(db, SLUG, EPISODE, 'waiting')
+    created = db.request_stream_run(SLUG, EPISODE, requested_at='2026-01-01T00:00:00Z', source='jit')
+    db.withdraw_stream_request(SLUG, EPISODE, created=created)
+    assert _records()[1]['state'] == 'waiting'
 
 
 @pytest.mark.parametrize('state,published,expected', [
@@ -148,11 +157,10 @@ def test_a_failure_while_entering_waiting_rolls_every_record_back():
     assert _records() == before
 
 
-def test_a_failure_while_requesting_rolls_the_row_and_stamp_back():
+def test_a_failure_while_requesting_rolls_the_row_back():
     with patch.object(db, 'upsert_episode', side_effect=RuntimeError('disk full')), pytest.raises(RuntimeError):
         db.request_stream_run(SLUG, EPISODE, requested_at='2026-01-01T00:00:00Z', source='jit')
-    episode, run, _ = _records()
-    assert run is None and episode['reprocess_mode'] is None
+    assert _records()[1] is None
 
 
 def test_the_sweep_repairs_a_row_whose_files_were_already_removed():
@@ -183,3 +191,62 @@ def test_the_feed_render_reads_every_declared_size_in_one_query():
     seed_stream_run(db, SLUG, 'aaaaaaaaaaaa', 'fetching')
     sizes = db.get_stream_declared_sizes(db.get_podcast_row(SLUG)['id'])
     assert sizes == {EPISODE: 100, other: 200}
+
+
+def test_concluding_turns_a_pending_stream_lane_row_into_an_ordinary_one():
+    out_path = _running()
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane='stream')
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
+    assert db.get_queue_row_lane(SLUG, EPISODE) is None
+    assert db.claim_next_queued_episode(lane='main')['episode_id'] == EPISODE
+
+
+def test_concluding_reopens_a_claimed_stream_lane_row_as_an_ordinary_one():
+    out_path = _running()
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane='stream')
+    assert db.claim_next_queued_episode(lane='stream')['episode_id'] == EPISODE
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
+    assert db.get_queue_row_lane(SLUG, EPISODE) is None
+    assert db.claim_next_queued_episode(lane='stream') is None
+
+
+def test_releasing_a_stream_row_updates_the_stream_and_queue_rows_in_one_transaction():
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane='stream')
+    db.request_stream_run(SLUG, EPISODE, requested_at='2026-01-01T00:00:00Z', source='jit')
+    with patch.object(type(db), 'transaction', side_effect=RuntimeError('locked')), pytest.raises(RuntimeError):
+        db.release_unrunnable_stream_rows(all_feeds=True, global_on=False)
+    assert db.get_queue_row_lane(SLUG, EPISODE) == 'stream' and db.get_stream_run(SLUG, EPISODE) is not None
+    assert db.release_unrunnable_stream_rows(all_feeds=True, global_on=False) == 1
+    assert db.get_queue_row_lane(SLUG, EPISODE) is None and db.get_stream_run(SLUG, EPISODE) is None
+
+
+def test_a_stream_reprocess_sets_no_reprocess_mode():
+    from reprocess_modes import reset_episode_for_reprocess
+    reset_episode_for_reprocess(db, SLUG, EPISODE, 'streaming')
+    assert db.get_episode_stream_state(SLUG, EPISODE)['reprocess_mode'] is None
+    reset_episode_for_reprocess(db, SLUG, EPISODE, 'full')
+    assert db.get_episode_stream_state(SLUG, EPISODE)['reprocess_mode'] == 'full'
+
+
+class _Fallthrough(Exception):
+    pass
+
+
+@pytest.mark.parametrize('lane,enabled,streams', [('stream', 'true', True), ('stream', 'false', False),
+                                                   ('main', 'true', False), (None, 'true', False)])
+def test_only_a_stream_lane_run_with_streaming_on_runs_the_stream_pipeline(lane, enabled, streams):
+    from main_app import processing
+    db.set_setting('stream_jit_enabled', enabled)
+    try:
+        with patch.object(streaming_jit, 'run_streaming_episode') as run, \
+                patch.object(processing.db, 'get_podcast_by_slug', side_effect=_Fallthrough), \
+                patch.object(processing.admission, '_resolve_or_load_route_snapshot', return_value=None), \
+                patch.object(processing.admission, '_assert_route_snapshot_current'):
+            try:
+                processing.process_episode(SLUG, EPISODE, f'local://{EPISODE}', lane=lane)
+                fell_through = False
+            except _Fallthrough:
+                fell_through = True
+        assert run.called is streams and fell_through is (not streams)
+    finally:
+        db.set_setting('stream_jit_enabled', 'false')

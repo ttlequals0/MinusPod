@@ -1220,16 +1220,14 @@ LANE_STREAM = 'stream'
 LIGHT_LANE_LIMIT = 1
 # reprocess_mode of a standalone recut, which reuses the saved detections.
 REPROCESS_MODE_RECUT = 'recut'
-# reprocess_mode stamped on an episode whose run is a streaming preview.
-REPROCESS_MODE_STREAMING = 'streaming'
 
 
 def resolve_run_lane(podcast_row, episode_row):
-    """Lane for a run: a stream preview, a run known to be cheap up front (pass-through or recut), else main."""
-    reprocess_mode = (episode_row or {}).get('reprocess_mode')
-    if reprocess_mode == REPROCESS_MODE_STREAMING:
-        return LANE_STREAM
-    if reprocess_mode == REPROCESS_MODE_RECUT:
+    """Lane for a run: the queue row's own (episode_row['queue_lane']) when set, light for a recut or pass-through run, else main."""
+    queue_lane = (episode_row or {}).get('queue_lane')
+    if queue_lane:
+        return queue_lane
+    if (episode_row or {}).get('reprocess_mode') == REPROCESS_MODE_RECUT:
         return LANE_LIGHT
     if resolve_processing_mode(podcast_row, episode_row) == PROCESSING_MODE_PASSTHROUGH:
         return LANE_LIGHT

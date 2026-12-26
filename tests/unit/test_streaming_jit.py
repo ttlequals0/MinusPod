@@ -683,20 +683,20 @@ def test_a_failed_stream_spends_one_retry_in_sql(temp_db, storage):
     assert temp_db.get_stream_run(slug, eid)['error'] == 'boom'
 
 
-def test_release_unrunnable_stamps_only_acts_with_no_stream_slots(temp_db):
+def test_release_unrunnable_streams_only_acts_with_no_stream_slots(temp_db):
     temp_db.set_setting('stream_jit_enabled', 'true')
-    slug, eid = 'stampone', 'aabbccddeeff'
+    slug, eid = 'releaseone', 'aabbccddeeff'
     temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
     temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}', title='Episode',
                            status='pending')
     temp_db.queue_episodes_for_processing(slug, [{
         'episode_id': eid, 'original_url': f'local://{eid}', 'title': 'Episode',
         'published_at': None, 'description': None, 'priority': 0}])
-    temp_db.upsert_episode(slug, eid, reprocess_mode='streaming')
+    temp_db.upsert_episode_for_processing(slug, eid, f'local://{eid}', title='Episode', lane='stream')
     temp_db.set_setting('stream_slots', '1')
-    assert streaming_jit.release_unrunnable_stamps(temp_db) == 0
-    assert temp_db.get_episode_stream_state(slug, eid)['reprocess_mode'] == 'streaming'
+    assert streaming_jit.release_unrunnable_streams(temp_db) == 0
+    assert temp_db.get_queue_row_lane(slug, eid) == 'stream'
     temp_db.set_setting('stream_slots', '0')
-    assert streaming_jit.release_unrunnable_stamps(temp_db) == 1
-    assert temp_db.get_episode_stream_state(slug, eid)['reprocess_mode'] is None
+    assert streaming_jit.release_unrunnable_streams(temp_db) == 1
+    assert temp_db.get_queue_row_lane(slug, eid) is None
     temp_db.set_setting('stream_slots', '1')

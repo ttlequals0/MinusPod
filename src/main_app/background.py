@@ -750,7 +750,7 @@ def _run_maintenance_tick(registry):
               'stream_waiting_settle')
 
     # Backstop for every way a stamp becomes unrunnable (settings, imports, feed overrides, restarts).
-    _run_tick(streaming_jit.release_unrunnable_stamps, 'stream_stamp_release')
+    _run_tick(streaming_jit.release_unrunnable_streams, 'stream_release')
 
     # Episode rows orphaned in 'processing' by a killed worker.
     # This ran at startup only, so a row could sit unprocessable
@@ -877,7 +877,7 @@ def background_queue_processor():
         refresh_logger.info("Auto-process queue processor started")
         registry = ProcessingQueue()
         # A stamp left from before a restart may no longer be runnable.
-        _run_tick(streaming_jit.release_unrunnable_stamps, 'stream_stamp_release')
+        _run_tick(streaming_jit.release_unrunnable_streams, 'stream_release')
         running: set[threading.Thread] = set()
         # Backdated so the very first pass always runs the maintenance block.
         last_maintenance = time.monotonic() - MAINTENANCE_INTERVAL_SECONDS

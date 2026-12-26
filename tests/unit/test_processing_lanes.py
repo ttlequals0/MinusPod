@@ -40,7 +40,7 @@ def feeds():
     db.delete_podcast(PT_FEED)
 
 
-def _enqueue(slug, episode_id, **episode_fields):
+def _enqueue(slug, episode_id, lane=None, **episode_fields):
     db.upsert_episode(slug, episode_id, title=episode_id, original_url='https://example.com/e.mp3')
     if episode_fields:
         db.get_connection().execute(
@@ -49,7 +49,7 @@ def _enqueue(slug, episode_id, **episode_fields):
             (episode_fields.get('passthrough_enabled'), episode_fields.get('reprocess_mode'),
              episode_id, slug))
         db.get_connection().commit()
-    db.upsert_episode_for_processing(slug, episode_id, 'https://example.com/e.mp3', title=episode_id)
+    db.upsert_episode_for_processing(slug, episode_id, 'https://example.com/e.mp3', title=episode_id, lane=lane)
 
 
 # --- lane decision ---
@@ -63,8 +63,9 @@ def _enqueue(slug, episode_id, **episode_fields):
     ({'passthrough_enabled': 0}, {'passthrough_enabled': 0}, LANE_MAIN),
     ({}, {'reprocess_mode': 'recut'}, LANE_LIGHT),
     ({}, {'reprocess_mode': 'full'}, LANE_MAIN),
-    ({}, {'reprocess_mode': 'streaming'}, LANE_STREAM),
-    ({'passthrough_enabled': 1}, {'reprocess_mode': 'streaming'}, LANE_STREAM),
+    ({}, {'queue_lane': 'stream'}, LANE_STREAM),
+    ({'passthrough_enabled': 1}, {'queue_lane': 'stream'}, LANE_STREAM),
+    ({}, {'queue_lane': None, 'reprocess_mode': 'streaming'}, LANE_MAIN),
     ({'skip_ad_detection': 1}, {}, LANE_MAIN),
     ({'detection_mode': 'cue_only'}, {}, LANE_MAIN),
     ({}, None, LANE_MAIN),
@@ -79,7 +80,7 @@ def test_admission_lane_reads_the_rows(feeds):
     _enqueue(FEED, 'flagged', passthrough_enabled=1)
     _enqueue(FEED, 'recut', reprocess_mode='recut')
     _enqueue(PT_FEED, 'feedpt')
-    _enqueue(FEED, 'preview', reprocess_mode='streaming')
+    _enqueue(FEED, 'preview', lane='stream')
     assert admission.resolve_admission_lane(FEED, 'preview') == LANE_STREAM
     assert admission.resolve_admission_lane(FEED, 'standard') == LANE_MAIN
     assert admission.resolve_admission_lane(FEED, 'flagged') == LANE_LIGHT
@@ -235,8 +236,8 @@ def test_claim_by_lane(feeds):
 
 def test_claim_by_lane_keeps_stream_rows_out_of_main_and_light(feeds):
     _enqueue(FEED, 'std')
-    _enqueue(FEED, 'pv', reprocess_mode='streaming')
-    _enqueue(PT_FEED, 'ptpv', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv', lane='stream')
+    _enqueue(PT_FEED, 'ptpv', lane='stream')
     assert db.has_claimable_queued_episode(lane=LANE_STREAM)
     streams = {db.claim_next_queued_episode(lane=LANE_STREAM)['episode_id'] for _ in range(2)}
     assert streams == {'pv', 'ptpv'}
@@ -360,7 +361,7 @@ def test_dispatcher_does_not_start_a_standard_job_behind_a_full_main_lane(feeds,
 def test_dispatcher_starts_a_stream_while_main_is_full_and_the_schedule_is_closed(feeds, monkeypatch):
     monkeypatch.setattr(background, 'is_schedule_closed', lambda *_: True)
     _enqueue(FEED, 'std1')
-    _enqueue(FEED, 'pv1', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv1', lane='stream')
     started, release, stop, thread = _drive(monkeypatch, max_episodes=1)
     try:
         assert _wait_for(lambda: len(started) == 1)
@@ -373,7 +374,7 @@ def test_dispatcher_starts_a_stream_while_main_is_full_and_the_schedule_is_close
 
 def test_dispatcher_holds_a_stream_while_processing_is_paused(feeds, monkeypatch):
     set_processing_paused(True, db)
-    _enqueue(FEED, 'pv1', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv1', lane='stream')
     started, release, stop, thread = _drive(monkeypatch, max_episodes=1)
     try:
         time.sleep(0.5)
@@ -385,7 +386,7 @@ def test_dispatcher_holds_a_stream_while_processing_is_paused(feeds, monkeypatch
 def test_dispatcher_starts_nothing_in_a_full_stream_lane(feeds, monkeypatch):
     registry = ProcessingQueue()
     held = registry.acquire(FEED, 'running', lane=LANE_STREAM)
-    _enqueue(FEED, 'pv1', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv1', lane='stream')
     started, release, stop, thread = _drive(monkeypatch, max_episodes=1)
     try:
         time.sleep(0.5)
@@ -397,7 +398,7 @@ def test_dispatcher_starts_nothing_in_a_full_stream_lane(feeds, monkeypatch):
 
 def test_dispatcher_queues_a_stamped_row_as_a_normal_run_when_slots_are_zero(feeds, monkeypatch):
     db.set_setting('stream_slots', '0')
-    _enqueue(FEED, 'pv1', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv1', lane='stream')
     started, release, stop, thread = _drive(monkeypatch, max_episodes=1)
     try:
         assert _wait_for(lambda: started == [(FEED, 'pv1', LANE_MAIN)])
@@ -425,7 +426,7 @@ def _release_jobs():
 def test_stream_start_ignores_a_closed_schedule_but_a_main_start_does_not(feeds, monkeypatch):
     processing = _patched_start(monkeypatch)
     monkeypatch.setattr(processing, 'is_schedule_closed', lambda *_: True)
-    _enqueue(FEED, 'pv', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv', lane='stream')
     _enqueue(FEED, 'std')
     try:
         assert processing.start_background_processing(
@@ -439,7 +440,7 @@ def test_stream_start_ignores_a_closed_schedule_but_a_main_start_does_not(feeds,
 
 def test_stream_start_is_refused_while_paused_or_draining(feeds, monkeypatch):
     processing = _patched_start(monkeypatch)
-    _enqueue(FEED, 'pv', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv', lane='stream')
     try:
         set_processing_paused(True, db)
         assert processing.start_background_processing(
@@ -456,7 +457,7 @@ def test_stream_start_is_refused_on_a_rate_limit_hold(feeds, monkeypatch):
     processing = _patched_start(monkeypatch)
     monkeypatch.setattr(admission, '_required_providers_for_admission', lambda *a, **k: None)
     monkeypatch.setattr(processing, 'is_queue_paused', lambda *a, **k: True)
-    _enqueue(FEED, 'pv', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv', lane='stream')
     try:
         assert processing.start_background_processing(
             FEED, 'pv', 'https://example.com/e.mp3', 't', 'p', 'd', None) == (False, 'rate_limit_paused')
@@ -468,7 +469,7 @@ def test_stream_start_with_no_free_slot_reports_queue_busy_without_touching_main
     processing = _patched_start(monkeypatch)
     registry = ProcessingQueue()
     registry.acquire(FEED, 'other', lane=LANE_STREAM)
-    _enqueue(FEED, 'pv', reprocess_mode='streaming')
+    _enqueue(FEED, 'pv', lane='stream')
     try:
         assert processing.start_background_processing(
             FEED, 'pv', 'https://example.com/e.mp3', 't', 'p', 'd', None) == (False, f'queue_busy:{FEED}:other')
@@ -619,7 +620,7 @@ def test_start_with_a_claimed_lane_does_not_resolve_it_again(feeds, monkeypatch)
 
 @pytest.mark.parametrize('feed_slug', [FEED, PT_FEED])
 @pytest.mark.parametrize('flag', [1, 0, None])
-@pytest.mark.parametrize('mode', [None, 'recut', 'reprocess', 'streaming'])
+@pytest.mark.parametrize('mode', [None, 'recut', 'reprocess'])
 def test_sql_lane_matches_python_lane(feeds, feed_slug, flag, mode):
     _enqueue(feed_slug, 'x1', passthrough_enabled=flag, reprocess_mode=mode)
     podcast = db.get_podcast_row(feed_slug)
@@ -629,6 +630,41 @@ def test_sql_lane_matches_python_lane(feeds, feed_slug, flag, mode):
         assert db.claim_next_queued_episode(lane=other) is None
     assert db.has_claimable_queued_episode(lane=expected)
     assert db.claim_next_queued_episode(lane=expected)['episode_id'] == 'x1'
+
+
+@pytest.mark.parametrize('feed_slug', [FEED, PT_FEED])
+def test_a_stream_row_is_claimed_by_the_stream_lane_only(feeds, feed_slug):
+    _enqueue(feed_slug, 'pv', lane='stream')
+    for other in (LANE_MAIN, LANE_LIGHT):
+        assert not db.has_claimable_queued_episode(lane=other)
+        assert db.claim_next_queued_episode(lane=other) is None
+    assert db.has_claimable_queued_episode(lane=LANE_STREAM)
+    assert db.claim_next_queued_episode(lane=LANE_STREAM)['lane'] == 'stream'
+
+
+def test_the_stream_lane_never_claims_an_ordinary_row(feeds):
+    _enqueue(FEED, 'std')
+    assert not db.has_claimable_queued_episode(lane=LANE_STREAM)
+    assert db.claim_next_queued_episode(lane=LANE_STREAM) is None
+
+
+def test_the_lane_column_reaches_the_queue_listings_and_admission(feeds):
+    _enqueue(FEED, 'pv', lane='stream')
+    _enqueue(FEED, 'std')
+    assert admission.resolve_admission_lane(FEED, 'pv') == LANE_STREAM
+    assert {r['episode_id']: r['queue_lane'] for r in db.get_pending_queued_episodes()} == {
+        'pv': 'stream', 'std': None}
+    pending, _ = db.list_queue_rows('pending')
+    assert {r['episode_id']: r['queue_lane'] for r in pending} == {'pv': 'stream', 'std': None}
+    for row in db.get_pending_queued_episodes():
+        assert (admission.resolve_admission_lane(row['podcast_slug'], row['episode_id'], queue_row=row)
+                == admission.resolve_admission_lane(row['podcast_slug'], row['episode_id']))
+
+
+def test_an_ordinary_upsert_replaces_a_stream_lane(feeds):
+    _enqueue(FEED, 'pv', lane='stream')
+    db.upsert_episode_for_processing(FEED, 'pv', 'https://example.com/e.mp3', title='pv')
+    assert db.get_queue_row_lane(FEED, 'pv') is None
 
 
 def test_queue_row_without_an_episodes_row_follows_the_feed(feeds):

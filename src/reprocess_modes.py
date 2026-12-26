@@ -76,7 +76,8 @@ def reset_episode_for_reprocess(db, slug, episode_id, mode):
     db.upsert_episode(
         slug, episode_id,
         status=EpisodeStatus.PENDING.value,
-        reprocess_mode=mode,
+        # A stream is a lane, not a rerun mode: the run's lane selects it.
+        reprocess_mode=None if mode == 'streaming' else mode,
         reprocess_requested_at=utc_now_iso(),
         **user_request_columns(mode),
         **EPISODE_FRESH_START,

@@ -403,7 +403,6 @@ def test_abandoned_run_after_audio_marks_the_episode_streamed_and_queues_a_norma
     storage = _storage()
     _settings(db)
     _episode()
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
     clock = FakeClock()
     second_chunk_seen = threading.Event()
 
@@ -435,7 +434,6 @@ def test_run_with_a_listener_at_the_start_waits_ten_minutes_ahead_and_frees_its_
     storage = _storage()
     _settings(db)
     _episode(rss_duration=660.0)
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
     db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode')
     encode_calls = []
 
@@ -454,7 +452,7 @@ def test_run_with_a_listener_at_the_start_waits_ten_minutes_ahead_and_frees_its_
     # 600s ahead of a listener at byte 0: chunks up to 600s are done, the next starts at 630s.
     assert max(chunk['chunk_end'] for chunk in manifest['chunks']) == 630.0
     # Nothing handed to the normal queue and no open queue row left to requeue.
-    assert episode['reprocess_mode'] == 'streaming'
+    assert episode['reprocess_mode'] is None
     assert episode['status'] == 'streamed'
     assert not db.has_open_queue_row(SLUG, EPISODE)
     rows = _history_rows(db)

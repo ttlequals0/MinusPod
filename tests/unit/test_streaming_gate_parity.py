@@ -54,8 +54,8 @@ def _setup(*, feed_type='local', status='discovered', **episode):
 
 
 def _running_stream(declared=64, state='streaming'):
-    """A stream with its lease, stamp and file: what a joiner meets."""
-    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
+    """A stream with its lease, row and file: what a joiner meets."""
+    db.upsert_episode(SLUG, EPISODE, status='processing')
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(_bytes(declared))
@@ -87,7 +87,8 @@ def _request(method='get', headers=None, ep_data=None):
 
 
 def _stamp():
-    return db.get_episode(SLUG, EPISODE).get('reprocess_mode')
+    """'stream' when a stream was requested for the episode (its row exists), else None."""
+    return 'stream' if db.get_stream_run(SLUG, EPISODE) else None
 
 
 @pytest.mark.parametrize('method', ['get', 'head'])
@@ -114,7 +115,7 @@ def test_an_episode_awaiting_approval_is_not_started_as_a_stream():
                return_value=(False, 'queue_busy:x:y')):
         with app.test_client() as client:
             client.get(f'/episodes/{SLUG}/{EPISODE}.mp3', headers=BROWSER)
-    assert _stamp() != 'streaming'
+    assert _stamp() != 'stream'
     assert not ProcessingQueue().get_current(LANE_STREAM)
 
 
@@ -126,7 +127,7 @@ def test_a_blocked_user_agent_gets_the_classic_response_and_starts_nothing():
     assert response.headers['Location'] == _ep_data()['url']
     start.assert_not_called()
     stream_start.assert_not_called()
-    assert _stamp() != 'streaming'
+    assert _stamp() != 'stream'
 
 
 def test_a_blocked_user_agent_does_not_join_a_running_stream():
@@ -186,7 +187,7 @@ def test_a_public_reader_of_a_waiting_stream_gets_the_existing_bytes_and_no_resu
     assert data == _bytes(10)
     start.assert_not_called()
     assert all(c.kwargs['allow_start'] is False for c in stream_start.call_args_list)
-    assert _stamp() == 'streaming'
+    assert _stamp() == 'stream'
     assert not ProcessingQueue().get_current(LANE_STREAM)
 
 
@@ -231,7 +232,7 @@ def test_a_held_connection_resume_is_refused_when_public_processing_is_off():
         assert _held(may_start=may_start) == _bytes(10)
     start.assert_not_called()
     assert allowed
-    assert _stamp() == 'streaming'
+    assert _stamp() == 'stream'
     assert db.get_episode(SLUG, EPISODE).get('reprocess_requested_at') is None
 
 
@@ -253,7 +254,7 @@ def _resume(**kwargs):
     return outcome, start
 
 
-def test_a_resume_without_start_authority_writes_no_stamp():
+def test_a_resume_without_start_authority_requests_nothing():
     _setup()
     outcome, start = _resume(allow_start=False)
     assert outcome is None
@@ -353,4 +354,4 @@ def test_at_the_hold_cap_the_classic_response_is_served_and_nothing_starts(runni
         response, _, start, stream_start, _ = _request()
     assert response.status_code == 503
     stream_start.assert_not_called()
-    assert _stamp() == ('streaming' if running else None)
+    assert _stamp() == ('stream' if running else None)

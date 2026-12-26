@@ -99,13 +99,12 @@ def test_zero_slots_do_not_even_read_the_switch(clock):
     enabled.assert_not_called()
 
 
-def test_a_stamped_queue_row_with_a_free_stream_slot_is_a_pending_request():
+def test_a_stream_lane_queue_row_with_a_free_stream_slot_is_a_pending_request():
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}', title='Episode',
                       status='discovered')
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
     assert background._stream_request_pending(1, ()) is False
-    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode')
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane='stream')
     assert background._stream_request_pending(1, ()) is True
     db.upsert_episode(SLUG, 'abcdef654321', original_url='local://x', title='Other', status='discovered')
     assert ProcessingQueue().acquire(SLUG, 'abcdef654321', lane=LANE_STREAM)
@@ -113,7 +112,7 @@ def test_a_stamped_queue_row_with_a_free_stream_slot_is_a_pending_request():
     assert background._stream_request_pending(2, ()) is True
 
 
-def test_an_unstamped_queue_row_is_not_a_stream_request():
+def test_an_ordinary_queue_row_is_not_a_stream_request():
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}', title='Episode',
                       status='discovered')
