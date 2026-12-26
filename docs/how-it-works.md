@@ -40,7 +40,7 @@ See detailed sections below for configuration and usage.
 
 ### Streaming JIT
 
-When streaming is on (`STREAM_JIT_ENABLED=true`, off by default), a request for an unprocessed episode does not return 503. If processing is not paused and a stream slot is free, MinusPod stamps the episode for the stream lane and holds the request open. With no slot, or for a Culvert relay request, the normal 503 and queue apply.
+When streaming is on (`STREAM_JIT_ENABLED=true`, off by default), a request for an unprocessed episode does not return 503. If processing is not paused and a stream slot is free, MinusPod queues the episode on the stream lane and holds the request open. With no slot, or for a Culvert relay request, the normal 503 and queue apply.
 
 The stream run downloads the original and handles it in chunks (60 seconds by default, the first 30). It transcribes each chunk, detects ads with the LLM and encodes the cut audio into a preview file that the held response tails. Chunks are processed with a lookahead of up to 60 seconds, so a cut that crosses a chunk edge is decided before its audio is sent.
 
