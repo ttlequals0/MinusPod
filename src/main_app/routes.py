@@ -999,10 +999,14 @@ def register_routes(app):
                     return original_response
             return _permanently_failed_response()
 
-        # The one streaming decision: serve the preview, join a stream in flight, may start one, or not a stream request.
-        stream_facts = streaming_jit.serve_facts(db, storage, slug, episode_id, podcast, episode, relay=relay, head=head)
-        stream_action = streaming_jit.serve_decision(
-            episode, db.get_stream_run(slug, episode_id) if stream_facts.eligible else None, stream_facts)
+        def stream_decision(current):
+            """The one streaming decision: serve the preview, join a stream in flight, may start one, or not a stream request."""
+            facts = streaming_jit.serve_facts(db, storage, slug, episode_id, podcast, current, relay=relay, head=head,
+                                              may_start=_may_start_processing())
+            run = db.get_stream_run(slug, episode_id) if facts.eligible else None
+            return streaming_jit.serve_decision(current, run, facts)
+
+        stream_action = stream_decision(episode)
         if stream_action == streaming_jit.SERVE_HOLD:
             return _stream_hold_response(slug, episode_id, podcast, episode, persist=not head)
 
@@ -1170,6 +1174,9 @@ def register_routes(app):
                 mimetype='application/json',
                 headers={'Retry-After': '60'}
             )
+        # A stream another request started since the early decision is joined, not answered with the queue 503.
+        if stream_decision(db.get_episode_stream_state(slug, episode_id)) == streaming_jit.SERVE_HOLD:
+            return _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
         if serves_own_audio:
             original_response = _routes._local_original_response(slug, episode_id, requested_version)
             if original_response is not None:

@@ -2015,6 +2015,18 @@ class SchemaMixin(DeferredUpgradeMixin):
             "CREATE INDEX IF NOT EXISTS idx_history_is_stream ON processing_history(is_stream, processed_at DESC)")
         conn.commit()
 
+        # Stream rows written before the history columns existed carry mode, outcome and speed only in the stats JSON.
+        marker = 'backfill_stream_history_columns_once'
+        if not conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (marker,)).fetchone():
+            conn.execute(
+                "UPDATE processing_history SET is_stream = 1, "
+                "stream_outcome = json_extract(processing_stats_json, '$.stream_outcome'), "
+                "stream_speed = json_extract(processing_stats_json, '$.stream_speed') "
+                "WHERE is_stream = 0 AND json_valid(processing_stats_json) "
+                "AND json_extract(processing_stats_json, '$.mode') = 'stream'")
+            conn.execute("INSERT INTO schema_migrations (name) VALUES (?)", (marker,))
+            conn.commit()
+
         # Migration: retention_period_minutes -> retention_days
         try:
             retention_days_exists = conn.execute(

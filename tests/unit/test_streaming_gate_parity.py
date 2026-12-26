@@ -191,6 +191,70 @@ def test_a_public_reader_of_a_waiting_stream_gets_the_existing_bytes_and_no_resu
     assert not ProcessingQueue().get_current(LANE_STREAM)
 
 
+def _queued_stream():
+    """An episode whose stream is admitted but not yet running."""
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'https://example.com/{EPISODE}.mp3',
+                                     title='Episode', lane=LANE_STREAM)
+    assert db.has_open_queue_row(SLUG, EPISODE, lane=LANE_STREAM)
+
+
+@pytest.mark.parametrize('method', ['get', 'head'])
+def test_a_queued_stream_is_not_joined_by_a_request_that_may_not_start_processing(method):
+    _setup()
+    _queued_stream()
+    db.set_setting('allow_public_processing', 'false')
+    with patch.object(streaming_jit, 'reserve_hold', wraps=streaming_jit.reserve_hold) as reserve:
+        response, _, start, stream_start, _ = _request(method)
+    # A HEAD never reaches the processing gate: it reports the local original, which is absent here.
+    assert response.status_code == (503 if method == 'get' else 404)
+    start.assert_not_called()
+    stream_start.assert_not_called()
+    reserve.assert_not_called()
+    assert db.get_stream_run(SLUG, EPISODE) is None
+    assert db.stream_listener_summary(SLUG, EPISODE, now=time.time())['count'] == 0
+
+
+def test_a_queued_stream_is_held_for_a_request_that_may_start_processing():
+    _setup()
+    _queued_stream()
+    with patch('main_app.routes._stream_hold_response', return_value=app.response_class('held')) as hold:
+        response, data, _, _, _ = _request()
+    hold.assert_called_once()
+    assert data == b'held'
+
+
+@pytest.mark.parametrize('method', ['get', 'head'])
+def test_a_running_stream_is_still_joined_by_a_request_that_may_not_start_processing(method):
+    _setup()
+    _running_stream()
+    db.set_setting('allow_public_processing', 'false')
+    with patch('main_app.routes._stream_hold_response', return_value=app.response_class('held')) as hold:
+        response, data, start, stream_start, _ = _request(method)
+    hold.assert_called_once()
+    assert response.status_code == 200
+    start.assert_not_called()
+
+
+def test_a_stream_that_appears_before_the_queue_busy_answer_is_joined():
+    _setup()
+    real = streaming_jit.serve_facts
+    calls = []
+
+    def facts(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            _queued_stream()
+        return real(*args, **kwargs)
+
+    with patch('streaming_jit.serve_facts', side_effect=facts), \
+         patch('main_app.routes._stream_hold_response', return_value=app.response_class('held')) as hold:
+        response, data, start, _, _ = _request()
+    assert len(calls) == 2
+    start.assert_called_once()
+    hold.assert_called_once()
+    assert data == b'held'
+
+
 class _Clock:
     """Stands in for the time module in the generator: sleeping advances it."""
 

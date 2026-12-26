@@ -162,15 +162,16 @@ class ServeFacts:
     running: bool = False
     queued: bool = False
     preview_exists: bool = False
+    may_start: bool = True
 
 
-def serve_facts(db, storage, slug, episode_id, podcast, episode, *, relay, head) -> ServeFacts:
+def serve_facts(db, storage, slug, episode_id, podcast, episode, *, relay, head, may_start=True) -> ServeFacts:
     """The request facts serve_decision needs; a HEAD never holds a response, so only a GET waits on the per-worker hold cap."""
     if not (stream_eligible(db, podcast, episode, relay=relay) and (head or holds_available(db))):
         return ServeFacts(False)
     return ServeFacts(True, running=stream_running(slug, episode_id),
                       queued=db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM),
-                      preview_exists=_preview_file_exists(storage, slug, episode_id))
+                      preview_exists=_preview_file_exists(storage, slug, episode_id), may_start=may_start)
 
 
 def serve_decision(episode, run, facts: ServeFacts) -> str:
@@ -178,7 +179,8 @@ def serve_decision(episode, run, facts: ServeFacts) -> str:
 
     A streamed episode's preview is served until its normal run publishes; a processing one is held while its stream
     runs, is queued or waits for a reader, or while its preview is still servable and not retired. Anywhere else a
-    stream may start, unless one is already in flight to join.
+    stream may start, unless one is already in flight to join. A request that may not start processing joins
+    only a stream that is running or finished; one that is merely queued answers as with streaming off.
     """
     if not facts.eligible:
         return SERVE_NONE
@@ -193,7 +195,9 @@ def serve_decision(episode, run, facts: ServeFacts) -> str:
     if status == EpisodeStatus.PERMANENTLY_FAILED:
         return SERVE_NONE
     # A failed episode answers to its retry ladder before any stream starts or is joined.
-    return SERVE_HOLD if in_flight and status != EpisodeStatus.FAILED else SERVE_START
+    if in_flight and status != EpisodeStatus.FAILED:
+        return SERVE_HOLD if facts.may_start else SERVE_NONE
+    return SERVE_START
 
 
 def preview_summary(storage, db, slug, episode_id, episode):

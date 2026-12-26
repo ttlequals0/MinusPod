@@ -748,6 +748,20 @@ def test_serve_decision_for_an_eligible_request(status, run, facts, expected):
     assert streaming_jit.serve_decision(episode, run, streaming_jit.ServeFacts(True, **facts)) == expected
 
 
+@pytest.mark.parametrize('status,run,facts,expected', [
+    ('pending', None, dict(queued=True), 'none'),
+    ('discovered', _run_row('waiting'), dict(), 'none'),
+    ('discovered', None, dict(), 'start'),
+    ('processing', None, dict(running=True), 'hold'),
+    ('processing', None, dict(queued=True), 'hold'),
+    ('streamed', _run_row('done'), dict(preview_exists=True), 'hold'),
+])
+def test_serve_decision_for_a_request_that_may_not_start_processing(status, run, facts, expected):
+    decision = streaming_jit.serve_decision(
+        {'status': status}, run, streaming_jit.ServeFacts(True, may_start=False, **facts))
+    assert decision == expected
+
+
 def test_serve_decision_is_none_for_an_ineligible_request_whatever_the_rows():
     assert streaming_jit.serve_decision(
         {'status': 'streamed'}, _run_row('done'), streaming_jit.ServeFacts(False, preview_exists=True)) == 'none'
