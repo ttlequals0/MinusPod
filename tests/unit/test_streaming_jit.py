@@ -494,6 +494,57 @@ def test_sweep_keeps_a_streamed_episode_whose_normal_run_has_not_published(temp_
     assert out_path.exists() and manifest_path.exists()
 
 
+def _failed_stream(temp_db, storage, slug, eid, state):
+    out_path, manifest_path, part = _sweep_fixture(
+        temp_db, storage, slug, eid, processed_at='2026-01-01T00:00:00Z', status='streamed')
+    seed_stream_run(temp_db, slug, eid, state, error='boom' if state == 'error' else None)
+    return out_path, manifest_path, part
+
+
+@pytest.mark.parametrize('state', ['error', 'cancelled'])
+def test_sweep_removes_the_files_of_an_error_or_cancelled_stream_at_once(temp_db, storage, state):
+    slug, eid = 'sweepfailed', 'aabbccddeeff'
+    out_path, manifest_path, part = _failed_stream(temp_db, storage, slug, eid, state)
+
+    removed, freed = streaming_jit.sweep_published_stream_files(storage, temp_db, now=1800000000.0)
+
+    assert removed == 1 and freed > 0
+    assert not out_path.exists() and not manifest_path.exists() and not part.exists()
+    assert temp_db.get_stream_run(slug, eid)['state'] == state
+    assert (manifest_path.parent / f'{eid}-v1.mp3').exists()
+
+
+def test_sweep_removes_stream_files_that_no_row_names_once_they_are_old(temp_db, storage):
+    slug, eid = 'sweeporphan', 'aabbccddeeff'
+    temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
+    out_path, manifest_path = streaming_jit.stream_paths(storage, slug, eid)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'x' * 9)
+    manifest_path.write_text('{}')
+    now = 1800000000.0
+
+    for path in (out_path, manifest_path):
+        os.utime(path, (now - 5, now - 5))
+    assert streaming_jit.sweep_published_stream_files(storage, temp_db, now=now) == (0, 0)
+    assert out_path.exists()
+
+    for path in (out_path, manifest_path):
+        os.utime(path, (now - 3600, now - 3600))
+    removed, _ = streaming_jit.sweep_published_stream_files(storage, temp_db, now=now)
+    assert removed == 1 and not out_path.exists() and not manifest_path.exists()
+
+
+@pytest.mark.parametrize('state', ['done', 'paused', 'waiting', 'streaming'])
+def test_sweep_keeps_the_preview_of_a_stream_that_is_still_served_or_running(temp_db, storage, state):
+    slug, eid = 'sweepkeep', 'aabbccddeeff'
+    out_path, manifest_path, _ = _failed_stream(temp_db, storage, slug, eid, state)
+
+    removed, _ = streaming_jit.sweep_published_stream_files(storage, temp_db, now=1800000000.0)
+
+    assert removed == 0
+    assert out_path.exists() and manifest_path.exists()
+
+
 def _hold_args(temp_dir, temp_db):
     out = _hold_with_paths(temp_dir, temp_db)
     with open(out, 'wb') as f:

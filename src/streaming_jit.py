@@ -788,18 +788,46 @@ class _ParallelTranscriber:
 
 
 STREAM_ARTIFACT_GRACE_HOURS = 48
+# A file with no row may belong to a start that has not inserted its row yet.
+ORPHAN_FILE_GRACE_SECONDS = 600
+
+
+def _drop_stream_files(storage, slug, episode_id):
+    """Remove the preview, layout file and sidecars of a stream that will never be served; returns bytes freed."""
+    try:
+        return storage.delete_stream_files(slug, episode_id)
+    except Exception as e:
+        logger.warning(f"[{slug}:{episode_id}] Could not remove the stream files: {e}")
+        return 0
+
+
+def _sweep_failed_stream_files(storage, db, now):
+    """Remove the files of error and cancelled streams, and of files no row names (old enough not to be a start in progress)."""
+    removed = 0
+    freed_bytes = 0
+    keys = [(r['slug'], r['episode_id']) for r in db.list_unfinished_stream_runs()]
+    known = db.list_stream_run_keys()
+    keys += [key for key, mtime in storage.list_stream_file_episodes().items()
+             if key not in known and now - mtime > ORPHAN_FILE_GRACE_SECONDS]
+    for slug, episode_id in keys:
+        if stream_in_flight(db, slug, episode_id):
+            continue
+        freed = _drop_stream_files(storage, slug, episode_id)
+        if freed:
+            freed_bytes += freed
+            removed += 1
+    return removed, freed_bytes
 
 
 def sweep_published_stream_files(storage, db, grace_hours=STREAM_ARTIFACT_GRACE_HOURS,
                                  now=None):
-    """Delete the preview, layout file and sidecars of processed episodes past the grace period with no live listener.
+    """Delete the preview, layout file and sidecars of processed episodes past the grace period with no live listener, and the files of failed, cancelled and unowned streams.
 
     Files go first and the row after: a crash between leaves a row the next sweep removes, never files no row names.
     """
     now = now if now is not None else time.time()
     cutoff = now - grace_hours * 3600
-    freed_bytes = 0
-    removed = 0
+    removed, freed_bytes = _sweep_failed_stream_files(storage, db, now)
     for run in db.list_published_stream_runs():
         slug, episode_id = run['slug'], run['episode_id']
         if (parse_iso_utc(run['processed_at']).timestamp() > cutoff
@@ -957,6 +985,13 @@ def _begin_stream(db, slug, episode_id, out_path, manifest_path, episode_row):
     return run, resuming, done_chunks, emitted_bytes, run['stream_format']
 
 
+def _download_failure(error, download_error):
+    """A step that died because its download failed is reported as that download failure."""
+    if download_error and not str(error).startswith('audio download'):
+        return RuntimeError(f'audio download failed: {download_error[0]}')
+    return error
+
+
 def _start_or_follow_download(storage, db, slug, episode_id, episode_url, original_path):
     """(done event, error list, started) for the original: follow a live download, start one, or copy local audio."""
     download_done = threading.Event()
@@ -1009,6 +1044,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
     duration = None
     declared_size = None
     original_path = None
+    download_error = []
     spans = []
     run_started = time.monotonic()
     # Speed rule: a chunk's busy time is its transcribe-plus-detect span (submit to
@@ -1020,6 +1056,9 @@ def run_streaming_episode(db, storage, transcriber, detector,
         """History row, stream conclusion (when ``state``) and status-service completion for a finished run."""
         if state:
             _conclude_stream(db, slug, episode_id, out_path, state, error=error_message, **conclude)
+            if state in UNFINISHED_STATES:
+                # After the row: a reader mid-response keeps its open handle and ends on its next poll.
+                _drop_stream_files(storage, slug, episode_id)
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
                                run_audio, time.monotonic() - run_started, run_busy,
                                ads, outcome, error_message=error_message)
@@ -1353,12 +1392,14 @@ def run_streaming_episode(db, storage, transcriber, detector,
         cancelled = isinstance(e, ProcessingCancelled)
         db.stop_stream_run(slug, episode_id, 'cancelled' if cancelled else 'error',
                            'cancelled' if cancelled else str(e)[:300])
+        _drop_stream_files(storage, slug, episode_id)
         raise
     except Exception as e:
         # Never serve or publish uncut audio: a failed stream ends here and the
         # episode goes to the normal queue, whose run cuts it or reports the failure.
-        logger.error(f"[{slug}:{episode_id}] Streaming JIT failed: {e}")
-        end_run('failed', 'error', error_message=str(e)[:300])
+        failure = _download_failure(e, download_error)
+        logger.error(f"[{slug}:{episode_id}] Streaming JIT failed: {failure}")
+        end_run('failed', 'error', error_message=str(failure)[:300])
     finally:
         if detect_pool is not None:
             detect_pool.shutdown(wait=False, cancel_futures=True)
@@ -1655,6 +1696,9 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                         return off
             except GeneratorExit:
                 raise
+            except FileNotFoundError:
+                # The files of a failed stream were removed under this reader: it ends as truncated.
+                return off
             except Exception:
                 logger.exception("[%s:%s] Stream hold generator failed", slug, episode_id)
                 return off

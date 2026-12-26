@@ -190,6 +190,12 @@ def _manifest(storage):
     return stream_view(storage, _db(), SLUG, EPISODE)
 
 
+def _stream_files(storage):
+    """The preview, layout and sidecar files left for the episode."""
+    directory = streaming_jit.stream_paths(storage, SLUG, EPISODE)[0].parent
+    return sorted(p.name for p in directory.glob(f'{EPISODE}-stream[.-]*'))
+
+
 def _stream_outcome(history_row):
     return history_row['stream_outcome']
 
@@ -1459,15 +1465,13 @@ def test_a_download_that_dies_after_the_first_chunk_drops_a_connection_that_has_
     manifest = _manifest(storage)
     assert manifest['state'] == 'error' and 'audio download failed: boom' in manifest['error']
     assert 'generatorcontextmanager' not in manifest['error'].lower()
-    assert len(manifest['chunks']) == 1 and probes.calls
+    assert probes.calls
     assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
     assert db.has_open_queue_row(SLUG, EPISODE) and not db.has_open_queue_row(SLUG, EPISODE, lane='stream')
     assert _stream_outcome(_history_rows(db)[0]) == 'failed'
-    emitted = []
+    assert not _stream_files(storage)
     with pytest.raises(streaming_jit.StreamTruncated):
-        for chunk in streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE, start=0, end=99999):
-            emitted.append(chunk)
-    assert b''.join(emitted) == b'piece'
+        list(streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE, start=0, end=99999))
     assert streaming_jit.active_holds() == 0
 
 
@@ -1519,7 +1523,7 @@ def test_a_download_that_stalls_after_the_first_chunk_keeps_the_long_limit():
 
     manifest = _manifest(_storage())
     assert manifest['state'] == 'error' and 'audio download timed out' in manifest['error']
-    assert len(manifest['chunks']) == 1
+    assert not _stream_files(_storage())
     assert streaming_jit.SOURCE_WAIT_SECONDS <= clock.offset <= streaming_jit.SOURCE_WAIT_SECONDS + 10
     assert fake.abandoned.is_set() and not fake.part.exists()
 
@@ -1576,3 +1580,100 @@ def test_a_completed_download_still_renames_when_never_abandoned(tmp_path):
     with patch.object(streaming_jit, 'open_audio_stream', return_value=_FakeResponse([b'ab', b'cd'])):
         streaming_jit._download_progressive(*args)
     assert final.read_bytes() == b'abcd' and not part.exists() and not args[7]
+
+
+def test_the_files_of_a_stream_that_ends_in_error_are_removed():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+
+    def explode_second(original_path, start, end, dest, bitrate, channels, sample_rate):
+        if start > 0:
+            raise RuntimeError('encoder exploded')
+        _fake_encode(original_path, start, end, dest, bitrate, channels, sample_rate)
+
+    _run(db, storage, encode=explode_second, listener=True)
+
+    assert _manifest(storage)['state'] == 'error'
+    assert _stream_files(storage) == []
+    assert db.get_stream_run(SLUG, EPISODE) is not None
+
+
+def test_the_files_of_a_cancelled_stream_are_removed():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    cancel = threading.Event()
+
+    def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        _fake_encode(original_path, start, end, dest, bitrate, channels, sample_rate)
+        cancel.set()
+
+    def check_cancel(event, slug, episode_id):
+        if cancel.is_set():
+            raise ProcessingCancelled()
+
+    with patch.object(streaming_jit, '_check_cancel', check_cancel):
+        with pytest.raises(ProcessingCancelled):
+            _run(db, storage, encode=encode, listener=True)
+
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'cancelled'
+    assert _stream_files(storage) == []
+
+
+def test_a_reader_holding_the_response_when_the_stream_fails_ends_truncated_without_an_exception(caplog):
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    state = {}
+
+    def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        if start > 0:
+            raise RuntimeError('encoder exploded')
+        _fake_encode(original_path, start, end, dest, bitrate, channels, sample_rate)
+
+    def fail_with_a_reader():
+        # The reader has taken the first bytes and holds the open preview file when the stream fails.
+        gen = streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE, start=0, end=99999)
+        state['gen'] = gen
+        state['first'] = next(gen)
+
+    real_conclude = streaming_jit._conclude_stream
+
+    def conclude(*args, **kwargs):
+        fail_with_a_reader()
+        real_conclude(*args, **kwargs)
+
+    with patch.object(streaming_jit, '_conclude_stream', conclude):
+        _run(db, storage, encode=encode, listener=True)
+
+    assert state['first'] == b'piece'
+    assert _stream_files(storage) == []
+    with caplog.at_level('ERROR'), pytest.raises(streaming_jit.StreamTruncated):
+        list(state['gen'])
+    assert 'Stream hold generator failed' not in caplog.text
+    assert streaming_jit.active_holds() == 0
+
+
+def test_a_download_that_dies_while_a_chunk_is_cut_names_the_download_failure():
+    db = _db()
+    box = {}
+
+    def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        box['fake'].fail('boom')
+        raise subprocess.CalledProcessError(1, ['ffmpeg', '-i', str(original_path.with_suffix('.part.mp3'))])
+
+    storage = _storage()
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    box['fake'] = fake = _FakeDownload(original, {1: _FakeDownload.write})
+    _run(db, storage, encode=encode, listener=True, download=fake.start,
+         episode_url='https://example.com/a.mp3', clock=FakeClock(fake.tick))
+
+    run = db.get_stream_run(SLUG, EPISODE)
+    assert run['state'] == 'error' and 'audio download failed: boom' in run['error']
+    assert 'ffmpeg' not in run['error'] and 'CalledProcessError' not in run['error']

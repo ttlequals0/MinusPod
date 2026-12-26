@@ -127,6 +127,20 @@ class StreamRunMixin:
             (EpisodeStatus.PROCESSED.value, EpisodeStatus.COMPLETED.value)).fetchall()
         return [dict(row) for row in rows]
 
+    def list_unfinished_stream_runs(self) -> list[dict]:
+        """Streams that ended in error or cancelled: (slug, episode_id) for the failed-file sweep."""
+        marks = ', '.join('?' for _ in UNFINISHED_STATES)
+        rows = self.get_connection().execute(
+            "SELECT p.slug, sr.episode_id FROM stream_runs sr JOIN podcasts p ON p.id = sr.podcast_id "  # noqa: S608
+            f"WHERE sr.state IN ({marks})", UNFINISHED_STATES).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_stream_run_keys(self) -> set[tuple[str, str]]:
+        """(slug, episode_id) of every stream row."""
+        rows = self.get_connection().execute(
+            "SELECT p.slug, sr.episode_id FROM stream_runs sr JOIN podcasts p ON p.id = sr.podcast_id").fetchall()
+        return {(row['slug'], row['episode_id']) for row in rows}
+
     # Transitions: each moves the stream row, the episode and the queue row together in one transaction.
 
     def begin_stream_run(self, slug: str, episode_id: str, *, resuming: bool, prior_status: str) -> None:
