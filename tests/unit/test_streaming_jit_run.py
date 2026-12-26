@@ -415,13 +415,17 @@ def test_abandoned_run_after_audio_marks_the_episode_streamed_and_queues_a_norma
     _episode()
     db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
     clock = FakeClock()
-    calls = []
+    second_chunk_seen = threading.Event()
 
     class LateSlowDetector(FakeDetector):
         def detect_ads(self, segments, **kwargs):
-            calls.append(1)
-            if len(calls) == 2:
+            # Chunk 0 returns only after chunk 1's detection moved the clock, so the
+            # run always sees the idle time before it starts chunk 1.
+            if segments[0]['start'] == 0.0:
+                assert second_chunk_seen.wait(timeout=10)
+            else:
                 clock.advance(180)
+                second_chunk_seen.set()
             return super().detect_ads(segments, **kwargs)
 
     with patch.object(streaming_jit, 'time', clock):
