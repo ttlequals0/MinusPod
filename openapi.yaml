@@ -9942,6 +9942,27 @@ paths:
                   maximum: 0.95
                   description: Minimum confidence threshold to cut an ad from audio. Lower = more aggressive (removes more potential ads), higher = more conservative
                   example: 0.80
+                volumeThresholdDb:
+                  type: number
+                  format: float
+                  minimum: 0.5
+                  maximum: 24
+                  description: Volume change, in dB, that the audio analysis flags as an anomaly (default 3.0). Outside 0.5 to 24 is a 400.
+                transitionThresholdDb:
+                  type: number
+                  format: float
+                  minimum: 0.5
+                  maximum: 24
+                  description: Jump in dB between adjacent frames that the audio analysis flags as a transition (default 3.5). Outside 0.5 to 24 is a 400.
+                adDetectionMaxFailedWindowRatio:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 1
+                  description: Share of a detection pass's windows that may fail before the pass fails (default 0.25). Seeded by AD_DETECTION_MAX_FAILED_WINDOW_RATIO.
+                reviewerCalibrationOnChange:
+                  type: boolean
+                  description: Run the reviewer calibration self-test when the review model changes (default true, 8 LLM calls per run). Seeded by REVIEWER_CALIBRATION_ON_CHANGE.
                 vttTranscriptsEnabled:
                   type: boolean
                   description: Generate a VTT transcript sidecar for each processed episode.
@@ -23871,6 +23892,47 @@ components:
               description: Minimum confidence threshold to cut an ad from audio (0.50-0.95)
             isDefault:
               type: boolean
+        volumeThresholdDb:
+          type: object
+          description: Volume change in dB flagged as an anomaly (0.5 to 24, default 3.0).
+          properties:
+            value:
+              type: number
+              format: float
+              minimum: 0.5
+              maximum: 24
+            isDefault:
+              type: boolean
+        transitionThresholdDb:
+          type: object
+          description: Frame-to-frame dB jump flagged as a transition (0.5 to 24, default 3.5).
+          properties:
+            value:
+              type: number
+              format: float
+              minimum: 0.5
+              maximum: 24
+            isDefault:
+              type: boolean
+        adDetectionMaxFailedWindowRatio:
+          type: object
+          description: Share of a detection pass's windows that may fail before the pass fails (0 to 1, default 0.25).
+          properties:
+            value:
+              type: number
+              format: float
+              minimum: 0
+              maximum: 1
+            isDefault:
+              type: boolean
+        reviewerCalibrationOnChange:
+          type: object
+          description: Whether the reviewer calibration self-test runs when the review model changes (default true).
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
         vttTranscriptsEnabled:
           type: object
           description: Generate a VTT transcript sidecar for each processed episode.
@@ -24885,6 +24947,17 @@ components:
             minCutConfidence:
               type: number
               format: float
+            volumeThresholdDb:
+              type: number
+              format: float
+            transitionThresholdDb:
+              type: number
+              format: float
+            adDetectionMaxFailedWindowRatio:
+              type: number
+              format: float
+            reviewerCalibrationOnChange:
+              type: boolean
             minContentBetweenAdsSeconds:
               type: number
               format: float

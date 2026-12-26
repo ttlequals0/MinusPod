@@ -724,9 +724,13 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='1', seeded=True, resettable=False,
         payload_key='processNewEpisodesFirst', payload_kind='bool'),
     'volume_threshold_db': SettingSpec(
-        default='3.0', seeded=True, resettable=False),
+        default='3.0', seeded=True, resettable=False,
+        payload_key='volumeThresholdDb', payload_kind='float',
+        constraint=SETTING_CONSTRAINTS['volume_threshold_db']),
     'transition_threshold_db': SettingSpec(
-        default='3.5', seeded=True, resettable=False),
+        default='3.5', seeded=True, resettable=False,
+        payload_key='transitionThresholdDb', payload_kind='float',
+        constraint=SETTING_CONSTRAINTS['transition_threshold_db']),
     'min_cut_confidence': SettingSpec(
         default='0.80', seeded=True, in_ad_reset=True,
         payload_key='minCutConfidence', payload_kind='float'),
@@ -1089,16 +1093,21 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         env_backed=True,
         in_ad_reset=True, payload_key='adDetectionParallelWindows',
         payload_factory=lambda: AD_DETECTION_PARALLEL_WINDOWS_DEFAULT),
-    # Not exposed in the Settings UI (no payload_key); env seeds it and an
-    # operator can edit the DB row to retune without a restart.
-    'ad_detection_max_failed_window_ratio': SettingSpec(env_backed=True),
+    'ad_detection_max_failed_window_ratio': SettingSpec(
+        env_backed=True, payload_key='adDetectionMaxFailedWindowRatio',
+        payload_factory=lambda: float(
+            resolve_env_backed_default('ad_detection_max_failed_window_ratio')),
+        constraint=SETTING_CONSTRAINTS['ad_detection_max_failed_window_ratio']),
     'ad_reviewer_parallel_ads': SettingSpec(
         env_backed=True,
         in_ad_reset=True, payload_key='adReviewerParallelAds',
         payload_factory=lambda: AD_REVIEWER_PARALLEL_ADS_DEFAULT),
-    # Internal gate for the reviewer calibration self-test auto-run; not
-    # exposed in the Settings UI, so no payload_key.
-    'reviewer_calibration_on_change': SettingSpec(env_backed=True),
+    # Gates the reviewer calibration self-test auto-run on a review model change.
+    'reviewer_calibration_on_change': SettingSpec(
+        env_backed=True, payload_key='reviewerCalibrationOnChange',
+        payload_factory=lambda: coerce_bool_setting(
+            resolve_env_backed_default('reviewer_calibration_on_change')),
+        constraint=SETTING_CONSTRAINTS['reviewer_calibration_on_change']),
     # Automatic response to a low-ad-yield pipeline run (nothing | redetect |
     # reprocess | full); per-feed overridable.
     'low_ad_yield_action': SettingSpec(

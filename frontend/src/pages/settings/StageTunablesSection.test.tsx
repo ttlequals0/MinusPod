@@ -21,6 +21,7 @@ afterEach(() => { llmState.enabled = true; });
 function Harness({
   llmEnabled = true,
   omitTemperature = false,
+  failedWindowRatio = 0.25,
   onSave = () => {},
   llmProvider = 'openai-compatible',
   detectionProvider = '',
@@ -31,6 +32,7 @@ function Harness({
   reasoningFallbackLevel = 'auto',
 }: {
   reasoningFallbackLevel?: string;
+  failedWindowRatio?: number;
   llmEnabled?: boolean;
   omitTemperature?: boolean;
   onSave?: (payload: UpdateSettingsPayload) => void;
@@ -58,6 +60,8 @@ function Harness({
       saveError={null}
       parallelWindows={4}
       parallelWindowsDefault={4}
+      failedWindowRatio={failedWindowRatio}
+      failedWindowRatioDefault={0.25}
       omitTemperature={omitTemperature}
       reasoningFallbackLevel={reasoningFallbackLevel}
       reasoningFallbackLevelDefault="auto"
@@ -96,6 +100,38 @@ describe('StageTunablesSection: Reasoning fallback level', () => {
     expect(select().value).toBe('auto');
     expect(reset().disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Save LLM tunables' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('StageTunablesSection: Failed window limit', () => {
+  const input = () => screen.getByLabelText('Failed window limit') as HTMLInputElement;
+
+  afterEach(() => localStorage.clear());
+
+  it('shows the fraction as a whole percent with its help text', () => {
+    render(<Harness failedWindowRatio={0.4} />);
+    expect(input().value).toBe('40');
+    expect(screen.getByText('A detection pass fails when more than this share of its windows fail.')).toBeTruthy();
+  });
+
+  it('sends an edited percent as a 0 to 1 fraction and nothing else', async () => {
+    const saved: UpdateSettingsPayload[] = [];
+    render(<Harness onSave={(p) => saved.push(p)} />);
+    await userEvent.click(screen.getByRole('button', { name: 'LLM tunables' }));
+    await userEvent.clear(input());
+    await userEvent.type(input(), '40');
+    await userEvent.click(screen.getByRole('button', { name: 'Save LLM tunables' }));
+    expect(saved).toEqual([{ adDetectionMaxFailedWindowRatio: 0.4 }]);
+  });
+
+  it('clamps above 100 percent', async () => {
+    const saved: UpdateSettingsPayload[] = [];
+    render(<Harness onSave={(p) => saved.push(p)} />);
+    await userEvent.click(screen.getByRole('button', { name: 'LLM tunables' }));
+    await userEvent.clear(input());
+    await userEvent.type(input(), '150');
+    await userEvent.click(screen.getByRole('button', { name: 'Save LLM tunables' }));
+    expect(saved).toEqual([{ adDetectionMaxFailedWindowRatio: 1 }]);
   });
 });
 

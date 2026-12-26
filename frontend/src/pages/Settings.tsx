@@ -251,6 +251,7 @@ function Settings() {
     parallelAds: 0,
     audioEnabled: false,
     audioPadding: 30,
+    calibrationOnChange: true,
     // From the separate /settings/reviewer endpoint (reviewerSettings query),
     // merged into this section so the page Save persists everything together.
     updatePatterns: true,
@@ -964,6 +965,7 @@ function Settings() {
     { key: 'adReviewerParallelAds', kind: 'val', useDefault: true, value: reviewer.parallelAds, obj: 'reviewer', prop: 'parallelAds' },
     { key: 'reviewerAudioEnabled', kind: 'val', literal: false, value: reviewer.audioEnabled, obj: 'reviewer', prop: 'audioEnabled' },
     { key: 'reviewerAudioPaddingSeconds', kind: 'val', literal: 30, value: reviewer.audioPadding, obj: 'reviewer', prop: 'audioPadding' },
+    { key: 'reviewerCalibrationOnChange', kind: 'val', useDefault: true, literal: true, value: reviewer.calibrationOnChange, obj: 'reviewer', prop: 'calibrationOnChange' },
     // Models
     { key: 'claudeModel', kind: 'str', value: selectedModel, set: setSelectedModel, preserveExplicitBlank: true },
     { key: 'verificationModel', kind: 'str', value: verificationModel, set: setVerificationModel, preserveExplicitBlank: true },
@@ -1725,6 +1727,8 @@ function Settings() {
           catalog: reviewCatalog,
           onProviderChange: (slot) => handleReviewerChange({ ...reviewer, provider: slot }),
           onModelChange: (model) => setReviewer((prev) => ({ ...prev, model })),
+          calibrationOnChange: reviewer.calibrationOnChange,
+          onCalibrationOnChangeChange: (calibrationOnChange) => setReviewer((prev) => ({ ...prev, calibrationOnChange })),
           primaryIsSystemOne: isSystemOneRoute(llmProvider, ''),
           secondaryIsSystemOne: isSystemOneRoute(secondaryProvider, ''),
         }}
@@ -1808,6 +1812,8 @@ function Settings() {
           saveError={stageTunablesMutation.error ? (stageTunablesMutation.error as Error).message : null}
           parallelWindows={settings.adDetectionParallelWindows?.value ?? settings.defaults?.adDetectionParallelWindows ?? 4}
           parallelWindowsDefault={settings.defaults?.adDetectionParallelWindows ?? 4}
+          failedWindowRatio={settings.adDetectionMaxFailedWindowRatio?.value ?? settings.defaults?.adDetectionMaxFailedWindowRatio ?? 0.25}
+          failedWindowRatioDefault={settings.defaults?.adDetectionMaxFailedWindowRatio ?? 0.25}
           omitTemperature={settings.omitTemperature?.value ?? settings.defaults?.omitTemperature ?? false}
           reasoningFallbackLevel={settings.reasoningFallbackLevel.value}
           reasoningFallbackLevelDefault={settings.defaults.reasoningFallbackLevel}

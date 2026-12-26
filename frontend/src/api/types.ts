@@ -1219,6 +1219,10 @@ export interface Settings {
   chaptersModel: SettingValue;
   chaptersProvider: SettingValue;
   minCutConfidence: SettingValueNumber;
+  volumeThresholdDb: SettingValueRange;
+  transitionThresholdDb: SettingValueRange;
+  adDetectionMaxFailedWindowRatio: SettingValueRange;
+  reviewerCalibrationOnChange: SettingValueBoolean;
   whisperBackend: SettingValue;
   whisperApiBaseUrl: SettingValue;
   whisperApiModel: SettingValue;
@@ -1360,6 +1364,10 @@ export interface Settings {
     adChapterMinConfidence: number;
     chaptersModel: string;
     minCutConfidence: number;
+    volumeThresholdDb: number;
+    transitionThresholdDb: number;
+    adDetectionMaxFailedWindowRatio: number;
+    reviewerCalibrationOnChange: boolean;
     llmProvider: LlmProvider;
     omitTemperature: boolean;
     preciseCutEdges?: boolean;
@@ -1650,6 +1658,10 @@ export interface UpdateSettingsPayload {
   chaptersModel?: string;
   chaptersProvider?: string;
   minCutConfidence?: number;
+  volumeThresholdDb?: number;
+  transitionThresholdDb?: number;
+  adDetectionMaxFailedWindowRatio?: number;
+  reviewerCalibrationOnChange?: boolean;
   llmProvider?: LlmProvider;
   openaiBaseUrl?: string;
   systemoneBaseUrl?: string;

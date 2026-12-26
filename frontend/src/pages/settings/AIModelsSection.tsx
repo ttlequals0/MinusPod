@@ -9,6 +9,7 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import RefreshModelsButton from './RefreshModelsButton';
 import type { ModelsRefresh } from '../../hooks/useModelsRefresh';
 import ModelSelect from './ModelSelect';
+import { ToggleRow } from './Podcasting20Section';
 import StageProviderSelect, { detectionSlotOptions, inheritedSlotOptions } from './StageProviderSelect';
 import { isSystemOneRoute } from './systemoneWarnings';
 import { pricingOverrideKey } from './modelPricing';
@@ -27,6 +28,8 @@ export interface ReviewStageControls {
   catalog: ModelCatalog;
   onProviderChange: (slot: string) => void;
   onModelChange: (model: string) => void;
+  calibrationOnChange: boolean;
+  onCalibrationOnChangeChange: (enabled: boolean) => void;
   primaryIsSystemOne: boolean;
   secondaryIsSystemOne: boolean;
 }
@@ -296,6 +299,13 @@ function ReviewStageRow({ review, secondaryProviderEnabled, llmEnabled }: {
             aligned
           />
         </div>
+        <ToggleRow
+          checked={review.calibrationOnChange}
+          onChange={review.onCalibrationOnChangeChange}
+          label="Run the reviewer self-test when the model changes"
+        >
+          Each run makes 8 LLM calls.
+        </ToggleRow>
       </LlmGate>
     </div>
   );
