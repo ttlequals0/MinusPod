@@ -1,6 +1,15 @@
 import { apiRequest } from './client';
+import type { Episode } from './types';
 
-export const YOUTUBE_KIND_LABELS = { channel: 'Channel', playlist: 'Playlist', video: 'Video' } as const;
+export const YOUTUBE_KIND_LABELS = { channel: 'Channel', playlist: 'Playlist', video: 'Video', oneoff: 'One-offs' } as const;
+
+export const YOUTUBE_OFF_MESSAGE = 'YouTube feeds are turned off in Settings.';
+
+export class YouTubeDisabledError extends Error {
+  constructor() {
+    super(YOUTUBE_OFF_MESSAGE);
+  }
+}
 
 export interface YouTubeSettings {
   enabled: boolean;
@@ -45,6 +54,7 @@ export type YouTubeSettingsUpdate = Partial<Pick<YouTubeSettings,
 
 export interface YouTubePreview {
   enabled: boolean;
+  videoId?: string | null;
   source: {
     kind: 'playlist' | 'channel' | 'video';
     id: string;
@@ -87,6 +97,22 @@ export async function updateYouTubeSettings(payload: YouTubeSettingsUpdate): Pro
 
 export async function previewYouTube(url: string, signal?: AbortSignal): Promise<YouTubePreview> {
   return apiRequest<YouTubePreview>('/youtube/preview', { method: 'POST', body: { url }, signal });
+}
+
+export interface AddOneOffResult {
+  created: boolean;
+  feedSlug: string;
+  feedCreated: boolean;
+  episode: Episode;
+}
+
+export async function addOneOff(url: string): Promise<AddOneOffResult> {
+  const result = await apiRequest<AddOneOffResult | { enabled: false }>(
+    '/youtube/one-offs',
+    { method: 'POST', body: { url } },
+  );
+  if ('enabled' in result) throw new YouTubeDisabledError();
+  return result;
 }
 
 export async function testYouTubeKey(apiKey?: string): Promise<{ ok: boolean; channelTitle: string | null }> {

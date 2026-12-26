@@ -1,7 +1,7 @@
 """Development mock of the dashboard server. Placeholder data only.
 
 Run: python3 admin-dashboard/scripts/dev_mock.py [--port 8099]
-Modes (env MOCK_MODE or GET /__mode?m=...): normal, empty, error, unconfigured.
+Modes (env MOCK_MODE or GET /__mode?m=...): normal, empty, error, unconfigured, legacy (Culvert health omits instancesTotal).
 Set MOCK_AUTH=1 to require the password "demo".
 Host check, CSRF, settings validation and the route allowlist come from server.py so the mock cannot drift.
 """
@@ -112,8 +112,11 @@ def respond_culvert(method, path, body):
     if path == "/v1/contract":
         return {"contract": "0.3.0", "protocol": 1, "version": "0.4.0", "limits": {"maxStreams": 4}, "idleExpiryDays": 30}
     if path == "/admin/v1/health":
-        return {"status": "ok", "version": "0.4.0", "environment": "production", "day": "2026-12-20", "instancesSeenToday": 188, "instancesWithTrafficToday": 143,
+        data = {"status": "ok", "version": "0.4.0", "environment": "production", "day": "2026-12-20", "instancesTotal": 412, "instancesSeenToday": 188, "instancesWithTrafficToday": 143,
                 "listenerRequestsToday": 42800, "errorsToday": {"offline": 310, "limited": 92, "origin_error": 41, "timeout": 12}, "errorPercentToday": {"offline": 0.72, "limited": 0.21, "origin_error": 0.1, "timeout": 0.03}}
+        if STATE["mode"] == "legacy":
+            del data["instancesTotal"]
+        return data
     if path == "/admin/v1/metrics":
         return metrics()
     if path == "/admin/v1/limits":
@@ -198,7 +201,7 @@ def emptied(service, path, data):
         if path == "/admin/v1/metrics":
             return {**data, "requests": 0, "bytes": 0, "activeSeconds": 0, "instances": [], "caps": [{**c, "used": 0, "percent": 0} for c in data["caps"]]}
         if path == "/admin/v1/health":
-            return {**data, "errorsToday": {}, "errorPercentToday": {}, "listenerRequestsToday": 0}
+            return {**data, "instancesTotal": 0, "errorsToday": {}, "errorPercentToday": {}, "listenerRequestsToday": 0}
     else:
         if path == "/admin/patterns":
             return {"patterns": [], "next_after": None}
@@ -212,7 +215,7 @@ def emptied(service, path, data):
 def update_settings(cur, body):
     """Mirror SettingsStore.update: same validation and error codes; return True when a stored token was cleared."""
     if not isinstance(body, dict) or not body or set(body) - {"url", "token"}:
-        raise server.DashboardError(422, "invalid_body", "Send a JSON object with url and/or token.")
+        raise server.DashboardError(422, "invalid_body", "Send a JSON object with url or token.")
     for key in body:
         if cur[f"{key}FromEnv"]:
             raise server.DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
@@ -295,6 +298,8 @@ class Handler(BaseHTTPRequestHandler):
             if "auth" in query:
                 STATE["auth"] = query["auth"][0] == "1"
             return self.send_json(200, {"mode": STATE["mode"], "auth": STATE["auth"]})
+        if path == "/healthz":
+            return self.send_json(200, {"status": "ok", "version": server.VERSION})
         if not path.startswith("/api/"):
             return self.static(path)
         if method != "GET":

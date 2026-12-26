@@ -13,9 +13,9 @@ interface SetupShellProps {
 function SetupShell({ title, intro, step, children }: SetupShellProps) {
   const { theme } = useTheme();
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background safe-x pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-sm">
-        <div className="bg-card border border-border rounded-lg p-8">
+        <div className="bg-card border border-border rounded-lg p-6 sm:p-8">
           <div className="text-center mb-8">
             <img
               src={uiUrl(theme === 'dark' ? '/logo-dark.svg' : '/logo.svg')}

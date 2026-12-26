@@ -62,6 +62,13 @@ class TestDetectionGates:
                                 'verification': _route('openrouter', 'secondary')})
         assert gate(AdDetector())['error'] == NO_KEY
 
+    def test_refusal_flags_the_missing_credential(self, keys, run, gate):
+        run.set_route_snapshot({'detection': _route('anthropic', 'primary'),
+                                'verification': _route('anthropic', 'primary')})
+        result = gate(AdDetector())
+        assert result['credential_not_configured'] is True
+        assert result['retryable'] is False
+
     def test_keyless_secondary_endpoint_passes(self, keys, run, gate):
         run.set_route_snapshot({'detection': _route('openai-compatible', 'secondary'),
                                 'verification': _route('openai-compatible', 'secondary')})

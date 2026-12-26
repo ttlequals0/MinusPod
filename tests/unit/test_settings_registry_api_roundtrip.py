@@ -43,17 +43,68 @@ def test_every_registry_payload_key_is_returned_by_get(client):
     )
 
 
-def test_the_keep_override_round_trips(client):
+def test_writing_back_the_retired_switch_keeps_a_finer_inserted_ads_row(client):
+    def put(body):
+        return client.put(f'{BASE}/ad-detection', data=json.dumps(body),
+                          content_type='application/json')
+
+    try:
+        assert put({'segmentOverrideActions': {'inserted_ad': 'beep'}}).status_code in (200, 204)
+        assert client.get(BASE).get_json()['daiDifferentialOverridesKeep']['value'] is True
+        assert put({'daiDifferentialOverridesKeep': True}).status_code in (200, 204)
+        assert client.get(BASE).get_json()['segmentOverrideActions']['value']['inserted_ad'] == 'beep'
+    finally:
+        put({'segmentOverrideActions': {'inserted_ad': 'remove'}})
+
+
+def test_the_retired_keep_override_switch_maps_to_the_inserted_ads_row(client):
     assert client.get(BASE).get_json()['daiDifferentialOverridesKeep']['value'] is True
+    try:
+        r = client.put(f'{BASE}/ad-detection',
+                       data=json.dumps({'daiDifferentialOverridesKeep': False}),
+                       content_type='application/json')
+        assert r.status_code in (200, 204), r.get_data(as_text=True)
 
-    r = client.put(f'{BASE}/ad-detection',
-                   data=json.dumps({'daiDifferentialOverridesKeep': False}),
+        body = client.get(BASE).get_json()
+        assert body['daiDifferentialOverridesKeep']['value'] is False
+        assert body['daiDifferentialOverridesKeep']['isDefault'] is False
+        assert body['segmentOverrideActions']['value'] == {
+            'known_pattern': 'remove', 'inserted_ad': 'category'}
+    finally:
+        client.put(f'{BASE}/ad-detection',
+                   data=json.dumps({'segmentOverrideActions': {'inserted_ad': 'remove'}}),
                    content_type='application/json')
-    assert r.status_code in (200, 204), r.get_data(as_text=True)
 
-    after = client.get(BASE).get_json()['daiDifferentialOverridesKeep']
-    assert after['value'] is False
-    assert after['isDefault'] is False
+
+def test_segment_override_actions_round_trip(client):
+    body = client.get(BASE).get_json()
+    assert body['segmentOverrideActions']['value'] == {
+        'known_pattern': 'remove', 'inserted_ad': 'remove'}
+    assert body['defaults']['segmentOverrideActions'] == {
+        'known_pattern': 'remove', 'inserted_ad': 'remove'}
+    try:
+        r = client.put(f'{BASE}/ad-detection',
+                       data=json.dumps({'segmentOverrideActions': {'known_pattern': 'mark'}}),
+                       content_type='application/json')
+        assert r.status_code in (200, 204), r.get_data(as_text=True)
+        after = client.get(BASE).get_json()['segmentOverrideActions']
+        assert after['value'] == {'known_pattern': 'mark', 'inserted_ad': 'remove'}
+        assert after['isDefault'] is False
+    finally:
+        client.put(f'{BASE}/ad-detection',
+                   data=json.dumps({'segmentOverrideActions': {'known_pattern': 'remove'}}),
+                   content_type='application/json')
+
+
+@pytest.mark.parametrize('payload', [
+    {'segmentOverrideActions': {'sponsor': 'remove'}},
+    {'segmentOverrideActions': {'known_pattern': 'skip'}},
+    {'segmentOverrideActions': 'remove'},
+])
+def test_segment_override_actions_rejects_bad_payloads(client, payload):
+    r = client.put(f'{BASE}/ad-detection', data=json.dumps(payload),
+                   content_type='application/json')
+    assert r.status_code == 400, r.get_data(as_text=True)
 
 
 def test_review_provider_round_trips(client):

@@ -732,6 +732,19 @@ describe('FeedSettingsPanel source URL row (#484)', () => {
     expect(await screen.findByText('Could not fetch a valid RSS feed from this URL')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDefined();
   });
+
+  it('hides the Source feed row on the one-offs feed', () => {
+    renderPanel(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }));
+    expect(screen.queryByText('Source feed')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy source URL' })).toBeNull();
+  });
+
+  it('hides the Edit button on Source feed for YouTube channel and playlist feeds', () => {
+    renderPanel(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'channel' }));
+    expect(screen.getByText('Source feed')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Copy source URL' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
 });
 
 describe('FeedSettingsPanel segment action overrides (#565)', () => {
@@ -908,6 +921,81 @@ describe('FeedSettingsPanel segment action overrides (#565)', () => {
       .filter((c) => /^(p[xy]?-|text-(xs|sm|base)$|border|min-w-|w-|h-)/.test(c));
     const radioClasses = (group: HTMLElement) => within(group).getAllByRole('radio').map(boxClasses);
     expect(radioClasses(overridden)).toEqual(radioClasses(inherited));
+  });
+});
+
+describe('FeedSettingsPanel segment action override rows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetSettings.mockResolvedValue({
+      segmentCategoryActions: { value: {} },
+      segmentOverrideActions: { value: { known_pattern: 'remove', inserted_ad: 'category' } },
+    });
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+  });
+
+  it('renders both rows under Overrides, inheriting and naming the global choice', async () => {
+    renderPanel(makeFeed());
+    expect(await screen.findByRole('heading', { name: 'Overrides' })).toBeDefined();
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    const inserted = screen.getByRole('radiogroup', { name: 'Inserted ads action' });
+    await waitFor(() => {
+      expect(within(known).getByRole('radio', { name: 'Inherit global (Remove)' }).getAttribute('aria-checked')).toBe('true');
+    });
+    expect(within(inserted).getByRole('radio', { name: 'Inherit global (Category)' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(known).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.textContent)).toEqual(
+      ['Inherit global (Remove)', 'Use category action', 'Remove', 'Beep', 'Mark', 'Keep']);
+  });
+
+  it('shows a stored per-feed override as selected', async () => {
+    renderPanel(makeFeed({ segmentOverrideActions: { known_pattern: 'mark' } }));
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    expect(within(known).getByRole('radio', { name: 'Mark' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it.each([
+    {
+      title: 'picking a choice sends the full per-feed override map',
+      stored: { known_pattern: 'mark' } as const,
+      group: 'Inserted ads action',
+      radio: 'Beep',
+      sent: { known_pattern: 'mark', inserted_ad: 'beep' },
+    },
+    {
+      title: 'Use category action is stored as category',
+      stored: undefined,
+      group: 'Known ad patterns action',
+      radio: 'Use category action',
+      sent: { known_pattern: 'category' },
+    },
+  ])('$title', async ({ stored, group, radio, sent }) => {
+    renderPanel(makeFeed(stored ? { segmentOverrideActions: stored } : undefined));
+    const row = await screen.findByRole('radiogroup', { name: group });
+    await userEvent.click(within(row).getByRole('radio', { name: radio }));
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { segmentOverrideActions: sent });
+  });
+
+  it('clearing the only override row sends null and leaves the category map alone', async () => {
+    renderPanel(makeFeed({ segmentCategoryActions: { sponsor: 'mark' }, segmentOverrideActions: { inserted_ad: 'keep' } }));
+    const inserted = await screen.findByRole('radiogroup', { name: 'Inserted ads action' });
+    await userEvent.click(within(inserted).getByRole('radio', { name: /^Inherit/ }));
+    expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { segmentOverrideActions: null });
+  });
+
+  it('choosing Inherit on a row without an override sends nothing', async () => {
+    renderPanel(makeFeed());
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    await userEvent.click(within(known).getByRole('radio', { name: /^Inherit/ }));
+    expect(mockUpdateFeed).not.toHaveBeenCalled();
+  });
+
+  it('restores the previous choice and shows the error when the save fails', async () => {
+    mockUpdateFeed.mockRejectedValueOnce(new Error('segmentOverrideActions: rejected'));
+    renderPanel(makeFeed({ segmentOverrideActions: { known_pattern: 'mark' } }));
+    const known = await screen.findByRole('radiogroup', { name: 'Known ad patterns action' });
+    await userEvent.click(within(known).getByRole('radio', { name: 'Keep' }));
+    expect(await screen.findByText('segmentOverrideActions: rejected')).toBeDefined();
+    expect(within(known).getByRole('radio', { name: 'Mark' }).getAttribute('aria-checked')).toBe('true');
   });
 });
 

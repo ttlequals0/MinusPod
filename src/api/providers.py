@@ -40,6 +40,7 @@ from provider_probe import (
     probe_fixed_endpoint as _probe_fixed_endpoint,
     probe_models_endpoint as _probe_models_endpoint,
     probe_systemone_connection as _probe_systemone_connection,
+    check_openrouter_key as _check_openrouter_key,
     same_server as _same_server,
 )
 from rate_limit_hold import clear_holds_for_provider_change
@@ -342,9 +343,13 @@ def test_provider(provider):
         logger.exception("provider test failed for %s", provider)
         return json_response({'ok': False, 'error': 'connection failed'}, 200)
 
-    if r.status_code < 400:
-        return json_response({'ok': True}, 200)
-    return json_response({'ok': False, 'error': f'HTTP {r.status_code}'}, 200)
+    if r.status_code >= 400:
+        return json_response({'ok': False, 'error': f'HTTP {r.status_code}'}, 200)
+    if provider == 'openai':
+        checked = _check_openrouter_key(base, api_key, {'ok': True})
+        if not checked['ok']:
+            return json_response({'ok': False, 'error': checked['detail']}, 200)
+    return json_response({'ok': True}, 200)
 
 
 # Every provider gets a staged connection test: whisper/openai/ollama probe

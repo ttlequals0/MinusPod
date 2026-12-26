@@ -11,6 +11,7 @@ const mockExportOpml = vi.fn();
 const mockGetCulvert = vi.fn();
 
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   downloadBackup: (...args: unknown[]) => mockDownloadBackup(...args),
   exportOpml: (...args: unknown[]) => mockExportOpml(...args),
 }));
@@ -74,6 +75,31 @@ describe('DataManagementSection backup export', () => {
 
     expect(await screen.findByText(
       'Encrypted backup unavailable. Set MINUSPOD_MASTER_PASSPHRASE and restart, or download plaintext below.',
+    )).toBeDefined();
+  });
+
+  it('uses Mac-aware copy when encrypted export is unavailable in the Mac app', async () => {
+    mockDownloadBackup.mockRejectedValue(new Error('backup_encryption_unavailable'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <DataManagementSection
+            onResetEpisodes={() => {}}
+            resetIsPending={false}
+            resetData={undefined}
+            maxRssBytes={200 * 1024 * 1024}
+            onMaxRssBytesChange={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download encrypted backup' }));
+
+    expect(await screen.findByText(
+      'Encrypted backup unavailable. Restart MinusPod to set up encryption, or download plaintext below.',
     )).toBeDefined();
   });
 });

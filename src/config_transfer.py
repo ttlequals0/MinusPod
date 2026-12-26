@@ -30,6 +30,8 @@ from config import (
     resolve_feed_processing_mode, resolve_jit_blocked_user_agents,
     skip_transcription_error,
     resolve_segment_category_actions_map, resolve_max_ad_duration_confirmed,
+    resolve_segment_override_actions_map, segment_override_actions_error,
+    inserted_ad_row_for_legacy_switch,
     SEARCH_PROVIDER_ITUNES, SEARCH_PROVIDER_PODCASTINDEX,
     AUTO_PROCESS_MAX_AGE_ERROR, valid_auto_process_max_age,
 )
@@ -38,7 +40,7 @@ from db_backup_service import (
     KEEP_COUNT_MAX, KEEP_COUNT_MIN, validate_backup_dest,
 )
 from database.ad_scope import UnknownPlatform, validate_platform_override
-from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, normalize_network_id
+from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
 from sync_common import field_error
 from systemone.tuning import (
@@ -131,6 +133,7 @@ STRUCTURED_SETTING_TYPES = {
     'model_pricing_overrides': dict,
     'podping_nodes': list,
     'segment_category_actions': dict,
+    'segment_override_actions': dict,
     'community_sync_categories': list,
     'webhooks': list,
     **{key: dict for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()},
@@ -167,7 +170,8 @@ YOUTUBE_BOOL_COLUMNS = (
     'yt_llm_on_top_override',
     'yt_captions_override', 'yt_hide_private_override', 'yt_transcribe_override',
 )
-_YOUTUBE_COLUMN_ORDER = ('youtube_source_kind', 'youtube_source_id', *YOUTUBE_BOOL_COLUMNS, *YT_INT_COLUMNS)
+_YOUTUBE_COLUMN_ORDER = ('youtube_source_kind', 'youtube_source_id', *YOUTUBE_BOOL_COLUMNS, *YT_INT_COLUMNS,
+                         'title_prefix_author')
 YOUTUBE_COLUMNS = frozenset(_YOUTUBE_COLUMN_ORDER)
 FEED_COLUMNS = (
     'title', 'description', 'source_url', 'network_id', 'dai_platform', 'dai_platform_override',
@@ -190,7 +194,7 @@ FEED_COLUMNS = (
     'differential_fetch_mode', 'max_episodes', 'only_expose_processed_episodes',
     'require_manual_approval',
     'website_url', 'passthrough_enabled', 'skip_ad_detection',
-    'segment_category_actions', 'detect_show_segments', 'skip_second_pass',
+    'segment_category_actions', 'segment_override_actions', 'detect_show_segments', 'skip_second_pass',
     'snip_short_asks', 'hold_for_review',
     'transcript_differential', 'skip_transcription', 'cue_only_safety',
     'queue_priority', 'queue_order', 'title_skip_patterns', 'title_include_patterns',
@@ -206,16 +210,16 @@ FEED_COLUMNS = (
 )
 # Feed settings an older export carries that are accepted and ignored on import.
 RETIRED_FEED_COLUMNS = frozenset({'user_tags'})
-YOUTUBE_SOURCE_RE = re.compile(r'youtube://(playlist|channel|video)/[A-Za-z0-9_-]+')
+YOUTUBE_SOURCE_RE = re.compile(r'youtube://(playlist|channel|video|oneoff)/[A-Za-z0-9_-]+')
 YOUTUBE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
 FEED_JSON_COLUMNS = frozenset({
-    'segment_category_actions', 'title_skip_patterns', 'title_include_patterns',
+    'segment_category_actions', 'segment_override_actions', 'title_skip_patterns', 'title_include_patterns',
     'description_skip_patterns', 'categories', 'p20_channel_json',
 })
 FEED_BOOL_COLUMNS = frozenset({
     'abs_sync_excluded', 'own_episode_guids', 'silence_snap_enabled', 'transition_snap_enabled',
     'splice_veto_enabled', 'cue_gated_approval', 'only_expose_processed_episodes',
-    'show_notes_chapters',
+    'title_prefix_author', 'show_notes_chapters',
     'require_manual_approval',
     'passthrough_enabled', 'skip_ad_detection', 'detect_show_segments',
     'snip_short_asks', 'hold_for_review',
@@ -324,6 +328,8 @@ def _setting_raw_value(db, key, raw_settings=None):
         return value if value else None
     if key == 'segment_category_actions':
         return resolve_segment_category_actions_map(value)
+    if key == 'segment_override_actions':
+        return resolve_segment_override_actions_map(value)
     if key == 'community_sync_categories':
         return resolve_community_sync_categories(value)
     if key == 'jit_blocked_user_agents':
@@ -449,13 +455,13 @@ def export_config(db, app_version):
     feeds = []
     for row in rows:
         columns = FEED_COLUMNS
-        if row['feed_type'] != 'local':
-            local_only = {'author', 'explicit', 'categories'}
-            if row['feed_type'] != 'youtube':
-                local_only.add('p20_channel_json')
-            columns = tuple(column for column in columns if column not in local_only)
+        if row['feed_type'] not in ('local', 'youtube'):
+            columns = tuple(column for column in columns
+                            if column not in {'author', 'explicit', 'categories', 'p20_channel_json'})
         if row['feed_type'] != 'youtube':
             columns = tuple(column for column in columns if column not in YOUTUBE_COLUMNS)
+        elif row['youtube_source_kind'] != ONEOFF_KIND:
+            columns = tuple(column for column in columns if column != 'title_prefix_author')
         if row['feed_type'] == 'recents':
             columns = ('title', 'description', 'source_url')
         feeds.append({
@@ -517,6 +523,7 @@ def _validate_document(document):
     feeds = document.get('feeds', [])
     if not isinstance(settings, dict) or not isinstance(feeds, list):
         raise ConfigTransferError('settings must be an object and feeds must be an array')
+    settings = _translate_retired_settings(settings)
     unknown = sorted(set(settings) - PORTABLE_SETTINGS)
     # Reviewer tuning from older exports is accepted and ignored.
     unknown += sorted(
@@ -573,15 +580,16 @@ def _validate_document(document):
             if not isinstance(source_url, str) or not YOUTUBE_SOURCE_RE.fullmatch(source_url):
                 raise ConfigTransferError(f'YouTube feed {slug} has an invalid identity')
             yt_kind, yt_id = fields.get('youtube_source_kind'), fields.get('youtube_source_id')
-            if (yt_kind not in ('playlist', 'channel', 'video') or not isinstance(yt_id, str)
-                    or not YOUTUBE_ID_RE.fullmatch(yt_id) or source_url != f'youtube://{yt_kind}/{yt_id}'):
+            if (yt_kind not in ('playlist', 'channel', 'video', ONEOFF_KIND) or not isinstance(yt_id, str)
+                    or not YOUTUBE_ID_RE.fullmatch(yt_id) or source_url != f'youtube://{yt_kind}/{yt_id}'
+                    or (yt_kind == ONEOFF_KIND) != (yt_id == ONEOFFS_SLUG)
+                    or (yt_kind == ONEOFF_KIND and slug != ONEOFFS_SLUG)):
                 raise ConfigTransferError(
                     f'Feed {slug} has a YouTube source that does not match its source_url')
         if feed_type != 'youtube' and not YOUTUBE_COLUMNS.isdisjoint(fields):
             raise ConfigTransferError(f'Feed {slug} contains YouTube-only settings')
-        if feed_type != 'local' and set(fields) & (
-                {'author', 'explicit', 'categories'}
-                | (set() if feed_type == 'youtube' else {'p20_channel_json'})):
+        if feed_type not in ('local', 'youtube') and set(fields) & {
+                'author', 'explicit', 'categories', 'p20_channel_json'}:
             raise ConfigTransferError(f'Feed {slug} contains local-only metadata')
         checked_feeds.append(feed)
     for key, value in settings.items():
@@ -589,6 +597,30 @@ def _validate_document(document):
             _validate_setting_value(key, value)
     _validate_pattern_cleanup_settings(settings)
     return {'settings': settings, 'feeds': checked_feeds, 'unknown': unknown}
+
+
+def _translate_retired_settings(settings):
+    """Map settings an older export carries onto the settings that replaced them.
+
+    dai_differential_overrides_keep becomes the Inserted ads row of segment_override_actions
+    (true: remove, false: 'category') unless the file also carries segment_override_actions.
+    The partial map is merged over the destination's rows on import.
+    """
+    legacy = settings.get('dai_differential_overrides_keep')
+    if not isinstance(legacy, bool):
+        return settings
+    translated = {key: value for key, value in settings.items()
+                  if key != 'dai_differential_overrides_keep'}
+    if 'segment_override_actions' not in translated:
+        translated['segment_override_actions'] = {
+            'inserted_ad': inserted_ad_row_for_legacy_switch(legacy)}
+    return translated
+
+
+def _validate_segment_override_actions_setting(value):
+    issue = segment_override_actions_error(value)
+    if issue:
+        raise ConfigTransferError(f'segment_override_actions: {issue}')
 
 
 def _validate_pattern_cleanup_settings(settings):
@@ -653,6 +685,8 @@ def _validate_setting_value(key, value):
             raise ConfigTransferError(f'{key} must be a string')
     if key in STRUCTURED_SETTING_TYPES and not isinstance(value, STRUCTURED_SETTING_TYPES[key]):
         raise ConfigTransferError(f'{key} must be a {STRUCTURED_SETTING_TYPES[key].__name__}')
+    if key == 'segment_override_actions':
+        _validate_segment_override_actions_setting(value)
     if spec:
         if spec.payload_factory:
             contract = spec.payload_factory()
@@ -930,6 +964,11 @@ def _normalize_import_settings(settings, db=None):
             raise ConfigTransferError(*issue)
         normalized['model_pricing_overrides'] = {
             model: rates for model, rates in pricing.items() if rates is not None}
+    if 'segment_override_actions' in normalized:
+        current = (snapshot.get('segment_override_actions') or {}).get('value')
+        normalized['segment_override_actions'] = resolve_segment_override_actions_map(
+            normalized['segment_override_actions'],
+            baseline=resolve_segment_override_actions_map(current))
     if 'pattern_cleanup_cron' in normalized:
         normalized['pattern_cleanup_cron'] = normalized['pattern_cleanup_cron'].strip()
     if 'pattern_cleanup_provider' in normalized:
@@ -1196,6 +1235,8 @@ def build_preview(db, document, scope, selected_feeds=None):
         if current is None:
             if feed['feedType'] == 'recents':
                 raise ConfigTransferError('A recents feed must already exist on the destination')
+            if slug == ONEOFFS_SLUG and feed['settings'].get('youtube_source_kind') != ONEOFF_KIND:
+                raise ConfigTransferError(f'Feed address {slug} is reserved for the one-offs feed')
             if not is_valid_slug(slug):
                 raise ConfigTransferError(f'Feed {slug} cannot be created with this slug')
             added.append(slug)
@@ -1299,7 +1340,7 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                 raise ConfigTransferError(error)
         elif key in FEED_JSON_COLUMNS and key not in (
                 'title_skip_patterns', 'title_include_patterns', 'description_skip_patterns',
-                'segment_category_actions') and value is not None:
+                'segment_category_actions', 'segment_override_actions') and value is not None:
             value = _canonical_json(value) if not isinstance(value, str) else value
         elif key == 'abs_sync_excluded':
             value = int(bool(value))  # the column is NOT NULL
@@ -1385,6 +1426,10 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                 raise ConfigTransferError(error)
         elif key == 'segment_category_actions':
             value, error = feed_api._normalize_segment_category_actions(value)
+            if error:
+                raise ConfigTransferError(error)
+        elif key == 'segment_override_actions':
+            value, error = feed_api._normalize_segment_override_actions(value)
             if error:
                 raise ConfigTransferError(error)
         elif key == 'low_ad_yield_action':
@@ -1596,7 +1641,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     mode_before = {}
     sync_warnings = [ENDPOINT_HELD_BY_ENV.format(label=c.credential.label) for c in held]
     rss_fields = {
-        'max_episodes', 'only_expose_processed_episodes', 'title_override',
+        'max_episodes', 'only_expose_processed_episodes', 'title_prefix_author', 'title_override',
         'description_override',
         'require_manual_approval',
         'source_url', 'own_episode_guids', 'title_skip_patterns', 'title_include_patterns',

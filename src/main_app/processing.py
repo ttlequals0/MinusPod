@@ -57,7 +57,7 @@ from transcriber.segments import find_loop_runs
 import failover
 import run_context
 from reprocess_modes import (
-    FORCE_TRANSCRIBE_MODES, clear_episode_for_mode,
+    FORCE_TRANSCRIBE_MODES, clear_episode_for_mode, transcribes_audio_on_request,
 )
 
 from utils.constants import (
@@ -165,7 +165,17 @@ def _process_episode_background(slug, episode_id, original_url, title, podcast_n
         with _cancel_events_lock:
             _cancel_events.pop(run_id, None)
         run_context.end(ctx)
+        _finish_requested_delete(slug, episode_id)
         _trim_when_drained(queue)
+
+
+def _finish_requested_delete(slug, episode_id):
+    """Complete a requested delete now that the lease is released; never raises into the worker."""
+    try:
+        from api.episode_delete import complete_requested_delete  # api imports main_app at load
+        complete_requested_delete(db, storage, slug, episode_id)
+    except Exception:
+        audio_logger.exception(f"[{slug}:{episode_id}] Requested delete failed")
 
 
 def start_background_processing(slug, episode_id, original_url, title, podcast_name, description, artwork_url,
@@ -528,9 +538,11 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
 
         upsert_kwargs = dict(
             original_url=episode_url, title=episode_title,
-            description=episode_description, artwork_url=episode_artwork_url,
+            description=episode_description,
             status=EpisodeStatus.PROCESSING.value
         )
+        if episode_artwork_url:
+            upsert_kwargs['artwork_url'] = episode_artwork_url
         if episode_published_at:
             upsert_kwargs['published_at'] = episode_published_at
         db.upsert_episode(slug, episode_id, **upsert_kwargs)
@@ -550,6 +562,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             and not transcribe._forced_transcription_already_done(
                 slug, episode_id,
                 (episode_data or {}).get('reprocess_requested_at')))
+        transcribe_audio = transcribes_audio_on_request(
+            reprocess_mode, (episode_data or {}).get('reprocess_source'))
+        use_publisher_transcript = publisher_assets and not transcribe_audio
         # Reset first: last_transcription_stats is a shared-singleton field (see
         # transcriber.Transcriber.__init__), so a stale value from an earlier
         # episode must not read as this run's outcome when transcription is skipped
@@ -604,7 +619,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 preacquired_audio=yt_run.audio_path if yt_run else None,
                 preloaded_segments=yt_run.segments if yt_run else None,
                 sparse=precise_cut_edges,
-                publisher_transcript=publisher_assets)
+                publisher_transcript=use_publisher_transcript)
         finally:
             # Recorded even when _download_and_transcribe raises (OOM exhaustion),
             # so the failure handler's history row keeps the batch/retry/device
@@ -621,7 +636,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             run_stats['audio_analysis_skipped'] = True
         run_stats['transcript_source'] = transcribe_outcome.get(
             'transcript_source', 'none' if skip_transcription_active else 'whisper')
-        if publisher_assets and 'upstream_transcript' in transcribe_outcome:
+        if use_publisher_transcript and 'upstream_transcript' in transcribe_outcome:
             run_stats['upstream_transcript'] = transcribe_outcome['upstream_transcript']
         _check_cancel(cancel_event, slug, episode_id)
 
@@ -646,7 +661,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         dai_differential = None
         # Rebuilt from the differential once detection runs; the skip and
         # cue-only paths reach the late keep partition without it.
-        keep_override = keep_rules.KeepDifferentialOverride()
+        differential_evidence = keep_rules.DifferentialEvidence()
         diff_thread = None
         diff_outcome = {}
         # Both stages want the original's template cues; audio analysis owns
@@ -881,9 +896,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 # Keep/mark-action bypass: pull keep-like markers out before the
                 # validator/reviewer see them, so the resurrection pool (which iterates
                 # all_ads_with_validation) never resurrects one. Merged back below.
-                keep_override = keep_rules._make_keep_differential_override(dai_differential)
+                differential_evidence = keep_rules._make_differential_evidence(dai_differential)
                 keep_ads, all_ads = keep_rules._partition_keep_ads(
-                    all_ads, segment_actions, keep_override)
+                    all_ads, segment_actions, differential_evidence)
 
                 # Resolve per-feed hold settings once for the full pipeline.
                 max_ad_duration_override = resolve_max_ad_duration_override(db, podcast_id)
@@ -933,7 +948,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # keep-resolving one may still be unstamped here. Catch it before the
             # reviewer's resurrection pool and terminal-snap/tail sweeps; join keep_ads.
             late_keep_ads, all_ads_with_validation = keep_rules._partition_keep_ads(
-                all_ads_with_validation, segment_actions, keep_override)
+                all_ads_with_validation, segment_actions, differential_evidence)
             if late_keep_ads:
                 late_keep_ids = {id(ad) for ad in late_keep_ads}
                 ads_to_remove = [ad for ad in ads_to_remove
@@ -943,7 +958,10 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             if not detection_off and yt_run and yt_run.markers:
                 ads_to_remove, all_ads_with_validation, keep_ads, dropped = sb_stage.merge_marks(
                     yt_run, ads_to_remove, all_ads_with_validation, keep_ads, segment_actions)
-                first_pass_count += len(yt_run.markers) - dropped
+                added = len(yt_run.markers) - dropped
+                first_pass_count += added
+                if added:
+                    audio_logger.info(f"[{slug}:{episode_id}] Added {added} SponsorBlock segment(s) to the cut list")
                 run_stats['detected'] = first_pass_count
             _check_cancel(cancel_event, slug, episode_id)
 
@@ -1046,7 +1064,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # caught everything, so this normally finds nothing.
             ads_to_remove = keep_rules._apply_late_keep_safety_net(
                 ads_to_remove, all_ads_with_validation, segment_actions,
-                keep_override)
+                differential_evidence)
 
             # Reviewer and tail sweeps may have moved a short ask; pull it back to sentence edges.
             ads_to_remove = detect._clamp_short_asks(
@@ -1134,7 +1152,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     pass1_trim_ranges=trim_ranges,
                     skip_verification=verification_skipped,
                     segment_actions=segment_actions,
-                    differential_override=keep_override,
+                    differential_evidence=differential_evidence,
                     run_stats=run_stats,
                     original_audio_path=audio_path,
                     pass1_markers=ads_to_remove,
@@ -1297,6 +1315,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 held_count = run_stats['markers']['held']
                 not_cut_count = count_not_cut(all_ads_with_validation)
 
+            if yt_run:
+                sb_stage.cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
             finalize._finalize_episode(slug, episode_id, episode_title, podcast_name,
                                pass1_cut_count, verification_count, first_pass_count,
                                original_duration, new_duration, start_time,

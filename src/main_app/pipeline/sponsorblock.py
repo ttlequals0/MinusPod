@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from main_app.pipeline import common, keep_rules
 from main_app.pipeline.shared import audio_processor, db, sponsor_service, storage
-from reprocess_modes import FORCE_TRANSCRIBE_MODES
+from reprocess_modes import FORCE_TRANSCRIBE_MODES, transcribes_audio_on_request
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError
 from utils.json_fields import load_json_list
 from utils.language import get_pattern_language
@@ -161,7 +161,9 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
     resolved = yt_settings.resolve_feed(db, podcast)
     video_id = _record_video_id(slug, episode_id, episode_url, episode_data)
     language = (podcast or {}).get('language_override')
-    want_captions = resolved.captions_as_transcript and (
+    # Captions are skipped outright when the run must transcribe, so marks are named from their category.
+    transcribe_audio = transcribes_audio_on_request(reprocess_mode, (episode_data or {}).get('reprocess_source'))
+    want_captions = resolved.captions_as_transcript and not transcribe_audio and (
         reprocess_mode in FORCE_TRANSCRIBE_MODES or not storage.get_transcript(slug, episode_id))
 
     manual = bool(reprocess_mode) or (episode_data or {}).get('reprocess_source') is not None
@@ -262,7 +264,6 @@ def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
             sb_seen_uuids=json.dumps(sorted(
                 set(load_json_list((episode_data or {}).get('sb_seen_uuids'))) | set(run.seen_uuids)
                 | set(sponsorblock.uuid_set(run.markers)))))
-        _cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))
     except Exception as exc:
         # The episode is already served; a failed settle must not mark it failed.
         audio_logger.warning(f"[{slug}:{episode_id}] Could not save SponsorBlock watch state: {exc}")
@@ -274,13 +275,18 @@ def settle_passthrough(slug, episode_id, episode_data=None):
     after_success(slug, episode_id, run, episode_data)
 
 
-def _cache_thumbnail(slug, episode_id, artwork_url):
-    """Cache the video thumbnail so the served feed can emit itunes:image."""
+def cache_thumbnail(slug, episode_id, artwork_url):
+    """Cache the video thumbnail so the served feed can emit itunes:image; never raises."""
     if not artwork_url:
         return
     try:
         if not storage.has_episode_artwork(slug, episode_id):
-            storage.download_episode_artwork(slug, episode_id, artwork_url)
+            # Reuse the URL-keyed cover the UI already cached rather than fetching it again.
+            cached = storage.url_artwork_file(slug, artwork_url)
+            if cached:
+                storage.save_episode_artwork(slug, episode_id, cached[0].read_bytes(), cached[1])
+            else:
+                storage.download_episode_artwork(slug, episode_id, artwork_url)
     except Exception as exc:
         audio_logger.debug(f"[{slug}:{episode_id}] Thumbnail cache failed: {exc}")
 

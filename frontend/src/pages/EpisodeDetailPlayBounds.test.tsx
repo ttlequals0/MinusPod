@@ -95,4 +95,50 @@ describe('Detected ads: audition plays the displayed timeframe', () => {
     expect(start).toBe(3872.9);
     expect(end).toBe(3933.3);
   });
+  it('shows the pre-review span and Reviewer line when a person has not confirmed it', async () => {
+    renderWith({
+      start: 3716.59, end: 3791.92, confidence: 0.95, detection_stage: 'claude',
+      reviewer_verdict: 'adjust',
+      reviewer_original_start: 3704.48, reviewer_original_end: 3791.92,
+    });
+    expect(await screen.findByText('1:01:44 - 1:03:11')).toBeTruthy();
+    expect(screen.getByText('Reviewer: adjusted')).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Reviewer: 1:01:56 - 1:03:11')).toBeTruthy();
+    expect(screen.queryByText(/Confirmed by you/)).toBeNull();
+  });
+
+  describe('user-confirmed reviewer-adjusted marker', () => {
+    const confirmed = {
+      start: 3716.59, end: 3791.92, confidence: 0.95, detection_stage: 'claude',
+      reviewer_verdict: 'adjust',
+      reviewer_original_start: 3704.48, reviewer_original_end: 3791.92,
+      reviewer_locked_start: 3662.56, reviewer_locked_end: 3791.92,
+      validation: {
+        decision: 'ACCEPT', adjusted_confidence: 0.95, flags: ['INFO: User confirmed as ad'],
+        confirmed_span: { start: 3716.59, end: 3791.92 },
+      },
+    };
+
+    it('shows and plays the applied span, drops the badge, and notes the reviewer span', async () => {
+      renderWith(confirmed);
+      expect((await screen.findAllByText('1:01:56 - 1:03:11', { selector: 'span.font-mono' })).length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByText('Reviewer: adjusted')).toBeNull();
+      const line = screen.getByText(/Confirmed by you:/);
+      expect(line.textContent).toBe('Confirmed by you: 1:01:56 - 1:03:11 Reviewer had 1:01:02 - 1:03:11.');
+      fireEvent.click(screen.getByRole('button', { name: 'Play this ad' }));
+      const [, , start, end] = toggleSpy.mock.calls[0];
+      expect(start).toBe(3716.59);
+      expect(end).toBe(3791.92);
+    });
+
+    it('omits the Reviewer had note when the spans match', async () => {
+      renderWith({
+        ...confirmed,
+        reviewer_locked_start: 3716.6, reviewer_locked_end: 3791.9,
+      });
+      const line = await screen.findByText(/Confirmed by you:/);
+      expect(line.textContent).toBe('Confirmed by you: 1:01:56 - 1:03:11');
+      expect(screen.queryByText(/Reviewer had/)).toBeNull();
+    });
+  });
 });

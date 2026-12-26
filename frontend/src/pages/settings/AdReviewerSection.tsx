@@ -5,7 +5,7 @@ import ToggleSwitch from '../../components/ToggleSwitch';
 import PromptField from './PromptField';
 import NumberInput from '../../components/NumberInput';
 import { Link } from 'react-router';
-import { labelBase, focusRing } from '../../components/fieldStyles';
+import { labelBase, focusRing, underToggle } from '../../components/fieldStyles';
 import { btnBase, btnOutline, touchTarget } from '../../components/buttonStyles';
 import ExternalLink from '../../components/ExternalLink';
 import { DemoExplainer } from '../../components/DemoExplainer';
@@ -154,7 +154,7 @@ function AdReviewerSection({
                 Enable ad reviewer
               </span>
             </label>
-            <p className="mt-2 text-sm text-muted-foreground ml-14">
+            <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
               Adds one LLM call per detected ad. Helps on comedy, fiction and news podcasts with editorial mentions.
             </p>
           </div>
@@ -222,37 +222,39 @@ function AdReviewerSection({
                 Send audio to the ad reviewer
               </span>
             </label>
-            <p className="mt-2 text-sm text-muted-foreground ml-14">
-              Enabling this sends audio excerpts of candidate ads to the configured LLM provider. Needs a review model that hears audio, which the test below checks.
+            <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
+              Sends short audio clips of candidate ads to your LLM provider. Requires a review model that can hear audio; use the test below to check.
             </p>
-            <div className="ml-14">
+            <div className={underToggle}>
               <ExternalLink href={AUDIO_DOCS_URL} className={`${touchTarget} text-sm text-primary hover:underline ${focusRing}`}>
                 What is sent to the LLM provider
               </ExternalLink>
             </div>
           </div>
 
-          <div>
-            <label htmlFor="reviewerAudioPadding" className={labelBase}>
-              Audio padding
-            </label>
-            <div className="flex items-center gap-3">
-              <NumberInput
-                id="reviewerAudioPadding"
-                value={reviewer.audioPadding}
-                min={5}
-                max={60}
-                step={1}
-                fallback={30}
-                parse={(s) => parseInt(s, 10)}
-                onCommit={(v) => update('audioPadding', v)}
-              />
-              <span className="text-sm text-muted-foreground">seconds (5-60)</span>
+          {reviewer.audioEnabled && (
+            <div>
+              <label htmlFor="reviewerAudioPadding" className={labelBase}>
+                Audio padding
+              </label>
+              <div className="flex items-center gap-3">
+                <NumberInput
+                  id="reviewerAudioPadding"
+                  value={reviewer.audioPadding}
+                  min={5}
+                  max={60}
+                  step={1}
+                  fallback={30}
+                  parse={(s) => parseInt(s, 10)}
+                  onCommit={(v) => update('audioPadding', v)}
+                />
+                <span className="text-sm text-muted-foreground">seconds (5-60)</span>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Audio included before and after each reviewed ad.
+              </p>
             </div>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Audio included before and after each reviewed ad.
-            </p>
-          </div>
+          )}
 
           {IS_DEMO ? (
             <DemoExplainer title="Audio support test">
@@ -264,13 +266,15 @@ function AdReviewerSection({
                 type="button"
                 disabled={testing || audioTestDisabled || !onTestAudio}
                 onClick={handleTestAudio}
-                title={audioTestDisabled ? 'Save your changes before testing.' : undefined}
                 className={`${btnBase} ${btnOutline}`}
               >
                 {testing ? 'Testing...' : 'Test audio support'}
               </button>
+              {audioTestDisabled && (
+                <p className="mt-2 text-xs text-muted-foreground">Save your changes before testing.</p>
+              )}
               {testError && (
-                <p className="mt-2 text-sm text-destructive" role="status" data-testid="reviewer-audio-test-error">{testError}</p>
+                <p className="mt-2 text-sm text-destructive" role="alert" data-testid="reviewer-audio-test-error">{testError}</p>
               )}
               {probe && (
                 <div className="mt-2 text-sm min-w-0 break-words" role="status" data-testid="reviewer-audio-probe" data-state={probe.state}>
@@ -297,7 +301,7 @@ function AdReviewerSection({
                 Update patterns from reviewer adjustments
               </span>
             </label>
-            <p className="mt-2 text-sm text-muted-foreground ml-14">
+            <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
               Re-extracts the matching local pattern when the reviewer trims an ad past the threshold. AdSieve patterns are never changed.
             </p>
           </div>

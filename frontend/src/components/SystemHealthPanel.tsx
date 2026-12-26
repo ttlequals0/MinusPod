@@ -395,7 +395,7 @@ function SystemHealthPanel({ status, sectionVisible }: { status: SystemStatus; s
     refetchInterval: PROBE_REFETCH_MS,
   });
   const patternServer = (open && sectionVisible ? probe.data?.patternServer : null) ?? status.patternServer;
-  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer && !status.llm) return null;
+  if (!status.transcriber && !status.podping && !status.feedRefresh && !status.failover && !status.patternServer && !status.culvert && !status.llm) return null;
   const overall = rollupHealth(status);
   return (
     <div className={`${subCard} mt-4`}>

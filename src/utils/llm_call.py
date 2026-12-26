@@ -267,7 +267,7 @@ def _ledger_call_once(llm_client, llm_kwargs, model, *, phase_key, invoking_pass
             timeout=llm_kwargs.get('timeout'), max_retries=max_retries)
     ctx = run_context.current()
     attempt_id, hold_until = reserve_provider_request(
-        db, provider_key, credential_slot,
+        db, provider_key, credential_slot, wait=_sleep_before_retry,
         attempt=dict(
             run_id=ctx.run_id if ctx else None,
             podcast_id=_resolve_podcast_id(slug),
@@ -484,7 +484,8 @@ def _is_retryable(error) -> bool:
     if isinstance(error, ContextOverflowError):
         return False
     if isinstance(error, CircuitBreakerOpen):
-        return True
+        # A rejected key cannot recover by waiting out the cooldown.
+        return not is_auth_error(error)
     return isinstance(error, EmptyCompletionError) or is_retryable_error(error)
 
 

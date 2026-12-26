@@ -335,7 +335,7 @@ class SettingsStore:
                 500, "storage_error", "The settings file is unreadable or corrupt. Fix or remove it, then restart."
             )
         if not isinstance(body, dict) or not body or set(body) - {"url", "token"}:
-            raise DashboardError(422, "invalid_body", "Send a JSON object with url and/or token.")
+            raise DashboardError(422, "invalid_body", "Send a JSON object with url or token.")
         env = self.config.env_settings.get(service, {})
         for key in body:
             if key in env:

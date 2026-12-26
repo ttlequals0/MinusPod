@@ -9,8 +9,10 @@ import CulvertDisclosure from '../components/CulvertDisclosure';
 import RadioCardGroup, { type RadioCardOption } from '../components/RadioCardGroup';
 import { useCulvertSettings } from '../hooks/useCulvertSettings';
 import { CULVERT_DOCS_URL, DOCS_URL } from '../utils/culvertLinks';
+import { CRYPTO_NOTE, CRYPTO_NOTE_MAC } from '../utils/macCopy';
 import ExternalLink from '../components/ExternalLink';
-import { btnCardGhost, btnCardPrimary } from '../components/buttonStyles';
+import { Badge } from '../components/Badge';
+import { btnBase, btnCardGhost, btnCardPrimary, btnSecondary } from '../components/buttonStyles';
 import Checkbox from '../components/Checkbox';
 import { EncryptionKeyDisplay, useEncryptionKey } from '../components/EncryptionKeyField';
 import { FeedAddressInput, defaultFeedAddress } from '../components/FeedAddress';
@@ -20,8 +22,6 @@ import { useFeedAddress } from '../hooks/useFeedAddress';
 
 type StepName = 'access' | 'key' | 'finish';
 type AccessChoice = 'culvert' | 'own' | 'local';
-
-const CULVERT_CRYPTO_NOTE = 'Needs secret encryption. Set the master passphrase and restart to turn this on.';
 
 function AddressForm({ state, onNext, help }: { state: SetupState; onNext: () => void; help: ReactNode }) {
   const address = useFeedAddress({ baseUrl: state.baseUrl, start: defaultFeedAddress(state.baseUrl), saveDefault: true });
@@ -74,7 +74,7 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
           officialRelay={culvert !== undefined && culvert.serverUrl === culvert.defaultServerUrl}
         />
         <p className="text-muted-foreground">
-          Culvert is in beta. <ExternalLink href={CULVERT_DOCS_URL}>How Culvert works</ExternalLink>
+          Culvert is in beta. <ExternalLink href={CULVERT_DOCS_URL}>How Culvert works</ExternalLink>.
         </p>
       </div>
       {enable.isError && (
@@ -89,7 +89,7 @@ function CulvertChoice({ feedAuthEnabled, onNext }: { feedAuthEnabled: boolean; 
 
 function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }) {
   const mac = state.baseUrl.source === 'app';
-  const { data: culvert, isPending, isError } = useCulvertSettings();
+  const { data: culvert, isPending, isError, isFetching, refetch } = useCulvertSettings();
   const [picked, setPicked] = useState<AccessChoice | null>(null);
   const culvertReady = !isError && culvert?.cryptoReady === true;
 
@@ -103,11 +103,30 @@ function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }
     {
       value: 'culvert',
       label: mac ? 'Culvert relay (suggested)' : 'Culvert relay',
+      badge: <Badge tone="primary">Beta</Badge>,
       help: mac
         ? 'A public feed address your phone can reach outside your network.'
         : 'A public address with nothing to configure.',
       blocked: !culvertReady,
-      note: isPending ? 'Checking availability...' : isError ? 'Could not load Culvert settings. Reload to try again.' : !culvertReady ? CULVERT_CRYPTO_NOTE : undefined,
+      note: isPending
+        ? 'Checking availability...'
+        : isError
+          ? (
+            <span className="flex flex-wrap items-center gap-2">
+              <span>Could not load Culvert settings. Try again.</span>
+              <button
+                type="button"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+                className={`${btnBase} ${btnSecondary}`}
+              >
+                {isFetching ? 'Retrying...' : 'Retry'}
+              </button>
+            </span>
+          )
+          : !culvertReady
+            ? (mac ? CRYPTO_NOTE_MAC : CRYPTO_NOTE)
+            : undefined,
     },
     ...(mac ? [] : [{
       value: 'own' as const,
@@ -145,7 +164,8 @@ function AccessStep({ state, onNext }: { state: SetupState; onNext: () => void }
         <div className="space-y-6">
           <p className="text-sm text-muted-foreground">
             MinusPod keeps using the address the app supplies: <span className="break-all font-mono text-xs text-foreground">{state.baseUrl.value}</span>.{' '}
-            <ExternalLink href={`${DOCS_URL}/security-and-storage/#local-access`}>Local access</ExternalLink>
+            Use Add to My Phone in the menu bar to subscribe on your phone.{' '}
+            <ExternalLink href={`${DOCS_URL}/security-and-storage/#local-access`}>Local access</ExternalLink> has the details.
           </p>
           <button type="button" onClick={onNext} className={btnCardPrimary}>Continue</button>
         </div>
@@ -162,7 +182,7 @@ function KeyStep({ onNext }: { onNext: () => void }) {
   useEffect(() => { if (isPasswordSet) load(); }, [isPasswordSet, load]);
   const keyError = isPasswordSet
     ? loadError
-    : 'Set the application password before viewing the encryption key';
+    : 'Set the application password before viewing the encryption key.';
   const retry = isPasswordSet ? load : () => { void refreshStatus(); };
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -178,7 +198,7 @@ function KeyStep({ onNext }: { onNext: () => void }) {
       void queryClient.invalidateQueries({ queryKey: SETUP_STATE_QUERY_KEY });
       onNext();
     } catch (err) {
-      setError(getErrorMessage(err, 'Could not record that. Try again.'));
+      setError(getErrorMessage(err, 'Could not save your confirmation. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -210,20 +230,21 @@ function KeyStep({ onNext }: { onNext: () => void }) {
 function FinishStep({ llmConfigured }: { llmConfigured: boolean }) {
   const { refreshStatus } = useAuth();
   const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'finish' | 'provider' | 'skip' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const busy = busyAction !== null;
 
-  const finish = async (openAi: boolean) => {
+  const finish = async (action: 'finish' | 'provider' | 'skip') => {
     setError(null);
-    setBusy(true);
+    setBusyAction(action);
     try {
       await completeSetup();
       // Route first: the steps replace the app until the refreshed status reports setup complete.
-      if (openAi) void navigate('/settings#llm-provider');
+      if (action === 'provider') void navigate('/settings#llm-provider');
       await refreshStatus();
     } catch (err) {
       setError(getErrorMessage(err, 'Could not finish setup. Try again.'));
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -231,13 +252,17 @@ function FinishStep({ llmConfigured }: { llmConfigured: boolean }) {
     <div className="space-y-6">
       {error && <div role="alert" className={formErrorBox}>{error}</div>}
       {llmConfigured ? (
-        <button type="button" disabled={busy} onClick={() => void finish(false)} className={btnCardPrimary}>Finish</button>
+        <button type="button" disabled={busy} onClick={() => void finish('finish')} className={btnCardPrimary}>
+          {busyAction === 'finish' ? 'Finishing...' : 'Finish'}
+        </button>
       ) : (
         <div className="space-y-2">
-          <button type="button" disabled={busy} onClick={() => void finish(true)} className={btnCardPrimary}>
-            Finish and choose a provider
+          <button type="button" disabled={busy} onClick={() => void finish('provider')} className={btnCardPrimary}>
+            {busyAction === 'provider' ? 'Finishing...' : 'Finish and choose a provider'}
           </button>
-          <button type="button" disabled={busy} onClick={() => void finish(false)} className={btnCardGhost}>Finish later</button>
+          <button type="button" disabled={busy} onClick={() => void finish('skip')} className={btnCardGhost}>
+            {busyAction === 'skip' ? 'Finishing...' : 'Skip for now'}
+          </button>
         </div>
       )}
     </div>
@@ -263,7 +288,9 @@ function SetupSteps({ state }: { state: SetupState }) {
 
   const intro: Record<StepName, string> = {
     access: 'Choose how your podcast apps reach MinusPod. You can change this later in Settings.',
-    key: 'MinusPod uses this key to encrypt the provider API keys you save. You need it to restore an encrypted database backup. A copy is kept in your data folder.',
+    key: state.baseUrl.source === 'app'
+      ? 'MinusPod uses this key to protect saved keys and encrypted backups. A copy is kept in your MinusPod data folder (Open Data Folder in the menu bar).'
+      : 'MinusPod uses this key to encrypt the provider API keys you save. You need it to restore an encrypted database backup. A copy is kept in your data folder.',
     finish: state.llmConfigured
       ? 'MinusPod is ready. You can change any of this later in Settings.'
       : 'MinusPod still needs an AI provider to find ads. You can choose one now or later in Settings.',

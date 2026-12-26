@@ -18,6 +18,7 @@ from urllib.parse import urlparse, urlsplit
 
 from utils.community_tags import CONSENTS, SYNC_FREQUENCIES
 from utils.gpu import cuda_available
+from utils.time import is_valid_timezone
 from utils.url import host_matches
 
 _tunable_logger = logging.getLogger(__name__)
@@ -160,6 +161,15 @@ def is_keep_like(action: str | None) -> bool:
     return action in ('keep', 'mark')
 
 
+# Segment action override rows: what happens to a marker whose category resolves to keep or mark when it
+# is a defined-pattern match ('known_pattern') or overlaps a measured cross-fetch differential region
+# ('inserted_ad'). 'category' leaves the category's own action.
+SEGMENT_OVERRIDE_KEYS = ('known_pattern', 'inserted_ad')
+SEGMENT_OVERRIDE_CATEGORY = 'category'
+SEGMENT_OVERRIDE_ACTIONS = (SEGMENT_OVERRIDE_CATEGORY, 'remove', 'beep', 'mark', 'keep')
+DEFAULT_SEGMENT_OVERRIDE_ACTIONS = {'known_pattern': 'remove', 'inserted_ad': 'remove'}
+
+
 # Display names for the categories. Mirrors SEGMENT_CATEGORY_LABELS in
 # frontend/src/utils/segmentCategory.ts; keep the two in sync.
 SEGMENT_CATEGORY_LABELS = {
@@ -297,6 +307,14 @@ def user_agent_is_jit_blocked(user_agent: str | None, patterns: list[str]) -> bo
     return False
 
 
+def _merge_known_actions(merged: dict[str, str], parsed: dict, keys, actions) -> dict[str, str]:
+    """Overlay the entries of `parsed` whose key and action are both known onto `merged`."""
+    for key, action in parsed.items():
+        if key in keys and action in actions:
+            merged[key] = action
+    return merged
+
+
 def resolve_segment_category_actions_map(
         raw_json: str | None,
         baseline: dict[str, str] | None = None) -> dict[str, str]:
@@ -316,10 +334,93 @@ def resolve_segment_category_actions_map(
         return merged
     if not isinstance(parsed, dict):
         return merged
-    for cat, action in parsed.items():
-        if cat in SEGMENT_CATEGORIES and action in SEGMENT_ACTIONS:
-            merged[cat] = action
-    return merged
+    return _merge_known_actions(merged, parsed, SEGMENT_CATEGORIES, SEGMENT_ACTIONS)
+
+
+def resolve_segment_override_actions_map(
+        raw_json: str | dict | None,
+        baseline: dict[str, str] | None = None) -> dict[str, str]:
+    """Parse segment_override_actions JSON and merge it over `baseline` (default: DEFAULT_SEGMENT_OVERRIDE_ACTIONS).
+
+    Invalid JSON, non-dict payloads and unknown key/action pairs are ignored. Pass a prior result as
+    `baseline` to layer a per-feed override on top of the global map.
+    """
+    merged = dict(baseline) if baseline is not None else dict(DEFAULT_SEGMENT_OVERRIDE_ACTIONS)
+    if not raw_json:
+        return merged
+    parsed = raw_json
+    if not isinstance(parsed, dict):
+        try:
+            parsed = json.loads(raw_json)
+        except (TypeError, ValueError):
+            return merged
+    if not isinstance(parsed, dict):
+        return merged
+    return _merge_known_actions(merged, parsed, SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_ACTIONS)
+
+
+def segment_override_actions_error(value: dict) -> str | None:
+    """The first unknown override row or action in `value`, as a message without a field prefix."""
+    for key, action in value.items():
+        if key not in SEGMENT_OVERRIDE_KEYS:
+            return f"unknown override '{key}'"
+        if action not in SEGMENT_OVERRIDE_ACTIONS:
+            return f"unknown action '{action}' for '{key}'"
+    return None
+
+
+def inserted_ad_row_for_legacy_switch(keeps: bool) -> str:
+    """The Inserted ads row the retired dai_differential_overrides_keep switch maps to."""
+    return 'remove' if keeps else SEGMENT_OVERRIDE_CATEGORY
+
+
+def legacy_switch_from_inserted_ad_row(row: str) -> bool:
+    """The retired dai_differential_overrides_keep value derived from the Inserted ads row."""
+    return row != SEGMENT_OVERRIDE_CATEGORY
+
+
+class SegmentActions(dict):
+    """A feed's category -> action map that also carries its resolved override rows in `overrides`.
+
+    Behaves as the plain category map everywhere; code that applies the override rows reads them
+    through segment_override_action, which falls back to DEFAULT_SEGMENT_OVERRIDE_ACTIONS for a plain dict.
+    """
+
+    def __init__(self, actions: dict[str, str], overrides: dict[str, str] | None = None):
+        super().__init__(actions)
+        self.overrides = resolve_segment_override_actions_map(overrides)
+
+
+def segment_override_action(actions: dict | None, key: str) -> str:
+    """The resolved override row `key` of a feed's action map."""
+    overrides = getattr(actions, 'overrides', None) or DEFAULT_SEGMENT_OVERRIDE_ACTIONS
+    return overrides.get(key, DEFAULT_SEGMENT_OVERRIDE_ACTIONS[key])
+
+
+def overridden_keep_action(marker: dict, action: str | None, actions: dict | None,
+                           differential_region=None) -> tuple[str | None, str | None, dict | None]:
+    """Apply the override rows to a marker whose category resolves to `action`.
+
+    Only a keep-like `action` is overridden. A defined-pattern match takes the 'known_pattern' row; a
+    marker overlapping a measured differential region (`differential_region`, a zero-argument lookup
+    returning the region or None, called only when that row can apply) takes the 'inserted_ad' row.
+    A row set to 'category' does not apply, and the next rule is tried.
+
+    Returns:
+        The resulting action, the key of the row that decided it (None when no row applied) and the
+        differential region that decided it (None unless the 'inserted_ad' row did).
+    """
+    if not is_keep_like(action):
+        return action, None, None
+    pattern_row = segment_override_action(actions, 'known_pattern')
+    if marker.get('pattern_defined') and pattern_row != SEGMENT_OVERRIDE_CATEGORY:
+        return pattern_row, 'known_pattern', None
+    inserted_row = segment_override_action(actions, 'inserted_ad')
+    if inserted_row != SEGMENT_OVERRIDE_CATEGORY and differential_region is not None:
+        region = differential_region()
+        if region is not None:
+            return inserted_row, 'inserted_ad', region
+    return action, None, None
 
 
 # Ad chapters: segments left in the audio published as skippable chapters.
@@ -532,12 +633,18 @@ def is_queued(pattern) -> bool:
 
 
 def refreshed_keep_like_action(marker, actions: dict[str, str] | None) -> str | None:
-    """Re-resolve keep-like actions from feed config; preserve held or unmapped actions and never cut."""
+    """Re-resolve keep-like actions from feed config; preserve held or unmapped actions and never cut.
+
+    The override rows apply as in processing: a defined-pattern match, or a marker stamped as
+    overlapping a differential region, follows its row when that row is keep or mark.
+    """
     action = marker.get('action_applied')
     category = marker.get('category')
     if (actions is not None and is_keep_like(action) and not is_pending_review(marker)
             and category in SEGMENT_CATEGORIES):
-        resolved = actions.get(category, action)
+        resolved = overridden_keep_action(
+            marker, actions.get(category, action), actions,
+            differential_region=lambda: {} if marker.get('keep_overridden_by_differential') else None)[0]
         if is_keep_like(resolved):
             return resolved
     return action
@@ -1914,6 +2021,8 @@ def cue_only_missing_roles_for_feed(db, podcast_id, rows):
 # ============================================================
 # Audio Processing
 # ============================================================
+# A carved fragment shorter than this in either timeline is an edge sliver, never an ad.
+MIN_SPLIT_FRAGMENT_SECONDS = 1.0
 MIN_AD_DURATION_FOR_REMOVAL = 10.0   # Min ad duration to actually remove from audio
 SHORT_CUT_KEEP_CONFIDENCE = 0.9      # Keep a shorter cut anyway at/above this confidence
                                      # (fingerprint-stage cuts are always kept)
@@ -2232,6 +2341,9 @@ TYPESAFE_BASE_URL = 'https://api.typesafe.ai/v1'
 TYPESAFE_SYSTEMONE_URL = 'https://api.typesafe.ai/v1/systemone'
 SYSTEMONE_COMPATIBLE_BASE_URL = ''
 SYSTEMONE_PROVIDERS = (PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE)
+KNOWN_PROVIDERS = frozenset((
+    PROVIDER_ANTHROPIC, PROVIDER_OPENROUTER, PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA, *SYSTEMONE_PROVIDERS,
+))
 
 PRICING_OVERRIDE_REQUIRED = frozenset({'inputCostPerMtok', 'outputCostPerMtok'})
 PRICING_OVERRIDE_OPTIONAL = frozenset({'cacheReadCostPerMtok'})
@@ -2340,6 +2452,15 @@ class ModelNotConfiguredError(ValueError):
         super().__init__(message or (
             f"No model configured for {setting_key}. Set it in Settings > "
             "AI models, or set OPENAI_MODEL and restart."
+        ))
+
+
+class CredentialNotConfiguredError(ModelNotConfiguredError):
+    """Raised when the routed AI provider has no API key; never self-resolves on retry."""
+
+    def __init__(self, message: str | None = None):
+        super().__init__('api_key', message or (
+            "No API key configured for the AI provider. Add one in Settings > AI models."
         ))
 
 
@@ -3198,6 +3319,11 @@ def _validate_non_negative_int(value: str) -> bool:
         return False
 
 
+def validate_day_reset_timezone(value: str) -> bool:
+    """IANA zone for a daily request cap's reset; UTC always passes, even without tzdata."""
+    return value == 'UTC' or is_valid_timezone(value)
+
+
 # Size-cap bounds (issue #491). Single owner shared by get_env_backed_int,
 # the settings API validation, and the runtime consumers.
 MAX_ARTWORK_BYTES_MIN = 64 * 1024
@@ -3405,6 +3531,11 @@ ENV_BACKED_SETTINGS = (
      '0', _validate_non_negative_int),
     ('secondary_provider_requests_per_day', 'SECONDARY_PROVIDER_REQUESTS_PER_DAY',
      '0', _validate_non_negative_int),
+    ('provider_requests_per_day_reset_timezone',
+     'PROVIDER_REQUESTS_PER_DAY_RESET_TIMEZONE', 'UTC', validate_day_reset_timezone),
+    ('secondary_provider_requests_per_day_reset_timezone',
+     'SECONDARY_PROVIDER_REQUESTS_PER_DAY_RESET_TIMEZONE', 'UTC',
+     validate_day_reset_timezone),
     ('provider_tokens_per_min', 'PROVIDER_TOKENS_PER_MIN', '0',
      _validate_non_negative_int),
     ('secondary_provider_tokens_per_min', 'SECONDARY_PROVIDER_TOKENS_PER_MIN',

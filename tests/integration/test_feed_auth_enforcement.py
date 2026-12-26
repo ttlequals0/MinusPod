@@ -527,11 +527,16 @@ def test_episode_urls_keyed_in_api(client, db):
     _set_auth(db, True)
     slug, ep_id = 'auth-feed', 'abcdefabcdef'
     _seed_feed(db, slug, key=KEY)
-    db.bulk_upsert_discovered_episodes(slug, [{
-        'id': ep_id, 'title': 'Ep', 'url': 'https://example.com/e.mp3',
-        'published': 'Mon, 01 Jan 2026 00:00:00 +0000', 'description': 'd'}])
-    detail = client.get(f'/api/v1/feeds/{slug}/episodes/{ep_id}').get_json()
-    assert f'?key={KEY}' in detail['processedUrl']
+    try:
+        db.bulk_upsert_discovered_episodes(slug, [{
+            'id': ep_id, 'title': 'Ep', 'url': 'https://example.com/e.mp3',
+            'published': 'Mon, 01 Jan 2026 00:00:00 +0000', 'description': 'd'}])
+        detail = client.get(f'/api/v1/feeds/{slug}/episodes/{ep_id}').get_json()
+        assert f'?key={KEY}' in detail['processedUrl']
+    finally:
+        # The episode row would otherwise outlive the test and shift row order for later tests.
+        db.delete_podcast(slug)
+        feeds_mod.invalidate_feed_cache()
 
 
 def test_regenerate_key_rotates_and_409_when_disabled(client, db):

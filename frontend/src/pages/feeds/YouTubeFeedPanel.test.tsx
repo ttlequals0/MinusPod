@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import YouTubeFeedPanel from './YouTubeFeedPanel';
 import type { Feed } from '../../api/types';
@@ -47,11 +48,11 @@ function renderPanel(overrides: Partial<Feed> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <YouTubeFeedPanel feed={{ ...feed, ...overrides }} slug="yt" />
+      <MemoryRouter><YouTubeFeedPanel feed={{ ...feed, ...overrides }} slug="yt" /></MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, rerenderFeed: (next: Feed) => view.rerender(
-    <QueryClientProvider client={client}><YouTubeFeedPanel feed={next} slug="yt" /></QueryClientProvider>,
+  return { ...view, client, rerenderFeed: (next: Feed) => view.rerender(
+    <QueryClientProvider client={client}><MemoryRouter><YouTubeFeedPanel feed={next} slug="yt" /></MemoryRouter></QueryClientProvider>,
   ) };
 }
 
@@ -68,13 +69,13 @@ describe('YouTubeFeedPanel', () => {
   it('shows a notice only when YouTube feeds are turned off globally', async () => {
     mockEnabled = false;
     renderPanel();
-    expect(await screen.findByText('YouTube feeds are turned off in Settings.')).toBeTruthy();
+    expect(await screen.findByText(/YouTube feeds are turned off/)).toBeTruthy();
   });
 
   it('shows no notice when YouTube feeds are on', async () => {
     renderPanel();
     await screen.findByText('Delay');
-    expect(screen.queryByText('YouTube feeds are turned off in Settings.')).toBeNull();
+    expect(screen.queryByText(/YouTube feeds are turned off/)).toBeNull();
   });
 
   it('labels a single-video feed as Video', async () => {
@@ -88,12 +89,14 @@ describe('YouTubeFeedPanel', () => {
     expect(screen.getByText('SponsorBlock, captions, transcription and listing options for this source.')).toBeTruthy();
   });
 
-  it('links to the source on YouTube', () => {
+  it('links to the source on YouTube and states immediate save', () => {
     renderPanel();
     const link = screen.getByRole('link', { name: 'Open on YouTube' });
     expect(link.getAttribute('href')).toBe('https://www.youtube.com/playlist?list=PL1');
     expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.className).toContain('focus-visible:ring-2');
     expect(screen.getByText('Playlist')).toBeTruthy();
+    expect(screen.getByText('Changes save immediately. Feed details need the Save metadata button.')).toBeTruthy();
   });
 
   it('uploads feed artwork', async () => {
@@ -283,5 +286,36 @@ describe('YouTubeFeedPanel under LLM provider None', () => {
     expect((screen.getByLabelText('Pass 1 detection') as HTMLSelectElement).disabled).toBe(false);
     const help = document.getElementById(fallback.getAttribute('aria-describedby')!);
     expect(help?.textContent).toContain('text patterns, audio fingerprints and SponsorBlock marks');
+  });
+
+  describe('one-offs feed', () => {
+    const oneOff = { youtubeSourceKind: 'oneoff', prefixTitlesWithChannel: true } as Partial<Feed>;
+
+    it('shows the prefix toggle but not the add box or Include Shorts', async () => {
+      renderPanel(oneOff);
+      await screen.findByText('Delay');
+      expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
+      expect((screen.getByRole('switch', { name: 'Prefix titles with the channel name' })).getAttribute('aria-checked')).toBe('true');
+      expect(screen.queryByLabelText('Include Shorts')).toBeNull();
+      expect(screen.queryByLabelText('Hide private and deleted episodes')).toBeNull();
+      expect(screen.queryByText('Open on YouTube')).toBeNull();
+      const kindLabel = screen.getByText('One-offs');
+      expect(kindLabel.className).not.toContain('sm:pt-1.5');
+      expect(screen.getByText('Adds the channel name before each episode title in the RSS feed.')).toBeTruthy();
+    });
+
+    it('leaves a channel feed without the add box and prefix toggle', async () => {
+      renderPanel({ youtubeSourceKind: 'channel' });
+      await screen.findByLabelText('Include Shorts');
+      expect(screen.queryByLabelText('Add a YouTube link')).toBeNull();
+      expect(screen.queryByRole('switch', { name: 'Prefix titles with the channel name' })).toBeNull();
+    });
+
+    it('sends the prefix choice', async () => {
+      const user = userEvent.setup();
+      renderPanel(oneOff);
+      await user.click(await screen.findByRole('switch', { name: 'Prefix titles with the channel name' }));
+      await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('yt', { prefixTitlesWithChannel: false }));
+    });
   });
 });

@@ -49,8 +49,13 @@ describe('RemoteFeedQrButton', () => {
     await user.click(screen.getByRole('button', { name: 'Show QR code for the remote feed' }));
     await user.click(screen.getByRole('button', { name: 'iPhone or iPad' }));
     expect(screen.getByRole('img').getAttribute('data-value')).toBe(REMOTE);
+    expect(screen.getByText(/copy the address from the browser, or tap Copy link/)).toBeTruthy();
     expect(screen.getByText(/Follow a Show by URL/)).toBeTruthy();
     expect(screen.getByText(/contain the feed key/)).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'Add to your phone' });
+    const footer = dialog.lastElementChild as HTMLElement;
+    expect(within(footer).getByRole('button', { name: 'Switch to Android' })).toBeTruthy();
+    expect(within(footer).getByRole('button', { name: 'Copy link' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Switch to Android' }));
     expect(screen.getByRole('img').getAttribute('data-value')).toBe(`pcast://${REMOTE}`);
@@ -114,6 +119,8 @@ describe('RemoteFeedQrButton', () => {
       expect(within(dialog).getByRole('img').getAttribute('data-value')).toBe(ADD);
       expect(within(dialog).getByText("Scan with your phone's camera, then pick your podcast app.")).toBeTruthy();
       expect(within(dialog).getByText(/contain the feed key/)).toBeTruthy();
+      const footer = dialog.lastElementChild as HTMLElement;
+      expect(within(footer).getByRole('button', { name: 'Copy link' })).toBeTruthy();
     });
 
     it('still copies the plain remote feed address', async () => {

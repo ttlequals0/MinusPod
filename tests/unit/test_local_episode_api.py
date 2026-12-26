@@ -959,12 +959,12 @@ def test_delete_removes_from_status_service_display_queue(app_client, local_feed
     _authed(app_client)
     headers = _csrf_headers(app_client)
 
-    with patch('api.local_episodes.get_status_service') as mock_get_status:
+    with patch('api.episode_delete.get_status_service') as mock_get_status:
         mock_status = mock_get_status.return_value
         resp = app_client.delete(f'/api/v1/feeds/{slug}/episodes/s01e01', headers=headers)
 
     assert resp.status_code == 200
-    mock_status.remove_queued_episode.assert_called_once_with(slug, 's01e01')
+    mock_status.remove_queued_episodes.assert_called_once_with(slug, ['s01e01'])
 
 
 # POST /feeds/<slug>/episodes/<episode_id>/artwork

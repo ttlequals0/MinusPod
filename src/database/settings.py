@@ -59,6 +59,7 @@ from config import (
     SILENCE_SNAP_MAX_DISTANCE_SECONDS,
     FINGERPRINT_SETTING_RANGES,
     resolve_segment_category_actions_map,
+    resolve_segment_override_actions_map, DEFAULT_SEGMENT_OVERRIDE_ACTIONS,
     valid_ad_chapter_title_format,
     resolve_community_sync_categories, DEFAULT_COMMUNITY_SYNC_CATEGORIES_JSON,
     resolve_jit_blocked_user_agents,
@@ -286,6 +287,11 @@ def _payload_max_audio_download_mb() -> int:
 def _payload_segment_category_actions() -> dict[str, str]:
     return resolve_segment_category_actions_map(
         registry_default('segment_category_actions'))
+
+
+def _payload_segment_override_actions() -> dict[str, str]:
+    return resolve_segment_override_actions_map(
+        registry_default('segment_override_actions'))
 
 
 def _payload_community_sync_categories() -> list[str]:
@@ -617,6 +623,14 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default='{}', seeded=True, resettable=False,
         payload_key='segmentCategoryActions',
         payload_factory=_payload_segment_category_actions),
+    # Global segment action override rows: JSON map of known_pattern/inserted_ad -> action for
+    # markers whose category resolves to keep or mark; 'category' leaves the category's action.
+    # The segment_override_actions_from_differential_v1 migration folds a stored
+    # dai_differential_overrides_keep into inserted_ad.
+    'segment_override_actions': SettingSpec(
+        default=json.dumps(DEFAULT_SEGMENT_OVERRIDE_ACTIONS), seeded=True, resettable=False,
+        payload_key='segmentOverrideActions',
+        payload_factory=_payload_segment_override_actions),
     # Per-category community-sync acceptance: JSON list of accepted
     # categories. Default is every SEGMENT_CATEGORIES entry so an upgrade
     # with an unset row imports exactly as before this setting existed.
@@ -1183,6 +1197,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'secondary_provider_requests_per_day': SettingSpec(
         env_backed=True, payload_key='secondaryProviderRequestsPerDay',
         payload_kind='int'),
+    'provider_requests_per_day_reset_timezone': SettingSpec(
+        env_backed=True, payload_key='providerRequestsPerDayResetTimezone',
+        validator=config.validate_day_reset_timezone),
+    'secondary_provider_requests_per_day_reset_timezone': SettingSpec(
+        env_backed=True, payload_key='secondaryProviderRequestsPerDayResetTimezone',
+        validator=config.validate_day_reset_timezone),
     'provider_tokens_per_min': SettingSpec(
         env_backed=True, payload_key='providerTokensPerMin', payload_kind='int'),
     'secondary_provider_tokens_per_min': SettingSpec(
@@ -1305,9 +1325,6 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'differential_measured_corr_max': SettingSpec(
         default='0.60', seeded=True, in_ad_reset=True,
         payload_key='differentialMeasuredCorrMax', payload_kind='float'),
-    'dai_differential_overrides_keep': SettingSpec(
-        default='true', seeded=True, in_ad_reset=True,
-        payload_key='daiDifferentialOverridesKeep', payload_kind='bool'),
     # Local-processing switches: off means the stage's consumers see no evidence, as when it finds nothing.
     'audio_analysis_enabled': SettingSpec(
         default='true', seeded=True, in_ad_reset=True,

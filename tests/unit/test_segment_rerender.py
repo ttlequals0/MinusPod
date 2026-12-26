@@ -47,7 +47,20 @@ class TestRecutReResolvesAgainstCurrentMap:
                  if 'Segment action map' in r.getMessage()]
         assert len(lines) == 1
         assert 'self_promo=keep' in lines[0] and 'sponsor=remove' in lines[0]
-        assert lines[0].endswith('feed overrides: self_promo')
+        assert '; feed overrides: self_promo; overrides: ' in lines[0]
+
+    def test_recut_logs_override_rows(self, caplog):
+        from config import SegmentActions
+        marker = _marker(10.0, 20.0, 'sponsor', 'remove', True)
+        actions = SegmentActions(ALL_REMOVE, {'known_pattern': 'beep', 'inserted_ad': 'category'})
+
+        with caplog.at_level('INFO', logger='podcast.audio'):
+            run_action_recut([marker], [marker], actions)
+
+        lines = [r.getMessage() for r in caplog.records
+                 if 'Segment action map' in r.getMessage()]
+        assert len(lines) == 1
+        assert lines[0].endswith('; overrides: known_pattern=beep, inserted_ad=category')
 
     def test_flipped_map_keep_to_remove_cuts_previously_kept_marker(self):
         # Stale stored action_applied='keep' from a run where cross_promo

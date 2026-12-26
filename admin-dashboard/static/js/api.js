@@ -55,15 +55,21 @@ export function describeError(err, noun) {
     return { headline: subject, detail: 'The dashboard server did not answer. Check that it is running, then try again.' };
   }
   if (err.kind === 'dashboard') {
-    return { headline: subject, detail: `The dashboard could not reach the server. ${err.message || err.code}`.trim() };
+    return { headline: subject, detail: err.message || 'The dashboard could not reach the server.' };
   }
-  const label = [err.status, err.code].filter(Boolean).join(' ');
-  return { headline: subject, detail: `The server answered with an error (${label}). ${err.message}`.trim() };
+  const statusText = err.status ? `The server returned HTTP ${err.status}.` : 'The server returned an error.';
+  return { headline: subject, detail: err.message ? `${statusText} ${err.message}` : statusText };
+}
+
+export function describeErrorText(err, noun) {
+  const { headline, detail } = describeError(err, noun);
+  return detail ? `${headline} ${detail}` : headline;
 }
 
 export const session = () => call('GET', '/api/session');
 export const login = (password) => call('POST', '/api/login', { password });
 export const logout = () => call('POST', '/api/logout');
+export const getHealth = () => call('GET', '/healthz');
 export const getSettings = () => call('GET', '/api/settings');
 export const putSettings = (service, change) => call('PUT', `/api/settings/${service}`, change);
 export const testSettings = (service) => call('POST', `/api/settings/${service}/test`);

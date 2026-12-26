@@ -95,9 +95,12 @@ benchmark refresh-pricing                  # fetch a fresh pricing snapshot
 benchmark run                              # auto-fill all gaps, regenerate report
 benchmark run --dry-run                    # preview what would run, no API calls
 benchmark run --retry-errors               # also retry calls recorded with error
+benchmark run --retry-truncated            # also rerun calls cut off at max_tokens
 ```
 
-`benchmark run` always reads `[[models]]` from `benchmark.toml` and `data/corpus/` for episodes. To restrict scope, edit the config (set `deprecated = true`) or move episode directories. There are no `--model` or `--episode` filters.
+`--retry-truncated` reruns a unit only while its latest record is truncated, and `max_tokens` under `[run]` sets the output cap for the rerun. Each new call records the cap it ran with, and the report flags models whose calls ran above the app default. The two retry switches can be combined.
+
+`benchmark run` always reads `[[models]]` from `benchmark.toml` and `data/corpus/` for episodes. To restrict scope, edit the config (set `deprecated = true`; `router = true` labels a router row `(router)` in the report) or move episode directories. There are no `--model` or `--episode` filters.
 
 ### Score a live instance end to end
 
@@ -171,9 +174,36 @@ MinusPod uses Flask sessions. `benchmark capture` reads the password from `MINUS
 
 Every `(model, episode, trial, window_index)` combination computes a `prompt_hash` over the system prompt, user prompt, model id, and temperature. The runner skips any tuple whose hash already appears in `calls.jsonl`. Editing windows (via `regenerate-windows --force`) changes the hash and forces a re-run for affected windows.
 
+## JSON output mode
+
+Production sends chat models `response_format: json_object` and appends a short instruction to each window prompt that asks for the ad array under an `ads` key. Without the instruction, json_object mode makes some models return one ad object and drop the rest. The benchmark sends the same instruction, imported from the app's code, whenever `[run] response_format` is `json_object`. Models on the `anthropic` client also get the `<output_format>` block that the app's Anthropic client adds to the system prompt.
+
+Each record in `calls.jsonl` stores `json_object_envelope`. `show-prompt` reads it, so calls made before the instruction existed still reconstruct. On calls that carry the instruction, a response shaped `{"ads": [...]}` scores 1.0 for JSON compliance. On older calls the same wrapper scores 0.85, because those prompts asked for a bare array.
+
+The app can also send a JSON schema to OpenAI-compatible and Ollama endpoints (`llm_json_schema_enabled`, off by default). The benchmark does not run that mode.
+
+## System One decision models
+
+Decision models answer one yes or no question per transcript line and return no JSON. The benchmark runs them through the app's System One adapter, for detection only. Two provider clients reach them:
+
+| Client | Endpoint | Settings |
+|---|---|---|
+| `typesafe` | TypeSafe's fixed endpoint | `api_key_env` |
+| `systemone_compatible` | `<base_url>/systemone` | `base_url` (required), `api_key_env` (optional) |
+
+A `[providers.<name>.systemone]` table overrides the app's default tuning profile for that provider.
+
+OpenRouter serves decision models from several vendors on one System One endpoint. Set `base_url = "https://openrouter.ai/api/v1"` and pick model ids from `GET /api/v1/models?output_modalities=decisions`. `benchmark.toml.example` has a provider block and one model per vendor.
+
+A row marked `router = true` is an OpenRouter router id, such as `openrouter/free`, that picks a model for each request. The report labels it `(router)` in every table and chart and lists its calls per served model under "Routed Models". Its numbers measure the pool and will not reproduce exactly on a rerun. The example roster has no router row: `openrouter/free` shares one limit of 1,000 free requests per day with every `:free` model, and a row needs 1,110. Every call record stores the model that answered in `served_model` (null when the provider does not report one). The `:free` twin of a paid row is priced at zero. A row with `free_variant = true` was run on its paid route; the report marks it `(free variant available)` and also lists it under Best Free-Tier, and its measured cost stays in the other tables.
+
+Some decision models reject a request that carries too many transcript lines (HTTP 422). The adapter sends a whole window in one request by default. `benchmark.toml.example` gives three models their own provider block with `maxQuestionsPerRequest` set to 64, 128 or 200, which splits a long window into several requests. Try a new decision model on one short episode before a full run.
+
+The cost of these rows comes from the adapter's own accounting (the cost a response reports, or TypeSafe's known Jev price), not from the pricing snapshot.
+
 ## Addressing-mode A/B
 
-MinusPod 2.91.0 added an experimental segment-ID addressing mode alongside the default timestamps mode. The transcript is a numbered list (`[7] text`) instead of `[12.3s - 18.0s] text` lines, and the model reports integer `start_id`/`end_id` instead of timestamps. The benchmark can run either mode so the two can be compared.
+MinusPod 2.91.0 added an experimental segment-ID addressing mode alongside the default timestamps mode. The transcript is a numbered list (`[7] text`) instead of `[12.3-18.0] text` lines, and the model reports integer `start_id`/`end_id` instead of timestamps. The benchmark can run either mode so the two can be compared.
 
 ```sh
 benchmark run                                    # timestamps mode (default)
@@ -194,7 +224,7 @@ that call's record, so it works unmodified for either mode.
 
 Costs are recomputed from token counts at report time using the latest pricing snapshot in `data/pricing_snapshots/`. The `*_at_runtime` fields in `calls.jsonl` preserve actual spend.
 
-A full sweep across the recommended 32-model list and 7-episode corpus is roughly $80-$300 depending on model mix. Use `--dry-run` first to see the call count.
+The example roster is 39 models. On the 19-episode corpus that is 43,290 calls at 5 trials. A chat model reads 6.9 to 11.1 million input tokens over the full run, depending on its tokenizer. The December 2026 run cost $474.19 at runtime prices: $309.70 for the 28 OpenRouter chat rows, $156.10 for the three rows on the Anthropic API, $7.94 for the seven decision models on OpenRouter and $0.44 for Jev. `claude-fable-5-2` alone was $100.92. Use `--dry-run` first to see the call count.
 
 ## Schema versions
 

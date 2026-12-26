@@ -92,17 +92,76 @@ def test_a_model_that_hears_is_heard_and_stored(db):
     assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')['state'] == 'heard'
 
 
-def test_one_wrong_answer_is_deaf_and_stored(db):
-    class OneWrong(HearingClient):
+class WrongOn(HearingClient):
+    """Answers wrongly on the given 1-based call numbers."""
+
+    def __init__(self, wrong_calls, **kw):
+        super().__init__(**kw)
+        self.wrong_calls = set(wrong_calls)
+
+    def messages_create(self, **kwargs):
+        response = super().messages_create(**kwargs)
+        if len(self.calls) in self.wrong_calls:
+            response.content = 'TONE' if response.content == 'SILENT' else 'SILENT'
+        return response
+
+
+def _cached(db):
+    return reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')
+
+
+def test_a_wrong_answer_in_round_one_then_a_clean_round_is_heard_and_stored(db):
+    client = WrongOn({2})
+    view = reviewer_audio.run_probe(db, _route(), client=client)
+    assert view['state'] == 'heard'
+    assert len(client.calls) == 2 + reviewer_audio.PROBE_TRIALS
+    assert _cached(db)['state'] == 'heard'
+
+
+def test_a_wrong_answer_in_both_rounds_is_deaf_and_stored(db):
+    view = reviewer_audio.run_probe(db, _route(), client=WrongOn({2, 4}))
+    assert view['state'] == 'deaf'
+    assert _cached(db)['state'] == 'deaf'
+
+
+def test_a_clean_first_round_sends_exactly_the_trial_count(db):
+    client = HearingClient()
+    reviewer_audio.run_probe(db, _route(), client=client)
+    assert len(client.calls) == reviewer_audio.PROBE_TRIALS
+
+
+def test_the_first_round_mismatch_is_logged_once(db, caplog):
+    with caplog.at_level('INFO', logger='reviewer_audio'):
+        reviewer_audio.run_probe(db, _route(), client=WrongOn({1, 5}))
+    assert sum('mismatch in round 1, retrying' in r.getMessage() for r in caplog.records) == 1
+
+
+def test_an_unparseable_answer_in_round_two_is_an_error_and_not_stored(db):
+    class GarbageInRoundTwo(WrongOn):
         def messages_create(self, **kwargs):
             response = super().messages_create(**kwargs)
-            if len(self.calls) == 2:
-                response.content = 'TONE' if response.content == 'SILENT' else 'SILENT'
+            if len(self.calls) == 4:
+                response.content = 'no idea'
             return response
 
-    view = reviewer_audio.run_probe(db, _route(), client=OneWrong())
-    assert view['state'] == 'deaf'
-    assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')['state'] == 'deaf'
+    view = reviewer_audio.run_probe(db, _route(), client=GarbageInRoundTwo({1}))
+    assert view['state'] == 'error'
+    assert _cached(db) is None
+
+
+def _entry(state, age_seconds):
+    return {'state': state, 'checkedAt': (utc_now() - timedelta(seconds=age_seconds)).isoformat()}
+
+
+def test_a_deaf_result_expires_after_a_day_but_a_heard_one_does_not():
+    age = reviewer_audio.PROBE_DEAF_TTL_SECONDS + 60
+    assert not reviewer_audio._fresh(_entry('deaf', age))
+    assert reviewer_audio._fresh(_entry('heard', age))
+    assert reviewer_audio._fresh(_entry('rejected', age))
+
+
+def test_a_deaf_result_under_a_day_old_is_fresh():
+    assert reviewer_audio._fresh(_entry('deaf', reviewer_audio.PROBE_DEAF_TTL_SECONDS - 60))
 
 
 @pytest.mark.parametrize('word', ['SILENT', 'TONE'])

@@ -22,6 +22,7 @@ from systemone.protocol import (
     MAX_QUESTIONS_PER_REQUEST,
     MAX_REQUEST_BYTES,
     TYPESAFE_MAX_CHOICE_OPTIONS,
+    is_context_overflow,
     build_payload,
     jev_ask,
     jev_category,
@@ -44,10 +45,6 @@ _TRANSCRIPT_HEADING = re.compile(r"(?m)^Transcript(?: \(with [^\)\n]+?\))?:[ \t\
 
 _EVIDENCE_MAX_CHARS = 400
 _MAX_OVERFLOW_SPLIT_DEPTH = 3
-_CONTEXT_OVERFLOW_RE = re.compile(
-    r"context size|context_length|too many tokens|exceeds the available context|prompt is too long",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True)
@@ -332,7 +329,7 @@ def _ask_window(
             return ask(segments)
         except APIStatusError as exc:
             server_text = f"{exc} {exc.body or ''}".strip()
-            if exc.status_code != 400 or not _CONTEXT_OVERFLOW_RE.search(server_text):
+            if exc.status_code != 400 or not is_context_overflow(exc):
                 raise
             logger.warning(
                 "detection: context overflow at depth %d, estimated %d tokens, server said: %s",

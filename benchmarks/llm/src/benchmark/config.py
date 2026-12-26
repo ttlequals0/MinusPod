@@ -33,9 +33,11 @@ class ModelConfig:
     id: str
     provider: str
     deprecated: bool = False
+    router: bool = False
+    free_variant: bool = False
 
 
-def _default_max_tokens() -> int:
+def default_max_tokens() -> int:
     """Default the benchmark's max_tokens to production's detection_max_tokens tunable."""
     try:
         from config import get_stage_tunable  # type: ignore[import-not-found]
@@ -51,7 +53,7 @@ class RunConfig:
     timeout_seconds: int = 180
     max_retries: int = 3
     response_format: str = "json_object"
-    max_tokens: int = 4096  # actual default resolved at parse time via _default_max_tokens()
+    max_tokens: int = 4096  # actual default resolved at parse time via default_max_tokens()
     max_concurrent_calls: int = 8
     max_concurrent_per_provider: int = 4
 
@@ -134,7 +136,12 @@ def _parse(raw: dict[str, Any], base_dir: Path) -> BenchmarkConfig:
         provider = _require(body, "provider", f"models[{i}]")
         if provider not in providers:
             raise ConfigError(f"models[{i}].provider {provider!r} not declared in [providers.*]")
-        models.append(ModelConfig(id=model_id, provider=provider, deprecated=bool(body.get("deprecated", False))))
+        # Results are keyed by model id, so a second row would share the first row's records.
+        if any(m.id == model_id for m in models):
+            raise ConfigError(f"models[{i}].id {model_id!r} is listed more than once")
+        models.append(ModelConfig(id=model_id, provider=provider, deprecated=bool(body.get("deprecated", False)),
+                                  router=bool(body.get("router", False)),
+                                  free_variant=bool(body.get("free_variant", False))))
 
     run_raw = raw.get("run", {})
     run = RunConfig(
@@ -143,7 +150,7 @@ def _parse(raw: dict[str, Any], base_dir: Path) -> BenchmarkConfig:
         timeout_seconds=int(run_raw.get("timeout_seconds", 180)),
         max_retries=int(run_raw.get("max_retries", 3)),
         response_format=str(run_raw.get("response_format", "json_object")),
-        max_tokens=int(run_raw.get("max_tokens", _default_max_tokens())),
+        max_tokens=int(run_raw.get("max_tokens", default_max_tokens())),
         max_concurrent_calls=int(run_raw.get("max_concurrent_calls", 8)),
         max_concurrent_per_provider=int(run_raw.get("max_concurrent_per_provider", 4)),
     )

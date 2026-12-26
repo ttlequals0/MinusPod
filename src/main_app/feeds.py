@@ -24,8 +24,8 @@ from config import (
 
 from database.episodes import normalize_published_at
 from database.error_text import redact_error
-from database.settings import feed_itunes_block_enabled
-from database.podcasts import is_local_feed, is_recents_feed, is_youtube_feed, podping_declaration_columns
+from database.settings import feed_itunes_block_enabled, migration_recorded
+from database.podcasts import ONEOFFS_SLUG, is_local_feed, is_oneoffs_feed, is_recents_feed, is_youtube_feed, podping_declaration_columns
 from database.queue import compute_queue_priority
 from chapter_notes import chapter_notes_for
 # Module imports: both builders import main_app, so their names may not exist yet when this loads.
@@ -34,6 +34,7 @@ import feed_schedule
 import local_feed_builder
 import recents_feed
 from utils.feed_guid import compute_feed_guid
+from utils.paths import ONEOFFS_ARTWORK_PATH, RECENTS_ARTWORK_PATH
 from utils.http import redact_exc_urls, safe_url_for_log
 from utils.source_guid import resolve_source_guid
 from utils.retry import calculate_backoff
@@ -303,7 +304,7 @@ _youtube_artwork_retry_at: dict[str, datetime] = {}
 
 def _fetch_youtube_source_artwork(slug, podcast, force):
     """Pull the channel or playlist thumbnail; returns True when it was saved."""
-    if not yt_settings.enabled(db):
+    if not yt_settings.enabled(db) or is_oneoffs_feed(podcast):
         return False
     from youtube import discovery
     from youtube.urls import Source
@@ -318,10 +319,12 @@ def _refresh_youtube_feed(slug, podcast, force, record_failure) -> RefreshOutcom
     from youtube import discovery, watch as yt_watch  # lazy: avoids an import cycle at startup
     if not force and _refresh_coalesce.get(slug) is not None:
         return RefreshOutcome(True, 'coalesced')
-    if not yt_settings.enabled(db):
-        rebuild_youtube_feed(slug, podcast)
+    enabled = yt_settings.enabled(db)
+    if not enabled or is_oneoffs_feed(podcast):
+        if not rebuild_youtube_feed(slug, podcast):
+            return RefreshOutcome(False, 'fetch_failed', error='Could not rebuild the YouTube feed')
         _record_refresh_success(slug)
-        return RefreshOutcome(True, 'disabled', 0, 0)
+        return RefreshOutcome(True, 'refreshed' if enabled else 'disabled', 0, 0)
     _refresh_coalesce.set(slug, True)
     db.update_podcast(slug, last_refresh_attempt_at=utc_now_iso())
     try:
@@ -1130,6 +1133,41 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           podcast_row=podcast,
                                           declared_sizes=declared_sizes)
     storage.save_rss(slug, modified_rss)
+
+
+ONEOFFS_COVER_GATE = 'oneoffs_cover_replaced'
+
+
+def replace_default_oneoffs_artwork() -> bool:
+    """Once, swap a One-offs cover that is byte-identical to the Recents default for the One-offs cover."""
+    try:
+        conn = db.get_connection()
+        if migration_recorded(conn, ONEOFFS_COVER_GATE):
+            return False
+        if not (ONEOFFS_ARTWORK_PATH.exists() and RECENTS_ARTWORK_PATH.exists()):
+            return False
+        stored = storage.artwork_file(ONEOFFS_SLUG)
+        if not stored:
+            return False  # no feed yet: look again next boot
+        # Storage keeps uploaded bytes verbatim, so equal bytes means the stored cover is the default.
+        if stored[0].read_bytes() == RECENTS_ARTWORK_PATH.read_bytes():
+            if not storage.save_artwork(ONEOFFS_SLUG, ONEOFFS_ARTWORK_PATH.read_bytes(), 'image/png'):
+                return False
+            rebuild_served_rss(ONEOFFS_SLUG)
+            invalidate_feed_cache()
+            feed_logger.info("Replaced the default One-offs cover with its own artwork")
+            _record_oneoffs_cover_gate(conn)
+            return True
+        _record_oneoffs_cover_gate(conn)
+        return False
+    except Exception as e:
+        feed_logger.warning(f"One-offs cover replacement skipped: {e}")
+        return False
+
+
+def _record_oneoffs_cover_gate(conn):
+    conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (ONEOFFS_COVER_GATE,))
+    conn.commit()
 
 
 def rebuild_served_rss(slug, podcast=None):

@@ -8,6 +8,7 @@ import { StatusDotBadge, type StatusDotTone } from '../../components/StatusDotBa
 import { btnBase, btnPrimary, btnOutline } from '../../components/buttonStyles';
 import { inputBase } from '../../components/fieldStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 interface ProviderKeyFieldProps {
   provider: ProviderName;
@@ -19,6 +20,8 @@ interface ProviderKeyFieldProps {
   onSave: (provider: ProviderName, apiKey: string) => Promise<void>;
   onClear: (provider: ProviderName) => Promise<void>;
   onTest: (provider: ProviderName) => Promise<ProviderTestResult>;
+  // False when onTest is slow or billable and should only run on the Test button.
+  testOnSave?: boolean;
 }
 
 const CHIP: Record<ProviderStatus['source'], { tone: StatusDotTone; text: string }> = {
@@ -33,8 +36,9 @@ function StatusChip({ source }: { source: ProviderStatus['source'] }) {
 
 function ProviderKeyField({
   provider, status, cryptoReady, placeholder, label = 'API key', helper,
-  onSave, onClear, onTest,
+  onSave, onClear, onTest, testOnSave = true,
 }: ProviderKeyFieldProps) {
+  const isMacApp = useIsMacApp();
   const [draft, setDraft] = useState('');
   useUnsavedChanges(draft.length > 0);
   const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
@@ -58,9 +62,14 @@ function ProviderKeyField({
       // key is now encrypted in the DB and we don't echo secrets back. Without
       // this notice, users misread the blank input as "save erased my key".
       setSavedNotice(true);
+    } catch (e) {
+      setError(getErrorMessage(e, 'Could not save settings.'));
+      setBusy(null);
+      return;
     }
-    catch (e) { setError(getErrorMessage(e, 'Could not save settings.')); }
-    finally { setBusy(null); }
+    if (!testOnSave) { setBusy(null); return; }
+    // Check the saved key now; a failed test never undoes the save.
+    await handleTest();
   }
 
   async function doClear() {
@@ -89,7 +98,13 @@ function ProviderKeyField({
           <StatusChip source={status.source} />
         </div>
         <p className="text-sm text-muted-foreground">
-          Setup required: set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in the container environment to store keys here.
+          {isMacApp ? (
+            'Setup required: restart MinusPod from the menu bar to finish setting up secret encryption.'
+          ) : (
+            <>
+              Setup required: set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in the container environment to store keys here.
+            </>
+          )}
           {status.source === 'env' && ' The environment variable is active.'}
         </p>
       </div>
@@ -146,14 +161,18 @@ function ProviderKeyField({
               Clear
             </button>
           )}
-          {testResult && (
-            <span className={`text-sm ${testResult.ok ? 'text-success' : 'text-destructive'}`}>
-              {testResult.msg}
-            </span>
-          )}
+        </div>
+      )}
+      {(testResult || savedNotice) && (
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
           {savedNotice && (
             <span className="text-sm text-success">
               Key saved.
+            </span>
+          )}
+          {testResult && (
+            <span role="status" className={`text-sm ${testResult.ok ? 'text-success' : 'text-destructive'}`}>
+              {testResult.msg}
             </span>
           )}
         </div>

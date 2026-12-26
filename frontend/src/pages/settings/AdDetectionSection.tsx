@@ -37,9 +37,7 @@ interface AdDetectionSectionProps {
   differentialMeasuredCorrMax: number;
   onDifferentialMeasuredCorrMaxChange: (value: number) => void;
   differentialHoldMinSeconds: number;
-  daiDifferentialOverridesKeep: boolean;
   onDifferentialHoldMinSecondsChange: (value: number) => void;
-  onDaiDifferentialOverridesKeepChange: (value: boolean) => void;
   holdForReview: boolean;
   onHoldForReviewChange: (value: boolean) => void;
   spliceVetoEnabled: boolean;
@@ -111,9 +109,7 @@ function AdDetectionSection({
   differentialMeasuredCorrMax,
   onDifferentialMeasuredCorrMaxChange,
   differentialHoldMinSeconds,
-  daiDifferentialOverridesKeep,
   onDifferentialHoldMinSecondsChange,
-  onDaiDifferentialOverridesKeepChange,
   holdForReview,
   onHoldForReviewChange,
   spliceVetoEnabled,
@@ -409,7 +405,7 @@ function AdDetectionSection({
           <div>
             <h4 className={subHeading}>Differential detection</h4>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Compares two downloads of the same episode to find dynamically inserted ads.
+              Compares two downloads of the same episode to find dynamically inserted ads. Segment actions sets what happens to one whose category is set to Keep or Mark.
             </p>
           </div>
           <div className="space-y-5">
@@ -440,20 +436,6 @@ function AdDetectionSection({
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
                 An uncorroborated differential candidate shorter than this is dropped, not held for review. 0 holds any length.
-              </p>
-            </div>
-
-            <div>
-              <label className="flex items-center gap-3 cursor-pointer">
-                <ToggleSwitch
-                  checked={daiDifferentialOverridesKeep}
-                  onChange={onDaiDifferentialOverridesKeepChange}
-                  ariaLabel="Cut inserted ads in kept categories"
-                />
-                <span className="text-sm font-medium text-foreground">Cut inserted ads in kept categories</span>
-              </label>
-              <p className={`${underToggle} mt-2 text-sm text-muted-foreground`}>
-                Cuts dynamically inserted ads even when their category is Keep. Off lets category actions decide.
               </p>
             </div>
           </div>

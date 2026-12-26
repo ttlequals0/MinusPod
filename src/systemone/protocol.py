@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
+import re
+import threading
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from openai import APIStatusError
+
 from systemone.spans import spans_from_probabilities
+from utils.ttl_cache import TTLCache
 
 INPUT_COST_PER_MTOK = 0.042
 CHOICE_PROBABILITY_SUM_TOLERANCE = 0.01
@@ -13,6 +19,17 @@ CHOICE_PROBABILITY_SUM_EPSILON = 1e-12
 TYPESAFE_MAX_CHOICE_OPTIONS = 255
 MAX_QUESTIONS_PER_REQUEST = None
 MAX_REQUEST_BYTES = None
+REQUEST_SHAPE_STATUSES = frozenset({400, 413, 422})
+MAX_QUESTION_HALVINGS = 4  # 1,024 questions -> 64, the lowest documented provider limit
+LEARNED_CAP_TTL_SECONDS = 3600
+CONTEXT_OVERFLOW_RE = re.compile(
+    r"context size|context_length|too many tokens|exceeds the available context|prompt is too long",
+    re.IGNORECASE,
+)
+
+logger = logging.getLogger(__name__)
+_learned_caps = TTLCache(LEARNED_CAP_TTL_SECONDS)
+_learned_caps_lock = threading.Lock()  # makes remember's read-then-write atomic across episode threads
 
 GUIDANCE = (
     "Each line of `transcript` is one segment of a podcast episode, prefixed "
@@ -193,27 +210,73 @@ def _request_chunks(payload: dict[str, Any], *, max_questions: int | None,
     return chunks
 
 
+def is_context_overflow(error):
+    return bool(CONTEXT_OVERFLOW_RE.search(f"{error} {error.body or ''}"))
+
+
+def _is_request_shape_error(error):
+    if not isinstance(error, APIStatusError) or getattr(error, "status_code", None) not in REQUEST_SHAPE_STATUSES:
+        return False
+    # Context overflow depends on the window, not the question count; the adapter splits the window.
+    return not is_context_overflow(error)
+
+
+def _remember_cap(key, cap):
+    with _learned_caps_lock:
+        known = _learned_caps.get(key)
+        if known is None or cap < known:
+            _learned_caps.set(key, cap)
+
+
 def _call_chunks(payload, fetcher, *, request_kind, window_label, max_questions, max_request_bytes,
                  max_choice_options, deadline_at=None, review=False):
     if fetcher is None:
         raise RuntimeError("a System One fetcher is required")
-    chunks = _request_chunks(payload, max_questions=max_questions, max_request_bytes=max_request_bytes,
-                             max_choice_options=max_choice_options)
+    cap_key = (getattr(fetcher, "url", None), payload.get("model"))
+    caps = [cap for cap in (max_questions, _learned_caps.get(cap_key)) if cap is not None]
+    cap = min(caps) if caps else None
+
+    def chunk_questions(questions):
+        return _request_chunks({**payload, "questions": questions}, max_questions=cap,
+                               max_request_bytes=max_request_bytes, max_choice_options=max_choice_options)
+
+    chunks = chunk_questions(payload.get("questions"))
     answers = {}
     input_usage = []
     output_usage = []
     costs = []
-    for index, chunk in enumerate(chunks):
+    unproven_cap = None
+    halvings = 0
+    index = 0
+    while index < len(chunks):
+        chunk = chunks[index]
         kwargs = {"request_kind": request_kind}
-        validator = (lambda body: _review_answers(body, chunk["questions"], max_choice_options)) if review else (
-            lambda body: parse_response(body, set(chunk["questions"]))
+        validator = (lambda body, chunk=chunk: _review_answers(body, chunk["questions"], max_choice_options)) if review else (
+            lambda body, chunk=chunk: parse_response(body, set(chunk["questions"]))
         )
         kwargs["validate"] = validator
         if deadline_at is not None:
             kwargs["deadline_at"] = deadline_at
         if window_label is not None:
-            kwargs["window_label"] = f"{window_label}:{index + 1}/{len(chunks)}" if len(chunks) > 1 else window_label
-        body = fetcher(chunk, **kwargs)
+            generation = f":r{halvings}" if halvings else ""  # unique per re-chunk
+            kwargs["window_label"] = (f"{window_label}{generation}:{index + 1}/{len(chunks)}"
+                                      if halvings or len(chunks) > 1 else window_label)
+        try:
+            body = fetcher(chunk, **kwargs)
+        except APIStatusError as error:
+            size = len(chunk["questions"])
+            if size < 2 or halvings >= MAX_QUESTION_HALVINGS or not _is_request_shape_error(error):
+                raise
+            cap = max(1, size // 2)
+            unproven_cap = cap
+            halvings += 1
+            logger.warning("System One rejected a request of %d questions for model %s (HTTP %s); "
+                           "retrying with at most %d questions per request",
+                           size, payload.get("model"), error.status_code, cap)
+            remaining = {key: question for rest in chunks[index:] for key, question in rest["questions"].items()}
+            chunks = chunk_questions(remaining)
+            index = 0
+            continue
         if _is_truncated(body):
             raise JevReviewValidationError("truncated_response")
         parsed = _review_answers(body, chunk["questions"], max_choice_options) if review else parse_response(body, set(chunk["questions"]))
@@ -224,6 +287,10 @@ def _call_chunks(payload, fetcher, *, request_kind, window_label, max_questions,
         input_usage.append(parsed["input_tokens"])
         output_usage.append(parsed["output_tokens"])
         costs.append(parsed["cost"])
+        if unproven_cap is not None:
+            _remember_cap(cap_key, unproven_cap)  # only after the lowered size worked
+            unproven_cap = None
+        index += 1
     return {
         "answers": answers,
         "input_tokens": _aggregate_usage(input_usage),

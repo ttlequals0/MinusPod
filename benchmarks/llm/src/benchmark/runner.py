@@ -14,7 +14,7 @@ from utils.prompt import scrub_description
 from . import llm, parsing, pricing
 from .config import BenchmarkConfig
 from .corpus import Episode, load_episode, stamp_id_windows
-from .metrics import compliance_score, schema_audit
+from .metrics import compliance_score, refine_extraction_method, schema_audit
 from .storage import (
     SCHEMA_VERSION,
     append_jsonl,
@@ -23,7 +23,7 @@ from .storage import (
     read_jsonl,
     safe_model_id,
     sanitize_error,
-    scan_calls,
+    scan_call_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,34 @@ class RunStats:
     errored: int = 0
 
 
+# Provider clients that talk to a chat model. Native System One providers take typed
+# questions per transcript line and never see the JSON instructions.
+_CHAT_CLIENTS = ("anthropic", "openai_compatible")
+
+
+def uses_json_object_envelope(cfg: BenchmarkConfig, provider_name: str) -> bool:
+    """Whether a provider's calls get production's json_object prompt shaping.
+
+    Production sends chat models ``response_format: json_object`` and appends the list
+    instruction to the window prompt, so a model returns ``{"ads": [...]}`` and not the
+    single object json_object mode otherwise collapses the array into.
+    """
+    return (cfg.run.response_format == "json_object"
+            and cfg.providers[provider_name].client in _CHAT_CLIENTS)
+
+
+def effective_system_prompt(system_prompt: str, *, client: str | None, envelope: bool) -> str:
+    """The system prompt as production's client for this provider sends it.
+
+    The Anthropic client has no ``response_format``; it carries json_object mode as an
+    ``<output_format>`` block on the system prompt. OpenAI-compatible endpoints get the
+    format on the wire and the system prompt unchanged.
+    """
+    if envelope and client == "anthropic" and "<output_format>" not in system_prompt:
+        return system_prompt + parsing.ANTHROPIC_JSON_FORMAT_INSTRUCTION
+    return system_prompt
+
+
 def build_work_list(
     cfg: BenchmarkConfig,
     episodes: list[Episode],
@@ -72,11 +100,14 @@ def build_work_list(
     prompt_hashes: dict[tuple[str, str, int, int], str],
     include_errored: bool = False,
     error_keys: set[tuple[str, str, int, int, str]] | None = None,
+    include_truncated: bool = False,
+    truncated_keys: set[tuple[str, str, int, int, str]] | None = None,
 ) -> tuple[list[WorkUnit], int]:
     """Return (units_to_run, count_skipped).
 
     A WorkUnit is included unless its (model, episode, trial, window_index, prompt_hash)
-    is in ``completed``, except an errored record is rerun when ``include_errored``.
+    is in ``completed``, except an errored record is rerun when ``include_errored`` and
+    a truncated one when ``include_truncated``.
     """
     skipped = 0
     units: list[WorkUnit] = []
@@ -89,7 +120,8 @@ def build_work_list(
                     ph = prompt_hashes.get((model.id, ep.ep_id, trial, w.index), "")
                     key = (model.id, ep.ep_id, trial, w.index, ph)
                     if key in completed:
-                        if include_errored and error_keys and key in error_keys:
+                        if (include_errored and error_keys and key in error_keys) or (
+                                include_truncated and truncated_keys and key in truncated_keys):
                             units.append(WorkUnit(model.id, model.provider, ep.ep_id, trial, w.index))
                         else:
                             skipped += 1
@@ -114,31 +146,38 @@ def precompute_prompt_hashes(
     system_prompt: str,
     addressing_mode: str = "timestamps",
 ) -> dict[tuple[str, str, int, int], str]:
-    """User prompt is identical across (model, trial); cache once per (episode, window).
+    """User prompt is identical across (model, trial) but for the json_object envelope;
+    cache once per (episode, window, envelope).
 
     The hash still varies per model (model id is hashed), so results expand to every
     (model, episode, trial, window_index) tuple for a flat lookup.
     """
     id_windows_by_ep = _id_windows_for_episodes(episodes, addressing_mode)
-    user_prompts: dict[tuple[str, int], str] = {}
+    active_models = [m for m in cfg.models if not m.deprecated]
+    envelope_by_model = {m.id: uses_json_object_envelope(cfg, m.provider) for m in active_models}
+    user_prompts: dict[tuple[str, int, bool], str] = {}
     for ep in episodes:
         id_windows = id_windows_by_ep.get(ep.ep_id)
         for w in ep.windows:
             id_segments = id_windows[w.index] if id_windows is not None else None
-            user_prompts[(ep.ep_id, w.index)] = _build_user_prompt(
-                ep, w, total_windows=len(ep.windows),
-                addressing_mode=addressing_mode, id_segments=id_segments,
-            )
-    active_models = [m for m in cfg.models if not m.deprecated]
+            for envelope in set(envelope_by_model.values()):
+                user_prompts[(ep.ep_id, w.index, envelope)] = _build_user_prompt(
+                    ep, w, total_windows=len(ep.windows),
+                    addressing_mode=addressing_mode, id_segments=id_segments,
+                    json_object_envelope=envelope,
+                )
+    windows = sorted({(ep_id, w_idx) for (ep_id, w_idx, _) in user_prompts})
     hash_by_model_window: dict[tuple[str, str, int], str] = {
         (model.id, ep_id, w_idx): hash_prompt(
-            system_prompt=system_prompt,
-            user_prompt=user_prompts[(ep_id, w_idx)],
+            system_prompt=effective_system_prompt(
+                system_prompt, client=cfg.providers[model.provider].client,
+                envelope=envelope_by_model[model.id]),
+            user_prompt=user_prompts[(ep_id, w_idx, envelope_by_model[model.id])],
             model=model.id,
             temperature=cfg.run.temperature,
         )
         for model in active_models
-        for (ep_id, w_idx) in user_prompts
+        for (ep_id, w_idx) in windows
     }
     return {
         (model_id, ep_id, trial, w_idx): h
@@ -150,8 +189,10 @@ def precompute_prompt_hashes(
 def reconstruct_user_prompt(record: dict, *, corpus_dir: Path) -> str:
     """Rebuild the exact user prompt for a calls.jsonl record from the corpus.
 
-    Uses the record's ``addressing_mode`` (missing means 'timestamps'). Deterministic
-    while the episode's windows.json is unchanged; callers verify via prompt_hash.
+    Uses the record's ``addressing_mode`` (missing means 'timestamps') and
+    ``json_object_envelope`` (missing means the call predates the list instruction).
+    Deterministic while the episode's windows.json is unchanged; callers verify via
+    prompt_hash.
     """
     episode = load_episode(corpus_dir / record["episode_id"])
     window_index = int(record["window_index"])
@@ -166,6 +207,7 @@ def reconstruct_user_prompt(record: dict, *, corpus_dir: Path) -> str:
     return _build_user_prompt(
         episode, window, total_windows=len(episode.windows),
         addressing_mode=addressing_mode, id_segments=id_segments,
+        json_object_envelope=bool(record.get("json_object_envelope", False)),
     )
 
 
@@ -173,6 +215,7 @@ def _build_user_prompt(
     episode: Episode, window, *, total_windows: int,
     addressing_mode: str = "timestamps",
     id_segments: list[dict] | None = None,
+    json_object_envelope: bool = False,
 ) -> str:
     description = scrub_description(episode.metadata.description, max_length=4000)
     description_section = f"\n\nEpisode description: {description}\n" if description else ""
@@ -194,7 +237,7 @@ def _build_user_prompt(
             prev_end = seg['end']
     else:
         transcript_lines = window.transcript_lines
-    return parsing.format_window_prompt(
+    prompt = parsing.format_window_prompt(
         podcast_name=episode.metadata.podcast_name,
         episode_title=episode.metadata.title,
         description_section=description_section,
@@ -205,6 +248,10 @@ def _build_user_prompt(
         window_end=window.end,
         addressing_mode=addressing_mode,
     )
+    # Appended last, as production's _call_llm_for_window does in json_object mode.
+    if json_object_envelope:
+        prompt += parsing.JSON_OBJECT_ADS_INSTRUCTION
+    return prompt
 
 
 async def run(
@@ -215,6 +262,7 @@ async def run(
     pricing_snapshot: pricing.PricingSnapshot,
     system_prompt: str,
     include_errored: bool = False,
+    include_truncated: bool = False,
     addressing_mode: str = "timestamps",
 ) -> RunStats:
     prompt_hashes = precompute_prompt_hashes(
@@ -222,13 +270,15 @@ async def run(
     )
     id_windows_by_ep = _id_windows_for_episodes(episodes, addressing_mode)
 
-    completed, err_keys = scan_calls(paths.calls_jsonl)
+    completed, err_keys, trunc_keys = scan_call_state(paths.calls_jsonl)
     units, skipped = build_work_list(
         cfg, episodes,
         completed=completed,
         prompt_hashes=prompt_hashes,
         include_errored=include_errored,
         error_keys=err_keys if include_errored else None,
+        include_truncated=include_truncated,
+        truncated_keys=trunc_keys if include_truncated else None,
     )
 
     stats = RunStats(total_units=len(units) + skipped, skipped=skipped)
@@ -247,10 +297,14 @@ async def run(
         window = episode.windows[unit.window_index]
         id_windows = id_windows_by_ep.get(unit.episode_id)
         id_segments = id_windows[unit.window_index] if id_windows is not None else None
+        envelope = uses_json_object_envelope(cfg, unit.provider_name)
         user_prompt = _build_user_prompt(
             episode, window, total_windows=len(episode.windows),
             addressing_mode=addressing_mode, id_segments=id_segments,
+            json_object_envelope=envelope,
         )
+        call_system_prompt = effective_system_prompt(
+            system_prompt, client=provider_cfg.client, envelope=envelope)
         ph = prompt_hashes[(unit.model_id, unit.episode_id, unit.trial, unit.window_index)]
 
         async with global_sema, per_provider_sema[unit.provider_name]:
@@ -263,6 +317,7 @@ async def run(
             underlying_provider = unit.provider_name
             stop_reason: str | None = None
             native_accounting = None
+            served_model = None
             cancelled = None
             parsed_ads: list[dict] = []
             extraction_method: str | None = None
@@ -274,7 +329,7 @@ async def run(
                 resp = await llm.call_with_retry(
                     provider=provider_cfg,
                     model_id=unit.model_id,
-                    system_prompt=system_prompt,
+                    system_prompt=call_system_prompt,
                     user_prompt=user_prompt,
                     temperature=cfg.run.temperature,
                     max_tokens=cfg.run.max_tokens,
@@ -289,6 +344,7 @@ async def run(
                 underlying_provider = resp.underlying_provider
                 stop_reason = resp.stop_reason
                 native_accounting = resp.native_accounting
+                served_model = resp.served_model
             except asyncio.CancelledError as e:
                 cancelled = e
                 error_payload = sanitize_error(e)
@@ -307,7 +363,8 @@ async def run(
                     parsed_ads, extraction_method, id_contract_miss = _parse_id_response(response_text, id_segments)
                 else:
                     parsed_ads, extraction_method = _parse_response(response_text)
-                comp = compliance_score(extraction_method)
+                extraction_method = refine_extraction_method(extraction_method, response_text)
+                comp = compliance_score(extraction_method, envelope_requested=envelope)
                 cost_lookup = pricing_snapshot.lookup(unit.model_id)
                 if cost_lookup is not None and native_accounting is None:
                     in_cost, out_cost, total_cost = pricing.cost_usd(
@@ -328,11 +385,14 @@ async def run(
                 "model": unit.model_id,
                 "provider_config": unit.provider_name,
                 "underlying_provider": underlying_provider,
+                "served_model": served_model,
                 "episode_id": unit.episode_id,
                 "trial": unit.trial,
                 "window_index": unit.window_index,
                 "temperature": cfg.run.temperature,
+                "max_tokens": cfg.run.max_tokens,
                 "addressing_mode": addressing_mode,
+                "json_object_envelope": envelope,
                 "prompt_hash": ph,
                 "response_time_ms": elapsed_ms,
                 "input_tokens": input_tokens,

@@ -6,12 +6,12 @@ from datetime import datetime, timedelta
 from config import (
     DEFER_SERVICE_SPONSORBLOCK, PROCESSING_MODE_PASSTHROUGH, resolve_feed_processing_mode, resolve_processing_mode,
 )
+from database.podcasts import is_oneoffs_feed
 from database.queue import compute_queue_priority
 from offline_queue import record_probe_state
-from utils.constants import REPROCESS_SOURCE_SB_RECHECK
 from utils.json_fields import load_json_list
 from utils.markers import overlaps_any_span, parse_ad_markers
-from utils.time import overlap_ratio, parse_iso_utc, utc_now, utc_now_iso
+from utils.time import overlap_ratio, parse_iso_utc, utc_now
 from youtube import settings as yt_settings, sponsorblock
 
 logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> 
     """First sighting of a video: due after the process delay, or at once for a pass-through feed."""
     delay = 0 if resolve_feed_processing_mode(podcast) == PROCESSING_MODE_PASSTHROUGH else resolved.process_delay_minutes
     due = max(utc_now(), published + timedelta(minutes=delay))
-    return db.schedule_sponsorblock_wait(slug, episode_id, due.isoformat())
+    return db.schedule_sponsorblock_wait(slug, episode_id, due.isoformat(), user_requested=is_oneoffs_feed(podcast))
 
 
 def _anchor(row):
@@ -107,16 +107,20 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
 
 
 def queue_for_processing(db, row, podcast):
-    """Queue an episode on the normal auto-process path."""
+    """Queue an episode on the normal auto-process path; False when the row guard refused it."""
     # Lazy: main_app instantiates Storage on import.
     from main_app import status_service
     slug, episode_id = row['slug'], row['episode_id']
     title = row.get('title') or 'Unknown'
     podcast_name = podcast.get('title') or slug
     priority = compute_queue_priority(podcast.get('queue_priority'), row.get('published_at'), manual=False)
-    db.upsert_episode_for_processing(slug, episode_id, row['original_url'], row.get('title'),
-                                     row.get('published_at'), row.get('description'), priority=priority)
+    queued = db.upsert_episode_for_processing(
+        slug, episode_id, row['original_url'], row.get('title'), row.get('published_at'),
+        row.get('description'), priority=priority, expected_episode_pk=row['id'])
+    if queued is None:
+        return False
     status_service.queue_episode(slug, episode_id, title, podcast_name)
+    return True
 
 
 def _safety_check_at(state, resolved, now) -> str:
@@ -143,19 +147,6 @@ def _recheck_candidates(db, row, marks, new_uuids) -> list[dict]:
         out.append(dict(m, sponsor=sponsorblock.SPONSORBLOCK_CATEGORY_LABELS.get(m['category']),
                         label_sponsor=True))
     return out
-
-
-def _queue_recheck_recut(db, row, podcast):
-    """Queue a recut that adds the stored new markers; the served episode stays published until it starts."""
-    db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode='recut', reprocess_requested_at=utc_now_iso(),
-                      reprocess_source=REPROCESS_SOURCE_SB_RECHECK)
-    try:
-        queue_for_processing(db, row, podcast)
-    except Exception:
-        db.upsert_episode(row['slug'], row['episode_id'], reprocess_mode=None, reprocess_requested_at=None,
-                          reprocess_source=None)
-        db.release_recheck_markers(row['slug'], row['episode_id'])
-        raise
 
 
 def _recheck_outcome(db, row, marks, next_at):
@@ -205,7 +196,14 @@ def _recheck_row(db, row, podcast, resolved, now) -> bool:
     if not db.settle_sponsorblock_recheck(pk, expected, **fields):
         return False
     if markers:
-        _queue_recheck_recut(db, row, podcast)
+        try:
+            queued = queue_for_processing(db, row, podcast)
+        except Exception:
+            db.release_recheck_markers(slug, episode_id, failed_queue_pk=pk)
+            raise
+        if not queued:
+            db.release_recheck_markers(slug, episode_id, failed_queue_pk=pk)
+            return False
         logger.info(f"[{slug}:{episode_id}] SponsorBlock re-check: {len(new)} new of {len(fetched)} "
                     f"segment(s), recut queued with {len(markers)} marker(s)")
     return False

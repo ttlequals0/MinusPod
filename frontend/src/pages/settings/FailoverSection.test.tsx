@@ -306,6 +306,19 @@ describe('FailoverSection transcription failover', () => {
     expect(screen.getByLabelText('Language')).toBeDefined();
   });
 
+  it('does not run a connection test when the standby API key is saved', async () => {
+    const onWhisperApiKeySave = vi.fn().mockResolvedValue(undefined);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    renderSection({ onWhisperApiKeySave, whisper: { ...baseWhisper, enabled: true, backend: 'openai-api', apiBaseUrl: 'https://example.com/v1' } });
+    await openSection();
+    await userEvent.type(screen.getByLabelText('API key'), 'sk-example');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Key saved.')).toBeDefined();
+    expect(onWhisperApiKeySave).toHaveBeenCalledWith('sk-example');
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('/test'))).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
   it('edits standby attempts and clearing restores dynamic inheritance', async () => {
     const onWhisperChange = vi.fn();
     const { rerender } = renderSection({
@@ -388,5 +401,17 @@ describe('FailoverSection: failover provider select', () => {
     await openSection();
     const options = within(screen.getByLabelText('Failover provider type')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).not.toContain('None');
+  });
+
+  it('uses localhost placeholder for standby whisper API URL when running in the Mac app', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(
+      <QueryClientProvider client={client}>
+        <FailoverSection {...props({ whisper: { ...baseWhisper, enabled: true, backend: 'openai-api' } })} />
+      </QueryClientProvider>,
+    );
+    await openSection();
+    expect((screen.getByLabelText('API base URL') as HTMLInputElement).placeholder).toBe('http://localhost:8765/v1');
   });
 });

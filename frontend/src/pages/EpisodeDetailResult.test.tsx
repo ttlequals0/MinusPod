@@ -76,7 +76,7 @@ describe('ad row range', () => {
       reviewer_verdict: 'adjust', reviewer_original_start: 588, reviewer_original_end: 600,
     });
     expect(await screen.findByText('9:48 - 10:00')).toBeDefined();
-    expect(screen.getByText('Reviewer: 9:48 - 10:58')).toBeDefined();
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Reviewer: 9:48 - 10:58')).toBeDefined();
   });
 
   it('shows the plain range for a marker the reviewer did not adjust', async () => {

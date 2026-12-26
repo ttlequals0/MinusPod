@@ -5,7 +5,7 @@ bootstrap('mark_action_test_', passphrase='mark-action-test-pass')
 
 from ad_detector.boundaries import effective_resolved_action  # noqa: E402
 from config import SEGMENT_ACTIONS, is_keep_like  # noqa: E402
-from main_app.pipeline.keep_rules import KeepDifferentialOverride, _apply_late_keep_safety_net, _partition_keep_ads, _stamp_and_carve_cuts
+from main_app.pipeline.keep_rules import DifferentialEvidence, _apply_late_keep_safety_net, _partition_keep_ads, _stamp_and_carve_cuts
 from main_app.pipeline.verify import _partition_pass2_category_actions
 
 
@@ -88,8 +88,8 @@ DIFFERENTIAL = {'regions': [
     {'kind': 'differential', 'start_s': 10.0, 'end_s': 40.0, 'corr': 0.056}]}
 
 
-def _override(enabled=True, corr_max=0.60, differential=DIFFERENTIAL):
-    return KeepDifferentialOverride(differential, corr_max=corr_max, enabled=enabled)
+def _override(corr_max=0.60, differential=DIFFERENTIAL):
+    return DifferentialEvidence(differential, corr_max=corr_max)
 
 
 def test_differential_override_cuts_an_injected_mark_marker():

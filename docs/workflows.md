@@ -192,9 +192,9 @@ https://github.com/user-attachments/assets/63d7ee89-9393-4c74-a00f-131c42cc570d
   <img alt="Reprocess, full analysis, re-detect ads and recut audio, showing which pipeline stages each one runs, reuses or skips" src="images/wf-rerun-light.svg">
 </picture>
 
-Reprocess and full analysis reuse the saved transcript when there is one, and
-transcribe again when there is not. Re-detect ads always needs one, so it skips
-episodes that have none.
+Reprocess and full analysis transcribe the audio again and replace the saved
+transcript once the new one exists. Re-detect ads reuses the saved transcript,
+so it skips episodes that have none.
 
 ---
 
@@ -206,8 +206,9 @@ episodes that have none.
 </picture>
 
 Every pattern carries its own confirmation and false-positive counts. One you
-created or confirmed always cuts what it matches; one the system learned on its
-own follows the category actions set for the feed.
+created or confirmed cuts what it matches even in a category set to Keep or
+Mark, unless you change the Known ad patterns override; one the system learned
+on its own follows the category actions set for the feed.
 
 Sharing is opt-in: nothing local is published unless you submit it.
 
@@ -238,7 +239,7 @@ stays off until you turn it on; without it, an unreachable endpoint retries and 
 
 <sub>The diagrams are generated. Edit
 [`scripts/generate_workflow_diagrams.py`](../scripts/generate_workflow_diagrams.py)
-and re-run it to rebuild `docs/images/wf-*.svg`. Colors come from the
+and re-run it to rebuild the diagrams in `docs/images/` (`wf-*`, `adsieve-*` and `culvert-*`). Colors come from the
 `index.css` tokens, so they track the app's own theme.</sub>
 
 [< Docs index](README.md) | [Project README](../README.md) | [Feature index](feature-index.md)

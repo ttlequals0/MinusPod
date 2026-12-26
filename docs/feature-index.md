@@ -30,6 +30,7 @@
 |---|---|---|
 | Podcast search | Finds shows from Add feed through iTunes or Podcast Index | [Finding feeds](feeds-and-usage.md#finding-podcast-rss-feeds) |
 | YouTube feeds | Turns a playlist or channel into a podcast feed | [YouTube feeds](youtube-feeds.md#what-a-youtube-feed-is) |
+| YouTube one-offs | Collects single YouTube links in one feed | [One-offs](youtube-feeds.md#one-offs) |
 | SponsorBlock cuts | Cuts YouTube ads from community SponsorBlock marks | [What decides the cuts](youtube-feeds.md#what-decides-the-cuts) |
 | SponsorBlock voting | Votes on the SponsorBlock segments used for an episode | [Voting](youtube-feeds.md#voting-on-sponsorblock-segments) |
 | SponsorBlock submission | Submits ads you confirmed to SponsorBlock | [Submitting](youtube-feeds.md#submitting-confirmed-ads-to-sponsorblock) |
@@ -134,6 +135,7 @@
 | Feature | What it does | Where |
 |---|---|---|
 | Segment actions | Removes, beeps, keeps or marks each segment category | [Segment categories](configuration.md#segment-categories) |
+| Overrides for Keep and Mark | Decides what happens to known ad pattern matches and inserted ads in a category set to Keep or Mark | [Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark) |
 | Short host asks | Treats subscribe asks, host promotion and sponsor thank-yous as short ads; off by default | [Segment categories](configuration.md#segment-categories) |
 | Replacement sound | Plays a short sound at each cut; a custom file can replace it | [Custom assets](security-and-storage.md#custom-assets-optional) |
 | MP3 stream copy | Cuts MP3s without re-encoding where possible | [Output audio](configuration.md#output-audio) |

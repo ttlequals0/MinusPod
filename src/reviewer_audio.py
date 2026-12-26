@@ -24,10 +24,12 @@ logger = logging.getLogger(__name__)
 
 PROBE_SETTING = 'reviewer_audio_probe'
 PROBE_TTL_SECONDS = 7 * 24 * 3600
+PROBE_DEAF_TTL_SECONDS = 24 * 3600
 PROBE_MAX_ENTRIES = 16
 PROBE_TIMEOUT_SECONDS = 60.0
 PROBE_PROMPT = 'Is this audio clip SILENT or does it contain a TONE? Answer with one word: SILENT or TONE.'
 PROBE_TRIALS = 3
+PROBE_ROUNDS = 2
 PROBE_MAX_TOKENS = 2048
 PROBE_SILENT, PROBE_TONE = 'SILENT', 'TONE'
 PROBE_KINDS = (PROBE_SILENT, PROBE_TONE)
@@ -98,7 +100,8 @@ def _fresh(entry) -> bool:
         age = (utc_now() - parse_iso_utc(entry['checkedAt'])).total_seconds()
     except (KeyError, TypeError, ValueError):
         return False
-    return entry.get('state') in CACHED_STATES and age < PROBE_TTL_SECONDS
+    ttl = PROBE_DEAF_TTL_SECONDS if entry.get('state') == STATE_DEAF else PROBE_TTL_SECONDS
+    return entry.get('state') in CACHED_STATES and age < ttl
 
 
 def cached_probe(db, provider, base_url, model) -> dict | None:
@@ -191,10 +194,27 @@ def _ask_probe(client, model, provider, kind, timeout):
     return getattr(response, 'content', '') or '', getattr(response, 'finish_reason', None)
 
 
-def run_probe(db, route=None, client=None) -> dict:
-    """Send three silent or tone clips to the review route's model; store a heard, rejected or deaf result.
+def _probe_round(client, model, provider, timeout):
+    """(heard, error): heard is False at the first wrong answer; error is set for an unusable answer."""
+    for kind in _probe_kinds():
+        answer, finish_reason = _ask_probe(client, model, provider, kind, timeout)
+        parsed = _parse_probe_answer(answer)
+        if parsed is None:
+            if finish_reason in ('length', 'max_tokens'):
+                return False, 'The model ran out of output tokens before answering'
+            if not answer.strip():
+                return False, 'The model returned an empty answer'
+            return False, "The model's answer was not SILENT or TONE"
+        if parsed != kind:
+            return False, None
+    return True, None
 
-    An error (timeout, 5xx, 429, network, auth, empty answer) is returned but never stored.
+
+def run_probe(db, route=None, client=None) -> dict:
+    """Send silent or tone clips to the review route's model; store a heard, rejected or deaf result.
+
+    A wrong answer gets one more round before deaf is stored. An error (timeout, 5xx, 429, network, auth,
+    empty answer) is returned but never stored.
     """
     route = route or current_review_route()
     provider, base_url, model = route_parts(route)
@@ -212,23 +232,21 @@ def run_probe(db, route=None, client=None) -> dict:
     try:
         client = client or llm_route.client_for_route(route)
         timeout = min(get_llm_timeout(provider, _slot(route)), PROBE_TIMEOUT_SECONDS)
-        for kind in _probe_kinds():
-            answer, finish_reason = _ask_probe(client, model, provider, kind, timeout)
-            parsed = _parse_probe_answer(answer)
-            if parsed is None:
-                if finish_reason in ('length', 'max_tokens'):
-                    return finish(STATE_ERROR, 'The model ran out of output tokens before answering')
-                if not answer.strip():
-                    return finish(STATE_ERROR, 'The model returned an empty answer')
-                return finish(STATE_ERROR, "The model's answer was not SILENT or TONE")
-            if parsed != kind:
-                return finish(STATE_DEAF, 'The model answered but did not tell silence from a tone')
+        for round_no in range(1, PROBE_ROUNDS + 1):
+            heard, error = _probe_round(client, model, provider, timeout)
+            if error:
+                return finish(STATE_ERROR, error)
+            if heard:
+                return finish(STATE_HEARD)
+            if round_no < PROBE_ROUNDS:
+                logger.info('Reviewer audio probe: provider=%s model=%s mismatch in round %d, retrying',
+                            provider, model, round_no)
+        return finish(STATE_DEAF, 'The model answered but did not tell silence from a tone')
     except STOP_EXCEPTIONS:
         raise
     except Exception as e:
         message = redact_error(e, 300)
         return finish(STATE_REJECTED if is_audio_rejection(e) else STATE_ERROR, message)
-    return finish(STATE_HEARD)
 
 
 def ensure_probe(db, route, client=None) -> dict:

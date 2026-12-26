@@ -132,6 +132,48 @@ provider = "openrouter"
     assert cfg.models[1].deprecated is False
 
 
+def test_router_model_flag(tmp_path):
+    p = write(tmp_path, """
+[minuspod]
+base_url = "x"
+password_env = "P"
+[providers.openrouter]
+client = "openai_compatible"
+api_key_env = "K"
+[[models]]
+id = "rtr"
+provider = "openrouter"
+router = true
+[[models]]
+id = "plain"
+provider = "openrouter"
+""")
+    cfg = config.load(p)
+    assert cfg.models[0].router is True
+    assert cfg.models[1].router is False
+
+
+def test_free_variant_model_flag(tmp_path):
+    p = write(tmp_path, """
+[minuspod]
+base_url = "x"
+password_env = "P"
+[providers.openrouter]
+client = "openai_compatible"
+api_key_env = "K"
+[[models]]
+id = "fv"
+provider = "openrouter"
+free_variant = true
+[[models]]
+id = "plain"
+provider = "openrouter"
+""")
+    cfg = config.load(p)
+    assert cfg.models[0].free_variant is True
+    assert cfg.models[1].free_variant is False
+
+
 def test_secret_missing(monkeypatch):
     monkeypatch.delenv("NOT_SET_VAR", raising=False)
     with pytest.raises(config.ConfigError, match="NOT_SET_VAR"):
@@ -166,3 +208,23 @@ provider = "openrouter"
     assert cfg.model_provider("m2").name == "openrouter"
     with pytest.raises(KeyError):
         cfg.model_provider("missing")
+
+
+def test_duplicate_model_id_is_rejected(tmp_path):
+    p = write(tmp_path, """
+[minuspod]
+base_url = "x"
+password_env = "P"
+[providers.openrouter]
+client = "openai_compatible"
+api_key_env = "K"
+[[models]]
+id = "same"
+provider = "openrouter"
+[[models]]
+id = "same"
+provider = "openrouter"
+deprecated = true
+""")
+    with pytest.raises(config.ConfigError, match="more than once"):
+        config.load(p)

@@ -218,7 +218,7 @@ A fingerprint match is measured at one alignment. Where the audio stops agreeing
 **Defined vs. Auto-Learned Patterns:**
 Patterns come in two trust tiers. A pattern is **defined** when a person created it (manual "create", confirm, or adjust) or it is an AdSieve pattern. A pattern the system learned from a detection is **auto-learned**.
 
-- A defined pattern always cuts its matched segment, overriding whatever action the matched category resolves to under [Segment Categories](#segment-categories) below, including a feed's late keep safety net.
+- A defined pattern's match whose category resolves to Keep or Mark under [Segment Categories](#segment-categories) below follows the feed's **Known ad patterns** override instead. By default that cuts it, and so does the late keep safety net. The override can also beep it, mark it, keep it, or leave the category's action in place; see [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark).
 - An auto-learned pattern respects segment actions for its own category and can be kept or beeped like any other detection.
 - Real evidence is one of these: a fingerprint match, a sponsor text pattern, a sponsor with an active pattern, a confirmation or a reviewer verdict. A remove-category marker with real evidence owns any audio it shares with a keep-category marker. The keep is trimmed around it. A verification catch for a known sponsor is not dropped for sitting inside a kept span.
 - When a defined pattern's match overlaps an auto-learned one, the defined pattern owns the merged span and the absorbed pattern keeps credit for its own matches. The pass-1 sponsor hint sent to the detection LLM includes a category and opening snippet for defined patterns, only a name for auto-learned ones.
@@ -420,6 +420,8 @@ New feeds and feeds set to Inherit use that choice; an explicit feed setting ove
 
 Each detection found this way is tagged with the cross-fetch stage in the ad list. The episode header shows a "Cross-fetch: N inserted" badge when the comparison found differing regions.
 
+A category cannot tell a guest plugging their own show from a paid ad inserted for another podcast, since both are cross-promo. The differential can. A marker of any stage whose category resolves to Keep or Mark and that overlaps a measured differential region (correlation at or below the ceiling) follows the feed's **Inserted ads** override. By default that cuts it. The override can also beep it, mark it, keep it, or leave the category's action in place; see [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark).
+
 Rejecting a differential detection as not an ad, held or not, still blocks that episode-region from re-surfacing. It does not seed cross-episode false-positive text, because it was only a candidate and should not suppress matching on other episodes of the feed.
 
 ### Transcript Differential
@@ -458,7 +460,7 @@ Setting the per-feed **Processing mode** to Skip ad detection (Feed page > Feed 
 - The transcript must fit the audio. It is rejected when its last cue ends more than 5 s after the audio ends, or more than 10 s (the tail repair threshold) before it. Publishers often transcribe a master without the inserted ads, so a length mismatch sends the episode to Whisper.
 - Publisher transcripts have no word timings. A transcript cue that overlaps a cut is left out of the served VTT whole, so the VTT never shows text from removed audio.
 - Chapters: embedded chapters come first, then the linked `podcast:chapters` JSON, even when the feed's chapter mode is Always generate. The chapter model runs only when the publisher gives fewer than two chapters. Chapter mode Off still means no chapters.
-- A reprocess reuses the stored publisher transcript when it came from the episode's current transcript URL and still fits the audio; otherwise it is fetched again. A feed switched back to another mode transcribes with Whisper again.
+- Re-detect ads and automatic reruns reuse the stored publisher transcript when it came from the episode's current transcript URL and still fits the audio; otherwise it is fetched again. Reprocess always fetches it again. A Full Analysis reprocess you start yourself transcribes the audio and does not use it. A feed switched back to another mode transcribes with Whisper again.
 - When the publisher supplies both a usable transcript and enough chapters, the run loads no Whisper model and makes no chapter model call.
 - The episode's run stats record what happened: `transcriptSource`, `upstreamTranscript` (`timed`, or the reason it was not used: `none`, `fetch_error`, `untimed`, `implausible`) and `chaptersSource` (`id3`, `upstream` or `generated`).
 

@@ -83,6 +83,7 @@ function FeedOpmlExportDialogImpl({ onClose }: Omit<Props, 'open'>) {
       {culvertActive && (
         <div className="px-6 py-3 border-b border-border">
           <AddressSelect id="feed-opml-address" label="Addresses" value={remote ? 'remote' : 'local'} onChange={(v) => setRemote(v === 'remote')} />
+          <p className="mt-1 text-xs text-muted-foreground">Remote addresses work from anywhere.</p>
         </div>
       )}
 

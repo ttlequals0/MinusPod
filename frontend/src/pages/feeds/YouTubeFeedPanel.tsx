@@ -3,13 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { updateFeed, type UpdateFeedPayload } from '../../api/feeds';
 import { getYouTubeSettings, YOUTUBE_KIND_LABELS, type YouTubeSettings } from '../../api/youtube';
 import { getErrorMessage } from '../../api/client';
-import type { Feed } from '../../api/types';
+import { isOneOffsFeed, type Feed } from '../../api/types';
 import TabPanelCard from '../../components/TabPanelCard';
+import YouTubeOffNotice from '../../components/YouTubeOffNotice';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
-import { selectBase } from '../../components/fieldStyles';
+import { focusRing, selectBase, underToggle } from '../../components/fieldStyles';
+import ToggleSwitch from '../../components/ToggleSwitch';
 import FeedArtworkUpload from './FeedArtworkUpload';
 import FeedMetadataForm from './FeedMetadataForm';
-import { fromTri, GlobalOverrideRow, rowLabelTop, toTri } from './OverrideRows';
+import { fromTri, GlobalOverrideRow, rowLabel, rowLabelTop, toTri } from './OverrideRows';
 import QueryError from '../../components/QueryError';
 import { SkeletonRows } from '../../components/Skeleton';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
@@ -111,6 +113,7 @@ function NumberOverrideRow({
 function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const isOneOffs = isOneOffsFeed(feed);
   const { data: globals, isPending, isError, isFetching, refetch } = useQuery({ queryKey: ['youtubeSettings'], queryFn: getYouTubeSettings });
 
   const mutation = useMutation({
@@ -133,25 +136,43 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
     <div className="mb-6">
       <TabPanelCard
         title="YouTube"
-        subtitle="SponsorBlock, captions, transcription and listing options for this source."
+        subtitle={isOneOffs ? 'Episode titles, SponsorBlock, captions and transcription.' : 'SponsorBlock, captions, transcription and listing options for this source.'}
       >
         <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">Changes save immediately. Feed details need the Save metadata button.</p>
           {globals?.enabled === false && (
-            <p className="text-xs text-muted-foreground">YouTube feeds are turned off in Settings.</p>
+            <YouTubeOffNotice id="youtube-feed-off" className="text-xs text-muted-foreground" />
           )}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">
-            <span className={rowLabelTop}>{YOUTUBE_KIND_LABELS[feed.youtubeSourceKind ?? 'channel']}</span>
-            {feed.youtubeSourceUrl && (
+            <span className={isOneOffs || !feed.youtubeSourceUrl ? rowLabel : rowLabelTop}>{YOUTUBE_KIND_LABELS[feed.youtubeSourceKind ?? 'channel']}</span>
+            {!isOneOffs && feed.youtubeSourceUrl && (
               <a
                 href={feed.youtubeSourceUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary hover:underline"
+                className={`text-primary hover:underline ${focusRing}`}
               >
                 Open on YouTube
               </a>
             )}
           </div>
+
+          {isOneOffs && (
+            <div>
+              <label className="flex items-center gap-3 cursor-pointer text-sm" title={demoTitle}>
+                <ToggleSwitch
+                  checked={feed.prefixTitlesWithChannel !== false}
+                  onChange={(prefixTitlesWithChannel) => mutation.mutate({ prefixTitlesWithChannel })}
+                  disabled={pending || IS_DEMO}
+                  ariaLabel="Prefix titles with the channel name"
+                />
+                <span>Prefix titles with the channel name</span>
+              </label>
+              <p className={`text-xs text-muted-foreground mt-1 ${underToggle}`}>
+                Adds the channel name before each episode title in the RSS feed.
+              </p>
+            </div>
+          )}
 
           <FeedMetadataForm feed={feed} slug={slug} fields={['author', 'explicit', 'categories']} />
 
@@ -203,9 +224,9 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             title={demoTitle}
             onChange={setBool('ytCaptionsOverride')}
           >
-            Use YouTube captions instead of transcribing the audio when they exist.
+            Use YouTube captions instead of transcribing the audio when they exist. Reprocess with AI always transcribes the audio.
           </GlobalOverrideRow>
-          <GlobalOverrideRow
+          {!isOneOffs && <GlobalOverrideRow
             label="Private"
             ariaLabel="Hide private and deleted episodes"
             value={toTri(feed.ytHidePrivateOverride)}
@@ -215,7 +236,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             onChange={setBool('ytHidePrivateOverride')}
           >
             Hides private and deleted videos. Off lists them, but they only download if the cookies account can watch them.
-          </GlobalOverrideRow>
+          </GlobalOverrideRow>}
           <GlobalOverrideRow
             label="Transcribe"
             ariaLabel="Transcribe when captions are missing"
@@ -227,7 +248,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
           >
             Transcribes videos with no captions. Off uses SponsorBlock marks only for them.
           </GlobalOverrideRow>
-          <GlobalOverrideRow
+          {!isOneOffs && <GlobalOverrideRow
             label="Shorts"
             ariaLabel="Include Shorts"
             value={toTri(feed.youtubeIncludeShorts)}
@@ -237,7 +258,7 @@ function YouTubeFeedPanel({ feed, slug }: { feed: Feed; slug: string }) {
             onChange={setBool('youtubeIncludeShorts')}
           >
             Include Shorts. Playlist feeds otherwise skip videos of 3 minutes or less; channel feeds otherwise list long-form uploads only.
-          </GlobalOverrideRow>
+          </GlobalOverrideRow>}
 
           <NumberOverrideRow
             label="Delay"

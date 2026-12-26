@@ -10,6 +10,8 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
+from flask import current_app, has_app_context
+
 from utils.app_version import APP_VERSION
 
 DIAGNOSTIC_DIR = 'logs/diagnostics'
@@ -23,6 +25,14 @@ _handler = None
 _SRC_ROOT = Path(__file__).resolve().parent
 _MESSAGE_MAX = 200
 _LOG_METHODS = frozenset(('warning', 'error', 'critical', 'exception'))
+_EXTRA_KEY = 'diag'
+_DISPOSITIONS = frozenset(('retry', 'permanent', 'auth', 'rate_limited'))
+_METHODS = frozenset(('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'))
+_ROUTE_MAX = 200
+_RETRY_MAX = 100
+_MS_MAX = 3_600_000
+SLOW_REQUEST_MS = 1000
+MAX_REQUEST_ROWS = 200
 _DETAIL_LEVELS = frozenset(('WARNING', 'ERROR', 'CRITICAL'))
 _EXCEPTION_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,99}$')
 _LEVELS = frozenset(('INFO', 'WARNING', 'ERROR', 'CRITICAL', 'OTHER'))
@@ -65,9 +75,26 @@ def _source_path(pathname: str) -> str:
     return relative.as_posix()
 
 
+def _skeleton(node: ast.JoinedStr) -> str:
+    return ''.join(part.value if isinstance(part, ast.Constant) else '{}' for part in node.values)
+
+
+def _message_node(node: ast.Call):
+    """The message argument of a warning-or-higher log call, or None."""
+    if not isinstance(node.func, ast.Attribute):
+        return None
+    if node.func.attr in _LOG_METHODS:
+        index = 0
+    elif node.func.attr == 'log':
+        index = 1
+    else:
+        return None
+    return node.args[index] if len(node.args) > index else None
+
+
 @lru_cache(maxsize=None)
-def _templates(source: str) -> dict[int, str]:
-    """Map each warning-or-higher log call line to its literal first argument."""
+def _templates(source: str) -> dict[int, tuple[str, bool]]:
+    """Map each log call line to (text, is_static): a literal message, or the skeleton of an f-string message."""
     if source not in _SOURCE_ALLOWLIST:
         return {}
     try:
@@ -76,13 +103,57 @@ def _templates(source: str) -> dict[int, str]:
         return {}
     templates = {}
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr in _LOG_METHODS and node.args
-                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-            # Keyed by the call line and the literal's line; record.lineno may be either.
-            templates[node.lineno] = node.args[0].value
-            templates[node.args[0].lineno] = node.args[0].value
+        message = _message_node(node) if isinstance(node, ast.Call) else None
+        if isinstance(message, ast.Constant) and isinstance(message.value, str):
+            template = (message.value, False)
+        elif isinstance(message, ast.JoinedStr):
+            template = (_skeleton(message), True)
+        else:
+            continue
+        # Keyed by the call line and the message's line; record.lineno may be either.
+        templates[node.lineno] = template
+        templates[message.lineno] = template
     return templates
+
+
+def _record_template(source: str, line: int, msg):
+    """The exportable message: a skeleton by call site, a literal only when it equals record.msg."""
+    text, is_static = _templates(source).get(line, (None, False))
+    return text if is_static or text == msg else None
+
+
+@lru_cache(maxsize=2)
+def _route_rules(url_map) -> frozenset:
+    return frozenset(rule.rule for rule in url_map.iter_rules())
+
+
+def _is_route(value) -> bool:
+    """A rule template registered in the running app; a concrete path never equals one."""
+    if not (isinstance(value, str) and 0 < len(value) <= _ROUTE_MAX and has_app_context()):
+        return False
+    return value in _route_rules(current_app.url_map)
+
+
+def _is_int(value, low: int, high: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+_FIELDS = {
+    'errorClass': lambda v: isinstance(v, str) and bool(_EXCEPTION_RE.fullmatch(v)),
+    'disposition': lambda v: isinstance(v, str) and v in _DISPOSITIONS,
+    'retry': lambda v: _is_int(v, 0, _RETRY_MAX),
+    'route': _is_route,
+    'method': lambda v: isinstance(v, str) and v in _METHODS,
+    'status': lambda v: _is_int(v, 100, 599),
+    'ms': lambda v: _is_int(v, 0, _MS_MAX),
+}
+
+
+def _structured(raw) -> dict:
+    """The allowlisted structured fields of a record's extra or a stored event that pass validation."""
+    if not isinstance(raw, dict):
+        return {}
+    return {key: raw[key] for key, valid in _FIELDS.items() if key in raw and valid(raw[key])}
 
 
 def _detail(level: str, source: str, message, exception) -> dict:
@@ -158,6 +229,7 @@ def _canonical_event(raw):
         'source': source, 'line': line, 'version': version,
     }
     event.update(_detail(level, source, raw.get('message'), raw.get('exception')))
+    event.update(_structured(raw))
     return event
 
 
@@ -186,11 +258,12 @@ class DiagnosticHandler(logging.Handler):
                 'version': _SAFE_VERSION,
             }
             if record.levelno >= logging.WARNING:
-                # Only a literal first argument is a template; f-strings and variables carry logged values.
-                message = record.msg if _templates(source).get(line) == record.msg else None
+                # A literal must equal record.msg; an f-string skeleton is static; a variable exports nothing.
+                message = _record_template(source, line, record.msg)
                 exc_type = record.exc_info[0] if isinstance(record.exc_info, tuple) else None
                 exception = exc_type.__name__ if isinstance(exc_type, type) else None
                 event.update(_detail(event['level'], source, message, exception))
+            event.update(_structured(getattr(record, _EXTRA_KEY, None)))
             encoded = (json.dumps(event, separators=(',', ':')) + '\n').encode()
             # Handler.handle already holds self.lock around emit.
             path = self.base_path.with_suffix('.jsonl')
@@ -293,20 +366,51 @@ def _parse_time(value: str | None, default: datetime) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _tally_request(totals: dict, event: dict) -> None:
+    """Add one event's request fields to the per (route, method) counters."""
+    if 'route' not in event or 'method' not in event:
+        return
+    row = totals.setdefault((event['route'], event['method']), {
+        'route': event['route'], 'method': event['method'],
+        'count': 0, 'clientErrors': 0, 'serverErrors': 0, 'maxMs': 0, 'slow': 0})
+    row['count'] += 1
+    status = event.get('status')
+    if status is not None:
+        if 400 <= status < 500:
+            row['clientErrors'] += 1
+        elif status >= 500:
+            row['serverErrors'] += 1
+    ms = event.get('ms')
+    if ms is not None:
+        row['maxMs'] = max(row['maxMs'], ms)
+        if ms > SLOW_REQUEST_MS:
+            row['slow'] += 1
+
+
+def _is_ordinary_request(event: dict) -> bool:
+    """A successful, fast API request: counted in the request summary, left out of the events."""
+    return ('route' in event and 'method' in event and event['level'] == 'INFO' and event.get('status', 400) < 400
+            and event.get('ms', SLOW_REQUEST_MS + 1) <= SLOW_REQUEST_MS)
+
+
+def _empty_export() -> dict:
+    return {'events': [], 'requests': [], 'truncated': False,
+            'coverage': {'firstEvent': None, 'lastEvent': None, 'version': _SAFE_VERSION}}
+
+
 def export(data_dir, start: datetime, end: datetime) -> dict:
     """Return bounded diagnostic metadata for a UTC time range."""
     records = []
+    request_totals = {}
     matched = 0
     bytes_read = 0
     retention_cutoff = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
     try:
         directory = _diagnostic_directory(data_dir)
     except OSError:
-        return {'events': [], 'truncated': False,
-                'coverage': {'firstEvent': None, 'lastEvent': None, 'version': _SAFE_VERSION}}
+        return _empty_export()
     if not directory.is_dir():
-        return {'events': [], 'truncated': False,
-                'coverage': {'firstEvent': None, 'lastEvent': None, 'version': _SAFE_VERSION}}
+        return _empty_export()
     paths = []
     try:
         for path in directory.glob('diagnostic-*.jsonl'):
@@ -316,8 +420,7 @@ def export(data_dir, start: datetime, end: datetime) -> dict:
             except OSError:
                 continue
     except OSError:
-        return {'events': [], 'truncated': False,
-                'coverage': {'firstEvent': None, 'lastEvent': None, 'version': _SAFE_VERSION}}
+        return _empty_export()
     paths.sort(reverse=True)
     truncated = False
     exhausted = False
@@ -350,6 +453,9 @@ def export(data_dir, start: datetime, end: datetime) -> dict:
                     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
                         continue
                     if retention_cutoff <= event_time <= end and start <= event_time:
+                        _tally_request(request_totals, event)
+                        if _is_ordinary_request(event):
+                            continue
                         matched += 1
                         # Newest MAX_EXPORT_RECORDS by (ts, read order), the order a stable sort keeps.
                         entry = (event['ts'], matched, event)
@@ -362,8 +468,10 @@ def export(data_dir, start: datetime, end: datetime) -> dict:
         if exhausted:
             break
     events = [event for _ts, _order, event in sorted(records)]
+    rows = sorted(request_totals.values(), key=lambda row: row['maxMs'], reverse=True)
     return {
         'events': events,
+        'requests': rows[:MAX_REQUEST_ROWS],
         'truncated': truncated or matched > MAX_EXPORT_RECORDS,
         'coverage': {
             'firstEvent': events[0]['ts'] if events else None,

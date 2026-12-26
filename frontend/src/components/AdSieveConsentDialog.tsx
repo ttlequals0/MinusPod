@@ -2,6 +2,8 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Modal, dialogFooterBtn } from './Modal';
 import AdSieveConsentOptions from './AdSieveConsentOptions';
+import { Badge } from './Badge';
+import ExternalLink from './ExternalLink';
 import { btnPrimary } from './buttonStyles';
 import { tableLink } from './tableStyles';
 import { getErrorMessage } from '../api/client';
@@ -40,13 +42,16 @@ function AdSieveConsentDialog({ enabled }: { enabled: boolean }) {
       ariaLabelledBy={titleId}
       panelClassName="w-full max-w-lg max-h-[85dvh] flex flex-col text-card-foreground"
       header={(
-        <h2 id={titleId} className="text-lg font-semibold">
-          {moved ? 'AdSieve has a new server' : 'Use AdSieve patterns?'}
-        </h2>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 id={titleId} className="text-lg font-semibold">
+            {moved ? 'AdSieve has a new server' : 'Use AdSieve patterns?'}
+          </h2>
+          {!moved && <Badge tone="primary">Beta</Badge>}
+        </div>
       )}
       footer={(
         <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className={footerLink}>How AdSieve works</a>
+          <ExternalLink href={DOCS_URL} className={footerLink}>How AdSieve works</ExternalLink>
           <button
             type="button"
             disabled={choice === null || answer.isPending}

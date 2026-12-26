@@ -56,10 +56,14 @@ function renderSection(overrides: Partial<Parameters<typeof LLMProviderSection>[
       onProviderRequestsPerMinChange={vi.fn()}
       providerRequestsPerDay={0}
       onProviderRequestsPerDayChange={vi.fn()}
+      providerRequestsPerDayResetTimezone="UTC"
+      onProviderRequestsPerDayResetTimezoneChange={vi.fn()}
       secondaryProviderRequestsPerMin={0}
       onSecondaryProviderRequestsPerMinChange={vi.fn()}
       secondaryProviderRequestsPerDay={0}
       onSecondaryProviderRequestsPerDayChange={vi.fn()}
+      secondaryProviderRequestsPerDayResetTimezone="UTC"
+      onSecondaryProviderRequestsPerDayResetTimezoneChange={vi.fn()}
       providerTokensPerMin={0}
       onProviderTokensPerMinChange={vi.fn()}
       secondaryProviderTokensPerMin={0}
@@ -192,7 +196,7 @@ describe('LLMProviderSection: secondary provider block, once enabled', () => {
     for (const button of screen.getAllByRole('button', { name: 'Test connection' })) {
       await user.click(button);
     }
-    expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual([detail, detail]);
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual([detail, detail, detail, detail]);
     expect(onProviderKeyTest).toHaveBeenCalledWith('typesafe');
     expect(onConnectionTest).toHaveBeenCalledWith('typesafe', undefined);
     expect(onSecondaryConnectionTest).toHaveBeenCalledTimes(2);
@@ -329,6 +333,44 @@ describe('LLMProviderSection: rate-limit grouping', () => {
     const legends = groups.map((g) => g.querySelector('legend')?.textContent);
     expect(legends).toContain('Provider A rate limits');
     expect(legends).toContain('Provider B rate limits');
+  });
+});
+
+describe('LLMProviderSection: daily limit reset timezone', () => {
+  it('renders the field with the help text for the primary slot only until B is on', () => {
+    renderSection();
+    expect(screen.getAllByLabelText('Daily limit resets in').length).toBe(1);
+    const tzInput = screen.getByLabelText('Daily limit resets in') as HTMLInputElement;
+    expect(tzInput.value).toBe('UTC');
+    const help = screen.getByText('Resets at midnight in the chosen timezone.');
+    expect(tzInput.getAttribute('aria-describedby')).toBe(help.id);
+  });
+
+  it('renders a second field for the secondary slot with its own value', () => {
+    renderSection({
+      secondaryProviderEnabled: true,
+      providerRequestsPerDayResetTimezone: 'Europe/Paris',
+      secondaryProviderRequestsPerDayResetTimezone: 'Asia/Tokyo',
+    });
+    const fields = screen.getAllByLabelText('Daily limit resets in');
+    expect(fields.map((f) => (f as HTMLInputElement).value)).toEqual(['Europe/Paris', 'Asia/Tokyo']);
+  });
+
+  it('reports a pick through the matching change handler', async () => {
+    const onPrimary = vi.fn();
+    const onSecondary = vi.fn();
+    renderSection({
+      secondaryProviderEnabled: true,
+      onProviderRequestsPerDayResetTimezoneChange: onPrimary,
+      onSecondaryProviderRequestsPerDayResetTimezoneChange: onSecondary,
+    });
+    const [primary, secondary] = screen.getAllByLabelText('Daily limit resets in');
+    await userEvent.click(primary);
+    await userEvent.type(primary, 'los angeles{Enter}');
+    expect(onPrimary).toHaveBeenCalledWith('America/Los_Angeles');
+    await userEvent.click(secondary);
+    await userEvent.type(secondary, 'tokyo{Enter}');
+    expect(onSecondary).toHaveBeenCalledWith('Asia/Tokyo');
   });
 });
 

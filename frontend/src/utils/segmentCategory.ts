@@ -91,6 +91,41 @@ export const SEGMENT_ACTION_LABELS: Record<SegmentAction, string> = {
 
 export const DEFAULT_SEGMENT_ACTION: SegmentAction = 'remove';
 
+// Override rows for markers whose category resolves to keep or mark. Mirrors
+// SEGMENT_OVERRIDE_KEYS / SEGMENT_OVERRIDE_ACTIONS in src/config.py.
+export type SegmentOverrideKey = 'known_pattern' | 'inserted_ad';
+
+export const SEGMENT_OVERRIDE_KEYS: SegmentOverrideKey[] = ['known_pattern', 'inserted_ad'];
+
+export const SEGMENT_OVERRIDE_LABELS: Record<SegmentOverrideKey, string> = {
+  known_pattern: 'Known ad patterns',
+  inserted_ad: 'Inserted ads',
+};
+
+export const SEGMENT_OVERRIDE_DESCRIPTIONS: Record<SegmentOverrideKey, string> = {
+  known_pattern: 'Matches of patterns you created or confirmed, and AdSieve patterns',
+  inserted_ad: 'Audio that differs between two downloads of the episode',
+};
+
+// 'category' leaves the marker's category action in place.
+export type SegmentOverrideAction = 'category' | SegmentAction;
+
+export const SEGMENT_OVERRIDE_ACTIONS: SegmentOverrideAction[] = ['category', 'remove', 'beep', 'mark', 'keep'];
+
+export const SEGMENT_OVERRIDE_ACTION_LABELS: Record<SegmentOverrideAction, string> = {
+  category: 'Category',
+  ...SEGMENT_ACTION_LABELS,
+};
+
+export const SEGMENT_OVERRIDE_ACTION_ARIA_LABELS: Partial<Record<SegmentOverrideAction, string>> = {
+  category: 'Use category action',
+};
+
+export const DEFAULT_SEGMENT_OVERRIDE_ACTIONS: Record<SegmentOverrideKey, SegmentOverrideAction> = {
+  known_pattern: 'remove',
+  inserted_ad: 'remove',
+};
+
 // Mirrors is_keep_like in src/config.py: mark behaves like keep everywhere
 // audio is concerned, differing only in whether it gets a chapter.
 export function isKeepLike(action?: string | null): boolean {
@@ -111,9 +146,9 @@ export function resolveCategoryAction(
 
 // True when the category's current action for the feed leaves the marker in
 // the audio, so a confirm or reject verdict would not change it: a recut sorts
-// markers by their category's action before it reads any verdict. A pattern
-// or a differential cuts a marker whatever its category says and stamps it
-// remove or beep, so that stamp wins until the category is changed.
+// markers by their category's action before it reads any verdict. An override
+// row (Known ad patterns, Inserted ads) can cut a marker its category keeps and
+// stamps it remove or beep, so that stamp wins until the category is changed.
 export function isKeptByCategory(
   category: string | null | undefined,
   actionApplied: string | null | undefined,

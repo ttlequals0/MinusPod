@@ -374,13 +374,25 @@ interface DeleteFeedResult {
   pending: boolean;
 }
 
-export async function deleteFeed(slug: string): Promise<DeleteFeedResult> {
+// A 202 means the delete is waiting for a running job to cancel first.
+async function deleteReportingPending<T>(path: string): Promise<{ result: T; pending: boolean }> {
   let status = 0;
-  const result = await apiRequest<{ message: string; slug: string }>(`/feeds/${slug}`, {
+  const result = await apiRequest<T>(path, {
     method: 'DELETE',
     onResponse: (responseStatus) => { status = responseStatus; },
   });
-  return { ...result, pending: status === 202 };
+  return { result, pending: status === 202 };
+}
+
+export async function deleteFeed(slug: string): Promise<DeleteFeedResult> {
+  const { result, pending } = await deleteReportingPending<{ message: string; slug: string }>(`/feeds/${slug}`);
+  return { ...result, pending };
+}
+
+// Hard-deletes a local or one-offs episode; pending means a running job is being cancelled first.
+export async function deleteFeedEpisode(slug: string, episodeId: string): Promise<{ pending: boolean }> {
+  const { pending } = await deleteReportingPending<unknown>(`/feeds/${slug}/episodes/${episodeId}`);
+  return { pending };
 }
 
 export async function getFeedProblems(): Promise<FeedProblemsResponse> {
@@ -492,17 +504,19 @@ type FeedPatchKey =
   | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
-  | 'segmentCategoryActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'
+  | 'segmentCategoryActions' | 'segmentOverrideActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'
   | 'transcriptDifferential';
 
 // title and p20: local feeds only (the backend rejects them on a subscribed feed); author, explicit and
 // categories also work on YouTube feeds. null clears a stored value; undefined drops the key from the JSON
 // body and the old value survives. processingMode conflicts with detectionMode/skipAdDetection/passthroughEnabled,
-// and cue-only fields need cue_only. segmentCategoryActions replaces the stored map (null clears every override).
+// and cue-only fields need cue_only. segmentCategoryActions and segmentOverrideActions replace the stored map
+// (null clears every override).
 export type UpdateFeedPayload = Partial<Pick<Feed, FeedPatchKey>> & {
   author?: string | null;
   explicit?: boolean;
   categories?: string[] | null;
+  prefixTitlesWithChannel?: boolean;
 };
 
 export interface Network {

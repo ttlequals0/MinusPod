@@ -519,6 +519,14 @@ def resolve_review_route(*, review_provider_setting: str | None,
                  account_id=account_identity(provider, base_url))
 
 
+def try_resolve_route(phase: str) -> Route | None:
+    """resolve_route, or None while the phase has no model configured."""
+    try:
+        return resolve_route(phase)
+    except ModelNotConfiguredError:
+        return None
+
+
 def resolve_route(phase: str, *, pass_model: str | None = None,
                    pass_provider: str | None = None,
                    pass_base_url: str | None = None,

@@ -58,15 +58,15 @@ function Login() {
         navigate(takeLoginRedirect(), { replace: true });
         return;
       } catch {
-        setError('Login failed. Please try again.');
+        setError('Could not sign in. Try again.');
       }
     } else if (result.kind === 'rateLimited') {
       setError(`Too many sign-in attempts. Try again in ${formatLockoutWait(result.retryAfterSeconds)}.`);
     } else if (result.kind === 'invalid') {
-      setError('Invalid password');
+      setError('Invalid password.');
       setPassword('');
     } else {
-      setError('Login failed. Please try again.');
+      setError('Could not sign in. Try again.');
     }
     setIsSubmitting(false);
   };
@@ -108,7 +108,7 @@ function Login() {
               disabled={isSubmitting || !password}
               className={btnCardPrimary}
             >
-              {isSubmitting ? 'Signing in...' : 'Sign In'}
+              {isSubmitting ? 'Signing in...' : 'Sign in'}
             </button>
           </form>
     </SetupShell>

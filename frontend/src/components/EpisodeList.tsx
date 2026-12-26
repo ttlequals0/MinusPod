@@ -22,10 +22,12 @@ interface EpisodeListProps {
   onToggle?: (id: string, shiftKey: boolean) => void;
   onSelectAll?: (checked: boolean) => void;
   renderActions?: (episode: Episode) => ReactNode;
+  // One-offs rows show the channel name under the title.
+  showAuthor?: boolean;
 }
 
 function EpisodeList({
-  episodes, feedSlug, feedArtworkUrl, selectedIds, onToggle, onSelectAll, renderActions,
+  episodes, feedSlug, feedArtworkUrl, selectedIds, onToggle, onSelectAll, renderActions, showAuthor,
 }: EpisodeListProps) {
   if (episodes.length === 0) {
     return (
@@ -60,6 +62,7 @@ function EpisodeList({
           selected={selectedIds?.has(episode.id) ?? false}
           onToggle={onToggle}
           renderActions={renderActions}
+          showAuthor={showAuthor}
         />
       ))}
     </div>
@@ -73,6 +76,7 @@ function EpisodeRow({
   selected,
   onToggle,
   renderActions,
+  showAuthor,
 }: {
   episode: Episode;
   feedSlug: string;
@@ -82,6 +86,7 @@ function EpisodeRow({
   // Optional per-row control (e.g. a process/reprocess menu) rendered outside
   // the episode Link so it never nests an interactive element inside an <a>.
   renderActions?: (episode: Episode) => ReactNode;
+  showAuthor?: boolean;
 }) {
   // Rows of the recents feed belong to another feed; link there.
   const rowSlug = episode.feedSlug ?? feedSlug;
@@ -102,24 +107,20 @@ function EpisodeRow({
   return (
     <div className="relative flex sm:items-stretch bg-card rounded-lg border border-border hover:border-primary/50 transition-colors">
       {onToggle && canSelect && (
-        // 44x44 tap zone (iOS HIG minimum); visible checkbox centered inside.
-        // onClick + onTouchEnd both stopPropagation so the underlying Link
-        // doesn't fire when a finger lands slightly off the 16px control.
-        <button
-          type="button"
-          aria-label={selected ? 'Deselect episode' : 'Select episode'}
-          onClick={(e) => { e.stopPropagation(); e.preventDefault(); onToggle(episode.id, e.shiftKey); }}
+        // 44x44 tap zone (iOS HIG minimum); Checkbox overlays its input across the full box.
+        <div
+          onClick={(e) => { e.stopPropagation(); }}
           onTouchEnd={(e) => { e.stopPropagation(); }}
-          className={`absolute top-0 left-0 z-10 h-11 w-11 flex items-center justify-center ${focusRing}`}
+          className="absolute top-0 left-0 z-10 h-11 w-11 flex items-center justify-center"
         >
           <Checkbox
             id={`select-${episode.id}`}
-            className="pointer-events-none"
+            className="h-full w-full justify-center"
             ariaLabel={selected ? `Deselect ${episode.title}` : `Select ${episode.title}`}
             checked={selected}
-            onChange={() => {}}
+            onChange={(_, meta) => onToggle(episode.id, meta?.shiftKey === true)}
           />
-        </button>
+        </div>
       )}
       <Link
         to={`/feeds/${rowSlug}/episodes/${episode.id}`}
@@ -135,6 +136,9 @@ function EpisodeRow({
         <div className="flex-1 min-w-0">
           <h3 className="font-medium text-foreground line-clamp-2 sm:truncate">{episode.title}</h3>
           {sbLabel && <p className="text-xs text-muted-foreground">{sbLabel}</p>}
+          {showAuthor && episode.author && (
+            <p className="text-xs text-muted-foreground truncate">{episode.author}</p>
+          )}
           {episode.feedTitle && (
             <p className="text-xs text-muted-foreground truncate">{episode.feedTitle}</p>
           )}

@@ -36,7 +36,7 @@ from config import (
     FEED_REFRESH_FAILURE_ALERT_THRESHOLD,
     PODPING_HOST_ACTIVE_DAYS,
     VALID_CHAPTERS_MODES, SETTING_CONSTRAINTS,
-    SEGMENT_CATEGORIES, SEGMENT_ACTIONS,
+    SEGMENT_CATEGORIES, SEGMENT_ACTIONS, segment_override_actions_error,
     differential_fetch_effective,
     apply_ad_chapter_compat, ad_chapter_compat_view,
     resolve_differential_fetch_mode, resolve_show_notes_chapters,
@@ -71,8 +71,9 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, display_dai_platform, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
-                               is_recents_feed, is_youtube_feed, recents_cutoff)
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+                               is_oneoffs_feed, is_recents_feed, oneoffs_title_prefix_enabled,
+                               owns_episode_rows, bulk_delete_removes_episodes, is_youtube_feed, recents_cutoff)
 import local_feed_builder
 import recents_feed
 from youtube import settings as yt_settings, urls as yt_urls
@@ -507,6 +508,22 @@ def _normalize_segment_category_actions(value):
     return json.dumps(value), None
 
 
+def _normalize_segment_override_actions(value):
+    """Validate a per-feed segmentOverrideActions override.
+
+    None clears it (stored NULL). Keys must be known override rows and values known override
+    actions; the partial map is stored as-is and unset rows fall through to the global setting.
+    """
+    if value is None:
+        return None, None
+    if not isinstance(value, dict):
+        return None, 'segmentOverrideActions must be an object or null'
+    issue = segment_override_actions_error(value)
+    if issue:
+        return None, f'segmentOverrideActions: {issue}'
+    return json.dumps(value), None
+
+
 def _deserialize_json_map(raw):
     """Nullable JSON object column back to a dict, or None if unset/unparsable."""
     if not raw:
@@ -923,6 +940,10 @@ logger = logging.getLogger('podcast.api')
 
 # ========== Feed Endpoints ==========
 
+def _reserved_slug_text(slug):
+    return f'"{slug}" is reserved for the {slug} feed'
+
+
 def _public_feed_url(slug, key):
     """Subscribable feed URL, carrying ?key= while feed auth is enabled."""
     return modified_feed_url(served_base_url(allow_loopback=False), slug, key)
@@ -935,6 +956,8 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
     return {
         'slug': podcast['slug'],
         'feedType': podcast.get('feed_type', 'subscribed'),
+        'ownsEpisodeRows': owns_episode_rows(podcast),
+        'bulkDeleteRemovesEpisodes': bulk_delete_removes_episodes(podcast),
         'audiobookshelfSyncExcluded': bool(podcast.get('abs_sync_excluded')),
         'title': podcast['title'] or podcast['slug'],
         'titleOverride': podcast.get('title_override'),
@@ -980,6 +1003,8 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'maxDurationSeconds': podcast.get('max_duration_seconds'),
         'segmentCategoryActions': _deserialize_json_map(
             podcast.get('segment_category_actions')),
+        'segmentOverrideActions': _deserialize_json_map(
+            podcast.get('segment_override_actions')),
         'processingMode': resolve_feed_processing_mode(podcast),
         'cueOnlySafety': podcast.get('cue_only_safety'),
         **_cue_override_fields(podcast),
@@ -999,6 +1024,7 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'retentionDaysOverride': podcast.get('retention_days_override'),
         'keepOriginalAudioOverride': _deserialize_nullable_bool(podcast.get('keep_original_audio_override')),
         'youtubeSourceKind': podcast.get('youtube_source_kind'),
+        'prefixTitlesWithChannel': oneoffs_title_prefix_enabled(podcast) if is_oneoffs_feed(podcast) else None,
         'youtubeSourceId': podcast.get('youtube_source_id'),
         'youtubeSourceUrl': youtube_source_link(podcast) if is_youtube_feed(podcast) else None,
         'youtubeIncludeShorts': _deserialize_nullable_bool(podcast.get('youtube_include_shorts')),
@@ -1095,7 +1121,7 @@ def get_feeds_export_list(db) -> list[dict]:
     """All feeds with override fields, unpaginated, for GET /system/config-export."""
     feed_auth_key = get_feed_auth_key(db)
     podping = _podping_context(db)
-    global_actions = resolve_segment_category_actions_map(db.get_setting('segment_category_actions'))
+    global_actions = db.resolve_global_segment_actions()
     dormant_days = resolve_dormant_feed_days(db)
     feeds = []
     for podcast in db.get_all_podcasts():
@@ -1155,6 +1181,7 @@ def _episode_summary_json(ep, *, slug, is_local, storage, job_states,
     return {
         'id': base['id'],
         'title': base['title'],
+        'author': base['author'],
         'published': base['published'],
         'createdAt': base['createdAt'],
         'processedAt': base['processedAt'],
@@ -1248,7 +1275,7 @@ def list_feeds():
 
     feed_auth_key = get_feed_auth_key(db)
     podping = _podping_context(db)
-    global_actions = resolve_segment_category_actions_map(db.get_setting('segment_category_actions'))
+    global_actions = db.resolve_global_segment_actions()
 
     include_latest = request.args.get('includeLatestEpisodes', '').lower() == 'true'
     episodes_per_feed = min(
@@ -1347,8 +1374,8 @@ def _add_local_feed(data, db):
             400,
         )
 
-    if slug == RECENTS_SLUG:
-        return error_response(f'"{RECENTS_SLUG}" is reserved for the recents feed', 400)
+    if slug in BUILTIN_FEED_SLUGS:
+        return error_response(_reserved_slug_text(slug), 400)
     existing = db.get_podcast_row(slug)
     if existing:
         return error_response(f'Feed with slug "{slug}" already exists', 409)
@@ -1426,6 +1453,10 @@ def _add_local_feed(data, db):
         return error_response('Failed to add local feed', 500)
 
 
+def youtube_channel_json(feed_url):
+    return json.dumps({'medium': 'podcast', 'locked': 'yes', 'guid': compute_feed_guid(feed_url)})
+
+
 def _add_youtube_feed(data, db):
     """Create a YouTube playlist, channel or video feed; its first listing runs in the background after the response."""
     if not youtube_enabled(db):
@@ -1444,7 +1475,7 @@ def _add_youtube_feed(data, db):
         return error_response('title is required', 400)
     title = title.strip()
     slug = (data.get('slug') or '').strip() or make_slug(title)
-    if not slug or not is_valid_slug(slug) or slug == RECENTS_SLUG:
+    if not slug or not is_valid_slug(slug) or slug in BUILTIN_FEED_SLUGS:
         return error_response(f'Invalid slug "{slug}"', 400)
     if db.get_podcast_row(slug):
         return error_response(f'Feed with slug "{slug}" already exists', 409)
@@ -1475,9 +1506,8 @@ def _add_youtube_feed(data, db):
     try:
         feed_auth_key = get_feed_auth_key(db)
         feed_url = _public_feed_url(slug, feed_auth_key)
-        channel_json = {'medium': 'podcast', 'locked': 'yes', 'guid': compute_feed_guid(feed_url)}
         updates = {'youtube_source_kind': kind, 'youtube_source_id': source_id,
-                   'youtube_include_shorts': include_shorts, 'p20_channel_json': json.dumps(channel_json)}
+                   'youtube_include_shorts': include_shorts, 'p20_channel_json': youtube_channel_json(feed_url)}
         if description is not None:
             updates['description'] = description
         if author and author.strip():
@@ -1516,21 +1546,27 @@ def _add_youtube_feed(data, db):
 def add_feed():
     """Add a new podcast feed (OPML bulk import has its own endpoint and limiter)."""
     data = request.get_json()
+    if not isinstance(data, dict):
+        return error_response('Expected a JSON object', 400)
+    if data.get('slug') is not None and not isinstance(data['slug'], str):
+        return error_response('slug must be a string', 400)
 
-    if data and data.get('feedType') in ('recents', 'local') and 'processingMode' in data:
+    if data.get('feedType') in ('recents', 'local') and 'processingMode' in data:
         return error_response(
             'processingMode applies to subscribed and YouTube feeds only', 400)
-    if data and data.get('feedType') == 'recents':
+    if data.get('feedType') == 'recents':
         return _add_recents_feed(data, get_database())
-    if data and data.get('feedType') == 'local':
+    if data.get('feedType') == 'local':
         return _add_local_feed(data, get_database())
-    if data and data.get('feedType') == 'youtube':
+    if data.get('feedType') == 'youtube':
         return _add_youtube_feed(data, get_database())
 
     if not data or 'sourceUrl' not in data:
         logger.warning("Missing sourceUrl in POST /feeds request")
         return error_response('sourceUrl is required', 400)
 
+    if not isinstance(data['sourceUrl'], str):
+        return error_response('sourceUrl must be a string', 400)
     source_url = data['sourceUrl'].strip()
     if not source_url:
         return error_response('sourceUrl cannot be empty', 400)
@@ -1549,7 +1585,7 @@ def add_feed():
         return error_response(ssrf_reject_text(e, 'feed URL'), 400)
 
     # Generate slug from podcast name or use provided slug
-    slug = data.get('slug', '').strip()
+    slug = (data.get('slug') or '').strip()
     if not slug:
         parser, feed_content = _fetch_feed_content(
             source_url, podcast={'feed_user_agent_override': feed_ua_override})
@@ -1583,8 +1619,8 @@ def add_feed():
             '(max 200 chars), not a reserved word.',
             400,
         )
-    if slug == RECENTS_SLUG:
-        return error_response(f'"{RECENTS_SLUG}" is reserved for the recents feed', 400)
+    if slug in BUILTIN_FEED_SLUGS:
+        return error_response(_reserved_slug_text(slug), 400)
 
     db = get_database()
 
@@ -1804,8 +1840,8 @@ def import_opml():
         if not slug:
             failed.append({'url': source_url, 'error': 'Could not generate slug'})
             continue
-        if slug == RECENTS_SLUG:
-            failed.append({'url': source_url, 'error': f'"{RECENTS_SLUG}" is reserved for the recents feed'})
+        if slug in BUILTIN_FEED_SLUGS:
+            failed.append({'url': source_url, 'error': _reserved_slug_text(slug)})
             continue
 
         # Check if slug already exists
@@ -2137,6 +2173,13 @@ def update_feed(slug):
     if yt_error:
         return error_response(yt_error, 400)
 
+    if 'prefixTitlesWithChannel' in data:
+        if not is_oneoffs_feed(podcast):
+            return error_response('prefixTitlesWithChannel is only editable on the one-offs feed', 400)
+        if not isinstance(data['prefixTitlesWithChannel'], bool):
+            return error_response('prefixTitlesWithChannel must be a boolean', 400)
+        updates['title_prefix_author'] = int(data['prefixTitlesWithChannel'])
+
     if 'title' in data:
         title_val = data['title']
         if not isinstance(title_val, str) or not title_val.strip():
@@ -2384,6 +2427,13 @@ def update_feed(slug):
             return error_response(actions_err, 400)
         updates['segment_category_actions'] = actions_val
 
+    if 'segmentOverrideActions' in data:
+        overrides_val, overrides_err = _normalize_segment_override_actions(
+            data['segmentOverrideActions'])
+        if overrides_err:
+            return error_response(overrides_err, 400)
+        updates['segment_override_actions'] = overrides_val
+
     # Compatibility fields (spec 1.4): translate against whatever override
     # this request is about to store (the segmentCategoryActions write
     # above if present, else the feed's current override).
@@ -2551,6 +2601,7 @@ def update_feed(slug):
                 or 'title' in updates or 'author' in updates
                 or 'explicit' in updates or 'categories' in updates
                 or 'p20_channel_json' in updates or 'description' in updates
+                or 'title_prefix_author' in updates
                 or 'chapters_in_notes' in updates
                 or 'review_links_in_notes' in updates
                 or 'processing_summary_in_notes' in updates)):

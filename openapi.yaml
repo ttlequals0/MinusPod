@@ -77,7 +77,7 @@ tags:
       edits, and bulk directory/upload import (#625)
   - name: YouTube
     description: >-
-      YouTube playlist and channel feeds: source preview, Data API key test,
+      YouTube channels, playlists, videos and One-offs. Includes source previews, the Data API key test,
       cookies, and yt-dlp updates. Global settings live under Settings.
   - name: Failover
     description: >-
@@ -663,26 +663,23 @@ paths:
                   example: https://feeds.example.com/podcast.xml
                 slug:
                   type: string
-                  description: Optional custom slug (auto-generated if not provided). Immutable once the feed is created.
+                  description: Optional permanent address. MinusPod generates one if omitted. The names recents and one-offs are reserved.
                   example: my-podcast
                 feedType:
                   type: string
                   enum: [subscribed, local, recents, youtube]
                   default: subscribed
                   description: >-
-                    "local" creates an archive-import feed with no upstream
-                    RSS: title is required, sourceUrl is ignored, and no
-                    fetch happens. "youtube" creates a feed from a YouTube
-                    playlist or channel: sourceKind, sourceId and title are
-                    required, sourceUrl is ignored, and the first listing runs
-                    before the response. Omit or "subscribed" for a normal feed.
+                    Local feeds require a title. YouTube feeds require sourceKind, sourceId
+                    and title. Both ignore sourceUrl. The first YouTube listing runs in the
+                    background. To add a video to One-offs, use POST /youtube/one-offs.
                 sourceKind:
                   type: string
-                  enum: [playlist, channel]
+                  enum: [playlist, channel, video]
                   description: YouTube feeds only. Kind of the source.
                 sourceId:
                   type: string
-                  description: YouTube feeds only. Canonical playlist id or channel id, as returned by the preview.
+                  description: YouTube playlist, channel or video ID from the preview.
                   example: UCxxxxxxxxxxxxxxxxxxxxxx
                 artworkUrl:
                   type: string
@@ -700,15 +697,15 @@ paths:
                   description: Per-feed auto-process override applied at creation. Null inherits the global setting.
                 title:
                   type: string
-                  description: Feed title. Required and editable when feedType is "local"; ignored for a subscribed feed, which takes its title from the upstream RSS on refresh.
+                  description: Required for local and YouTube feeds. Subscribed feeds use the upstream title.
                 description:
                   type: string
-                  description: Feed description. Local feeds only; ignored for a subscribed feed.
+                  description: Description for local and YouTube feeds.
                 author:
                   type:
                     - string
                     - 'null'
-                  description: itunes:author. Local feeds only.
+                  description: itunes:author for local and YouTube feeds.
                 explicit:
                   type:
                     - boolean
@@ -1604,6 +1601,9 @@ paths:
                   minimum: 5
                   maximum: 1440
                   description: YouTube feeds only. Minutes between SponsorBlock lookup attempts. Null follows the global setting.
+                prefixTitlesWithChannel:
+                  type: boolean
+                  description: One-offs feed only; 400 on any other feed. Start each served episode title with its channel name.
                 ytLlmFallbackOverride:
                   type: [boolean, 'null']
                   description: YouTube feeds only. Run LLM detection when SponsorBlock has no data. Null follows the global setting.
@@ -1633,6 +1633,19 @@ paths:
                     type: string
                     enum: [remove, beep, keep, mark]
                   description: Per-feed segment-category action overrides (issue #565). A partial map; only the listed categories override the resolved global default, unlisted categories still inherit. The stored map is replaced outright by each PATCH, not merged, so send the full set of overrides you want kept. Null clears every override back to inherit.
+                segmentOverrideActions:
+                  type:
+                    - object
+                    - 'null'
+                  properties:
+                    known_pattern:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                    inserted_ad:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                  additionalProperties: false
+                  description: Per-feed segment action override rows. known_pattern applies to a defined-pattern match and inserted_ad to a marker overlapping a measured cross-fetch differential region, both only when the marker's category resolves to keep or mark. category leaves the category's action. A partial map; an unlisted row inherits the global segmentOverrideActions. Replaced outright by each PATCH; null clears every override back to inherit.
                 detectShowSegments:
                   type:
                     - boolean
@@ -2329,12 +2342,10 @@ paths:
     delete:
       tags:
         - LocalFeeds
-      summary: Delete a local episode
+      summary: Delete a local or One-offs episode
       description: >-
-        Local feeds only. Hard-deletes the row and its files. Unlike a
-        subscribed feed's episode delete, there is no upstream to
-        rediscover it from, so it is not reset to 'discovered' for a
-        future refresh to pick back up.
+        Permanently deletes the episode and its files. If work is still in progress,
+        retry after the upload or processing stops.
       operationId: deleteLocalEpisode
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -2352,15 +2363,26 @@ paths:
                   episodeId:
                     type: string
         '400':
-          description: Not a local feed
+          description: Not a local feed or the one-offs feed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          description: Episode is currently processing; cancel it first
+        '202':
+          description: Deletion pending. Retry when the episode is idle.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  episodeId:
+                    type: string
+        '503':
+          description: Could not request cancellation. The episode remains in the feed.
           content:
             application/json:
               schema:
@@ -2852,7 +2874,9 @@ paths:
         the saved transcript until fresh transcription begins.
         Supports five modes:
         - `reprocess` (default): Uses learned patterns from the pattern database plus AI analysis
-        - `full`: Skips the pattern database entirely for a fresh AI-only analysis
+        - `full`: Skips the pattern database entirely for a fresh AI-only analysis.
+          Always transcribes the audio: YouTube captions and a publisher
+          transcript are not used as the transcript, whatever the feed settings say.
         - `llm`: Re-runs ad detection and re-cut using the SAVED transcript,
           skipping re-transcription. Returns 400 if no Whisper transcript is
           saved; a publisher transcript does not count, so use `full` instead.
@@ -3476,6 +3500,8 @@ paths:
       description: |
         Legacy URL for the mode-aware reprocess endpoint. Accepts the same modes
         as `/episodes/{slug}/{episode_id}/reprocess`; the default is `reprocess`.
+        A `full` reprocess always transcribes the audio and does not use YouTube
+        captions or a publisher transcript.
         On a pass-through feed the episode is processed, not relayed again.
       operationId: reprocessEpisodeLegacy
       parameters:
@@ -7235,9 +7261,8 @@ paths:
         - YouTube
       summary: Preview a YouTube source
       description: >-
-        Resolves a playlist, channel or handle URL and returns its identity plus podcast
-        directory matches that may offer the same show as an RSS feed. Returns enabled false
-        with no lookup when YouTube feeds are disabled.
+        Looks up a playlist, channel, handle or video and matching RSS feeds.
+        If YouTube feeds are off, returns enabled false without a lookup.
       operationId: previewYoutubeSource
       requestBody:
         required: true
@@ -7260,6 +7285,9 @@ paths:
                 properties:
                   enabled:
                     type: boolean
+                  videoId:
+                    type: [string, 'null']
+                    description: Video ID for a watch link with a playlist. The source describes the playlist.
                   source:
                     type:
                       - object
@@ -7267,7 +7295,7 @@ paths:
                     properties:
                       kind:
                         type: string
-                        enum: [playlist, channel]
+                        enum: [playlist, channel, video]
                       id:
                         type: string
                       title:
@@ -7296,9 +7324,81 @@ paths:
                         artworkUrl:
                           type: string
         '400':
-          description: Not a YouTube playlist or channel URL
+          description: Invalid YouTube playlist, channel or video URL
         '404':
           description: Source not found or private
+        '502':
+          description: The lookup failed upstream
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /youtube/one-offs:
+    post:
+      tags:
+        - YouTube
+      summary: Add a single YouTube video to the one-offs feed
+      description: >-
+        Looks up one video link and adds it as an episode of the built-in one-offs feed,
+        creating the feed on first use. The title is used only when the feed is created.
+        The episode is scheduled for processing regardless of the feed's auto-process setting.
+        A watch link that also carries a playlist adds the video, not the playlist. Returns
+        enabled false with no lookup when YouTube feeds are disabled.
+      operationId: addYoutubeOneOff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  example: https://youtu.be/aaaaaaaaaaa
+                title:
+                  type: string
+                  description: Name for the one-offs feed. Used only when this call creates it.
+      responses:
+        '200':
+          description: The video was already in the feed, or YouTube feeds are disabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                    description: Present and false only when YouTube feeds are disabled.
+                  created:
+                    type: boolean
+                  feedSlug:
+                    type: string
+                  feedCreated:
+                    type: boolean
+                  episode:
+                    oneOf:
+                      - $ref: '#/components/schemas/EpisodeSummary'
+                      - type: 'null'
+        '201':
+          description: The episode was added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created:
+                    type: boolean
+                  feedSlug:
+                    type: string
+                  feedCreated:
+                    type: boolean
+                  episode:
+                    $ref: '#/components/schemas/EpisodeSummary'
+        '400':
+          description: Not a single YouTube video link
+        '404':
+          description: Video not found or private
+        '409':
+          description: The video is live or upcoming, or another feed already uses the one-offs address
         '502':
           description: The lookup failed upstream
         '429':
@@ -9710,6 +9810,24 @@ paths:
                     enum: [remove, beep, keep, mark]
                   description: Partial global segment-category action map (issue #565). Merged over the stored global map; a category omitted here keeps its current global action. Every category defaults to remove.
                   example: {sponsor: remove, cross_promo: keep, self_promo: beep}
+                segmentOverrideActions:
+                  type: object
+                  properties:
+                    known_pattern:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                    inserted_ad:
+                      type: string
+                      enum: [category, remove, beep, mark, keep]
+                  additionalProperties: false
+                  description: >-
+                    Partial global segment action override rows, merged over the
+                    stored rows. known_pattern is what happens to a
+                    defined-pattern match, inserted_ad to a marker overlapping a
+                    measured cross-fetch differential region, both only when the
+                    marker's category resolves to keep or mark. category leaves
+                    the category's own action. Both default to remove.
+                  example: {known_pattern: mark, inserted_ad: remove}
                 communitySyncCategories:
                   type: array
                   items:
@@ -10106,7 +10224,7 @@ paths:
                 providerRequestsPerDay:
                   type: integer
                   minimum: 0
-                  description: Manual requests-per-day cap for the primary provider account. 0 means unlimited.
+                  description: Daily limit for the primary account. Counts active calls, successes and failures with output. 0 means unlimited.
                   example: 20
                 secondaryProviderRequestsPerMin:
                   type: integer
@@ -10116,28 +10234,29 @@ paths:
                 secondaryProviderRequestsPerDay:
                   type: integer
                   minimum: 0
-                  description: Manual requests-per-day cap for the secondary provider account. 0 means unlimited.
+                  description: Daily limit for the secondary account. Counts active calls, successes and failures with output. 0 means unlimited.
                   example: 20
+                providerRequestsPerDayResetTimezone:
+                  type: string
+                  description: Primary account reset timezone (IANA name). The daily limit resets at local midnight. Defaults to UTC. An unknown name is a 400.
+                  example: America/Los_Angeles
+                secondaryProviderRequestsPerDayResetTimezone:
+                  type: string
+                  description: Secondary account reset timezone (IANA name). The daily limit resets at local midnight. Defaults to UTC. An unknown name is a 400.
+                  example: America/Los_Angeles
                 providerTokensPerMin:
                   type: integer
                   minimum: 0
                   description: >-
-                    Manual tokens-per-minute cap for the primary provider account. 0 means
-                    unlimited. Reservation-based, not recorded-usage-based: each dispatch
-                    reserves an estimate (prompt tokens plus max_tokens) before the request
-                    goes out and reconciles to actual usage when the call finishes, so a
-                    single large request cannot cross the cap unseen. The cost is that an
-                    over-estimated call holds more of the window than it spends until it
-                    completes.
+                    Token limit for the primary account over 60 seconds. Active calls use
+                    estimates until usage arrives. A call can exceed the limit. 0 means unlimited.
                   example: 250000
                 secondaryProviderTokensPerMin:
                   type: integer
                   minimum: 0
                   description: >-
-                    Manual tokens-per-minute cap for the secondary provider account. 0 means
-                    unlimited. Reservation-based in the same way as providerTokensPerMin: an
-                    estimate is reserved at dispatch and reconciled to actual usage on
-                    completion.
+                    Token limit for the secondary account over 60 seconds. Active calls use
+                    estimates until usage arrives. A call can exceed the limit. 0 means unlimited.
                   example: 250000
                 providerBEnabled:
                   type: boolean
@@ -10160,6 +10279,9 @@ paths:
                   type: integer
                   minimum: 0
                   description: Alias of secondaryProviderRequestsPerDay.
+                providerBRequestsPerDayResetTimezone:
+                  type: string
+                  description: Alias of secondaryProviderRequestsPerDayResetTimezone.
                 providerBTokensPerMin:
                   type: integer
                   minimum: 0
@@ -10455,12 +10577,11 @@ paths:
                   example: 120
                 daiDifferentialOverridesKeep:
                   type: boolean
+                  deprecated: true
                   description: >-
-                    A marker overlapping a measured differential region is cut
-                    even when segmentCategoryActions maps its category to
-                    keep. Audio that differs between two fetches of the same
-                    enclosure was inserted, whatever the category says
-                    (default true).
+                    Deprecated. Sets segmentOverrideActions.inserted_ad: false
+                    to category, true to remove only when the row is category. An inserted_ad sent in
+                    segmentOverrideActions in the same request wins.
                 spliceVetoEnabled:
                   type: boolean
                   description: >-
@@ -10607,7 +10728,7 @@ paths:
       description: >-
         Sends three tiny generated clips to the model the reviewer would use now, each silent or
         one short tone, and checks that it names each one correctly. Every run includes at least
-        one silent and one tone clip. A heard, rejected or deaf result is stored for 7 days and keyed
+        one silent and one tone clip; a wrong answer starts a second round. A heard or rejected result is stored for 7 days and a deaf result for 1 day, keyed
         by provider, base URL and model; an error result (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) is
         returned but not stored. A provider type with no audio encoder is rejected without a
         network call. The call is billed as normal input on a paid route. Limited to 10 per hour.
@@ -11828,10 +11949,17 @@ paths:
         Downloads payload-free structured diagnostics for an optional UTC ISO
         8601 start/end range. The range is limited to 24 hours. For warnings
         and errors the export includes the static message template as written
-        in the source and the exception class name. It omits logged values,
-        exception text, prompts, transcripts, descriptions, responses,
-        identifiers, secrets, and URLs. Episode ratings and their notes
-        are included for the range. Rate limited to 6/hour.
+        in the source, with a placeholder for each value an f-string message
+        would fill in, and the exception class name. Events can also carry
+        an error class, a failure disposition, a retry count, and, for API
+        requests, the route template, method, status and duration. Events list
+        only failed or slow API requests, while the per-route request
+        summary counts all of them. The export adds a system summary, a setup
+        summary of booleans and provider names, and processing runs without
+        feed or episode identity. It omits logged values, exception text,
+        prompts, transcripts, descriptions, responses, identifiers, secrets,
+        and URLs. Episode ratings and their notes are included for the
+        range. Rate limited to 6/hour.
       operationId: exportDiagnosticLog
       parameters:
         - name: start
@@ -11851,14 +11979,91 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [events, truncated, episodeRatings, start, end, coverage]
+                required: [events, truncated, requests, system, setup, runs, episodeRatings, start, end, coverage]
                 properties:
                   events:
                     type: array
                     items:
                       type: object
+                      properties:
+                        ts: { type: string, format: date-time }
+                        level: { type: string, enum: [INFO, WARNING, ERROR, CRITICAL, OTHER] }
+                        category: { type: string, enum: [api, audio, llm, feed, application, external] }
+                        source: { type: string }
+                        line: { type: integer }
+                        version: { type: string }
+                        message:
+                          type: string
+                          description: Static message template; each value in an f-string message shows as {}.
+                        exception: { type: string, description: Exception class name. }
+                        errorClass: { type: string, description: Class name of the error a failure handler recorded. }
+                        disposition:
+                          type: string
+                          enum: [retry, permanent, auth, rate_limited]
+                          description: What the failure handler decided.
+                        retry: { type: integer, minimum: 0, maximum: 100, description: Retry count after the failure. }
+                        route: { type: string, description: Route template such as /api/v1/feeds/<slug>/episodes. It is never the concrete path. }
+                        method: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }
+                        status: { type: integer, minimum: 100, maximum: 599 }
+                        ms: { type: integer, minimum: 0, maximum: 3600000, description: Request duration in milliseconds. }
                   truncated:
                     type: boolean
+                  requests:
+                    type: array
+                    description: One entry per route and method seen in the range, counting every request, slowest first, at most 200.
+                    items:
+                      type: object
+                      required: [route, method, count, clientErrors, serverErrors, maxMs, slow]
+                      properties:
+                        route: { type: string }
+                        method: { type: string }
+                        count: { type: integer }
+                        clientErrors: { type: integer, description: Requests with a 4xx status. }
+                        serverErrors: { type: integer, description: Requests with a 5xx status. }
+                        maxMs: { type: integer }
+                        slow: { type: integer, description: Requests slower than 1000 ms. }
+                  system:
+                    type: object
+                    properties:
+                      version: { type: string }
+                      exportedAt: { type: string, format: date-time }
+                      platform: { type: string, description: CPU architecture. }
+                      os: { type: string, description: Lowercase operating system name. }
+                      runtime: { type: string, enum: [mac-app, container, other] }
+                      whisperBackend: { type: string }
+                      whisperDevice: { type: string }
+                      whisperModel: { type: string }
+                      gpuName: { type: string }
+                  setup:
+                    type: object
+                    description: Booleans and a provider name only; no URL, key or model name.
+                    properties:
+                      llmProvider:
+                        type: [string, 'null']
+                        enum: [anthropic, openrouter, openai-compatible, ollama, typesafe, systemone-compatible, null]
+                      llmCredentialConfigured: { type: boolean }
+                      detectionModelConfigured: { type: boolean }
+                      verificationModelConfigured: { type: boolean }
+                      chaptersModelConfigured: { type: boolean }
+                      customBaseUrl: { type: boolean }
+                      secondaryProviderEnabled: { type: boolean }
+                      failoverLlmEnabled: { type: boolean }
+                      failoverTranscriptionEnabled: { type: boolean }
+                      youtubeEnabled: { type: boolean }
+                      autoProcessEnabled: { type: boolean }
+                  runs:
+                    type: array
+                    description: Processing runs recorded in the range, newest first, at most 500, without feed or episode identity.
+                    items:
+                      type: object
+                      properties:
+                        finishedAt: { type: string, format: date-time }
+                        status: { type: string, enum: [completed, failed] }
+                        processingSeconds: { type: [number, 'null'] }
+                        audioSeconds: { type: [number, 'null'], description: Original audio length when known. }
+                        adsDetected: { type: [integer, 'null'] }
+                        reprocessNumber: { type: [integer, 'null'] }
+                        feedKind: { type: [string, 'null'], enum: [rss, youtube, one-off, local, null], description: Null for any other feed type. }
                   episodeRatings:
                     type: array
                     description: Episodes rated inside the range, newest first, at most 500.
@@ -13895,6 +14100,12 @@ paths:
         selected episodes even on a pass-through feed, and clear their own
         pass-through flag. `reprocess_llm` skips episodes with no saved Whisper
         transcript, including those that only have a publisher transcript.
+        On the YouTube One-offs feed, `delete` removes the files and the episode
+        rows for every listed episode in one request, whatever its status. An
+        episode that is processing or uploading is listed in `skippedEpisodes`
+        with the reason `Deleting when processing stops`. A processing episode
+        is told to stop, and the server deletes it when its processing or upload
+        ends.
       operationId: bulkEpisodeAction
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -17615,7 +17826,7 @@ components:
           - 'null'
           minimum: 1
           default: null
-          description: Null disables the configured question-count cap.
+          description: Null means no configured question-count cap. A request the provider rejects as too large is split automatically.
         maxRequestBytes:
           type:
           - integer
@@ -19872,11 +20083,20 @@ components:
           description: YouTube feeds only. Whether videos of 180 seconds or less are listed. Null follows the default.
         youtubeSourceKind:
           type: [string, 'null']
-          enum: [playlist, channel, null]
-          description: YouTube feeds only. Kind of the source.
+          enum: [playlist, channel, video, oneoff, null]
+          description: YouTube feeds only. Kind of the source. `oneoff` is the built-in feed that collects pasted single-video links.
         youtubeSourceId:
           type: [string, 'null']
-          description: YouTube feeds only. Playlist id or channel id.
+          description: Playlist, channel or video ID. The built-in feed uses one-offs.
+        prefixTitlesWithChannel:
+          type: [boolean, 'null']
+          description: One-offs feed only. Whether each served episode title starts with its channel name. Null on every other feed.
+        ownsEpisodeRows:
+          type: boolean
+          description: True for a local feed and the One-offs feed. Their episodes are deleted with their files and rows through DELETE on the episode; on other feeds a delete is not offered.
+        bulkDeleteRemovesEpisodes:
+          type: boolean
+          description: True when the bulk `delete` action removes the files and the rows (the One-offs feed). On other feeds it only resets episodes to discovered.
         youtubeSourceUrl:
           type: [string, 'null']
           format: uri
@@ -19889,6 +20109,18 @@ components:
             type: string
             enum: [remove, beep, keep, mark]
           description: Per-feed segment-category action overrides (issue #565). Only the overridden categories are present; a category absent here inherits the global default. Null when the feed has no overrides.
+        segmentOverrideActions:
+          type:
+            - object
+            - 'null'
+          properties:
+            known_pattern:
+              type: string
+              enum: [category, remove, beep, mark, keep]
+            inserted_ad:
+              type: string
+              enum: [category, remove, beep, mark, keep]
+          description: Per-feed segment action override rows. Only the overridden rows are present; an absent row inherits the global segmentOverrideActions. Null when the feed has no overrides.
         detectShowSegments:
           type:
             - boolean
@@ -19937,6 +20169,9 @@ components:
           description: Episode id.
         title:
           type: string
+        author:
+          type: [string, 'null']
+          description: Channel name for a One-offs episode, or null if unavailable.
         published:
           type: string
           format: date-time
@@ -20191,6 +20426,9 @@ components:
         artworkThumbUrl:
           type: [string, 'null']
           description: Same-origin address of the episode's 256 px thumbnail (`/api/v1/feeds/{slug}/episodes/{episode_id}/artwork?size=thumb&v=...`), with the `v` cache-bust token the route needs for 7-day browser caching. Null when the episode has no cover. Lists render this instead of building the address.
+        author:
+          type: [string, 'null']
+          description: Channel name for a One-offs episode, or null if unavailable.
         error:
           type: [string, 'null']
           description: Failure reason from the most recent processing attempt, present when status is failed or permanently_failed
@@ -20362,8 +20600,12 @@ components:
               type:
                 - string
                 - 'null'
-              enum: [whisper, upstream, null]
-              description: Where the transcript came from; null when there is none
+              enum: [whisper, upstream, youtube_captions, null]
+              description: >-
+                Where the transcript came from: whisper (the audio was transcribed),
+                upstream (the publisher's transcript) or youtube_captions (YouTube
+                captions used in place of transcribing); null when there is none.
+                Episodes saved before youtube_captions existed report whisper.
             chaptersRegenerating:
               type: boolean
               description: A chapter regeneration started by regenerate-chapters is still running
@@ -21504,7 +21746,7 @@ components:
       readOnly: true
       description: >-
         Whether the model the reviewer would use now hears audio. `heard` means it named all
-        three probe clips correctly as silent or a tone; `deaf` means at least one answer was wrong; `rejected` means
+        three probe clips correctly as silent or a tone; `deaf` means an answer was wrong in both of two rounds; `rejected` means
         the provider refused the audio part, or the provider type has no audio encoder; `error`
         means the probe could not finish (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) and is not stored;
         `untested` means no fresh result exists for the current provider, base URL and model.
@@ -22779,10 +23021,10 @@ components:
               type: boolean
         daiDifferentialOverridesKeep:
           type: object
+          deprecated: true
           description: >-
-            A marker overlapping a measured differential region is cut even
-            when segmentCategoryActions maps its category to keep
-            (default true).
+            Deprecated. Derived from segmentOverrideActions: true unless
+            inserted_ad is category.
           properties:
             value:
               type: boolean
@@ -23367,6 +23609,26 @@ components:
                 enum: [remove, beep, keep, mark]
             isDefault:
               type: boolean
+        segmentOverrideActions:
+          type: object
+          description: >-
+            Global segment action override rows for markers whose category
+            resolves to keep or mark. known_pattern applies to a
+            defined-pattern match, inserted_ad to a marker overlapping a
+            measured cross-fetch differential region. category leaves the
+            category's own action. Both default to remove.
+          properties:
+            value:
+              type: object
+              properties:
+                known_pattern:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
+                inserted_ad:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
+            isDefault:
+              type: boolean
         communitySyncCategories:
           type: object
           description: |
@@ -23887,7 +24149,7 @@ components:
               type: boolean
         providerRequestsPerDay:
           type: object
-          description: Manual requests-per-day cap for the primary provider account. 0 means unlimited.
+          description: Daily limit for the primary account. Counts active calls, successes and failures with output. 0 means unlimited.
           properties:
             value:
               type: integer
@@ -23905,23 +24167,34 @@ components:
               type: boolean
         secondaryProviderRequestsPerDay:
           type: object
-          description: Manual requests-per-day cap for the secondary provider account. 0 means unlimited.
+          description: Daily limit for the secondary account. Counts active calls, successes and failures with output. 0 means unlimited.
           properties:
             value:
               type: integer
               minimum: 0
             isDefault:
               type: boolean
+        providerRequestsPerDayResetTimezone:
+          type: object
+          description: Primary account reset timezone (IANA name). The daily limit resets at local midnight. Defaults to UTC.
+          properties:
+            value:
+              type: string
+            isDefault:
+              type: boolean
+        secondaryProviderRequestsPerDayResetTimezone:
+          type: object
+          description: Secondary account reset timezone (IANA name). The daily limit resets at local midnight. Defaults to UTC.
+          properties:
+            value:
+              type: string
+            isDefault:
+              type: boolean
         providerTokensPerMin:
           type: object
           description: >-
-            Manual tokens-per-minute cap for the primary provider account. 0 means
-            unlimited. Reservation-based, not recorded-usage-based: each dispatch
-            reserves an estimate (prompt tokens plus max_tokens) before the request
-            goes out and reconciles to actual usage when the call finishes, so a
-            single large request cannot cross the cap unseen. The cost is that an
-            over-estimated call holds more of the window than it spends until it
-            completes.
+            Token limit for the primary account over 60 seconds. Active calls use
+            estimates until usage arrives. A call can exceed the limit. 0 means unlimited.
           properties:
             value:
               type: integer
@@ -23931,10 +24204,8 @@ components:
         secondaryProviderTokensPerMin:
           type: object
           description: >-
-            Manual tokens-per-minute cap for the secondary provider account. 0 means
-            unlimited. Reservation-based in the same way as providerTokensPerMin: an
-            estimate is reserved at dispatch and reconciled to actual usage on
-            completion.
+            Token limit for the secondary account over 60 seconds. Active calls use
+            estimates until usage arrives. A call can exceed the limit. 0 means unlimited.
           properties:
             value:
               type: integer
@@ -23984,6 +24255,14 @@ components:
             value:
               type: integer
               minimum: 0
+            isDefault:
+              type: boolean
+        providerBRequestsPerDayResetTimezone:
+          type: object
+          description: Alias of secondaryProviderRequestsPerDayResetTimezone.
+          properties:
+            value:
+              type: string
             isDefault:
               type: boolean
         providerBTokensPerMin:
@@ -24370,6 +24649,10 @@ components:
               type: integer
             secondaryProviderRequestsPerDay:
               type: integer
+            providerRequestsPerDayResetTimezone:
+              type: string
+            secondaryProviderRequestsPerDayResetTimezone:
+              type: string
             providerTokensPerMin:
               type: integer
             secondaryProviderTokensPerMin:
@@ -24485,6 +24768,15 @@ components:
               additionalProperties:
                 type: string
                 enum: [remove, beep, keep, mark]
+            segmentOverrideActions:
+              type: object
+              properties:
+                known_pattern:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
+                inserted_ad:
+                  type: string
+                  enum: [category, remove, beep, mark, keep]
             communitySyncCategories:
               type: array
               items:

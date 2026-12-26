@@ -362,3 +362,16 @@ class TestForcedProbe:
         cb = CircuitBreaker("test", failure_threshold=1, recovery_timeout=60)
         assert cb.check(force=True) is None
         assert cb.state == CircuitBreaker.CLOSED
+
+
+def test_auth_cause_survives_failed_half_open_probe():
+    cb = CircuitBreaker("probe-auth", failure_threshold=1, recovery_timeout=0,
+                        cause_classifier=lambda e: '401' in str(e))
+    auth_error = Exception("Error code: 401 - User not found.")
+    cb.record_failure(auth_error)
+    token = cb.check()
+    cb.record_failure(auth_error, token=token)
+    cb.recovery_timeout = 60
+    with pytest.raises(CircuitBreakerOpen) as exc_info:
+        cb.check()
+    assert exc_info.value.auth_cause is True

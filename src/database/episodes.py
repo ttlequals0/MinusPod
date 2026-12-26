@@ -10,7 +10,7 @@ from database.error_text import redact_error, redact_json_error
 from database.fingerprint_cleanup import delete_matches_for_episodes
 from database.marker_refs import replace_marker_refs
 from processing_summary import format_processing_summary
-from database.podcasts import RECENTS_MEMBER_FEED_TYPES
+from database.podcasts import RECENTS_MEMBER_FEED_TYPES, is_oneoffs_feed
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
@@ -483,7 +483,9 @@ class EpisodeMixin:
                                'processed_size_bytes', 'first_fetched_at', 'yt_metadata_at',
                                'approval_pending_at', 'approved_at', 'processed_mode',
                                'passthrough_enabled'):
-                        fields.append(f"{key} = ?")
+                        # A caller without the cover (queue, reprocess) must not blank the stored one.
+                        fields.append("artwork_url = COALESCE(NULLIF(?, ''), artwork_url)" if key == 'artwork_url'
+                                      else f"{key} = ?")
                         values.append(redact_error(value) if key in _ERROR_KEYS and isinstance(value, str) else value)
 
                 if fields:
@@ -1281,6 +1283,7 @@ class EpisodeMixin:
             SELECT e.id AS episode_pk, e.podcast_id AS podcast_id,
                    p.slug AS feed_slug, p.title AS feed_title,
                    p.segment_category_actions AS segment_category_actions,
+                   p.segment_override_actions AS segment_override_actions,
                    e.episode_id, e.title AS episode_title,
                    e.published_at, e.created_at, e.original_file,
                    e.processed_version, e.original_duration,
@@ -1725,9 +1728,16 @@ class EpisodeMixin:
         if not podcast:
             return
         placeholders = ','.join('?' for _ in episode_ids)
+        # A pasted link can be scheduled again after its audio expires.
+        reset_watch = (
+            "sb_state = NULL, sb_next_check_at = NULL, sb_attempts = 0, sb_last_error = NULL, "
+            "sb_note = NULL, sb_recut_markers = NULL, sb_seen_uuids = NULL, sb_segment_uuids = NULL,"
+            if is_oneoffs_feed(podcast) else ""
+        )
         conn.execute(
             f"""UPDATE episodes SET
                 status = 'discovered',
+                {reset_watch}
                 processed_file = NULL, original_file = NULL, processed_at = NULL,
                 processed_size_bytes = NULL, first_fetched_at = NULL,
                 original_duration = NULL, new_duration = NULL,
@@ -1744,12 +1754,15 @@ class EpisodeMixin:
 
     def bulk_upsert_discovered_episodes(
             self, slug: str, episodes: list[dict], *, return_state: bool = False,
+            match_title_and_date: bool = True, insert_only: bool = False,
     ) -> int | tuple[int, dict[str, str], dict[tuple[str, str], str]]:
         """Insert or update episodes as 'discovered'.
 
         On conflict, backfills empty title/description from new data but
         never overwrites an existing episode's status or non-empty metadata.
-        Returns count of newly inserted rows.
+        Returns count of newly inserted rows. match_title_and_date=False turns off the
+        same-title-and-date duplicate match, for feeds where each id is its own episode.
+        insert_only skips ids already known to the loaded rows instead of upserting them.
 
         Not atomic across the feed: a failing chunk leaves earlier chunks committed
         and the caller retries; the upsert is idempotent.
@@ -1775,10 +1788,11 @@ class EpisodeMixin:
             item['_iso_published'] = normalize_published_at(item.get('published', '')) or None
             normalized.append(item)
 
+        # ID-only inserts need just the rows read under the writer lock below.
         rows = self.get_connection().execute(
             "SELECT episode_id, episode_number, episode_type, season_number, itunes_explicit, item_extras, status, title, published_at "
             "FROM episodes WHERE podcast_id = ?", (podcast_id,)
-        ).fetchall()
+        ).fetchall() if match_title_and_date or return_state else ()
         existing_by_id = {row['episode_id']: dict(row) for row in rows}
         title_date_map = {
             (row['title'], row['published_at']): row['episode_id']
@@ -1792,20 +1806,22 @@ class EpisodeMixin:
             stale_snapshot = {cid: existing_by_id[cid] for cid in chunk_ids if cid in existing_by_id}
             with self.transaction(immediate=True) as conn:
                 touched_ids = self._refresh_discovery_state(
-                    conn, podcast_id, chunk, existing_by_id, title_date_map) or set()
-                # Rows matched by id or by title/date may have been swapped
-                # for fresh DB copies; resync the fuzzy index to match.
-                for tid in set(chunk_ids) | set(touched_ids):
-                    refreshed = existing_by_id.get(tid)
-                    if refreshed is not None:
-                        _remove_from_fuzzy_index(fuzzy_index, refreshed)
-                        _add_to_fuzzy_index(fuzzy_index, refreshed)
-                    else:
-                        _remove_from_fuzzy_index(fuzzy_index, stale_snapshot.get(tid))
+                    conn, podcast_id, chunk, existing_by_id, title_date_map, match_title_and_date) or set()
+                if match_title_and_date:
+                    for tid in set(chunk_ids) | touched_ids:
+                        refreshed = existing_by_id.get(tid)
+                        if refreshed:
+                            _remove_from_fuzzy_index(fuzzy_index, refreshed)
+                            _add_to_fuzzy_index(fuzzy_index, refreshed)
+                        else:
+                            _remove_from_fuzzy_index(fuzzy_index, stale_snapshot.get(tid))
                 newly_inserted_pairs = []
                 for ep in chunk:
+                    if insert_only and ep['id'] in existing_by_id:
+                        continue
                     row_inserted, row_skipped = self._upsert_one_discovered_episode(
-                        conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now)
+                        conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now,
+                        match_title_and_date)
                     inserted += row_inserted
                     skipped += row_skipped
                     if row_inserted:
@@ -1829,7 +1845,7 @@ class EpisodeMixin:
 
     @staticmethod
     def _refresh_discovery_state(
-            conn, podcast_id, chunk, existing_by_id, title_date_map):
+            conn, podcast_id, chunk, existing_by_id, title_date_map, match_title_and_date):
         """Refresh the chunk's dedup keys after taking the writer lock.
 
         Returns episode_ids whose existing_by_id entry may have changed, for fuzzy-index resync.
@@ -1838,7 +1854,7 @@ class EpisodeMixin:
         title_dates = [
             (episode.get('title'), episode['_iso_published']) for episode in chunk
             if episode.get('title') and episode['_iso_published']
-        ]
+        ] if match_title_and_date else []
         clauses = []
         params = [podcast_id]
         if ids:
@@ -1903,7 +1919,8 @@ class EpisodeMixin:
         return best
 
     def _upsert_one_discovered_episode(
-            self, conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now=None):
+            self, conn, podcast_id, slug, ep, existing_by_id, title_date_map, fuzzy_index, stamp_now=None,
+            match_title_and_date=True):
         """Upsert one discovered episode. Returns an (inserted, skipped) delta.
 
         Lock errors propagate so the caller retries the feed; only per-row data
@@ -1914,7 +1931,7 @@ class EpisodeMixin:
 
             # Check for existing episode with same title+date but different ID
             # Skip insert to prevent duplicate rows from GUID changes
-            if ep.get('title') and iso_published:
+            if match_title_and_date and ep.get('title') and iso_published:
                 existing_id = title_date_map.get((ep.get('title'), iso_published))
                 existing = existing_by_id.get(existing_id) if existing_id != ep['id'] else None
                 if existing is None:
@@ -1972,8 +1989,8 @@ class EpisodeMixin:
                     itunes_explicit, item_extras, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
                     upstream_transcript_type, youtube_video_id, yt_metadata_at,
-                    content_encoded, itunes_summary, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                    content_encoded, itunes_summary, author, status)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
@@ -1995,7 +2012,8 @@ class EpisodeMixin:
                         WHEN COALESCE(episodes.content_encoded, '') = '' THEN excluded.content_encoded
                         WHEN {_UPSERT_CONTENT_HEALS} THEN NULL
                         ELSE episodes.content_encoded END,
-                    itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END
+                    itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END,
+                    author = COALESCE(episodes.author, excluded.author)
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
                       OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.season_number IS NOT COALESCE(excluded.season_number, episodes.season_number)
@@ -2014,7 +2032,8 @@ class EpisodeMixin:
                       OR episodes.youtube_video_id IS NOT COALESCE(episodes.youtube_video_id, excluded.youtube_video_id)
                       OR (COALESCE(episodes.content_encoded, '') = '' AND excluded.content_encoded IS NOT NULL)
                       OR ({_UPSERT_CONTENT_HEALS})
-                      OR (COALESCE(episodes.itunes_summary, '') = '' AND excluded.itunes_summary IS NOT NULL)""",  # noqa: S608
+                      OR (COALESCE(episodes.itunes_summary, '') = '' AND excluded.itunes_summary IS NOT NULL)
+                      OR (episodes.author IS NULL AND excluded.author IS NOT NULL)""",  # noqa: S608
                 (
                     podcast_id,
                     ep['id'],
@@ -2038,6 +2057,7 @@ class EpisodeMixin:
                     and ep.get('title') not in PLACEHOLDER_TITLES.values() else None,
                     ep.get('content_encoded') or None,
                     ep.get('itunes_summary') or None,
+                    ep.get('author') or None,
                 )
             )
             if ep['id'] not in existing_by_id:
@@ -2047,7 +2067,8 @@ class EpisodeMixin:
                     'published_at': iso_published,
                 }
                 existing_by_id[ep['id']] = new_row
-                _add_to_fuzzy_index(fuzzy_index, new_row)
+                if match_title_and_date:
+                    _add_to_fuzzy_index(fuzzy_index, new_row)
                 if ep.get('title') and iso_published:
                     title_date_map[(ep.get('title'), iso_published)] = ep['id']
                 return 1, 0
@@ -2178,9 +2199,12 @@ class EpisodeMixin:
         freed_mb = freed_bytes / (1024 * 1024)
         return len(ids_to_reset), freed_mb
 
-    def mark_episodes_for_deletion(self, slug: str,
-                                   episode_ids: list[str]) -> dict[str, list[str]]:
-        """Persist deletion intent and report active processing or uploads."""
+    def mark_episodes_for_deletion(self, slug: str, episode_ids: list[str],
+                                   removes_row: bool = False) -> dict[str, list[str]]:
+        """Persist deletion intent and report active processing or uploads.
+
+        removes_row records a hard delete to finish later; a soft mark never downgrades a pending hard one.
+        """
         if not episode_ids:
             return {'processing': [], 'uploading': []}
         with self.transaction(immediate=True) as conn:
@@ -2192,10 +2216,12 @@ class EpisodeMixin:
             placeholders = ','.join('?' for _ in episode_ids)
             params = [podcast['id']] + list(episode_ids)
             conn.execute(  # noqa: S608
-                f"UPDATE episodes SET deletion_requested_at = "  # noqa: S608
+                f"UPDATE episodes SET deletion_removes_row = CASE WHEN ? THEN 1 "  # noqa: S608
+                f"WHEN deletion_requested_at IS NOT NULL AND deletion_removes_row = 1 THEN 1 ELSE NULL END, "
+                f"deletion_requested_at = "
                 f"COALESCE(deletion_requested_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
                 f"WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
-                params,
+                [1 if removes_row else 0] + params,
             )
             processing = conn.execute(  # noqa: S608
                 f"SELECT episode_id FROM processing_runs WHERE podcast_id = ? "  # noqa: S608
@@ -2215,8 +2241,9 @@ class EpisodeMixin:
             'uploading': [row['episode_id'] for row in uploading],
         }
 
-    def clear_episode_deletion_requests(self, slug: str,
-                                        episode_ids: list[str]) -> None:
+    def clear_episode_deletion_requests(self, slug: str, episode_ids: list[str],
+                                        soft_only: bool = False) -> None:
+        """Clear marks and hard intent; soft_only leaves rows carrying a hard mark alone."""
         if not episode_ids:
             return
         podcast = self.get_podcast_row(slug)
@@ -2224,17 +2251,61 @@ class EpisodeMixin:
             return
         placeholders = ','.join('?' for _ in episode_ids)
         self.get_connection().execute(  # noqa: S608
-            f"UPDATE episodes SET deletion_requested_at = NULL "  # noqa: S608
-            f"WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            f"UPDATE episodes SET deletion_requested_at = NULL, deletion_removes_row = NULL "  # noqa: S608
+            f"WHERE podcast_id = ? AND episode_id IN ({placeholders})"  # noqa: S608
+            f"{' AND deletion_removes_row IS NOT 1' if soft_only else ''}",
             [podcast['id']] + list(episode_ids),
         )
         self.get_connection().commit()
 
+    _DELETE_READY_SQL = (
+        "FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
+        "WHERE e.deletion_requested_at IS NOT NULL AND e.deletion_removes_row = 1 "
+        "AND NOT EXISTS (SELECT 1 FROM processing_runs r WHERE r.podcast_id = e.podcast_id "
+        "AND r.episode_id = e.episode_id AND r.state IN ('running', 'cancel_requested')) "
+        "AND NOT EXISTS (SELECT 1 FROM upload_reservations u WHERE u.podcast_id = e.podcast_id "
+        "AND u.scope = 'episode' AND u.target_key = e.episode_id "
+        "AND u.state IN ('reserved', 'prepared', 'publishing'))"
+    )
+
+    def is_deletion_ready(self, slug: str, episode_id: str) -> bool:
+        """True when the episode still carries a deletion mark and no run or upload is active."""
+        row = self.get_connection().execute(  # noqa: S608
+            f"SELECT 1 {self._DELETE_READY_SQL} AND p.slug = ? AND e.episode_id = ?",
+            (slug, episode_id),
+        ).fetchone()
+        return row is not None
+
+    def list_deletion_ready_episodes(self) -> list[tuple[str, str]]:
+        """(slug, episode_id) of every marked episode with no active run or upload."""
+        rows = self.get_connection().execute(  # noqa: S608
+            f"SELECT p.slug, e.episode_id {self._DELETE_READY_SQL}"
+        ).fetchall()
+        return [(row['slug'], row['episode_id']) for row in rows]
+
+    def clear_stale_soft_deletion_marks(self, max_age_seconds: int) -> int:
+        """Clear soft marks (no hard intent) older than max_age_seconds on idle episodes; deletes nothing."""
+        cutoff = (utc_now() - timedelta(seconds=max_age_seconds)).strftime(ISO_FORMAT)
+        conn = self.get_connection()
+        cursor = conn.execute(
+            "UPDATE episodes SET deletion_requested_at = NULL, deletion_removes_row = NULL "
+            "WHERE deletion_requested_at IS NOT NULL AND deletion_requested_at < ? "
+            "AND (deletion_removes_row IS NULL OR deletion_removes_row = 0) "
+            "AND NOT EXISTS (SELECT 1 FROM processing_runs r WHERE r.podcast_id = episodes.podcast_id "
+            "AND r.episode_id = episodes.episode_id AND r.state IN ('running', 'cancel_requested')) "
+            "AND NOT EXISTS (SELECT 1 FROM upload_reservations u WHERE u.podcast_id = episodes.podcast_id "
+            "AND u.scope = 'episode' AND u.target_key = episodes.episode_id "
+            "AND u.state IN ('reserved', 'prepared', 'publishing'))",
+            (cutoff,),
+        )
+        conn.commit()
+        return cursor.rowcount
+
     def delete_episode_rows(self, slug: str, episode_ids: list[str], storage) -> int:
-        """Hard-delete episode rows (local feeds only), removing files first. Returns rows deleted.
+        """Hard-delete episode rows (local and one-offs feeds), removing files first. Returns rows deleted.
 
         Unlike delete_episodes this drops the row, since local (imported-archive)
-        feeds have no upstream RSS to re-discover from. It also drops any
+        and one-offs feeds have no upstream feed to re-discover from. It also drops any
         auto_process_queue rows for these ids: the queue processor would otherwise
         resurrect the episode (it reads title/url off the queue row), and the
         UNIQUE(podcast_id, episode_id) + ON CONFLICT DO NOTHING enqueue would

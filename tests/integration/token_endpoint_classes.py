@@ -14,6 +14,7 @@ TOKEN_ALLOWED = frozenset({
     'api.account_affected_runs',
     'api.add_feed',
     'api.add_normalization',
+    'api.add_one_off',
     'api.add_sponsor',
     'api.apply_pending_recuts',
     'api.approve_awaiting_episodes',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getNetworks, getPlatforms, updateFeed, UpdateFeedPayload, CUE_SCORE_MIN, CUE_SCORE_MAX, rerenderSegments, RerenderSegmentsResult } from '../../api/feeds';
 import { listCueTemplates } from '../../api/cueTemplates';
@@ -6,7 +6,7 @@ import { getSettings, getAudioSettings } from '../../api/settings';
 import { AUDIOBOOKSHELF_QUERY_KEY, getAudiobookshelfSettings } from '../../api/audiobookshelf';
 import { getErrorMessage } from '../../api/client';
 import { queueOrderChoices, queueOrderLabel } from '../../utils/queueOrder';
-import type { Feed, LowAdYieldAction, EpisodeLogsOverride, QueueOrder } from '../../api/types';
+import { isOneOffsFeed, type Feed, type LowAdYieldAction, type EpisodeLogsOverride, type QueueOrder } from '../../api/types';
 import { AUTO_PROCESS_WINDOW } from '../../api/types';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import TabPanelCard from '../../components/TabPanelCard';
@@ -18,9 +18,12 @@ import ToggleSwitch from '../../components/ToggleSwitch';
 import TriStateSelect from '../../components/TriStateSelect';
 import SegmentedToggle from '../../components/SegmentedToggle';
 import SegmentActionToggle from '../../components/SegmentActionToggle';
+import { subHeading } from '../../components/pageStyles';
 import {
   SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, SEGMENT_CATEGORY_DESCRIPTIONS, SEGMENT_ACTION_LABELS, DEFAULT_SEGMENT_ACTION, SEGMENT_ROW_GRID,
-  type SegmentCategory, type SegmentAction,
+  SEGMENT_OVERRIDE_KEYS, SEGMENT_OVERRIDE_LABELS, SEGMENT_OVERRIDE_DESCRIPTIONS, SEGMENT_OVERRIDE_ACTION_LABELS,
+  DEFAULT_SEGMENT_OVERRIDE_ACTIONS, SEGMENT_OVERRIDE_ACTIONS, SEGMENT_OVERRIDE_ACTION_ARIA_LABELS,
+  type SegmentCategory, type SegmentAction, type SegmentOverrideKey, type SegmentOverrideAction,
 } from '../../utils/segmentCategory';
 import { WHISPER_LANGUAGES, labelForLanguage } from '../../utils/whisperLanguages';
 import { useSyncFromQuery } from '../../hooks/useSyncFromQuery';
@@ -150,6 +153,32 @@ function TriStateRow({ label, description, ariaLabel, value, onChange, inheritNo
   );
 }
 
+// Per-feed segment row: label, description, toggle, and a phone-only note when following the global value.
+function SegmentInheritRow({ label, description, followingLabel, children }: {
+  label: string;
+  description: string;
+  followingLabel?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`${SEGMENT_ROW_GRID} text-sm`}>
+      <div className="min-w-0">
+        <span className="text-muted-foreground block">{label}</span>
+        <span className="text-xs text-muted-foreground/70 block">{description}</span>
+      </div>
+      <div className="flex flex-col items-start gap-1">
+        {children}
+        {/* The Inherit label drops the global action under sm to fit the segments on a phone. */}
+        {followingLabel && (
+          <p className="sm:hidden text-xs text-muted-foreground">
+            Following the global setting (currently {followingLabel}).
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function FeedSettingsPanel({ feed, slug }: Props) {
   const queryClient = useQueryClient();
   const [isEditingNetwork, setIsEditingNetwork] = useState(false);
@@ -175,6 +204,9 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   // so building from a stale prop between edits would drop the earlier one.
   const [segmentOverrides, setSegmentOverrides] =
     useState<Partial<Record<SegmentCategory, SegmentAction>>>(feed.segmentCategoryActions ?? {});
+  // Same contract for the override rows' per-feed map.
+  const [overrideRowOverrides, setOverrideRowOverrides] =
+    useState<Partial<Record<SegmentOverrideKey, SegmentOverrideAction>>>(feed.segmentOverrideActions ?? {});
 
   const { data: networks } = useQuery({
     queryKey: ['networks'],
@@ -295,6 +327,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
       setDetectionNotesError(null);
     }
     setSegmentOverrides(f.segmentCategoryActions ?? {});
+    setOverrideRowOverrides(f.segmentOverrideActions ?? {});
   });
 
   const updateMutation = useMutation({
@@ -303,7 +336,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
       // Surface a newly-typed custom network in every other feed's dropdown.
       queryClient.invalidateQueries({ queryKey: ['networks'] });
       setIsEditingNetwork(false);
-      if (variables && 'segmentCategoryActions' in variables) {
+      if (variables && ('segmentCategoryActions' in variables || 'segmentOverrideActions' in variables)) {
         setSegmentActionError(null);
       }
     },
@@ -363,6 +396,28 @@ function FeedSettingsPanel({ feed, slug }: Props) {
     }, {
       onError: (e) => {
         setSegmentOverrides(prev);
+        setSegmentActionError(getErrorMessage(e, 'Could not update the segment action.'));
+      },
+    });
+  };
+
+  // Full-map PATCH of the override rows, built from overrideRowOverrides like the category map above.
+  const updateOverrideRow = (key: SegmentOverrideKey, choice: SegmentOverrideAction | 'inherit') => {
+    const prev = overrideRowOverrides;
+    const next = { ...overrideRowOverrides };
+    if (choice === 'inherit') {
+      if (!(key in next)) return;
+      delete next[key];
+    } else {
+      next[key] = choice;
+    }
+    setOverrideRowOverrides(next);
+    setSegmentActionError(null);
+    updateMutation.mutate({
+      segmentOverrideActions: Object.keys(next).length > 0 ? next : null,
+    }, {
+      onError: (e) => {
+        setOverrideRowOverrides(prev);
         setSegmentActionError(getErrorMessage(e, 'Could not update the segment action.'));
       },
     });
@@ -555,6 +610,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   // rows (upstream-only concerns) stay hidden. Processing controls (auto-process, language, cue tuning, etc.)
   // still apply.
   const isLocal = feed.feedType === 'local';
+  const isOneOffs = isOneOffsFeed(feed);
+  const isYouTube = feed.feedType === 'youtube';
 
   return (
     <div className="mb-6">
@@ -744,8 +801,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
 
               {/* Source RSS URL (#484): the feed MinusPod pulls from, not the
                   URL subscribers use. Editable with validate-then-refresh.
-                  Local feeds have no upstream source. */}
-              {!isLocal && (
+                  Local and one-offs feeds have no upstream source. */}
+              {!isLocal && !isOneOffs && (
               <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                 <span className={rowLabelTopSm}>Source feed</span>
                 {isEditingSourceUrl ? (
@@ -794,12 +851,14 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                         {feed.sourceUrl}
                       </code>
                       <CopyButton text={feed.sourceUrl} label="Copy source URL" labelClassName="sr-only" />
-                      <button
-                        onClick={startEditingSourceUrl}
-                        className={`${btnBase} ${btnGhost}`}
-                      >
-                        Edit
-                      </button>
+                      {!isYouTube && (
+                        <button
+                          onClick={startEditingSourceUrl}
+                          className={`${btnBase} ${btnGhost}`}
+                        >
+                          Edit
+                        </button>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       The original feed MinusPod pulls episodes from. Not the URL you subscribe to.
@@ -1711,43 +1770,77 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   const globalValue = settings?.segmentCategoryActions?.value?.[category] ?? DEFAULT_SEGMENT_ACTION;
                   const globalActionLabel = settingsReady ? SEGMENT_ACTION_LABELS[globalValue] : undefined;
                   return (
-                    <div key={category} className={`${SEGMENT_ROW_GRID} text-sm`}>
-                      <div className="min-w-0">
-                        <span className="text-muted-foreground block">{SEGMENT_CATEGORY_LABELS[category]}</span>
-                        <span className="text-xs text-muted-foreground/70 block">{SEGMENT_CATEGORY_DESCRIPTIONS[category]}</span>
-                      </div>
-                      <div className="flex flex-col items-start gap-1">
-                        <SegmentActionToggle
+                    <SegmentInheritRow
+                      key={category}
+                      label={SEGMENT_CATEGORY_LABELS[category]}
+                      description={SEGMENT_CATEGORY_DESCRIPTIONS[category]}
+                      followingLabel={override === undefined ? globalActionLabel : undefined}
+                    >
+                      <SegmentActionToggle
+                        value={override ?? 'inherit'}
+                        inherit={{
+                          label: (
+                            <>
+                              Inherit
+                              {globalActionLabel && <span className="hidden sm:inline"> ({globalActionLabel})</span>}
+                            </>
+                          ),
+                          ariaLabel: inheritLabel('Inherit global', globalActionLabel),
+                        }}
+                        disabled={updateMutation.isPending}
+                        ariaLabel={`${SEGMENT_CATEGORY_LABELS[category]} action`}
+                        onChange={(choice: SegmentAction | 'inherit') => {
+                          if (choice === 'inherit') {
+                            if (override !== undefined) clearSegmentActionOverride(category);
+                          } else {
+                            setSegmentActionOverride(category, choice);
+                          }
+                        }}
+                      />
+                    </SegmentInheritRow>
+                  );
+                })}
+              </div>
+              <div className="pt-2 border-t border-border">
+                <h4 className={subHeading}>Overrides</h4>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Apply only when a segment's category is set to Keep or Mark. Category leaves the category's action.
+                </p>
+                <div className="mt-2 space-y-2">
+                  {SEGMENT_OVERRIDE_KEYS.map((key) => {
+                    const override = overrideRowOverrides[key];
+                    const globalValue = settings?.segmentOverrideActions?.value?.[key] ?? DEFAULT_SEGMENT_OVERRIDE_ACTIONS[key];
+                    const globalLabel = settingsReady ? SEGMENT_OVERRIDE_ACTION_LABELS[globalValue] : undefined;
+                    return (
+                      <SegmentInheritRow
+                        key={key}
+                        label={SEGMENT_OVERRIDE_LABELS[key]}
+                        description={SEGMENT_OVERRIDE_DESCRIPTIONS[key]}
+                        followingLabel={override === undefined ? globalLabel : undefined}
+                      >
+                        <SegmentActionToggle<SegmentOverrideAction>
+                          actions={SEGMENT_OVERRIDE_ACTIONS}
+                          labels={SEGMENT_OVERRIDE_ACTION_LABELS}
+                          ariaLabels={SEGMENT_OVERRIDE_ACTION_ARIA_LABELS}
+                          inheritGrid
                           value={override ?? 'inherit'}
                           inherit={{
                             label: (
                               <>
                                 Inherit
-                                {globalActionLabel && <span className="hidden sm:inline"> ({globalActionLabel})</span>}
+                                {globalLabel && <span className="hidden sm:inline"> ({globalLabel})</span>}
                               </>
                             ),
-                            ariaLabel: inheritLabel('Inherit global', globalActionLabel),
+                            ariaLabel: inheritLabel('Inherit global', globalLabel),
                           }}
                           disabled={updateMutation.isPending}
-                          ariaLabel={`${SEGMENT_CATEGORY_LABELS[category]} action`}
-                          onChange={(choice: SegmentAction | 'inherit') => {
-                            if (choice === 'inherit') {
-                              if (override !== undefined) clearSegmentActionOverride(category);
-                            } else {
-                              setSegmentActionOverride(category, choice);
-                            }
-                          }}
+                          ariaLabel={`${SEGMENT_OVERRIDE_LABELS[key]} action`}
+                          onChange={(choice: SegmentOverrideAction | 'inherit') => updateOverrideRow(key, choice)}
                         />
-                        {/* The Inherit label drops the global action under sm to fit five segments on a phone. */}
-                        {override === undefined && globalActionLabel && (
-                          <p className="sm:hidden text-xs text-muted-foreground">
-                            Following the global setting (currently {globalActionLabel}).
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                      </SegmentInheritRow>
+                    );
+                  })}
+                </div>
               </div>
               {segmentActionError && <p className="text-xs text-destructive">{segmentActionError}</p>}
 

@@ -23,6 +23,7 @@ import NewPasswordFields from '../../components/NewPasswordFields';
 import { SetupTokenCleanup, SetupTokenField, SetupUnavailable, setupErrorMessage } from '../../components/SetupAccess';
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../../utils/passwordRules';
 import ApiTokensBlock from './ApiTokensBlock';
+import { useIsMacApp } from '../../hooks/useIsMacApp';
 
 // Ranges and defaults used until the server reports them (older servers and fixtures omit them).
 const HOURS_FALLBACK = { min: 1, max: 8760 };
@@ -93,6 +94,7 @@ function SecuritySection({
   plaintextSecretsCount = 0,
 }: SecuritySectionProps) {
   const queryClient = useQueryClient();
+  const isMacApp = useIsMacApp();
 
   const { data: settings } = useQuery({
     queryKey: ['settings'],
@@ -413,18 +415,30 @@ function SecuritySection({
       <div className="mt-6 pt-6 border-t border-border">
         <h3 className={`${subHeading} mb-1`}>Provider key encryption</h3>
         <p className="text-sm text-muted-foreground mb-4">
-          {cryptoReady
-            ? <>Provider API keys are encrypted with <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code>.</>
-            : <>Set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in the container environment to encrypt provider API keys.</>}
+          {isMacApp ? (
+            cryptoReady
+              ? "Provider API keys are encrypted with this Mac's local encryption key."
+              : 'Restart MinusPod from the menu bar to set up local encryption for provider API keys.'
+          ) : cryptoReady ? (
+            <>Provider API keys are encrypted with <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code>.</>
+          ) : (
+            <>Set <code className="font-mono">MINUSPOD_MASTER_PASSPHRASE</code> in the container environment to encrypt provider API keys.</>
+          )}
         </p>
 
         {plaintextSecretsCount > 0 && (
           <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
             {plaintextSecretsCount} provider key
             {plaintextSecretsCount === 1 ? '' : 's'} still stored as plaintext.
-            {cryptoReady
-              ? ' Restart the server or re-save the key to encrypt it at rest.'
-              : ' Set MINUSPOD_MASTER_PASSPHRASE in the container environment and restart; the startup migration will re-encrypt them.'}
+            {isMacApp ? (
+              cryptoReady
+                ? ' Restart MinusPod from the menu bar or re-save the key to encrypt it at rest.'
+                : ' Restart MinusPod from the menu bar; the startup migration will re-encrypt them.'
+            ) : cryptoReady ? (
+              ' Restart the server or re-save the key to encrypt it at rest.'
+            ) : (
+              ' Set MINUSPOD_MASTER_PASSPHRASE in the container environment and restart; the startup migration will re-encrypt them.'
+            )}
           </div>
         )}
 
@@ -442,11 +456,19 @@ function SecuritySection({
           </div>
         )}
 
-        {cryptoReady && <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning space-y-2">
-          <p>Stop every MinusPod worker before rotating the master passphrase.</p>
-          <p>Run <code className="font-mono break-all">python scripts/rotate_master_passphrase.py</code>, update the container environment, then restart all workers together.</p>
-          <p>Keep an encrypted backup and the current passphrase until the restarted service can read every stored key.</p>
-        </div>}
+        {cryptoReady && (
+          isMacApp ? (
+            <p className="text-sm text-muted-foreground">
+              The encryption key is stored in the MinusPod data folder (choose Open Data Folder from the menu bar).
+            </p>
+          ) : (
+            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning space-y-2">
+              <p>Stop every MinusPod worker before rotating the master passphrase.</p>
+              <p>Run <code className="font-mono break-all">python scripts/rotate_master_passphrase.py</code>, update the container environment, then restart all workers together.</p>
+              <p>Keep an encrypted backup and the current passphrase until the restarted service can read every stored key.</p>
+            </div>
+          )
+        )}
       </div>
 
       <div className="mt-6 pt-6 border-t border-border">

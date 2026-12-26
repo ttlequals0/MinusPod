@@ -1,6 +1,6 @@
 import type { DetectionStage } from '../utils/detectionStage';
 import type { CorroborationSource } from '../utils/corroboration';
-import type { SegmentCategory, SegmentAction } from '../utils/segmentCategory';
+import type { SegmentCategory, SegmentAction, SegmentOverrideKey, SegmentOverrideAction } from '../utils/segmentCategory';
 import type { FailoverOverview } from './failover';
 import type { CulvertStatus } from './culvert';
 
@@ -37,7 +37,12 @@ export interface Feed {
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
   feedType?: 'subscribed' | 'local' | 'recents' | 'youtube';
-  youtubeSourceKind?: 'playlist' | 'channel' | 'video' | null;
+  // Server-declared delete rules; absent on older backends.
+  ownsEpisodeRows?: boolean;
+  bulkDeleteRemovesEpisodes?: boolean;
+  youtubeSourceKind?: 'playlist' | 'channel' | 'video' | 'oneoff' | null;
+  // Set only on the one-offs feed.
+  prefixTitlesWithChannel?: boolean | null;
   youtubeSourceId?: string | null;
   youtubeSourceUrl?: string | null;
   youtubeIncludeShorts?: boolean | null;
@@ -214,6 +219,9 @@ export interface Feed {
   // categories are present (others inherit the global map); null/absent
   // means there are no per-feed overrides at all.
   segmentCategoryActions?: Partial<Record<SegmentCategory, SegmentAction>> | null;
+  // Per-feed override rows for keep/mark categories: only overridden rows are
+  // present (others inherit the global rows); null/absent means none.
+  segmentOverrideActions?: Partial<Record<SegmentOverrideKey, SegmentOverrideAction>> | null;
   // Also detect intro/outro/recap/housekeeping segments. Null inherits the
   // global detectShowSegments default.
   detectShowSegments?: boolean | null;
@@ -234,6 +242,8 @@ export interface Feed {
   latestEpisodes?: EpisodeSummary[];
 }
 
+export const isOneOffsFeed = (feed: Pick<Feed, 'youtubeSourceKind'> | null | undefined): boolean => feed?.youtubeSourceKind === 'oneoff';
+
 // Authoritative queue/run state from the backend; 'submitting' is a
 // client-only optimistic state.
 export type JobState = 'idle' | 'submitting' | 'queued' | 'processing';
@@ -244,6 +254,7 @@ export type JobState = 'idle' | 'submitting' | 'queued' | 'processing';
 export interface EpisodeSummary {
   id: string;
   title: string;
+  author?: string | null;
   published: string;
   createdAt: string;
   processedAt?: string | null;
@@ -290,6 +301,8 @@ export interface AdDistribution {
 export interface Episode {
   id: string;
   title: string;
+  // Channel name; set only on one-offs episodes.
+  author?: string | null;
   // Set on rows of the recents feed: the feed the episode belongs to.
   feedSlug?: string;
   feedTitle?: string;
@@ -451,7 +464,7 @@ export interface EpisodeDetail extends Episode {
   originalTranscriptAvailable?: boolean;
   // A saved Whisper transcript Re-detect can reuse; false for a publisher transcript.
   transcriptAvailable?: boolean;
-  transcriptSource?: 'whisper' | 'upstream' | null;
+  transcriptSource?: 'whisper' | 'upstream' | 'youtube_captions' | null;
   transcriptVttAvailable?: boolean;
   transcriptVttUrl?: string;
   chaptersAvailable?: boolean;
@@ -719,6 +732,8 @@ interface AdValidation {
   original_confidence?: number;
   flags: string[];
   corrections?: string[];
+  // Present when a person confirmed or adjusted this marker; the span that is cut.
+  confirmed_span?: { start: number; end: number };
 }
 
 export interface EpisodeCorrection {
@@ -770,6 +785,8 @@ export interface AdSegment {
   reviewer_verdict?: 'confirmed' | 'adjust' | 'reject' | 'resurrect' | 'failure' | 'inconclusive';
   reviewer_original_start?: number;
   reviewer_original_end?: number;
+  reviewer_locked_start?: number;
+  reviewer_locked_end?: number;
   reviewer_reasoning?: string;
   // Set by pattern stages; reviewer-moved spans keep it.
   pattern_id?: number | null;
@@ -1059,6 +1076,7 @@ export interface Settings {
   queueBulkBoost: SettingValueNumber;
   queueOrder?: { value: QueueOrder; isDefault: boolean; options?: QueueOrder[] };
   segmentCategoryActions: { value: Record<SegmentCategory, SegmentAction>; isDefault: boolean };
+  segmentOverrideActions?: { value: Record<SegmentOverrideKey, SegmentOverrideAction>; isDefault: boolean };
   onlyExposeProcessedDefault: SettingValueBoolean;
   feedItunesBlock: SettingValueBoolean;
   requireManualApprovalDefault?: SettingValueBoolean;
@@ -1178,7 +1196,8 @@ export interface Settings {
   heldWidenSeconds: SettingValueNumber;
   cutEdgePauseDropDb: SettingValueNumber;
   cutEdgeCrossfadeMs: SettingValueNumber;
-  daiDifferentialOverridesKeep: SettingValueBoolean;
+  // Deprecated: derived from segmentOverrideActions.inserted_ad.
+  daiDifferentialOverridesKeep?: SettingValueBoolean;
   spliceVetoEnabled: SettingValueBoolean;
   audioAnalysisEnabled: SettingValueBoolean;
   spliceEvidenceEnabled: SettingValueBoolean;
@@ -1238,8 +1257,10 @@ export interface Settings {
   // Manual per-provider request-rate limits (#747); 0 = unlimited.
   providerRequestsPerMin: SettingValueNumber;
   providerRequestsPerDay: SettingValueNumber;
+  providerRequestsPerDayResetTimezone: SettingValue;
   secondaryProviderRequestsPerMin: SettingValueNumber;
   secondaryProviderRequestsPerDay: SettingValueNumber;
+  secondaryProviderRequestsPerDayResetTimezone: SettingValue;
   providerTokensPerMin: SettingValueNumber;
   secondaryProviderTokensPerMin: SettingValueNumber;
   // Provider failover (#806): a dedicated LLM/Whisper account traffic moves
@@ -1308,6 +1329,7 @@ export interface Settings {
     adaptiveRefreshMaxMinutes: number;
     dormantFeedDays: number;
     segmentCategoryActions: Record<SegmentCategory, SegmentAction>;
+    segmentOverrideActions?: Record<SegmentOverrideKey, SegmentOverrideAction>;
     onlyExposeProcessedDefault: boolean;
     requireManualApprovalDefault?: boolean;
     whatsNewOnUpgrade?: boolean;
@@ -1375,8 +1397,10 @@ export interface Settings {
     localUploadMaxMb: number;
     providerRequestsPerMin: number;
     providerRequestsPerDay: number;
+    providerRequestsPerDayResetTimezone: string;
     secondaryProviderRequestsPerMin: number;
     secondaryProviderRequestsPerDay: number;
+    secondaryProviderRequestsPerDayResetTimezone: string;
     providerTokensPerMin: number;
     secondaryProviderTokensPerMin: number;
     adDetectionParallelWindows: number;
@@ -1447,7 +1471,6 @@ export interface Settings {
     heldWidenSeconds: number;
     cutEdgePauseDropDb: number;
     cutEdgeCrossfadeMs: number;
-    daiDifferentialOverridesKeep: boolean;
     spliceVetoEnabled: boolean;
     audioAnalysisEnabled: boolean;
     spliceEvidenceEnabled: boolean;
@@ -1501,6 +1524,8 @@ export interface UpdateSettingsPayload {
   // backend merges this over the stored global map (unlike the per-feed
   // PATCH, which replaces the stored map outright).
   segmentCategoryActions?: Partial<Record<SegmentCategory, SegmentAction>>;
+  // Partial map of override rows, merged over the stored global rows.
+  segmentOverrideActions?: Partial<Record<SegmentOverrideKey, SegmentOverrideAction>>;
   onlyExposeProcessedDefault?: boolean;
   feedItunesBlock?: boolean;
   requireManualApprovalDefault?: boolean;
@@ -1614,7 +1639,6 @@ export interface UpdateSettingsPayload {
   heldWidenSeconds?: number;
   cutEdgePauseDropDb?: number;
   cutEdgeCrossfadeMs?: number;
-  daiDifferentialOverridesKeep?: boolean;
   spliceVetoEnabled?: boolean;
   audioAnalysisEnabled?: boolean;
   spliceEvidenceEnabled?: boolean;
@@ -1653,8 +1677,10 @@ export interface UpdateSettingsPayload {
   secondaryProviderApiKey?: string;
   providerRequestsPerMin?: number;
   providerRequestsPerDay?: number;
+  providerRequestsPerDayResetTimezone?: string;
   secondaryProviderRequestsPerMin?: number;
   secondaryProviderRequestsPerDay?: number;
+  secondaryProviderRequestsPerDayResetTimezone?: string;
   providerTokensPerMin?: number;
   secondaryProviderTokensPerMin?: number;
   // Provider failover (#806).

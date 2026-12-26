@@ -39,3 +39,4 @@ STATIC_UI_DIR = Path(__file__).resolve().parents[2] / 'static' / 'ui'
 LOGO_PATH = STATIC_UI_DIR / 'logo.png'
 # 1400px square render of the waveform mark; the wide logo crops in square frames.
 RECENTS_ARTWORK_PATH = STATIC_UI_DIR / 'recents-artwork.png'
+ONEOFFS_ARTWORK_PATH = STATIC_UI_DIR / 'oneoffs-artwork.png'

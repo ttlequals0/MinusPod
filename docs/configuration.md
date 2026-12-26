@@ -145,7 +145,7 @@ The switch and behavior settings are under Settings > Detection > Ad reviewer. P
 - **Max boundary shift** (Default: 60 seconds) - caps how far the reviewer can move start or end timestamps when it adjusts. Enforced regardless of the prompt
 - **Send audio to the ad reviewer** (Default: off) - attaches a short audio clip of each candidate ad to its review request, so the reviewer can use what it hears, such as a sung lyric or music under an untranscribed trailer. Audio excerpts of candidate ads are sent to the configured review provider. Clips are cut from the retained original, so pass 1 only. Audio is sent only when the switch is on and **Test audio support** reports `heard` for the review model. Seeded by `REVIEWER_AUDIO_ENABLED`. See [What is sent to the LLM provider](llm-providers.md#what-is-sent-to-the-llm-provider)
 - **Audio padding** (Default: 30 seconds, 5 to 60) - seconds of audio before and after the reviewed span in each clip. A span whose clip would pass 150 seconds sends two clips instead, covering the first and last 30 seconds of the span with the padding. One episode sends at most 1800 seconds of audio; later candidates are reviewed from text. Seeded by `REVIEWER_AUDIO_PADDING_SECONDS`
-- **Test audio support** - sends three tiny generated clips to the review model, each silent or one short tone, and checks that it names each one correctly. The result is `heard`, `deaf`, `rejected`, `error` or `untested`, with the provider message under it, and is kept for 7 days per provider, base URL and model. A model that spends its whole output allowance before answering, or whose answer is not SILENT or TONE, reports `error`. Only the OpenAI-compatible and OpenRouter provider types can take audio; other types report `rejected` without a request
+- **Test audio support** - sends three tiny generated clips to the review model, each silent or one short tone, and checks that it names each one correctly. The result is `heard`, `deaf`, `rejected`, `error` or `untested`, with the provider message under it, and is kept per provider, base URL and model for 7 days (1 day for `deaf`, which needs a wrong answer in two rounds of clips). A model that spends its whole output allowance before answering, or whose answer is not SILENT or TONE, reports `error`. Only the OpenAI-compatible and OpenRouter provider types can take audio; other types report `rejected` without a request
 - **Review prompt** - system prompt for the confirm/adjust/reject reviewer
 - **Resurrect prompt** - system prompt for the resurrect/reject reviewer over rejected detections
 
@@ -153,7 +153,7 @@ An audio failure never fails a review or an episode. If a clip cannot be cut, or
 
 Reviewer activity surfaces in two places:
 
-- The episode detail page shows the original timestamps on top and a `Reviewer: MM:SS - MM:SS` line beneath when the reviewer adjusted boundaries. Reviewer-rejected ads carry a `Source: Reviewer` tag in the rejected detections list.
+- The episode detail page shows the original timestamps on top and a `Reviewer: MM:SS - MM:SS` line beneath when the reviewer adjusted boundaries. After you confirm or adjust that ad yourself, the row shows and plays the span that is cut and reads `Confirmed by you: MM:SS - MM:SS`. It notes the reviewer's earlier times when they differ and drops the Reviewer: adjusted badge. Reviewer-rejected ads carry a `Source: Reviewer` tag in the rejected detections list.
 - The Stats page shows an Ad Reviewer Stats card with verdict counts (confirmed, adjusted, rejected, resurrected, failed), pass-1 and pass-2 adjustment counts, average boundary shift in seconds, and resurrection count. The card hides when the reviewer has not run.
 
 ### Text recurrence hints
@@ -337,7 +337,7 @@ Provider B (Default: off) is set up with `PUT /api/v1/settings/ad-detection`:
 - `secondaryProvider` - the provider type: `anthropic`, `openrouter`, `openai-compatible`, or `ollama`. An empty value clears it. Alias: `providerB`.
 - `secondaryProviderBaseUrl` - base URL, used only when the type is `openai-compatible` or `ollama`. SSRF-validated like Provider A's. Empty clears it to the default. Alias: `providerBBaseUrl`.
 - `secondaryProviderApiKey` - API key, encrypted like every other provider key. Omit to leave it unchanged; null or empty clears it. Alias: `providerBApiKey`.
-- `secondaryProviderRequestsPerMin`, `secondaryProviderRequestsPerDay`, `secondaryProviderTokensPerMin` - manual rate caps; see [Manual request-rate limits](#manual-request-rate-limits). Aliases: `providerBRequestsPerMin`, `providerBRequestsPerDay`, `providerBTokensPerMin`.
+- `secondaryProviderRequestsPerMin`, `secondaryProviderRequestsPerDay`, `secondaryProviderTokensPerMin` - manual rate caps; see [Manual request-rate limits](#manual-request-rate-limits), which also covers `secondaryProviderRequestsPerDayResetTimezone`. Aliases: `providerBRequestsPerMin`, `providerBRequestsPerDay`, `providerBTokensPerMin`.
 
 The `providerB*` spellings are current; the `secondary*` keys keep working on read and write. `GET /api/v1/settings` reports both spellings side by side (`secondaryProviderEnabled` and `providerBEnabled`, and so on), plus `secondaryProviderApiKeyConfigured` (boolean; the key is never returned). `POST /api/v1/settings/providers/secondary/test-connection` runs the same staged connection probe as Provider A, against Provider B's type, base URL, and key.
 
@@ -462,6 +462,24 @@ Resolution order: a per-feed override wins; otherwise the global default; otherw
 
 - Global API: `segmentCategoryActions` on `PUT /api/v1/settings/ad-detection` (a partial map, merged over the stored map).
 - Per-feed API: `segmentCategoryActions` on `PATCH /api/v1/feeds/{slug}` (replaces the stored override map outright; `null` clears every override).
+
+#### Overrides for Keep and Mark
+
+Two override rows under the categories, on the same cards, decide what happens to a marker whose category resolves to Keep or Mark when the marker is one of these:
+
+| Row | Applies to | Default |
+|---|---|---|
+| Known ad patterns | A match of a defined pattern: one you created or confirmed, or an AdSieve pattern | Remove |
+| Inserted ads | A marker overlapping a region the [cross-fetch differential](how-it-works.md#cross-fetch-differential) measured as different between two downloads | Remove |
+
+Each row is one of **Category** (use the category's action), Remove, Beep, Mark or Keep. Remove and Beep cut the marker the way a category set to that action would, and Mark gives it an ad chapter like a Mark category. A row never applies to a marker whose category is set to Remove or Beep. When both rows apply to one marker, Known ad patterns decides unless it is set to Category.
+
+The defaults cut both kinds of marker, whatever the category says. A feed's rows start inherited, like its categories.
+
+- Global API: `segmentOverrideActions` on `PUT /api/v1/settings/ad-detection`, a partial map with the keys `known_pattern` and `inserted_ad` and the values `category`, `remove`, `beep`, `mark` and `keep`, merged over the stored rows.
+- Per-feed API: `segmentOverrideActions` on `PATCH /api/v1/feeds/{slug}` (replaces the stored map outright; `null` clears every override).
+- The older `daiDifferentialOverridesKeep` field (the **Cut inserted ads in kept categories** switch) is still accepted and sets Inserted ads: `true` to Remove, `false` to Category. `GET /api/v1/settings` still reports it, derived from the row. An install that had the switch off gets Inserted ads set to Category on upgrade, and importing an older configuration export does the same.
+- Changing a row does not touch processed episodes; re-render them as for a category change. A row that only switches between Keep and Mark takes effect on the next chapter rebuild.
 
 Show-segments detection (whether intro, outro, and recap markers are produced at all) has its own global default on the **Segment actions** card (Default: off). It saves immediately when toggled.
 
@@ -830,7 +848,7 @@ Stream copy tries compatible, unprotected MPEG-1 Layer III MP3 cuts, preserving 
 
 - When replacement sound is on, its clip is encoded to match the source.
 - The copy path repairs frame packing around joins and validates the output before publishing.
-- Ordinary cut edges snap to the nearest MP3 frame. A word-timed, quote-aligned, reviewer-locked or confirmed edge snaps inward instead, so kept audio is never shortened and at most one frame of the ad remains.
+- Ordinary cut edges snap to the nearest MP3 frame. An edge that is word-timed, quote-aligned, reviewer-locked, confirmed or would move into kept or held audio snaps inward instead, so kept audio is never shortened and at most one frame of the ad remains.
 - Cuts at the start or end of the file are copied too. Chapters and transcript timing use the actual cuts and the encoded replacement duration.
 - Validation uses temporary decoded-audio files, limited to 4 GiB each, and checks free disk space.
 - Unsupported headers or gapless tags, protected boundaries and failed resource checks fall back to re-encoding.
@@ -899,7 +917,7 @@ Full documentation, including force recheck, approve/reject/undo, and the API: [
 Reprocessing re-runs detection without re-fetching the episode from the source feed. The episode menu offers four modes; the bulk feed actions offer the same set except Recut Audio:
 
 - **Reprocess** (Default) - uses the learned pattern database plus the LLM. Fastest for routine re-detection.
-- **Full Analysis** - skips the pattern database for a fresh LLM-only pass. On a YouTube feed with an LLM configured it is titled **Reprocess with AI** and runs AI detection once even when SponsorBlock marks exist; the marks are still cut.
+- **Full Analysis** - skips the pattern database for a fresh LLM-only pass. On a YouTube feed with an LLM configured it is titled **Reprocess with AI** and runs AI detection once even when SponsorBlock marks exist; the marks are still cut. A Full Analysis that you start yourself always transcribes the audio, even when YouTube captions or a publisher transcript exist; automatic reruns still use them.
 - **Recut Audio** - re-cuts the retained original from the episode's current ad list and re-times the saved transcript, with no re-transcription or LLM call. Use it after editing ads by hand. Chapter topics are not regenerated. The MP3 and chapter JSON stay in sync when their timestamps are remapped.
 - **Re-detect Ads** - reruns detection and re-cuts using the saved transcript, skipping transcription, which dominates processing time on local hardware. Use it to iterate on detection settings or models without paying for transcription each time. Requires an existing transcript; episodes without one are skipped. It is also offered for failed episodes that still have a transcript. Not available (409) on a feed set to Pass-through, skip ad detection, or `cue_only` mode, which have no detection LLM call to rerun. **Recut Audio** is the equivalent after editing ad markers by hand.
 
@@ -1038,20 +1056,21 @@ A 429 never triggers failover: the rate-limit hold waits out the reset, since th
 
 ### Manual request-rate limits
 
-The rate-limit hold reacts to a 429 after it happens. Manual request-rate limits check recent ledger usage before a tracked call. They are best-effort: concurrent calls can pass the check together, and adapter-internal compatibility retries are not recorded as separate requests. Token limits use recorded usage, not a reservation for the next request, so a call can cross the configured limit. A manual limit pauses the queue exactly like a real 429 and resumes on its own. A manual hold clears only when its reset time passes. The usage probe never clears it early, because that probe sends a real request and would burn the quota the cap protects.
+MinusPod checks each provider account separately. Provider A and Provider B have separate limits even if they use the same service. Each tracked call reserves capacity before it starts.
 
-Limits are scoped to one provider account, meaning one credential slot on one provider type: Provider A and Provider B count separately even when both point at the same provider. Counting comes from the LLM call ledger:
+- **Requests per minute (RPM)** counts requests sent in the past 60 seconds, including compatibility retries.
+- **Tokens per minute (TPM)** counts input and output tokens for calls started in the past 60 seconds. While a call runs, MinusPod uses an estimate. A call can take usage over the limit.
+- **Requests per day (RPD)** resets at midnight in the timezone you choose (UTC by default). Each active call reserves a slot. Successes and calls that return output keep their slot. Other calls release it.
 
-- RPM: requests in the last 60 seconds against the per-minute cap.
-- TPM: input plus output tokens of finalized calls in the last 60 seconds against the tokens-per-minute cap.
-- RPD: requests since the last UTC midnight against the per-day cap.
+At a minute limit, the call waits up to 60 seconds at a time for up to 5 minutes. The episode keeps its progress.
 
-When any cap is reached, that account's queue is paused. A per-minute pause (RPM or TPM) lifts about 60 seconds after the oldest contributing call in the window. The per-day pause lifts at the next UTC midnight, regardless of your server's timezone or the provider's billing day. When more than one cap is over, the later reset wins.
+If the wait expires or the account reaches its daily limit, MinusPod pauses that account's queue. It rechecks usage without a test request and resumes when all limits allow a call.
 
-The caps are all 0 (Default: 0, unlimited). Configure them under **Settings > AI and transcription > LLM provider**, or with `PUT /api/v1/settings/ad-detection`:
+Set each limit under **Settings > AI and transcription > LLM provider** or with `PUT /api/v1/settings/ad-detection`. The default of 0 means unlimited.
 
 - `providerRequestsPerMin`, `providerRequestsPerDay`, `providerTokensPerMin` - caps for the Provider A account (env `PROVIDER_REQUESTS_PER_MIN`, `PROVIDER_REQUESTS_PER_DAY`, `PROVIDER_TOKENS_PER_MIN`).
 - `secondaryProviderRequestsPerMin`, `secondaryProviderRequestsPerDay`, `secondaryProviderTokensPerMin` - caps for the Provider B account (env `SECONDARY_PROVIDER_REQUESTS_PER_MIN`, `SECONDARY_PROVIDER_REQUESTS_PER_DAY`, `SECONDARY_PROVIDER_TOKENS_PER_MIN`); aliases `providerBRequestsPerMin`, `providerBRequestsPerDay`, `providerBTokensPerMin`.
+- `providerRequestsPerDayResetTimezone`, `secondaryProviderRequestsPerDayResetTimezone` - IANA timezone name whose midnight resets the per-day count for each account (Default: `UTC`; env `PROVIDER_REQUESTS_PER_DAY_RESET_TIMEZONE`, `SECONDARY_PROVIDER_REQUESTS_PER_DAY_RESET_TIMEZONE`); alias `providerBRequestsPerDayResetTimezone`. An unknown name is rejected with a 400. For Google AI Studio's free tier, which resets at midnight Pacific, set `America/Los_Angeles`.
 
 For an account limited to 5 requests per minute and 20 per day, set `providerRequestsPerMin` to 5 and `providerRequestsPerDay` to 20. Check your account limits first. A larger [detection window](#detection-window-geometry) uses fewer requests per episode. Set `providerTokensPerMin` if the account also has a token cap.
 

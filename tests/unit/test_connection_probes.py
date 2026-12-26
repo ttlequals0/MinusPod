@@ -460,7 +460,7 @@ class TestSystemOneProbeUrl:
     ])
     def test_probe_uses_the_discovery_url(self, base_url, expected):
         with patch('provider_probe.safe_get', return_value=_response(200, json_body={'data': []})) as get:
-            result = probe_systemone_connection('systemone-compatible', base_url, 'k')
+            result = probe_systemone_connection('systemone-compatible', base_url, '')
         assert result['ok'] is True
         assert get.call_args[0][0] == expected
 

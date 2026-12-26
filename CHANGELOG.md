@@ -8,6 +8,114 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.106.3] - 2026-12-25
+
+### Added
+
+- The Segment actions card has two override rows under the categories, **Known ad patterns** and **Inserted ads**, globally and per feed. They decide what happens to a marker whose category is set to Keep or Mark. The first covers a match of a defined pattern (one you created or confirmed, or an AdSieve pattern). The second covers audio that differs between two downloads of the episode. Each row is **Category** (the category's action stands), Remove, Beep, Mark or Keep, so a feed that marks its ads can now mark pattern matches too instead of cutting them. Both default to Remove, which is what happened before. A category set to Remove or Beep is not affected. When both rows apply to one marker, Known ad patterns decides unless it is set to Category. A Mark from a row gives the marker an ad chapter like a Mark category. API: `segmentOverrideActions` (keys `known_pattern` and `inserted_ad`, values `category`, `remove`, `beep`, `mark`, `keep`) on `PUT /api/v1/settings/ad-detection`, where it merges over the stored rows, and on `PATCH /api/v1/feeds/{slug}`, where it replaces the feed's map and `null` clears it. Configuration export and import carry both. See [Overrides for Keep and Mark](docs/configuration.md#overrides-for-keep-and-mark).
+
+### Changed
+
+- The **Cut inserted ads in kept categories** switch under Settings > Ad detection > Differential detection is replaced by the Inserted ads row. An install with the switch off gets the row set to Category on upgrade; with it on or never changed, the row stays at Remove. `daiDifferentialOverridesKeep` is still accepted on `PUT /api/v1/settings/ad-detection` (false sets the row to Category; true sets it to Remove only when it is at Category) and still reported by `GET /api/v1/settings`, and an older configuration export that carries it is imported the same way. Like the category actions, the rows are not changed by resetting the ad detection settings, which reset the switch.
+- On the feed settings page, the six choices of an override row (with Inherit) form a 3 by 2 grid on a phone, so each stays a 44 px touch target.
+- The episode log line for segment actions lists the two override rows.
+
+## [2.106.2] - 2026-12-25
+
+### Added
+
+- Saving a provider API key now tests it straight away and shows the result under the field. The standby transcription key is the exception: its test sends audio, so it runs only from **Test**.
+- The diagnostics download adds a system summary, a setup summary of on/off flags, processing runs with status, timings and ad counts, and request counts and timings per route. `GET /api/v1/system/diagnostic-export` returns them as `system`, `setup`, `runs` and `requests`.
+- The admin dashboard shows how many AdSieve users and contributors there are, on the Overview and above the tabs on the AdSieve page. It also shows how many instances are registered with Culvert, on the Overview and on the Culvert **Usage** and **Health** tabs, once the relay reports that number.
+
+### Changed
+
+- When the transcription model cannot load because another process is using the GPU's memory, the episode says so and shows how much was free. The attempt is retried as before and no longer counts as a failed run in the history.
+- Warnings and errors in the diagnostics download show their wording with `{}` in place of each logged value, the error type, how the failure was handled and the retry number. Only failed or slow API requests are listed as events. Logged values, names, addresses and keys are still left out.
+- Empty lines from the transcription helper are no longer logged.
+
+### Fixed
+
+- An episode was retried four times when no AI provider key was set. It now fails once and says to add a key in **Settings > AI models**.
+- A provider that rejected the API key with a message containing "not found" was reported as a wrong model ID, and the episode was marked permanently failed. It is now handled as a rejected key: the episode stays failed and keeps its retries.
+- **Test** and **Test connection** passed with a wrong key when a custom base URL pointed at OpenRouter, because OpenRouter lists its models without checking the key. The key is now checked too.
+- After a provider rejected the API key, the next call to it waited about a minute before failing. It now fails at once.
+- With the offline queue on, an episode stopped by a rejected API key was deferred as if the provider were unreachable. It now fails as a rejected key.
+
+## [2.106.1] - 2026-12-24
+
+### Added
+
+- The admin dashboard's **Settings** page ends with the dashboard version, which links to its source on GitHub, and a **Documentation** link.
+
+### Changed
+
+- The One-offs feed has its own cover. A One-offs feed that still shows the Recents cover switches on upgrade. A cover you uploaded stays.
+- The log says how many SponsorBlock segments were added to the cut list after detection.
+
+### Fixed
+
+- A YouTube episode lost its thumbnail when processing started. Normal YouTube feeds got it back at the next refresh. One-offs episodes never did, so they had no cover in the app or the feed. The thumbnail now stays, and One-offs episodes that lost theirs get it back on upgrade.
+- A One-offs episode's cover appears in the feed as soon as processing ends.
+- A YouTube thumbnail is no longer downloaded a second time after processing.
+
+## [2.106.0] - 2026-12-24
+
+### Added
+
+- Paste a YouTube link on **Add feed** or **One-offs** to save a video in the shared `/one-offs` feed. For a link with a playlist, you can add the video or subscribe to the playlist.
+- One-offs uses the channel name as the episode author. Turn off **Prefix titles with the channel name** on the **YouTube** tab to hide it in titles.
+- **Delete** removes a One-offs episode and its files. Adding the link again starts fresh.
+- Scripts can add videos with `POST /api/v1/youtube/one-offs`. Episode responses include `author`.
+- **Daily limit resets in** sets the timezone for each provider's daily request limit. The default is UTC.
+
+### Changed
+
+- On the One-offs feed, the bulk `delete` action of `POST /api/v1/feeds/{slug}/episodes/bulk` removes files and episode rows in one request, so **Delete selected** no longer sends one request per episode.
+- An episode deleted while it is processing or uploading is removed when that work stops, from its row or from **Delete selected**. Delete requests left over from earlier versions are cleared on upgrade and delete nothing.
+- Feed responses include `ownsEpisodeRows` and `bulkDeleteRemovesEpisodes`.
+- Episodes skipped by a bulk action stay selected.
+- In the Mac app, the update banner shows how to update at every window width.
+- The One-offs feed hides unused refresh controls, deletes files on bulk **Delete selected**, and shows the channel name on episode pages.
+- Notification timezone settings now use the searchable timezone picker. Both pickers open on the current choice, support Home and End, and close on outside taps.
+- First-time setup stacks the encryption key copy button on phones, keeps blocked-option warnings readable, adds a Culvert retry button, and shows busy labels while finishing.
+- In the Mac app, setup and settings drop Docker and container terms. The menu bar explains when **Add to My Phone** needs network sharing or Culvert, and the pairing page shows a styled expired-link page.
+- The admin dashboard shows plain connection-test errors, warns on unsaved Settings edits, raises modal toasts above backdrops, and fixes narrow-screen layouts and keyboard navigation.
+
+### Fixed
+
+- Audiobookshelf sync now applies episode limits only to confirmed deliveries. Older sync records cannot distinguish deliveries from existing episodes, so those episodes stay in the library.
+- Review links keep the Ads tab open after recording a rating.
+- A video added to One-offs now runs even if auto-processing is off. Adding it again after retention removes the audio starts a new download.
+- The grouped dashboard shows channel names and the same **Delete episode** confirmation as the One-offs feed.
+- The pending recut list now uses an index.
+- When podcast patterns tie on confirmations, MinusPod promotes the newest one.
+- An estimated outro could hide an ad or leave part of it in the audio. Precise ad matches now respect the measured outro, and short fragments of longer ads still get cut.
+- At a minute limit, a call can wait up to 5 minutes without restarting the episode (#1273).
+- Failed calls without output release their daily slots (#1275).
+- Local feeds with Culvert, Culvert settings, the ad reviewer audio switch, short-screen QR modals, 2-column feed cards and provider rate limits no longer overflow or misalign on narrow screens.
+- Selectable episode rows no longer nest checkboxes inside row buttons, fixing keyboard and screen reader navigation.
+
+## [2.105.8] - 2026-12-23
+
+### Changed
+
+- A Full Analysis reprocess that you start yourself always transcribes the audio. On a YouTube feed, where it is named **Reprocess with AI**, it used to reuse the video's captions whenever **Use YouTube captions as the transcript** was on. On a feed that uses publisher transcripts it used to reuse the publisher's copy. Reprocess, first-time processing and automatic reruns still use captions and publisher transcripts.
+- On a YouTube feed, that run does not download captions, so its SponsorBlock marks are named from their category.
+
+### Fixed
+
+- An episode whose transcript came from YouTube captions reports `transcriptSource` as `youtube_captions` in the API. It used to report `whisper`. Episodes processed before this release keep the old value until they are processed again.
+- A System One request that the provider rejects for carrying too many questions is split in half and sent again. An episode with many short transcript segments no longer fails on a decision model that limits questions per request. The size that works is remembered for an hour. **Questions per API request** still sets an upper bound.
+- On the episode page, an ad that the reviewer adjusted and you then corrected shows and plays the span that is cut. It used to show and play the span from before the review, and it labelled your times as the reviewer's. The row now reads **Confirmed by you** and notes the reviewer's earlier times.
+- MP3 stream copy no longer re-encodes an episode because a cut overlaps a held span, or because rounding a cut edge to the nearest frame would reach into kept or held audio. That edge snaps inward instead.
+- A feed host that sends a corrupt gzip response no longer makes an episode request fail with a 500. The feed is fetched again without compression, and if that fails too, the episode is served from the address saved at discovery.
+- The reviewer audio test no longer marks a model as unable to hear after one wrong answer. It asks a second round first, and a "cannot hear" result is now rechecked after 1 day (was 7 days).
+
+### Security
+
+- `es-toolkit`, which the charts library depends on, is updated from 1.46.0 to 1.54.0. Versions before 1.53.1 have a code injection flaw in the `template` function.
+
 ## [2.105.7] - 2026-12-22
 
 ### Added

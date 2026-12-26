@@ -301,6 +301,30 @@ def _guard_slug_param(_endpoint, values):
             abort(400, description='invalid slug')
 
 
+def _request_diag(status, elapsed_ms):
+    """Structured fields for the diagnostic export; the route is the rule template, never the path."""
+    rule = request.url_rule
+    return {'diag': {
+        'route': rule.rule if rule else None, 'method': request.method,
+        'status': status, 'ms': round(elapsed_ms),
+    }}
+
+
+def _result_status(result) -> int:
+    """Status of a handler result: a response, a (body, status) tuple, or 200."""
+    if hasattr(result, 'status_code'):
+        return result.status_code
+    if isinstance(result, tuple) and len(result) > 1 and isinstance(result[1], int):
+        return result[1]
+    return 200
+
+
+def _exception_status(exc) -> int:
+    """The status the client receives for an exception: an HTTPException's code, else 500."""
+    code = getattr(exc, 'code', None) if isinstance(exc, _HTTPException) else None
+    return code if isinstance(code, int) else 500
+
+
 def log_request(f):
     """Decorator to log API requests with detailed info (IP, user-agent, response time)."""
     @wraps(f)
@@ -312,14 +336,16 @@ def log_request(f):
         try:
             result = f(*args, **kwargs)
             elapsed = (time.time() - start_time) * 1000  # ms
-            status = result.status_code if hasattr(result, 'status_code') else 200
+            status = _result_status(result)
             path = redact_feed_credentials(request.path)
-            logger.info(f"{request.method} {path} {status} {elapsed:.0f}ms [{ip}] [{user_agent}]")
+            logger.info(f"{request.method} {path} {status} {elapsed:.0f}ms [{ip}] [{user_agent}]",
+                        extra=_request_diag(status, elapsed))
             return result
         except Exception as e:
             elapsed = (time.time() - start_time) * 1000
             path = redact_feed_credentials(request.path)
-            logger.error(f"{request.method} {path} ERROR {elapsed:.0f}ms [{ip}] - {e}")
+            logger.error(f"{request.method} {path} ERROR {elapsed:.0f}ms [{ip}] - {e}",
+                         extra=_request_diag(_exception_status(e), elapsed))
             raise
     return decorated
 

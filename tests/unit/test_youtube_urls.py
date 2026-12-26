@@ -1,5 +1,5 @@
 import pytest
-from youtube.urls import Source, canonical_source_url, parse, source_url, watch_url, channel_playlists
+from youtube.urls import Source, canonical_source_url, parse, source_url, video_id_of, watch_url, channel_playlists
 
 
 @pytest.mark.parametrize('text,expected', [
@@ -43,3 +43,20 @@ def test_helpers():
         'UULFabcdefghijklmnopqrstuv', 'UULVabcdefghijklmnopqrstuv']
     assert channel_playlists('UCabcdefghijklmnopqrstuv', include_shorts=True) == ['UUabcdefghijklmnopqrstuv']
     assert source_url(Source('video', 'abc123def45')) == 'https://www.youtube.com/watch?v=abc123def45'
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('https://youtu.be/ggggggggggg', 'ggggggggggg'),
+    ('https://www.youtube.com/watch?v=ggggggggggg', 'ggggggggggg'),
+    ('https://www.youtube.com/watch?v=ggggggggggg&list=PLabcdefghijklmnop', 'ggggggggggg'),
+    ('youtube.com/shorts/ggggggggggg', 'ggggggggggg'),
+    ('https://www.youtube.com/playlist?list=PLabcdefghijklmnop', None),
+    ('https://www.youtube.com/playlist?list=PLabcdefghijklmnop&v=ggggggggggg', None),
+    ('https://www.youtube.com/@SomeHandle?v=ggggggggggg', None),
+    ('https://[youtube.com/watch?v=ggggggggggg', None),
+    ('https://example.com/watch?v=ggggggggggg', None),
+    ('https://www.youtube.com/watch?v=short&list=PLabcdefghijklmnop', None),
+    ('nonsense', None),
+])
+def test_video_id_of(text, expected):
+    assert video_id_of(text) == expected

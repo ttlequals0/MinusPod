@@ -3,6 +3,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FeedCard from './FeedCard';
 import type { Feed } from '../api/types';
 
@@ -18,10 +19,13 @@ function makeFeed(overrides: Partial<Feed> = {}): Feed {
 }
 
 function renderCard(feed: Feed) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
-      <FeedCard feed={feed} onRefresh={vi.fn()} onDelete={vi.fn()} />
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <FeedCard feed={feed} onRefresh={vi.fn()} onDelete={vi.fn()} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -58,6 +62,23 @@ describe('FeedCard footer', () => {
       const footer = root.lastElementChild as HTMLElement;
       expect(footer.textContent).toContain('Copy URL');
     }
+  });
+
+  it('keeps the Copy URL label sr-only below md when remoteFeedUrl and Refresh are both present', () => {
+    const { container } = renderCard(makeFeed({
+      remoteFeedUrl: 'https://relay.example.com/t/example-podcast/feed.xml?key=abc',
+    }));
+    const root = container.firstChild as HTMLElement;
+    const footer = root.lastElementChild as HTMLElement;
+    expect(footer.className).not.toContain('flex-wrap');
+    const copyLabel = screen.getByText('Copy URL');
+    expect(copyLabel.className).toContain('max-md:sr-only');
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+  });
+
+  it('hides the Refresh menu on the one-offs feed', () => {
+    renderCard(makeFeed({ feedType: 'youtube', youtubeSourceKind: 'oneoff' }));
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 });
 

@@ -19,7 +19,7 @@ from audio_enforcer import AudioEnforcer
 from cancel import STOP_EXCEPTIONS, _check_cancel
 from llm_client import (
     get_llm_client, get_api_key, route_has_credential, LLMClient,
-    is_connectivity_error, is_retryable_error, is_not_found_error,
+    is_connectivity_error, is_retryable_error, is_not_found_error, is_auth_error,
     is_rate_limit_error, is_limit_exceeded_error,
     is_permanent_request_rejection_status,
     get_effective_provider, model_matches_provider, LLMDisabledError,
@@ -80,6 +80,8 @@ from config import (
     DEFAULT_SEGMENT_ACTION,
     normalize_segment_category,
     is_keep_like,
+    is_known_ad,
+    segment_override_action,
     SEGMENT_CATEGORIES,
     is_cue_backed,
     is_template_cue,
@@ -161,11 +163,13 @@ from .boundaries import (
     merge_same_sponsor_ads,
     merge_ads_across_short_content_gaps,
     deduplicate_window_ads,
+    _clip_estimated_keep,
     split_conflicting_action_span,
     effective_resolved_action,
     pattern_match_category_differs,
     fingerprint_match_crosses_neighbour_tail,
     resolve_category_action,
+    _full_fingerprint_match,
 )
 from .prompts import (
     EpisodeSponsors,
@@ -365,7 +369,7 @@ def _model_not_found_hint(last_error, model) -> str:
         return ''
     return (
         f" model '{model}' not found on provider '{get_effective_provider()}'; "
-        f"verify the model ID -- the provider's advertised model list may be incomplete"
+        f"verify the model ID. The provider's advertised model list may be incomplete."
     )
 
 
@@ -424,6 +428,8 @@ def _windows_failed_response(stage: str, failed_windows: int, num_windows: int,
         # Lets processing raise a typed LimitExceededError so the episode
         # fails permanently instead of re-queuing on the 429 string (#491).
         "limit_exceeded": limit_exceeded,
+        # Credential rejected; evaluated on the typed error before it is stringified.
+        "auth_error": is_auth_error(last_error) if last_error else False,
         "rate_limited_hold": rate_limited_hold,
         "retry_after_seconds": getattr(last_error, 'retry_after_seconds', None),
         "provider_key": getattr(last_error, 'provider_key', None),
@@ -664,6 +670,22 @@ _HOLD_RELEASES = {
         HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
         frozenset({'fingerprint', 'text_pattern', 'claude'}), frozenset()),
 }
+
+
+def _fingerprint_owner_index(pending, idx, current, last, current_action, last_action, action_map):
+    """Index of a later full fingerprint ad that overlaps a non-known remove and reaches into the keep before it."""
+    if (current_action not in ('remove', 'beep') or is_known_ad(current)
+            or not is_keep_like(last_action) or current['start'] >= last['end']):
+        return None
+    limit = min(current['end'], last['end'])
+    for j in range(idx, len(pending)):
+        cand = pending[j]
+        if cand['start'] >= limit:
+            return None
+        if (_full_fingerprint_match(cand) and effective_resolved_action(cand, action_map) == current_action
+                and ranges_overlap(current['start'], current['end'], cand['start'], cand['end'])):
+            return j
+    return None
 
 
 def _released_gap_keys(ads: list[dict]) -> set:
@@ -2140,7 +2162,8 @@ class AdDetector:
         """
         if not self._has_credential('detection'):
             logger.warning("Skipping ad detection - no API key")
-            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False}
+            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False,
+                    "credential_not_configured": True}
 
         if not segments:
             logger.warning(f"[{slug}:{episode_id}] No transcript segments, skipping ad detection")
@@ -3413,8 +3436,13 @@ class AdDetector:
         ads = sorted(ads, key=lambda x: x['start'])
 
         released_gaps = _released_gap_keys(ads)
+        known_pattern_action = segment_override_action(action_map, 'known_pattern')
         merged = [_with_category_span(ads[0].copy())]
-        for current in ads[1:]:
+        pending = ads[1:]
+        idx = 0
+        while idx < len(pending):
+            current = pending[idx]
+            idx += 1
             last = merged[-1]
 
             # Check for overlap (within 3 seconds)
@@ -3423,11 +3451,29 @@ class AdDetector:
                 current_action = effective_resolved_action(current, action_map)
                 same_action = action_map is None or last_action == current_action
                 if not same_action:
+                    owner_idx = _fingerprint_owner_index(
+                        pending, idx, current, last, current_action, last_action, action_map)
+                    if owner_idx is not None:
+                        owner = pending[owner_idx]
+                        # Only the measured part of the keep can displace the earlier removal.
+                        last = _clip_estimated_keep(last, last_action, owner, current_action)
+                        if owner['start'] < last['end'] and owner['end'] > last['start']:
+                            merged[-1] = _with_category_span(last)
+                            head_end = min(last['start'], owner['start'])
+                            if current['start'] < head_end:
+                                merged.insert(-1, _with_category_span(
+                                    carve_fragment(current, current['start'], head_end)))
+                            if current['start'] < owner['start']:
+                                pending[idx - 1] = carve_fragment(current, owner['start'], current['end'])
+                            pending.insert(idx - 1, pending.pop(owner_idx))
+                            idx -= 1
+                            continue
                     # Contested audio: never merge a keep-resolving marker into a
                     # remove-resolving one, and never let a nested shorter span (e.g.
                     # an intro/outro inside a remove match) collapse to nothing.
                     new_last, new_entries = split_conflicting_action_span(
-                        last, current, last_action, current_action)
+                        last, current, last_action, current_action,
+                        known_pattern_action=known_pattern_action)
                     if new_last is None:
                         merged.pop()
                     else:
@@ -3771,7 +3817,8 @@ class AdDetector:
         """
         if not self._has_credential('verification'):
             logger.warning("Skipping verification detection - no API key")
-            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False}
+            return {"ads": [], "status": "failed", "error": "No API key", "retryable": False,
+                    "credential_not_configured": True}
 
         try:
             self.initialize_client()

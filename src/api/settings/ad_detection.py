@@ -33,6 +33,8 @@ from config import (
     LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX,
     PODCAST_SEARCH_PROVIDERS,
     SEGMENT_CATEGORIES, SEGMENT_ACTIONS,
+    segment_override_actions_error, inserted_ad_row_for_legacy_switch,
+    legacy_switch_from_inserted_ad_row,
     LOW_AD_YIELD_ACTIONS,
     EPISODE_LOG_LEVELS,
     EPISODE_LOG_RETENTION_DAYS_MIN, EPISODE_LOG_RETENTION_DAYS_MAX,
@@ -42,7 +44,7 @@ from config import (
     DORMANT_FEED_DAYS_MIN, DORMANT_FEED_DAYS_MAX,
     MAX_LLM_WINDOW_AD_MIN, MAX_LLM_WINDOW_AD_MAX, MAX_UNCORROBORATED_CUT_SHARE_MAX,
     USER_AGENT_MAX_LENGTH, validate_user_agent,
-    resolve_segment_category_actions_map,
+    resolve_segment_category_actions_map, resolve_segment_override_actions_map,
     valid_ad_chapter_title_format,
 )
 import community_consent
@@ -208,6 +210,7 @@ def apply_settings_payload_in_transaction(db, data, *, allow_inactive_tunables=F
         _apply_max_uncorroborated_cut_share_field,
         _apply_detection_tuning_fields,
         _apply_segment_category_actions,
+        _apply_segment_override_actions,
         _apply_ad_chapter_fields,
         _apply_community_sync_categories,
         _apply_jit_blocked_user_agents,
@@ -1124,8 +1127,48 @@ def _segment_category_actions_value(db, data):
     return json.dumps(merged), None
 
 
+def _apply_segment_override_actions(db, data):
+    """Merge a partial segmentOverrideActions map over the stored global override rows.
+
+    The retired daiDifferentialOverridesKeep field is accepted and sets the Inserted ads row:
+    true to remove, false to 'category', and no change when the row already implies that value.
+    An inserted_ad key in segmentOverrideActions wins over it.
+    """
+    value, issue = _segment_override_actions_value(db, data)
+    if issue is not None:
+        return error_response(*issue)
+    if value is not None:
+        db.set_setting('segment_override_actions', value, is_default=False)
+        logger.info(f"Updated segment override actions: {value}")
+    return None
+
+
+def _segment_override_actions_value(db, data):
+    if 'segmentOverrideActions' not in data and 'daiDifferentialOverridesKeep' not in data:
+        return None, None
+    merged = resolve_segment_override_actions_map(db.get_setting('segment_override_actions'))
+    changes = {}
+    if 'daiDifferentialOverridesKeep' in data:
+        keeps = coerce_bool_setting(data['daiDifferentialOverridesKeep'])
+        # An echoed value must not flatten beep, mark or keep to remove.
+        if keeps != legacy_switch_from_inserted_ad_row(merged['inserted_ad']):
+            changes['inserted_ad'] = inserted_ad_row_for_legacy_switch(keeps)
+    if 'segmentOverrideActions' in data:
+        value = data['segmentOverrideActions']
+        if not isinstance(value, dict):
+            return None, ('segmentOverrideActions must be an object', 400)
+        issue = segment_override_actions_error(value)
+        if issue:
+            return None, (f'segmentOverrideActions: {issue}', 400)
+        changes.update(value)
+    merged.update(changes)
+    return json.dumps(merged), None
+
+
 def _validate_segment_actions_payload(db, data):
     _value, issue = _segment_category_actions_value(db, data)
+    if issue is None:
+        _value, issue = _segment_override_actions_value(db, data)
     return issue
 
 
@@ -1928,12 +1971,6 @@ def _apply_positional_prior_fields(db, data):
         enabled = coerce_bool_setting(data['positionalPriorEnabled'])
         db.set_setting('positional_prior_enabled', 'true' if enabled else 'false', is_default=False)
         logger.info(f"Updated positional_prior_enabled to: {enabled}")
-
-    if 'daiDifferentialOverridesKeep' in data:
-        enabled = coerce_bool_setting(data['daiDifferentialOverridesKeep'])
-        db.set_setting('dai_differential_overrides_keep',
-                       'true' if enabled else 'false', is_default=False)
-        logger.info(f"Updated dai_differential_overrides_keep to: {enabled}")
 
     if 'spliceVetoEnabled' in data:
         enabled = coerce_bool_setting(data['spliceVetoEnabled'])

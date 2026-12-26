@@ -35,9 +35,9 @@ To run the LLM on your own GPU through Ollama, size the card for the detection m
 | 12 GB | `qwen3:14b` Q4_K_M, recommended |
 | 24 GB | `qwen3.5:27b` or `qwen3.5:35b` Q4_K_M |
 
-The verification and chapter models are smaller and load one at a time, so they do not add to that figure. These sizes come from author testing, not a benchmark. The full tables are in [Local Ollama Models](#local-ollama-models-by-vram-tier).
+The verification and chapter models are smaller and load one at a time, so they do not add to that figure. These sizes are based on author testing, not a benchmark. The full tables are in [Local Ollama Models](#local-ollama-models-by-vram-tier).
 
-Local transcription on the same card needs room too: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 30 minutes after its last use (Default: 1800 seconds), so budget for both at once, or transcribe on the CPU or a remote backend.
+Local transcription on the same card also needs room: about 2 GB for faster-whisper `small` and 5 to 6 GB for `large-v3` ([Memory Requirements](installation.md#memory-requirements)). The transcription model stays loaded for 30 minutes after its last use (Default: 1800 seconds), so budget for both at once, or transcribe on the CPU or a remote backend.
 
 Video walkthrough: two provider slots, a model per stage, failover, and the spend ledger. The portrait cut and the file are in [Videos](videos/README.md).
 
@@ -70,7 +70,7 @@ Input token totals include cache reads and writes, which processing history repo
 - OpenAI-compatible and OpenRouter calls bill cached input at the model's cache read rate when the pricing catalog or an operator override supplies one, and at the full input rate otherwise.
 - A provider-reported cost takes precedence. Calls without known pricing remain unpriced.
 
-The Stats page shows the cache hit rate (cache reads over input tokens) per model, per run and per contributing call.
+The Stats page shows the cache hit rate (cache reads over input tokens) per model, per run, and per contributing call.
 
 ## Using Claude Code Wrapper (Max Subscription)
 
@@ -122,14 +122,14 @@ BASE_URL=http://localhost:8000
 
 [Ollama](https://ollama.com) is an alternative to the Anthropic API. MinusPod supports both flavors:
 
-- **Local** (`http://host:11434`): no auth, no API costs, nothing leaves the machine.
+- **Local** (`http://host:11434`): no auth, no API costs, and nothing leaves the machine.
 - **Cloud** (`https://ollama.com/api`): same OpenAI-compatible endpoints, with `Authorization: Bearer <key>` on every request. The free tier works for this pipeline. Get a key at [ollama.com/settings/keys](https://ollama.com/settings/keys).
 
 Configuration is the same either way: pick `Ollama` in Settings > AI and transcription > LLM provider, set the Base URL, and (for Cloud) paste the key. The key is stored encrypted. Leave it blank for local.
 
 A **Test connection** button under the Base URL field (Ollama and OpenAI Compatible) calls the `/models` route used for model discovery, with the same automatic `/v1` suffix for Ollama. It works without an API key and reports an unreachable host, a wrong path, or a rejected key. A URL can be tested before saving; a saved API key is sent only when the tested URL matches the saved one.
 
-Anthropic and OpenRouter have the same button. Their endpoints are fixed, so it checks whether this container can reach the provider and whether a failure is the network or the saved key.
+Anthropic and OpenRouter have the same button. Their endpoints are fixed, so it checks whether this container can reach the provider and whether a failure is due to the network or the saved key.
 
 ### Heads up about Ollama Cloud model selection
 
@@ -168,16 +168,31 @@ Ranking is by F0.5, which weights precision twice as heavily as recall, because 
 
 | Use case | Model | F0.5 | F1 | Cost / episode | Why |
 |---|---|---:|---:|---:|---|
-| Best accuracy overall | `claude-haiku-4-5` (Anthropic direct) | 0.908 | 0.920 | $1.08 | Tops the table with perfect JSON compliance and a clean pass on both no-ad controls. p50 latency is 24.2s: fine offline, too slow for interactive use. The top tier also holds `qwen/qwen3.5-plus-02-15`, `google/gemini-3.5-flash-lite`, `claude-sonnet-4-6`, the Gemini Flash line, the Grok line, and `mistralai/mistral-medium-3-5`. They trade wins across episodes, so pick on speed and cost. Gemini Flash 3.7 ($0.64 per episode) is statistically tied with 3.6 ($1.44), so there is no reason to pick 3.6. |
-| Fast and reliable | `google/gemini-3.5-flash-lite` (via OpenRouter) | 0.860 | 0.851 | $0.36 | p50 0.7s, perfect JSON compliance, clean on both no-ad controls, and third overall, inside the top tier at a tenth of the frontier price. The pick for speed and low cost without giving up accuracy. |
-| Best Anthropic-direct at low latency | `claude-sonnet-4-6` | 0.859 | 0.866 | $3.24 | Fourth overall, p50 4.1s versus Haiku's 24.2s, perfect JSON compliance, clean on both no-ad controls. For Anthropic-key users who want faster turnaround than Haiku 4.5. Opus 4.8 ($5.37/episode) and Opus 5 ($5.38/episode) score lower. |
-| Cheapest viable | `qwen/qwen3.7-flash` (via OpenRouter) | 0.767 | 0.774 | $0.07 | Best F0.5 per dollar (10.58) among models with no reliability flags. JSON compliance 0.96, clean on both no-ad controls, p50 10.1s. A few cheaper models rank higher on raw F0.5/$, but all of them either false-positive on the no-ad controls or return brittle JSON. |
+| Best accuracy overall | `claude-opus-5-6` (Anthropic direct) | 0.920 | 0.929 | $0.49 | Tops the table with perfect JSON compliance, a clean pass on both no-ad controls and a p50 latency of 1.0s. The top tier also holds `anthropic/claude-sonnet-5.6`, `claude-fable-5-2` and three models that need a higher token limit (see below). Fable costs $1.06 per episode and scores lower, so there is no reason to pick it for this job. |
+| Top tier at half the price | `anthropic/claude-sonnet-5.6` (via OpenRouter) | 0.883 | 0.889 | $0.26 | Statistically tied with Opus 5.6, perfect JSON compliance, clean on both no-ad controls, p50 2.5s. |
+| Fast and reliable | `google/gemini-3.5-flash-lite` (via OpenRouter) | 0.837 | 0.852 | $0.026 | p50 0.9s, perfect JSON compliance, clean on both no-ad controls. `anthropic/claude-haiku-5.5` scores the same (0.838) at $0.014 per episode with a p50 of 2.2s. |
+| Cheapest viable | `qwen/qwen4-35b-a3b` (via OpenRouter) | 0.840 | 0.856 | $0.0025 | Best F0.5 per dollar in the run (338.32) and tenth on raw accuracy. Perfect JSON compliance, clean on both no-ad controls, p50 1.4s. An open-weight model, so it can also be self-hosted. |
+| Decision model | `jev-latest` (TypeSafe, System One) | 0.788 | 0.733 | $0.0047 | The best of the eight decision models tested, and the fastest at p50 0.5s. Precision is 0.849 and recall 0.678: it rarely cuts content but misses more ads than the chat models above. See [Using System One](#using-system-one). |
 
+
+**With a higher detection token limit.** At the default limit of 4,096 output tokens, fourteen models were cut off on 5% to 72% of calls, mostly while reasoning, and a cut-off call finds no ads. Those calls were rerun at 16,384 tokens, and the report marks the rows `max_tokens 16384`. Three of the fourteen reach the top tier. To use one, set **Max tokens** for ad detection to 16384 in Settings, or set `DETECTION_MAX_TOKENS=16384`.
+
+| Model | F0.5 | F1 | Cost / episode | p50 latency | Calls that needed the higher limit | p50 latency on those calls |
+|---|---:|---:|---:|---:|---:|---:|
+| `nvidia/nemotron-3.5-super-vl` (via OpenRouter) | 0.892 | 0.895 | $0.029 | 4.3s | 28% | 11.0s |
+| `google/gemini-4-neon` (via OpenRouter) | 0.884 | 0.896 | $0.49 | 10.1s | 8% | 38.1s |
+| `meta/muse-spark-1.3` (via OpenRouter) | 0.874 | 0.880 | $0.17 | 6.4s | 5% | 20.8s |
+
+`nvidia/nemotron-3.5-super-vl` is still cut off on about 1% of calls at 16,384 tokens.
+
+Avoid `nvidia/nemotron-3.5-lightning` and `thinkingmachines/inkling-2-mini` for ad detection. At 16,384 tokens, Lightning is still cut off on 26% of calls and ranks last (F0.5 0.480), and Inkling 2 Mini is cut off on 8%.
 
 Caveats:
 - Corpus size, trial counts, statistical tiering, and scoring are in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md).
-- The sweep used a frozen system prompt, `benchmarks/llm/prompts/2026-08.txt`, not the live one. Reproducing the numbers needs that file, via `benchmark run --snapshot`.
-- Provider-side content moderation can put episodes out of a model's reach. One roster model was refused on 15.2% of its calls because the provider's filter blocked explicit transcripts, losing a quarter of the ads in the two affected episodes. If your library includes explicit shows, check [`benchmarks/llm/results/parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) before picking a model.
+- Cost per episode is the mean over the 19 corpus episodes for one detection pass, at December 2026 prices.
+- Three of the eight decision models reject a request with too many questions. They were run with **Questions per API request** set to 64, 128 and 200.
+- The run used a frozen system prompt, `benchmarks/llm/prompts/2026-12.txt`, not the live one. Reproducing the numbers needs that file, via `benchmark run --snapshot`.
+- Provider-side content moderation can put episodes out of a model's reach. In this run one call was refused by a provider's content filter and passed on retry. In the August 2026 sweep one model was refused on 15.2% of its calls because the provider's filter blocked explicit transcripts, losing a quarter of the ads in the two affected episodes. If your library includes explicit shows, check [`benchmarks/llm/results/parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md), written from that sweep, before picking a model.
 
 #### Local Ollama Models (by VRAM tier)
 
@@ -231,15 +246,15 @@ Simplest task. Summarization only, no structured detection. Minimize VRAM usage 
 
 ### Running Ollama on a CPU
 
-Ollama works without a GPU, but it is slow and memory is the limit. The model and its context window share system RAM with MinusPod, which plans for 8 GB of RAM for episodes up to 2 hours ([Memory Requirements](installation.md#memory-requirements)). A larger context window uses more memory, so size the context, the detection window and the chapter window together.
+Ollama works without a GPU, but it is slow, and memory is the limit. The model and its context window share system RAM with MinusPod, which plans for 8 GB of RAM for episodes up to 2 hours ([Memory Requirements](installation.md#memory-requirements)). A larger context window uses more memory, so size the context, the detection window, and the chapter window together.
 
-If the machine has 8 GB in total, a small hosted model or [running without an LLM](#running-without-an-llm) is the better fit. Transcription still runs locally either way.
+If the machine has 8 GB in total, a small hosted model or [running without an LLM](#running-without-an-llm) is the better fit. Transcription still runs either way locally.
 
 #### Starting values
 
 | Setting | Where | Default | CPU starting value | Why |
 |---|---|---|---|---|
-| Context window (num_ctx) | Settings > AI and processing > LLM provider, shown when the provider is Ollama | Blank (Ollama's own default, often 2048) | 16384 | Large enough for the smaller windows below. 32768 or higher stays the general recommendation when memory allows, but it needs more memory than most CPU hosts have free. |
+| Context window (num_ctx) | Settings > AI and processing > LLM provider, shown when the provider is Ollama | Blank (Ollama's own default, often 2048) | 16384 | Large enough for the smaller windows below. 32768 or higher is the general recommendation when memory allows, but it needs more memory than most CPU hosts have free. |
 | Window size (seconds) | Settings > AI and processing > LLM tunables > Detection window | 600 | 300 | A 600 second window is 10k to 18k tokens. Halving the window roughly halves the prompt. |
 | Overlap (seconds) | Same place | 180 | 90 | Must be less than the window size. A smaller window with the default overlap sends far more requests. |
 | Transcript window (seconds) | Settings > Output > Transcripts and chapters > Chapter density | 2700 | 1200 | A 2700 second window is 18k to 23k tokens, which does not fit in 16384. Target chapter length does not change the prompt size. |
@@ -249,11 +264,11 @@ If the machine has 8 GB in total, a small hosted model or [running without an LL
 
 Prompt sizes are listed under [Ollama context window](configuration.md#ollama-context-window), and the window settings under [Detection window geometry](configuration.md#detection-window-geometry).
 
-For models, `qwen3:8b` Q4_K_M is the entry level pick for detection, and `qwen3:4b` is enough for chapters ([Local Ollama Models](#local-ollama-models-by-vram-tier)). The VRAM column in those tables then applies to system RAM.
+For models, `qwen3:8b` Q4_K_M is the entry-level pick for detection, and `qwen3:4b` is enough for chapters ([Local Ollama Models](#local-ollama-models-by-vram-tier)). The VRAM column in those tables then applies to system RAM.
 
 #### Signs the settings are wrong
 
-- **"Ollama truncated the prompt"**: the prompt did not fit. Lower the window that failed (detection or chapters) or raise the context window. On the episode page the lost windows read "prompt cut off by Ollama num_ctx".
+- **"Ollama truncated the prompt"**: the prompt did not fit. Lower the window that failed (detection or chapters) or raise the context window. On the episode page, the lost windows read "prompt cut off by Ollama num_ctx".
 - **"model runner has unexpectedly stopped"**: Ollama's own message, reported when it may have run out of resources. Lower the context window, then lower the windows to match.
 - **"Reviewer unavailable" on a held ad**: the review call failed. Check whether one of the signs above applies.
 - **Read timeouts**: the model is too slow for the request. Lower the parallel settings to 1, then raise the request timeout.
@@ -271,7 +286,7 @@ The LLM matters for host-read ads that blend into content, new sponsors not yet 
 
 | Content type | Cloud-vs-local impact |
 |---|---|
-| Standard sponsor reads with promo codes / vanity URLs | Minimal: patterns and fingerprinting cover most of these without the LLM |
+| Standard sponsor reads with promo codes/vanity URLs | Minimal: patterns and fingerprinting cover most of these without the LLM |
 | Heavy host-read or conversational ad integrations | Noticeable: requires strong contextual reasoning |
 | Network-inserted brand-tagline ads (no promo code, no URL) | Moderate: usually under 30 seconds, the weakest detection bucket for most models in the cloud benchmark, so do not expect local to outperform |
 | New sponsors not in the pattern database | Moderate: depends heavily on model capability |
@@ -292,7 +307,7 @@ Failure modes:
 
 When a window fails to parse, its ads are silently missed. There is no UI error, and the episode processes with gaps in coverage.
 
-Cloud models vary widely. Benchmark JSON compliance ranges from 0.07 (`openai/o4-mini`, which buries JSON in reasoning chains) and 0.10 (`qwen/qwen3-8b`, which answers in prose). The range tops out at 1.00 (the Claude line, the Gemini 3.5 and 3.6 Flash models, Grok, Mistral Medium). See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md), and [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) for what the failures actually look like.
+Cloud models rarely fail this way. In the benchmark, every chat model scores 1.00 on JSON compliance except `claude-haiku-4-5`, which scores 0.60 because it wraps every answer in a Markdown code fence that the parser reads. A response cut off at the token limit is left out of this score and counted as truncated. Decision models return no JSON, so the measure does not apply to them. See the JSON compliance chart in [`benchmarks/llm/results/report.md`](../benchmarks/llm/results/report.md). [`parse-and-moderation.md`](../benchmarks/llm/results/parse-and-moderation.md) shows what the failures looked like in the August 2026 sweep.
 
 Reducing the risk for local runs:
 
@@ -335,7 +350,7 @@ Models can be changed from the Settings UI without a container restart.
 
 ## Using MartLLM
 
-[MartLLM](https://martllm.com) is an OpenAI-compatible API that reaches Claude, GPT, Gemini, DeepSeek, Qwen, Kimi, GLM and other models with one API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
+[MartLLM](https://martllm.com) is an OpenAI-compatible API that reaches Gemini, DeepSeek, Qwen, Kimi, GLM and other models with one API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
 
 ### Setup
 
@@ -354,16 +369,16 @@ Enter the same values under Settings > AI and transcription > LLM provider by ch
 
 The model dropdown lists the models MartLLM currently serves. IDs use the `vendor/model` form, for example:
 
-- `anthropic/claude-haiku-4.5`
-- `anthropic/claude-sonnet-4.6`
+- `google/gemini-3.7-flash`
 - `google/gemini-3-flash`
 - `deepseek/deepseek-v4-flash`
+- `deepseek/deepseek-v4-pro`
 
 The full list with prices is at [martllm.com/models](https://martllm.com/models). Any ID can also be seeded with `OPENAI_MODEL`.
 
 ### Pricing
 
-When `OPENAI_BASE_URL` points at `api.martllm.com`, per-token input, output and cache-read rates come from MartLLM's own `/v1/models` list (OpenRouter's format), with LiteLLM filling gaps. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still wins; see [LLM Pricing](#llm-pricing).
+When `OPENAI_BASE_URL` points at `api.martllm.com`, per-token input, output, and cache-read rates come from MartLLM's own `/v1/models` list (OpenRouter's format), with LiteLLM filling gaps. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still wins; see [LLM Pricing](#llm-pricing).
 
 ## Using LLMTR
 
@@ -390,7 +405,7 @@ MinusPod uses the chat completions API, so pick a model whose `supported_endpoin
 
 ### Pricing
 
-When `OPENAI_BASE_URL` points at `llmtr.com`, per-token input, output and cache-read rates come from LLMTR's own `/v1/models` list (OpenRouter's format), with LiteLLM filling gaps. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still wins; see [LLM Pricing](#llm-pricing).
+When `OPENAI_BASE_URL` points at `llmtr.com`, per-token input, output, and cache-read rates come from LLMTR's own `/v1/models` list (OpenRouter's format), with LiteLLM filling gaps. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still wins; see [LLM Pricing](#llm-pricing).
 
 ## Using System One
 
@@ -398,7 +413,7 @@ Select TypeSafe or System One compatible under Settings > AI and transcription >
 
 Supported: detection, verification, and the ad category pass. Not supported:
 
-- The reviewer, as of 2.103.1. The settings API answers 400 when a change routes it to System One or TypeSafe.
+- The reviewer, as of 2.103.1. The settings API returns 400 when a change routes it to System One or TypeSafe.
 - Chapter generation and Pattern Cleanup, which require a chat provider.
 - Failover, which supports chat providers only.
 
@@ -426,9 +441,9 @@ Every LLM request carries text. With reviewer audio on, the review request also 
 | Episode metadata: podcast and episode titles and descriptions, known sponsor names, detection notes | Detection, verification, review, chapters | Always |
 | Audio clips of a candidate ad, cut from the retained original, each with padding either side | Ad reviewer, pass 1 | Only when **Send audio to the ad reviewer** is on and the audio test reports `heard` for the review model |
 
-Audio clips are mono 32 kbps mp3, about 240 KB per minute. A clip covers the reviewed span plus the padding (30 seconds each side by default). Past 150 seconds a candidate sends two clips, one at each edge. One episode sends at most 1800 seconds of audio. No whole episode is ever sent.
+Audio clips are mono 32 kbps mp3, about 240 KB per minute. A clip covers the reviewed span plus the padding (30 seconds each side by default). Past 150 seconds, a candidate sends two clips, one at each edge. One episode sends at most 1800 seconds of audio. No whole episode is ever sent.
 
-The switch is off by default. Only the OpenAI-compatible and OpenRouter provider types can take audio; for every other provider the reviewer stays text only. **Test audio support** sends three tiny generated clips to the review model, each silent or one short tone, and asks whether each is silent or a tone. The result is kept for 7 days per provider, base URL and model. A model that names any clip wrongly is `deaf`, and one whose provider refuses the audio part is `rejected`; neither gets audio. An answer that is neither word, names both, or negates one is an `error` and is not kept.
+The switch is off by default. Only the OpenAI-compatible and OpenRouter provider types can take audio; for every other provider the reviewer stays text only. **Test audio support** sends three tiny generated clips to the review model, each silent or one short tone, and asks whether each is silent or a tone. The result is kept per provider, base URL and model: 7 days, or 1 day for `deaf`. A model that names a clip wrongly in both of two rounds is `deaf`, and one whose provider refuses the audio part is `rejected`; neither gets audio. An answer that is neither word, names both, or negates one is an `error` and is not kept.
 
 Audio tokens bill as normal input tokens unless the provider reports a cost. A model with a separate audio rate can make the estimated cost differ from the bill.
 
@@ -441,13 +456,13 @@ If a clip cannot be cut, or the provider fails or refuses a request that carried
 | With an LLM (recommended) | The LLM reads the transcript and finds ads on any show from the first episode. The [ad reviewer](configuration.md#ad-reviewer) (Default on new installs: on) reviews each proposed cut; an upgraded install can turn it on under Settings. | Regular podcast feeds |
 | Without an LLM (provider None) | Only ads MinusPod already knows or that something else marks: learned text patterns and audio fingerprints, AdSieve patterns and SponsorBlock marks on YouTube feeds. Audio cues and the cross-fetch differential only back up other detections. | A YouTube-only instance, an instance that already has patterns for its shows, or zero LLM cost over coverage |
 
-A fresh install on None will usually finish a regular podcast episode with zero ads found, because no known pattern matched. Add an LLM provider (a small hosted model or local Ollama both work, see [Recommended Models](#recommended-models)) or mark ads by hand to teach it.
+A fresh install on None will usually finish a regular podcast episode with zero ads found, because no known pattern matched. Add an LLM provider (a small hosted model or local Ollama both work; see [Recommended Models](#recommended-models)) or mark ads by hand to teach it.
 
-To use no model, set the provider to **None** under Settings > AI and transcription > LLM provider, or start with `LLM_PROVIDER=none`. No API key, base URL or model is needed, and an episode is not marked failed or degraded because no model is set.
+To use no model, set the provider to **None** under Settings > AI and transcription > LLM provider, or start with `LLM_PROVIDER=none`. No API key, base URL, or model is needed, and an episode is not marked failed or degraded because no model is set.
 
 Without saved patterns or fingerprints, text and audio matching cannot find ads. To teach one, use Add ad in the ad editor, or confirm or adjust a detected marker (see User Corrections in [How It Works](how-it-works.md#pattern-learning)). Each saves a text pattern and, when the episode's original is retained, an audio fingerprint, so the next episode with the same ad is cut with no model.
 
-- Confirm and adjust learn from the word-timed transcript. Without word times (YouTube captions, a whisper API that returns none) they learn an edge segment whole but keep the pattern's times inside your span. An episode with no stored transcript learns nothing.
+- Confirm and adjust learn from the word-timed transcript. Without word times (YouTube captions, a Whisper API that returns none), they learn an edge segment whole but keep the pattern's times inside your span. An episode with no stored transcript learns nothing.
 - Fingerprints also come from Add audio to pattern on a text-pattern detection, from SponsorBlock marks on YouTube feeds, and from detections made before you switched to None.
 - Synced community patterns add text patterns but no fingerprints. See [Audio fingerprints](how-it-works.md#audio-fingerprints).
 
@@ -458,7 +473,7 @@ Ads are cut by the detectors that need no model:
 
 Two more signals do not cut alone. Audio cues snap the edges of a detection and back up another detector (the opt-in cue-only feed preset is the exception). The cross-fetch differential cuts a region only when another detector or a matched cue agrees, and holds it for review otherwise.
 
-Transcription still runs, because text patterns need the transcript. Hold rules, cuts and publishing run unchanged. The ad reviewer is skipped, so holds that depend on a reviewer verdict, such as the reviewer boundary conflict, do not occur. An episode with no detections publishes uncut, or waits for review when manual approval is on for the feed or globally.
+Transcription still runs, because text patterns need the transcript. Hold rules, cuts, and publishing run unchanged. The ad reviewer is skipped, so holds that depend on a reviewer verdict, such as the reviewer boundary conflict, do not occur. An episode with no detections publishes uncut, or waits for review when manual approval is on for the feed or globally.
 
 These parts do not run:
 
@@ -477,7 +492,7 @@ Retry ad detection and Reprocess still work, so a newly added pattern is applied
 
 On regular feeds, text and audio matching recognize saved patterns and do not learn recurring ads on their own. Audio cues and cross-fetch comparison can flag a region without a saved pattern, but a cut still needs another detector or a matched cue.
 
-Saved API keys and model choices are kept when you switch to None. When you switch to another provider, a stage keeps its model if its provider account is the one it used before None. Otherwise its model field is cleared. If the install started on None, only the stages on the primary provider are cleared. None cannot be the secondary or failover provider.
+Saved API keys and model choices are kept when you switch to None. When you switch to another provider, a stage keeps its model if its provider account is the one it used before None. Otherwise, its model field is cleared. If the install started on None, only the stages on the primary provider are cleared. None cannot be the secondary or failover provider.
 
 ## Per-Stage Providers
 
@@ -570,9 +585,9 @@ Run it manually against your configured provider:
 PYTHONPATH=src python -m tools.reviewer_calibration
 ```
 
-It prints a pipe-delimited table (case id, expected label, verdict, agreement) followed by a summary line with the model, provider, agreement fraction, and structured fraction. The command exits 1 when agreement falls below 0.75, so it can gate a CI or release check.
+It prints a pipe-delimited table (case id, expected label, verdict, agreement) followed by a summary line with the model, provider, agreement fraction, and structured fraction. The command exits with code 1 when agreement falls below 0.75, so it can gate a CI or release check.
 
-Agreement below 0.75 means the reviewer disagrees with the expected keep/drop call on 2 or more of the 8 cases. Treat it as a signal to check the model for this stage, not a hard failure: the corpus is small and phrasing differs between models. A low or dropping structured fraction on a model that used to report it means it stopped emitting the `is_ad` field, which weakens the contradiction guard.
+Agreement below 0.75 means the reviewer disagrees with the expected keep/drop call in 2 or more of the 8 cases. Treat it as a signal to check the model for this stage, not a hard failure: the corpus is small, and phrasing varies between models. A low or dropping structured fraction on a model that previously reported it indicates it stopped emitting the `is_ad` field, which weakens the contradiction guard.
 
 The self-test also runs automatically in the background whenever the reviewer model setting (`reviewModel`) changes via the Settings API, and stores its result under `reviewer_calibration_last`. A failed or slow run never blocks the settings save. Each auto-run costs 8 LLM calls. Set `reviewer_calibration_on_change` (Default: `true`) to `false` (or `REVIEWER_CALIBRATION_ON_CHANGE`) to disable it. Runs emit reviewer telemetry lines tagged `slug=reviewer-calibration`; exclude that slug from reviewer metric queries so corpus cases do not skew real verdict counts.
 

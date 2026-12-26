@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from config import (
     DEFAULT_AUDIO_REPLACEMENT_SOUND_ENABLED, DEFAULT_AUDIO_MP3_STREAM_COPY_ENABLED,
     coerce_bool_setting, resolve_segment_category_actions_map,
+    resolve_segment_override_actions_map, SegmentActions,
 )
 from database.error_text import redact_error
 from database.fingerprint_cleanup import delete_matches_for_podcast, delete_pattern_dependents_in
@@ -121,6 +122,31 @@ def display_dai_platform(podcast: dict | None) -> str | None:
 
 def is_youtube_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'youtube'
+
+
+# Built-in feed that collects pasted single-video links.
+ONEOFFS_SLUG = 'one-offs'
+ONEOFF_KIND = 'oneoff'
+BUILTIN_FEED_SLUGS = frozenset({RECENTS_SLUG, ONEOFFS_SLUG})
+
+
+def is_oneoffs_feed(podcast: dict | None) -> bool:
+    return is_youtube_feed(podcast) and podcast.get('youtube_source_kind') == ONEOFF_KIND
+
+
+def owns_episode_rows(podcast: dict | None) -> bool:
+    """True when the feed owns its episode rows, so a single delete removes files and row."""
+    return is_local_feed(podcast) or is_oneoffs_feed(podcast)
+
+
+def bulk_delete_removes_episodes(podcast: dict | None) -> bool:
+    """True when the bulk delete action removes files and rows, not just processed output."""
+    return is_oneoffs_feed(podcast)
+
+
+def oneoffs_title_prefix_enabled(podcast: dict | None) -> bool:
+    """True when episode titles in the one-offs feed carry the channel name."""
+    return is_oneoffs_feed(podcast) and podcast.get('title_prefix_author') != 0
 
 
 def recents_cutoff(podcast: dict) -> str:
@@ -554,7 +580,8 @@ class PodcastMixin:
                 'website_url', 'passthrough_enabled', 'skip_ad_detection',
                 'last_podping_at', 'podping_uses', 'podping_hive_accounts',
                 'podping_checked_at', 'channel_metadata_at',
-                'segment_category_actions', 'detect_show_segments', 'snip_short_asks',
+                'segment_category_actions', 'segment_override_actions',
+                'detect_show_segments', 'snip_short_asks',
                 'hold_for_review',
                 'skip_second_pass', 'transcript_differential',
                 'skip_transcription', 'cue_only_safety',
@@ -573,7 +600,7 @@ class PodcastMixin:
                 'yt_probe_interval_minutes_override', 'yt_llm_fallback_override',
                 'yt_ceiling_llm_fallback_override',
                 'yt_llm_on_top_override', 'yt_captions_override', 'yt_hide_private_override',
-                'yt_transcribe_override',
+                'yt_transcribe_override', 'title_prefix_author',
             ):
                 fields.append(f"{key} = ?")
                 values.append(normalize_network_id(value) if key in ('network_id_override', 'dai_platform_override')
@@ -857,15 +884,31 @@ class PodcastMixin:
         return resolved
 
     def resolve_segment_actions(self, slug: str, podcast: dict | None = None,
-                                global_actions: dict[str, str] | None = None) -> dict[str, str]:
+                                global_actions: dict[str, str] | None = None) -> SegmentActions:
         """Map for every SEGMENT_CATEGORIES key: per-feed override, then global setting, then DEFAULT_SEGMENT_ACTION.
 
-        Malformed JSON counts as unset. Pass resolved global_actions to skip the query across many feeds.
+        The map's `overrides` holds the override rows resolved the same way (per-feed
+        segment_override_actions over the global setting over DEFAULT_SEGMENT_OVERRIDE_ACTIONS).
+        Malformed JSON counts as unset. Pass resolved global_actions (a SegmentActions to also reuse
+        its override rows) to skip the queries across many feeds.
         """
         if podcast is None:
             podcast = self.get_podcast_row(slug)
+        global_overrides = getattr(global_actions, 'overrides', None)
         if global_actions is None:
             global_actions = resolve_segment_category_actions_map(
                 self.get_setting('segment_category_actions'))
+        if global_overrides is None:
+            global_overrides = resolve_segment_override_actions_map(
+                self.get_setting('segment_override_actions'))
         per_feed_raw = podcast.get('segment_category_actions') if podcast else None
-        return resolve_segment_category_actions_map(per_feed_raw, baseline=global_actions)
+        per_feed_overrides = podcast.get('segment_override_actions') if podcast else None
+        return SegmentActions(
+            resolve_segment_category_actions_map(per_feed_raw, baseline=global_actions),
+            resolve_segment_override_actions_map(per_feed_overrides, baseline=global_overrides))
+
+    def resolve_global_segment_actions(self) -> SegmentActions:
+        """The global category map and override rows, for resolve_segment_actions across many feeds."""
+        return SegmentActions(
+            resolve_segment_category_actions_map(self.get_setting('segment_category_actions')),
+            resolve_segment_override_actions_map(self.get_setting('segment_override_actions')))

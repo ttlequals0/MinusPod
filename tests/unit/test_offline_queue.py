@@ -139,6 +139,16 @@ class TestDeferral:
         assert episode['status'] == 'deferred'
         assert episode['deferred_service'] == 'llm'
 
+    @patch('main_app.pipeline.failure.fire_service_offline_event')
+    def test_auth_caused_breaker_open_is_not_deferred(self, mock_fire, seeded_episode):
+        db.set_setting('offline_queue_enabled', 'true')
+        _fail(seeded_episode, CircuitBreakerOpen('llm-api', 42.0, auth_cause=True))
+        episode = db.get_episode(SLUG, seeded_episode)
+        assert episode['status'] == 'failed'
+        assert episode['retry_count'] == 1  # auth outage leaves the budget alone
+        assert not episode.get('deferred_at')
+        mock_fire.assert_not_called()
+
     def test_disabled_keeps_transient_retry_path(self, seeded_episode):
         db.set_setting('offline_queue_enabled', 'false')
         _fail(seeded_episode, ServiceUnavailableError('llm', 'unreachable'))

@@ -197,8 +197,8 @@ def test_marker_and_sponsor_lookups_use_the_refs_index_and_never_scan_episode_de
 
 def test_global_transcript_lookup_scans_the_retained_by_processed_index(temp_db):
     plan = _plan(temp_db, lambda: temp_db.get_pattern_transcript_episodes({'id': 1, 'scope': 'global'}, 10))
-    assert 'SCAN e USING INDEX idx_episodes_retained_by_processed' in plan and 'episode_details' not in plan \
-        and 'TEMP B-TREE' not in plan
+    assert 'SCAN e USING INDEX idx_episodes_retained_by_processed' in plan.replace('USING COVERING INDEX', 'USING INDEX')
+    assert 'episode_details' not in plan and 'TEMP B-TREE' not in plan
 
 
 def test_podcast_transcript_lookup_uses_the_retained_by_feed_index(temp_db):

@@ -17,6 +17,7 @@ const mockReset = vi.fn();
 const mockGenerate = vi.fn();
 const mockGetId = vi.fn();
 vi.mock('../../api/settings', () => ({
+  getSystemStatus: () => Promise.resolve({ settings: {} }),
   generateSbUserId: (...a: unknown[]) => mockGenerate(...a),
   getSbUserId: (...a: unknown[]) => mockGetId(...a),
 }));
@@ -320,5 +321,13 @@ describe('YouTubeSection', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Show' }));
       expect((await screen.findByRole('alert')).textContent).toMatch(/not_configured/);
     });
+  });
+
+  it('labels the bundled yt-dlp version for Mac app installs', async () => {
+    mockGet.mockResolvedValue(base);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    qc.setQueryData(['status'], { settings: { baseUrlSource: 'app' } });
+    render(<QueryClientProvider client={qc}><YouTubeSection /></QueryClientProvider>);
+    expect(await screen.findByText(/\(bundled 2026\.10\.20\)/)).toBeDefined();
   });
 });

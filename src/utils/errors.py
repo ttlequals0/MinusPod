@@ -37,6 +37,10 @@ class ModelLoadError(RuntimeError):
     """The local Whisper model could not be allocated on the GPU at any precision."""
 
 
+class GpuMemoryBusyError(ModelLoadError):
+    """The model could not load because the GPU had no free memory; nothing was processed."""
+
+
 class HelperCrashedError(RuntimeError):
     """The transcription helper process died or stopped answering."""
 

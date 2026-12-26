@@ -418,8 +418,12 @@ def test_connection_cap_returns_503_and_recovers(make_dashboard):
     try:
         extra.sendall(b"GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % d.port)
         data = b""
-        while chunk := extra.recv(4096):
-            data += chunk
+        try:
+            while chunk := extra.recv(4096):
+                data += chunk
+        except ConnectionResetError:
+            # macOS can reset after the response if the server closed with unread input.
+            pass
         assert data.startswith(b"HTTP/1.0 503") and b"Retry-After: 1" in data
         assert json.loads(data.split(b"\r\n\r\n", 1)[1])["error"] == "busy"
     finally:
@@ -456,7 +460,10 @@ def test_dripping_client_hits_the_request_deadline(make_dashboard):
         elapsed = _drip_until_closed(sock, sent, 0.05, 5)
         assert elapsed is not None and elapsed < 2.5
         sock.settimeout(5)
-        assert sock.recv(4096) == b""
+        try:
+            assert sock.recv(4096) == b""
+        except ConnectionResetError:
+            pass
     finally:
         sock.close()
     assert d.call("GET", "/healthz").status == 200

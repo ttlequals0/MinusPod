@@ -126,10 +126,11 @@ class TestFreshnessIndicators:
     def test_min_ignores_feeds_that_never_succeeded(self, temp_db):
         # A never-succeeded feed must not blank the dashboard for the rest.
         temp_db.create_podcast('a', 'https://example.com/a.xml', title='A')
-        temp_db.update_podcast('a', last_checked_at=_iso_ago(60))
+        checked = _iso_ago(60)
+        temp_db.update_podcast('a', last_checked_at=checked)
         temp_db.create_podcast('b', 'https://example.com/b.xml', title='B')  # never succeeded
 
-        assert temp_db.get_feeds_min_last_checked_at() == _iso_ago(60)
+        assert temp_db.get_feeds_min_last_checked_at() == checked
 
     def test_min_is_the_oldest_successful_refresh(self, temp_db):
         older = _iso_ago(600)

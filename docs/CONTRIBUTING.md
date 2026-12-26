@@ -138,6 +138,10 @@ CI also checks documentation links, dependency security, frontend design-guide
 parity, and the backend's container import paths. Consult
 [`ci.yml`](../.github/workflows/ci.yml) for the current CI commands.
 
+The same Python tests run on macOS in
+[`macos-tests.yml`](../.github/workflows/macos-tests.yml): nightly, and on pull
+requests that change `packaging/macos`.
+
 ## Pull requests
 
 - Keep changes focused and include tests for behavior changes or bug fixes.

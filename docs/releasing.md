@@ -49,6 +49,11 @@ carry curated, operator-facing notes.
    notarizes the DMG and attaches it to the release as
    `MinusPod-X.Y.Z-arm64.dmg`. The DMG stays on the release when it is
    promoted to stable.
+   Hosted macOS runners are sometimes unavailable, and a build that never
+   gets one is cancelled. The workflow also runs every 6 hours and builds
+   the DMG for the newest release if it has none and was published between
+   3 and 48 hours ago. To start it by hand, run
+   the workflow with the release tag as its `tag` input.
 
 The GPU image is amd64-only. The CPU workflow publishes one manifest for
 amd64 and arm64. Use `promote_cpu_tag=true` only for a manual move of

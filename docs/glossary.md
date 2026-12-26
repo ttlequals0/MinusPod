@@ -65,7 +65,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Cache hit rate** - Share of input tokens served from the prompt cache, computed as cache reads over input tokens. Shown on the Stats page per model, run and call; raw counts appear on hover. [Web Interface > LLM cost ledger](web-interface.md#llm-cost-ledger)
 
-**Captions as transcript** - Using the video's own caption track as the episode transcript instead of running Whisper. Creator captions win over auto-generated ones, in the feed's language, and a global setting plus a per-feed override turn it on or off. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
+**Captions as transcript** - Using the video's own caption track as the episode transcript instead of running Whisper. Creator captions win over auto-generated ones, in the feed's language, and a global setting plus a per-feed override turn it on or off. A Reprocess with AI that you start yourself ignores captions and transcribes the audio. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
 
 **Chapters** - Chapter markers MinusPod preserves or generates for the processed audio, served as Podcasting 2.0 JSON and embedded in the MP3 as ID3 frames. [How It Works > Chapter Generation](how-it-works.md#chapter-generation)
 
@@ -109,7 +109,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can carry a different ad load. The same episode can run 46 minutes on one fetch and 55 on the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
 
-**Defined pattern** - A user-created or AdSieve ad pattern. Its match always cuts the matched segment, overriding whatever action the segment's category resolves to. An auto-learned pattern is not defined and still respects segment actions. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
+**Defined pattern** - A user-created or AdSieve ad pattern. When its match's category resolves to Keep or Mark, the feed's Known ad patterns override decides what happens instead; by default it cuts the match. An auto-learned pattern is not defined and follows its category's action like any detection. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Delta sync (AdSieve)** - A sync that fetches only the changes since the saved position and saves progress as pages are applied. The server calls the catalog position a change sequence. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
@@ -191,6 +191,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Import directory** - The user-managed folder for a local feed's archive import, `<data>/import/<slug>/`. You place audio and sidecar files there. A successful commit moves the audio out and deletes that episode's sidecars. A rejected or errored file's sidecars stay for you to fix and re-scan. [Local Feeds > Bulk import](local-feeds.md#bulk-import)
 
+**Inserted ads override** - A segment action override row: what happens to a marker whose category resolves to Keep or Mark and that overlaps a measured cross-fetch differential region. Category, Remove (Default), Beep, Mark or Keep, globally and per feed. [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark)
+
 ## J
 
 **Instance ID (AdSieve)** - The random private ID an instance uses to vote and submit to AdSieve. It is stored encrypted, shown on demand to a signed-in session, and the server keeps only a hash of it. [AdSieve (Beta) > The instance ID](adsieve.md#the-instance-id)
@@ -200,6 +202,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 ## K
 
 **Keep action** - A per-category segment action that leaves a detected span in the audio untouched. [How It Works > Segment Categories](how-it-works.md#segment-categories)
+
+**Known ad patterns override** - A segment action override row: what happens to a defined pattern's match whose category resolves to Keep or Mark. Category, Remove (Default), Beep, Mark or Keep, globally and per feed. [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark)
 
 ## L
 
@@ -339,7 +343,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Reprocess modes** - *Reprocess* (the default, learned patterns plus LLM), *Full reprocess* (LLM only, called Full Analysis in Configuration, and Reprocess with AI on a YouTube feed with an LLM), *Re-detect ads* (reuse the saved transcript), and *Recut audio*. [Configuration > Reprocessing](configuration.md#reprocessing)
 
-**Reprocess with AI** - The name of Full reprocess (API mode `full`) on a YouTube feed with an LLM configured. It runs AI detection once even when SponsorBlock marks exist, skips learned patterns for that run, and still cuts the marks. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
+**Reprocess with AI** - The name of Full reprocess (API mode `full`) on a YouTube feed with an LLM configured. It runs AI detection once even when SponsorBlock marks exist, skips learned patterns for that run, and still cuts the marks. When you start it yourself it transcribes the audio and does not use captions. [YouTube Feeds > What decides the cuts](youtube-feeds.md#what-decides-the-cuts)
 
 **Remove cue with ad** - A cue-template option, on by default, that includes a matched ad-break cue in the cut. Programme cues remain protected. [Audio Cues > Remove cue with ad](audio-cues.md#remove-cue-with-ad)
 

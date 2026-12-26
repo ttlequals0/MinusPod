@@ -47,7 +47,8 @@ def _pass_through_ads(slug, episode_id, ads_to_remove, *a, **k):
 
 def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, episode_row=None, captions=True,
          saved_transcript=False, download_error=None, fetch_result=..., info=None, transcribe_fallback=True,
-         retained=False, caption_file=None, reprocess_mode=None, pattern_hits=()):
+         retained=False, caption_file=None, reprocess_mode=None, pattern_hits=(), reprocess_source=None,
+         forced_done=False):
     """Drive process_episode for a YouTube feed; extra mocks land in _run.extras."""
     podcast = dict(PODCAST, yt_llm_on_top_override=1 if llm_on_top else None)
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-test-')
@@ -62,7 +63,8 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, epis
             db.get_episode.return_value = episode_row or {'episode_id': 'ep1', 'status': 'pending',
                                                            'sb_state': 'probing',
                                                            'youtube_video_id': 'vid000000001',
-                                                           'reprocess_mode': reprocess_mode}
+                                                           'reprocess_mode': reprocess_mode,
+                                                           'reprocess_source': reprocess_source}
             db.get_podcast_cue_settings_overrides.return_value = {}
             db.get_setting.side_effect = lambda key: 'false'
             db.get_setting_bool.side_effect = lambda key, default=False: key == 'youtube_ytdlp_auto_update'
@@ -97,6 +99,7 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, epis
                        side_effect=lambda slug, ep, path, segs, *a, **k: (segs, [], []))
             fetch_captions = p(sb_stage.download, 'fetch_captions', return_value=caption_file)
             p(sb_stage, 'get_pattern_language', return_value='en')
+            p(transcribe, '_forced_transcription_already_done', return_value=forced_done)
             p(common, '_copy_retained_original_to_temp', return_value=audio)
             p(sb_stage.captions, 'load_segments', return_value=SEGMENTS if captions else [])
             p(sb_stage.sponsorblock, 'is_unreachable', return_value=False)
@@ -590,29 +593,59 @@ def test_settle_passthrough_writes_the_passthrough_note():
     assert kwargs['sb_state'] == 'exhausted' and kwargs['sb_note'] == 'passthrough'
 
 
-def _after_with_storage(episode_data, has_artwork=False, download_error=None):
-    with patch.object(processing, 'db'), patch.object(processing, 'storage') as storage:
+def _cache_with_storage(artwork_url, has_artwork=False, download_error=None):
+    with patch.object(processing, 'storage') as storage:
         storage.has_episode_artwork.return_value = has_artwork
+        storage.url_artwork_file.return_value = None
         storage.download_episode_artwork.side_effect = download_error
-        sb_stage.after_success('yt-feed', 'ep1', _yt_run('sponsorblock', MARKERS), episode_data)
+        sb_stage.cache_thumbnail('yt-feed', 'ep1', artwork_url)
     return storage
 
 
-def test_after_success_caches_episode_thumbnail_once():
-    storage = _after_with_storage({'artwork_url': 'https://i.ytimg.com/t.jpg'})
+def test_cache_thumbnail_downloads_the_episode_cover_once():
+    storage = _cache_with_storage('https://i.ytimg.com/t.jpg')
     storage.download_episode_artwork.assert_called_once_with('yt-feed', 'ep1', 'https://i.ytimg.com/t.jpg')
 
 
-def test_after_success_skips_thumbnail_when_missing_or_cached():
-    assert not _after_with_storage({'artwork_url': None}).download_episode_artwork.called
-    assert not _after_with_storage(None).download_episode_artwork.called
-    assert not _after_with_storage({'artwork_url': 'https://i.ytimg.com/t.jpg'},
-                                   has_artwork=True).download_episode_artwork.called
+def test_cache_thumbnail_skips_when_missing_or_cached():
+    assert not _cache_with_storage(None).download_episode_artwork.called
+    assert not _cache_with_storage('https://i.ytimg.com/t.jpg', has_artwork=True).download_episode_artwork.called
 
 
-def test_after_success_thumbnail_failure_does_not_propagate():
-    storage = _after_with_storage({'artwork_url': 'https://i.ytimg.com/t.jpg'}, download_error=OSError('boom'))
+def test_thumbnail_cache_reuses_the_url_keyed_cover_instead_of_refetching(tmp_path):
+    from storage import Storage, artwork_url_key
+    url, jpeg = 'https://i.ytimg.com/t.jpg', b'\xff\xd8\xff\xe0' + b'\x00' * 64
+    real = Storage(str(tmp_path))
+    real._write_cover('example-sb-thumb', artwork_url_key(url), jpeg, 'image/jpeg')
+    with patch.object(sb_stage, 'storage', real), patch.object(real, '_fetch_validated_artwork') as fetch:
+        sb_stage.cache_thumbnail('example-sb-thumb', 'a1b2c3d4e5f6', url)
+    fetch.assert_not_called()
+    found = real.episode_artwork_file('example-sb-thumb', 'a1b2c3d4e5f6')
+    assert found and found[0].read_bytes() == jpeg
+
+
+def test_cache_thumbnail_failure_does_not_propagate():
+    storage = _cache_with_storage('https://i.ytimg.com/t.jpg', download_error=OSError('boom'))
     storage.download_episode_artwork.assert_called_once()
+
+
+def test_after_success_does_not_fetch_a_thumbnail_or_force_a_feed_refresh():
+    with patch.object(processing, 'db'), patch.object(processing, 'storage') as storage, \
+            patch.object(common, 'refresh_feed_rss') as refresh:
+        sb_stage.after_success('yt-feed', 'ep1', _yt_run('sponsorblock', MARKERS), {'artwork_url': 'https://i.ytimg.com/t.jpg'})
+    refresh.assert_not_called()
+    storage.download_episode_artwork.assert_not_called()
+
+
+def test_processed_run_caches_the_thumbnail_before_the_feed_rebuild():
+    seen = []
+    row = {'episode_id': 'ep1', 'status': 'pending', 'sb_state': 'probing', 'youtube_video_id': 'vid000000001',
+           'artwork_url': 'https://i.ytimg.com/t.jpg'}
+    with patch.object(sb_stage, 'cache_thumbnail',
+                      side_effect=lambda *a: seen.append((a, finalize_stage._finalize_episode.called))):
+        ok, *_ = _run(MARKERS, episode_row=row)
+    assert ok is True
+    assert seen == [(('yt-feed', 'ep1', 'https://i.ytimg.com/t.jpg'), False)]
 
 
 def test_after_success_db_failure_logs_a_warning_and_does_not_raise(caplog):
@@ -977,3 +1010,91 @@ def test_youtube_passthrough_settles_exactly_once_through_process_episode():
         assert processing.process_episode('yt-feed', 'ep1', 'https://www.youtube.com/watch?v=vid000000001') is True
     assert pt.call_args.kwargs['preacquired_audio'] == '/a.mp3'
     after.assert_called_once()
+
+
+def _saved_source(db):
+    return db.save_processing_assets.call_args.args[2]['transcript_source']
+
+
+def test_caption_run_stores_youtube_captions_as_the_transcript_source():
+    ok, whisper, *_ = _run([], reprocess_mode='reprocess')
+    assert ok is True
+    whisper.assert_not_called()
+    assert _saved_source(_run.extras['db']) == 'youtube_captions'
+
+
+@pytest.mark.parametrize('transcribe_fallback', [True, False])
+def test_user_full_reprocess_transcribes_the_audio_instead_of_using_captions(transcribe_fallback):
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='full', transcribe_fallback=transcribe_fallback)
+    assert ok is True
+    whisper.assert_called_once()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is False
+    assert _saved_source(_run.extras['db']) is None
+
+
+def test_user_full_reprocess_with_retained_audio_does_not_fetch_captions():
+    ok, whisper, *_ = _run([], reprocess_mode='full', retained=True, caption_file='/tmp/c.json3')
+    assert ok is True
+    _run.extras['fetch_captions'].assert_not_called()
+    whisper.assert_called_once()
+
+
+def test_user_full_reprocess_with_no_marks_and_fallback_off_still_transcribes():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run(
+        [], reprocess_mode='full', transcribe_fallback=False)
+    assert ok is True
+    whisper.assert_called_once()
+    assert after.call_args.args[2].mode == 'llm'
+
+
+def test_reprocess_mode_still_uses_captions_on_a_youtube_feed():
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='reprocess')
+    assert ok is True
+    whisper.assert_not_called()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is True
+
+
+@pytest.mark.parametrize('source', ['policy', 'jit', 'degraded'])
+def test_automatic_full_rerun_still_uses_captions(source):
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='full', reprocess_source=source)
+    assert ok is True
+    whisper.assert_not_called()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is True
+    assert _saved_source(_run.extras['db']) == 'youtube_captions'
+
+
+def test_retry_of_a_user_full_request_reuses_the_saved_transcript():
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='full', saved_transcript=True, forced_done=True,
+                           episode_row={'episode_id': 'ep1', 'status': 'pending', 'sb_state': 'probing',
+                                        'youtube_video_id': 'vid000000001', 'reprocess_mode': 'full',
+                                        'reprocess_source': None, 'reprocess_requested_at': '2026-01-01T00:00:00Z'})
+    assert ok is True
+    whisper.assert_not_called()
+    _run.extras['db'].clear_episode_details.assert_not_called()
+    assert _run.extras['download'].call_args.kwargs['want_captions'] is False
+
+
+def test_llm_reprocess_over_a_caption_transcript_is_still_accepted():
+    ok, whisper, *_ = _run(MARKERS, reprocess_mode='llm', saved_transcript=True, retained=True,
+                           episode_row={'episode_id': 'ep1', 'status': 'pending', 'sb_state': 'probing',
+                                        'youtube_video_id': 'vid000000001', 'reprocess_mode': 'llm',
+                                        'transcript_source': 'youtube_captions'})
+    assert ok is True
+    whisper.assert_not_called()
+    _run.extras['db'].clear_episode_details.assert_not_called()
+
+
+def test_passthrough_caches_the_thumbnail_before_the_feed_rebuild(tmp_path):
+    seen = []
+    with patch.object(sb_stage, 'cache_thumbnail',
+                      side_effect=lambda *a: seen.append((a, finalize_stage._finalize_episode.called))):
+        r = _passthrough_youtube(tmp_path, episode_data={'processed_version': 0,
+                                                         'artwork_url': 'https://i.ytimg.com/t.jpg'})
+    assert r.ok is True
+    assert seen == [(('yt-feed', 'ep1', 'https://i.ytimg.com/t.jpg'), False)]
+
+
+def test_processing_start_upsert_omits_a_missing_artwork_url():
+    _run(MARKERS)
+    start = _run.extras['db'].upsert_episode.call_args_list[0]
+    assert 'artwork_url' not in start.kwargs

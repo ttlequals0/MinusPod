@@ -314,6 +314,33 @@ def info(url):
     logger.info("refresh started %s", url)
 
 
+def fstring_error(url):
+    logger.error(f"[{url}:{url}] Ad detection failed: {url!r:>5}")
+
+
+def fstring_implicit(url):
+    logger.error(
+        f"refresh failed for {url}"
+        " after retries"
+        f" ({url:>3}s)"
+    )
+
+
+def levelled(url):
+    logger.log(
+        logging.ERROR,
+        f"[{url}] Failed: {url}",
+    )
+
+
+def levelled_literal(url):
+    logger.log(logging.WARNING, "literal levelled %s", url)
+
+
+def variable(message):
+    logger.error(message)
+
+
 def multiline():
     try:
         raise ValueError('secret token')
@@ -350,22 +377,6 @@ def diag_module(tmp_path, monkeypatch):
 def _events(directory):
     raw = ''.join(path.read_text() for path in sorted(directory.glob('diagnostic-*.jsonl')))
     return [json.loads(line) for line in raw.splitlines()], raw
-
-
-@pytest.mark.parametrize('call, expect_message', [
-    ('percent', 'refresh failed for %s'),
-    ('fstring', None),
-    ('info', None),
-])
-def test_handler_records_message_only_for_literal_warning_templates(diag_module, call, expect_message):
-    module, directory = diag_module
-
-    getattr(module, call)('https://x.example/feed')
-
-    events, raw = _events(directory)
-    assert len(events) == 1
-    assert events[0].get('message') == expect_message
-    assert 'x.example' not in raw
 
 
 def test_handler_records_exception_class_from_multiline_call(diag_module):
@@ -418,3 +429,203 @@ def test_handler_stores_no_url_query_from_message_or_traceback(tmp_path):
 
     line = (tmp_path / 'logs' / 'diagnostics' / f'diagnostic-{record.process}.jsonl').read_text()
     assert 'secret123' not in line
+
+
+@pytest.mark.parametrize('call, expect_message', [
+    ('percent', 'refresh failed for %s'),
+    ('fstring', 'refresh failed for {}'),
+    ('info', None),
+    ('fstring_error', '[{}:{}] Ad detection failed: {}'),
+    ('fstring_implicit', 'refresh failed for {} after retries ({}s)'),
+    ('levelled', '[{}] Failed: {}'),
+    ('levelled_literal', 'literal levelled %s'),
+])
+def test_handler_records_literal_templates_and_fstring_skeletons(diag_module, call, expect_message):
+    module, directory = diag_module
+
+    getattr(module, call)('https://x.example/feed?key=secret123')
+
+    events, raw = _events(directory)
+    assert len(events) == 1
+    assert events[0].get('message') == expect_message
+    assert 'secret123' not in raw and 'x.example' not in raw
+
+
+def test_handler_exports_nothing_for_a_variable_message(diag_module):
+    module, directory = diag_module
+
+    module.variable('private text https://x.example')
+
+    events, raw = _events(directory)
+    assert 'message' not in events[0]
+    assert 'x.example' not in raw
+
+
+def test_literal_template_still_requires_equality(tmp_path):
+    handler = DiagnosticHandler(tmp_path)
+    source, line = 'diag_mod.py', 7
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(diagnostic_log, '_SOURCE_ALLOWLIST', frozenset({source}))
+        mp.setattr(diagnostic_log, '_source_path', lambda path: source)
+        mp.setattr(diagnostic_log, '_templates', lambda src: {line: ('literal %s', False)})
+        for msg in ('literal %s', 'other text'):
+            handler.emit(logging.LogRecord('podcast.feed', logging.ERROR, 'x.py', line, msg, (), None))
+
+    events = [json.loads(row) for row in
+              next((tmp_path / 'logs' / 'diagnostics').glob('*.jsonl')).read_text().splitlines()]
+    assert [e.get('message') for e in events] == ['literal %s', None]
+
+
+@pytest.fixture
+def route_app():
+    from flask import Flask
+    app = Flask('diag_test')
+    app.add_url_rule('/api/v1/feeds/<slug>/episodes', 'episodes', lambda slug: '')
+    app.add_url_rule('/api/v1/health', 'health', lambda: '')
+    with app.app_context():
+        yield app
+
+
+def _emit(tmp_path, diag, level=logging.INFO):
+    handler = DiagnosticHandler(tmp_path)
+    record = logging.LogRecord('podcast.api', level, __file__, 1, 'msg', (), None)
+    record.created = datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp()
+    if diag is not None:
+        record.diag = diag
+    handler.emit(record)
+    path = next((tmp_path / 'logs' / 'diagnostics').glob('*.jsonl'))
+    return json.loads(path.read_text().splitlines()[-1])
+
+
+GOOD_FIELDS = {
+    'errorClass': 'ValueError', 'disposition': 'rate_limited', 'retry': 3,
+    'route': '/api/v1/feeds/<slug>/episodes', 'method': 'GET', 'status': 503, 'ms': 1500,
+}
+BAD_FIELDS = {
+    'errorClass': ['ValueError', 'bad name!', 'x' * 101, 5],
+    'disposition': ['unknown', 3],
+    'retry': [-1, 101, 'x', True, 1.5],
+    'route': ['/api/v1/feeds/example-podcast/episodes', 'https://example.com/api/v1/health',
+              '/api/v1/health?token=abc', '/api/v1/not registered', 7, '/' + 'a' * 300],
+    'method': ['TRACE', 'get', 5],
+    'status': [99, 600, '200', True],
+    'ms': [-1, 3_600_001, '5', 1.5, True],
+}
+
+
+def test_structured_fields_round_trip(tmp_path, route_app):
+    event = _emit(tmp_path, GOOD_FIELDS)
+    assert {key: event[key] for key in GOOD_FIELDS} == GOOD_FIELDS
+
+    result = export(tmp_path, datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 4, tzinfo=timezone.utc))
+    assert {key: result['events'][0][key] for key in GOOD_FIELDS} == GOOD_FIELDS
+
+
+@pytest.mark.parametrize('field', sorted(BAD_FIELDS))
+def test_invalid_structured_values_are_dropped_on_write_and_read(tmp_path, route_app, field):
+    directory = tmp_path / 'logs' / 'diagnostics'
+    directory.mkdir(parents=True)
+    bad = [value for value in BAD_FIELDS[field] if value != GOOD_FIELDS.get(field)]
+    lines = []
+    for value in bad:
+        assert field not in _emit(tmp_path / 'w', {field: value})
+        lines.append(json.dumps({'ts': '2026-01-03T00:00:00Z', 'level': 'INFO', 'category': 'api',
+                                 'source': 'diagnostic_log.py', 'line': 1, field: value}))
+    (directory / 'diagnostic-9.jsonl').write_text('\n'.join(lines) + '\n')
+
+    result = export(tmp_path, datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 4, tzinfo=timezone.utc))
+
+    assert len(result['events']) == len(bad)
+    assert all(field not in event for event in result['events'])
+
+
+def test_unknown_extra_keys_and_non_dict_extra_are_ignored(tmp_path, route_app):
+    assert 'url' not in _emit(tmp_path / 'a', {'url': 'https://example.com', 'status': 200})
+    assert 'status' not in _emit(tmp_path / 'b', 'status=200')
+
+
+def test_route_is_dropped_outside_an_app_context(tmp_path):
+    assert 'route' not in _emit(tmp_path, {'route': '/api/v1/health'})
+
+
+def test_export_summarises_requests_per_route_and_method(tmp_path, route_app):
+    handler = DiagnosticHandler(tmp_path)
+    rows = [('/api/v1/health', 'GET', 200, 20), ('/api/v1/health', 'GET', 500, 2500),
+            ('/api/v1/feeds/<slug>/episodes', 'GET', 404, 1001),
+            ('/api/v1/feeds/<slug>/episodes', 'GET', 200, 1000)]
+    for route, method, status, ms in rows:
+        record = logging.LogRecord('podcast.api', logging.INFO, __file__, 1, 'msg', (), None)
+        record.created = datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp()
+        record.diag = {'route': route, 'method': method, 'status': status, 'ms': ms}
+        handler.emit(record)
+
+    result = export(tmp_path, datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 4, tzinfo=timezone.utc))
+
+    assert result['requests'] == [
+        {'route': '/api/v1/health', 'method': 'GET', 'count': 2, 'clientErrors': 0,
+         'serverErrors': 1, 'maxMs': 2500, 'slow': 1},
+        {'route': '/api/v1/feeds/<slug>/episodes', 'method': 'GET', 'count': 2, 'clientErrors': 1,
+         'serverErrors': 0, 'maxMs': 1001, 'slow': 1},
+    ]
+
+
+def _write_events(tmp_path, events):
+    directory = tmp_path / 'logs' / 'diagnostics'
+    directory.mkdir(parents=True, exist_ok=True)
+    base = {'category': 'api', 'source': 'diagnostic_log.py', 'line': 1}
+    lines = [json.dumps({**base, 'ts': f'2026-01-03T00:00:{i % 60:02d}.{i // 60:03d}Z', **event})
+             for i, event in enumerate(events)]
+    (directory / 'diagnostic-1.jsonl').write_text('\n'.join(lines) + '\n')
+    return export(tmp_path, datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 4, tzinfo=timezone.utc))
+
+
+def _request(status=200, ms=10, level='INFO', route='/api/v1/health'):
+    return {'level': level, 'route': route, 'method': 'GET', 'status': status, 'ms': ms}
+
+
+def test_ordinary_requests_are_tallied_but_not_listed(tmp_path, route_app):
+    result = _write_events(tmp_path, [_request()])
+
+    assert result['events'] == []
+    assert result['requests'][0]['count'] == 1
+
+
+def test_failed_and_slow_requests_stay_in_events(tmp_path, route_app):
+    result = _write_events(tmp_path, [
+        _request(status=404), _request(status=503), _request(ms=diagnostic_log.SLOW_REQUEST_MS + 1),
+        _request(ms=diagnostic_log.SLOW_REQUEST_MS)])
+
+    assert sorted((e['status'], e['ms']) for e in result['events']) == [
+        (200, 1001), (404, 10), (503, 10)]
+    assert result['requests'][0]['count'] == 4
+
+
+def test_ordinary_requests_do_not_crowd_out_errors(tmp_path, route_app):
+    events = [_request() for _ in range(diagnostic_log.MAX_EXPORT_RECORDS + 1)]
+    events.append({'level': 'ERROR', 'category': 'feed'})
+
+    result = _write_events(tmp_path, events)
+
+    assert [e['level'] for e in result['events']] == ['ERROR']
+    assert result['truncated'] is False
+    assert result['requests'][0]['count'] == diagnostic_log.MAX_EXPORT_RECORDS + 1
+
+
+def test_request_rows_are_capped(tmp_path):
+    from flask import Flask
+    app = Flask('diag_cap')
+    count = diagnostic_log.MAX_REQUEST_ROWS + 5
+    for index in range(count):
+        app.add_url_rule(f'/r{index}', f'r{index}', lambda: '')
+    with app.app_context():
+        result = _write_events(tmp_path, [_request(route=f'/r{i}', ms=i) for i in range(count)])
+
+    assert len(result['requests']) == diagnostic_log.MAX_REQUEST_ROWS
+    assert result['requests'][0]['maxMs'] == count - 1
+
+
+def test_head_requests_are_tallied_and_not_listed(tmp_path, route_app):
+    result = _write_events(tmp_path, [{**_request(), 'method': 'HEAD'}, {**_request(), 'method': 'OPTIONS'}])
+
+    assert result['events'] == []
+    assert sorted(row['method'] for row in result['requests']) == ['HEAD', 'OPTIONS']

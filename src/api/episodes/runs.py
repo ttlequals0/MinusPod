@@ -13,7 +13,7 @@ from config import (
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
-from database.podcasts import is_local_feed, is_youtube_feed
+from database.podcasts import bulk_delete_removes_episodes, is_local_feed, is_youtube_feed
 from ad_validator import user_trimmed_keep_ranges
 from audio_processor import AudioProcessor
 from cancel import request_cancellation, wait_for_cancellation
@@ -32,6 +32,7 @@ from utils.constants import EpisodeStatus
 from utils.markers import overlaps_any_span
 from utils.text import parse_transcript_segments
 from utils.time import epoch_to_iso, utc_now_iso
+from api.episode_delete import finish_hard_delete
 from api.episodes import common
 
 logger = logging.getLogger('podcast.api')
@@ -90,8 +91,9 @@ def chapters_only_decisions(markers, applied_cuts, original_duration,
 
     Then the decisions changed only which ad chapters the audio carries, so an apply can
     rebuild those instead of re-rendering. `actions` is the feed's resolved category action
-    map; `keep_override(marker)` is True where a pattern or differential rule cuts a keep
-    anyway. Unknown inputs (no persisted cut list or duration) answer False: recut is safe.
+    map; `keep_override(marker, action)` returns the action an override row gives a marker
+    whose category resolves to the keep-like `action`. Unknown inputs (no persisted cut list
+    or duration) answer False: recut is safe.
     """
     if applied_cuts is None or not original_duration:
         return False
@@ -106,8 +108,8 @@ def chapters_only_decisions(markers, applied_cuts, original_duration,
         for m in markers
         if m.get('start') is not None and m.get('end') is not None
     ]
-    resolved = [(m, DEFAULT_SEGMENT_ACTION
-                 if is_keep_like(action) and keep_override and keep_override(m) else action)
+    resolved = [(m, keep_override(m, action)
+                 if is_keep_like(action) and keep_override else action)
                 for m, action in resolved]
     protected = [*(m for m, action in resolved if is_keep_like(action)),
                  *user_trimmed_keep_ranges(list(confirmed))]
@@ -124,10 +126,10 @@ def chapters_only_decisions(markers, applied_cuts, original_duration,
 def _apply_needs_chapters_only(db, slug, episode_id, episode, markers) -> bool:
     """chapters_only_decisions for one pending-recut episode."""
     # Module-level import would be a cycle: main_app imports this package.
-    from main_app.pipeline.keep_rules import _keep_overridden, _load_stored_dai_differential, _make_keep_differential_override
+    from main_app.pipeline.keep_rules import _resolve_keep_override, _load_stored_dai_differential, _make_differential_evidence
     from main_app.pipeline.recut import _apply_boundary_adjustments
-    differential_override = _make_keep_differential_override(
-        _load_stored_dai_differential(slug, episode_id))
+    evidence = _make_differential_evidence(_load_stored_dai_differential(slug, episode_id))
+    actions = db.resolve_segment_actions(slug)
     false_positives = db.get_false_positive_corrections(episode['podcast_id'], episode_id)
     # An adjust leaves a cut marker's stored bounds alone until a recut replays it, so
     # replay it on copies here too. A replay that raises answers False: a real recut.
@@ -142,12 +144,12 @@ def _apply_needs_chapters_only(db, slug, episode_id, episode, markers) -> bool:
     return chapters_only_decisions(
         markers, db.get_applied_cuts(slug, episode_id),
         episode.get('original_duration'),
-        actions=db.resolve_segment_actions(slug),
+        actions=actions,
         false_positives=false_positives,
         confirmed=db.get_confirmed_corrections(
             episode['podcast_id'], episode_id),
         replacement_sound_enabled=db.resolve_audio_output(slug)['replacement_sound_enabled'],
-        keep_override=lambda m: _keep_overridden(dict(m), differential_override))
+        keep_override=lambda m, action: _resolve_keep_override(dict(m), action, actions, evidence))
 
 
 # Reprocess-mode rules shared by the three reprocess endpoints (reprocess_all_episodes =
@@ -407,6 +409,37 @@ def bulk_episode_action(slug):
             if queued:
                 enqueue_ids = eligible_ids
 
+    elif action == 'delete' and bulk_delete_removes_episodes(podcast):
+        eligible_ids = [episode_id for episode_id in episode_ids if episode_id in episodes_by_id]
+        skipped += len(episode_ids) - len(eligible_ids)
+        if eligible_ids:
+            busy = set()
+            try:
+                active = db.mark_episodes_for_deletion(slug, eligible_ids, removes_row=True)
+                busy = set(active['processing']) | set(active['uploading'])
+                cancel_failed = [episode_id for episode_id in active['processing']
+                                 if not request_cancellation(slug, episode_id)]
+                if cancel_failed:
+                    db.clear_episode_deletion_requests(slug, cancel_failed)
+                for episode_id in eligible_ids:
+                    if episode_id in busy:
+                        skipped += 1
+                        skipped_episodes.append({
+                            'episodeId': episode_id,
+                            'reason': 'Deleting when processing stops',
+                        })
+                ready_ids = [episode_id for episode_id in eligible_ids if episode_id not in busy]
+                if ready_ids:
+                    queued = finish_hard_delete(db, storage, podcast, slug, ready_ids)
+            except Exception as e:
+                logger.error(f"Bulk delete error for {slug}: {e}")
+                errors.append('bulk delete failed')
+                stuck = [episode_id for episode_id in eligible_ids if episode_id not in busy]
+                try:
+                    db.clear_episode_deletion_requests(slug, stuck)
+                except Exception:
+                    logger.exception(f"Could not clear deletion marks for {slug}")
+
     elif action == 'delete':
         # Collect eligible IDs, let delete_episodes handle batching
         eligible_ids = []
@@ -437,7 +470,7 @@ def bulk_episode_action(slug):
                         from recents_feed import rebuild_recents_feed
                         rebuild_recents_feed()
                 finally:
-                    db.clear_episode_deletion_requests(slug, eligible_ids)
+                    db.clear_episode_deletion_requests(slug, eligible_ids, soft_only=True)
             except Exception as e:
                 logger.error(f"Bulk delete error for {slug}: {e}")
                 errors.append('bulk delete failed')
