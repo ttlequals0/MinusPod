@@ -40,35 +40,13 @@ See detailed sections below for configuration and usage.
 
 ### Streaming JIT
 
-When `stream_jit_enabled` is on (`STREAM_JIT_ENABLED=true`, off by default), a
-request for an unprocessed own-audio episode does not wait for the full
-pipeline. Instead the requesting HTTP session is held open and cut (processed,
-ad-free) audio is sent to the client as it becomes ready, as long as processing
-is not paused and a slot in the stream lane is free (`STREAM_SLOTS`, default 1;
-the lane is separate from normal processing and ignores the processing
-schedule). With no free slot, or for a Culvert relay request, the request gets
-the normal 503 and the episode is queued as usual:
+When streaming is on (`STREAM_JIT_ENABLED=true`, off by default), a request for an unprocessed episode does not return 503. If processing is not paused and a stream slot is free, MinusPod stamps the episode for the stream lane and holds the request open. With no slot, or for a Culvert relay request, the normal 503 and queue apply.
 
-1. **Download** - the original audio is fetched and retained (the operator's
-   keep-original retention choice is honored at completion)
-2. **Chunked processing** - the episode is processed in 60 second chunks (the
-   first chunk defaults to 30 seconds) with 60 seconds of lookahead. Each chunk
-   is transcribed with the active backend and detected with the active model;
-   cleaned audio is re-encoded (64 kbps mono) and streamed as each chunk
-   completes
-3. **Hold-back** - the last few seconds of each chunk are held back until the
-   next chunk's detection has decided whether a cut crosses the boundary
-4. **Finish** - the streamed file becomes the episode's processed audio; the
-   client keeps playing through the transition. The stream bitrate (64 kbps
-   mono by default), the skip of loudness leveling and the skip of the
-   verification pass keep chunks flowing; chapters and Podcasting 2.0 assets
-   are not produced for streamed episodes
+The stream run downloads the original and handles it in chunks (60 seconds by default, the first 30). It transcribes each chunk, detects ads with the LLM and encodes the cut audio into a preview file that the held response tails. Chunks are processed with a lookahead of up to 60 seconds, so a cut that crosses a chunk edge is decided before its audio is sent.
 
-First audio arrives in roughly the time one chunk takes to process
-(transcription-dominated; measured at about 15-20 seconds per 60 second
-chunk on a CPU-only host with the `tiny` backend). A second request for an
-episode whose stream is already running joins it, and a request for an episode
-whose run already streamed replays the finished file.
+The run stays at most 600 seconds ahead of the furthest listener. That far ahead, the stream waits and costs no work, and a listener who gets within 300 seconds of the end of the audio wakes it. A stream with no listener for 120 seconds is settled: the run stops and the episode goes to the normal queue.
+
+When all chunks are done, or the stream stops, the episode status is `streamed`, the preview stays playable, and a normal run is queued. That run does the full pipeline and its audio replaces the preview. The preview skips audio fingerprints, text patterns, the ad validator and the reviewer. It also skips loudness leveling, the verification pass, chapters and Podcasting 2.0 assets. Its ads are provisional, and corrections are locked until the normal run finishes. Preview files of an episode that finished normal processing are removed after 48 hours.
 
 ### Verification Pass
 
