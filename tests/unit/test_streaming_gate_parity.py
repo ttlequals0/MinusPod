@@ -60,7 +60,7 @@ def _running_stream(declared=64, state='streaming'):
     out_path.write_bytes(_bytes(declared))
     streaming_jit._write_manifest(manifest_path, {
         'state': 'done' if state == 'done' else state, 'done': state == 'done',
-        'declared_size': declared, 'publish_version': 1, 'started_at_ts': 1700000000.0,
+        'declared_size': declared,
         'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000}})
     assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
     return out_path, manifest_path
@@ -343,3 +343,15 @@ def test_a_normal_run_that_publishes_or_fails_retires_a_resumable_manifest(state
     manifest = streaming_jit._read_manifest(manifest_path)
     assert manifest['state'] == 'error'
     assert manifest['error']
+
+
+@pytest.mark.parametrize('running', [False, True])
+def test_at_the_hold_cap_the_classic_response_is_served_and_nothing_starts(running):
+    _setup(feed_type='subscribed')
+    if running:
+        _running_stream()
+    with patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 0):
+        response, _, start, stream_start, _ = _request()
+    assert response.status_code == 503
+    stream_start.assert_not_called()
+    assert _stamp() == ('streaming' if running else None)

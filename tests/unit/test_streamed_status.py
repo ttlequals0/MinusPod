@@ -53,7 +53,6 @@ def _streamed(*, produced=DECLARED, state='done', manifest=True):
     if manifest:
         streaming_jit._write_manifest(manifest_path, {
             'state': state, 'done': state == 'done', 'declared_size': DECLARED,
-            'publish_version': 1, 'started_at_ts': 1700000000.0,
             'ads_removed': 2, 'ads_seconds': 61.5, 'ended_at': '2026-01-01T00:00:00Z',
             'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'markers': [
                 {'start': 5.0, 'end': 20.0, 'confidence': 0.9, 'reason': 'sponsor read'}]}]})
@@ -81,7 +80,7 @@ def _request(method='get', relay=False, headers=None):
 
 def test_the_preview_is_served_with_the_canonical_identity():
     _streamed()
-    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1, DECLARED)
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, DECLARED)
     response, data, start = _request()
     assert response.status_code == 200 and data == _bytes(DECLARED)
     assert response.headers['ETag'] == etag
@@ -295,7 +294,7 @@ def test_a_processing_episode_after_a_stream_serves_the_preview(method):
     db.upsert_episode(SLUG, EPISODE, status='processing')
     response, data, start = _request(method)
     assert response.status_code == 200
-    assert response.headers['ETag'] == streaming_jit.canonical_etag(SLUG, EPISODE, 1, DECLARED)
+    assert response.headers['ETag'] == streaming_jit.canonical_etag(SLUG, EPISODE, DECLARED)
     if method == 'get':
         assert data == _bytes(DECLARED)
     start.assert_not_called()
@@ -321,7 +320,7 @@ def test_a_reader_of_a_complete_preview_finishes_it_after_the_episode_publishes(
     db.upsert_episode(SLUG, EPISODE, status='processed', processed_version=0,
                       processed_file=episode_relative_path(EPISODE, 0))
     data = b''.join(streaming_jit.stream_hold_generator(
-        storage, db, SLUG, EPISODE, declared_size=DECLARED))
+        storage, db, SLUG, EPISODE, end=DECLARED - 1))
     assert data == _bytes(DECLARED)
 
 

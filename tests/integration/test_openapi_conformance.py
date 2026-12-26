@@ -290,6 +290,20 @@ def test_streaming_streams_matches_spec_in_every_state(seeded_streams):
     assert {s['state'] for s in streams} <= set(declared['enum'])
 
 
+def test_streaming_streams_filters_by_slug_and_episode_id(seeded_streams):
+    client, headers = seeded_streams
+    episode_id = 'a1b2c3d4e501'
+    one = client.get(f'/api/v1/streaming/streams?slug={SLUG}&episodeId={episode_id}', headers=headers)
+    assert_response_conforms('get', '/streaming/streams', one)
+    assert [s['episodeId'] for s in one.get_json()['streams']] == [episode_id]
+    by_feed = client.get(f'/api/v1/streaming/streams?slug={SLUG}', headers=headers)
+    assert len(by_feed.get_json()['streams']) == len(STREAM_STATES)
+    other = client.get('/api/v1/streaming/streams?slug=other-feed', headers=headers)
+    assert other.get_json() == {'streams': []}
+    missing = client.get(f'/api/v1/streaming/streams?slug={SLUG}&episodeId=ffffffffffff', headers=headers)
+    assert missing.get_json() == {'streams': []}
+
+
 def test_streaming_streams_is_empty_when_streaming_is_unusable(seeded_streams):
     from main_app import db
     client, headers = seeded_streams

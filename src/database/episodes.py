@@ -604,6 +604,27 @@ class EpisodeMixin:
         row = cursor.fetchone()
         return dict(row) if row else None
 
+    def get_episode_stream_state(self, slug: str, episode_id: str) -> dict | None:
+        """The episode columns the streaming paths read, without transcripts, prompts or markers."""
+        row = self.get_connection().execute(
+            """SELECT e.episode_id, e.status, e.approval_pending_at, e.approved_at, e.retry_count,
+                      e.updated_at, e.passthrough_enabled, e.processed_version, e.processed_file, e.processed_at, e.reprocess_mode,
+                      e.reprocess_source, e.title, e.description, e.original_url, e.artwork_url,
+                      e.published_at, e.original_duration, e.rss_duration
+               FROM episodes e JOIN podcasts p ON e.podcast_id = p.id
+               WHERE p.slug = ? AND e.episode_id = ?""",
+            (slug, episode_id)).fetchone()
+        return dict(row) if row else None
+
+    def bump_episode_retry_count(self, slug: str, episode_id: str) -> None:
+        """Spend one retry atomically, as a failed run does."""
+        conn = self.get_connection()
+        conn.execute(
+            "UPDATE episodes SET retry_count = COALESCE(retry_count, 0) + 1 "
+            "WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+            (episode_id, slug))
+        conn.commit()
+
     def claim_chapters_regen(self, slug: str, episode_id: str) -> str | None:
         """Stamp a chapter regeneration as in flight and return the stamp that owns
         it. None when a fresh stamp exists or the episode is processing; a stale

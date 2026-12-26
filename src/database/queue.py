@@ -683,10 +683,7 @@ class QueueMixin:
         ).fetchone() is not None
 
     def release_unrunnable_stream_stamps(self) -> int:
-        """Drop the streaming stamp from queued episodes no stream lane can run (stream_slots is 0).
-
-        The episode then queues as a normal run. A running stream (status 'processing') keeps its stamp.
-        """
+        """Drop the streaming stamp from queued episodes when no stream lane can run them; a running stream keeps it."""
         conn = self.get_connection()
         cursor = conn.execute(
             "UPDATE episodes SET reprocess_mode = NULL, "

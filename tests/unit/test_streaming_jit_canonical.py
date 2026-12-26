@@ -41,7 +41,7 @@ def _feed_map():
     return {SLUG: {'in': f'local://{SLUG}', 'out': f'/{SLUG}'}}
 
 
-def _live_episode(declared, canonical, *, done=True, produced=None, lease=True, started_at=1700000000.0):
+def _live_episode(declared, canonical, *, done=True, produced=None, lease=True):
     """A streaming episode: stream stamp, stream-lane lease, output file and manifest."""
     db.set_setting('stream_jit_enabled', 'true')
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
@@ -53,7 +53,6 @@ def _live_episode(declared, canonical, *, done=True, produced=None, lease=True, 
     out_path.write_bytes(canonical if produced is None else canonical[:produced])
     streaming_jit._write_manifest(manifest_path, {
         'state': 'done' if done else 'streaming', 'done': done, 'declared_size': declared,
-        'publish_version': 1, 'started_at_ts': started_at,
     })
     if lease:
         assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
@@ -64,7 +63,7 @@ def test_stream_keeps_the_same_etag_and_length_for_head_get_and_ranges():
     declared = 4096
     canonical = _audio_bytes(declared)
     _live_episode(declared, canonical)
-    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1, declared)
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
         with app.test_client() as client:
             head = client.head(f'/episodes/{SLUG}/{EPISODE}.mp3')
@@ -132,9 +131,8 @@ def test_head_before_processing_reports_the_declared_contract_without_starting_a
     assert response.headers['Content-Length'] == str(declared)
     assert response.headers['Content-Type'] == 'audio/mpeg'
     assert response.headers['ETag'] == streaming_jit.canonical_etag(
-        SLUG, EPISODE, 1, declared)
+        SLUG, EPISODE, declared)
     assert again.headers['ETag'] == response.headers['ETag']
-    assert again.headers['Last-Modified'] == response.headers['Last-Modified']
     assert db.get_episode(SLUG, EPISODE)['status'] == 'discovered'
     out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     assert not out_path.exists()
@@ -238,7 +236,6 @@ def _assert_audio_headers(response, total, etag, status, content_range=None):
     assert response.headers['Content-Type'] == 'audio/mpeg'
     assert response.headers['Accept-Ranges'] == 'bytes'
     assert response.headers['ETag'] == etag
-    assert response.headers['Last-Modified']
     if content_range is None:
         assert response.headers['Content-Length'] == str(total)
         assert 'Content-Range' not in response.headers
@@ -253,7 +250,7 @@ def test_head_get_and_ranges_share_the_whole_audio_contract():
     declared = 4096
     canonical = _audio_bytes(declared)
     _live_episode(declared, canonical)
-    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1, declared)
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
         with app.test_client() as client:
             head = client.head(f'/episodes/{SLUG}/{EPISODE}.mp3')
@@ -275,9 +272,6 @@ def test_head_get_and_ranges_share_the_whole_audio_contract():
     assert full_data == canonical
     assert first_data == canonical[:10]
     assert suffix_data == canonical[-128:]
-    assert head.headers['Last-Modified'] == full.headers['Last-Modified']
-    assert head.headers['Last-Modified'] == first.headers['Last-Modified']
-    assert head.headers['Last-Modified'] == suffix.headers['Last-Modified']
     assert _feed_length(declared) == int(head.headers['Content-Length'])
 
 
@@ -286,7 +280,7 @@ def test_resume_joins_the_bytes_written_so_far_with_the_rest():
     downloaded = 1000
     canonical = _audio_bytes(declared)
     out_path, manifest_path = _live_episode(declared, canonical, done=False, produced=downloaded)
-    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1, declared)
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
         with app.test_client() as client:
             live = client.get(
@@ -376,8 +370,6 @@ def test_completed_get_does_not_start_another_run_or_truncate_the_stream():
     storage.get_episode_path(SLUG, EPISODE, version=1).write_bytes(canonical)
     streaming_jit._write_manifest(manifest_path, {
         'state': 'done', 'done': True, 'declared_size': declared,
-        'publish_version': 1,
-        'started_at_ts': 1700000000.0,
     })
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()), \
          patch('main_app.processing.start_background_processing') as start:
@@ -401,14 +393,13 @@ def test_canonical_identity_first_writer_wins_across_sqlite_connections():
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
                       title='Episode', status='discovered')
-    episode = db.get_episode(SLUG, EPISODE)
     other = _new_database(db.data_dir)
     barrier = threading.Barrier(2)
 
     def resolve(database, duration):
         barrier.wait()
         return streaming_jit.canonical_identity(
-            storage, database, SLUG, EPISODE, episode=episode,
+            storage, database, SLUG, EPISODE,
             duration_hint=duration, persist=True)
 
     try:
@@ -422,9 +413,8 @@ def test_canonical_identity_first_writer_wins_across_sqlite_connections():
     _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     manifest = streaming_jit._read_manifest(manifest_path)
     assert first['declared_size'] == second['declared_size']
-    assert first['publish_version'] == second['publish_version']
     assert manifest['declared_size'] == first['declared_size']
-    assert manifest['publish_version'] == first['publish_version']
+    assert first['etag'] == second['etag']
 
 
 def test_random_ranges_always_return_the_canonical_slice(temp_dir):
@@ -446,8 +436,7 @@ def test_random_ranges_always_return_the_canonical_slice(temp_dir):
 
         def consume():
             got.append(b''.join(streaming_jit.stream_hold_generator(
-                None, db, SLUG, EPISODE, start=start, end=end,
-                declared_size=declared)))
+                None, db, SLUG, EPISODE, start=start, end=end)))
 
         with patch.object(streaming_jit, 'stream_paths',
                           side_effect=lambda storage, slug, episode_id: (
@@ -491,7 +480,7 @@ def test_if_range_matching_etag_returns_the_requested_partial():
     declared = 2048
     canonical = _audio_bytes(declared)
     _live_episode(declared, canonical)
-    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1, declared)
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
         with app.test_client() as client:
             response = client.get(
@@ -507,7 +496,7 @@ def test_weak_if_range_does_not_match_a_strong_etag():
     declared = 2048
     canonical = _audio_bytes(declared)
     _live_episode(declared, canonical)
-    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1, declared)
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, declared)
     with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
         with app.test_client() as client:
             response = client.get(
@@ -558,7 +547,7 @@ def _finished_stream_files(declared=64):
     out_path.write_bytes(_audio_bytes(declared))
     streaming_jit._write_manifest(manifest_path, {
         'state': 'done', 'done': True, 'declared_size': declared,
-        'publish_version': 1, 'started_at_ts': 1700000000.0, 'retired': True})
+        'retired': True})
     return _audio_bytes(declared)
 
 
@@ -659,7 +648,6 @@ def _waiting_stream(produced=64, declared=64):
     out_path.write_bytes(canonical[:produced])
     streaming_jit._write_manifest(manifest_path, {
         'state': 'waiting', 'done': False, 'declared_size': declared,
-        'publish_version': 1, 'started_at_ts': 1700000000.0,
         'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000}})
     db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
     return canonical

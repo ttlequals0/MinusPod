@@ -2987,32 +2987,6 @@ def _validate_stream_bitrate(value: str) -> bool:
     return value in STREAM_BITRATES
 
 
-def _validate_stream_first_chunk_seconds(value: str) -> bool:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        return False
-    return 0 <= parsed <= 600
-
-
-def _validate_stream_chunk_seconds(value: str) -> bool:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        return False
-    low, high = STREAM_CHUNK_SECONDS_RANGE
-    return low <= parsed <= high
-
-
-def _validate_stream_slots(value: str) -> bool:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        return False
-    low, high = STREAM_SLOTS_RANGE
-    return low <= parsed <= high
-
-
 def resolve_stream_slots(db) -> int:
     """Concurrent stream runs allowed (0 turns streaming off); read live so a change needs no restart."""
     try:
@@ -3020,7 +2994,7 @@ def resolve_stream_slots(db) -> int:
     except Exception:
         stored = None
     for candidate in (stored, resolve_env_backed_default('stream_slots')):
-        if candidate is not None and _validate_stream_slots(str(candidate).strip()):
+        if candidate is not None and SETTING_CONSTRAINTS['stream_slots'].stored_valid(str(candidate).strip()):
             return int(str(candidate).strip())
     return STREAM_SLOTS_DEFAULT
 
@@ -3314,6 +3288,9 @@ SETTING_CONSTRAINTS = {
     'gpodder_full_check_hours': SettingConstraint('int', 0, 168),
     'abs_max_episodes_to_keep': SettingConstraint('int', 0, 1000),
     'whisper_cpu_threads': SettingConstraint('int', 0, 64),
+    'stream_first_chunk_seconds': SettingConstraint('int', 0, 600),
+    'stream_chunk_seconds': SettingConstraint('int', *STREAM_CHUNK_SECONDS_RANGE),
+    'stream_slots': SettingConstraint('int', *STREAM_SLOTS_RANGE),
     'community_consent': SettingConstraint('choice', options=CONSENTS),
     'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),
     'community_server_url': SettingConstraint('url'),
@@ -3520,10 +3497,11 @@ ENV_BACKED_SETTINGS = (
     ('stream_jit_enabled', 'STREAM_JIT_ENABLED', 'false', _validate_bool_string),
     ('stream_bitrate', 'STREAM_BITRATE', STREAM_BITRATE_DEFAULT, _validate_stream_bitrate),
     ('stream_chunk_seconds', 'STREAM_CHUNK_SECONDS', str(STREAM_CHUNK_SECONDS_DEFAULT),
-     _validate_stream_chunk_seconds),
+     lambda value: SETTING_CONSTRAINTS['stream_chunk_seconds'].stored_valid(value)),
     ('stream_first_chunk_seconds', 'STREAM_FIRST_CHUNK_SECONDS', '30',
-     _validate_stream_first_chunk_seconds),
-    ('stream_slots', 'STREAM_SLOTS', str(STREAM_SLOTS_DEFAULT), _validate_stream_slots),
+     lambda value: SETTING_CONSTRAINTS['stream_first_chunk_seconds'].stored_valid(value)),
+    ('stream_slots', 'STREAM_SLOTS', str(STREAM_SLOTS_DEFAULT),
+     lambda value: SETTING_CONSTRAINTS['stream_slots'].stored_valid(value)),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
     # Off unless the Mac app's server.env turns it on; sends listener IPs to an outside lookup service.
     ('download_geo_lookup_enabled', 'DOWNLOAD_GEO_LOOKUP_ENABLED', 'false', _validate_bool_string),

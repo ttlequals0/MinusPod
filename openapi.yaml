@@ -2977,7 +2977,20 @@ paths:
         Active, finished and failed streaming JIT runs, for the Queue page's
         Streaming tab. Returns an empty list (not an error) while streaming is
         unusable: the Stream JIT setting is off or the stream slot count is 0.
+        The unfiltered list is capped at the 100 most recently updated runs;
+        slug and episodeId narrow it, and with both given only that one run is read.
       operationId: streamingStreams
+      parameters:
+        - name: slug
+          in: query
+          description: Only runs of this feed.
+          schema:
+            type: string
+        - name: episodeId
+          in: query
+          description: Only runs of this episode id.
+          schema:
+            type: string
       responses:
         '200':
           description: Streaming runs

@@ -1,9 +1,4 @@
-"""Run-level streaming JIT tests: hold-back, hand-off, failure and resume.
-
-The streamed file is a temporary preview: the run never publishes it. When
-the stream ends (completed, failed or abandoned) the episode is handed to
-the normal queue, whose run publishes the processed audio.
-"""
+"""Run-level streaming JIT tests: hold-back, hand-off, failure and resume."""
 import concurrent.futures
 import json
 import os
@@ -298,13 +293,7 @@ def test_detector_error_fails_the_run_instead_of_streaming_ads():
 
 
 def test_hold_back_cuts_a_cross_boundary_ad_once():
-    """An ad spanning two chunks is cut once, in full, from the merged cuts.
-
-    Chunk 0's lookahead window sees the whole ad (25s-45s across the 30s
-    boundary); chunk 1's transcript starts mid-ad and its detection misses
-    it. Chunk 0 cuts up to its end and carries the cut into chunk 1, so no
-    part of the ad is emitted and it is counted once.
-    """
+    """An ad seen whole by chunk 0's lookahead (25s-45s across the 30s boundary) is carried into chunk 1 and cut once."""
     db = _db()
     storage = _storage()
     _settings(db)
@@ -540,21 +529,22 @@ def test_download_renames_the_temp_file_on_completion(temp_dir):
         f.write(b'0123456789AB')
         return 12
 
+    part = os.path.join(temp_dir, 'eid-original.part.mp3')
     final = os.path.join(temp_dir, 'eid-original.mp3')
-    renamed = os.path.join(temp_dir, 'eid-original-renamed.mp3')
-    with patch('utils.safe_http.safe_get', side_effect=fake_get), \
-         patch('utils.safe_http.stream_to_file_capped', side_effect=fake_stream), \
+    manifest_path = os.path.join(temp_dir, 'eid-stream.json')
+    with patch('transcriber.safe_get', side_effect=fake_get), \
+         patch.object(streaming_jit, 'stream_to_file_capped', side_effect=fake_stream), \
          patch('transcriber.download_user_agent', return_value='ua'):
         done = threading.Event()
         errors = []
         streaming_jit._download_progressive(
-            'slug', 'eid', 'https://example.com/a.mp3', final, done, errors, renamed)
+            'slug', 'eid', 'https://example.com/a.mp3', part, final, manifest_path, done, errors)
         done.wait(5)
 
     assert errors == []
-    assert not os.path.exists(final)
-    assert os.path.exists(renamed)
-    assert open(renamed, 'rb').read() == b'0123456789AB'
+    assert not os.path.exists(part)
+    assert open(final, 'rb').read() == b'0123456789AB'
+    assert streaming_jit._read_manifest(manifest_path)['source_length'] == 12
     assert calls == ['https://example.com/a.mp3']
 
 
@@ -606,8 +596,8 @@ def test_slices_read_the_partial_download_then_the_renamed_original():
     state = {}
     sources = []
 
-    def download(slug, eid, url, final_path, done, errors, renamed):
-        Path(final_path).write_bytes(b'partial')
+    def download(slug, eid, url, part_path, final_path, manifest_path, done, errors):
+        Path(part_path).write_bytes(b'partial')
         state['done'] = done
 
     def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
@@ -734,8 +724,8 @@ def test_declared_size_ignores_the_size_of_a_partial_download():
     streaming_jit._write_manifest(
         manifest_path, {'source_length': 5_000_000, 'duration': 60.0})
 
-    def download(slug, eid, url, final_path, done, errors, renamed):
-        Path(final_path).write_bytes(bytes(6_000_000))
+    def download(slug, eid, url, part_path, final_path, manifest_path, done, errors):
+        Path(part_path).write_bytes(bytes(6_000_000))
 
     _run(db, storage, listener=True, download=download,
          episode_url='https://example.com/a.mp3')

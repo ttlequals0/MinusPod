@@ -698,7 +698,7 @@ class TestStreamingJitServeGates:
             yield
 
     def _mock_db(self, mock_db):
-        mock_db.get_episode.return_value = {
+        mock_db.get_episode.return_value = mock_db.get_episode_stream_state.return_value = {
             'episode_id': self.EP, 'status': 'discovered',
             'original_url': 'https://example.com/ep.mp3',
         }

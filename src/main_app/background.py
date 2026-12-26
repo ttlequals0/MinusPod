@@ -780,10 +780,7 @@ def _stream_request_pending(stream_cap: int, blocked) -> bool:
 
 
 def _idle_wait(event: threading.Event, timeout: float, stream_cap: int = 0, blocked=()) -> bool:
-    """event.wait(timeout), cut short within STREAM_POLL_SECONDS by a queued stream start.
-
-    Streaming off (no stream slots, or the switch off) waits exactly as before.
-    """
+    """event.wait(timeout), cut short within STREAM_POLL_SECONDS by a queued stream start (plain wait while streaming is off)."""
     if stream_cap <= 0 or not streaming_jit.streams_usable(db):
         return event.wait(timeout=timeout)
     deadline = time.monotonic() + timeout
@@ -816,6 +813,8 @@ def background_queue_processor():
     try:
         refresh_logger.info("Auto-process queue processor started")
         registry = ProcessingQueue()
+        # Stamps cannot be created with no stream slots, so only a stamp left from before needs releasing.
+        _run_tick(streaming_jit.release_unrunnable_stamps, 'stream_stamp_release')
         running: set[threading.Thread] = set()
         # Backdated so the very first pass always runs the maintenance block.
         last_maintenance = time.monotonic() - MAINTENANCE_INTERVAL_SECONDS
@@ -917,9 +916,6 @@ def background_queue_processor():
                     lane_cap = lane_limit(lane, limit, db)
                     if lane == LANE_STREAM:
                         stream_cap = lane_cap
-                    if lane == LANE_STREAM and lane_cap == 0:
-                        # Nothing can run a stamped row with no stream slots: queue it as a normal run.
-                        _run_tick(lambda tick_db: tick_db.release_unrunnable_stream_stamps(), 'stream_stamp_release')
                     while registry.slot_count(lane) < lane_cap and not shutdown_event.is_set():
                         # A plain read first: the claim opens a write transaction even when it finds nothing.
                         if not db.has_claimable_queued_episode(blocked_episodes, lane):

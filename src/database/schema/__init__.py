@@ -406,11 +406,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         return {row['name'] for row in cursor.fetchall()}
 
     def _add_streamed_episode_status(self, conn):
-        """Add 'streamed' to the episodes status CHECK by rebuilding the table from its own DDL.
-
-        Unlike the older rebuilds this keeps every column, index, trigger and view as they are,
-        so no column added by a later migration can lose its data.
-        """
+        """Add 'streamed' to the episodes status CHECK by rebuilding the table from its own DDL, keeping every column and index."""
         gate = 'episodes_status_streamed_v1'
         if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
             return

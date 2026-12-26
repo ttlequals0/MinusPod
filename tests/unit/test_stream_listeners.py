@@ -126,11 +126,12 @@ def test_generator_registers_heartbeats_and_removes_its_row(temp_db, temp_dir, c
         assert _drain(_generator(temp_db, temp_dir, out, manifest)) == bytes(10)
     finally:
         del temp_db.upsert_stream_listener
-    # Registered at once, then at most one write per 2 seconds while it waited.
+    # Registered at once, then at most one write per heartbeat while it waited.
     assert writes[0]['wanted_offset'] == 0
     stamps = [w['now'] for w in writes]
-    assert all(b - a >= 2.0 - 1e-6 for a, b in zip(stamps, stamps[1:], strict=False))
-    assert 5 <= len(writes) <= 18
+    beat = streaming_jit.LISTENER_HEARTBEAT_SECONDS
+    assert all(b - a >= beat - 1e-6 for a, b in zip(stamps, stamps[1:], strict=False))
+    assert 3 <= len(writes) <= 5
     assert writes[-1]['wanted_offset'] == 10 and writes[-1]['read_offset'] == 10
     assert temp_db.stream_listener_summary('s', 'e', now=clock.time())['count'] == 0
 
@@ -172,7 +173,7 @@ def test_a_range_start_past_the_end_wants_that_offset(temp_db, temp_dir, clock, 
 def test_read_offset_and_last_read_move_only_when_bytes_are_yielded(
         temp_db, temp_dir, clock, monkeypatch):
     out, manifest = _hold(temp_dir, size=10)
-    monkeypatch.setattr(streaming_jit, 'LISTENER_STALL_SECONDS', 10)
+    monkeypatch.setattr(streaming_jit, 'LISTENER_STALL_SECONDS', 12)
     writes = []
     real = temp_db.upsert_stream_listener
     temp_db.upsert_stream_listener = lambda *a, **kw: (writes.append(kw), real(*a, **kw))[1]

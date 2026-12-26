@@ -26,11 +26,7 @@ def awaiting_approval(episode):
 
 
 def start_refusal(episode, *, published_exists, now=None):
-    """Why a run or stream must not start for this episode row, or None when it may.
-
-    Reasons: 'awaiting_approval', 'processed' (a published file exists),
-    'permanently_failed', 'max_retries' and 'cooldown'.
-    """
+    """Why a run or stream must not start ('awaiting_approval', 'processed', 'permanently_failed', 'max_retries', 'cooldown'), else None."""
     if awaiting_approval(episode):
         return 'awaiting_approval'
     status = (episode or {}).get('status')
