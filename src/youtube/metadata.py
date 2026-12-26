@@ -72,12 +72,12 @@ def fetch_info(video_ids: list[str], lang: str | None = None) -> dict[str, dict]
     return infos
 
 
-def backfill_tick(db):
-    """Start a background batch that fills missing descriptions and publish times, no download."""
+def backfill_tick(db, *, force=False):
+    """Start a background batch that fills missing descriptions and publish times, no download; force skips the idle wait."""
     global _future
     if not yt_settings.enabled(db):
         return
-    if (_future is not None and not _future.done()) or (_next_run is not None and utc_now() < _next_run):
+    if (_future is not None and not _future.done()) or (not force and _next_run is not None and utc_now() < _next_run):
         return
     _future = _executor.submit(_run_batch, db)
 

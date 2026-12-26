@@ -25,6 +25,7 @@ from api.failover import probes_view, targets_view
 from llm_status import llm_status_block
 from api.settings.culvert import culvert_status_block
 import community_status
+import system_jobs
 import transcriber
 from changelog import load_sections, version_key
 import config
@@ -40,6 +41,7 @@ from podping_listener import (
 )
 from llm_client import llm_disabled, provider_has_credential, require_llm
 from llm_route import try_resolve_route
+from tools.reviewer_calibration import trigger_reviewer_calibration
 from pricing_fetcher import force_refresh_pricing
 from secrets_crypto import (
     count_plaintext_secrets,
@@ -403,6 +405,33 @@ def trigger_cleanup():
         'episodesRemoved': reset_count,
         'spaceFreedMb': round(freed_mb, 2)
     })
+
+
+@api.route('/system/jobs', methods=['GET'])
+@log_request
+def get_system_jobs():
+    """Background maintenance jobs with their last run and any pending run request."""
+    return json_response({'jobs': system_jobs.jobs_status(get_database())})
+
+
+@api.route('/system/jobs/<name>/run', methods=['POST'])
+@limiter.limit("6 per minute")
+@log_request
+def run_system_job(name):
+    """Run a triggerable job now: calibration here, the others on the background leader."""
+    if name not in system_jobs.JOBS:
+        return error_response('Unknown job', 404)
+    if not system_jobs.JOBS[name][1]:
+        return error_response('This job cannot be triggered', 409)
+    db = get_database()
+    if name == system_jobs.CALIBRATION_JOB:
+        if trigger_reviewer_calibration(db, None, force=True) is None:
+            return error_response(
+                'Calibration did not start: the LLM provider is none, no review route resolves, '
+                'or a run is already in progress', 409)
+    else:
+        system_jobs.request_run(db, name)
+    return json_response({'name': name, 'requested': True}, 202)
 
 
 @api.route('/system/vacuum', methods=['POST'])

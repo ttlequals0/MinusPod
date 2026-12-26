@@ -168,6 +168,7 @@ GET_ROUTES = [
     ('/system/token-usage', ''),
     ('/system/model-pricing', ''),
     ('/system/queue', ''),
+    ('/system/jobs', ''),
     ('/podping/hosts', ''),
     ('/podping/nodes', ''),
     ('/community-patterns/sync-status', ''),

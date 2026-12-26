@@ -12295,6 +12295,76 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /system/jobs:
+    get:
+      tags: [System]
+      summary: List background maintenance jobs
+      description: |
+        Every periodic background job with its last run, recorded by the background leader and
+        written at most once per 5 minute maintenance tick. `reviewer_calibration` reports the
+        stored calibration result instead. `requestedAt` is set while a triggered run waits for
+        the leader.
+      operationId: getSystemJobs
+      responses:
+        '200':
+          description: The jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        description: { type: string }
+                        triggerable: { type: boolean }
+                        lastRunAt: { type: [string, 'null'], description: UTC time of the last run, null before the first recorded run }
+                        lastOk: { type: [boolean, 'null'] }
+                        lastDetail: { type: [string, 'null'], description: Short note such as a row count, when the job reports one }
+                        requestedAt: { type: [string, 'null'], description: UTC time a triggered run was requested and has not started yet }
+
+  /system/jobs/{name}/run:
+    post:
+      tags: [System]
+      summary: Run a background job now
+      description: |
+        Triggerable jobs: `stuck_processing_reset`, `failed_queue_retry`, `reviewer_calibration`,
+        `youtube_metadata_backfill` and `community_outbox_drain`. All but `reviewer_calibration`
+        are handed to the background leader, which runs them within seconds; a second request
+        while one is pending changes nothing. `failed_queue_retry` ignores the backoff and the
+        retry window and keeps only the episode retry limit. Rate limited to 6 per minute.
+      operationId: runSystemJob
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202':
+          description: The run was started or requested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  requested: { type: boolean }
+        '404':
+          description: Unknown job name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The job cannot be triggered, or a calibration could not start (LLM provider none, no review route, or a run already in progress)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /system/db-backup/run:
     post:
       summary: Run a scheduled-style DB backup now

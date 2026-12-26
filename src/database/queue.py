@@ -955,12 +955,14 @@ class QueueMixin:
         return len(reset_items), len(failed_items)
 
     def reset_failed_queue_items(self, max_retries: int = 4,
-                                 max_age_hours: int = FAILED_RETRY_WINDOW_HOURS) -> int:
+                                 max_age_hours: int = FAILED_RETRY_WINDOW_HOURS,
+                                 *, force: bool = False) -> int:
         """Reset failed queue items eligible for automatic retry with backoff.
 
         Default max_retries=4 gives initial + 3 retries, 5m/15m/30m apart. Resets only
         episodes with status 'failed' (not 'permanently_failed'), retry_count <
-        max_retries and a failure within max_age_hours.
+        max_retries and a failure within max_age_hours. force=True ignores the backoff
+        and the window and keeps only the retry limit.
         """
         conn = self.get_connection()
         cursor = conn.execute(
@@ -975,18 +977,20 @@ class QueueMixin:
                    WHERE q.status = 'failed'
                      AND e.status = 'failed'
                      AND e.retry_count < ?
-                     AND datetime(q.updated_at) > datetime('now', '-' || ? || ' hours')
-                     AND datetime(q.updated_at) < datetime('now',
-                         CASE
-                             WHEN q.attempts <= 1 THEN '-5 minutes'
-                             WHEN q.attempts = 2 THEN '-15 minutes'
-                             WHEN q.attempts = 3 THEN '-30 minutes'
-                             ELSE '-60 minutes'
-                         END
-                     )
+                     AND (? OR (
+                         datetime(q.updated_at) > datetime('now', '-' || ? || ' hours')
+                         AND datetime(q.updated_at) < datetime('now',
+                             CASE
+                                 WHEN q.attempts <= 1 THEN '-5 minutes'
+                                 WHEN q.attempts = 2 THEN '-15 minutes'
+                                 WHEN q.attempts = 3 THEN '-30 minutes'
+                                 ELSE '-60 minutes'
+                             END
+                         )
+                     ))
                )
                RETURNING id, episode_id""",
-            (max_retries, max_age_hours)
+            (max_retries, int(force), max_age_hours)
         )
         reset_items = cursor.fetchall()
         conn.commit()

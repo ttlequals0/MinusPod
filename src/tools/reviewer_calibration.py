@@ -408,18 +408,19 @@ def calibration_revision() -> str:
     return calibration_route_revision()[0]
 
 
-def trigger_reviewer_calibration(db, previous_revision: str | None):
+def trigger_reviewer_calibration(db, previous_revision: str | None, *, force: bool = False):
     """Self-test the committed review route when it differs from previous_revision.
 
     Returns the started Thread, or None. A run already in flight adopts the new
     revision instead of queueing a second, so one configuration is calibrated once.
+    force=True skips the reviewer_calibration_on_change check only.
     """
     if provider_clients.llm_disabled():
         return None
     revision, route = calibration_route_revision()
     if revision == previous_revision or route is None:
         return None
-    if not db.get_setting_bool('reviewer_calibration_on_change', True):
+    if not force and not db.get_setting_bool('reviewer_calibration_on_change', True):
         return None
 
     with _CALIBRATION_LOCK:
