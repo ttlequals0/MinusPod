@@ -1466,6 +1466,7 @@ def test_run_state_settings_are_declared_once_in_the_registry():
         'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
         'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
         'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
+    expected |= {'listening_seq'}
     expected |= {'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request'}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS
@@ -1640,3 +1641,54 @@ def test_import_drops_unknown_and_invalid_ui_preferences():
 def test_import_rejects_non_object_ui_preferences():
     with pytest.raises(ConfigTransferError, match='ui_preferences'):
         config_transfer._validate_document(_document({'ui_preferences': ['theme']}))
+
+
+def _listening_db(temp_db):
+    temp_db.create_podcast('example-podcast', 'local://example-podcast', 'Example', feed_type='local')
+    temp_db.upsert_episode('example-podcast', 'a1b2c3d4e5f6', title='One')
+    ref = {'slug': 'example-podcast', 'episodeId': 'a1b2c3d4e5f6'}
+    request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000, 'progress': [
+        {**ref, 'positionSeconds': 33.0, 'played': True, 'changedAt': 1_800_000_000_000}],
+        'upNext': {'changedAt': 1_800_000_000_000, 'items': [ref]}}
+    import listening_sync
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000)
+    return ref
+
+
+def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
+    ref = _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.98.2')
+    assert document['listening']['progress'][0]['positionSeconds'] == 33.0
+    assert document['listening']['upNext']['items'] == [ref]
+    conn = temp_db.get_connection()
+    for statement in ('DELETE FROM listening_progress', 'DELETE FROM listening_up_next',
+                      "DELETE FROM settings WHERE key LIKE 'listening_%'"):
+        conn.execute(statement)
+    conn.commit()
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == []
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+
+    stored = temp_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6')
+    assert stored['positionSeconds'] == 33.0 and stored['played'] is True
+    assert temp_db.get_listening_up_next()['items'][0]['episodeId'] == 'a1b2c3d4e5f6'
+
+
+def test_listening_import_skips_unknown_and_malformed_entries(temp_db):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.98.2')
+    good = document['listening']['progress'][0]
+    document['listening']['progress'] = [
+        good, {**good, 'slug': 'missing-podcast'}, {**good, 'positionSeconds': -1}, {**good, 'deviceId': ''}]
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == [
+        'listening.progress[2]', 'listening.progress[3]', 'listening.progress[1]']
+
+
+def test_listening_section_must_be_an_object():
+    document = _document()
+    document['listening'] = []
+    with pytest.raises(ConfigTransferError, match='listening'):
+        config_transfer._validate_document(document)

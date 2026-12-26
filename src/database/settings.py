@@ -912,6 +912,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('abs_enforce_episode_limit', 'false', _one_of('true', 'false')),
            ('abs_remove_on_delete', 'false', _one_of('true', 'false')),
            ('abs_address', 'local', _one_of('local', 'remote')))},
+    'listening_seq': SettingSpec(resettable=False, run_state=True),
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
         'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts')},
     'parakeet_cpu_workers': SettingSpec(
@@ -1769,19 +1770,24 @@ class SettingsMixin:
                 return value
             return row['value'] if row is not None else ''
 
-    def increment_setting_int(self, key: str, default: int = 0) -> int:
-        """Atomically increment an integer setting and return its new value."""
-        with self.transaction(immediate=True) as conn:
-            row = conn.execute(
-                "SELECT value FROM settings WHERE key = ?", (key,)
-            ).fetchone()
-            try:
-                current = int(row['value']) if row is not None else default
-            except (TypeError, ValueError):
-                current = default
-            value = current + 1
-            self._upsert_setting(conn, key, str(value), is_default=False)
-            return value
+    @classmethod
+    def add_setting_int(cls, conn, key: str, amount: int = 1, default: int = 0) -> int:
+        """Add amount to an integer setting on the caller's connection and return the new value."""
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        try:
+            current = int(row['value']) if row is not None else default
+        except (TypeError, ValueError):
+            current = default
+        value = current + amount
+        cls._upsert_setting(conn, key, str(value), is_default=False)
+        return value
+
+    def increment_setting_int(self, key: str, default: int = 0, conn=None) -> int:
+        """Atomically increment an integer setting and return its new value; joins conn's transaction when given."""
+        if conn is not None:
+            return self.add_setting_int(conn, key, 1, default)
+        with self.transaction(immediate=True) as own:
+            return self.add_setting_int(own, key, 1, default)
 
     def auth_generation_if_password_equal(self, password_hash: str) -> int | None:
         """Return the generation only while the verified hash is current."""

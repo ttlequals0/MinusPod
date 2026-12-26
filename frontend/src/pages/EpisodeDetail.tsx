@@ -1665,6 +1665,7 @@ function EpisodeDetail() {
           <div className="mt-4 pt-4">
             <EpisodePlayer
               src={audioUrl}
+              listening={slug && episodeId ? { slug, episodeId, stored: episode.listening } : undefined}
               chaptersPath={episode.chaptersAvailable && !IS_DEMO ? `/feeds/${slug}/episodes/${episodeId}/chapters` : undefined}
               timeSaved={episode.timeSaved}
               originalDuration={episode.originalDuration}

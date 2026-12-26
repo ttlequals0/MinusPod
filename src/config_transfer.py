@@ -42,6 +42,7 @@ from db_backup_service import (
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
 from database.settings import SETTINGS_REGISTRY, registry_default
+import listening_sync
 import ui_preferences
 from sync_common import field_error
 from systemone.tuning import (
@@ -481,6 +482,9 @@ def export_config(db, app_version):
         'settings': settings,
         'feeds': feeds,
     }
+    listening = db.listening_export()
+    if listening['progress'] or listening['upNext']['items']:
+        document['listening'] = listening
     _validate_request_envelope(
         document, 'everything', [feed['slug'] for feed in feeds])
     return document
@@ -516,7 +520,7 @@ def _validate_document(document):
     if not isinstance(document, dict) or document.get('format') != FORMAT:
         raise ConfigTransferError('File is not a MinusPod runtime configuration export')
     if set(document) - {'format', 'formatVersion', 'appVersion', 'exportedAt',
-                        'containsSecrets', 'settings', 'feeds'}:
+                        'containsSecrets', 'settings', 'feeds', 'listening'}:
         raise ConfigTransferError('File contains unsupported top-level fields')
     version = document.get('formatVersion')
     if isinstance(version, bool) or not isinstance(version, int) or version > FORMAT_VERSION or version < 1:
@@ -602,7 +606,57 @@ def _validate_document(document):
         if key in PORTABLE_SETTINGS:
             _validate_setting_value(key, value)
     _validate_pattern_cleanup_settings(settings)
-    return {'settings': settings, 'feeds': checked_feeds, 'unknown': unknown}
+    listening, skipped_listening = _validate_listening(document.get('listening'))
+    return {'settings': settings, 'feeds': checked_feeds, 'unknown': unknown + skipped_listening,
+            'listening': listening}
+
+
+def _validate_listening(section):
+    """Keep the well-formed entries of the optional listening section; the rest is reported as skipped."""
+    if section is None:
+        return {'progress': [], 'upNext': None}, []
+    if not isinstance(section, dict):
+        raise ConfigTransferError('listening must be an object')
+    progress = section.get('progress', [])
+    if not isinstance(progress, list):
+        raise ConfigTransferError('listening.progress must be an array')
+    kept, skipped = [], []
+    for index, item in enumerate(progress):
+        try:
+            kept.append({**listening_sync.validate_progress_item(item),
+                         'deviceId': listening_sync.validate_device_id(item.get('deviceId'))})
+        except ValueError:
+            skipped.append(f'listening.progress[{index}]')
+    up_next = None
+    if section.get('upNext') is not None:
+        try:
+            up_next = {**listening_sync.validate_up_next(section['upNext']),
+                       'deviceId': listening_sync.validate_device_id(section['upNext'].get('deviceId'))}
+        except ValueError:
+            skipped.append('listening.upNext')
+    return {'progress': kept, 'upNext': up_next}, skipped
+
+
+def _resolve_listening(db, conn, listening):
+    """Return the progress rows and Up next entries the destination has, and labels for what it lacks."""
+    skipped = []
+    resolved = listening_sync.resolve_items(
+        db, conn, listening['progress'], lambda index, _item, _reason: skipped.append(f'listening.progress[{index}]'))
+    rows = [listening_sync.progress_row(item, podcast_id, device_id=item['deviceId'], changed_at=item['changedAt'],
+                                        processed_version=item['processedVersion'])
+            for item, podcast_id, _ in resolved]
+    up_next = listening['upNext']
+    entries = None if up_next is None else listening_sync.up_next_entries(
+        db, conn, up_next['items'], lambda *_: skipped.append('listening.upNext.items'))
+    return rows, entries, skipped
+
+
+def _apply_listening(db, conn, listening):
+    rows, entries, _ = _resolve_listening(db, conn, listening)
+    db.listening_apply_many(conn, rows)
+    if entries is not None:
+        up_next = listening['upNext']
+        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next['changedAt'])
 
 
 def _translate_retired_settings(settings):
@@ -1287,6 +1341,9 @@ def build_preview(db, document, scope, selected_feeds=None):
         _validated_feed_updates(
             db, dict(current) if current is not None else None,
             feed['settings'], feed['feedType'], confirmed_ceiling=confirmed_ceiling)
+    skipped = plan['unknown']
+    if scope == 'everything':
+        skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'])[2]
     token_input = {
         'document': document,
         'scope': scope,
@@ -1301,7 +1358,7 @@ def build_preview(db, document, scope, selected_feeds=None):
         'changedSettings': changes,
         'addedFeeds': added,
         'updatedFeeds': updated,
-        'skippedUnknownSettings': plan['unknown'],
+        'skippedUnknownSettings': skipped,
         'preservesTargetOnlyFeeds': True,
         'warning': 'The JSON file contains configured credentials and private feed URLs. It excludes administrator sign-in credentials and media assets.',
         'warnings': warnings,
@@ -1822,6 +1879,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                     if 'network_id' in updates or 'network_id_override' in updates:
                         effective_network = fresh['network_id_override'] or fresh['network_id']
                         db.retag_network_cue_templates(fresh['id'], effective_network, conn=conn)
+                if scope == 'everything':
+                    _apply_listening(db, conn, plan['listening'])
                 for stage, key in model_settings.items():
                     if stage in old_models and db.get_setting(key) != old_models[stage]:
                         changed_stages.append(stage)

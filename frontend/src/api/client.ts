@@ -58,6 +58,8 @@ interface RequestOptions {
   // Total time a 503 with Retry-After may keep being retried, without using up the generic retries.
   busyBudgetMs?: number;
   onResponse?: (status: number) => void;
+  // Lets the request finish after the page unloads.
+  keepalive?: boolean;
 }
 
 function isRetryable(status: number): boolean {
@@ -196,7 +198,7 @@ function handleUnauthorized(endpoint: string): void {
 export async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const {
     method = 'GET', body, headers: extraHeaders, skipAuthRedirect = false, signal,
-    skipRetry = false, retry, busyBudgetMs, onResponse,
+    skipRetry = false, retry, busyBudgetMs, onResponse, keepalive,
   } = options;
   const safeMethod = CSRF_SAFE_METHODS.has(method.toUpperCase());
   const retryEnabled = retry ?? (safeMethod && !skipRetry);
@@ -219,6 +221,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
         headers,
         body: isFormData ? (body as FormData) : body ? JSON.stringify(body) : undefined,
         signal,
+        keepalive,
       });
       onResponse?.(response.status);
 

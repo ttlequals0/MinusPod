@@ -1,0 +1,43 @@
+"""Listening progress sync routes for playback clients: /listening/*."""
+from flask import request
+
+import listening_sync
+from api import api, error_response, get_database, json_response, limiter, log_request
+from utils.time import now_ms
+
+
+@api.route('/listening/sync', methods=['POST'])
+@limiter.limit('120 per minute')
+@log_request
+def sync_listening():
+    try:
+        req = listening_sync.validate_request(request.get_json(silent=True))
+    except ValueError as exc:
+        return error_response(str(exc), 400)
+    return json_response(listening_sync.sync(get_database(), req, now_ms()))
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/listening', methods=['GET'])
+@log_request
+def get_episode_listening(slug, episode_id):
+    entry = get_database().get_listening_progress(slug, episode_id)
+    if entry is None:
+        return error_response('No listening progress stored for this episode', 404)
+    return json_response(entry)
+
+
+@api.route('/listening/up-next', methods=['GET'])
+@log_request
+def get_listening_up_next():
+    return json_response(get_database().get_listening_up_next())
+
+
+@api.route('/listening', methods=['DELETE'])
+@limiter.limit('6 per minute')
+@log_request
+def clear_listening():
+    db = get_database()
+    slug = request.args.get('slug')
+    if slug and not db.get_podcast_by_slug(slug):
+        return error_response('Feed not found', 404)
+    return json_response({'cleared': db.listening_clear(now_ms(), slug or None)})

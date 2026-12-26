@@ -725,6 +725,26 @@ Key endpoints:
 - `GET/PUT /api/v1/settings/notifications/email` - Email notification settings
 - `POST /api/v1/settings/notifications/email/test` - Send a test email
 
+### Listening progress
+
+Playback apps can store their position per episode and an Up next list on the server so several devices share them. MinusPod only stores and returns this data; it never changes a feed or processing because of it. An API token is enough for all four routes.
+
+- `POST /api/v1/listening/sync` - Send one device's changes and receive the other devices' changes. The body carries `deviceId` (1 to 64 characters), `clientTime` (milliseconds), `since` (the `cursor` from the last response, 0 on the first call) and `progress`. `progress` holds at most 500 entries of `slug`, `episodeId`, `positionSeconds`, `durationSeconds`, `played`, `processedVersion`, `changedAt` and optional `deleted`. Optional fields are `upNext` (`changedAt` and at most 500 `{slug, episodeId}` items in order) and `pull` (default true). The response has `cursor`, `serverTime`, `progress`, `upNext` (only when it changed and this device did not write it), `skipped` and `hasMore`. With `pull` false the changes are applied and only `cursor`, `serverTime` and `skipped` come back. Limited to 120 per minute.
+- `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening` - The stored progress for one episode, or 404 when none is stored. The episode detail response carries the same entry as `listening`, or null.
+- `GET /api/v1/listening/up-next` - The Up next list with `title` and `podcastTitle` resolved, and `changedAt`.
+- `DELETE /api/v1/listening` - Clears stored progress, and the Up next list too when `?slug=` is omitted. With `slug` only that feed's progress is cleared. Cleared entries are tombstones so devices learn of it on their next sync. Limited to 6 per minute.
+
+How sync resolves changes:
+
+- For each episode the change with the newest `changedAt` wins, and an equal time goes to the higher `deviceId` string. A losing change is ignored without an error.
+- The server corrects each device clock: it shifts every `changedAt` by the difference between its own time and `clientTime`, and clamps a corrected time in the future to server time.
+- The Up next list is replaced as a whole, and the newest whole-list change wins by the same rule.
+- An unknown feed or episode is listed in `skipped` with a reason and does not fail the request. A malformed body, a negative position or more than 500 items is a 400.
+- The whole request is applied in one transaction, so a failed request changes nothing.
+- The response leaves out entries this device wrote in the same request. When more than 500 entries are due, `hasMore` is true: call again with the returned `cursor` until it is false.
+- Each entry carries `processedVersion` (when the position was recorded) and `currentProcessedVersion`. `stale` is true when they differ, which means a re-cut may have shifted the position.
+- Removed progress is kept as a tombstone with `deleted: true`. Deleting a feed removes its progress and Up next entries. Removing a single episode on retention keeps its progress, because the episode can return.
+
 ### Queue hold state
 
 `GET /api/v1/status` and every frame of `GET /api/v1/status/stream` carry a `hold` block saying why the queue is not moving. It reports what the maintenance tick last observed and never probes a service, so polling it makes no provider or Whisper request.

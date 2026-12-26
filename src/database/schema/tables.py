@@ -572,6 +572,37 @@ TABLE_DDL['upload_reservations'] = """CREATE TABLE IF NOT EXISTS upload_reservat
     finished_at TEXT
 )"""
 
+TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progress (
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL,
+    position_seconds REAL NOT NULL DEFAULT 0,
+    duration_seconds REAL,
+    played INTEGER NOT NULL DEFAULT 0,
+    processed_version INTEGER,
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (podcast_id, episode_id)
+)"""
+
+TABLE_DDL['listening_up_next'] = """CREATE TABLE IF NOT EXISTS listening_up_next (
+    position INTEGER PRIMARY KEY,
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL
+)"""
+
+TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_up_next_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL
+)"""
+
+LISTENING_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
+)
+
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
     id TEXT PRIMARY KEY CHECK(length(id) = 16),
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
@@ -1498,4 +1529,8 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['abs_podcasts'] + """;
 """ + TABLE_DDL['abs_pushed'] + """;
 """ + TABLE_DDL['abs_pending_trims'] + """;
+""" + TABLE_DDL['listening_progress'] + """;
+""" + ";\n".join(LISTENING_INDEX_SQL) + """;
+""" + TABLE_DDL['listening_up_next'] + """;
+""" + TABLE_DDL['listening_up_next_state'] + """;
 """

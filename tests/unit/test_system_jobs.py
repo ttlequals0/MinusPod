@@ -43,8 +43,8 @@ def test_registry_lists_the_planned_jobs_and_triggerable_flags():
     assert list(system_jobs.JOBS) == [
         'stuck_processing_reset', 'failed_queue_retry', 'queue_hygiene', 'requested_delete_sweep',
         'orphan_directory_sweep', 'offline_queue', 'rate_limit_hold', 'sponsorblock_watch',
-        'youtube_metadata_backfill', 'community_outbox_drain', 'geo_lookup',
-        'deferred_upgrade_steps', 'reviewer_calibration']
+        'youtube_metadata_backfill', 'community_outbox_drain',
+        'geo_lookup', 'deferred_upgrade_steps', 'reviewer_calibration']
     triggerable = {name for name, (_, flag) in system_jobs.JOBS.items() if flag}
     assert triggerable == {'stuck_processing_reset', 'failed_queue_retry', 'reviewer_calibration',
                            'youtube_metadata_backfill', 'community_outbox_drain'}

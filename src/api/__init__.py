@@ -668,4 +668,4 @@ def _enrich_models_with_pricing(models: list) -> None:
 # Import all sub-modules to trigger route registration. `status` is aliased so
 # the submodule name does not shadow the `status` parameter of json_response /
 # error_response defined above.
-from api import feeds, episodes, local_episodes, history, settings, system, config_transfer, patterns, pattern_cleanup, patterns_audio, sponsors, status as _status_routes, auth, search, podcast_search, stats, app_pairing, providers, cue_templates, cue_detections, detections, podping, failover, youtube, community_submit, community_network, setup
+from api import feeds, episodes, local_episodes, history, settings, system, config_transfer, patterns, pattern_cleanup, patterns_audio, sponsors, status as _status_routes, auth, search, podcast_search, stats, app_pairing, providers, cue_templates, cue_detections, detections, podping, failover, youtube, community_submit, community_network, setup, listening

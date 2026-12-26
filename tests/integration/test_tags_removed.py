@@ -37,7 +37,9 @@ def test_removed_routes_are_absent_from_the_spec(app_client):
 
 
 def _stored(db, table, column):
-    return [r[0] for r in db.get_connection().execute(f'SELECT {column} FROM {table} ORDER BY id')]  # noqa: S608
+    # Episodes other tests leave in the shared database must not shift the compared rows.
+    where = " WHERE podcast_id IN (SELECT id FROM podcasts WHERE slug = 'tags-removed-feed')" if table == 'episodes' else ''
+    return [r[0] for r in db.get_connection().execute(f'SELECT {column} FROM {table}{where} ORDER BY id')]  # noqa: S608
 
 
 def _tagged_database(db):
