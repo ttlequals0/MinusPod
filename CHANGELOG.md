@@ -19,6 +19,8 @@ release notes.
 - `GET /api/v1/system/jobs` lists the background jobs with their last run and result. `POST /api/v1/system/jobs/{name}/run` runs one on request, for `stuck_processing_reset`, `failed_queue_retry`, `youtube_metadata_backfill`, `community_outbox_drain` and `reviewer_calibration`.
 - `GET /api/v1/feeds/{slug}/episodes/{episode_id}/progress` returns one episode's stage, percent and queue position.
 - `GET /api/v1/system/queue` takes a `state` filter with paging, so failed rows can be listed. `POST /api/v1/episodes/processing/queue-priority` sets the priority of up to 500 episodes at once.
+- Playback apps that stream episodes through MinusPod can share their listening progress. A new sync route stores each device's position, played mark and Up next list, and hands other devices what changed. The newest change wins, device clocks are corrected, and MinusPod only stores the data and never acts on it. Suggested by GarmonBz (#1277).
+- The episode page player resumes where playback stopped on any device. It saves the position every 30 seconds while playing, on pause and on leaving the page, and marks the episode played at the end. An episode within 30 seconds of its end starts from the beginning.
 
 ### Changed
 
