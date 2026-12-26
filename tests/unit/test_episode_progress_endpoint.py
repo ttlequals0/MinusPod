@@ -61,7 +61,7 @@ def test_idle_episode_reports_nulls(app_client, seeded_feed):
         'slug': SLUG, 'episodeId': 'a1b2c3d4e5f6', 'state': 'idle', 'stage': None,
         'progress': None, 'startedAt': None, 'elapsed': None, 'stageDetail': None,
         'queuePosition': None, 'queueTotal': None, 'priority': None,
-        'episodeStatus': 'processed',
+        'episodeStatus': 'processed', 'stream': None,
     }
 
 
@@ -189,3 +189,48 @@ def test_idle_episode_skips_the_backlog_lookup(app_client, seeded_feed):
         _progress(app_client, 'a1b2c3d4e5f6')
 
     extras.assert_not_called()
+
+
+def _manifest(slug, episode_id, **fields):
+    import json
+    import streaming_jit
+    from api import get_storage
+    _, path = streaming_jit.stream_paths(get_storage(), slug, episode_id)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as fh:
+        json.dump(fields, fh)
+    return path
+
+
+def test_stream_object_reports_the_manifest(app_client, seeded_feed):
+    _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processing')
+    _manifest(SLUG, 'a1b2c3d4e5f6', state='streaming', output_seconds=95.5, ads_removed=2)
+    _authed(app_client)
+
+    body = _progress(app_client, 'a1b2c3d4e5f6').get_json()
+
+    assert body['stream'] == {'state': 'streaming', 'readySeconds': 95.5, 'adsRemoved': 2, 'lane': 'stream'}
+
+
+def test_retired_manifest_has_no_stream_object(app_client, seeded_feed):
+    _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processed')
+    _manifest(SLUG, 'a1b2c3d4e5f6', state='done', output_seconds=10, ads_removed=0, retired=True)
+    _authed(app_client)
+
+    assert _progress(app_client, 'a1b2c3d4e5f6').get_json()['stream'] is None
+
+
+def test_streamed_episode_reports_its_normal_run_place(app_client, seeded_feed):
+    db, podcast_id = seeded_feed['db'], seeded_feed['podcast_id']
+    _episode(db, 'a1b2c3d4e5f1', status='pending')
+    _episode(db, 'a1b2c3d4e5f6', status='streamed')
+    _queue_row(db, podcast_id, 'a1b2c3d4e5f1', minutes_ago=10)
+    _queue_row(db, podcast_id, 'a1b2c3d4e5f6', minutes_ago=1)
+    _manifest(SLUG, 'a1b2c3d4e5f6', state='done', output_seconds=60, ads_removed=1)
+    _authed(app_client)
+
+    body = _progress(app_client, 'a1b2c3d4e5f6').get_json()
+
+    assert body['episodeStatus'] == 'streamed'
+    assert (body['state'], body['queuePosition'], body['queueTotal']) == ('queued', 2, 2)
+    assert body['stream']['state'] == 'done'

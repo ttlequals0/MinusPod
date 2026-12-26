@@ -142,6 +142,7 @@ _TICK_JOBS = {
     'youtube_sponsorblock_tick': 'sponsorblock_watch',
     'community_outbox_tick': 'community_outbox_drain',
     'youtube_metadata_backfill_tick': 'youtube_metadata_backfill',
+    'stream_waiting_settle': 'stream_settle',
 }
 
 
@@ -304,11 +305,13 @@ def run_cleanup():
     # Streamed JIT cut files that duplicate published audio: removed once the
     # published version has been the served audio for the grace period.
     try:
-        removed, freed = streaming_jit.sweep_published_stream_files(storage, db)
-        if removed:
-            refresh_logger.info(
-                f"Cleanup: removed {removed} published stream artifact(s), "
-                f"freed {freed / 1e6:.1f} MB")
+        with system_jobs.track('stream_file_sweep') as stream_sweep:
+            removed, freed = streaming_jit.sweep_published_stream_files(storage, db)
+            if removed:
+                stream_sweep.detail = f'{removed} removed'
+                refresh_logger.info(
+                    f"Cleanup: removed {removed} published stream artifact(s), "
+                    f"freed {freed / 1e6:.1f} MB")
     except Exception as e:
         refresh_logger.error(f"Stream artifact sweep failed: {e}")
 

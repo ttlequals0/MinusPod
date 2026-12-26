@@ -3843,7 +3843,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [slug, episodeId, state, stage, progress, startedAt, elapsed, stageDetail, queuePosition, queueTotal, priority, episodeStatus]
+                required: [slug, episodeId, state, stage, progress, startedAt, elapsed, stageDetail, queuePosition, queueTotal, priority, episodeStatus, stream]
                 properties:
                   slug:
                     type: string
@@ -3886,7 +3886,24 @@ paths:
                     description: Dequeue priority of the pending queue row; null for a display-list entry with no row.
                   episodeStatus:
                     type: [string, 'null']
-                    description: The episode row's status.
+                    description: "The episode row's status. `streamed` means a streaming preview exists and the normal run is still to come; `queuePosition` then reports that run's place when it is queued."
+                  stream:
+                    type: [object, 'null']
+                    description: The episode's streaming preview, or null when it has none or its manifest is retired.
+                    required: [state, readySeconds, adsRemoved, lane]
+                    properties:
+                      state:
+                        type: [string, 'null']
+                        description: 'One of `fetching`, `streaming`, `waiting`, `paused`, `done`, `cancelled` or `error`.'
+                      readySeconds:
+                        type: [number, 'null']
+                        description: Seconds of cut audio the preview holds so far.
+                      adsRemoved:
+                        type: [integer, 'null']
+                        description: Ads cut from the preview so far.
+                      lane:
+                        type: string
+                        enum: [stream]
         '404':
           description: Feed or episode not found
 
@@ -15020,6 +15037,10 @@ paths:
                           description: Higher runs first; feed base (10/0/-10) plus manual (+20) and fresh-episode (+5) boosts
                         createdAt:
                           type: string
+                        lane:
+                          type: string
+                          enum: [main, light, stream]
+                          description: Lane the row runs in, or will be admitted to while it waits.
                         attempts:
                           type: integer
                           description: Present with `state`.

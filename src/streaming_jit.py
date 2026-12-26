@@ -186,6 +186,23 @@ def preview_summary(storage, slug, episode_id, episode):
     }
 
 
+def progress_summary(storage, slug, episode_id):
+    """The episode progress route's stream object: None without a manifest or once the manifest is retired."""
+    try:
+        _, manifest_path = stream_paths(storage, slug, episode_id)
+    except Exception:
+        return None
+    manifest = _read_manifest(manifest_path)
+    if not manifest or manifest.get('retired'):
+        return None
+    return {
+        'state': manifest.get('state'),
+        'readySeconds': manifest.get('output_seconds'),
+        'adsRemoved': manifest.get('ads_removed'),
+        'lane': LANE_STREAM,
+    }
+
+
 def retire_manifest(storage, slug, episode_id, *, published):
     """A normal run ended: a waiting or paused stream can no longer be resumed, and a new one may start."""
     try:

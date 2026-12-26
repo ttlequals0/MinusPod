@@ -918,12 +918,15 @@ def get_episode_progress(slug, episode_id):
         'progress': None, 'startedAt': None, 'elapsed': None, 'stageDetail': None,
         'queuePosition': None, 'queueTotal': None, 'priority': None,
         'episodeStatus': episode.get('status'),
+        'stream': streaming_jit.progress_summary(get_storage(), slug, episode_id),
     }
     status = get_status_service().get_status()
     key = (slug, episode_id)
     job = next((j for j in status.jobs if (j.slug, j.episode_id) == key), None)
     owned = None if job else db.get_episode_job_states([episode_id]).get(key)
-    if not job and not owned and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes):
+    # A streamed episode's normal run waits in the database queue only, never the display queue.
+    if (not job and not owned and episode.get('status') != EpisodeStatus.STREAMED
+            and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes)):
         return json_response(out)
 
     place = db.get_pending_queue_place(slug, episode_id)

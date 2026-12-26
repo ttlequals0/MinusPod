@@ -796,9 +796,14 @@ class QueueMixin:
         items = self.get_connection().execute(
             f"""{cte}
                SELECT q.id, q.episode_id, q.status, q.priority, q.created_at,
-                      p.slug as podcast_slug
+                      p.slug as podcast_slug,
+                      p.passthrough_enabled as feed_passthrough_enabled,
+                      p.skip_ad_detection, p.skip_second_pass, p.detection_mode, p.chapters_mode,
+                      e.passthrough_enabled as episode_passthrough_enabled,
+                      e.reprocess_mode as episode_reprocess_mode
                FROM auto_process_queue q
                JOIN podcasts p ON q.podcast_id = p.id
+               LEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id
                LEFT JOIN ordered o ON o.id = q.id
                WHERE q.status IN ('pending', 'processing')
                ORDER BY q.priority DESC, COALESCE(o.sort_created_at, q.slot_created_at, q.created_at) ASC,
@@ -818,12 +823,17 @@ class QueueMixin:
         total = conn.execute(
             "SELECT COUNT(*) AS n FROM auto_process_queue WHERE status = ?", (state,)).fetchone()['n']
         columns = """q.id, q.episode_id, q.status, q.priority, q.created_at, p.slug as podcast_slug,
-                      q.attempts, q.error_message, q.updated_at"""
+                      q.attempts, q.error_message, q.updated_at,
+                      p.passthrough_enabled as feed_passthrough_enabled,
+                      p.skip_ad_detection, p.skip_second_pass, p.detection_mode, p.chapters_mode,
+                      e.passthrough_enabled as episode_passthrough_enabled,
+                      e.reprocess_mode as episode_reprocess_mode"""
         if state == 'processing':
             # The ordering CTE holds pending rows only, so a processing row sorts on its slot stamps.
             sql = f"""SELECT {columns}
                FROM auto_process_queue q
                JOIN podcasts p ON q.podcast_id = p.id
+               LEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id
                WHERE q.status = ?
                ORDER BY q.priority DESC, COALESCE(q.slot_created_at, q.created_at) ASC,
                         COALESCE(q.slot_id, q.id) ASC
@@ -835,6 +845,7 @@ class QueueMixin:
                SELECT {columns}
                FROM auto_process_queue q
                JOIN podcasts p ON q.podcast_id = p.id
+               LEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id
                LEFT JOIN ordered o ON o.id = q.id
                WHERE q.status = ?
                ORDER BY q.priority DESC, COALESCE(o.sort_created_at, q.slot_created_at, q.created_at) ASC,
@@ -845,6 +856,7 @@ class QueueMixin:
             sql = f"""SELECT {columns}
                FROM auto_process_queue q
                JOIN podcasts p ON q.podcast_id = p.id
+               LEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id
                WHERE q.status = ?
                ORDER BY q.updated_at DESC, q.id DESC
                LIMIT ? OFFSET ?"""  # noqa: S608
