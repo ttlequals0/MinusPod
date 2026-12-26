@@ -7,8 +7,9 @@ import { getProcessingHistory } from '../../api/history';
 // A failed stream stops early and says nothing about throughput.
 const SPEED_OUTCOMES: readonly string[] = ['completed', 'waiting', 'abandoned'];
 
-function useRecentStreamSpeed() {
+function useRecentStreamSpeed(enabled: boolean) {
   return useQuery({
+    enabled,
     queryKey: ['streaming-run-speed'],
     queryFn: async () => {
       const data = await getProcessingHistory({ limit: 20 });
@@ -61,7 +62,7 @@ function StreamingSettingsSection({
   episodeStreamPlayerEnabled,
   onEpisodeStreamPlayerEnabledChange,
 }: StreamingSettingsSectionProps) {
-  const recentSpeed = useRecentStreamSpeed();
+  const recentSpeed = useRecentStreamSpeed(streamJitEnabled);
 
   return (
     <CollapsibleSection title="Streaming">

@@ -97,4 +97,9 @@ describe('StreamingSettingsSection', () => {
     await vi.waitFor(() => expect(mockHistory).toHaveBeenCalled());
     expect(screen.queryByText(/Recent streams ran at/)).toBeNull();
   });
+
+  it('does not fetch history while streaming is off', () => {
+    renderCard({ streamJitEnabled: false });
+    expect(mockHistory).not.toHaveBeenCalled();
+  });
 });
