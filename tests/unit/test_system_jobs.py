@@ -30,7 +30,7 @@ def db(app_client):
 
 def _reset(database):
     system_jobs._STATE.clear()
-    system_jobs._DIRTY['value'] = False
+    system_jobs._dirty = False
     database.clear_setting(system_jobs.STATE_SETTING)
     database.clear_setting(system_jobs.CALIBRATION_SETTING)
     for name in system_jobs.JOBS:
@@ -276,6 +276,10 @@ def test_run_requested_jobs_runs_each_job_records_and_flushes(db, monkeypatch):
     assert set(state) == set(LEADER_TRIGGERS)
     assert state['failed_queue_retry']['lastDetail'] == '3 rows reset'
     assert system_jobs.take_requested(db) == []
+
+
+def test_requested_runners_match_the_leader_triggerable_jobs():
+    assert set(background.REQUESTED_RUNNERS) == set(system_jobs.LEADER_JOBS)
 
 
 def test_run_requested_jobs_notes_a_failure_and_carries_on(db, monkeypatch):

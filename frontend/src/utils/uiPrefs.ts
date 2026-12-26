@@ -191,6 +191,8 @@ export function applyServerUiPrefs(server: UiPrefs): void {
   confirmed = server;
   const next: Record<string, unknown> = {};
   for (const k of KEYS) if (!(k in pending) && !(k in inFlight)) next[k] = server[k];
+  // An unchanged store still writes the cache once, so a first sync leaves one behind.
+  if (KEYS.every((k) => !(k in next) || next[k] === current[k]) && hasCachedUiPrefs()) return;
   setCurrent(next as Partial<UiPrefs>);
 }
 

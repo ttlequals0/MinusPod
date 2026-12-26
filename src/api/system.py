@@ -485,10 +485,12 @@ def get_queue_status():
     if err:
         return error_response(err, 400)
 
-    queue_stats = db.get_queue_status()
-    rows, items_total = queue_stats.get('items', []), None
     if state:
+        queue_stats = db.get_queue_counts()
         rows, items_total = db.list_queue_rows(state, offset=offset, limit=limit)
+    else:
+        queue_stats = db.get_queue_status()
+        rows, items_total = queue_stats.get('items', []), None
 
     items = []
     for item in rows:

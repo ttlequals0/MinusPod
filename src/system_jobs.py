@@ -36,16 +36,17 @@ LEADER_JOBS = tuple(name for name, (_, triggerable) in JOBS.items()
 
 _LOCK = threading.Lock()
 _STATE: dict[str, dict] = {}
-_DIRTY = {'value': False}
+_dirty = False
 
 
 def record_run(name: str, ok: bool, detail: str | None = None) -> None:
     """Note a run in memory only; flush writes it."""
     entry = {'lastRunAt': utc_now_iso(), 'lastOk': bool(ok),
              'lastDetail': detail[:DETAIL_MAX] if detail else None}
+    global _dirty
     with _LOCK:
         _STATE[name] = entry
-        _DIRTY['value'] = True
+        _dirty = True
 
 
 class _Run:
@@ -65,20 +66,17 @@ def track(name: str):
 
 
 def _stored(db) -> dict:
-    try:
-        value = json.loads(db.get_setting(STATE_SETTING) or '{}')
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+    return db.get_json_setting(STATE_SETTING, {})
 
 
 def flush(db) -> None:
     """Write the in-memory runs into the one state setting, keeping entries from earlier leaders."""
+    global _dirty
     with _LOCK:
-        if not _DIRTY['value']:
+        if not _dirty:
             return
         pending = dict(_STATE)
-        _DIRTY['value'] = False
+        _dirty = False
     merged = _stored(db)
     merged.update(pending)
     db.set_setting(STATE_SETTING, json.dumps(merged), is_default=False)
@@ -107,11 +105,8 @@ def take_requested(db) -> list[str]:
 
 
 def _calibration_state(db) -> dict:
-    try:
-        last = json.loads(db.get_setting(CALIBRATION_SETTING) or 'null')
-    except (TypeError, ValueError):
-        last = None
-    if not isinstance(last, dict):
+    last = db.get_json_setting(CALIBRATION_SETTING)
+    if last is None:
         return {}
     agreement = last.get('agreement')
     detail = f'agreement {agreement:.3f}' if isinstance(agreement, (int, float)) else None
@@ -121,6 +116,7 @@ def _calibration_state(db) -> dict:
 def jobs_status(db) -> list[dict]:
     """The status payload: every registered job with its last run and any pending request."""
     state = read_state(db)
+    requested = db.settings_with_prefix(REQUEST_PREFIX)
     jobs = []
     for name, (description, triggerable) in JOBS.items():
         run = _calibration_state(db) if name == CALIBRATION_JOB else state.get(name, {})
@@ -131,6 +127,6 @@ def jobs_status(db) -> list[dict]:
             'lastRunAt': run.get('lastRunAt'),
             'lastOk': run.get('lastOk'),
             'lastDetail': run.get('lastDetail'),
-            'requestedAt': db.get_setting(f'{REQUEST_PREFIX}{name}') if name in LEADER_JOBS else None,
+            'requestedAt': requested.get(f'{REQUEST_PREFIX}{name}') if name in LEADER_JOBS else None,
         })
     return jobs

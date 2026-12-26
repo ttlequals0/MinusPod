@@ -536,52 +536,24 @@ class QueueMixin:
         lower. A delta is applied in SQL so racing nudges on a stale read cannot
         cancel out. Re-enqueueing and restamp_pending_priorities still override it.
         """
-        expr, value = ('?', priority) if delta is None else ('priority + ?', delta)
-        where = ("""WHERE episode_id = ? AND status = 'pending'
-                      AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""")
-        conn = self.get_connection()
-        cursor = conn.execute(
-            f"""UPDATE auto_process_queue
-                SET priority = MAX(?, MIN(?, {expr})),
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                {where}""",  # noqa: S608
-            (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug)
-        )
-        if not cursor.rowcount:
-            # An UPDATE that matched nothing still opens a transaction; close
-            # it rather than leave one for the #566 leak guard to find.
-            conn.rollback()
-            return None
-        if delta is None:
-            conn.commit()
-            return max(QUEUE_PRIORITY_MIN, min(QUEUE_PRIORITY_MAX, int(value)))
-        # A relative write is the only case whose result we cannot predict.
-        row = conn.execute(
-            f"SELECT priority FROM auto_process_queue {where}",  # noqa: S608
-            (episode_id, slug)
-        ).fetchone()
-        conn.commit()
-        return row['priority'] if row else None
+        return self.set_queue_rows_priority([(slug, episode_id)], priority=priority, delta=delta)[(slug, episode_id)]
 
     def set_queue_rows_priority(self, pairs: list[tuple[str, str]], priority: int | None = None,
                                 delta: int | None = None) -> dict[tuple[str, str], int | None]:
         """set_queue_row_priority for many (slug, episode_id) pairs in one transaction; None marks no pending row."""
         expr, value = ('?', priority) if delta is None else ('priority + ?', delta)
-        where = ("""WHERE episode_id = ? AND status = 'pending'
-                      AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""")
         conn = self.get_connection()
         stored: dict[tuple[str, str], int | None] = {}
         try:
             for slug, episode_id in pairs:
-                cursor = conn.execute(
+                row = conn.execute(
                     f"""UPDATE auto_process_queue
                         SET priority = MAX(?, MIN(?, {expr})),
                             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                        {where}""",  # noqa: S608
-                    (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug))
-                row = conn.execute(
-                    f"SELECT priority FROM auto_process_queue {where}",  # noqa: S608
-                    (episode_id, slug)).fetchone() if cursor.rowcount else None
+                        WHERE episode_id = ? AND status = 'pending'
+                          AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)
+                        RETURNING priority""",  # noqa: S608
+                    (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug)).fetchone()
                 stored[(slug, episode_id)] = row['priority'] if row else None
             conn.commit()
         except Exception:
@@ -764,11 +736,9 @@ class QueueMixin:
             conn.rollback()
             raise
 
-    def get_queue_status(self) -> dict:
-        """Auto-process queue status summary, plus the pending/processing rows
-        (with priority) driving the dequeue order (#625)."""
-        conn = self.get_connection()
-        cursor = conn.execute(
+    def get_queue_counts(self) -> dict:
+        """Auto-process queue row counts per status and in total."""
+        cursor = self.get_connection().execute(
             """SELECT
                COUNT(*) FILTER (WHERE status = 'pending') as pending,
                COUNT(*) FILTER (WHERE status = 'processing') as processing,
@@ -778,10 +748,14 @@ class QueueMixin:
                FROM auto_process_queue"""
         )
         row = cursor.fetchone()
-        result = dict(row) if row else {'pending': 0, 'processing': 0, 'completed': 0, 'failed': 0, 'total': 0}
+        return dict(row) if row else {'pending': 0, 'processing': 0, 'completed': 0, 'failed': 0, 'total': 0}
 
+    def get_queue_status(self) -> dict:
+        """Auto-process queue status summary, plus the pending/processing rows
+        (with priority) driving the dequeue order (#625)."""
+        result = self.get_queue_counts()
         cte, params = self._ordered_pending()
-        items = conn.execute(
+        items = self.get_connection().execute(
             f"""{cte}
                SELECT q.id, q.episode_id, q.status, q.priority, q.created_at,
                       p.slug as podcast_slug
@@ -807,7 +781,17 @@ class QueueMixin:
             "SELECT COUNT(*) AS n FROM auto_process_queue WHERE status = ?", (state,)).fetchone()['n']
         columns = """q.id, q.episode_id, q.status, q.priority, q.created_at, p.slug as podcast_slug,
                       q.attempts, q.error_message, q.updated_at"""
-        if state in ('pending', 'processing'):
+        if state == 'processing':
+            # The ordering CTE holds pending rows only, so a processing row sorts on its slot stamps.
+            sql = f"""SELECT {columns}
+               FROM auto_process_queue q
+               JOIN podcasts p ON q.podcast_id = p.id
+               WHERE q.status = ?
+               ORDER BY q.priority DESC, COALESCE(q.slot_created_at, q.created_at) ASC,
+                        COALESCE(q.slot_id, q.id) ASC
+               LIMIT ? OFFSET ?"""  # noqa: S608
+            args = [state, limit, offset]
+        elif state == 'pending':
             cte, params = self._ordered_pending()
             sql = f"""{cte}
                SELECT {columns}

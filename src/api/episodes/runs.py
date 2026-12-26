@@ -746,6 +746,20 @@ def _annotate_queue_admission(db, queued: list[dict], pending_rows: list[dict]) 
             entry['admission'] = dict(idle)
 
 
+def _waiting_extras(db, status, seen):
+    """Display-queue entries not in `seen` (which is extended) and not owned by a queue row or run."""
+    candidates = []
+    for q in status.queued_episodes:
+        key = (q['slug'], q['episode_id'])
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append(q)
+    owned_keys = (set(db.get_episode_job_states([q['episode_id'] for q in candidates]))
+                  if candidates else set())
+    return [q for q in candidates if (q['slug'], q['episode_id']) not in owned_keys]
+
+
 @api.route('/episodes/processing', methods=['GET'])
 @log_request
 def get_processing_episodes():
@@ -828,17 +842,7 @@ def get_processing_episodes():
     # Extras trail the DB backlog at virtual positions pending_total.., so
     # they dedup against the whole backlog, not just this page: `seen` covers
     # the active job and display-queue repeats, the ownership lookup the rest.
-    candidates = []
-    for q in status.queued_episodes:
-        key = (q['slug'], q['episode_id'])
-        if key in seen:
-            continue
-        seen.add(key)
-        candidates.append(q)
-    owned_keys = (set(db.get_episode_job_states([q['episode_id'] for q in candidates]))
-                  if candidates else set())
-    valid_extras = [q for q in candidates
-                    if (q['slug'], q['episode_id']) not in owned_keys]
+    valid_extras = _waiting_extras(db, status, seen)
     start = max(0, offset - pending_total)
     page_extras = valid_extras[start:start + limit - len(pending_rows)]
     for q in page_extras:
@@ -873,11 +877,9 @@ def get_processing_episodes():
 def get_episode_progress(slug, episode_id):
     """One episode's live state: processing, queued or idle, with the job and queue fields that apply."""
     db = get_database()
-    if not db.get_podcast_row(slug):
-        return error_response('Feed not found', 404)
     episode = db.get_episode(slug, episode_id)
     if not episode:
-        return error_response('Episode not found', 404)
+        return error_response('Episode not found' if db.get_podcast_row(slug) else 'Feed not found', 404)
 
     out = {
         'slug': slug, 'episodeId': episode_id, 'state': 'idle', 'stage': None,
@@ -886,19 +888,18 @@ def get_episode_progress(slug, episode_id):
         'episodeStatus': episode.get('status'),
     }
     status = get_status_service().get_status()
+    key = (slug, episode_id)
+    job = next((j for j in status.jobs if (j.slug, j.episode_id) == key), None)
+    if (not job and key not in db.get_episode_job_states([episode_id])
+            and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes)):
+        return json_response(out)
+
     place = db.get_pending_queue_place(slug, episode_id)
     pending_total = place['total'] if place else db.count_pending_queued_episodes()
     # Display-queue extras trail the DB backlog, as in get_processing_episodes.
-    active = {(j.slug, j.episode_id) for j in status.jobs}
-    owned = (set(db.get_episode_job_states([q['episode_id'] for q in status.queued_episodes]))
-             if status.queued_episodes else set())
-    extras = []
-    for q in status.queued_episodes:
-        key = (q['slug'], q['episode_id'])
-        if key not in active and key not in owned and key not in extras:
-            extras.append(key)
+    extras = [(q['slug'], q['episode_id'])
+              for q in _waiting_extras(db, status, {(j.slug, j.episode_id) for j in status.jobs})]
 
-    job = next((j for j in status.jobs if (j.slug, j.episode_id) == (slug, episode_id)), None)
     if job:
         out.update(
             state='processing', stage=job.stage, progress=job.progress,
@@ -908,8 +909,8 @@ def get_episode_progress(slug, episode_id):
     elif place:
         out.update(state='queued', priority=place['priority'], queuePosition=place['position'],
                    queueTotal=pending_total + len(extras))
-    elif (slug, episode_id) in extras:
-        out.update(state='queued', queuePosition=pending_total + extras.index((slug, episode_id)) + 1,
+    elif key in extras:
+        out.update(state='queued', queuePosition=pending_total + extras.index(key) + 1,
                    queueTotal=pending_total + len(extras))
     return json_response(out)
 
