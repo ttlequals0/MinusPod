@@ -743,7 +743,7 @@ How sync resolves changes:
 - The whole request is applied in one transaction, so a failed request changes nothing.
 - The response leaves out entries this device wrote in the same request. When more than 500 entries are due, `hasMore` is true: call again with the returned `cursor` until it is false.
 - Each entry carries `processedVersion` (when the position was recorded) and `currentProcessedVersion`. `stale` is true when they differ, which means a re-cut may have shifted the position.
-- Removed progress is kept as a tombstone with `deleted: true` for 90 days, then purged. Deleting a feed removes its progress and Up next entries. Removing a single episode on retention keeps its progress, because the episode can return.
+- Removed progress is kept as a tombstone with `deleted: true`. Deleting a feed removes its progress and Up next entries. Removing a single episode on retention keeps its progress, because the episode can return.
 
 ### Queue hold state
 

@@ -3,7 +3,6 @@ from itertools import chain
 
 SEQ_KEY = 'listening_seq'
 SERVER_DEVICE = 'server'
-TOMBSTONE_RETENTION_MS = 90 * 24 * 3600 * 1000
 CHUNK = 400  # pairs per IN list, two variables each
 
 _ENTRY_SQL = (
@@ -90,7 +89,13 @@ class ListeningMixin:
 
     def listening_apply_many(self, conn, rows: list[dict]) -> int:
         """Store each change that is newest by (changed_at, device_id), in order; return how many were stored."""
-        keys = list(dict.fromkeys((r['podcast_id'], r['episode_id']) for r in rows))
+        best: dict[tuple, dict] = {}
+        for row in rows:  # one winner per episode; the later row takes a tie
+            key = (row['podcast_id'], row['episode_id'])
+            if key not in best or (row['changed_at'], row['device_id']) >= (best[key]['changed_at'], best[key]['device_id']):
+                best[key] = row
+        rows = list(best.values())
+        keys = list(best)
         newest = {}
         for chunk in _chunks(keys):
             found = conn.execute(
@@ -189,18 +194,13 @@ class ListeningMixin:
 
     def listening_forget_podcast(self, conn, slug: str, now_ms: int) -> None:
         """Drop a deleted feed's progress and Up next entries; the list's seq moves when it changed."""
+        # No tombstones on purpose: the episodes are gone, and a device that pushes them is told unknown feed.
         conn.execute("DELETE FROM listening_progress WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
                      (slug,))
         removed = conn.execute("DELETE FROM listening_up_next WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
                                (slug,)).rowcount
         if removed > 0:
             self._listening_set_up_next_state(conn, now_ms, SERVER_DEVICE)
-
-    def purge_listening_tombstones(self, now_ms: int) -> int:
-        with self.transaction(immediate=True) as conn:
-            return conn.execute(
-                "DELETE FROM listening_progress WHERE deleted = 1 AND changed_at < ?",
-                (now_ms - TOMBSTONE_RETENTION_MS,)).rowcount
 
     def listening_export(self) -> dict:
         conn = self.get_connection()

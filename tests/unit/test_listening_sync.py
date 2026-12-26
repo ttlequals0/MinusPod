@@ -44,7 +44,8 @@ def tables(db):
 def test_fresh_database_has_the_tables_and_indexes(db):
     assert {'listening_progress', 'listening_up_next', 'listening_up_next_state'} <= tables(db)
     indexes = {r['name'] for r in db.get_connection().execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert {'idx_listening_progress_seq', 'idx_listening_progress_tombstones'} <= indexes
+    assert 'idx_listening_progress_seq' in indexes
+    assert 'idx_listening_progress_tombstones' not in indexes
 
 
 def test_migration_adds_tables_to_an_existing_database_and_keeps_data(tmp_path):
@@ -59,7 +60,7 @@ def test_migration_adds_tables_to_an_existing_database_and_keeps_data(tmp_path):
     upgraded = Database(data_dir=str(tmp_path))
     assert {'listening_progress', 'listening_up_next', 'listening_up_next_state'} <= tables(upgraded)
     names = {r['name'] for r in upgraded.get_connection().execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert 'idx_listening_progress_tombstones' in names
+    assert 'idx_listening_progress_seq' in names
     assert upgraded.get_podcast_by_slug('example-podcast')
     Database._instance = None  # type: ignore[attr-defined]
 
@@ -239,11 +240,83 @@ def test_clear_everything_empties_up_next_and_tells_devices(db):
     assert result['upNext']['items'] == []
 
 
-def test_tombstones_older_than_90_days_are_purged(db):
-    sync(db, 'device-a', [item(0), item(1)])
-    db.listening_clear(NOW, 'example-podcast')
-    assert db.purge_listening_tombstones(NOW + 89 * 24 * 3600 * 1000) == 0
-    assert db.purge_listening_tombstones(NOW + 91 * 24 * 3600 * 1000) == 2
+def test_a_deleted_entry_stays_deleted_when_an_older_change_arrives_much_later(db):
+    sync(db, 'device-a', [item(0, at=NOW)])
+    db.listening_clear(NOW + 10, 'example-podcast')
+    later = NOW + 5 * 365 * 24 * 3600 * 1000
+    sync(db, 'device-b', [item(0, 99.0, at=NOW + 5)], now=later, client_time=later)
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0') is None
+    assert db.get_connection().execute('SELECT deleted FROM listening_progress').fetchone()[0] == 1
+
+
+def test_a_deleted_feed_leaves_no_tombstones_and_later_pushes_are_skipped(db):
+    sync(db, 'device-a', [item(0)])
+    db.delete_podcast('example-podcast')
+    result = sync(db, 'device-b', [item(0)])
+    assert [s['reason'] for s in result['skipped']] == ['unknown feed']
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 0
+
+
+def test_an_up_next_list_with_nothing_resolvable_keeps_the_stored_list(db):
+    sync(db, 'device-a', up_next={'changedAt': NOW, 'items': [ep(0), ep(1)]})
+    seq = db.listening_up_next_state(db.get_connection())['seq']
+    gone = {'slug': 'missing', 'episodeId': 'nope'}
+    result = sync(db, 'device-b', up_next={'changedAt': NOW + 5, 'items': [gone]}, now=NOW + 5, client_time=NOW + 5)
+    assert [s['reason'] for s in result['skipped']] == ['unknown feed']
+    assert [i['episodeId'] for i in db.get_listening_up_next()['items']] == ['a1b2c3d4e5f0', 'a1b2c3d4e5f1']
+    assert db.listening_up_next_state(db.get_connection())['seq'] == seq
+
+
+def test_an_empty_up_next_list_still_clears(db):
+    sync(db, 'device-a', up_next={'changedAt': NOW, 'items': [ep(0)]})
+    sync(db, 'device-b', up_next={'changedAt': NOW + 5, 'items': []}, now=NOW + 5, client_time=NOW + 5)
+    assert db.get_listening_up_next()['items'] == []
+
+
+def test_a_partly_resolved_up_next_list_stores_the_resolved_items_in_order(db):
+    gone = {'slug': 'missing', 'episodeId': 'nope'}
+    result = sync(db, 'device-a', up_next={'changedAt': NOW, 'items': [ep(2), gone, ep(0)]})
+    assert len(result['skipped']) == 1
+    assert [i['episodeId'] for i in db.get_listening_up_next()['items']] == ['a1b2c3d4e5f2', 'a1b2c3d4e5f0']
+
+
+def test_a_device_clock_far_ahead_never_yields_a_negative_time(db):
+    sync(db, 'device-a', [item(0, at=1000)], client_time=1000 + 10 ** 13, now=NOW)
+    row = db.get_connection().execute('SELECT changed_at FROM listening_progress').fetchone()
+    assert row[0] == 0
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), float('-inf'), -1])
+@pytest.mark.parametrize('field', ['positionSeconds', 'durationSeconds', 'changedAt'])
+def test_non_finite_or_negative_progress_numbers_are_rejected(field, bad):
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'progress': [{**item(), field: bad}]})
+
+
+@pytest.mark.parametrize('field', ['clientTime', 'since'])
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), -1])
+def test_non_finite_or_negative_top_level_numbers_are_rejected(field, bad):
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'since': 0, field: bad})
+
+
+def test_slug_and_episode_id_are_capped_at_255_characters():
+    ok = {**item(), 'slug': 's' * 255, 'episodeId': 'e' * 255}
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW, 'progress': [ok]})
+    for field in ('slug', 'episodeId'):
+        with pytest.raises(ValueError):
+            validate_request({'deviceId': 'd', 'clientTime': NOW, 'progress': [{**ok, field: 'x' * 256}]})
+    bad_ref = {**ep(), 'slug': 'x' * 256}
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'upNext': {'changedAt': NOW, 'items': [bad_ref]}})
+
+
+def test_two_entries_for_one_episode_with_equal_changed_at_take_one_sequence_number(db):
+    sync(db, 'device-a', [item(0, 10.0), item(0, 20.0)])
+    conn = db.get_connection()
+    assert conn.execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 1
+    assert db.listening_seq(conn) == 1
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 20.0
 
 
 def test_an_episode_row_that_leaves_keeps_its_progress(db):
@@ -333,7 +406,7 @@ def test_the_clear_wins_over_a_change_stored_later_than_its_clock(db):
     assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0') is None
 
 
-def test_the_same_episode_twice_in_one_request_keeps_the_newer_and_unique_seqs(db):
+def test_the_same_episode_twice_in_one_request_keeps_the_newer_with_one_seq(db):
     sync(db, 'device-a', [item(0, 1.0, NOW - 5), item(0, 2.0, NOW), item(0, 3.0, NOW - 9)])
     assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 2.0
-    assert db.listening_seq(db.get_connection()) == 2
+    assert db.listening_seq(db.get_connection()) == 1

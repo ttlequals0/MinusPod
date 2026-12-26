@@ -17952,8 +17952,8 @@ components:
       type: object
       required: [slug, episodeId, changedAt]
       properties:
-        slug: { type: string, example: example-podcast }
-        episodeId: { type: string, example: a1b2c3d4e5f6 }
+        slug: { type: string, minLength: 1, maxLength: 255, example: example-podcast }
+        episodeId: { type: string, minLength: 1, maxLength: 255, example: a1b2c3d4e5f6 }
         positionSeconds: { type: number, minimum: 0, description: Required unless deleted is true. }
         durationSeconds: { type: [number, 'null'], minimum: 0 }
         played: { type: boolean, description: Required unless deleted is true. }
@@ -17964,8 +17964,8 @@ components:
       type: object
       required: [slug, episodeId]
       properties:
-        slug: { type: string }
-        episodeId: { type: string }
+        slug: { type: string, minLength: 1, maxLength: 255 }
+        episodeId: { type: string, minLength: 1, maxLength: 255 }
     ListeningSyncRequest:
       type: object
       required: [deviceId, clientTime]

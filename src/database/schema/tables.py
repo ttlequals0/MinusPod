@@ -601,7 +601,6 @@ TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_u
 
 LISTENING_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
-    "CREATE INDEX IF NOT EXISTS idx_listening_progress_tombstones ON listening_progress(changed_at) WHERE deleted = 1",
 )
 
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (

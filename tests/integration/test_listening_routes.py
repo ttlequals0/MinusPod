@@ -31,7 +31,8 @@ def db():
     app.config['TESTING'] = True
     limiter.enabled = False
     d.listening_clear(NOW)
-    d.purge_listening_tombstones(NOW + 10 ** 12)
+    d.get_connection().execute('DELETE FROM listening_progress')
+    d.get_connection().commit()
     yield d
     limiter.enabled = True
     d.set_setting('app_password', '')

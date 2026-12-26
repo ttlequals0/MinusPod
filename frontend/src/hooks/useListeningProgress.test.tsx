@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { useRef } from 'react';
 import type { ListeningProgress } from '../api/types';
-import { DEVICE_ID_KEY, getDeviceId, resumePosition, SAVE_INTERVAL_MS, useListeningProgress } from './useListeningProgress';
+import { DEVICE_ID_KEY, getDeviceId, rememberSaved, resumePosition, SAVE_INTERVAL_MS, savedHere, useListeningProgress } from './useListeningProgress';
 
 const { mockSync, demo } = vi.hoisted(() => ({ mockSync: vi.fn(), demo: { on: false } }));
 vi.mock('../api/listening', () => ({
@@ -79,6 +79,7 @@ beforeEach(() => {
   time = 0; paused = true; ended = false; demo.on = false;
   localStorage.clear();
   mockSync.mockReset();
+  savedHere.clear();
   mockSync.mockResolvedValue({ cursor: 0, serverTime: 1, skipped: [] });
 });
 afterEach(() => vi.useRealTimers());
@@ -117,11 +118,57 @@ describe('useListeningProgress', () => {
     play(audio);
     time = 200;
     pause(audio);
+    await flush();
     first.unmount();
     time = 0;
     render(<Harness audio={makeAudio()} stored={entry({ changedAt: 1 })} />);
     await flush();
     expect(time).toBe(200);
+  });
+
+  it('compares server time, so a fast browser clock does not beat a newer entry from another device', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(9_000_000_000_000);
+    mockSync.mockResolvedValue({ cursor: 0, serverTime: 1000, skipped: [] });
+    const audio = makeAudio();
+    const first = render(<Harness audio={audio} />);
+    await flush();
+    play(audio);
+    time = 200;
+    pause(audio);
+    await flush();
+    first.unmount();
+    time = 0;
+    render(<Harness audio={makeAudio()} stored={entry({ changedAt: 2000, positionSeconds: 300 })} />);
+    await flush();
+    vi.restoreAllMocks();
+    expect(time).toBe(300);
+  });
+
+  it('does not count a save whose request failed', async () => {
+    mockSync.mockRejectedValue(new Error('offline'));
+    const audio = makeAudio();
+    const first = render(<Harness audio={audio} />);
+    await flush();
+    play(audio);
+    time = 200;
+    pause(audio);
+    await flush();
+    first.unmount();
+    time = 0;
+    render(<Harness audio={makeAudio()} stored={entry({ changedAt: 1, positionSeconds: 50 })} />);
+    await flush();
+    expect(time).toBe(50);
+  });
+
+  it('keeps at most the 50 most recently saved episodes', () => {
+    const saved = { positionSeconds: 1, durationSeconds: null, played: false, changedAt: 1 };
+    for (let i = 0; i < 51; i++) rememberSaved(`feed/${i}`, saved);
+    rememberSaved('feed/1', saved);
+    rememberSaved('feed/51', saved);
+    expect(savedHere.size).toBe(50);
+    expect(savedHere.has('feed/0')).toBe(false);
+    expect(savedHere.has('feed/1')).toBe(true);
+    expect(savedHere.has('feed/2')).toBe(false);
   });
 
   it('saves on pause with the device id and corrected-clock inputs', async () => {

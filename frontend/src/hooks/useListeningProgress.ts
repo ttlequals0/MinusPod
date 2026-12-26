@@ -18,8 +18,15 @@ export const NEAR_END_SECONDS = 30;
 const MOVED_SECONDS = 1;
 
 let memoryDeviceId: string | null = null;
-// What this device last saved per episode, so a cached episode payload cannot resume an older position.
-const savedHere = new Map<string, Resumable>();
+const SAVED_HERE_LIMIT = 50;
+// What this device last saved per episode, stamped with server time so it compares with the stored entry's changedAt.
+export const savedHere = new Map<string, Resumable>();
+
+export function rememberSaved(key: string, entry: Resumable): void {
+  savedHere.delete(key);
+  savedHere.set(key, entry);
+  if (savedHere.size > SAVED_HERE_LIMIT) savedHere.delete(savedHere.keys().next().value as string);
+}
 
 // randomUUID needs a secure context, so plain HTTP installs fall back to a random hex id.
 export function getDeviceId(): string {
@@ -73,14 +80,15 @@ export function useListeningProgress(audioRef: RefObject<HTMLAudioElement | null
       lastSaved = { position, played };
       const now = Date.now();
       const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : undefined;
-      savedHere.set(key, { positionSeconds: position, durationSeconds: duration ?? null, played, changedAt: now });
       syncListening({
         deviceId: getDeviceId(),
         clientTime: now,
         since: 0,
         pull: false,
         progress: [{ slug, episodeId, positionSeconds: position, durationSeconds: duration, played, changedAt: now }],
-      }, keepalive).catch(() => { lastSaved = null; });
+      }, keepalive).then((response) => {
+        rememberSaved(key, { positionSeconds: position, durationSeconds: duration ?? null, played, changedAt: response.serverTime });
+      }).catch(() => { lastSaved = null; });
     };
 
     const stopTimer = () => { clearInterval(timer); timer = undefined; };

@@ -30,7 +30,7 @@ from database.search import FULL_REBUILD_SETTING
 from db_backup_service import backup_in_progress
 from processing_schedule import is_schedule_closed
 from utils.constants import CANCELED_ERROR_MESSAGE, EpisodeStatus
-from utils.time import now_ms, parse_iso_utc
+from utils.time import parse_iso_utc
 from transcriber import local as transcriber_local
 from transcriber.settings import active_whisper_settings
 from whisper_pool import get_pool
@@ -282,14 +282,6 @@ def run_cleanup():
                             shutil.rmtree(orphan_path, ignore_errors=True)
     except Exception as e:
         refresh_logger.error(f"Orphan cleanup failed: {e}")
-
-    try:
-        with system_jobs.track('listening_tombstone_purge') as purge:
-            removed = db.purge_listening_tombstones(now_ms())
-            purge.detail = f'{removed} removed' if removed else None
-    except Exception as e:
-        refresh_logger.error(f"Listening tombstone purge failed: {e}")
-        db.clear_leaked_transaction(refresh_logger, 'listening purge')
 
     # Episode run logs (#660): prune by age and drop files no row points at.
     # Hourly at most; the cleanup tick runs far more often than the log tree

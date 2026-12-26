@@ -4,6 +4,7 @@ import math
 MAX_ITEMS = 500
 PAGE_SIZE = 500
 MAX_DEVICE_ID_CHARS = 64
+MAX_REF_CHARS = 255
 
 
 def _is_int(value) -> bool:
@@ -15,8 +16,8 @@ def _is_number(value) -> bool:
 
 
 def _text(value, what: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise ValueError(f'{what} must be a non-empty string')
+    if not isinstance(value, str) or not 1 <= len(value) <= MAX_REF_CHARS:
+        raise ValueError(f'{what} must be a string of 1 to {MAX_REF_CHARS} characters')
     return value
 
 
@@ -139,7 +140,7 @@ def sync(db, req: dict, now_ms: int) -> dict:
     skipped: list[dict] = []
 
     def corrected(changed_at: int) -> int:
-        return min(changed_at + offset, now_ms)
+        return max(0, min(changed_at + offset, now_ms))
 
     def skip(_index, item, reason):
         skipped.append({'slug': item['slug'], 'episodeId': item['episodeId'], 'reason': reason})
@@ -152,8 +153,9 @@ def sync(db, req: dict, now_ms: int) -> dict:
         db.listening_apply_many(conn, rows)
         if req['upNext'] is not None:
             entries = up_next_entries(db, conn, req['upNext']['items'], skip)
-            db.listening_replace_up_next(conn, entries, device_id=device_id,
-                                         changed_at=corrected(req['upNext']['changedAt']))
+            if entries or not req['upNext']['items']:  # nothing resolved: keep the stored list
+                db.listening_replace_up_next(conn, entries, device_id=device_id,
+                                             changed_at=corrected(req['upNext']['changedAt']))
         top = db.listening_seq(conn)
         since = req['since'] if req['since'] <= top else 0
         if not req['pull']:
