@@ -747,28 +747,28 @@ def test_request_stream_start_refuses_while_paused_or_without_a_slot():
     mock_start.assert_not_called()
 
 
-def test_a_paused_stream_hand_off_is_taken_back_and_restored_when_refused():
+def test_a_paused_stream_is_resumed_and_the_stamp_restored_when_refused():
     _unprocessed()
     _waiting_stream()
     _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     streaming_jit._update_manifest(manifest_path, state='paused')
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess', reprocess_source='jit')
+    db.upsert_episode(SLUG, EPISODE, status='streamed', reprocess_mode=None)
     outcome, _ = _request(start=(False, 'queue_busy:other:x'))
     assert outcome is None
-    assert _stamp() == 'reprocess'
+    assert _stamp() is None
     outcome, _ = _request()
     assert outcome == 'started'
     assert _stamp() == 'streaming'
 
 
-def test_a_finished_stream_hand_off_is_never_taken_back():
+def test_a_finished_stream_is_never_restarted():
     _unprocessed()
     _finished_stream_files()
-    db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess', reprocess_source='jit')
+    db.upsert_episode(SLUG, EPISODE, status='streamed', reprocess_mode=None)
     outcome, mock_start = _request()
     assert outcome is None
     mock_start.assert_not_called()
-    assert _stamp() == 'reprocess'
+    assert _stamp() is None
 
 
 def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
@@ -780,7 +780,8 @@ def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
     streaming_jit._update_manifest(manifest_path, idle_since=time.time() - 200)
     assert streaming_jit.settle_waiting_streams(db, storage) == 1
     assert streaming_jit._read_manifest(manifest_path)['state'] == 'paused'
-    assert _stamp() == 'reprocess'
+    assert _stamp() is None
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
     assert db.has_open_queue_row(SLUG, EPISODE)
 
 

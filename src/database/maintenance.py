@@ -280,9 +280,9 @@ class MaintenanceMixin:
                         f"""SELECT e.episode_id, p.slug
                            FROM episodes e
                            JOIN podcasts p ON e.podcast_id = p.id
-                           WHERE e.processed_file IS NOT NULL
+                           WHERE (e.processed_file IS NOT NULL OR e.status = 'streamed')
                              AND COALESCE(e.processed_at, e.updated_at) < ?
-                             AND e.status IN ('processed', 'failed', 'permanently_failed'){kept_sql}
+                             AND e.status IN ('processed', 'failed', 'permanently_failed', 'streamed'){kept_sql}
                              AND p.slug IN ({placeholders})""",  # noqa: S608
                         (cutoff_str, *kept_params, *chunk),
                     ).fetchall())
@@ -294,8 +294,8 @@ class MaintenanceMixin:
                 """SELECT e.episode_id, p.slug
                    FROM episodes e
                    JOIN podcasts p ON e.podcast_id = p.id
-                   WHERE e.processed_file IS NOT NULL
-                     AND e.status IN ('processed', 'failed', 'permanently_failed')
+                   WHERE (e.processed_file IS NOT NULL OR e.status = 'streamed')
+                     AND e.status IN ('processed', 'failed', 'permanently_failed', 'streamed')
                      AND p.feed_type != 'local'
                      AND (p.retention_days_override IS NULL
                           OR p.retention_days_override > 0)"""

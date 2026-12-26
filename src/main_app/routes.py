@@ -1047,6 +1047,13 @@ def register_routes(app):
                 headers={'Retry-After': '30'}
             )
 
+        elif status == EpisodeStatus.STREAMED:
+            # The stream's preview stands in until the normal run publishes; no preview or
+            # no streaming for this caller means the episode is served as an unprocessed one.
+            if jit_eligible() and streaming_jit.has_preview(storage, slug, episode_id, episode):
+                return jit_hold_response()
+            status = None
+
         # HEAD requests should not trigger processing; they report the same
         # response GET would, without starting a run.
         if request.method == 'HEAD' and status != EpisodeStatus.PROCESSED:

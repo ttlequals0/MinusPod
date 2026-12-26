@@ -232,9 +232,10 @@ def test_run_streams_the_cut_and_hands_off_to_the_queue():
     # The streamed file is a preview: never published, never deleted here.
     assert out_path.exists()
     assert not storage.get_episode_path(SLUG, EPISODE, version=1).exists()
-    # The normal queue follows the stream.
-    assert episode['reprocess_mode'] == 'reprocess'
-    assert episode['reprocess_requested_at'] is not None
+    # The episode is a stream preview until an ordinary queued run publishes the real file.
+    assert episode['status'] == 'streamed'
+    assert episode['reprocess_mode'] is None
+    assert db.has_open_queue_row(SLUG, EPISODE)
 
 
 def test_declared_size_pads_the_stream_file():
@@ -262,8 +263,7 @@ def test_detection_failure_fails_the_run_and_queues_normal_processing():
     def explode(original_path, start, end, dest, bitrate, channels, sample_rate):
         raise RuntimeError('encoder exploded')
 
-    with pytest.raises(RuntimeError, match='encoder exploded'):
-        _run(db, storage, encode=explode, listener=True)
+    _run(db, storage, encode=explode, listener=True)
 
     manifest = _manifest(storage)
     episode = db.get_episode(SLUG, EPISODE)
@@ -271,7 +271,10 @@ def test_detection_failure_fails_the_run_and_queues_normal_processing():
     assert manifest['error'] == 'encoder exploded'
     # No published audio, and no uncut fallback: the normal queue follows.
     assert not storage.get_episode_path(SLUG, EPISODE, version=1).exists()
-    assert episode['reprocess_mode'] == 'reprocess'
+    # Nothing was served: the episode is back as it was and queued as an ordinary run.
+    assert episode['reprocess_mode'] is None
+    assert episode['status'] == 'discovered'
+    assert db.has_open_queue_row(SLUG, EPISODE)
     assert original.exists()
 
 
@@ -285,13 +288,13 @@ def test_detector_error_fails_the_run_instead_of_streaming_ads():
         def detect_ads(self, segments, **kwargs):
             raise RuntimeError('detector down')
 
-    with pytest.raises(RuntimeError, match='detector down'):
-        _run(db, storage, detector=ExplodingDetector(), listener=True)
+    _run(db, storage, detector=ExplodingDetector(), listener=True)
 
     manifest = _manifest(storage)
     assert manifest['state'] == 'error'
     assert 'detector down' in manifest['error']
-    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] == 'reprocess'
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
+    assert db.has_open_queue_row(SLUG, EPISODE)
 
 
 def test_hold_back_cuts_a_cross_boundary_ad_once():
@@ -354,14 +357,18 @@ def test_run_resumes_from_the_manifest(state):
                     'ads_removed': 1, 'ads_seconds': 1.0}],
     })
     encode_calls = []
+    statuses = []
 
     def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
         encode_calls.append((round(start), round(end)))
+        statuses.append(db.get_episode(SLUG, EPISODE)['status'])
         with open(dest, 'wb') as f:
             f.write(b'piece')
 
     _run(db, storage, encode=recording_encode, listener=True)
 
+    # A resumed run is processing again while it works.
+    assert set(statuses) == {'processing'}
     manifest = _manifest(storage)
     assert manifest['done'] is True
     # The file was trimmed back to the emitted bytes before the crash.
@@ -391,11 +398,42 @@ def test_abandoned_run_pauses_and_queues_normal_processing():
     assert manifest['state'] == 'paused'
     assert manifest['done'] is not True
     episode = db.get_episode(SLUG, EPISODE)
-    assert episode['reprocess_mode'] == 'reprocess'
+    # Nothing was emitted before the abandon: the episode is as it was, queued as an ordinary run.
+    assert episode['reprocess_mode'] is None
+    assert episode['status'] == 'discovered'
+    assert db.has_open_queue_row(SLUG, EPISODE)
     assert not storage.get_episode_path(SLUG, EPISODE, version=1).exists()
     row = _history_rows(db)[0]
     assert row['status'] == 'completed'
     assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
+
+
+def test_abandoned_run_after_audio_marks_the_episode_streamed_and_queues_a_normal_run():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
+    clock = FakeClock()
+    calls = []
+
+    class LateSlowDetector(FakeDetector):
+        def detect_ads(self, segments, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                clock.advance(180)
+            return super().detect_ads(segments, **kwargs)
+
+    with patch.object(streaming_jit, 'time', clock):
+        _run(db, storage, detector=LateSlowDetector())
+
+    episode = db.get_episode(SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    assert out_path.stat().st_size > 0
+    assert _manifest(storage)['state'] == 'paused'
+    assert episode['status'] == 'streamed'
+    assert episode['reprocess_mode'] is None
+    assert db.has_open_queue_row(SLUG, EPISODE)
 
 
 def test_run_with_a_listener_at_the_start_waits_ten_minutes_ahead_and_frees_its_slot():
@@ -423,6 +461,7 @@ def test_run_with_a_listener_at_the_start_waits_ten_minutes_ahead_and_frees_its_
     assert max(chunk['chunk_end'] for chunk in manifest['chunks']) == 630.0
     # Nothing handed to the normal queue and no open queue row left to requeue.
     assert episode['reprocess_mode'] == 'streaming'
+    assert episode['status'] == 'streamed'
     assert not db.has_open_queue_row(SLUG, EPISODE)
     rows = _history_rows(db)
     assert [r['status'] for r in rows] == ['completed']
@@ -619,14 +658,13 @@ def test_transcription_error_fails_the_run_instead_of_streaming_ads():
         open(args[-1], 'wb').close()
 
     with patch.object(streaming_jit, '_ffmpeg', side_effect=fake_slice_ffmpeg):
-        with pytest.raises(RuntimeError, match='whisper down'):
-            _run(db, storage, transcriber=DownTranscriber(),
-                 pipeline=streaming_jit._ParallelTranscriber, listener=True)
+        _run(db, storage, transcriber=DownTranscriber(),
+             pipeline=streaming_jit._ParallelTranscriber, listener=True)
 
     manifest = _manifest(storage)
     assert manifest['state'] == 'error'
     assert 'whisper down' in manifest['error']
-    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] == 'reprocess'
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
     assert all('whisper_settings' not in kwargs for kwargs in calls)
 
 
@@ -713,12 +751,11 @@ def test_failed_detection_status_fails_the_run_and_records_a_failed_row():
             return {'ads': [], 'status': 'failed', 'error': 'No API key',
                     'credential_not_configured': True}
 
-    with pytest.raises(RuntimeError, match='Ad detection failed: No API key'):
-        _run(db, storage, detector=FailedDetector(), listener=True)
+    _run(db, storage, detector=FailedDetector(), listener=True)
 
     manifest = _manifest(storage)
     assert manifest['state'] == 'error'
-    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] == 'reprocess'
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
     row = _history_rows(db)[0]
     assert row['status'] == 'failed'
     assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'failed'

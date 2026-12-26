@@ -213,7 +213,7 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     content_encoded TEXT,
     -- Upstream item-level <itunes:summary>, passed through as itunes:summary.
     itunes_summary TEXT,
-    status TEXT DEFAULT 'pending' CHECK(status IN ('discovered','pending','processing','processed','failed','permanently_failed','deferred')),
+    status TEXT DEFAULT 'pending' CHECK(status IN ('discovered','pending','processing','processed','failed','permanently_failed','deferred','streamed')),
     retry_count INTEGER DEFAULT 0,
     processed_file TEXT,
     original_file TEXT,

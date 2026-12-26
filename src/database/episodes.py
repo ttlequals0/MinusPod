@@ -88,6 +88,7 @@ _NO_MARKERS = (None, '', '[]', 'null')
 _STATUS_MATCH_PRIORITY = {
     EpisodeStatus.PROCESSED.value: 2,
     EpisodeStatus.PROCESSING.value: 1,
+    EpisodeStatus.STREAMED.value: 1,
 }
 
 # What a fresh start clears on an episode. Paths that keep part of it (crash resets, cancel,
@@ -2174,7 +2175,8 @@ class EpisodeMixin:
 
         for episode_id in episode_ids:
             episode = episodes_by_id.get(episode_id)
-            if not episode or not episode.get('processed_file'):
+            if not episode or not (episode.get('processed_file')
+                                   or episode.get('status') == EpisodeStatus.STREAMED):
                 continue
 
             if keep_original:
@@ -2182,6 +2184,7 @@ class EpisodeMixin:
                     if path.exists():
                         freed_bytes += path.stat().st_size
                 storage.delete_processed_file(slug, episode_id, keep_original=True)
+                freed_bytes += storage.delete_stream_files(slug, episode_id)
             else:
                 freed_bytes += storage.cleanup_episode_files(slug, episode_id)
             ids_to_reset.append(episode_id)

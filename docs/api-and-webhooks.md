@@ -743,6 +743,8 @@ Two routes under `/api/v1` serve the streaming JIT, both requiring the Stream JI
 
 The reprocess endpoint's `mode` accepts `streaming` to start a stream through the API. It returns 409 with the reason when streaming is off for the episode, processing is paused or no stream slot is free, and stamps nothing. Streams run in their own lane: `streamSlots` (0 to 8, default 1, `STREAM_SLOTS`) in `GET` and `PUT /api/v1/settings` sets how many run at once, 0 turns streaming off, and the processing schedule does not hold them (a pause does). A request that finds no free slot gets the normal 503 and the episode queues as usual.
 
+When a stream ends the episode has status `streamed` (a stream that served nothing returns to its earlier status). The preview file is served from the usual enclosure URL until a queued, ordinary processing run publishes the real file and the status becomes `processed`; a failed run returns it to `streamed` with the error and retry count a normal failure records. Episode detail carries `streamPreview` (`state`, `adMarkers`, `adsRemoved`, `adsSeconds`, `endedAt`) while a stream manifest exists and the episode is not processed, and null otherwise. Nothing from a stream is held for review or learned from, and `POST /api/v1/episodes/{slug}/{episodeId}/corrections` and its DELETE answer 409 while the status is `streamed`.
+
 A reverse proxy in front of the server needs its read and idle timeouts raised above the streaming duration, or disabled for these responses: the stream route deliberately stays open between chunks, and a proxy that times out an idle response cuts the stream off. On nginx that is `proxy_read_timeout` (and `proxy_send_timeout`); see [Configuration](configuration.md#streaming-jit).
 
 ## Notifications

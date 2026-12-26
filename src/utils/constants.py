@@ -21,6 +21,8 @@ class EpisodeStatus(str, Enum):
     # Offline queue (#482): waiting for the LLM/Whisper endpoint to be
     # reachable again. Re-driven or TTL-expired by offline_queue_tick.
     DEFERRED = "deferred"
+    # A stream preview was served; a normal run is queued to publish the real file.
+    STREAMED = "streamed"
     COMPLETED = "completed"
 
     @classmethod

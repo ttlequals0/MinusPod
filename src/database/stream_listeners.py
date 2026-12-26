@@ -47,8 +47,8 @@ class StreamListenerMixin:
         return cursor.rowcount
 
     def get_processing_stream_stamps(self) -> list[tuple[str, str]]:
-        """(slug, episode_id) of episodes stamped for streaming whose status is processing."""
+        """(slug, episode_id) of episodes stamped for streaming whose status is processing or streamed (a waiting stream)."""
         rows = self.get_connection().execute(
             "SELECT p.slug, e.episode_id FROM episodes e JOIN podcasts p ON e.podcast_id = p.id "
-            "WHERE e.reprocess_mode = 'streaming' AND e.status = 'processing'").fetchall()
+            "WHERE e.reprocess_mode = 'streaming' AND e.status IN ('processing', 'streamed')").fetchall()
         return [(row['slug'], row['episode_id']) for row in rows]

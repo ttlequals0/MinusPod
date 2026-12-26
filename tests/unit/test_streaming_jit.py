@@ -423,10 +423,11 @@ def test_sweep_removes_a_replaced_stream_file_after_the_grace(temp_db, storage):
     removed, freed = streaming_jit.sweep_published_stream_files(
         storage, temp_db, now=1800000000.0)
 
-    assert (removed, freed) == (2, 16)
+    assert removed == 1 and freed > 16
     assert not out_path.exists()
     assert not part.exists()
-    assert manifest_path.exists()
+    assert not manifest_path.exists()
+    assert (manifest_path.parent / f'{eid}-v1.mp3').exists()
 
 
 def test_sweep_keeps_a_recent_stream_file(temp_db, storage):
@@ -458,20 +459,31 @@ def test_sweep_keeps_a_stream_file_for_an_unprocessed_episode(temp_db, storage):
     assert out_path.exists()
 
 
-def test_sweep_keeps_an_active_run(temp_db, storage):
+def test_sweep_keeps_the_files_while_a_listener_is_connected(temp_db, storage):
     slug, eid = 'sweepfour', 'aabbccddeeff'
     out_path, manifest_path, part = _sweep_fixture(
         temp_db, storage, slug, eid,
         processed_at='2026-01-01T00:00:00Z', done=False)
-    os.utime(part, (1750000000.0, 1750000000.0))
+    temp_db.upsert_stream_listener('lst', slug, eid, read_offset=0, wanted_offset=0, now=1800000000.0)
 
     removed, _ = streaming_jit.sweep_published_stream_files(
         storage, temp_db, now=1800000000.0)
 
-    # An active run owns every file, parts included.
     assert removed == 0
-    assert out_path.exists()
-    assert part.exists()
+    assert out_path.exists() and part.exists() and manifest_path.exists()
+
+
+def test_sweep_keeps_a_streamed_episode_whose_normal_run_has_not_published(temp_db, storage):
+    slug, eid = 'sweepstreamed', 'aabbccddeeff'
+    out_path, manifest_path, _ = _sweep_fixture(
+        temp_db, storage, slug, eid,
+        processed_at='2026-01-01T00:00:00Z', status='streamed')
+
+    removed, _ = streaming_jit.sweep_published_stream_files(
+        storage, temp_db, now=1800000000.0)
+
+    assert removed == 0
+    assert out_path.exists() and manifest_path.exists()
 
 
 def test_published_stream_fallback_serves_the_replaced_audio(temp_db, storage):

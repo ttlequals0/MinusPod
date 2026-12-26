@@ -2073,10 +2073,12 @@ paths:
         - $ref: '#/components/parameters/slug'
         - name: status
           in: query
-          description: Filter by episode status. `filtered` lists the episodes the feed's title, description, and duration filters match.
+          description: >-
+            Filter by episode status. `filtered` lists the episodes the feed's title, description, and duration filters match.
+            `streamed` lists episodes whose stream preview ended and whose full processing run is queued.
           schema:
             type: string
-            enum: [all, discovered, pending, processing, processed, failed, permanently_failed, deferred, filtered]
+            enum: [all, discovered, pending, processing, processed, failed, permanently_failed, deferred, streamed, filtered]
             default: all
         - name: limit
           in: query
@@ -4217,6 +4219,7 @@ paths:
           description: >-
             Segment is kept for this feed; recategorize instead of confirm, reject, adjust, or split.
             A create answers 409 when its category resolves to Keep or Mark for the feed.
+            Every correction answers 409 while the episode is `streamed`, until its full run finishes.
           content:
             application/json:
               schema:
@@ -4250,6 +4253,12 @@ paths:
                   correctionId: { type: integer }
         '404':
           description: Feed, episode or correction not found for this episode
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The episode is `streamed`; corrections are locked until its full run finishes
           content:
             application/json:
               schema:
@@ -19525,6 +19534,8 @@ components:
             'processed' is exposed under its API alias 'completed', matching
             episode responses. 'deferred' counts episodes waiting in the
             offline queue for the LLM or Whisper endpoint to come back.
+            'streamed' counts episodes that were played through a stream
+            preview and wait for the full processing run that publishes them.
           properties:
             discovered:
               type: integer
@@ -19539,6 +19550,8 @@ components:
             permanently_failed:
               type: integer
             deferred:
+              type: integer
+            streamed:
               type: integer
         lastRefreshed:
           type:
@@ -20196,7 +20209,9 @@ components:
           description: Original duration in seconds.
         status:
           type: string
-          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred]
+          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred, streamed]
+          description: >-
+            'streamed' means a stream preview ended and a full processing run is queued to publish the real file.
         jobState:
           type: string
           enum: [idle, queued, processing]
@@ -20281,7 +20296,9 @@ components:
           type: string
         status:
           type: string
-          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred]
+          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred, streamed]
+          description: >-
+            'streamed' means a stream preview ended and a full processing run is queued to publish the real file.
         jobState:
           type: string
           enum: [idle, queued, processing]
@@ -20348,7 +20365,9 @@ components:
             ratedAt: { type: string, format: date-time }
         status:
           type: string
-          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred]
+          enum: [discovered, pending, processing, completed, failed, permanently_failed, deferred, streamed]
+          description: >-
+            'streamed' means a stream preview ended and a full processing run is queued to publish the real file.
         jobState:
           type: string
           enum: [idle, submitting, queued, processing]
@@ -20443,6 +20462,29 @@ components:
         - $ref: '#/components/schemas/EpisodeSummary'
         - type: object
           properties:
+            streamPreview:
+              type:
+                - object
+                - 'null'
+              description: The stream preview's provisional result while a stream manifest exists and the episode is not processed; null otherwise. Its markers are not corrections targets.
+              properties:
+                state:
+                  type: [string, 'null']
+                  description: The stream's state (fetching, streaming, waiting, paused, done, error, cancelled).
+                adMarkers:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      start: { type: number }
+                      end: { type: number }
+                      confidence: { type: number }
+                      reason: { type: string }
+                adsRemoved: { type: [integer, 'null'] }
+                adsSeconds: { type: [number, 'null'] }
+                endedAt:
+                  type: [string, 'null']
+                  description: When the stream last ended (done, abandoned, waiting or failed); null while it runs.
             episodeNumber:
               type: [integer, 'null']
               description: Episode number. Edited on a local feed; on a subscribed feed it is the source's itunes:episode, or null.

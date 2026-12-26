@@ -120,8 +120,8 @@ def stream_eligible(db, podcast, episode, *, relay) -> bool:
             and resolve_stream_slots(db) > 0
             and not is_youtube_feed(podcast)
             and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH
-            and not (has_upstream_audio(podcast)
-                     and episode_matches_feed_filters(episode or {}, podcast)))
+            and not (episode is not None and has_upstream_audio(podcast)
+                     and episode_matches_feed_filters(episode, podcast)))
 
 
 def _published_exists(storage, slug, episode_id, episode):
@@ -138,6 +138,42 @@ def episode_may_stream(db, storage, slug, episode_id):
     published = (episode.get('status') == EpisodeStatus.PROCESSED
                  and _published_exists(storage, slug, episode_id, episode))
     return episode_gate.start_refusal(episode, published_exists=published) is None
+
+
+def has_preview(storage, slug, episode_id, episode):
+    """Whether an unpublished episode has a stream preview file to serve."""
+    if (episode or {}).get('processed_file'):
+        return False
+    try:
+        out_path, _ = stream_paths(storage, slug, episode_id)
+        return out_path.exists() and out_path.stat().st_size > 0
+    except Exception:
+        return False
+
+
+def preview_summary(storage, slug, episode_id, episode):
+    """The episode detail's streamPreview: None unless a manifest exists and the episode is unpublished."""
+    if (episode or {}).get('status') in (EpisodeStatus.PROCESSED, EpisodeStatus.COMPLETED):
+        return None
+    try:
+        _, manifest_path = stream_paths(storage, slug, episode_id)
+    except Exception:
+        return None
+    manifest = _read_manifest(manifest_path)
+    if not manifest:
+        return None
+    markers = manifest.get('ad_markers')
+    if markers is None:
+        markers = _merge_ads([m for chunk in manifest.get('chunks') or []
+                              for m in _chunk_markers(chunk)])
+    return {
+        'state': manifest.get('state'),
+        'adMarkers': [{k: m[k] for k in ('start', 'end', 'confidence', 'reason') if k in m}
+                      for m in markers],
+        'adsRemoved': manifest.get('ads_removed'),
+        'adsSeconds': manifest.get('ads_seconds'),
+        'endedAt': manifest.get('ended_at'),
+    }
 
 
 def retire_manifest(storage, slug, episode_id, *, published):
@@ -726,17 +762,13 @@ def published_stream_fallback(storage, db, slug, episode_id, manifest):
 
 def sweep_published_stream_files(storage, db, grace_hours=STREAM_ARTIFACT_GRACE_HOURS,
                                  now=None):
-    """Delete streamed cut files the normal pipeline has replaced.
+    """Delete the preview, manifest and sidecars of episodes whose real file was published.
 
-    The stream is a temporary preview: once its episode has been through the
-    normal queue and a processed file is published, the streamed file is a
-    dead artifact. The manifest stays (it is tiny and keeps the stream URL
-    serving the published audio). Chunk and part leftovers of finished or
-    dead runs go with it.
+    Only a processed episode qualifies, after the grace period and with no live listener row. The
+    manifest goes with the files: after publish only the stream-tab listing and the stream URL's
+    published-file fallback read it.
     """
-    import time as _time
-
-    now = now if now is not None else _time.time()
+    now = now if now is not None else time.time()
     cutoff = now - grace_hours * 3600
     freed_bytes = 0
     removed = 0
@@ -751,41 +783,18 @@ def sweep_published_stream_files(storage, db, grace_hours=STREAM_ARTIFACT_GRACE_
             if not name.endswith('-stream.json'):
                 continue
             episode_id = name[:-len('-stream.json')]
+            episode = db.get_episode(slug, episode_id) or {}
+            processed_at = parse_iso_utc(episode['processed_at']) if episode.get('processed_at') else None
+            if (episode.get('status') not in (EpisodeStatus.PROCESSED, EpisodeStatus.COMPLETED)
+                    or processed_at is None or processed_at.timestamp() > cutoff
+                    or db.stream_listener_summary(slug, episode_id, now=now)['count'] > 0):
+                continue
             try:
-                _, manifest_path = stream_paths(storage, slug, episode_id)
+                freed = storage.delete_stream_files(slug, episode_id)
             except Exception:
                 continue
-            manifest = _read_manifest(manifest_path)
-            if not isinstance(manifest, dict):
-                continue
-            out_path = manifest_path.with_suffix('.mp3')
-            episode = db.get_episode(slug, episode_id) or {}
-            superseded = (bool(manifest.get('done'))
-                          and episode.get('status') in ('processed', 'completed')
-                          and episode.get('processed_at') is not None
-                          and parse_iso_utc(episode['processed_at']) is not None
-                          and parse_iso_utc(episode['processed_at']).timestamp() <= cutoff)
-            if superseded and out_path.exists():
-                try:
-                    freed_bytes += out_path.stat().st_size
-                    out_path.unlink()
-                    removed += 1
-                except OSError:
-                    pass
-            # Chunk and part leftovers of finished or dead runs: nothing
-            # reads them once the run is no longer active.
-            if not manifest.get('done') and not manifest.get('error'):
-                continue
-            for part in manifest_path.parent.glob(f'{episode_id}-stream-*'):
-                if part == out_path or not part.is_file():
-                    continue
-                try:
-                    if part.stat().st_mtime <= cutoff:
-                        freed_bytes += part.stat().st_size
-                        part.unlink()
-                        removed += 1
-                except OSError:
-                    pass
+            freed_bytes += freed
+            removed += 1
     return removed, freed_bytes
 
 
@@ -888,18 +897,40 @@ def _record_stream_history(db, slug, episode_id, podcast_title, episode_title,
         logger.warning(f"[{slug}:{episode_id}] Could not record stream history: {e}")
 
 
-def _hand_off_to_queue(db, slug, episode_id, manifest_path, state):
-    """The stream ended: the episode goes to the normal queue.
+def _queue_normal_run(db, slug, episode_id):
+    """Queue the ordinary run that publishes the real file, the way a feed refresh queues a new episode."""
+    if db.reopen_claimed_queue_row(slug, episode_id):
+        return
+    podcast = db.get_podcast_row(slug) or {}
+    episode = db.get_episode(slug, episode_id) or {}
+    db.drop_finished_queue_rows(slug, episode_id)
+    published = episode.get('published_at')
+    db.queue_episodes_for_processing(slug, [{
+        'episode_id': episode_id, 'original_url': episode.get('original_url'),
+        'title': episode.get('title'), 'published_at': published,
+        'description': episode.get('description'),
+        'priority': compute_queue_priority(
+            podcast.get('queue_priority'), published, manual=False,
+            apply_fresh_boost=db.get_setting_bool('process_new_episodes_first', True)),
+    }], podcast=podcast)
 
-    The streamed file is a preview that skips fingerprinting, text patterns,
-    the validator and the reviewer, so it is never published. Clearing the
-    streaming stamp and stamping a reprocess puts the episode back in the
-    drainer's normal lane, whose run publishes the real cut.
-    """
-    from utils.time import utc_now_iso
-    db.upsert_episode(slug, episode_id, reprocess_mode='reprocess',
-                      reprocess_requested_at=utc_now_iso())
-    _update_manifest(manifest_path, state=state)
+
+def _status_before_stream(episode):
+    """The status to restore when a stream produced nothing: never a stream-owned one."""
+    status = (episode or {}).get('status')
+    return status if status in (EpisodeStatus.DISCOVERED.value, EpisodeStatus.FAILED.value,
+                                EpisodeStatus.DEFERRED.value) else EpisodeStatus.PENDING.value
+
+
+def _conclude_stream(db, slug, episode_id, manifest_path, out_path, state):
+    """The stream ended: mark the episode streamed (or restore it when nothing was served) and queue a normal run."""
+    _update_manifest(manifest_path, state=state, ended_at=utc_now_iso())
+    produced = os.path.exists(out_path) and os.path.getsize(out_path) > 0
+    prior = _read_manifest(manifest_path).get('prior_status')
+    db.upsert_episode(
+        slug, episode_id, reprocess_mode=None,
+        status=EpisodeStatus.STREAMED.value if produced else prior or EpisodeStatus.PENDING.value)
+    _queue_normal_run(db, slug, episode_id)
 
 
 def run_streaming_episode(db, storage, transcriber, detector,
@@ -935,10 +966,12 @@ def run_streaming_episode(db, storage, transcriber, detector,
             done_chunks = list(manifest['chunks'])
             emitted_bytes = manifest['emitted_bytes']
             stream_format = manifest.get('stream_format')
+        if not resuming:
+            manifest['prior_status'] = _status_before_stream(episode_row)
         manifest.update(state='fetching', slug=slug, title=episode_title,
                         feed=podcast_name, ready=False, done=False, error=None,
                         chunks=done_chunks, emitted_bytes=emitted_bytes,
-                        stream_format=stream_format)
+                        stream_format=stream_format, ended_at=None)
         _write_manifest(manifest_path, manifest)
     if resuming:
         with open(out_path, 'r+b') as f:
@@ -1256,7 +1289,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
         _update_manifest(manifest_path, state='done', done=True,
                          ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1),
                          ad_markers=merged_ads)
-        _hand_off_to_queue(db, slug, episode_id, manifest_path, 'done')
+        _conclude_stream(db, slug, episode_id, manifest_path, out_path, 'done')
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
                                run_audio, time.monotonic() - run_started, run_busy,
                                len(merged_ads), 'completed')
@@ -1268,9 +1301,10 @@ def run_streaming_episode(db, storage, transcriber, detector,
         logger.info(f"[{slug}:{episode_id}] Streaming JIT waiting: "
                     f"{LISTENER_AHEAD_SECONDS}s ahead of the listeners; slot released")
         _update_manifest(manifest_path, state='waiting', error=None,
-                         waiting_since=time.time(), idle_since=None)
+                         waiting_since=time.time(), idle_since=None, ended_at=utc_now_iso())
         # Closed so the end-of-run path does not requeue it; a resume opens a fresh row.
         db.close_queue_rows_for_episode(slug, episode_id)
+        db.upsert_episode(slug, episode_id, status=EpisodeStatus.STREAMED.value)
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
                                run_audio, time.monotonic() - run_started, run_busy,
                                0, 'waiting')
@@ -1279,8 +1313,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
         logger.info(f"[{slug}:{episode_id}] Streaming JIT abandoned: "
                     f"no listener for {LISTENER_ABANDON_SECONDS}s; episode "
                     f"queued for normal processing")
-        _update_manifest(manifest_path, state='paused', error=None)
-        _hand_off_to_queue(db, slug, episode_id, manifest_path, 'paused')
+        _update_manifest(manifest_path, error=None)
+        _conclude_stream(db, slug, episode_id, manifest_path, out_path, 'paused')
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
                                run_audio, time.monotonic() - run_started, run_busy,
                                0, 'abandoned')
@@ -1292,16 +1326,15 @@ def run_streaming_episode(db, storage, transcriber, detector,
                          error='cancelled' if cancelled else str(e)[:300])
         raise
     except Exception as e:
-        # Never serve or publish uncut audio: a failed run ends the stream
-        # and the episode goes to the normal queue, whose run either cuts it
-        # or reports the failure properly.
+        # Never serve or publish uncut audio: a failed stream ends here and the
+        # episode goes to the normal queue, whose run cuts it or reports the failure.
         logger.error(f"[{slug}:{episode_id}] Streaming JIT failed: {e}")
-        _update_manifest(manifest_path, state='error', error=str(e)[:300])
-        _hand_off_to_queue(db, slug, episode_id, manifest_path, 'error')
+        _update_manifest(manifest_path, error=str(e)[:300])
+        _conclude_stream(db, slug, episode_id, manifest_path, out_path, 'error')
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
                                run_audio, time.monotonic() - run_started, run_busy,
                                0, 'failed', error_message=str(e)[:300])
-        raise
+        status_service.complete_job(slug, episode_id)
     finally:
         if detect_pool is not None:
             detect_pool.shutdown(wait=False, cancel_futures=True)
@@ -1372,11 +1405,11 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
         return None
     previous = episode.get('reprocess_mode')
     _, manifest_path = stream_paths(storage, slug, episode_id)
-    # A paused stream was handed to the normal queue; a reader needing more takes it back.
-    reclaims_handoff = (previous == 'reprocess'
-                        and episode.get('reprocess_source') == REPROCESS_SOURCE_JIT
-                        and _read_manifest(manifest_path).get('state') == 'paused')
-    if previous not in (None, '', REPROCESS_MODE_STREAMING) and not reclaims_handoff:
+    manifest_state = _read_manifest(manifest_path).get('state')
+    # A streamed episode keeps its preview: only a waiting or paused stream resumes.
+    if previous not in (None, '', REPROCESS_MODE_STREAMING):
+        return None
+    if episode.get('status') == EpisodeStatus.STREAMED and manifest_state not in ('waiting', 'paused'):
         return None
     if stream_running(slug, episode_id):
         return 'running'
@@ -1409,8 +1442,7 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
         return 'started'
     if stream_running(slug, episode_id):
         return 'running'
-    db.upsert_episode(slug, episode_id,
-                      reprocess_mode=previous if reclaims_handoff else None)
+    db.upsert_episode(slug, episode_id, reprocess_mode=previous or None)
     return None
 
 
@@ -1431,13 +1463,8 @@ def settle_waiting_streams(db, storage):
         if idle_since is None:
             _update_manifest(manifest_path, idle_since=now)
         elif now - idle_since >= LISTENER_ABANDON_SECONDS:
-            episode = db.get_episode(slug, episode_id) or {}
-            _hand_off_to_queue(db, slug, episode_id, manifest_path, 'paused')
-            db.upsert_episode_for_processing(
-                slug, episode_id, episode.get('original_url'), episode.get('title'),
-                episode.get('published_at'), episode.get('description'),
-                priority=compute_queue_priority(
-                    db.get_podcast_queue_priority(slug), episode.get('published_at'), manual=True))
+            out_path, _ = stream_paths(storage, slug, episode_id)
+            _conclude_stream(db, slug, episode_id, manifest_path, out_path, 'paused')
             settled += 1
     return settled
 

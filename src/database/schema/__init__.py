@@ -402,6 +402,68 @@ class SchemaMixin(DeferredUpgradeMixin):
         cursor = conn.execute(f"PRAGMA table_info({table})")
         return {row['name'] for row in cursor.fetchall()}
 
+    def _add_streamed_episode_status(self, conn):
+        """Add 'streamed' to the episodes status CHECK by rebuilding the table from its own DDL.
+
+        Unlike the older rebuilds this keeps every column, index, trigger and view as they are,
+        so no column added by a later migration can lose its data.
+        """
+        gate = 'episodes_status_streamed_v1'
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='episodes'").fetchone()
+        try:
+            if row and "'streamed'" not in row[0]:
+                logger.info("Migration: Updating episodes table CHECK constraint for streamed status...")
+                self._rebuild_episodes_table(
+                    conn, row[0].replace("'deferred')", "'deferred','streamed')", 1), gate)
+                logger.info("Migration: Successfully updated episodes table CHECK constraint for streamed status")
+            else:
+                conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+                conn.commit()
+        except Exception as e:
+            logger.error(f"Migration failed for episodes streamed CHECK constraint: {e}")
+            raise
+
+    def _rebuild_episodes_table(self, conn, new_sql, gate):
+        """Swap in the episodes table defined by ``new_sql`` with every row, in one transaction."""
+        if "'streamed'" not in new_sql:
+            raise RuntimeError("episodes status CHECK not recognised; table left unchanged")
+        new_sql = re.sub(r'^CREATE TABLE (IF NOT EXISTS )?"?episodes"?', 'CREATE TABLE episodes_new',
+                         new_sql, count=1)
+        columns = ', '.join(f'"{r["name"]}"' for r in conn.execute("PRAGMA table_info(episodes)"))
+        dependents = conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL "
+            "AND ((type = 'index' AND tbl_name = 'episodes' AND name NOT LIKE 'sqlite_autoindex%') "
+            "OR (type IN ('trigger', 'view') AND (tbl_name = 'episodes' OR sql LIKE '%episodes%')))"
+        ).fetchall()
+        conn.commit()
+        # Foreign-key enforcement can only change outside a transaction.
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DROP TABLE IF EXISTS episodes_new")
+            for dep in dependents:
+                if dep['type'] != 'index':
+                    conn.execute(f'DROP {dep["type"].upper()} IF EXISTS "{dep["name"]}"')
+            conn.execute(new_sql)
+            conn.execute(f"INSERT INTO episodes_new ({columns}) SELECT {columns} FROM episodes")  # noqa: S608
+            conn.execute("DROP TABLE episodes")
+            conn.execute("ALTER TABLE episodes_new RENAME TO episodes")
+            for dep in dependents:
+                conn.execute(dep['sql'])
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
+        broken = conn.execute("PRAGMA foreign_key_check(episodes)").fetchall()
+        if broken:
+            logger.warning(f"Migration: {len(broken)} episodes row(s) fail a foreign key after the rebuild")
+
     def _add_episode_columns(self, conn):
         """Add every additive episodes column. Re-run after each table rebuild
         below, whose hardcoded DDL carries only the columns of its own era."""
@@ -1496,6 +1558,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             logger.error(f"Migration failed for episodes deferred CHECK constraint: {e}")
             raise
+
+        self._add_streamed_episode_status(conn)
 
         # Migration: Create auto_process_queue table if not exists
         try:

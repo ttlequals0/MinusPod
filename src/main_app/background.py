@@ -600,7 +600,7 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
             if episode is None:
                 deleted = True
                 break
-            if episode['status'] in ('processed', 'failed', 'permanently_failed', 'deferred', 'discovered'):
+            if episode['status'] in ('processed', 'failed', 'permanently_failed', 'deferred', 'discovered', 'streamed'):
                 break
             # A rate-limit hold put the row back to pending.
             if episode['status'] == 'pending' and any_hold_active(db):
@@ -656,6 +656,10 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
             # not counted as a failure; the re-drive re-opens it as pending.
             db.close_claimed_queue_row(queue_id, 'completed')
             refresh_logger.info(f"[{slug}:{episode_id}] Deferred to offline queue (endpoint unreachable)")
+        elif (episode and episode['status'] == 'streamed'
+                and db.get_queue_row_status(queue_id) in ('pending', 'completed')):
+            # A stream ended: its normal run is queued (or a waiting stream closed its row).
+            refresh_logger.info(f"[{slug}:{episode_id}] Stream ended; the normal run stays queued")
         elif episode and episode['status'] == 'discovered':
             # A YouTube episode stepped aside to wait for SponsorBlock marks;
             # the watcher re-queues it, so the row closes without a failure.
