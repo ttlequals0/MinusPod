@@ -38,7 +38,7 @@ def start_refusal(episode, *, published_exists, now=None):
         return 'processed'
     if status == EpisodeStatus.PERMANENTLY_FAILED:
         return 'permanently_failed'
-    if status == EpisodeStatus.FAILED:
+    if status in (EpisodeStatus.FAILED, EpisodeStatus.STREAMED):
         failed = failed_retry_refusal(episode, now)
         return failed[0] if failed else None
     return None

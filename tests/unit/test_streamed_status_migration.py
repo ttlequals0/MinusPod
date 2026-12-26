@@ -21,12 +21,13 @@ def _schema(conn):
     }
 
 
-def _downgrade(conn):
+def _downgrade(conn, tail="'deferred')"):
     """Put the episodes table back at its pre-migration CHECK, as an existing install has it."""
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE name='episodes'").fetchone()[0]
     old_sql = sql.replace(",'streamed'", '').replace('CREATE TABLE IF NOT EXISTS episodes', 'CREATE TABLE episodes_old')
     old_sql = old_sql.replace('CREATE TABLE episodes ', 'CREATE TABLE episodes_old ')
     assert "'streamed'" not in old_sql
+    old_sql = old_sql.replace("'deferred')", tail, 1)
     deps = conn.execute(
         "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND "
         "((type = 'index' AND tbl_name = 'episodes' AND name NOT LIKE 'sqlite_autoindex%') "
@@ -138,3 +139,75 @@ def test_a_fresh_database_already_allows_streamed(tmp_path):
     conn = fresh.get_connection()
     assert "'streamed'" in conn.execute("SELECT sql FROM sqlite_master WHERE name='episodes'").fetchone()[0]
     assert conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (GATE,)).fetchone()
+
+
+def _master_state(conn):
+    return ([tuple(r) for r in conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name")],
+            _rows(conn))
+
+
+@pytest.mark.parametrize('tail', ["'deferred' )", "'deferred'\n    )", "'deferred'  \n)"])
+def test_a_status_check_with_other_spacing_is_rebuilt(temp_db, tail):
+    conn = temp_db.get_connection()
+    _downgrade(conn, tail)
+    _seed(conn)
+    rows_before = _rows(conn)
+    temp_db._add_streamed_episode_status(conn)
+    assert "'streamed'" in conn.execute("SELECT sql FROM sqlite_master WHERE name='episodes'").fetchone()[0]
+    assert _rows(conn) == rows_before
+    assert conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (GATE,)).fetchone()
+
+
+def test_an_unrecognised_status_check_raises_and_changes_nothing(temp_db):
+    conn = temp_db.get_connection()
+    _downgrade(conn)
+    _seed(conn)
+    conn.execute("PRAGMA writable_schema = ON")
+    conn.execute("UPDATE sqlite_master SET sql = REPLACE(sql, 'CHECK(status IN', 'CHECK(status NOT IN') "
+                 "WHERE name = 'episodes'")
+    conn.execute("PRAGMA writable_schema = OFF")
+    conn.commit()
+    before = _master_state(conn)
+    with pytest.raises(RuntimeError, match="expected CHECK"):
+        temp_db._add_streamed_episode_status(conn)
+    assert _master_state(conn) == before
+    assert not conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (GATE,)).fetchone()
+
+
+def test_the_rebuild_never_reuses_a_deleted_id(old_db):
+    conn = old_db.get_connection()
+    highest = conn.execute("SELECT MAX(id) FROM episodes").fetchone()[0]
+    conn.execute("DELETE FROM episodes WHERE id = ?", (highest,))
+    conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'episodes'", (highest,))
+    conn.commit()
+    old_db._add_streamed_episode_status(conn)
+    podcast_id = conn.execute("SELECT id FROM podcasts").fetchone()[0]
+    cur = conn.execute("INSERT INTO episodes (podcast_id, episode_id, original_url) "
+                       "VALUES (?, 'ep-new', 'https://example.com/n.mp3')", (podcast_id,))
+    assert cur.lastrowid > highest
+
+
+def test_a_failure_midway_leaves_the_original_table_and_no_gate(old_db):
+    conn = old_db.get_connection()
+    before = _master_state(conn)
+    real_execute = conn.execute
+    seen = []
+
+    def failing(sql, *args):
+        if isinstance(sql, str) and sql.lstrip().upper().startswith('CREATE INDEX'):
+            seen.append(sql)
+            if len(seen) == 3:
+                raise sqlite3.OperationalError('injected failure')
+        return real_execute(sql, *args)
+
+    conn.execute = failing
+    try:
+        with pytest.raises(sqlite3.OperationalError, match='injected'):
+            old_db._add_streamed_episode_status(conn)
+    finally:
+        del conn.execute
+    assert len(seen) == 3
+    assert _master_state(conn) == before
+    assert not conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (GATE,)).fetchone()
+    assert not conn.in_transaction
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1

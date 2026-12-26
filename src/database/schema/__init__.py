@@ -94,6 +94,9 @@ from config import (
 from utils.markers import EDGE_TOLERANCE, collapse_duplicate_markers
 from utils.text import extract_text_in_range
 
+# The episodes status CHECK, tolerant of whitespace; group 1 ends at the last listed status.
+_STATUS_CHECK_RE = re.compile(r"(CHECK\s*\(\s*\"?status\"?\s+IN\s*\([^)]*?'deferred')(\s*\))", re.I)
+
 # 2.63.2-2.67.0 snippets named the differential hold by its short form.
 _LEGACY_SNIPPET_REASONS = {'differential': HOLD_REASON_DIFFERENTIAL_UNCORROBORATED}
 
@@ -416,8 +419,12 @@ class SchemaMixin(DeferredUpgradeMixin):
         try:
             if row and "'streamed'" not in row[0]:
                 logger.info("Migration: Updating episodes table CHECK constraint for streamed status...")
-                self._rebuild_episodes_table(
-                    conn, row[0].replace("'deferred')", "'deferred','streamed')", 1), gate)
+                new_sql, hits = _STATUS_CHECK_RE.subn(r"\1,'streamed'\2", row[0], count=1)
+                if not hits:
+                    raise RuntimeError(
+                        "episodes status CHECK not recognised (expected CHECK(status IN (..., 'deferred'))); "
+                        "table left unchanged")
+                self._rebuild_episodes_table(conn, new_sql, gate)
                 logger.info("Migration: Successfully updated episodes table CHECK constraint for streamed status")
             else:
                 conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
@@ -433,6 +440,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         new_sql = re.sub(r'^CREATE TABLE (IF NOT EXISTS )?"?episodes"?', 'CREATE TABLE episodes_new',
                          new_sql, count=1)
         columns = ', '.join(f'"{r["name"]}"' for r in conn.execute("PRAGMA table_info(episodes)"))
+        seq_row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'episodes'").fetchone()
+        seq = seq_row[0] if seq_row else None
         dependents = conn.execute(
             "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL "
             "AND ((type = 'index' AND tbl_name = 'episodes' AND name NOT LIKE 'sqlite_autoindex%') "
@@ -451,6 +460,10 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(f"INSERT INTO episodes_new ({columns}) SELECT {columns} FROM episodes")  # noqa: S608
             conn.execute("DROP TABLE episodes")
             conn.execute("ALTER TABLE episodes_new RENAME TO episodes")
+            if seq is not None:
+                # AUTOINCREMENT: keep the old high-water mark so deleted ids are never reused.
+                conn.execute("DELETE FROM sqlite_sequence WHERE name = 'episodes'")
+                conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('episodes', ?)", (seq,))
             for dep in dependents:
                 conn.execute(dep['sql'])
             conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))

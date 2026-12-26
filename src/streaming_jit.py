@@ -151,6 +151,24 @@ def has_preview(storage, slug, episode_id, episode):
         return False
 
 
+def keeps_preview(storage, db, slug, episode_id):
+    """Whether an unpublished episode whose run ended without publishing goes back to 'streamed'."""
+    episode = db.get_episode(slug, episode_id)
+    if not has_preview(storage, slug, episode_id, episode):
+        return False
+    _, manifest_path = stream_paths(storage, slug, episode_id)
+    return _read_manifest(manifest_path).get('state') != 'cancelled'
+
+
+def processing_preview_servable(storage, slug, episode_id, episode):
+    """Whether a processing episode runs its normal run after a stream and its preview is still served."""
+    if stream_running(slug, episode_id) or not has_preview(storage, slug, episode_id, episode):
+        return False
+    _, manifest_path = stream_paths(storage, slug, episode_id)
+    manifest = _read_manifest(manifest_path)
+    return bool(manifest) and not manifest.get('retired')
+
+
 def preview_summary(storage, slug, episode_id, episode):
     """The episode detail's streamPreview: None unless a manifest exists and the episode is unpublished."""
     if (episode or {}).get('status') in (EpisodeStatus.PROCESSED, EpisodeStatus.COMPLETED):
@@ -177,19 +195,19 @@ def preview_summary(storage, slug, episode_id, episode):
 
 
 def retire_manifest(storage, slug, episode_id, *, published):
-    """A normal run ended: a waiting or paused stream can no longer be resumed."""
+    """A normal run ended: a waiting or paused stream can no longer be resumed, and a new one may start."""
     try:
         _, manifest_path = stream_paths(storage, slug, episode_id)
         if not os.path.exists(manifest_path):
             return
         with _manifest_lock(manifest_path):
             manifest = _read_manifest(manifest_path)
-            if manifest.get('state') not in ('waiting', 'paused'):
-                return
-            if published:
-                manifest.update(state='done', done=True)
-            else:
-                manifest.update(state='error', error='the full processing run failed')
+            if manifest.get('state') in ('waiting', 'paused'):
+                if published:
+                    manifest.update(state='done', done=True)
+                else:
+                    manifest.update(state='error', error='the full processing run failed')
+            manifest['retired'] = True
             _write_manifest(manifest_path, manifest)
     except Exception as e:
         logger.warning(f"[{slug}:{episode_id}] Could not retire the stream manifest: {e}")
@@ -926,10 +944,14 @@ def _conclude_stream(db, slug, episode_id, manifest_path, out_path, state):
     """The stream ended: mark the episode streamed (or restore it when nothing was served) and queue a normal run."""
     _update_manifest(manifest_path, state=state, ended_at=utc_now_iso())
     produced = os.path.exists(out_path) and os.path.getsize(out_path) > 0
-    prior = _read_manifest(manifest_path).get('prior_status')
+    manifest = _read_manifest(manifest_path)
+    # A failed stream spends one retry, as a failed normal run does, so the cooldown and limit apply.
+    failure = ({'retry_count': ((db.get_episode(slug, episode_id) or {}).get('retry_count') or 0) + 1,
+                'error_message': manifest.get('error')} if state == 'error' else {})
     db.upsert_episode(
         slug, episode_id, reprocess_mode=None,
-        status=EpisodeStatus.STREAMED.value if produced else prior or EpisodeStatus.PENDING.value)
+        status=EpisodeStatus.STREAMED.value if produced else manifest.get('prior_status') or EpisodeStatus.PENDING.value,
+        **failure)
     _queue_normal_run(db, slug, episode_id)
 
 
@@ -971,7 +993,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
         manifest.update(state='fetching', slug=slug, title=episode_title,
                         feed=podcast_name, ready=False, done=False, error=None,
                         chunks=done_chunks, emitted_bytes=emitted_bytes,
-                        stream_format=stream_format, ended_at=None)
+                        stream_format=stream_format, ended_at=None, retired=False)
         _write_manifest(manifest_path, manifest)
     if resuming:
         with open(out_path, 'r+b') as f:
@@ -1405,7 +1427,11 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
         return None
     previous = episode.get('reprocess_mode')
     _, manifest_path = stream_paths(storage, slug, episode_id)
-    manifest_state = _read_manifest(manifest_path).get('state')
+    manifest = _read_manifest(manifest_path)
+    manifest_state = manifest.get('state')
+    # A finished or failed stream stays closed until its normal run has ended and retired the manifest.
+    if manifest_state in ('error', 'done') and not manifest.get('retired'):
+        return None
     # A streamed episode keeps its preview: only a waiting or paused stream resumes.
     if previous not in (None, '', REPROCESS_MODE_STREAMING):
         return None

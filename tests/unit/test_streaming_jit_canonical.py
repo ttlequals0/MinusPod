@@ -557,7 +557,7 @@ def _finished_stream_files(declared=64):
     out_path.write_bytes(_audio_bytes(declared))
     streaming_jit._write_manifest(manifest_path, {
         'state': 'done', 'done': True, 'declared_size': declared,
-        'publish_version': 1, 'started_at_ts': 1700000000.0})
+        'publish_version': 1, 'started_at_ts': 1700000000.0, 'retired': True})
     return _audio_bytes(declared)
 
 

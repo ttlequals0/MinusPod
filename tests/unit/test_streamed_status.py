@@ -1,16 +1,18 @@
 """The 'streamed' status: serving the preview, corrections, payload, failure, cleanup and the run that follows."""
 import shutil
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from tests.app_bootstrap import bootstrap
+from utils.episode_paths import episode_relative_path
 
 bootstrap('streamed_status_')
 
 import streaming_jit  # noqa: E402
 from config import LANE_MAIN, LANE_STREAM  # noqa: E402
 from main_app import app, background, db, storage  # noqa: E402
+from main_app.pipeline import cancel_outcome  # noqa: E402
 from main_app.pipeline.failure import _handle_processing_failure  # noqa: E402
 from processing_queue import ProcessingQueue, set_processing_paused  # noqa: E402
 
@@ -260,3 +262,132 @@ def test_the_feed_lists_a_streamed_episode_as_unprocessed():
     assert statuses[EPISODE] == 'streamed'
     assert EPISODE not in {e['episode_id'] for e in db.get_processed_episodes_for_feed(
         db.get_podcast_row(SLUG)['id'])}
+
+
+def _cancel(**episode):
+    db.upsert_episode(SLUG, EPISODE, status='processing', **episode)
+    queue = MagicMock()
+    queue.owns.return_value = True
+    with patch.object(cancel_outcome.status_service, 'complete_job'):
+        cancel_outcome.finish_cancelled(SLUG, EPISODE, 'run-1', queue, None, remove_files=False)
+    return db.get_episode(SLUG, EPISODE)
+
+
+def test_a_cancelled_normal_run_returns_to_streamed_when_a_preview_exists():
+    _streamed()
+    assert _cancel()['status'] == 'streamed'
+
+
+def test_a_cancelled_run_without_a_preview_goes_back_to_pending():
+    _streamed(produced=0, manifest=False)
+    assert _cancel()['status'] == 'pending'
+
+
+def test_a_cancelled_stream_run_goes_back_to_pending():
+    _streamed(state='cancelled')
+    assert _cancel()['status'] == 'pending'
+
+
+@pytest.mark.parametrize('method', ['get', 'head'])
+def test_a_processing_episode_after_a_stream_serves_the_preview(method):
+    _streamed()
+    db.upsert_episode(SLUG, EPISODE, status='processing')
+    response, data, start = _request(method)
+    assert response.status_code == 200
+    assert response.headers['ETag'] == streaming_jit.canonical_etag(SLUG, EPISODE, 1, DECLARED)
+    if method == 'get':
+        assert data == _bytes(DECLARED)
+    start.assert_not_called()
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
+
+
+def test_a_processing_episode_serves_the_preview_only_while_no_stream_run_and_no_retirement():
+    _streamed()
+    db.upsert_episode(SLUG, EPISODE, status='processing')
+    episode = db.get_episode(SLUG, EPISODE)
+    assert streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode)
+    with patch.object(streaming_jit, 'stream_running', return_value=True):
+        assert not streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode)
+    streaming_jit.retire_manifest(storage, SLUG, EPISODE, published=True)
+    assert not streaming_jit.processing_preview_servable(storage, SLUG, EPISODE, episode)
+
+
+def test_a_reader_of_a_complete_preview_finishes_it_after_the_episode_publishes():
+    _streamed()
+    published = storage.get_episode_path(SLUG, EPISODE, version=0)
+    published.parent.mkdir(parents=True, exist_ok=True)
+    published.write_bytes(b'x')
+    db.upsert_episode(SLUG, EPISODE, status='processed', processed_version=0,
+                      processed_file=episode_relative_path(EPISODE, 0))
+    data = b''.join(streaming_jit.stream_hold_generator(
+        storage, db, SLUG, EPISODE, declared_size=DECLARED))
+    assert data == _bytes(DECLARED)
+
+
+@pytest.mark.parametrize('status,retry_count', [('streamed', 1), ('streamed', 99), ('failed', 1), ('failed', 99)])
+def test_a_streamed_episode_without_a_preview_gets_the_failed_gate(status, retry_count):
+    _streamed(produced=0, manifest=False)
+    db.upsert_episode(SLUG, EPISODE, status=status, retry_count=retry_count)
+    with patch('streaming_jit.request_stream_start') as stream_start:
+        response, _, start = _request()
+    stream_start.assert_not_called()
+    start.assert_not_called()
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
+    if retry_count == 1:
+        assert response.status_code == 503 and int(response.headers['Retry-After']) >= 30
+    else:
+        assert db.get_episode(SLUG, EPISODE)['status'] == 'permanently_failed'
+
+
+def test_the_streamed_and_failed_gates_answer_the_same():
+    answers = []
+    for status in ('streamed', 'failed'):
+        db.delete_podcast(SLUG)
+        _streamed(produced=0, manifest=False)
+        db.upsert_episode(SLUG, EPISODE, status=status, retry_count=1)
+        response, _, _ = _request()
+        answers.append((response.status_code, response.headers.get('Retry-After')))
+    assert answers[0] == answers[1]
+
+
+def _conclude_failed(produced):
+    out_path, manifest_path = _streamed(produced=produced, state='streaming')
+    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming', retry_count=0)
+    streaming_jit._update_manifest(manifest_path, error='boom', prior_status='pending')
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, manifest_path, out_path, 'error')
+    return manifest_path
+
+
+@pytest.mark.parametrize('produced,status', [(DECLARED, 'streamed'), (0, 'pending')])
+def test_a_failed_stream_spends_one_retry_and_cannot_be_restarted(produced, status):
+    _conclude_failed(produced)
+    episode = db.get_episode(SLUG, EPISODE)
+    assert episode['retry_count'] == 1 and episode['status'] == status
+    assert episode['reprocess_mode'] is None
+    with patch('main_app.processing.start_background_processing', return_value=(True, 'started')) as start:
+        for _ in range(2):
+            assert streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=False) is None
+    start.assert_not_called()
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
+    assert db.get_episode(SLUG, EPISODE)['retry_count'] == 1
+
+
+def test_a_finished_stream_cannot_restart_and_a_published_episode_cannot_resume():
+    _, manifest_path = _streamed(state='paused')
+    streaming_jit.retire_manifest(storage, SLUG, EPISODE, published=True)
+    manifest = streaming_jit._read_manifest(manifest_path)
+    assert manifest['state'] == 'done' and manifest['retired']
+    db.upsert_episode(SLUG, EPISODE, status='processed', processed_version=0,
+                      processed_file=episode_relative_path(EPISODE, 0))
+    published = storage.get_episode_path(SLUG, EPISODE, version=0)
+    published.parent.mkdir(parents=True, exist_ok=True)
+    published.write_bytes(b'x')
+    with patch('main_app.processing.start_background_processing', return_value=(True, 'started')) as start:
+        assert streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=False) is None
+    start.assert_not_called()
+
+
+def test_a_paused_stream_is_still_resumable():
+    _streamed(state='paused')
+    with patch('main_app.processing.start_background_processing', return_value=(True, 'started')):
+        assert streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=False) == 'started'

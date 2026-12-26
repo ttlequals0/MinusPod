@@ -1003,7 +1003,12 @@ def register_routes(app):
                     return original_response
             return _permanently_failed_response()
 
-        elif status == EpisodeStatus.FAILED:
+        elif status in (EpisodeStatus.FAILED, EpisodeStatus.STREAMED):
+            # The stream's preview stands in until the normal run publishes; no preview or
+            # no streaming for this caller falls through to the failed episode's retry gate.
+            if (status == EpisodeStatus.STREAMED and jit_eligible()
+                    and streaming_jit.has_preview(storage, slug, episode_id, episode)):
+                return jit_hold_response()
             retry_count = episode.get('retry_count', 0) or 0
             refusal = episode_gate.failed_retry_refusal(episode)
             if refusal and refusal[0] == 'max_retries':
@@ -1033,6 +1038,9 @@ def register_routes(app):
 
         elif status == EpisodeStatus.PROCESSING:
             feed_logger.info(f"[{slug}:{episode_id}] Currently processing")
+            # The normal run after a stream: listeners keep the preview until it publishes.
+            if jit_eligible() and streaming_jit.processing_preview_servable(storage, slug, episode_id, episode):
+                return jit_hold_response()
             # Remote feeds too: the streaming pipeline downloads the original
             # itself and tails the stream file.
             if jit_pending():
@@ -1046,13 +1054,6 @@ def register_routes(app):
                 status=503,
                 headers={'Retry-After': '30'}
             )
-
-        elif status == EpisodeStatus.STREAMED:
-            # The stream's preview stands in until the normal run publishes; no preview or
-            # no streaming for this caller means the episode is served as an unprocessed one.
-            if jit_eligible() and streaming_jit.has_preview(storage, slug, episode_id, episode):
-                return jit_hold_response()
-            status = None
 
         # HEAD requests should not trigger processing; they report the same
         # response GET would, without starting a run.

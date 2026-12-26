@@ -284,7 +284,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     # A failed normal run after a stream keeps the preview servable: back to streamed, same ladder.
     stored_status = new_status
     if (new_status == EpisodeStatus.FAILED.value
-            and streaming_jit.has_preview(storage, slug, episode_id, db.get_episode(slug, episode_id))):
+            and streaming_jit.keeps_preview(storage, db, slug, episode_id)):
         stored_status = EpisodeStatus.STREAMED.value
     db.upsert_episode(slug, episode_id, status=stored_status,
         retry_count=new_retry_count, error_message=error_text,
