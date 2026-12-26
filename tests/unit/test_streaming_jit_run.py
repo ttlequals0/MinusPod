@@ -66,6 +66,7 @@ def clean_run_episode():
     db.delete_podcast(SLUG)
     shutil.rmtree(_storage().get_podcast_dir(SLUG), ignore_errors=True)
     _clear_listeners(db)
+    streaming_jit._DOWNLOADS.clear()
     yield
     db.delete_podcast(SLUG)
     shutil.rmtree(_storage().get_podcast_dir(SLUG), ignore_errors=True)
@@ -86,8 +87,9 @@ def _listen(wanted_offset=0, listener_id='lst'):
 class FakeClock:
     """Stands in for the time module: sleeping and advance() move it, nothing really waits."""
 
-    def __init__(self):
+    def __init__(self, on_sleep=None):
         self.offset = 0.0
+        self.on_sleep = on_sleep
 
     def advance(self, seconds):
         self.offset += seconds
@@ -100,6 +102,8 @@ class FakeClock:
 
     def sleep(self, seconds):
         self.offset += seconds
+        if self.on_sleep:
+            self.on_sleep()
 
     def __getattr__(self, name):
         return getattr(time, name)
@@ -156,7 +160,7 @@ class SyncThread:
 
 def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
          detector=None, listener=False, pipeline=FakePipeline, episode_url=None,
-         download=None, layout=(1, 24000)):
+         download=None, layout=(1, 24000), clock=None, ready=None):
     db = db or _db()
     storage = storage or _storage()
     if listener:
@@ -171,7 +175,9 @@ def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
          patch.object(streaming_jit, '_probe_audio_layout', return_value=layout), \
          patch.object(streaming_jit, '_encode_piece', side_effect=encode or _fake_encode), \
          patch.object(streaming_jit, '_download_progressive', side_effect=download), \
-         patch.object(streaming_jit, '_partial_audio_ready', return_value=True), \
+         patch.object(streaming_jit, '_partial_audio_ready',
+                      **({'side_effect': ready} if ready else {'return_value': True})), \
+         patch.object(streaming_jit, 'time', clock or streaming_jit.time), \
          patch.object(status_service, 'update_job_stage'), \
          patch.object(status_service, 'complete_job'):
         streaming_jit.run_streaming_episode(
@@ -723,6 +729,7 @@ def test_declared_size_ignores_the_size_of_a_partial_download():
 
     def download(slug, eid, url, part_path, final_path, db, done, errors):
         Path(part_path).write_bytes(bytes(6_000_000))
+        done.set()
 
     _run(db, storage, listener=True, download=download,
          episode_url='https://example.com/a.mp3')
@@ -1190,3 +1197,148 @@ def test_fit_remaining_bitrate_respects_the_lowest_rate_of_the_sample_rate():
     assert fit(1_000_000, 0, 200.0, '64k', 44100) == '32k'
     assert fit(1_000_000, 1_000_000, 10.0, '64k', 24000) is None
     assert fit(1_000_000, 0, 0.0, '64k', 24000) == '64k'
+
+
+class _FakeDownload:
+    """A download that has produced nothing yet; each fake sleep of the run moves it one step."""
+
+    def __init__(self, original, steps):
+        self.original = original
+        self.part = original.with_suffix('.part.mp3')
+        self.steps = steps
+        self.step = 0
+        self.done = None
+        self.errors = None
+
+    def start(self, slug, eid, url, part_path, final_path, db, done, errors):
+        self.done, self.errors = done, errors
+
+    def tick(self):
+        self.step += 1
+        action = self.steps.get(self.step)
+        if action:
+            action(self)
+
+    def write(self):
+        with open(self.part, 'ab') as f:
+            f.write(b'bytes')
+
+    def finish(self):
+        self.write()
+        os.replace(self.part, self.original)
+        self.done.set()
+
+    def fail(self, message='boom'):
+        self.errors.append(RuntimeError(message))
+        self.done.set()
+
+
+def _stream_without_original(steps, encode=None, ready=None):
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    fake = _FakeDownload(original, steps)
+    _run(db, storage, encode=encode, listener=True, download=fake.start,
+         episode_url='https://example.com/a.mp3', clock=FakeClock(fake.tick), ready=ready)
+    return fake
+
+
+def test_a_stream_waits_for_a_download_that_creates_its_file_late():
+    fake = _stream_without_original({3: _FakeDownload.write, 5: _FakeDownload.finish})
+
+    manifest = _manifest(_storage())
+    assert manifest['state'] == 'done' and not manifest.get('error')
+    assert len(manifest['chunks']) == 2
+    assert fake.step >= 3
+
+
+def test_the_first_chunk_is_emitted_before_the_download_finishes():
+    encoded_while_downloading = []
+
+    def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        encoded_while_downloading.append(not fake.done.is_set())
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    seconds = {'ready': 0.0}
+
+    def grow(download):
+        seconds['ready'] += 15.0
+        download.write()
+        if seconds['ready'] >= 90.0:
+            download.finish()
+
+    def ready(path, needed, memo=None):
+        return seconds['ready'] >= needed
+
+    steps = {n: grow for n in range(1, 12)}
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    fake = _FakeDownload(original, steps)
+    _run(db, storage, encode=encode, listener=True, download=fake.start,
+         episode_url='https://example.com/a.mp3', clock=FakeClock(fake.tick), ready=ready)
+
+    assert encoded_while_downloading[0] is True
+    assert _manifest(storage)['state'] == 'done'
+
+
+@pytest.mark.parametrize('steps, message', [
+    ({2: lambda d: d.fail('boom')}, 'audio download failed: boom'),
+    ({2: lambda d: d.done.set()}, 'audio download produced no file'),
+    ({}, 'audio download timed out'),
+])
+def test_a_download_that_never_produces_a_file_ends_the_stream_as_an_error(steps, message):
+    db = _db()
+    _stream_without_original(steps)
+
+    manifest = _manifest(_storage())
+    assert manifest['state'] == 'error'
+    assert message in manifest['error'] and 'Errno' not in manifest['error']
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'discovered'
+    assert db.has_open_queue_row(SLUG, EPISODE)
+    assert _stream_outcome(_history_rows(db)[0]) == 'failed'
+
+
+def test_a_download_that_finishes_while_chunks_are_behind_still_streams_every_chunk():
+    steps = {1: _FakeDownload.write, 2: _FakeDownload.finish}
+    _stream_without_original(steps)
+
+    manifest = _manifest(_storage())
+    assert manifest['state'] == 'done'
+    assert [chunk['pos'] for chunk in manifest['chunks']] == [0.0, 30.0]
+
+
+def test_a_finished_download_too_short_to_stream_ends_as_an_error():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=None)
+
+    _run(db, storage, duration=0.5, listener=True)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'error' and 'no usable length' in manifest['error']
+
+
+def test_ads_outside_the_chunk_window_are_counted_in_their_own_chunk_only():
+    """Chunk 0 sees a 35-50s ad only in its lookahead; chunk 1 is told of a 5-12s ad before its own window. Only applied cuts count."""
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    detector = FakeDetector(ads={'windows': [
+        (0, 30, [(10.0, 14.0), (35.0, 50.0)]),
+        (30, 60, [(5.0, 12.0), (35.0, 50.0)]),
+    ]})
+
+    _run(db, storage, detector=detector, listener=True)
+
+    manifest = _manifest(storage)
+    assert [chunk['ads_removed'] for chunk in manifest['chunks']] == [1, 1]
+    assert manifest['ads_removed'] == 2
+    assert manifest['ads_seconds'] == 19.0

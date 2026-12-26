@@ -46,7 +46,7 @@ def streaming_audio_route(slug: str, episode_id: str):
             request.headers.get('Range'), partial_from_zero=False)
     except streaming_jit.RangeNotSatisfiable:
         return Response('', status=416, headers={'Content-Range': 'bytes */*'})
-    if end is not None and (run.get('state') in streaming_jit.FINISHED_STATES or run.get('retired')):
+    if end is not None and streaming_jit.stream_ends_early(db, slug, episode_id, run):
         # A bounded range past the end of a stream that will not grow is cut to the file, so Content-Length matches the body.
         size = streaming_jit._file_size(path)
         if start >= size:

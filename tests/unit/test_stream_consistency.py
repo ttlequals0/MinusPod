@@ -169,7 +169,7 @@ def test_the_operator_player_cuts_a_bounded_range_to_a_finished_stream():
 def test_head_and_get_agree_on_length_and_etag_before_and_after_the_stream_row_exists():
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}', title='Episode', status='discovered')
-    with patch.object(streaming_jit, 'stream_hold_generator', side_effect=lambda *a, **kw: iter(())), \
+    with patch.object(streaming_jit, 'stream_hold_generator', side_effect=lambda *a, **kw: iter((b'x',))), \
          patch.object(streaming_jit, 'request_stream_start', side_effect=streaming_jit.request_stream_start) as start:
         head_before, _ = _request('head')
         assert db.get_stream_run(SLUG, EPISODE) is None

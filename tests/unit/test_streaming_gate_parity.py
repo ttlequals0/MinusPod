@@ -71,7 +71,7 @@ def _ep_data():
             'rss_duration': 120.0, 'enclosure_length': 1_000_000}
 
 
-def _request(method='get', headers=None, ep_data=None):
+def _request(method='get', headers=None, ep_data=None, truncated=False):
     with patch('main_app.routes.get_feed_map',
                return_value={SLUG: {'in': 'https://example.com/f.xml', 'out': f'/{SLUG}'}}), \
          patch('main_app.routes._lookup_episode', return_value=(ep_data or _ep_data(), 'Podcast')), \
@@ -82,7 +82,11 @@ def _request(method='get', headers=None, ep_data=None):
         with app.test_client() as client:
             response = getattr(client, method)(f'/episodes/{SLUG}/{EPISODE}.mp3',
                                                headers=headers or BROWSER)
-            data = response.get_data()
+            try:
+                data = response.get_data()
+            except streaming_jit.StreamTruncated:
+                assert truncated, 'the hold ended short of its declared length'
+                data = None
     return response, data, start, stream_start, head_upstream
 
 
@@ -182,9 +186,10 @@ def test_a_public_reader_of_a_waiting_stream_gets_the_existing_bytes_and_no_resu
     ProcessingQueue().clear_all()
     out_path.write_bytes(_bytes(10))
     db.set_setting('allow_public_processing', 'false')
-    response, data, start, stream_start, _ = _request()
+    response, data, start, stream_start, _ = _request(truncated=True)
+    # The 10 bytes that exist went out under a declared 64: the server drops the connection after them.
     assert response.status_code == 200
-    assert data == _bytes(10)
+    assert response.headers['Content-Length'] == '64'
     start.assert_not_called()
     assert all(c.kwargs['allow_start'] is False for c in stream_start.call_args_list)
     assert _stamp() == 'stream'

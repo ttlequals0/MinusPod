@@ -51,6 +51,8 @@ LISTENER_STALL_SECONDS = 900
 # A response refreshes its listener row this often (LISTENER_LIVE_SECONDS holds three beats); the run reads the aggregate every LISTENER_POLL_SECONDS.
 LISTENER_HEARTBEAT_SECONDS = 10.0
 LISTENER_POLL_SECONDS = 1.0
+# A download that adds no bytes for this long ends the stream as an error.
+SOURCE_WAIT_SECONDS = 300
 # A held response re-checks that the episode can still stream this often.
 STREAMABLE_CHECK_SECONDS = 2.0
 # The Queue page lists at most this many streams, newest first.
@@ -291,6 +293,10 @@ _DOWNLOADS: dict = {}
 _DOWNLOADS_LOCK = threading.Lock()
 
 
+class StreamTruncated(Exception):
+    """A bounded hold ended before its last promised byte: the server must drop the connection, not keep it alive."""
+
+
 class RunAbandoned(Exception):
     """No one listened for LISTENER_ABANDON_SECONDS; the run stopped itself."""
 
@@ -381,12 +387,20 @@ def canonical_etag(slug, episode_id, declared_size):
     return '"' + hashlib.sha256(raw).hexdigest()[:32] + '"'
 
 
+def stream_ends_early(db, slug, episode_id, run):
+    """Whether the stream will not grow again: finished, retired, or paused with no resume possible (no_resume, or the normal run owns the episode)."""
+    if run.get('state') in FINISHED_STATES or run.get('retired'):
+        return True
+    return run.get('state') == 'paused' and bool(
+        run.get('no_resume') or ProcessingQueue().is_processing(slug, episode_id))
+
+
 def canonical_identity(storage, db, slug, episode_id, duration_hint=None, source_length=None,
                        persist=True):
     """The preview's declared size and the ETag derived from it; a new size is stored on the stream row."""
     out_path, _ = stream_paths(storage, slug, episode_id)
     run = db.get_stream_run(slug, episode_id) or {}
-    if run.get('state') in FINISHED_STATES or run.get('retired'):
+    if stream_ends_early(db, slug, episode_id, run):
         # A preview that will not grow again is its file's actual size, so a body never falls short of its header.
         actual = _file_size(out_path)
         if actual:
@@ -1069,6 +1083,30 @@ def run_streaming_episode(db, storage, transcriber, detector,
                               min(pos + span, duration)])
             return len(spans) >= count
 
+        def _next_span_ready(i):
+            """True once span ``i`` is planned; False when the audio ended. Waits while a running download can still supply it."""
+            last_size, quiet_since = None, time.monotonic()
+            while True:
+                finished = download_done.is_set()
+                if download_error:
+                    raise RuntimeError(f'audio download failed: {download_error[0]}')
+                if _extend_spans_to(i + 1):
+                    return True
+                source = _source_audio(original_path)
+                if finished:
+                    if not source.exists():
+                        raise RuntimeError('audio download produced no file')
+                    return False
+                if spans and duration_hint:
+                    return False
+                check_cancel()
+                size = _file_size(source)
+                if size != last_size:
+                    last_size, quiet_since = size, time.monotonic()
+                elif time.monotonic() - quiet_since > SOURCE_WAIT_SECONDS:
+                    raise RuntimeError('audio download timed out')
+                time.sleep(0.5)
+
         trans_futs = {}
         detect_futs = {}
         launched_at = {}
@@ -1100,7 +1138,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
                          if m['end'] > chunk['chunk_end']]
                 index += 1
                 continue
-            if not _extend_spans_to(index + 1):
+            if not _next_span_ready(index):
                 break
 
             _wait_for_listeners(spans[index][0])
@@ -1155,20 +1193,19 @@ def run_streaming_episode(db, storage, transcriber, detector,
             markers = _merge_ads(ads_in)
             rel_cuts = [(m['start'], m['end']) for m in markers]
             counted_before = [(m['start'], m['end']) for m in carry
-                              if (m['end'] - m['start']) >= MIN_CUT_SECONDS]
+                              if m['start'] < pos and (m['end'] - m['start']) >= MIN_CUT_SECONDS]
             carry = [m for m in markers if m['end'] > chunk_end]
-            # Long cuts only: a boundary-clipped tail may be shorter than MIN_CUT_SECONDS.
+            # Long cuts that touch this chunk only: a boundary-clipped tail may be shorter than MIN_CUT_SECONDS.
+            applied = [(a, b) for a, b in rel_cuts
+                       if b > pos and a < chunk_end and (b - a) >= MIN_CUT_SECONDS]
             keeps = plan_keeps(
-                [(max(0.0, a - pos), min(b, chunk_end) - pos)
-                 for a, b in rel_cuts
-                 if b > pos and a < chunk_end and (b - a) >= MIN_CUT_SECONDS],
+                [(max(0.0, a - pos), min(b, chunk_end) - pos) for a, b in applied],
                 chunk_end - pos, min_cut=0.0)
 
-            # An ad counts in the chunk where it starts, not where it is carried.
+            # An ad counts in the chunk where it starts, not where it is carried; lookahead-only ads wait for their chunk.
             chunk_ads = sum(
-                1 for a, b in rel_cuts
-                if (b - a) >= MIN_CUT_SECONDS
-                and not any(ca < b and cb > a for ca, cb in counted_before))
+                1 for a, b in applied
+                if not any(ca < b and cb > a for ca, cb in counted_before))
             emitted = 0.0
             encode_started = time.monotonic()
             for a, b in keeps:
@@ -1208,6 +1245,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
         detect_pool.shutdown(wait=False, cancel_futures=True)
         detect_pool = None
 
+        if _file_size(out_path) == 0:
+            raise RuntimeError('the source audio has no usable length')
         merged_ads = _merge_ads([m for chunk in done_chunks
                                  for m in _chunk_markers(chunk)])
         if declared_size:
@@ -1449,7 +1488,9 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
             _HOLDS += 1
         release = release_hold
     try:
-        yield from _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, may_start)
+        reached = yield from _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, may_start)
+        if end is not None and reached <= end:
+            raise StreamTruncated(f'{slug}:{episode_id} ended at byte {reached} of {end + 1}')
     finally:
         release()
 
@@ -1512,7 +1553,7 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                                 beat()
                 done = run.get('state') == 'done'
                 if (end is not None and off > end) or (done and off >= size):
-                    return
+                    return off
                 if not done:
                     now = time.monotonic()
                     check_due = last_check is None or now - last_check >= STREAMABLE_CHECK_SECONDS
@@ -1520,7 +1561,7 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                         last_check = now
                         streamable = _reader_can_wait(db, storage, slug, episode_id, relay, run)
                     if not streamable and off >= size:
-                        return
+                        return off
                     if _resume_wanted(run, size, off):
                         if last_ask is None or now - last_ask >= RESUME_ASK_SECONDS:
                             last_ask = now
@@ -1532,20 +1573,20 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                                 # A reader on a paused stream gets what exists, never a dead wait.
                                 if refused and (run.get('state') == 'paused'
                                                 or (not allowed and off >= size)):
-                                    return
+                                    return off
                     elif (check_due and run.get('error') and off >= size
                             and not stream_in_flight(db, slug, episode_id)):
-                        return
+                        return off
             except GeneratorExit:
                 raise
             except Exception:
                 logger.exception("[%s:%s] Stream hold generator failed", slug, episode_id)
-                return
+                return off
             if (not done
                     and time.monotonic() - last_progress > LISTENER_STALL_SECONDS):
                 logger.info(f"[{slug}:{episode_id}] Stream hold closed: no bytes "
                             f"read for {LISTENER_STALL_SECONDS}s")
-                return
+                return off
             beat()
             time.sleep(0.4)
     finally:

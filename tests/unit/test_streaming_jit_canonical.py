@@ -1,10 +1,12 @@
 """Canonical JIT byte layout: stable HEAD/GET/Range responses while a stream runs."""
 import concurrent.futures
+import logging
 import random
 import shutil
 import threading
 import time
 from unittest.mock import patch
+from werkzeug.exceptions import RequestedRangeNotSatisfiable
 
 import pytest
 
@@ -898,3 +900,93 @@ def test_the_player_reprocess_mode_refuses_with_a_409_and_requests_nothing(setup
     finally:
         set_processing_paused(False, db)
     assert _lane() != 'stream'
+
+
+@pytest.fixture(params=['no_resume', 'normal_run'])
+def paused_preview(request):
+    """A paused preview of 1500 bytes that declared 4096, which no reader can resume."""
+    canonical = _audio_bytes(4096)
+    out_path = _live_episode(4096, canonical, done=False, produced=1500, lease=False)
+    if request.param == 'no_resume':
+        set_stream_state(db, SLUG, EPISODE, 'paused', no_resume=1)
+        yield canonical[:1500]
+    else:
+        set_stream_state(db, SLUG, EPISODE, 'paused')
+        with patch.object(ProcessingQueue, 'is_processing', return_value=True):
+            yield canonical[:1500]
+    assert out_path.exists()
+
+
+def test_a_paused_preview_is_served_at_its_actual_size_for_get_head_and_range(paused_preview):
+    etag = streaming_jit.canonical_etag(SLUG, EPISODE, 1500)
+    url = f'/episodes/{SLUG}/{EPISODE}.mp3'
+    with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
+        with app.test_client() as client:
+            head = client.head(url)
+            full = client.get(url)
+            full_data = full.get_data()
+            ranged = client.get(url, headers={'Range': 'bytes=1000-'})
+            ranged_data = ranged.get_data()
+            first = client.get(url, headers={'Range': 'bytes=0-99'})
+            first_data = first.get_data()
+
+    assert head.status_code == 200 and head.headers['Content-Length'] == '1500'
+    assert head.headers['ETag'] == etag
+    assert full.status_code == 200 and full.headers['ETag'] == etag
+    assert full.headers['Content-Length'] == '1500' and full_data == paused_preview
+    assert ranged.status_code == 206 and ranged.headers['ETag'] == etag
+    assert ranged.headers['Content-Range'] == 'bytes 1000-1499/1500'
+    assert ranged_data == paused_preview[1000:]
+    assert first.status_code == 206 and first.headers['Content-Range'] == 'bytes 0-99/1500'
+    assert first_data == paused_preview[:100]
+
+
+def test_a_paused_stream_a_reader_can_resume_keeps_its_declared_size():
+    _live_episode(4096, _audio_bytes(4096), done=False, produced=1500, lease=False)
+    set_stream_state(db, SLUG, EPISODE, 'paused')
+    identity = streaming_jit.canonical_identity(storage, db, SLUG, EPISODE)
+    assert identity['declared_size'] == 4096
+
+
+def test_a_stream_that_fails_before_its_first_byte_answers_503_not_an_empty_200():
+    _live_episode(4096, _audio_bytes(4096), done=False, produced=0)
+
+    def empty(*args, **kwargs):
+        return iter(())
+
+    with patch('main_app.routes.get_feed_map', return_value=_feed_map()), \
+            patch.object(streaming_jit, 'stream_hold_generator', side_effect=empty):
+        with app.test_client() as client:
+            response = client.get(f'/episodes/{SLUG}/{EPISODE}.mp3')
+
+    assert response.status_code == 503
+    assert response.headers['Retry-After'] == '30'
+    assert 'Content-Length' not in response.headers or response.headers['Content-Length'] != '4096'
+    assert streaming_jit.active_holds() == 0
+
+
+def test_a_bounded_hold_that_ends_short_raises_instead_of_ending_cleanly():
+    _live_episode(100, _audio_bytes(100), done=False, produced=10, lease=False)
+    set_stream_state(db, SLUG, EPISODE, 'error', error='boom')
+    seen = []
+
+    with pytest.raises(streaming_jit.StreamTruncated):
+        for chunk in streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE, start=0, end=99):
+            seen.append(chunk)
+
+    assert b''.join(seen) == _audio_bytes(100)[:10]
+
+
+def test_a_range_past_the_end_logs_at_info_like_a_404(caplog):
+    from main_app.routes import log_request_detailed
+
+    @log_request_detailed
+    def view():
+        raise RequestedRangeNotSatisfiable(10)
+
+    with caplog.at_level(logging.DEBUG), app.test_request_context('/episodes/x/y.mp3'):
+        with pytest.raises(RequestedRangeNotSatisfiable):
+            view()
+
+    records = [r for r in caplog.records if '416' in r.getMessage()]
+    assert records and all(r.levelno == logging.INFO for r in records)

@@ -15,7 +15,7 @@ from urllib.parse import urlencode, urlsplit
 import requests
 import requests.exceptions
 from flask import Response, g, send_file, abort, redirect, send_from_directory, request, stream_with_context
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import HTTPException
 from werkzeug.utils import safe_join
 
 import config
@@ -261,11 +261,10 @@ def log_request_detailed(f):
             return result
         except Exception as e:
             elapsed = (time.time() - start_time) * 1000
-            if isinstance(e, NotFound):
-                # Scanners probe unknown paths constantly, so a 404 to a
-                # stranger is not an operator problem.
+            if isinstance(e, HTTPException) and e.code is not None and e.code < 500:
+                # A 404 from a scanner or a 416 from a stale client offset is the client's condition, not an operator problem.
                 path = redact_feed_credentials(request.path)
-                feed_logger.info(f"{request.method} {path} 404 {elapsed:.0f}ms [{ip}] - {e}")
+                feed_logger.info(f"{request.method} {path} {e.code} {elapsed:.0f}ms [{ip}] - {e}")
             else:
                 path = redact_feed_credentials(request.path)
                 feed_logger.error(f"{request.method} {path} ERROR {elapsed:.0f}ms [{ip}] - {e}")
@@ -467,18 +466,39 @@ def _jit_audio_response(slug, episode_id, identity, start_source=None, may_start
         length = end - start + 1 if end is not None else None
     if request.method == 'HEAD':
         return _empty_status_response(status, headers, length)
-    response = streaming_jit.admit_hold(db, lambda release: Response(
-        stream_with_context(streaming_jit.stream_hold_generator(
+    def hold_response(release):
+        gen = streaming_jit.stream_hold_generator(
             storage, db, slug, episode_id, start=start, end=end,
             relay=is_culvert_request(), start_source=start_source,
-            may_start=may_start, release=release)),
-        mimetype='audio/mpeg',
-        headers=headers,
-        status=status,
-    ))
+            may_start=may_start, release=release)
+        # Headers go out with the first byte: a stream that fails before one answers as with streaming off.
+        try:
+            first = next(gen)
+        except (StopIteration, streaming_jit.StreamTruncated):
+            release()
+            return Response("Episode is being processed", status=503, headers={'Retry-After': '30'})
+        return Response(
+            stream_with_context(_replay_first(first, gen)),
+            mimetype='audio/mpeg',
+            headers=headers,
+            status=status,
+        )
+
+    response = streaming_jit.admit_hold(db, hold_response)
     if response is None:
         return Response('', status=503, headers={'Retry-After': '5'})
     return response
+
+
+def _replay_first(first, gen):
+    """Yield a chunk already taken from ``gen``, then the rest; closing it closes ``gen``."""
+    try:
+        yield first
+        yield from gen
+    finally:
+        close = getattr(gen, 'close', None)
+        if close:
+            close()
 
 
 def _head_local(slug, episode_id, episode, podcast, requested_version=None):
