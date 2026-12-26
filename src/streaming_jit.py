@@ -1334,7 +1334,9 @@ def run_streaming_episode(db, storage, transcriber, detector,
             run_audio += chunk_end - pos
             ads_removed += chunk_ads
             ad_seconds += (chunk_end - pos) - emitted
-            emitted_bytes = out_path.stat().st_size
+            # A chunk that is entirely ad emits nothing: the file may not
+            # exist until the first piece is written.
+            emitted_bytes = _file_size(out_path)
             done_chunks.append({
                 'pos': pos, 'chunk_end': chunk_end,
                 'cuts': [[a, b] for a, b in rel_cuts],

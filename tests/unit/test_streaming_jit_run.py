@@ -1677,3 +1677,32 @@ def test_a_download_that_dies_while_a_chunk_is_cut_names_the_download_failure():
     run = db.get_stream_run(SLUG, EPISODE)
     assert run['state'] == 'error' and 'audio download failed: boom' in run['error']
     assert 'ffmpeg' not in run['error'] and 'CalledProcessError' not in run['error']
+
+
+def test_all_ad_chunk_does_not_fail_the_run():
+    """A chunk that is entirely ad emits no bytes; the stream file may not
+    exist yet, and the run must carry on (prod hit this on the first try:
+    an ad 0-35.8s across the 30s boundary left chunk 0 with no keeps)."""
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    encode_calls = []
+
+    def recording_encode(original_path, start, end, dest, bitrate, channels, rate):
+        encode_calls.append((round(start), round(end)))
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    # Chunk 0 (0-30) is entirely inside the detected ad (0-35.8); chunk 1 emits.
+    detector = FakeDetector(ads={'windows': [
+        (0, 30, [(0.0, 35.8)]),
+        (30, 60, [(0.0, 5.8)]),
+    ]})
+
+    _run(db, storage, encode=recording_encode, detector=detector, listener=True)
+
+    manifest = _manifest(storage)
+    assert manifest['done'] is True
+    for start, end in _encoded_ranges(encode_calls):
+        assert start >= 35, (start, end)
