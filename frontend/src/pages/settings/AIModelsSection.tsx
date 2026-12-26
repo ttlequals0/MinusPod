@@ -295,14 +295,14 @@ function ReviewStageRow({ review, secondaryProviderEnabled, llmEnabled }: {
             disabled={sameAsPass}
             description={sameAsPass
               ? 'Ignored while the provider is "Same as pass": the model comes from the pass too.'
-              : '"Same as pass model" reuses each pass\'s own model for its review. Pick a specific model to use one for both passes.'}
+              : '"Same as pass model" reviews each pass with its own model. A specific model reviews both.'}
             aligned
           />
         </div>
         <ToggleRow
           checked={review.calibrationOnChange}
           onChange={review.onCalibrationOnChangeChange}
-          label="Run the reviewer self-test when the model changes"
+          label="Self-test the reviewer when its model changes"
         >
           Each run makes 8 LLM calls.
         </ToggleRow>

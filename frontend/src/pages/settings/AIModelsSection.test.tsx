@@ -620,7 +620,7 @@ describe('AIModelsSection: ad reviewer stage', () => {
   it('shows the reviewer self-test switch and reports a change', async () => {
     const r = review({ calibrationOnChange: true });
     renderReview(r);
-    const toggle = screen.getByRole('switch', { name: 'Run the reviewer self-test when the model changes' });
+    const toggle = screen.getByRole('switch', { name: 'Self-test the reviewer when its model changes' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('Each run makes 8 LLM calls.')).toBeDefined();
     await userEvent.setup().click(toggle);
