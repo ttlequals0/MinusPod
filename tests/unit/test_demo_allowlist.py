@@ -27,7 +27,8 @@ EMPTIED = {
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'pattern_cut_log', 'community_activity', 'community_sponsors', 'gpodder_pushed',
     'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'listening_progress', 'listening_up_next',
-    'listening_up_next_state', 'stream_listeners', 'stream_runs',
+    'listening_up_next_state', 'listening_statistics', 'listening_items',
+    'stream_listeners', 'stream_runs',
 }
 
 COLUMN_DROPS = {

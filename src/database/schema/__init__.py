@@ -294,6 +294,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         'listening_progress',
         'listening_up_next',
         'listening_up_next_state',
+        'listening_statistics',
+        'listening_items',
         'stream_listeners',
         'stream_runs',
     )

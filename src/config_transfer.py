@@ -486,7 +486,7 @@ def export_config(db, app_version):
         'feeds': feeds,
     }
     listening = db.listening_export()
-    if listening['progress'] or listening['upNext']['items']:
+    if listening['progress'] or listening['upNext']['items'] or listening['statistics'] or listening['items']:
         document['listening'] = listening
     _validate_request_envelope(
         document, 'everything', [feed['slug'] for feed in feeds])
@@ -616,20 +616,13 @@ def _validate_document(document):
 
 def _validate_listening(section):
     """Keep the well-formed entries of the optional listening section; the rest is reported as skipped."""
+    empty = {'progress': [], 'upNext': None, 'statistics': [], 'items': [], 'libraryId': None}
     if section is None:
-        return {'progress': [], 'upNext': None}, []
+        return empty, []
     if not isinstance(section, dict):
         raise ConfigTransferError('listening must be an object')
-    progress = section.get('progress', [])
-    if not isinstance(progress, list):
-        raise ConfigTransferError('listening.progress must be an array')
-    kept, skipped = [], []
-    for index, item in enumerate(progress):
-        try:
-            kept.append({**listening_sync.validate_progress_item(item),
-                         'deviceId': listening_sync.validate_device_id(item.get('deviceId'))})
-        except ValueError:
-            skipped.append(f'listening.progress[{index}]')
+    skipped = []
+    kept = _validate_listening_list(section, 'progress', skipped, listening_sync.validate_progress_item)
     up_next = None
     if section.get('upNext') is not None:
         try:
@@ -637,7 +630,31 @@ def _validate_listening(section):
                        'deviceId': listening_sync.validate_device_id(section['upNext'].get('deviceId'))}
         except ValueError:
             skipped.append('listening.upNext')
-    return {'progress': kept, 'upNext': up_next}, skipped
+    statistics = _validate_listening_list(section, 'statistics', skipped, listening_sync.validate_stat_day)
+    items = _validate_listening_list(section, 'items', skipped, listening_sync.validate_shared_item)
+    library_id = section.get('libraryId')
+    if library_id is not None:
+        try:
+            library_id = listening_sync.validate_device_id(library_id)
+        except ValueError:
+            library_id = None
+            skipped.append('listening.libraryId')
+    return {'progress': kept, 'upNext': up_next, 'statistics': statistics, 'items': items,
+            'libraryId': library_id}, skipped
+
+
+def _validate_listening_list(section, key, skipped, check):
+    """Keep the well-formed entries of one list in the listening section, each with its deviceId."""
+    entries = section.get(key, [])
+    if not isinstance(entries, list):
+        raise ConfigTransferError(f'listening.{key} must be an array')
+    kept = []
+    for index, entry in enumerate(entries):
+        try:
+            kept.append({**check(entry), 'deviceId': listening_sync.validate_device_id(entry.get('deviceId'))})
+        except ValueError:
+            skipped.append(f'listening.{key}[{index}]')
+    return kept
 
 
 def _resolve_listening(db, conn, listening):
@@ -657,6 +674,10 @@ def _resolve_listening(db, conn, listening):
 def _apply_listening(db, conn, listening):
     rows, entries, _ = _resolve_listening(db, conn, listening)
     db.listening_apply_many(conn, rows)
+    db.listening_apply_statistics(conn, listening['statistics'])
+    db.listening_apply_items(conn, listening['items'])
+    if listening['libraryId']:
+        db.listening_set_library_id(conn, listening['libraryId'])
     if entries is not None:
         up_next = listening['upNext']
         db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next['changedAt'])

@@ -1,10 +1,20 @@
 """Listening progress sync: request validation and the merge of one device's changes."""
+import json
 import math
+import re
+from functools import partial
 
 MAX_ITEMS = 500
 PAGE_SIZE = 500
 MAX_DEVICE_ID_CHARS = 64
 MAX_REF_CHARS = 255
+MAX_SHARED_ID_CHARS = 512
+MAX_VALUE_BYTES = 512 * 1024
+PAGE_VALUE_BYTES = 1024 * 1024
+MAX_COUNTER = 2 ** 53
+STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
+_DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
+_KIND = re.compile(r'[a-z0-9_-]{1,64}')
 
 
 def _is_int(value) -> bool:
@@ -82,6 +92,61 @@ def validate_up_next(value) -> dict:
             'items': [_at(f'items[{i}]', _episode_ref, item) for i, item in enumerate(items)]}
 
 
+def validate_stat_day(item) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    day = item.get('day')
+    if not isinstance(day, str) or not _DAY.fullmatch(day):
+        raise ValueError('day must be a date written YYYY-MM-DD')
+    out = {'deviceId': validate_device_id(item.get('deviceId')), 'day': day, 'slug': _text(item.get('slug'), 'slug')}
+    for name in STAT_COUNTERS:
+        value = item.get(name, 0)
+        if not _is_int(value) or not 0 <= value <= MAX_COUNTER:
+            raise ValueError(f'{name} must be a whole number of seconds from 0 to {MAX_COUNTER}')
+        out[name] = value
+    return out
+
+
+def validate_shared_item(item) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    kind = item.get('kind')
+    if not isinstance(kind, str) or not _KIND.fullmatch(kind):
+        raise ValueError('kind must be 1 to 64 characters of a-z, 0-9, _ and -')
+    item_id = item.get('id')
+    if not isinstance(item_id, str) or not 1 <= len(item_id) <= MAX_SHARED_ID_CHARS:
+        raise ValueError(f'id must be a string of 1 to {MAX_SHARED_ID_CHARS} characters')
+    if 'value' not in item:
+        raise ValueError('value is required; null deletes the item')
+    value = item['value']
+    try:
+        text = None if value is None else json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+    except (RecursionError, ValueError, TypeError):
+        raise ValueError('value cannot be encoded as JSON') from None
+    if text is not None and len(text.encode()) > MAX_VALUE_BYTES:
+        raise ValueError(f'value must encode to at most {MAX_VALUE_BYTES} bytes')
+    return {'kind': kind, 'id': item_id, 'value': text, 'changedAt': _time(item.get('changedAt'), 'changedAt')}
+
+
+def _validate_batch(value, list_key: str, check) -> dict | None:
+    """Validate a statistics or items block (a cursor and at most MAX_ITEMS entries); None stays None."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError('must be an object')
+    cursor = value.get('cursor')
+    if cursor is None:
+        cursor = 0
+    if not _is_int(cursor) or cursor < 0:
+        raise ValueError('cursor must be a whole number of at least 0')
+    entries = value.get(list_key)
+    if entries is None:
+        entries = []
+    if not isinstance(entries, list) or len(entries) > MAX_ITEMS:
+        raise ValueError(f'{list_key} must be an array of at most {MAX_ITEMS} entries')
+    return {'cursor': cursor, list_key: [_at(f'{list_key}[{i}]', check, entry) for i, entry in enumerate(entries)]}
+
+
 def validate_request(body) -> dict:
     """Return the normalised sync request; ValueError carries the message for a 400."""
     if not isinstance(body, dict):
@@ -104,6 +169,8 @@ def validate_request(body) -> dict:
         'pull': pull,
         'progress': [_at(f'progress[{i}]', validate_progress_item, item) for i, item in enumerate(progress)],
         'upNext': _at('upNext', validate_up_next, body['upNext']) if body.get('upNext') is not None else None,
+        'statistics': _at('statistics', _validate_batch, body.get('statistics'), 'days', validate_stat_day),
+        'items': _at('items', _validate_batch, body.get('items'), 'items', validate_shared_item),
     }
 
 
@@ -133,20 +200,26 @@ def progress_row(item: dict, podcast_id: int, *, device_id: str, changed_at: int
             'duration': item['durationSeconds'], 'played': item['played'], 'processed_version': processed_version}
 
 
+def correct_time(changed_at: int, offset: int, now_ms: int) -> int:
+    """Shift a device time by its clock offset and keep it between 0 and server time."""
+    return max(0, min(changed_at + offset, now_ms))
+
+
 def sync(db, req: dict, now_ms: int) -> dict:
     """Apply one device's changes in a single transaction and return what it has not seen yet."""
     offset = now_ms - req['clientTime']
     device_id = req['deviceId']
     skipped: list[dict] = []
 
-    def corrected(changed_at: int) -> int:
-        return max(0, min(changed_at + offset, now_ms))
+    corrected = partial(correct_time, offset=offset, now_ms=now_ms)
 
     def skip(_index, item, reason):
         skipped.append({'slug': item['slug'], 'episodeId': item['episodeId'], 'reason': reason})
 
     with db.transaction(immediate=True) as conn:
+        library_id = db.listening_library_id(conn)
         floor = db.listening_seq(conn)
+        stats, shared = req['statistics'], req['items']
         rows = [progress_row(item, podcast_id, device_id=device_id, changed_at=corrected(item['changedAt']),
                              processed_version=current if item['processedVersion'] is None else item['processedVersion'])
                 for item, podcast_id, current in resolve_items(db, conn, req['progress'], skip)]
@@ -156,10 +229,16 @@ def sync(db, req: dict, now_ms: int) -> dict:
             if entries or not req['upNext']['items']:  # nothing resolved: keep the stored list
                 db.listening_replace_up_next(conn, entries, device_id=device_id,
                                              changed_at=corrected(req['upNext']['changedAt']))
+        if stats is not None:
+            db.listening_apply_statistics(conn, stats['days'])
+        if shared is not None:
+            db.listening_apply_items(conn, [
+                {**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id}
+                for entry in shared['items']])
         top = db.listening_seq(conn)
         since = req['since'] if req['since'] <= top else 0
         if not req['pull']:
-            return {'cursor': since, 'serverTime': now_ms, 'skipped': skipped}
+            return {'cursor': since, 'serverTime': now_ms, 'skipped': skipped, 'libraryId': library_id}
         entries, last_seq, has_more = db.listening_changes(conn, since, device_id, floor, PAGE_SIZE)
         cursor = last_seq if has_more else top
         state = db.listening_up_next_state(conn)
@@ -169,4 +248,11 @@ def sync(db, req: dict, now_ms: int) -> dict:
         if since < state['seq'] <= cursor and not own_write:
             response['upNext'] = {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
                                   'items': db.listening_up_next_items(conn)}
+        response['libraryId'] = library_id
+        if stats is not None:
+            response['statistics'] = db.listening_statistics_page(
+                conn, stats['cursor'], device_id, floor, PAGE_SIZE)
+        if shared is not None:
+            response['items'] = db.listening_items_page(
+                conn, shared['cursor'], device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES)
     return response

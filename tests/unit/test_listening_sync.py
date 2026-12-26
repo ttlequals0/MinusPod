@@ -1,4 +1,5 @@
 """Listening progress tables and the sync merge: migration, cascade, ordering, clocks, paging, rollback."""
+import json
 from contextlib import contextmanager
 
 import pytest
@@ -30,10 +31,15 @@ def item(number=0, position=10.0, at=NOW, **extra):
     return {**ep(number), 'positionSeconds': position, 'played': False, 'changedAt': at, **extra}
 
 
-def sync(db, device='device-a', progress=(), since=0, client_time=NOW, up_next=None, now=NOW):
+def sync(db, device='device-a', progress=(), since=0, client_time=NOW, up_next=None, now=NOW, statistics=None,
+         items=None):
     body = {'deviceId': device, 'clientTime': client_time, 'since': since, 'progress': list(progress)}
     if up_next is not None:
         body['upNext'] = up_next
+    if statistics is not None:
+        body['statistics'] = statistics
+    if items is not None:
+        body['items'] = items
     return listening_sync.sync(db, validate_request(body), now)
 
 
@@ -389,7 +395,7 @@ def test_pull_false_applies_the_changes_and_returns_only_the_cursor_and_skips(db
     body = {'deviceId': 'device-a', 'clientTime': NOW, 'since': 1, 'pull': False,
             'progress': [item(0, 44.0), {**item(2), 'slug': 'missing'}]}
     quiet = listening_sync.sync(db, validate_request(body), NOW)
-    assert set(quiet) == {'cursor', 'serverTime', 'skipped'}
+    assert set(quiet) == {'cursor', 'serverTime', 'skipped', 'libraryId'}
     assert quiet['cursor'] == 1 and [s['reason'] for s in quiet['skipped']] == ['unknown feed']
     assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 44.0
     assert [e['episodeId'] for e in sync(db, 'device-c')['progress']] == ['a1b2c3d4e5f1', 'a1b2c3d4e5f0']
@@ -410,3 +416,348 @@ def test_the_same_episode_twice_in_one_request_keeps_the_newer_with_one_seq(db):
     sync(db, 'device-a', [item(0, 1.0, NOW - 5), item(0, 2.0, NOW), item(0, 3.0, NOW - 9)])
     assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 2.0
     assert db.listening_seq(db.get_connection()) == 1
+
+
+def day(device='5be0', date='2026-12-25', slug='example-podcast', **counters):
+    return {'deviceId': device, 'day': date, 'slug': slug, **counters}
+
+
+def stats(cursor=0, *days):
+    return {'cursor': cursor, 'days': list(days)}
+
+
+def shared(kind='star', ident='example-podcast/a1b2c3d4e5f6', value=None, at=NOW, **extra):
+    return {'kind': kind, 'id': ident, 'value': value, 'changedAt': at, **extra}
+
+
+def batch(cursor=0, *entries):
+    return {'cursor': cursor, 'items': list(entries)}
+
+
+def plain_row_count(db, table):
+    return db.get_connection().execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]  # noqa: S608
+
+
+def test_a_request_without_the_new_fields_gets_the_old_response_plus_the_library_id(db):
+    result = sync(db, 'device-a', [item(0)])
+    assert set(result) == {'cursor', 'serverTime', 'hasMore', 'skipped', 'progress', 'libraryId'}
+    assert 'statistics' not in result and 'items' not in result
+
+
+def test_the_library_id_is_stable_and_replaced_by_a_clear_of_everything(db):
+    first = sync(db, 'device-a')['libraryId']
+    assert sync(db, 'device-b')['libraryId'] == first and len(first) >= 16
+    db.listening_clear(NOW, 'example-podcast')
+    assert sync(db, 'device-a')['libraryId'] == first
+    db.listening_clear(NOW + 1)
+    assert sync(db, 'device-a')['libraryId'] != first
+
+
+def test_the_library_id_is_stored_as_run_state(db):
+    library_id = sync(db)['libraryId']
+    stored = db.get_connection().execute("SELECT value FROM settings WHERE key = 'listening_library_id'").fetchone()
+    assert stored['value'] == library_id
+
+
+def test_progress_entries_carry_titles_and_null_when_the_episode_is_gone(db):
+    sync(db, 'device-a', [item(0), item(1)])
+    conn = db.get_connection()
+    conn.execute("DELETE FROM episodes WHERE episode_id = 'a1b2c3d4e5f1'")
+    conn.commit()
+    entries = {e['episodeId']: e for e in sync(db, 'device-b')['progress']}
+    assert entries['a1b2c3d4e5f0']['title'] == 'Episode 0'
+    assert entries['a1b2c3d4e5f0']['podcastTitle'] == 'Example Podcast'
+    assert entries['a1b2c3d4e5f1']['title'] is None and entries['a1b2c3d4e5f1']['podcastTitle'] == 'Example Podcast'
+
+
+def test_progress_titles_cost_no_extra_statements_per_entry(db, monkeypatch):
+    sync(db, 'device-a', [item(0), item(1), item(2)])
+    calls, real = [], db.transaction
+
+    @contextmanager
+    def counted(**kwargs):
+        with real(**kwargs) as conn:
+            yield CountingConn(conn, calls)
+
+    monkeypatch.setattr(db, 'transaction', counted)
+    sync(db, 'device-b')
+    assert len(calls) < 10
+
+
+def test_statistics_take_the_larger_of_each_counter(db):
+    sync(db, 'device-a', statistics=stats(0, day(listened=100, savedBySpeed=20, skipped=5)))
+    sync(db, 'device-a', statistics=stats(0, day(listened=50, savedBySpeed=40, savedByAdCuts=7)))
+    row = dict(db.get_connection().execute('SELECT * FROM listening_statistics').fetchone())
+    assert (row['listened'], row['saved_by_speed'], row['skipped'], row['saved_by_ad_cuts'],
+            row['saved_by_trimming']) == (100, 40, 5, 7, 0)
+
+
+def test_a_repeated_statistics_request_changes_nothing_and_keeps_the_cursor(db):
+    first = sync(db, 'device-a', statistics=stats(0, day(listened=100)))['statistics']
+    again = sync(db, 'device-a', statistics=stats(first['cursor'], day(listened=100), day(listened=60)))['statistics']
+    assert again == {'cursor': first['cursor'], 'days': [], 'hasMore': False}
+    assert plain_row_count(db, 'listening_statistics') == 1
+
+
+def test_an_unchanged_row_keeps_its_seq_and_each_block_cursor_is_its_own_tables_top(db):
+    sync(db, 'device-a', statistics=stats(0, day(listened=100), day(date='2026-12-24', listened=5)))
+    sync(db, 'device-a', items=batch(0, shared(value=1)))
+    def seqs():
+        return {r['day']: r['seq'] for r in db.get_connection().execute('SELECT day, seq FROM listening_statistics')}
+
+    before = seqs()
+    reply = sync(db, 'device-a', statistics=stats(0, day(listened=100), day(date='2026-12-24', listened=9)),
+                 items=batch(0, shared(value=1)))
+    after = seqs()
+    assert after['2026-12-25'] == before['2026-12-25'] and after['2026-12-24'] > before['2026-12-24']
+    assert reply['statistics']['cursor'] == max(after.values())
+    assert reply['items']['cursor'] == db.get_connection().execute('SELECT MAX(seq) FROM listening_items').fetchone()[0]
+
+
+def test_a_grown_counter_advances_the_cursor_and_reaches_other_devices(db):
+    first = sync(db, 'device-a', statistics=stats(0, day(listened=100)))['statistics']
+    grown = sync(db, 'device-a', statistics=stats(first['cursor'], day(listened=130)))['statistics']
+    assert grown['cursor'] > first['cursor']
+    seen = sync(db, 'device-b', statistics=stats(first['cursor']))['statistics']
+    assert [d['listened'] for d in seen['days']] == [130] and seen['cursor'] == grown['cursor']
+
+
+def test_the_statistics_cursor_is_independent_so_a_late_client_gets_older_days(db):
+    sync(db, 'device-a', [item(0)], statistics=stats(0, day(listened=10), day(date='2026-12-24', listened=20)))
+    late = sync(db, 'device-b', since=1, statistics=stats(0))
+    assert late['progress'] == [] and len(late['statistics']['days']) == 2
+    assert late['statistics']['cursor'] == 3 and late['statistics']['hasMore'] is False
+
+
+def test_an_empty_statistics_pull_returns_a_cursor(db):
+    result = sync(db, 'device-a', statistics=stats(0))
+    assert result['statistics'] == {'cursor': 0, 'days': [], 'hasMore': False}
+
+
+def test_two_devices_on_one_day_and_slug_are_separate_rows(db):
+    sync(db, 'device-a', statistics=stats(0, day('dev-1', listened=10), day('dev-2', listened=30)))
+    assert plain_row_count(db, 'listening_statistics') == 2
+    seen = sync(db, 'device-c', statistics=stats(0))['statistics']['days']
+    assert {(d['deviceId'], d['listened']) for d in seen} == {('dev-1', 10), ('dev-2', 30)}
+
+
+def test_statistics_are_paged_with_has_more(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'PAGE_SIZE', 2)
+    sync(db, 'device-a', statistics=stats(0, *[day(date=f'2026-12-{n:02d}', listened=n) for n in range(1, 6)]))
+    seen, cursor = [], 0
+    for _ in range(5):
+        page = sync(db, 'device-b', statistics=stats(cursor))['statistics']
+        seen += [d['day'] for d in page['days']]
+        cursor = page['cursor']
+        if not page['hasMore']:
+            break
+    assert seen == [f'2026-12-{n:02d}' for n in range(1, 6)] and page['hasMore'] is False
+
+
+def test_statistics_survive_deleting_the_feed(db):
+    sync(db, 'device-a', statistics=stats(0, day(listened=10)))
+    db.delete_podcast('example-podcast')
+    assert plain_row_count(db, 'listening_statistics') == 1
+
+
+def test_500_statistics_days_pass_and_501_do_not():
+    days = [day(date=f'2026-{1 + n // 28:02d}-{1 + n % 28:02d}') for n in range(501)]
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW, 'statistics': stats(0, *days[:500])})
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'statistics': stats(0, *days)})
+
+
+@pytest.mark.parametrize('bad', [
+    day(date='2026-1-5'), day(date='26-12-25'), day(date='2026-12-25T00:00'), day(date=20261225),
+    day(listened=-1), day(listened=1.5), day(listened='5'), day(listened=True), day(skipped=2 ** 60),
+    day(device=''), day(device='x' * 65), day(slug=''), day(slug='x' * 256), 'day',
+])
+def test_invalid_statistics_days_raise(bad):
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'statistics': stats(0, bad)})
+
+
+@pytest.mark.parametrize('block', [[], {'cursor': -1}, {'cursor': 'x'}, {'days': {}}])
+def test_invalid_statistics_blocks_raise(block):
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'statistics': block})
+
+
+def test_missing_counters_default_to_zero(db):
+    sync(db, 'device-a', statistics=stats(0, day()))
+    assert dict(db.get_connection().execute('SELECT listened, skipped FROM listening_statistics').fetchone()) == {
+        'listened': 0, 'skipped': 0}
+
+
+def test_the_newest_shared_item_wins_in_either_order(db):
+    sync(db, 'device-a', items=batch(0, shared(value={'n': 1}, at=NOW - 5000)))
+    sync(db, 'device-b', items=batch(0, shared(value={'n': 2}, at=NOW - 1000)))
+    sync(db, 'device-c', items=batch(0, shared(value={'n': 0}, at=NOW - 9000)))
+    seen = sync(db, 'device-d', items=batch(0))['items']['items']
+    assert [(i['value'], i['deviceId']) for i in seen] == [({'n': 2}, 'device-b')]
+
+
+def test_a_skewed_clock_is_corrected_for_shared_items(db):
+    sync(db, 'fast', items=batch(0, shared(value=1, at=NOW + 10 * MINUTE - 2 * MINUTE)), client_time=NOW + 10 * MINUTE)
+    sync(db, 'slow', items=batch(0, shared(value=2, at=NOW - 10 * MINUTE - MINUTE)), client_time=NOW - 10 * MINUTE)
+    row = db.get_connection().execute('SELECT value, changed_at FROM listening_items').fetchone()
+    assert (row['value'], row['changed_at']) == ('2', NOW - MINUTE)
+
+
+def test_a_null_value_is_a_tombstone_other_devices_receive_and_a_newer_value_revives(db):
+    first = sync(db, 'device-a', items=batch(0, shared(value={'a': 1}, at=NOW)), now=NOW)['items']
+    sync(db, 'device-b', items=batch(0, shared(value=None, at=NOW + 1)), now=NOW + 1, client_time=NOW + 1)
+    seen = sync(db, 'device-a', items=batch(first['cursor']), now=NOW + 2, client_time=NOW + 2)['items']
+    assert [(i['value'], i['changedAt']) for i in seen['items']] == [(None, NOW + 1)]
+    assert plain_row_count(db, 'listening_items') == 1
+    sync(db, 'device-a', items=batch(0, shared(value=[1, 2], at=NOW + 3)), now=NOW + 3, client_time=NOW + 3)
+    revived = sync(db, 'device-b', items=batch(0), now=NOW + 4, client_time=NOW + 4)['items']['items']
+    assert [i['value'] for i in revived] == [[1, 2]]
+
+
+def test_the_server_stores_any_json_value_unchanged(db):
+    value = {'a': [1, 2.5, None, True, 'x'], 'b': {'c': 'caf\u00e9'}}
+    sync(db, 'device-a', items=batch(0, shared(value=value), shared(ident='s', value='plain'), shared(ident='n', value=0)))
+    seen = {i['id']: i['value'] for i in sync(db, 'device-b', items=batch(0))['items']['items']}
+    assert seen == {'example-podcast/a1b2c3d4e5f6': value, 's': 'plain', 'n': 0}
+
+
+def test_a_repeated_shared_item_keeps_the_cursor(db):
+    first = sync(db, 'device-a', items=batch(0, shared(value=1)))['items']
+    again = sync(db, 'device-a', items=batch(first['cursor'], shared(value=1)))['items']
+    assert again['cursor'] == first['cursor']
+
+
+def test_shared_item_value_size_at_and_over_the_limit():
+    at_limit = 'x' * (listening_sync.MAX_VALUE_BYTES - 2)
+    assert len(json.dumps(at_limit).encode()) == listening_sync.MAX_VALUE_BYTES
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, shared(value=at_limit))})
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, shared(value=at_limit + 'x'))})
+
+
+def test_shared_item_size_counts_encoded_bytes_not_characters():
+    wide = '\u00e9' * (listening_sync.MAX_VALUE_BYTES // 2)
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, shared(value=wide))})
+
+
+def test_500_shared_items_pass_and_501_do_not():
+    entries = [shared(ident=f'id-{n}') for n in range(501)]
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, *entries[:500])})
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, *entries)})
+
+
+@pytest.mark.parametrize('bad', [
+    shared(kind=''), shared(kind='Star'), shared(kind='a' * 65), shared(kind='a b'), shared(kind=5),
+    shared(ident=''), shared(ident='i' * 513), shared(ident=7), shared(at=-1), shared(at='now'),
+    {'kind': 'star', 'id': 'x', 'changedAt': NOW}, 'item',
+])
+def test_invalid_shared_items_raise(bad):
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, bad)})
+
+
+def test_kind_and_id_limits_accept_the_edges():
+    entry = shared(kind='a-z_0' * 12 + 'abcd', ident='i' * 512)
+    assert len(entry['kind']) == 64
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': batch(0, entry)})
+
+
+def test_shared_items_are_paged_by_count(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'PAGE_SIZE', 2)
+    sync(db, 'device-a', items=batch(0, *[shared(ident=f'id-{n}', value=n) for n in range(5)]))
+    seen, cursor = [], 0
+    for _ in range(5):
+        page = sync(db, 'device-b', items=batch(cursor))['items']
+        seen += [i['id'] for i in page['items']]
+        cursor = page['cursor']
+        if not page['hasMore']:
+            break
+    assert seen == [f'id-{n}' for n in range(5)]
+
+
+def test_shared_items_are_paged_by_encoded_size(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'PAGE_VALUE_BYTES', 1000)
+    big = 'x' * 400
+    sync(db, 'device-a', items=batch(0, *[shared(ident=f'id-{n}', value=big) for n in range(5)]))
+    first = sync(db, 'device-b', items=batch(0))['items']
+    assert len(first['items']) == 2 and first['hasMore'] is True
+    seen, cursor = [], 0
+    for _ in range(6):
+        page = sync(db, 'device-b', items=batch(cursor))['items']
+        seen += [i['id'] for i in page['items']]
+        cursor = page['cursor']
+        if not page['hasMore']:
+            break
+    assert seen == [f'id-{n}' for n in range(5)]
+
+
+def test_one_value_over_the_page_size_is_still_delivered(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'PAGE_VALUE_BYTES', 10)
+    sync(db, 'device-a', items=batch(0, shared(value='x' * 100)))
+    page = sync(db, 'device-b', items=batch(0))['items']
+    assert len(page['items']) == 1 and page['hasMore'] is False
+
+
+def test_clearing_everything_empties_statistics_and_items(db):
+    sync(db, 'device-a', statistics=stats(0, day(listened=5)), items=batch(0, shared(value=1)))
+    db.listening_clear(NOW + 1)
+    assert plain_row_count(db, 'listening_statistics') == 0 and plain_row_count(db, 'listening_items') == 0
+
+
+def test_clearing_one_feed_keeps_statistics_and_items(db):
+    sync(db, 'device-a', statistics=stats(0, day(listened=5)), items=batch(0, shared(value=1)))
+    db.listening_clear(NOW + 1, 'example-podcast')
+    assert plain_row_count(db, 'listening_statistics') == 1 and plain_row_count(db, 'listening_items') == 1
+
+
+def test_a_cursor_from_before_a_wipe_restarts_from_zero(db):
+    sync(db, 'device-a', statistics=stats(0, day(listened=5)))
+    db.listening_clear(NOW + 1)
+    sync(db, 'device-a', statistics=stats(0, day(date='2026-12-01', listened=9)))
+    page = sync(db, 'device-b', statistics=stats(99))['statistics']
+    assert [d['day'] for d in page['days']] == ['2026-12-01']
+
+
+def test_the_migration_adds_the_new_tables_to_an_existing_database(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    old = Database(data_dir=str(tmp_path))
+    conn = old.get_connection()
+    for table in ('listening_statistics', 'listening_items'):
+        conn.execute(f'DROP TABLE {table}')
+    conn.commit()
+    Database._instance = None  # type: ignore[attr-defined]
+    upgraded = Database(data_dir=str(tmp_path))
+    assert {'listening_statistics', 'listening_items'} <= tables(upgraded)
+    Database._instance = None  # type: ignore[attr-defined]
+
+
+def test_a_500_day_statistics_sync_takes_a_handful_of_statements(db, monkeypatch):
+    calls, real = [], db.transaction
+
+    @contextmanager
+    def counted(**kwargs):
+        with real(**kwargs) as conn:
+            yield CountingConn(conn, calls)
+
+    monkeypatch.setattr(db, 'transaction', counted)
+    days = [day(date=f'2026-{1 + n // 28:02d}-{1 + n % 28:02d}', listened=n + 1) for n in range(500)]
+    sync(db, 'device-a', statistics=stats(0, *days))
+    assert 0 < len(calls) < 20
+    assert plain_row_count(db, 'listening_statistics') == 500
+
+
+def test_a_500_item_sync_takes_a_handful_of_statements(db, monkeypatch):
+    calls, real = [], db.transaction
+
+    @contextmanager
+    def counted(**kwargs):
+        with real(**kwargs) as conn:
+            yield CountingConn(conn, calls)
+
+    monkeypatch.setattr(db, 'transaction', counted)
+    sync(db, 'device-a', items=batch(0, *[shared(ident=f'id-{n}', value={'n': n}) for n in range(500)]))
+    assert 0 < len(calls) < 20
+    assert plain_row_count(db, 'listening_items') == 500

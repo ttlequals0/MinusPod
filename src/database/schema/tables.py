@@ -601,8 +601,33 @@ TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_u
     seq INTEGER NOT NULL
 )"""
 
+TABLE_DDL['listening_statistics'] = """CREATE TABLE IF NOT EXISTS listening_statistics (
+    device_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    listened INTEGER NOT NULL DEFAULT 0,
+    saved_by_speed INTEGER NOT NULL DEFAULT 0,
+    saved_by_trimming INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    saved_by_ad_cuts INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (device_id, day, slug)
+)"""
+
+TABLE_DDL['listening_items'] = """CREATE TABLE IF NOT EXISTS listening_items (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    value TEXT,
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (kind, id)
+)"""
+
 LISTENING_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(seq)",
 )
 
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
@@ -1587,6 +1612,8 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['stream_runs'] + """;
 """ + ";\n".join(STREAM_RUNS_INDEX_SQL) + """;
 """ + TABLE_DDL['listening_progress'] + """;
+""" + TABLE_DDL['listening_statistics'] + """;
+""" + TABLE_DDL['listening_items'] + """;
 """ + ";\n".join(LISTENING_INDEX_SQL) + """;
 """ + TABLE_DDL['listening_up_next'] + """;
 """ + TABLE_DDL['listening_up_next_state'] + """;

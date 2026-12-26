@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -1466,7 +1467,7 @@ def test_run_state_settings_are_declared_once_in_the_registry():
         'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
         'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
         'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
-    expected |= {'listening_seq'}
+    expected |= {'listening_seq', 'listening_library_id'}
     expected |= {'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request'}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS
@@ -1683,6 +1684,90 @@ def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
     stored = temp_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6')
     assert stored['positionSeconds'] == 33.0 and stored['played'] is True
     assert temp_db.get_listening_up_next()['items'][0]['episodeId'] == 'a1b2c3d4e5f6'
+
+
+def test_listening_statistics_items_and_library_id_round_trip(temp_db, monkeypatch):
+    _listening_db(temp_db)
+    import listening_sync
+    request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000,
+               'statistics': {'days': [{'deviceId': 'phone', 'day': '2026-12-25', 'slug': 'example-podcast',
+                                        'listened': 90, 'savedByAdCuts': 4}]},
+               'items': {'items': [{'kind': 'star', 'id': 'a', 'value': {'n': 1}, 'changedAt': 1_800_000_000_000},
+                                   {'kind': 'star', 'id': 'b', 'value': None, 'changedAt': 1_800_000_000_001}]}}
+    library_id = listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_002)['libraryId']
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    assert document['listening']['libraryId'] == library_id
+    assert document['listening']['statistics'][0]['listened'] == 90
+    assert {i['id']: i['value'] for i in document['listening']['items']} == {'a': {'n': 1}, 'b': None}
+    conn = temp_db.get_connection()
+    for statement in ('DELETE FROM listening_statistics', 'DELETE FROM listening_items',
+                      "DELETE FROM settings WHERE key = 'listening_library_id'"):
+        conn.execute(statement)
+    conn.commit()
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == []
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+
+    assert config_transfer.export_config(temp_db, '2.107.0')['listening'] == {
+        **document['listening'], 'progress': document['listening']['progress']}
+    assert temp_db.listening_library_id(temp_db.get_connection()) == library_id
+
+
+def test_listening_import_skips_malformed_statistics_and_items(temp_db):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening'].update(
+        statistics=[{'deviceId': 'p', 'day': 'x', 'slug': 's'}], items=[{'kind': 'BAD', 'id': 'i', 'value': 1,
+                                                                        'changedAt': 1, 'deviceId': 'p'}],
+        libraryId='')
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == [
+        'listening.statistics[0]', 'listening.items[0]', 'listening.libraryId']
+
+
+def test_listening_import_skips_an_item_value_that_cannot_be_encoded_and_applies_the_rest(temp_db, monkeypatch):
+    import listening_sync
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening']['items'] = [
+        {'kind': 'star', 'id': 'deep', 'value': 'unencodable', 'changedAt': 1, 'deviceId': 'p'},
+        {'kind': 'star', 'id': 'ok', 'value': {'n': 1}, 'changedAt': 1, 'deviceId': 'p'}]
+    real = listening_sync.json.dumps
+
+    def dumps(value, **kwargs):
+        if value == 'unencodable':
+            raise RecursionError
+        return real(value, **kwargs)
+
+    monkeypatch.setattr(listening_sync, 'json', SimpleNamespace(dumps=dumps))
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == ['listening.items[0]']
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    stored = temp_db.get_connection().execute('SELECT id FROM listening_items').fetchall()
+    assert [r['id'] for r in stored] == ['ok']
+
+
+def test_listening_export_is_read_only_and_omits_a_library_id_that_does_not_exist_yet(temp_db):
+    conn = temp_db.get_connection()
+    assert 'libraryId' not in temp_db.listening_export()
+    assert conn.execute("SELECT 1 FROM settings WHERE key = 'listening_library_id'").fetchone() is None
+    _listening_db(temp_db)
+    exported = temp_db.listening_export()
+    assert exported['libraryId'] == temp_db.listening_library_id(conn)
+
+
+def test_listening_import_without_a_library_id_keeps_the_targets_own(temp_db, monkeypatch):
+    _listening_db(temp_db)
+    own = temp_db.listening_library_id(temp_db.get_connection())
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    del document['listening']['libraryId']
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    assert temp_db.listening_library_id(temp_db.get_connection()) == own
 
 
 def test_listening_import_skips_unknown_and_malformed_entries(temp_db):

@@ -12,6 +12,8 @@ from utils.time import now_ms
 def sync_listening():
     try:
         req = listening_sync.validate_request(request.get_json(silent=True))
+    except RecursionError:
+        return error_response('Request body is nested too deeply', 400)
     except ValueError as exc:
         return error_response(str(exc), 400)
     return json_response(listening_sync.sync(get_database(), req, now_ms()))

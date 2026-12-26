@@ -1,5 +1,6 @@
 """Listening progress routes: auth, CSRF, token access, sync round trip and clearing."""
 import time
+from types import SimpleNamespace
 
 import pytest
 from werkzeug.security import generate_password_hash
@@ -9,6 +10,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('listening_routes_', secret_key='listening-routes-secret', passphrase='listening-routes-passphrase')
 
 import database
+import listening_sync
 from api import limiter
 from main_app import app
 
@@ -31,9 +33,12 @@ def db():
     app.config['TESTING'] = True
     limiter.enabled = False
     d.listening_clear(NOW)
-    d.get_connection().execute('DELETE FROM listening_progress')
-    d.get_connection().commit()
+    conn.execute('DELETE FROM listening_progress')
+    conn.commit()
     yield d
+    conn.execute('DELETE FROM listening_statistics')
+    conn.execute('DELETE FROM listening_items')
+    conn.commit()
     limiter.enabled = True
     d.set_setting('app_password', '')
     conn.execute("DELETE FROM api_tokens")
@@ -146,5 +151,120 @@ def test_episode_detail_carries_the_stored_progress_or_null(session):
 def test_sync_with_pull_false_returns_only_the_cursor_and_skips(session):
     client, csrf = session
     reply = client.post('/api/v1/listening/sync', json=body(pull=False), headers=csrf).get_json()
-    assert set(reply) == {'cursor', 'serverTime', 'skipped'}
+    assert set(reply) == {'cursor', 'serverTime', 'skipped', 'libraryId'}
     assert client.post('/api/v1/listening/sync', json=body(pull='no'), headers=csrf).status_code == 400
+
+
+def stat_day(**counters):
+    return {'deviceId': '5be0', 'day': '2026-12-25', 'slug': SLUG, **counters}
+
+
+def test_statistics_and_items_round_trip_with_the_library_id(session):
+    client, csrf = session
+    sent = body(progress=[], statistics={'cursor': 0, 'days': [stat_day(deviceId='phone', listened=1840, savedBySpeed=368)]},
+                items={'cursor': 0, 'items': [
+                    {'kind': 'star', 'id': f'{SLUG}/{EPISODE}', 'value': {}, 'changedAt': NOW}]})
+    first = client.post('/api/v1/listening/sync', json=sent, headers=csrf).get_json()
+    assert first['statistics'] == {'cursor': 1, 'days': [], 'hasMore': False}
+    assert first['items'] == {'cursor': 2, 'items': [], 'hasMore': False}
+    other = client.post('/api/v1/listening/sync', headers=csrf, json={
+        'deviceId': 'tablet', 'clientTime': NOW, 'statistics': {'cursor': 0}, 'items': {'cursor': 0}}).get_json()
+    assert other['libraryId'] == first['libraryId']
+    assert other['statistics']['days'] == [stat_day(deviceId='phone', listened=1840, savedBySpeed=368, savedByTrimming=0,
+                                                    skipped=0, savedByAdCuts=0)]
+    assert [{k: v for k, v in i.items() if k != 'changedAt'} for i in other['items']['items']] == [
+        {'kind': 'star', 'id': f'{SLUG}/{EPISODE}', 'value': {}, 'deviceId': 'phone'}]
+
+
+def post_raw(client, csrf, items):
+    sent = '{"deviceId": "phone", "clientTime": %d, "items": {"items": %s}}' % (NOW, items)
+    return client.post('/api/v1/listening/sync', data=sent, headers={**csrf, 'Content-Type': 'application/json'})
+
+
+def test_a_body_nested_too_deeply_to_parse_is_400_and_writes_nothing(session, db):
+    client, csrf = session
+    nested = '[' * 100_000 + ']' * 100_000
+    resp = post_raw(client, csrf, '[{"kind": "star", "id": "x", "value": %s, "changedAt": %d}]' % (nested, NOW))
+    assert resp.status_code == 400
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 0
+
+
+def test_an_item_value_that_cannot_be_encoded_is_400_and_writes_nothing(session, db, monkeypatch):
+    client, csrf = session
+
+    def refuse(*_args, **_kwargs):
+        raise RecursionError
+
+    monkeypatch.setattr(listening_sync, 'json', SimpleNamespace(dumps=refuse))
+    resp = post_raw(client, csrf, '[{"kind": "star", "id": "x", "value": [1], "changedAt": %d}]' % NOW)
+    assert resp.status_code == 400
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 0
+
+
+def test_a_request_without_the_new_blocks_only_gains_the_library_id(session):
+    client, csrf = session
+    reply = client.post('/api/v1/listening/sync', json=body(), headers=csrf).get_json()
+    assert set(reply) == {'cursor', 'serverTime', 'hasMore', 'skipped', 'progress', 'libraryId'}
+
+
+def test_sync_progress_entries_carry_titles(session):
+    client, csrf = session
+    client.post('/api/v1/listening/sync', json=body(), headers=csrf)
+    other = client.post('/api/v1/listening/sync', json=body(deviceId='tablet', progress=[]), headers=csrf).get_json()
+    assert other['progress'][0]['title'] == 'First episode'
+    assert other['progress'][0]['podcastTitle'] == 'Listening Example'
+    stored = client.get(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/listening').get_json()
+    assert 'title' not in stored
+
+
+def test_delete_clears_statistics_and_items_and_replaces_the_library_id(session):
+    client, csrf = session
+    sent = body(statistics={'cursor': 0, 'days': [stat_day(listened=5)]},
+                items={'cursor': 0, 'items': [{'kind': 'star', 'id': 'x', 'value': 1, 'changedAt': NOW}]})
+    before = client.post('/api/v1/listening/sync', json=sent, headers=csrf).get_json()['libraryId']
+    client.delete(f'/api/v1/listening?slug={SLUG}', headers=csrf)
+    kept = client.post('/api/v1/listening/sync', json=body(deviceId='tablet', progress=[], statistics={}, items={}),
+                       headers=csrf).get_json()
+    assert kept['libraryId'] == before and len(kept['statistics']['days']) == 1 and len(kept['items']['items']) == 1
+    client.delete('/api/v1/listening', headers=csrf)
+    after = client.post('/api/v1/listening/sync', json=body(deviceId='tablet', progress=[], statistics={}, items={}),
+                        headers=csrf).get_json()
+    assert after['libraryId'] != before and after['statistics']['days'] == [] and after['items']['items'] == []
+
+
+def test_statistics_survive_deleting_the_feed_through_the_database(session, db):
+    client, csrf = session
+    client.post('/api/v1/listening/sync', json=body(statistics={'days': [stat_day(listened=5)]}), headers=csrf)
+    db.delete_podcast(SLUG)
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_statistics').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('extra', [
+    {'statistics': {'days': [stat_day(day='2026-1-1')]}},
+    {'statistics': {'days': [stat_day(listened=-1)]}},
+    {'statistics': {'days': [stat_day()] * 501}},
+    {'statistics': {'days': [stat_day(slug='x' * 256)]}},
+    {'items': {'items': [{'kind': 'Bad', 'id': 'x', 'value': 1, 'changedAt': NOW}]}},
+    {'items': {'items': [{'kind': 'star', 'id': 'x', 'value': 'x' * 524_287, 'changedAt': NOW}]}},
+    {'items': {'items': [{'kind': 'star', 'id': 'x', 'changedAt': NOW}]}},
+    {'items': 'x'},
+])
+def test_invalid_statistics_and_items_are_400_with_the_standard_error(session, extra):
+    client, csrf = session
+    resp = client.post('/api/v1/listening/sync', json=body(**extra), headers=csrf)
+    assert resp.status_code == 400 and resp.get_json()['status'] == 400
+
+
+def test_a_value_at_the_limit_is_accepted_through_the_route(session):
+    client, csrf = session
+    value = 'x' * (524_288 - 2)
+    sent = body(items={'items': [{'kind': 'star', 'id': 'big', 'value': value, 'changedAt': NOW}]})
+    assert client.post('/api/v1/listening/sync', json=sent, headers=csrf).status_code == 200
+
+
+def test_a_token_can_sync_statistics_and_items(token):
+    auth = {'Authorization': f'Bearer {token}'}
+    sent = body(statistics={'days': [stat_day(listened=5)]},
+                items={'items': [{'kind': 'star', 'id': 'x', 'value': None, 'changedAt': NOW}]})
+    reply = app.test_client().post('/api/v1/listening/sync', json=sent, headers=auth).get_json()
+    assert reply['statistics']['cursor'] == 2 and reply['items']['cursor'] == 3
