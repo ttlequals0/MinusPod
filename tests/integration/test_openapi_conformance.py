@@ -82,6 +82,7 @@ GET_ROUTES = [
     ('/feeds/{slug}/cue-candidate-dismissals', ''),
     ('/feeds/{slug}/cue-detections/advisory', ''),
     ('/feeds/{slug}/cue-templates', ''),
+    ('/feeds/{slug}/episodes/{episode_id}/progress', ''),
     ('/feeds/{slug}/episodes/{episode_id}/transcript', ''),
     ('/feeds/{slug}/episodes/{episode_id}/original-transcript', ''),
     ('/feeds/{slug}/episodes/{episode_id}/original-segments', ''),

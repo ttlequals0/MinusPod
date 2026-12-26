@@ -3,6 +3,7 @@
 import copy
 import logging
 import threading
+import time
 from flask import request
 from api import (
     api, limiter, log_request, json_response, error_response,
@@ -865,6 +866,52 @@ def get_processing_episodes():
         entry['queueTotal'] = queue_total
 
     return json_response(episodes + queued)
+
+
+@api.route('/feeds/<slug>/episodes/<episode_id>/progress', methods=['GET'])
+@log_request
+def get_episode_progress(slug, episode_id):
+    """One episode's live state: processing, queued or idle, with the job and queue fields that apply."""
+    db = get_database()
+    if not db.get_podcast_row(slug):
+        return error_response('Feed not found', 404)
+    episode = db.get_episode(slug, episode_id)
+    if not episode:
+        return error_response('Episode not found', 404)
+
+    out = {
+        'slug': slug, 'episodeId': episode_id, 'state': 'idle', 'stage': None,
+        'progress': None, 'startedAt': None, 'elapsed': None, 'stageDetail': None,
+        'queuePosition': None, 'queueTotal': None, 'priority': None,
+        'episodeStatus': episode.get('status'),
+    }
+    status = get_status_service().get_status()
+    place = db.get_pending_queue_place(slug, episode_id)
+    pending_total = place['total'] if place else db.count_pending_queued_episodes()
+    # Display-queue extras trail the DB backlog, as in get_processing_episodes.
+    active = {(j.slug, j.episode_id) for j in status.jobs}
+    owned = (set(db.get_episode_job_states([q['episode_id'] for q in status.queued_episodes]))
+             if status.queued_episodes else set())
+    extras = []
+    for q in status.queued_episodes:
+        key = (q['slug'], q['episode_id'])
+        if key not in active and key not in owned and key not in extras:
+            extras.append(key)
+
+    job = next((j for j in status.jobs if (j.slug, j.episode_id) == (slug, episode_id)), None)
+    if job:
+        out.update(
+            state='processing', stage=job.stage, progress=job.progress,
+            startedAt=epoch_to_iso(job.started_at),
+            elapsed=max(0.0, time.time() - job.started_at), stageDetail=job.stage_detail,
+            queueTotal=pending_total + len(extras))
+    elif place:
+        out.update(state='queued', priority=place['priority'], queuePosition=place['position'],
+                   queueTotal=pending_total + len(extras))
+    elif (slug, episode_id) in extras:
+        out.update(state='queued', queuePosition=pending_total + extras.index((slug, episode_id)) + 1,
+                   queueTotal=pending_total + len(extras))
+    return json_response(out)
 
 
 def _request_run_cancel(db, status_service, slug, episode_id):

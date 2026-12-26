@@ -128,6 +128,7 @@ TOKEN_ALLOWED = frozenset({
     'api.get_pattern_stats',
     'api.get_pending_recuts',
     'api.get_podping_node_settings',
+    'api.get_episode_progress',
     'api.get_processing_episodes',
     'api.get_processing_history',
     'api.get_processing_history_stats',

@@ -510,6 +510,23 @@ class QueueMixin:
         )
         return [dict(row) for row in cursor.fetchall()]
 
+    def get_pending_queue_place(self, slug: str, episode_id: str) -> dict | None:
+        """One pending row's priority, 1-based dequeue position and the pending total, or None."""
+        cte, params = self._ordered_pending()
+        row = self.get_connection().execute(
+            f"""{cte}
+               SELECT priority, position, total FROM (
+                   SELECT q.episode_id, p.slug, q.priority,
+                          ROW_NUMBER() OVER (ORDER BY {_ORDERED_BY}) AS position,
+                          COUNT(*) OVER () AS total
+                   FROM ordered o
+                   JOIN auto_process_queue q ON q.id = o.id
+                   JOIN podcasts p ON q.podcast_id = p.id
+               ) WHERE slug = ? AND episode_id = ?""",  # noqa: S608
+            [*params, slug, episode_id],
+        ).fetchone()
+        return dict(row) if row else None
+
     def set_queue_row_priority(self, slug: str, episode_id: str,
                                priority: int | None = None,
                                delta: int | None = None) -> int | None:

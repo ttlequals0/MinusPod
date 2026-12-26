@@ -3696,6 +3696,83 @@ paths:
         '404':
           description: Feed not found, or the episode has no pending queue row
 
+  /feeds/{slug}/episodes/{episode_id}/progress:
+    get:
+      tags:
+        - Processing
+      summary: Get one episode's processing progress
+      description: >-
+        Live state of a single episode. `state` is `processing` when a job is
+        running for it, `queued` when it has a pending queue row or a waiting
+        display-list entry, and `idle` otherwise. Fields that do not apply to
+        the state are null. `queuePosition` and `queueTotal` use the same
+        counting as the listing of processing episodes.
+      operationId: getEpisodeProgress
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: episode_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Episode progress
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, episodeId, state, stage, progress, startedAt, elapsed, stageDetail, queuePosition, queueTotal, priority, episodeStatus]
+                properties:
+                  slug:
+                    type: string
+                  episodeId:
+                    type: string
+                  state:
+                    type: string
+                    enum: [processing, queued, idle]
+                  stage:
+                    type: [string, 'null']
+                    description: Active pipeline stage (processing only).
+                  progress:
+                    type: [number, 'null']
+                    description: Overall progress, 0 to 100 (processing only).
+                  startedAt:
+                    type: [string, 'null']
+                    format: date-time
+                    description: When the job started (processing only).
+                  elapsed:
+                    type: [number, 'null']
+                    description: Seconds since startedAt (processing only).
+                  stageDetail:
+                    type: [object, 'null']
+                    description: Sub-stage progress of the running stage, when reported.
+                    properties:
+                      processed:
+                        type: number
+                      total:
+                        type: number
+                      unit:
+                        type: string
+                  queuePosition:
+                    type: [integer, 'null']
+                    description: 1-based position in dequeue order (queued only).
+                  queueTotal:
+                    type: [integer, 'null']
+                    description: Full waiting count, excluding active jobs (processing and queued).
+                  priority:
+                    type: [integer, 'null']
+                    description: Dequeue priority of the pending queue row; null for a display-list entry with no row.
+                  episodeStatus:
+                    type: [string, 'null']
+                    description: The episode row's status.
+        '404':
+          description: Feed or episode not found
+
   /feeds/{slug}/episodes/{episode_id}/cancel:
     post:
       tags:
