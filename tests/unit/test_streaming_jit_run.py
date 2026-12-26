@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -109,24 +111,38 @@ def _fake_encode(original_path, start, end, dest, bitrate):
         f.write(b'piece')
 
 
+class SyncThread:
+    """Runs the download target inline so the partial file exists before the loop."""
+
+    def __init__(self, target=None, args=(), daemon=None):
+        self._target, self._args = target, args
+
+    def start(self):
+        self._target(*self._args)
+
+
 def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
-         detector=None, listener=False):
+         detector=None, listener=False, pipeline=FakePipeline, episode_url=None,
+         download=None):
     db = db or _db()
     storage = storage or _storage()
     if listener:
         # The play request that started the run is a listener at byte 0.
         streaming_jit.listener_connected(SLUG, EPISODE)
-    with patch.object(streaming_jit, '_ParallelTranscriber', FakePipeline), \
+    thread_ns = (SimpleNamespace(Thread=SyncThread, Event=threading.Event)
+                 if download else threading)
+    with patch.object(streaming_jit, '_ParallelTranscriber', pipeline), \
+         patch.object(streaming_jit, 'threading', thread_ns), \
          patch.object(streaming_jit, '_ffprobe_duration', return_value=duration), \
          patch.object(streaming_jit, '_encode_piece', side_effect=encode or _fake_encode), \
-         patch.object(streaming_jit, '_download_progressive'), \
+         patch.object(streaming_jit, '_download_progressive', side_effect=download), \
          patch.object(streaming_jit, '_partial_audio_ready', return_value=True), \
          patch.object(status_service, 'update_job_stage'), \
          patch.object(status_service, 'complete_job'):
         streaming_jit.run_streaming_episode(
             db, storage, transcriber or FakeTranscriber(),
             detector or FakeDetector(), SLUG, EPISODE,
-            None, 'Episode', 'Podcast', 'Description')
+            episode_url, 'Episode', 'Podcast', 'Description')
 
 
 def _manifest(storage):
@@ -221,9 +237,8 @@ def test_hold_back_cuts_a_cross_boundary_ad_once():
 
     Chunk 0's lookahead window sees the whole ad (25s-45s across the 30s
     boundary); chunk 1's transcript starts mid-ad and its detection misses
-    it. The hold-back lets chunk 0's emission wait for chunk 1's detection
-    and applies the merged cut across both chunks, so no part of the ad is
-    emitted and neither half is cut twice.
+    it. Chunk 0 cuts up to its end and carries the cut into chunk 1, so no
+    part of the ad is emitted and it is counted once.
     """
     db = _db()
     storage = _storage()
@@ -249,6 +264,7 @@ def test_hold_back_cuts_a_cross_boundary_ad_once():
     manifest = _manifest(storage)
     chunk_cuts = [tuple(cut) for chunk in manifest['chunks'] for cut in chunk['cuts']]
     assert (25.0, 45.0) in chunk_cuts
+    assert manifest['ads_removed'] == 1
     # The ad never reaches the stream: no encoded piece covers any of 25-45.
     for start, end in _encoded_ranges(encode_calls):
         assert end <= 25 or start >= 45, (start, end)
@@ -390,3 +406,152 @@ def test_real_encoding_produces_a_decodable_stream_file():
          '-of', 'default=nw=1:nk=1', str(out_path)],
         capture_output=True, text=True, check=True)
     assert float(probe.stdout.strip()) >= decoded_seconds - 0.1
+
+
+def test_slices_read_the_partial_download_then_the_renamed_original():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    part = original.with_suffix('.part.mp3')
+    state = {}
+    sources = []
+
+    def download(slug, eid, url, final_path, done, errors, renamed):
+        Path(final_path).write_bytes(b'partial')
+        state['done'] = done
+
+    def encode(original_path, start, end, dest, bitrate):
+        sources.append(Path(original_path))
+        if len(sources) == 1:
+            os.replace(part, original)
+            state['done'].set()
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    _run(db, storage, encode=encode, listener=True, download=download,
+         episode_url='https://example.com/a.mp3')
+
+    assert sources == [part, original]
+    assert _manifest(storage)['done'] is True
+
+
+def test_slice_source_is_chosen_at_each_read(tmp_path):
+    original = tmp_path / 'e-original.mp3'
+    part = tmp_path / 'e-original.part.mp3'
+    part.write_bytes(b'x')
+    pipeline = streaming_jit._ParallelTranscriber(FakeTranscriber(), 's', 'e', original)
+    inputs = []
+
+    def fake_ffmpeg(*args):
+        inputs.append(str(args[args.index('-i') + 1]))
+
+    try:
+        with patch.object(streaming_jit, '_ffmpeg', side_effect=fake_ffmpeg):
+            pipeline._slice(0, 30)
+            os.replace(part, original)
+            pipeline._slice(30, 60)
+    finally:
+        pipeline.close()
+
+    assert inputs == [str(part), str(original)]
+
+
+def test_transcription_error_fails_the_run_instead_of_streaming_ads():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    calls = []
+
+    class DownTranscriber:
+        def transcribe(self, path, **kwargs):
+            calls.append(kwargs)
+            raise RuntimeError('whisper down')
+
+    def fake_slice_ffmpeg(*args):
+        open(args[-1], 'wb').close()
+
+    with patch.object(streaming_jit, '_ffmpeg', side_effect=fake_slice_ffmpeg):
+        with pytest.raises(RuntimeError, match='whisper down'):
+            _run(db, storage, transcriber=DownTranscriber(),
+                 pipeline=streaming_jit._ParallelTranscriber, listener=True)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'error'
+    assert 'whisper down' in manifest['error']
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] == 'reprocess'
+    assert all('whisper_settings' not in kwargs for kwargs in calls)
+
+
+def test_first_chunk_is_emitted_before_the_second_detection_returns():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    seen = {}
+
+    class GatedDetector:
+        def detect_ads(self, segments, **kwargs):
+            if segments[0]['start'] >= 30:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    if out_path.exists() and out_path.stat().st_size > 0:
+                        break
+                    time.sleep(0.05)
+                seen['size'] = out_path.stat().st_size if out_path.exists() else 0
+            return {'ads': []}
+
+    _run(db, storage, detector=GatedDetector(), listener=True)
+
+    assert seen['size'] > 0
+
+
+def test_resume_carries_a_cut_that_crosses_the_resume_boundary():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'AAAABCDEAD')
+    streaming_jit._write_manifest(manifest_path, {
+        'state': 'streaming', 'done': False, 'declared_size': None,
+        'emitted_bytes': 4,
+        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[25.0, 45.0]],
+                    'ads_removed': 1, 'ads_seconds': 5.0, 'segments': []}],
+    })
+    encode_calls = []
+
+    def recording_encode(original_path, start, end, dest, bitrate):
+        encode_calls.append((round(start), round(end)))
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    _run(db, storage, encode=recording_encode, listener=True)
+
+    assert encode_calls == [(45, 60)]
+    assert _manifest(storage)['ads_removed'] == 1
+
+
+def test_declared_size_ignores_the_size_of_a_partial_download():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    streaming_jit._write_manifest(
+        manifest_path, {'source_length': 5_000_000, 'duration': 60.0})
+
+    def download(slug, eid, url, final_path, done, errors, renamed):
+        Path(final_path).write_bytes(bytes(6_000_000))
+
+    _run(db, storage, listener=True, download=download,
+         episode_url='https://example.com/a.mp3')
+
+    assert _manifest(storage)['declared_size'] == streaming_jit.declared_size_from_hints(
+        60.0, 5_000_000, '64k')

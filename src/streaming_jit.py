@@ -1,32 +1,21 @@
 """On-demand streaming JIT: start playing while the episode is still processing.
 
-A request for an unprocessed own-audio episode normally waits for the full
-pipeline (download, transcribe, detect, cut) and returns 503 until the
-processed file exists. When ``stream_jit_enabled`` is on, the episode serving
-path stamps the queue row with ``reprocess_mode='streaming'`` and holds the
-requesting HTTP session open; the dispatcher claims the row like any other
-run and this module's chunked pipeline sends cut (processed, ad-free) audio
-to the waiting client as it becomes ready:
+When ``stream_jit_enabled`` is on, a request for an unprocessed own-audio
+episode stamps the queue row with ``reprocess_mode='streaming'`` and holds the
+HTTP session open. The dispatcher claims the row like any other run and
+``run_streaming_episode`` works through the episode one chunk at a time:
 
-1. **Download** - the episode downloads sequentially and is retained (the
-   operator's keep-original retention choice is honored at completion)
-2. **Chunked processing** - 60 second chunks (``stream_chunk_seconds``,
-   configurable 60-600) with 60 seconds of lookahead into the next chunk; the
-   first chunk defaults to 30 seconds. Each chunk is transcribed with the
-   active backend and checked for ads with the existing detection prompts,
-   then encoded (``stream_bitrate``, 64 kbps mono by default) and appended to
-   the file being served. The last few seconds of each chunk are held back
-   until the next chunk's detection has decided whether a cut crosses the
-   boundary
-3. **Finish** - when the run finishes, the streamed file becomes the
-   episode's processed audio; there is no second pass over the whole file.
-   The run persists the word-level transcript and ad markers
+1. The episode downloads while processing starts on the partial file.
+2. Each chunk (``stream_chunk_seconds``, plus lookahead into the next one) is
+   transcribed and checked for ads by LLM detection only, then the kept audio
+   is encoded at ``stream_bitrate`` and appended to the file being served.
+   A cut that crosses a chunk boundary is carried into the next chunk.
+3. The streamed file is a temporary preview and is never published. When the
+   stream ends (finished, failed or abandoned) the episode goes to the
+   normal queue, whose run publishes the real processed audio.
 
-Concurrency is governed by the whisper pool's ``max_episodes`` slots exactly
-like classic runs; runs respect pause, schedule and rate-limit holds by
-waiting for a slot (the requesting session is already held). A client
-disconnect does not stop the run: the response generator only tails the
-growing output file, and a reconnect attaches to the same artifacts.
+A client disconnect does not stop the run: the response generator only tails
+the growing file, and a reconnect attaches to the same artifacts.
 """
 import hashlib
 import json
@@ -114,7 +103,6 @@ def stream_paths(storage, slug, episode_id):
     return out_path, manifest_path
 
 
-
 # Which episodes have connected players and how far the furthest one has read.
 # The hold generators write it; the run reads it to pace itself and to decide
 # whether anyone is still listening.
@@ -200,8 +188,6 @@ def _merge_ads(ads):
     return kept
 
 
-
-
 def _bitrate_bps(bitrate):
     try:
         value = str(bitrate or STREAM_BITRATE_DEFAULT).strip().lower()
@@ -210,8 +196,6 @@ def _bitrate_bps(bitrate):
         return max(8000, int(float(value) * 1000))
     except (TypeError, ValueError):
         return 64000
-
-
 
 
 def _fit_bitrate(configured, max_bps):
@@ -224,13 +208,9 @@ def _fit_bitrate(configured, max_bps):
     return '8k'
 
 
-
-
 def canonical_etag(slug, episode_id, version, declared_size):
     raw = f'{slug}\0{episode_id}\0{version}\0{declared_size}'.encode('utf-8')
     return '"' + hashlib.sha256(raw).hexdigest()[:32] + '"'
-
-
 
 
 def canonical_identity(storage, db, slug, episode_id, episode=None,
@@ -292,8 +272,6 @@ def canonical_identity(storage, db, slug, episode_id, episode=None,
     }
 
 
-
-
 def parse_range_header(range_header, total):
     if not range_header or not isinstance(total, int) or total <= 0:
         return None
@@ -324,16 +302,12 @@ def parse_range_header(range_header, total):
         raise RangeNotSatisfiable() from exc
 
 
-
-
 def _manifest_path_for(original_path):
     """The episode's stream manifest path, from the retained-original path."""
     from pathlib import Path
     original_path = Path(original_path)
     eid = original_path.name.replace('-original.mp3', '')
     return original_path.parent / f'{eid}-stream.json'
-
-
 
 
 def _read_manifest(manifest_path):
@@ -344,8 +318,6 @@ def _read_manifest(manifest_path):
         return {}
 
 
-
-
 def _write_manifest(manifest_path, payload):
     tmp = os.fspath(manifest_path) + '.tmp'
     with open(tmp, 'w') as f:
@@ -353,16 +325,11 @@ def _write_manifest(manifest_path, payload):
     os.replace(tmp, manifest_path)
 
 
-@contextmanager
-
-
 def _update_manifest(manifest_path, **kw):
     with _manifest_lock(manifest_path):
         payload = _read_manifest(manifest_path)
         payload.update(kw)
         _write_manifest(manifest_path, payload)
-
-
 
 
 @contextmanager
@@ -383,8 +350,6 @@ def _manifest_lock(manifest_path):
         os.close(fd)
 
 
-
-
 def _ape_block(tag_size, item_count, flags):
     return (APE_SIGNATURE + APE_VERSION.to_bytes(4, 'little')
             + int(tag_size).to_bytes(4, 'little')
@@ -392,15 +357,11 @@ def _ape_block(tag_size, item_count, flags):
             + int(flags).to_bytes(4, 'little') + bytes(8))
 
 
-
-
 def _write_zeros(f, count):
     while count > 0:
         chunk = min(count, len(ZERO_BLOCK))
         f.write(ZERO_BLOCK[:chunk])
         count -= chunk
-
-
 
 
 def _ape_tag_parts(remaining):
@@ -411,8 +372,6 @@ def _ape_tag_parts(remaining):
     footer = _ape_block(body_size, 1, 0x80000000)
     padding = body_size - MIN_TAG_BYTES - len(item)
     return header, item, padding, footer
-
-
 
 
 def pad_stream_file(path, declared_size):
@@ -436,12 +395,8 @@ def pad_stream_file(path, declared_size):
     return os.path.getsize(path)
 
 
-
-
 def _ffmpeg(*args):
     tracked_run(['ffmpeg', '-y', '-v', 'error', *args], check=True)
-
-
 
 
 def _ffprobe_duration(path):
@@ -452,8 +407,6 @@ def _ffprobe_duration(path):
         return float(out.stdout.strip())
     except (ValueError, TypeError):
         return None
-
-
 
 
 def _episode_timestamp(episode):
@@ -471,8 +424,6 @@ def _episode_timestamp(episode):
     return None
 
 
-
-
 def declared_size_cap_bytes():
     try:
         from transcriber.settings import _max_download_mb
@@ -481,8 +432,6 @@ def declared_size_cap_bytes():
         configured = 1024 * 1024 * 1024
     return min(DECLARED_SIZE_HARD_CAP_BYTES,
                max(DECLARED_SIZE_MIN_CAP_BYTES, configured))
-
-
 
 
 def declared_size_from_hints(duration, source_length, bitrate, max_bytes=None):
@@ -519,6 +468,13 @@ def declared_size_from_hints(duration, source_length, bitrate, max_bytes=None):
     return min(total, cap)
 
 
+def _part_path(original_path):
+    return original_path.with_suffix('.part.mp3')
+
+
+def _source_audio(original_path):
+    """The completed original if it exists now, else the partial download."""
+    return original_path if original_path.exists() else _part_path(original_path)
 
 
 def _encode_piece(original_path, start, end, dest, bitrate):
@@ -528,15 +484,11 @@ def _encode_piece(original_path, start, end, dest, bitrate):
             '-id3v2_version', '0', dest)
 
 
-
-
 def _clip_segments(segments, start, end):
     """Segments fully inside [start, end): drops lookahead duplicates so the
     persisted transcript covers the episode exactly once."""
     return [dict(s) for s in segments
             if s['start'] >= start - 0.5 and s['end'] <= end + 0.5]
-
-
 
 
 def plan_keeps(cuts, chunk_len, min_cut=MIN_CUT_SECONDS, min_keep=MIN_KEEP_SECONDS):
@@ -563,8 +515,6 @@ def plan_keeps(cuts, chunk_len, min_cut=MIN_CUT_SECONDS, min_keep=MIN_KEEP_SECON
     if chunk_len - cur >= min_keep:
         keeps.append((cur, chunk_len))
     return keeps
-
-
 
 
 def _download_progressive(slug, episode_id, episode_url, final_path, done,
@@ -621,15 +571,8 @@ def _download_progressive(slug, episode_id, episode_url, final_path, done,
         done.set()
 
 
-
-
 class _ParallelTranscriber:
-    """All-chunk transcription against the remote Whisper API.
-
-    Each span is sliced and transcribed concurrently (bounded by the pool
-    size); the Whisper API serves 8 workers, so an episode's chunks clear in
-    a couple of rounds instead of a sequential crawl.
-    """
+    """Slices spans of the source audio and transcribes them concurrently."""
 
     def __init__(self, transcriber, slug, episode_id, original_path, workers=8):
         import concurrent.futures
@@ -641,7 +584,8 @@ class _ParallelTranscriber:
 
     def _slice(self, pos, span_end):
         chunk_path = self._original_path.parent / f'{self._episode_id}-stream-chunk-{int(pos)}.mp3'
-        _ffmpeg('-ss', str(pos), '-t', str(span_end - pos), '-i', self._original_path,
+        _ffmpeg('-ss', str(pos), '-t', str(span_end - pos),
+                '-i', _source_audio(self._original_path),
                 '-vn', '-ac', '1', '-ar', str(STREAM_SAMPLE_RATE),
                 '-b:a', '96k', str(chunk_path))
         return chunk_path
@@ -649,25 +593,7 @@ class _ParallelTranscriber:
     def _run(self, pos, span_end):
         chunk_path = self._slice(pos, span_end)
         try:
-            try:
-                segments = self._transcriber.transcribe(str(chunk_path)) or []
-            except Exception as e:
-                # Tunnel/API outage: keep the stream alive on the local model
-                # (lower accuracy beats a dead player). A short API timeout so
-                # the fallback engages in minutes, not the default 20.
-                from transcriber import settings as tsettings
-                logger.warning(f"[{self._slug}:{self._episode_id}] Whisper API unavailable "
-                               f"({e}); falling back to local transcription for this chunk")
-                local_settings = dict(tsettings._get_whisper_settings())
-                local_settings['backend'] = 'local'
-                local_settings['api_timeout'] = 90
-                try:
-                    segments = self._transcriber.transcribe(
-                        str(chunk_path), whisper_settings=local_settings) or []
-                except Exception as e2:
-                    logger.error(f"[{self._slug}:{self._episode_id}] Local fallback "
-                                 f"transcription failed: {e2}")
-                    segments = []
+            segments = self._transcriber.transcribe(str(chunk_path)) or []
         finally:
             try:
                 os.remove(str(chunk_path))
@@ -679,7 +605,7 @@ class _ParallelTranscriber:
         return pos, segments
 
     def submit_transcription(self, pos, span_end):
-        """Queue one span: slice + transcribe (+ local fallback)."""
+        """Queue one span: slice + transcribe."""
         return self._pool.submit(self._run, pos, span_end)
 
     def transcribe_all(self, spans, on_progress=None):
@@ -947,7 +873,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
         # The download writes to a temporary name and renames at the end: a
         # killed run must not leave a partial file that reads as complete.
         original_path = storage.get_original_path(slug, episode_id)
-        download_path = original_path.with_suffix('.part.mp3')
+        download_path = _part_path(original_path)
         original_path.parent.mkdir(parents=True, exist_ok=True)
         chunk_len = max(30.0, float(_tunable(db, 'stream_chunk_seconds')
                                     or STREAM_CHUNK_SECONDS_DEFAULT))
@@ -986,12 +912,11 @@ def run_streaming_episode(db, storage, transcriber, detector,
                 probed = _ffprobe_duration(original_path)
                 if probed and probed > 1.0:
                     duration_hint = duration_hint or probed
-            size_source = (download_path if download_path.exists()
-                           else original_path if original_path.exists() else None)
             identity = canonical_identity(
                 storage, db, slug, episode_id, episode=episode_row,
                 duration_hint=duration_hint,
-                source_length=(size_source.stat().st_size if size_source else None))
+                source_length=(original_path.stat().st_size
+                               if original_path.exists() else None))
             declared_size = identity.get('declared_size')
         else:
             declared_size = manifest.get('declared_size')
@@ -1020,33 +945,34 @@ def run_streaming_episode(db, storage, transcriber, detector,
                 return 0.0 if (state and state['listeners']) else None
             return state['max_off'] * 8.0 / max(bps, 1)
 
-        def _wait_for_listeners(next_start):
-            """Hold processing until the furthest listener is within the cap.
+        def _listeners_ok(next_start):
+            """Whether the furthest listener is within the cap of ``next_start``.
 
             A paused player keeps its connection open without reading, so
             listening is judged from bytes read and connections made: any
             LISTENER_ABANDON_SECONDS window with neither stops the run and
             the episode goes to the normal queue.
             """
-            while True:
-                _check_cancel()
-                state = _furthest_listener(slug, episode_id)
-                stamps = [t for t in ((state or {}).get('last_connect'),
-                                      (state or {}).get('last_read'),
-                                      (state or {}).get('last_disconnect'))
-                          if t is not None]
-                last_activity = max(stamps) if stamps else run_started
-                if time.monotonic() - last_activity > LISTENER_ABANDON_SECONDS:
-                    raise RunAbandoned()
-                listener_s = _listener_seconds()
-                if listener_s is None or next_start - listener_s <= LISTENER_AHEAD_SECONDS:
-                    return
+            _check_cancel()
+            state = _furthest_listener(slug, episode_id)
+            stamps = [t for t in ((state or {}).get('last_connect'),
+                                  (state or {}).get('last_read'),
+                                  (state or {}).get('last_disconnect'))
+                      if t is not None]
+            last_activity = max(stamps) if stamps else run_started
+            if time.monotonic() - last_activity > LISTENER_ABANDON_SECONDS:
+                raise RunAbandoned()
+            listener_s = _listener_seconds()
+            return listener_s is None or next_start - listener_s <= LISTENER_AHEAD_SECONDS
+
+        def _wait_for_listeners(next_start):
+            while not _listeners_ok(next_start):
                 time.sleep(1.0)
 
         def _wait_for_audio(needed):
             """Block until the growing download holds ``needed`` seconds."""
-            source = download_path if download_path.exists() else original_path
-            while not download_done.is_set() and not _partial_audio_ready(source, needed):
+            while (not download_done.is_set()
+                   and not _partial_audio_ready(_source_audio(original_path), needed)):
                 if download_error:
                     raise RuntimeError(f'audio download failed: {download_error[0]}')
                 _check_cancel()
@@ -1068,7 +994,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
             fully downloaded and covered, or holds no measurable audio.
             """
             nonlocal duration
-            source = original_path if download_done.is_set() else download_path
+            source = _source_audio(original_path)
             if not source.exists():
                 return False
             probed = _ffprobe_duration(source)
@@ -1094,6 +1020,15 @@ def run_streaming_episode(db, storage, transcriber, detector,
         ads_removed, ad_seconds = 0, 0.0
         part_index = len(done_chunks)
 
+        def _launch(i, chunk_end_i, span_end_i):
+            pos_i = spans[i][0]
+            if pos_i not in trans_futs:
+                trans_futs[pos_i] = pipeline.submit_transcription(pos_i, span_end_i)
+                detect_futs[pos_i] = detect_pool.submit(
+                    _detect_chunk, slug, episode_id, detector, podcast_name,
+                    episode_title, episode_description,
+                    pos_i, chunk_end_i, trans_futs[pos_i])
+
         index = 0
         while True:
             _check_cancel()
@@ -1104,6 +1039,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
                 ads_removed += chunk.get('ads_removed', 0)
                 ad_seconds += chunk.get('ads_seconds', 0.0)
                 all_segments.extend(chunk.get('segments', []))
+                carry_cuts = [(a, b) for a, b in chunk.get('cuts', [])
+                              if b > chunk['chunk_end']]
                 index += 1
                 continue
             if not _extend_spans_to(index + 1):
@@ -1120,52 +1057,50 @@ def run_streaming_episode(db, storage, transcriber, detector,
                     chunk_end = min(chunk_end, duration)
                     span_end = min(span_end, duration)
 
-            if pos not in trans_futs:
-                trans_futs[pos] = pipeline.submit_transcription(pos, span_end)
-                detect_futs[pos] = detect_pool.submit(
-                    _detect_chunk, slug, episode_id, detector, podcast_name,
-                    episode_title, episode_description,
-                    pos, chunk_end, trans_futs[pos])
+            _launch(index, chunk_end, span_end)
+            # Start the next chunk early when its audio is ready and listeners
+            # allow; nothing here waits on it.
+            _extend_spans_to(index + 2)
+            if index + 1 < len(spans):
+                next_pos, next_span_end, next_chunk_end = spans[index + 1]
+                if (next_pos not in trans_futs and not download_error
+                        and _listeners_ok(next_pos)
+                        and (download_done.is_set() or _partial_audio_ready(
+                            _source_audio(original_path), next_span_end))):
+                    _launch(index + 1, next_chunk_end, next_span_end)
+
             detection = detect_futs[pos].result()
             segments = detection['segments']
             all_segments.extend(_clip_segments(segments, pos, chunk_end))
 
-            # Hold-back: a cut crossing the boundary is only known once the
-            # next chunk's detection has run, so chunk i emits after
-            # detection i+1 resolves. The two detections' cuts merge across
-            # the boundary before the chunk's keeps are planned.
+            # The detection window already reaches past chunk_end, so the chunk
+            # emits on its own result; a cut running past it is carried forward.
             ads_in = detection['ads'] + [
                 {'start': a, 'end': b, 'confidence': 1.0} for a, b in carry_cuts]
-            _extend_spans_to(index + 2)
-            if index + 1 < len(spans):
-                next_pos, next_span_end, next_chunk_end = spans[index + 1]
-                _wait_for_listeners(next_pos)
-                _wait_for_audio(next_span_end)
-                if next_pos not in trans_futs:
-                    trans_futs[next_pos] = pipeline.submit_transcription(next_pos, next_span_end)
-                    detect_futs[next_pos] = detect_pool.submit(
-                        _detect_chunk, slug, episode_id, detector, podcast_name,
-                        episode_title, episode_description,
-                        next_pos, next_chunk_end, trans_futs[next_pos])
-                ads_in = list(ads_in) + [
-                    ad for ad in detect_futs[next_pos].result()['ads']
-                    if float(ad.get('start', 0.0)) < chunk_end]
 
             rel_cuts = _merge_spans(
                 (float(a.get('start', 0.0)), float(a.get('end', 0.0)))
                 for a in ads_in)
+            counted_before = [(a, b) for a, b in carry_cuts if (b - a) >= MIN_CUT_SECONDS]
             carry_cuts = [(a, b) for a, b in rel_cuts if b > chunk_end]
+            # Long cuts only: a boundary-clipped tail may be shorter than MIN_CUT_SECONDS.
             keeps = plan_keeps(
                 [(max(0.0, a - pos), min(b, chunk_end) - pos)
-                 for a, b in rel_cuts if b > pos and a < chunk_end],
-                chunk_end - pos)
+                 for a, b in rel_cuts
+                 if b > pos and a < chunk_end and (b - a) >= MIN_CUT_SECONDS],
+                chunk_end - pos, min_cut=0.0)
 
-            chunk_ads = sum(1 for a, b in rel_cuts if (b - a) >= MIN_CUT_SECONDS)
+            # An ad counts in the chunk where it starts, not where it is carried.
+            chunk_ads = sum(
+                1 for a, b in rel_cuts
+                if (b - a) >= MIN_CUT_SECONDS
+                and not any(ca < b and cb > a for ca, cb in counted_before))
             emitted = 0.0
             for a, b in keeps:
                 part_path = original_path.parent / f'{episode_id}-stream-part-{part_index}.mp3'
                 part_index += 1
-                _encode_piece(original_path, pos + a, pos + b, str(part_path), bitrate)
+                _encode_piece(_source_audio(original_path), pos + a, pos + b,
+                              str(part_path), bitrate)
                 with open(out_path, 'ab') as f, open(part_path, 'rb') as part:
                     shutil.copyfileobj(part, f, 65536)
                 os.remove(str(part_path))
@@ -1247,6 +1182,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
         if pipeline is not None:
             pipeline.close()
         drop_listeners(slug, episode_id)
+
 
 def stream_pending(storage, db, slug, episode_id) -> bool:
     """Whether a streaming run is active or queued for this episode.
@@ -1336,6 +1272,7 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
             time.sleep(0.4)
     finally:
         listener_disconnected(slug, episode_id)
+
 
 def list_streams(db, storage):
     """All streaming runs (active and completed) for the Streaming tab.
