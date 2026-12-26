@@ -623,58 +623,40 @@ def _validate_listening(section):
     kept, skipped = [], []
     for index, item in enumerate(progress):
         try:
-            kept.append({**listening_sync.validate_progress_item(item), 'deviceId': _listening_device(item)})
+            kept.append({**listening_sync.validate_progress_item(item),
+                         'deviceId': listening_sync.validate_device_id(item.get('deviceId'))})
         except ValueError:
             skipped.append(f'listening.progress[{index}]')
     up_next = None
     if section.get('upNext') is not None:
         try:
             up_next = {**listening_sync.validate_up_next(section['upNext']),
-                       'deviceId': _listening_device(section['upNext'])}
+                       'deviceId': listening_sync.validate_device_id(section['upNext'].get('deviceId'))}
         except ValueError:
             skipped.append('listening.upNext')
     return {'progress': kept, 'upNext': up_next}, skipped
 
 
-def _listening_device(item):
-    device_id = item.get('deviceId')
-    if not isinstance(device_id, str) or not 1 <= len(device_id) <= listening_sync.MAX_DEVICE_ID_CHARS:
-        raise ValueError('deviceId is invalid')
-    return device_id
-
-
 def _resolve_listening(db, conn, listening):
-    """Split validated entries into those the destination has and labels for the ones it lacks."""
-    progress, skipped = [], []
-    for index, item in enumerate(listening['progress']):
-        ref, _ = db.listening_resolve(conn, item['slug'], item['episodeId'])
-        if ref is None:
-            skipped.append(f'listening.progress[{index}]')
-        else:
-            progress.append((ref, item))
-    up_next = None
-    if listening['upNext'] is not None:
-        entries = []
-        for item in listening['upNext']['items']:
-            ref, _ = db.listening_resolve(conn, item['slug'], item['episodeId'])
-            if ref is None:
-                skipped.append('listening.upNext.items')
-            else:
-                entries.append((ref['podcast_id'], item['episodeId']))
-        up_next = (listening['upNext'], entries)
-    return progress, up_next, skipped
+    """Return the progress rows and Up next entries the destination has, and labels for what it lacks."""
+    skipped = []
+    resolved = listening_sync.resolve_items(
+        db, conn, listening['progress'], lambda index, _item, _reason: skipped.append(f'listening.progress[{index}]'))
+    rows = [listening_sync.progress_row(item, podcast_id, device_id=item['deviceId'], changed_at=item['changedAt'],
+                                        processed_version=item['processedVersion'])
+            for item, podcast_id, _ in resolved]
+    up_next = listening['upNext']
+    entries = None if up_next is None else listening_sync.up_next_entries(
+        db, conn, up_next['items'], lambda *_: skipped.append('listening.upNext.items'))
+    return rows, entries, skipped
 
 
 def _apply_listening(db, conn, listening):
-    progress, up_next, _ = _resolve_listening(db, conn, listening)
-    for ref, item in progress:
-        db.listening_apply_progress(
-            conn, ref['podcast_id'], item['episodeId'], device_id=item['deviceId'],
-            changed_at=item['changedAt'], position=item['positionSeconds'], duration=item['durationSeconds'],
-            played=item['played'], processed_version=item['processedVersion'])
-    if up_next is not None:
-        section, entries = up_next
-        db.listening_replace_up_next(conn, entries, device_id=section['deviceId'], changed_at=section['changedAt'])
+    rows, entries, _ = _resolve_listening(db, conn, listening)
+    db.listening_apply_many(conn, rows)
+    if entries is not None:
+        up_next = listening['upNext']
+        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next['changedAt'])
 
 
 def _translate_retired_settings(settings):

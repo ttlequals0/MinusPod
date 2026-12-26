@@ -36,6 +36,7 @@ _EMPTIED = (
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
     'community_sponsors', 'listening_progress', 'listening_up_next',
+    'listening_up_next_state',
 )
 
 # Dropped before export; startup recreates them.

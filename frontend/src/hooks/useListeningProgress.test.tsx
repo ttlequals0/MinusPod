@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { useRef } from 'react';
-import { ApiError } from '../api/client';
 import type { ListeningProgress } from '../api/types';
 import { DEVICE_ID_KEY, getDeviceId, resumePosition, SAVE_INTERVAL_MS, useListeningProgress } from './useListeningProgress';
 
-const { mockGet, mockSync, demo } = vi.hoisted(() => ({ mockGet: vi.fn(), mockSync: vi.fn(), demo: { on: false } }));
+const { mockSync, demo } = vi.hoisted(() => ({ mockSync: vi.fn(), demo: { on: false } }));
 vi.mock('../api/listening', () => ({
-  getEpisodeListening: (...a: unknown[]) => mockGet(...a),
   syncListening: (...a: unknown[]) => mockSync(...a),
 }));
 vi.mock('../demo/flag', () => ({ get IS_DEMO() { return demo.on; } }));
@@ -33,6 +31,17 @@ describe('resumePosition', () => {
 
 describe('getDeviceId', () => {
   beforeEach(() => localStorage.clear());
+  it('still makes and keeps an id where randomUUID is missing (plain HTTP)', () => {
+    vi.stubGlobal('crypto', {});
+    try {
+      const first = getDeviceId();
+      expect(first).toMatch(/^[0-9a-f]{16}$/);
+      expect(localStorage.getItem(DEVICE_ID_KEY)).toBe(first);
+      expect(getDeviceId()).toBe(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('creates an id once and keeps it', () => {
     const first = getDeviceId();
     expect(first.length).toBeGreaterThan(0);
@@ -56,9 +65,9 @@ function makeAudio() {
   return audio;
 }
 
-function Harness({ audio }: { audio: HTMLAudioElement }) {
+function Harness({ audio, stored = null }: { audio: HTMLAudioElement; stored?: ListeningProgress | null }) {
   const ref = useRef<HTMLAudioElement | null>(audio);
-  useListeningProgress(ref, { slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6' });
+  useListeningProgress(ref, { slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', stored });
   return null;
 }
 
@@ -69,22 +78,19 @@ const pause = (audio: HTMLAudioElement) => act(() => { paused = true; audio.disp
 beforeEach(() => {
   time = 0; paused = true; ended = false; demo.on = false;
   localStorage.clear();
-  mockGet.mockReset();
   mockSync.mockReset();
-  mockSync.mockResolvedValue({ cursor: 3, serverTime: 1, hasMore: false, progress: [] });
+  mockSync.mockResolvedValue({ cursor: 0, serverTime: 1, skipped: [] });
 });
 afterEach(() => vi.useRealTimers());
 
 describe('useListeningProgress', () => {
   it('resumes at the stored position', async () => {
-    mockGet.mockResolvedValue(entry());
-    render(<Harness audio={makeAudio()} />);
+    render(<Harness audio={makeAudio()} stored={entry()} />);
     await flush();
     expect(time).toBe(120);
   });
 
-  it('starts at 0 when nothing is stored (404)', async () => {
-    mockGet.mockRejectedValue(new ApiError('none', 404));
+  it('starts at 0 when nothing is stored', async () => {
     render(<Harness audio={makeAudio()} />);
     await flush();
     expect(time).toBe(0);
@@ -92,22 +98,33 @@ describe('useListeningProgress', () => {
   });
 
   it.each([[{ played: true }], [{ positionSeconds: 580 }]])('does not resume %j', async (over) => {
-    mockGet.mockResolvedValue(entry(over));
-    render(<Harness audio={makeAudio()} />);
+    render(<Harness audio={makeAudio()} stored={entry(over)} />);
     await flush();
     expect(time).toBe(0);
   });
 
   it('does not move playback the user already moved', async () => {
-    mockGet.mockResolvedValue(entry());
     time = 45;
-    render(<Harness audio={makeAudio()} />);
+    render(<Harness audio={makeAudio()} stored={entry()} />);
     await flush();
     expect(time).toBe(45);
   });
 
+  it('prefers what this device just saved over an older stored entry', async () => {
+    const audio = makeAudio();
+    const first = render(<Harness audio={audio} stored={entry({ changedAt: 1 })} />);
+    await flush();
+    play(audio);
+    time = 200;
+    pause(audio);
+    first.unmount();
+    time = 0;
+    render(<Harness audio={makeAudio()} stored={entry({ changedAt: 1 })} />);
+    await flush();
+    expect(time).toBe(200);
+  });
+
   it('saves on pause with the device id and corrected-clock inputs', async () => {
-    mockGet.mockResolvedValue(null);
     const audio = makeAudio();
     render(<Harness audio={audio} />);
     await flush();
@@ -117,7 +134,7 @@ describe('useListeningProgress', () => {
     expect(mockSync).toHaveBeenCalledTimes(1);
     const [body, keepalive] = mockSync.mock.calls[0];
     expect(keepalive).toBe(false);
-    expect(body).toMatchObject({ deviceId: getDeviceId(), since: 0 });
+    expect(body).toMatchObject({ deviceId: getDeviceId(), since: 0, pull: false });
     expect(body.progress[0]).toMatchObject({
       slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', positionSeconds: 61, played: false, durationSeconds: 600,
     });
@@ -125,7 +142,6 @@ describe('useListeningProgress', () => {
 
   it('saves every 30 seconds while playing', async () => {
     vi.useFakeTimers();
-    mockGet.mockResolvedValue(null);
     const audio = makeAudio();
     render(<Harness audio={audio} />);
     await flush();
@@ -135,7 +151,7 @@ describe('useListeningProgress', () => {
     time = 40;
     act(() => { vi.advanceTimersByTime(SAVE_INTERVAL_MS); });
     expect(mockSync).toHaveBeenCalledTimes(2);
-    expect(mockSync.mock.calls[1][0].since).toBe(3);
+    expect(mockSync.mock.calls[1][0].since).toBe(0);
     time = 41;
     pause(audio);
     act(() => { vi.advanceTimersByTime(SAVE_INTERVAL_MS * 3); });
@@ -143,7 +159,6 @@ describe('useListeningProgress', () => {
   });
 
   it('marks played at the end, once', async () => {
-    mockGet.mockResolvedValue(null);
     const audio = makeAudio();
     render(<Harness audio={audio} />);
     await flush();
@@ -157,7 +172,6 @@ describe('useListeningProgress', () => {
   });
 
   it('saves with keepalive when the page is hidden or unloads', async () => {
-    mockGet.mockResolvedValue(null);
     const audio = makeAudio();
     render(<Harness audio={audio} />);
     await flush();
@@ -168,8 +182,7 @@ describe('useListeningProgress', () => {
   });
 
   it('saves nothing before playback starts, so a visit cannot overwrite the stored position', async () => {
-    mockGet.mockResolvedValue(entry());
-    const { unmount } = render(<Harness audio={makeAudio()} />);
+    const { unmount } = render(<Harness audio={makeAudio()} stored={entry()} />);
     await flush();
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     unmount();
@@ -183,7 +196,6 @@ describe('useListeningProgress', () => {
     await flush();
     play(audio);
     pause(audio);
-    expect(mockGet).not.toHaveBeenCalled();
     expect(mockSync).not.toHaveBeenCalled();
   });
 });

@@ -1,12 +1,10 @@
 """Listening progress and the Up next list that playback clients sync through the API."""
-import json
-
-from utils.time import utc_now_iso
+from itertools import chain
 
 SEQ_KEY = 'listening_seq'
-UP_NEXT_META_KEY = 'listening_up_next_meta'
 SERVER_DEVICE = 'server'
 TOMBSTONE_RETENTION_MS = 90 * 24 * 3600 * 1000
+CHUNK = 400  # pairs per IN list, two variables each
 
 _ENTRY_SQL = (
     "SELECT p.slug, lp.episode_id, lp.position_seconds, lp.duration_seconds, lp.played, "
@@ -34,6 +32,15 @@ def _entry(row) -> dict:
     }
 
 
+def _chunks(items: list):
+    for start in range(0, len(items), CHUNK):
+        yield items[start:start + CHUNK]
+
+
+def _pairs_sql(count: int) -> str:
+    return ', '.join(['(?, ?)'] * count)
+
+
 class ListeningMixin:
     """Primitives take the caller's connection so one request commits or rolls back as a whole."""
 
@@ -43,87 +50,106 @@ class ListeningMixin:
         return int(row['value']) if row else 0
 
     @staticmethod
-    def _listening_next_seq(conn) -> int:
-        now = utc_now_iso()
-        conn.execute(
-            "INSERT INTO settings (key, value, is_default, updated_at) VALUES (?, '1', 0, ?) "
-            "ON CONFLICT(key) DO UPDATE SET is_default = 0, updated_at = excluded.updated_at, "
-            "value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)", (SEQ_KEY, now))
-        return ListeningMixin.listening_seq(conn)
-
-    @staticmethod
-    def listening_up_next_meta(conn) -> dict:
-        row = conn.execute("SELECT value FROM settings WHERE key = ?", (UP_NEXT_META_KEY,)).fetchone()
-        try:
-            meta = json.loads(row['value']) if row else {}
-        except ValueError:
-            meta = {}
-        return {'changedAt': 0, 'deviceId': '', 'seq': 0, **(meta if isinstance(meta, dict) else {})}
-
-    def _listening_set_up_next_meta(self, conn, changed_at: int, device_id: str) -> None:
-        meta = json.dumps({'changedAt': changed_at, 'deviceId': device_id,
-                           'seq': self._listening_next_seq(conn)}, separators=(',', ':'))
-        conn.execute(
-            "INSERT INTO settings (key, value, is_default, updated_at) VALUES (?, ?, 0, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, is_default = 0, "
-            "updated_at = excluded.updated_at", (UP_NEXT_META_KEY, meta, utc_now_iso()))
-
-    @staticmethod
-    def listening_resolve(conn, slug: str, episode_id: str) -> tuple[dict | None, str | None]:
-        """Return ({podcast_id, processed_version}, None) or (None, reason) for an unknown feed or episode."""
-        row = conn.execute(
-            "SELECT p.id AS podcast_id, e.episode_id AS found, e.processed_version "
-            "FROM podcasts p LEFT JOIN episodes e ON e.podcast_id = p.id AND e.episode_id = ? "
-            "WHERE p.slug = ?", (episode_id, slug)).fetchone()
+    def listening_up_next_state(conn) -> dict:
+        row = conn.execute("SELECT changed_at, device_id, seq FROM listening_up_next_state WHERE id = 1").fetchone()
         if row is None:
-            return None, 'unknown feed'
-        if row['found'] is None:
-            return None, 'unknown episode'
-        return {'podcast_id': row['podcast_id'], 'processed_version': row['processed_version']}, None
+            return {'changedAt': 0, 'deviceId': '', 'seq': 0}
+        return {'changedAt': row['changed_at'], 'deviceId': row['device_id'], 'seq': row['seq']}
 
-    def listening_apply_progress(self, conn, podcast_id: int, episode_id: str, *, device_id: str,
-                                 changed_at: int, position: float = 0.0, duration: float | None = None,
-                                 played: bool = False, processed_version: int | None = None,
-                                 deleted: bool = False) -> bool:
-        """Store the change when it is newest by (changed_at, device_id); False when it lost."""
-        current = conn.execute(
-            "SELECT changed_at, device_id FROM listening_progress WHERE podcast_id = ? AND episode_id = ?",
-            (podcast_id, episode_id)).fetchone()
-        if current and (changed_at, device_id) < (current['changed_at'], current['device_id']):
-            return False
-        if deleted:
-            position, duration, played, processed_version = 0.0, None, False, None
+    def _listening_set_up_next_state(self, conn, changed_at: int, device_id: str) -> None:
+        seq = self.add_setting_int(conn, SEQ_KEY)
         conn.execute(
+            "INSERT INTO listening_up_next_state (id, changed_at, device_id, seq) VALUES (1, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET changed_at = excluded.changed_at, device_id = excluded.device_id, "
+            "seq = excluded.seq", (changed_at, device_id, seq))
+
+    @staticmethod
+    def listening_resolve_many(conn, pairs) -> dict[tuple[str, str], tuple[int, int | None]]:
+        """Map (slug, episode_id) to (podcast_id, processed_version) for the pairs the server has."""
+        found = {}
+        for chunk in _chunks(list(dict.fromkeys(pairs))):
+            rows = conn.execute(
+                "SELECT p.slug, e.episode_id, p.id AS podcast_id, e.processed_version "  # noqa: S608
+                "FROM podcasts p JOIN episodes e ON e.podcast_id = p.id "
+                f"WHERE (p.slug, e.episode_id) IN (VALUES {_pairs_sql(len(chunk))})",
+                list(chain.from_iterable(chunk))).fetchall()
+            found.update({(r['slug'], r['episode_id']): (r['podcast_id'], r['processed_version']) for r in rows})
+        return found
+
+    @staticmethod
+    def listening_known_slugs(conn, slugs) -> set[str]:
+        """The slugs of these that name a feed."""
+        slugs = list(slugs)
+        known = set()
+        for start in range(0, len(slugs), 2 * CHUNK):
+            chunk = slugs[start:start + 2 * CHUNK]
+            rows = conn.execute(
+                f"SELECT slug FROM podcasts WHERE slug IN ({', '.join('?' * len(chunk))})", chunk)  # noqa: S608
+            known.update(r['slug'] for r in rows)
+        return known
+
+    def listening_apply_many(self, conn, rows: list[dict]) -> int:
+        """Store each change that is newest by (changed_at, device_id), in order; return how many were stored."""
+        keys = list(dict.fromkeys((r['podcast_id'], r['episode_id']) for r in rows))
+        newest = {}
+        for chunk in _chunks(keys):
+            found = conn.execute(
+                "SELECT lp.podcast_id, lp.episode_id, lp.changed_at, lp.device_id "  # noqa: S608
+                f"FROM (VALUES {_pairs_sql(len(chunk))}) AS k JOIN listening_progress lp "
+                "ON lp.podcast_id = k.column1 AND lp.episode_id = k.column2",
+                list(chain.from_iterable(chunk)))
+            newest.update({(r['podcast_id'], r['episode_id']): (r['changed_at'], r['device_id']) for r in found})
+        winners = []
+        for row in rows:
+            key, stamp = (row['podcast_id'], row['episode_id']), (row['changed_at'], row['device_id'])
+            if key in newest and stamp < newest[key]:
+                continue
+            newest[key] = stamp
+            winners.append(row)
+        if not winners:
+            return 0
+        base = self.add_setting_int(conn, SEQ_KEY, len(winners)) - len(winners)
+        conn.executemany(
             "INSERT INTO listening_progress (podcast_id, episode_id, position_seconds, duration_seconds, "
             "played, processed_version, changed_at, device_id, seq, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET position_seconds = excluded.position_seconds, "
             "duration_seconds = excluded.duration_seconds, played = excluded.played, "
             "processed_version = excluded.processed_version, changed_at = excluded.changed_at, "
             "device_id = excluded.device_id, seq = excluded.seq, deleted = excluded.deleted",
-            (podcast_id, episode_id, position, duration, int(played), processed_version, changed_at,
-             device_id, self._listening_next_seq(conn), int(deleted)))
-        return True
+            [self._listening_row_values(row, base + number) for number, row in enumerate(winners, 1)])
+        return len(winners)
+
+    @staticmethod
+    def _listening_row_values(row: dict, seq: int) -> tuple:
+        if row['deleted']:
+            state = (0.0, None, 0, None)
+        else:
+            state = (row['position'], row['duration'], int(row['played']), row['processed_version'])
+        return (row['podcast_id'], row['episode_id'], *state, row['changed_at'], row['device_id'], seq,
+                int(row['deleted']))
 
     def listening_replace_up_next(self, conn, entries: list[tuple[int, str]], *, device_id: str,
                                   changed_at: int) -> bool:
         """Replace the whole list when this change is newest; entries are (podcast_id, episode_id)."""
-        meta = self.listening_up_next_meta(conn)
-        if (changed_at, device_id) < (meta['changedAt'], meta['deviceId']):
+        state = self.listening_up_next_state(conn)
+        if (changed_at, device_id) < (state['changedAt'], state['deviceId']):
             return False
         conn.execute("DELETE FROM listening_up_next")
         conn.executemany(
             "INSERT INTO listening_up_next (position, podcast_id, episode_id) VALUES (?, ?, ?)",
             [(position, podcast_id, episode_id) for position, (podcast_id, episode_id) in enumerate(entries)])
-        self._listening_set_up_next_meta(conn, changed_at, device_id)
+        self._listening_set_up_next_state(conn, changed_at, device_id)
         return True
 
     @staticmethod
-    def listening_changes(conn, since: int, device_id: str, own_floor: int, limit: int) -> list[dict]:
-        """Entries with seq > since, oldest first, leaving out this device's writes newer than own_floor."""
+    def listening_changes(conn, since: int, device_id: str, own_floor: int, limit: int) -> tuple[list[dict], int | None, bool]:
+        """Return (entries, last seq, more due) for seq > since, leaving out this device's writes newer than own_floor."""
         rows = conn.execute(
             _ENTRY_SQL + "WHERE lp.seq > ? AND NOT (lp.device_id = ? AND lp.seq > ?) ORDER BY lp.seq LIMIT ?",
-            (since, device_id, own_floor, limit)).fetchall()
-        return [{**_entry(row), 'seq': row['seq']} for row in rows]
+            (since, device_id, own_floor, limit + 1)).fetchall()
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return [_entry(row) for row in rows], rows[-1]['seq'] if rows else None, more
 
     @staticmethod
     def listening_up_next_items(conn) -> list[dict]:
@@ -143,35 +169,32 @@ class ListeningMixin:
 
     def get_listening_up_next(self) -> dict:
         conn = self.get_connection()
-        return {'changedAt': self.listening_up_next_meta(conn)['changedAt'],
+        return {'changedAt': self.listening_up_next_state(conn)['changedAt'],
                 'items': self.listening_up_next_items(conn)}
 
     def listening_clear(self, now_ms: int, slug: str | None = None) -> int:
         """Tombstone stored progress (and empty Up next when no slug is given); return entries cleared."""
         with self.transaction(immediate=True) as conn:
-            where, args = ("AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (slug,)) if slug else ("", ())
-            rows = conn.execute(
-                f"SELECT podcast_id, episode_id FROM listening_progress WHERE deleted = 0 {where}",  # noqa: S608
-                args).fetchall()
-            for row in rows:
-                conn.execute(
-                    "UPDATE listening_progress SET position_seconds = 0, duration_seconds = NULL, played = 0, "
-                    "processed_version = NULL, changed_at = ?, device_id = ?, seq = ?, deleted = 1 "
-                    "WHERE podcast_id = ? AND episode_id = ?",
-                    (now_ms, SERVER_DEVICE, self._listening_next_seq(conn), row['podcast_id'], row['episode_id']))
-            cleared = len(rows)
+            live = conn.execute(
+                "SELECT podcast_id, episode_id, changed_at FROM listening_progress WHERE deleted = 0 "
+                "AND (? IS NULL OR podcast_id = (SELECT id FROM podcasts WHERE slug = ?))", (slug, slug)).fetchall()
+            # One ms past the stored change, so the server's clear always wins the newest-wins rule.
+            self.listening_apply_many(conn, [
+                {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
+                 'changed_at': max(now_ms, r['changed_at'] + 1), 'deleted': True} for r in live])
             if slug is None and conn.execute("SELECT 1 FROM listening_up_next LIMIT 1").fetchone():
-                conn.execute("DELETE FROM listening_up_next")
-                self._listening_set_up_next_meta(conn, now_ms, SERVER_DEVICE)
-        return cleared
+                at = max(now_ms, self.listening_up_next_state(conn)['changedAt'] + 1)
+                self.listening_replace_up_next(conn, [], device_id=SERVER_DEVICE, changed_at=at)
+        return len(live)
 
     def listening_forget_podcast(self, conn, slug: str, now_ms: int) -> None:
         """Drop a deleted feed's progress and Up next entries; the list's seq moves when it changed."""
-        owner = "(SELECT id FROM podcasts WHERE slug = ?)"
-        conn.execute(f"DELETE FROM listening_progress WHERE podcast_id = {owner}", (slug,))  # noqa: S608
-        cursor = conn.execute(f"DELETE FROM listening_up_next WHERE podcast_id = {owner}", (slug,))  # noqa: S608
-        if cursor.rowcount > 0:
-            self._listening_set_up_next_meta(conn, now_ms, SERVER_DEVICE)
+        conn.execute("DELETE FROM listening_progress WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+                     (slug,))
+        removed = conn.execute("DELETE FROM listening_up_next WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+                               (slug,)).rowcount
+        if removed > 0:
+            self._listening_set_up_next_state(conn, now_ms, SERVER_DEVICE)
 
     def purge_listening_tombstones(self, now_ms: int) -> int:
         with self.transaction(immediate=True) as conn:
@@ -182,11 +205,11 @@ class ListeningMixin:
     def listening_export(self) -> dict:
         conn = self.get_connection()
         rows = conn.execute(_ENTRY_SQL + "WHERE lp.deleted = 0 ORDER BY lp.seq").fetchall()
-        meta = self.listening_up_next_meta(conn)
+        state = self.listening_up_next_state(conn)
         return {
             'progress': [{k: v for k, v in _entry(r).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
                          for r in rows],
-            'upNext': {'changedAt': meta['changedAt'], 'deviceId': meta['deviceId'],
+            'upNext': {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
                        'items': [{'slug': i['slug'], 'episodeId': i['episodeId']}
                                  for i in self.listening_up_next_items(conn)]},
         }

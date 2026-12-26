@@ -12310,7 +12310,8 @@ paths:
         the offset between server time and clientTime, and a corrected time in the future is clamped
         to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
         request is applied in one transaction. More than 500 due entries are returned in pages: call
-        again with the returned cursor while hasMore is true.
+        again with the returned cursor while hasMore is true. With pull set to false the changes are
+        applied and only cursor, serverTime and skipped come back.
       operationId: syncListening
       requestBody:
         required: true
@@ -17972,6 +17973,7 @@ components:
         deviceId: { type: string, minLength: 1, maxLength: 64 }
         clientTime: { type: integer, description: Device time in milliseconds since the epoch, used to correct the device clock. }
         since: { type: integer, minimum: 0, description: Cursor from the last response; omit or 0 on the first sync. }
+        pull: { type: boolean, default: true, description: When false, apply the changes and return only cursor, serverTime and skipped. The cursor is the since that was sent. }
         progress:
           type: array
           maxItems: 500
@@ -18019,11 +18021,11 @@ components:
           items: { $ref: '#/components/schemas/ListeningUpNextItem' }
     ListeningSyncResponse:
       type: object
-      required: [cursor, serverTime, hasMore, skipped, progress]
+      required: [cursor, serverTime, skipped]
       properties:
         cursor: { type: integer, description: Send as since on the next call. }
         serverTime: { type: integer, description: Server time in milliseconds. }
-        hasMore: { type: boolean, description: More entries are due; call again with the cursor. }
+        hasMore: { type: boolean, description: More entries are due; call again with the cursor. Absent when pull is false. }
         skipped:
           type: array
           items:
@@ -18035,7 +18037,7 @@ components:
               reason: { type: string, enum: [unknown feed, unknown episode] }
         progress:
           type: array
-          description: Entries changed since the cursor, leaving out this device's own writes in this request.
+          description: Entries changed since the cursor, leaving out this device's own writes in this request. Absent when pull is false.
           items: { $ref: '#/components/schemas/ListeningProgress' }
         upNext:
           description: Present only when the list changed since the cursor and this request did not write it.
@@ -21249,6 +21251,11 @@ components:
                 upstream (the publisher's transcript) or youtube_captions (YouTube
                 captions used in place of transcribing); null when there is none.
                 Episodes saved before youtube_captions existed report whisper.
+            listening:
+              oneOf:
+                - $ref: '#/components/schemas/ListeningProgress'
+                - type: 'null'
+              description: The listening progress stored for this episode, or null when none is stored.
             chaptersRegenerating:
               type: boolean
               description: A chapter regeneration started by regenerate-chapters is still running

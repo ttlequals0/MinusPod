@@ -3,6 +3,7 @@ import {
   ChevronDown, ChevronLeft, ChevronRight, Gauge, Pause, Play, RotateCcw, RotateCw, Scissors, Volume2, VolumeX,
 } from 'lucide-react';
 import { SKIP_BACK_SECONDS, SKIP_FORWARD_SECONDS, formatRate, useEpisodePlayer } from '../hooks/useEpisodePlayer';
+import { useListeningProgress, type ListeningTarget } from '../hooks/useListeningProgress';
 import { useOutsideClick } from '../hooks/useOutsideClick';
 import { formatElapsed, formatTimestamp } from '../utils/format';
 import { badgeBase, tint } from './badgeStyles';
@@ -14,7 +15,7 @@ import { DemoDisabled } from './DemoDisabled';
 interface EpisodePlayerProps {
   src: string | null;
   chaptersPath?: string;
-  listening?: { slug: string; episodeId: string };
+  listening?: ListeningTarget;
   timeSaved?: number;
   originalDuration?: number;
 }
@@ -38,7 +39,8 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
   const chapterMenuRef = useRef<HTMLDivElement>(null);
   const chapterTriggerRef = useRef<HTMLButtonElement>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
-  const p = useEpisodePlayer(audioRef, chaptersPath, src === null ? undefined : listening);
+  const p = useEpisodePlayer(audioRef, chaptersPath);
+  useListeningProgress(audioRef, src === null ? undefined : listening);
   const hasChapters = p.chapters.length > 0;
   const noAudio = src === null;
   const canSeek = !noAudio && p.duration > 0 && !p.error;

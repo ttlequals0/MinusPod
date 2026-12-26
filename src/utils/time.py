@@ -12,6 +12,11 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime(ISO_FORMAT)
 
 
+def now_ms() -> int:
+    """Current UTC time in milliseconds since the epoch."""
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
 def iso_after(delta: timedelta) -> str:
     """ISO 8601 UTC string for now plus `delta`."""
     return (datetime.now(timezone.utc) + delta).strftime(ISO_FORMAT)

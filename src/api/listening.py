@@ -1,14 +1,9 @@
 """Listening progress sync routes for playback clients: /listening/*."""
-import time
-
 from flask import request
 
 import listening_sync
 from api import api, error_response, get_database, json_response, limiter, log_request
-
-
-def _now_ms() -> int:
-    return int(time.time() * 1000)
+from utils.time import now_ms
 
 
 @api.route('/listening/sync', methods=['POST'])
@@ -19,7 +14,7 @@ def sync_listening():
         req = listening_sync.validate_request(request.get_json(silent=True))
     except ValueError as exc:
         return error_response(str(exc), 400)
-    return json_response(listening_sync.sync(get_database(), req, _now_ms()))
+    return json_response(listening_sync.sync(get_database(), req, now_ms()))
 
 
 @api.route('/feeds/<slug>/episodes/<episode_id>/listening', methods=['GET'])
@@ -45,4 +40,4 @@ def clear_listening():
     slug = request.args.get('slug')
     if slug and not db.get_podcast_by_slug(slug):
         return error_response('Feed not found', 404)
-    return json_response({'cleared': db.listening_clear(_now_ms(), slug or None)})
+    return json_response({'cleared': db.listening_clear(now_ms(), slug or None)})

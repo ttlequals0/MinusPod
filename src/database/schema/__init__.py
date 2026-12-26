@@ -290,6 +290,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'abs_pending_trims',
         'listening_progress',
         'listening_up_next',
+        'listening_up_next_state',
     )
 
     def _create_new_tables_only(self, conn):
@@ -301,8 +302,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
-        conn.execute(LISTENING_INDEX_SQL)
-        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL:
+        for statement in LISTENING_INDEX_SQL + PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL:
             conn.execute(statement)
 
         # Create indexes for processing_history

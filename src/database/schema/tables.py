@@ -592,7 +592,17 @@ TABLE_DDL['listening_up_next'] = """CREATE TABLE IF NOT EXISTS listening_up_next
     episode_id TEXT NOT NULL
 )"""
 
-LISTENING_INDEX_SQL = "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)"
+TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_up_next_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL
+)"""
+
+LISTENING_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_tombstones ON listening_progress(changed_at) WHERE deleted = 1",
+)
 
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
     id TEXT PRIMARY KEY CHECK(length(id) = 16),
@@ -1521,6 +1531,7 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['abs_pushed'] + """;
 """ + TABLE_DDL['abs_pending_trims'] + """;
 """ + TABLE_DDL['listening_progress'] + """;
-""" + LISTENING_INDEX_SQL + """;
+""" + ";\n".join(LISTENING_INDEX_SQL) + """;
 """ + TABLE_DDL['listening_up_next'] + """;
+""" + TABLE_DDL['listening_up_next_state'] + """;
 """

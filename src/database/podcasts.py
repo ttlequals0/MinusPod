@@ -1,7 +1,6 @@
 """Podcast CRUD mixin for MinusPod database."""
 import json
 import logging
-import time
 from datetime import datetime, timedelta, timezone
 
 from config import (
@@ -13,7 +12,7 @@ from database.error_text import redact_error
 from database.fingerprint_cleanup import delete_matches_for_podcast, delete_pattern_dependents_in
 from utils.constants import EpisodeStatus
 from utils.sql import chunked
-from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
+from utils.time import ISO_FORMAT, now_ms, parse_iso_utc, utc_now_iso
 from utils.validation import nullable_bool
 
 # The feed's network: the override, else the detected network. Writers store the override trimmed.
@@ -716,7 +715,7 @@ class PodcastMixin:
                 f"DELETE FROM {table} WHERE slug = ? AND EXISTS "  # noqa: S608
                 "(SELECT 1 FROM podcasts WHERE slug = ? AND abs_sync_excluded = 1)", (slug, slug))
 
-        self.listening_forget_podcast(conn, slug, int(time.time() * 1000))
+        self.listening_forget_podcast(conn, slug, now_ms())
 
         cursor = conn.execute(
             "DELETE FROM podcasts WHERE slug = ?", (slug,)

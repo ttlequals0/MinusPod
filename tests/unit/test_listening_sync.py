@@ -1,4 +1,6 @@
 """Listening progress tables and the sync merge: migration, cascade, ordering, clocks, paging, rollback."""
+from contextlib import contextmanager
+
 import pytest
 
 import listening_sync
@@ -39,10 +41,10 @@ def tables(db):
     return {r['name'] for r in db.get_connection().execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
-def test_fresh_database_has_both_tables_and_the_seq_index(db):
-    assert {'listening_progress', 'listening_up_next'} <= tables(db)
+def test_fresh_database_has_the_tables_and_indexes(db):
+    assert {'listening_progress', 'listening_up_next', 'listening_up_next_state'} <= tables(db)
     indexes = {r['name'] for r in db.get_connection().execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert 'idx_listening_progress_seq' in indexes
+    assert {'idx_listening_progress_seq', 'idx_listening_progress_tombstones'} <= indexes
 
 
 def test_migration_adds_tables_to_an_existing_database_and_keeps_data(tmp_path):
@@ -50,12 +52,14 @@ def test_migration_adds_tables_to_an_existing_database_and_keeps_data(tmp_path):
     old = Database(data_dir=str(tmp_path))
     old.create_podcast('example-podcast', 'https://example.com/a.xml', 'Example Podcast')
     conn = old.get_connection()
-    conn.execute('DROP TABLE listening_up_next')
-    conn.execute('DROP TABLE listening_progress')
+    for table in ('listening_up_next_state', 'listening_up_next', 'listening_progress'):
+        conn.execute(f'DROP TABLE {table}')
     conn.commit()
     Database._instance = None  # type: ignore[attr-defined]
     upgraded = Database(data_dir=str(tmp_path))
-    assert {'listening_progress', 'listening_up_next'} <= tables(upgraded)
+    assert {'listening_progress', 'listening_up_next', 'listening_up_next_state'} <= tables(upgraded)
+    names = {r['name'] for r in upgraded.get_connection().execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert 'idx_listening_progress_tombstones' in names
     assert upgraded.get_podcast_by_slug('example-podcast')
     Database._instance = None  # type: ignore[attr-defined]
 
@@ -83,7 +87,7 @@ def test_seq_strictly_increases_across_both_tables(db):
     conn = db.get_connection()
     seqs = [r['seq'] for r in conn.execute('SELECT seq FROM listening_progress')]
     assert len(set(seqs)) == len(seqs)
-    assert db.listening_up_next_meta(conn)['seq'] not in seqs
+    assert db.listening_up_next_state(conn)['seq'] not in seqs
 
 
 def test_newest_change_wins_in_both_orders(db):
@@ -194,16 +198,10 @@ def test_stale_flags_a_changed_processed_version(db):
 
 
 def test_a_failure_mid_request_rolls_everything_back(db, monkeypatch):
-    real = db.listening_apply_progress
-    calls = []
+    def boom(*_args, **_kwargs):
+        raise RuntimeError('disk full')
 
-    def boom(*args, **kwargs):
-        calls.append(1)
-        if len(calls) == 2:
-            raise RuntimeError('disk full')
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(db, 'listening_apply_progress', boom)
+    monkeypatch.setattr(db, 'listening_replace_up_next', boom)
     with pytest.raises(RuntimeError):
         sync(db, 'device-a', [item(0), item(1)], up_next={'changedAt': NOW, 'items': [ep(0)]})
     conn = db.get_connection()
@@ -217,12 +215,12 @@ def test_deleting_a_podcast_removes_progress_and_up_next_and_bumps_the_list(db):
     other = {'slug': 'other-podcast', 'episodeId': 'a1b2c3d4e5f9'}
     sync(db, 'device-a', [item(0), {**other, 'positionSeconds': 1.0, 'played': False, 'changedAt': NOW}],
          up_next={'changedAt': NOW, 'items': [ep(0), other]})
-    before = db.listening_up_next_meta(db.get_connection())['seq']
+    before = db.listening_up_next_state(db.get_connection())['seq']
     db.delete_podcast('example-podcast')
     conn = db.get_connection()
     assert conn.execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 1
     assert [i['slug'] for i in db.get_listening_up_next()['items']] == ['other-podcast']
-    assert db.listening_up_next_meta(conn)['seq'] > before
+    assert db.listening_up_next_state(conn)['seq'] > before
 
 
 def test_clear_for_a_slug_writes_tombstones_and_keeps_up_next(db):
@@ -254,3 +252,88 @@ def test_an_episode_row_that_leaves_keeps_its_progress(db):
     conn.execute("DELETE FROM episodes WHERE episode_id = 'a1b2c3d4e5f0'")
     conn.commit()
     assert conn.execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('after', [0, 1, 250, 499, 500, 501, 502])
+def test_up_next_is_delivered_once_across_pages_wherever_it_falls(db, after):
+    total = 502
+    for number in range(3, total):
+        db.upsert_episode('example-podcast', f'a1b2c3d4{number:04d}', title=f'Episode {number}')
+    refs = [ep(n) if n < 3 else {'slug': 'example-podcast', 'episodeId': f'a1b2c3d4{n:04d}'} for n in range(total)]
+    entries = [{**ref, 'positionSeconds': 5.0, 'played': False, 'changedAt': NOW} for ref in refs]
+    for start in range(0, after, 500):
+        sync(db, 'writer', entries[start:min(start + 500, after)])
+    sync(db, 'writer', up_next={'changedAt': NOW, 'items': [refs[0]]})
+    for start in range(after, total, 500):
+        sync(db, 'writer', entries[start:start + 500])
+    delivered, up_next_deliveries, since = [], [], 0
+    for _ in range(5):
+        page = sync(db, 'reader', since=since)
+        delivered += [e['episodeId'] for e in page['progress']]
+        up_next_deliveries += [page['upNext']] if 'upNext' in page else []
+        since = page['cursor']
+        if not page['hasMore']:
+            break
+    assert sorted(delivered) == sorted(r['episodeId'] for r in refs)
+    assert [[i['episodeId'] for i in u['items']] for u in up_next_deliveries] == [[refs[0]['episodeId']]]
+
+
+class CountingConn:
+    """Counts the calls that reach SQLite; one executemany is one call."""
+
+    def __init__(self, conn, calls):
+        self._conn, self._calls = conn, calls
+
+    def execute(self, sql, *args):
+        self._calls.append(sql)
+        return self._conn.execute(sql, *args)
+
+    def executemany(self, sql, *args):
+        self._calls.append(sql)
+        return self._conn.executemany(sql, *args)
+
+
+def test_a_500_entry_sync_takes_a_handful_of_statements(db, monkeypatch):
+    for number in range(3, 500):
+        db.upsert_episode('example-podcast', f'a1b2c3d4{number:04d}', title=f'Episode {number}')
+    refs = [ep(n) if n < 3 else {'slug': 'example-podcast', 'episodeId': f'a1b2c3d4{n:04d}'} for n in range(500)]
+    calls, real = [], db.transaction
+
+    @contextmanager
+    def counted(**kwargs):
+        with real(**kwargs) as conn:
+            yield CountingConn(conn, calls)
+
+    monkeypatch.setattr(db, 'transaction', counted)
+    sync(db, 'device-a', [{**ref, 'positionSeconds': 1.0, 'played': False, 'changedAt': NOW} for ref in refs])
+    assert 0 < len(calls) < 20
+    seqs = [r['seq'] for r in db.get_connection().execute('SELECT seq FROM listening_progress ORDER BY seq')]
+    assert seqs == list(range(1, 501))
+
+
+def test_pull_false_applies_the_changes_and_returns_only_the_cursor_and_skips(db):
+    sync(db, 'device-b', [item(1, 7.0)])
+    body = {'deviceId': 'device-a', 'clientTime': NOW, 'since': 1, 'pull': False,
+            'progress': [item(0, 44.0), {**item(2), 'slug': 'missing'}]}
+    quiet = listening_sync.sync(db, validate_request(body), NOW)
+    assert set(quiet) == {'cursor', 'serverTime', 'skipped'}
+    assert quiet['cursor'] == 1 and [s['reason'] for s in quiet['skipped']] == ['unknown feed']
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 44.0
+    assert [e['episodeId'] for e in sync(db, 'device-c')['progress']] == ['a1b2c3d4e5f1', 'a1b2c3d4e5f0']
+
+
+def test_pull_must_be_a_boolean():
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'pull': 'no'})
+
+
+def test_the_clear_wins_over_a_change_stored_later_than_its_clock(db):
+    sync(db, 'zzz-device', [item(0, 5.0, NOW + 5000)], now=NOW + 5000, client_time=NOW + 5000)
+    assert db.listening_clear(NOW, 'example-podcast') == 1
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0') is None
+
+
+def test_the_same_episode_twice_in_one_request_keeps_the_newer_and_unique_seqs(db):
+    sync(db, 'device-a', [item(0, 1.0, NOW - 5), item(0, 2.0, NOW), item(0, 3.0, NOW - 9)])
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 2.0
+    assert db.listening_seq(db.get_connection()) == 2

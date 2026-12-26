@@ -524,6 +524,7 @@ def get_episode(slug, episode_id):
         'transcriptVttUrl': (public_path(f"/episodes/{slug}/{episode_id}.vtt{key_suffix}")
                              if transcript_vtt_available else None),
         'chaptersAvailable': chapters_available,
+        'listening': db.get_listening_progress(slug, episode_id),
         'chaptersUrl': (public_path(f"/episodes/{slug}/{episode_id}/chapters.json{key_suffix}")
                         if chapters_available else None),
         'firstPassPrompt': episode.get('first_pass_prompt'),

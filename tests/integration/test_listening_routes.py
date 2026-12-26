@@ -130,3 +130,19 @@ def test_delete_with_a_slug_clears_that_feed_and_404s_for_an_unknown_one(session
     assert client.delete('/api/v1/listening?slug=missing', headers=csrf).status_code == 404
     assert client.delete(f'/api/v1/listening?slug={SLUG}', headers=csrf).get_json() == {'cleared': 1}
     assert client.get(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/listening').status_code == 404
+
+
+def test_episode_detail_carries_the_stored_progress_or_null(session):
+    client, csrf = session
+    detail = f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}'
+    assert client.get(detail).get_json()['listening'] is None
+    client.post('/api/v1/listening/sync', json=body(), headers=csrf)
+    stored = client.get(detail).get_json()['listening']
+    assert stored == client.get(f'{detail}/listening').get_json() and stored['positionSeconds'] == 12.5
+
+
+def test_sync_with_pull_false_returns_only_the_cursor_and_skips(session):
+    client, csrf = session
+    reply = client.post('/api/v1/listening/sync', json=body(pull=False), headers=csrf).get_json()
+    assert set(reply) == {'cursor', 'serverTime', 'skipped'}
+    assert client.post('/api/v1/listening/sync', json=body(pull='no'), headers=csrf).status_code == 400

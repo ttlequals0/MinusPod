@@ -469,6 +469,8 @@ export interface EpisodeDetail extends Episode {
   transcriptVttUrl?: string;
   chaptersAvailable?: boolean;
   chaptersUrl?: string;
+  // The listening progress stored for this episode, or null.
+  listening?: ListeningProgress | null;
   // Chapter regeneration runs in the background; the error is the last failure.
   chaptersRegenerating?: boolean;
   chaptersRegenError?: string | null;
@@ -2457,12 +2459,15 @@ export interface ListeningSyncRequest {
   deviceId: string;
   clientTime: number;
   since: number;
+  // false: apply the changes and return only the cursor, time and skips.
+  pull?: boolean;
   progress: ListeningProgressChange[];
 }
 
 export interface ListeningSyncResponse {
   cursor: number;
   serverTime: number;
-  hasMore: boolean;
-  progress: ListeningProgress[];
+  skipped: { slug: string; episodeId: string; reason: string }[];
+  hasMore?: boolean;
+  progress?: ListeningProgress[];
 }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { useUiPref } from '../utils/uiPrefs';
 import { apiRequest } from '../api/client';
-import { useListeningProgress, type ListeningTarget } from './useListeningProgress';
 
 interface PlayerChapter {
   startTime: number;
@@ -60,10 +59,7 @@ export function parseChapters(json: unknown): PlayerChapter[] {
     .sort((a, b) => a.startTime - b.startTime);
 }
 
-export function useEpisodePlayer(
-  audioRef: RefObject<HTMLAudioElement | null>, chaptersPath?: string, listening?: ListeningTarget,
-) {
-  useListeningProgress(audioRef, listening);
+export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, chaptersPath?: string) {
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [time, setTime] = useState(0);
