@@ -103,11 +103,11 @@ Environment variables, scripted setup, and the `stable` release channel are in [
 
 ### Mac app
 
-On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app. There is no Docker and no always-on server: open the app when you want episodes processed and quit it when you are done.
+On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app. There is no Docker and no always-on server: open the app when you want episodes processed and quit it when you are done. The LLM is BYOK (bring your own key) or your own provider: transcription runs on the Mac, and ad detection uses an API key you add or a provider you run, such as Ollama.
 
 1. Download `MinusPod-<version>-arm64.dmg` from the newest release on the [Releases page](https://github.com/ttlequals0/MinusPod/releases) that has one.
 2. Open the DMG, drag MinusPod to Applications, and double-click it.
-3. Set a password, save the encryption key, choose an AI provider, and add a feed.
+3. Set a password, save the encryption key, add your own LLM key or provider, and add a feed.
 
 Details are in [macOS app](https://minuspod.app/docs/installation/#macos-app).
 

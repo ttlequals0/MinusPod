@@ -31,7 +31,7 @@ A fresh install without an LLM usually finishes a regular podcast episode with z
 
 ## macOS app
 
-A native app for Apple silicon Macs on macOS 14 or later. It bundles Python, ffmpeg and the transcription runtime (MLX Whisper and Parakeet), so it needs no Docker, environment variables or terminal.
+A native app for Apple silicon Macs on macOS 14 or later. It bundles Python, ffmpeg and the transcription runtime (MLX Whisper and Parakeet), so it needs no Docker, environment variables or terminal. The LLM is BYOK (bring your own key) or your own provider: transcription runs on the Mac, and ad detection uses an API key you add or a provider you run, such as Ollama.
 
 The app suits on-demand use: open it when you want episodes processed and quit it when you are done. Feeds and audio are served only while it is open and the Mac is awake.
 
@@ -39,7 +39,7 @@ The app suits on-demand use: open it when you want episodes processed and quit i
 2. Open the DMG and drag MinusPod to Applications.
 3. Double-click MinusPod. It shows a Dock icon and a menu bar item, and MinusPod opens in its own window on first-time setup.
 4. Choose an application password and save the encryption key. In the **Feed access** step, choose **Culvert relay (suggested)** for a public address, or **Local network only**. Culvert is preselected when secret encryption is set up. **Local network only** keeps the address the app supplies from the Mac's `.local` network name, for example `http://your-mac.local:8000`. See [Culvert](culvert.md).
-5. Choose an AI provider under Settings > AI and transcription, or finish later.
+5. Add your own API key (BYOK) or your own provider under Settings > AI and transcription, or finish later.
 6. Add a podcast, then subscribe to its MinusPod feed in a podcast app. For a phone, choose **Add to My Phone...** in the menu bar item and scan the QR code with the phone. The phone opens a page with a Subscribe link and a Copy button for every feed. With Culvert on, an iPhone or iPad gets Copy buttons and the steps for Follow a Show by URL in Apple Podcasts. The code works for 10 minutes, and the phone must be on the same network as the Mac.
 
 The speech model downloads in the background on first run, and the menu bar status line shows the progress. Clicking the Dock icon opens the window. Closing the window leaves the server running; quit from the Dock or menu bar to stop it. If the Mac's network address changes and a phone was added by IP address, the Mac posts a notification asking you to scan again.
