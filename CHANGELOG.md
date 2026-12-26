@@ -8,6 +8,24 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.106.4] - 2026-12-25
+
+### Added
+
+- An episode's chapters, VTT transcript and chapter images are served at `GET /api/v1/feeds/{slug}/episodes/{episode_id}/chapters`, `/transcript.vtt` and `/chapter-images/{filename}`. The web player and episode page use them.
+- Theme, playback speed, transcript view, dashboard layout and dismissed notices are stored on the server, so they follow you to another browser. `GET` and `PUT /api/v1/settings/preferences` read and write them. Choices already saved in a browser are uploaded once if the server has none. The **This device only** side cutout stays on the device.
+- Four settings can now be read and written through the settings API: `volumeThresholdDb`, `transitionThresholdDb`, `adDetectionMaxFailedWindowRatio` and `reviewerCalibrationOnChange`. Two have controls in Settings: **Failed window limit** and **Run the reviewer self-test when the model changes**.
+- `GET /api/v1/feeds/{slug}` returns `refreshState`: the last refresh attempt, the last failure, the retry-after time, refresh hints and parse failures.
+- `GET /api/v1/system/jobs` lists the background jobs with their last run and result. `POST /api/v1/system/jobs/{name}/run` runs one on request, for `stuck_processing_reset`, `failed_queue_retry`, `youtube_metadata_backfill`, `community_outbox_drain` and `reviewer_calibration`.
+- `GET /api/v1/feeds/{slug}/episodes/{episode_id}/progress` returns one episode's stage, percent and queue position.
+- `GET /api/v1/system/queue` can list the rows of one state with paging, so failed rows can be listed. `POST /api/v1/episodes/processing/queue-priority` sets the priority of up to 500 episodes at once.
+
+### Changed
+
+- The API guide names every route, and tests keep the routes, the spec and the guide in step (PR #1278).
+- `HEAD` is documented for the API audio routes.
+- Importing a configuration skips preference keys it does not know instead of rejecting the import.
+
 ## [2.106.3] - 2026-12-25
 
 ### Added
