@@ -38,6 +38,7 @@ def db():
     d.set_setting('app_password', '')
     conn.execute("DELETE FROM api_tokens")
     conn.commit()
+    d.delete_podcast(SLUG)
 
 
 @pytest.fixture
