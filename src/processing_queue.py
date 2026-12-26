@@ -6,7 +6,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from config import LANE_LIGHT, LANE_MAIN, LIGHT_LANE_LIMIT
+from config import LANE_LIGHT, LANE_MAIN, LANE_STREAM, LIGHT_LANE_LIMIT, resolve_stream_slots
 from processing_timeouts import get_soft_timeout
 from status_service import StatusService
 from utils.paths import resolve_data_dir
@@ -31,8 +31,10 @@ def set_processing_paused(paused: bool, database=None) -> None:
     db.set_system_setting(PROCESSING_PAUSED_KEY, 'true' if paused else 'false')
 
 
-def lane_limit(lane: str, main_limit: int) -> int:
-    """Concurrent runs allowed in `lane`; the main lane's bound is the pool's max_episodes."""
+def lane_limit(lane: str, main_limit: int, database=None) -> int:
+    """Concurrent runs allowed in `lane`; main follows the pool's max_episodes, stream the stream_slots setting."""
+    if lane == LANE_STREAM:
+        return resolve_stream_slots(database or Database())
     return LIGHT_LANE_LIMIT if lane == LANE_LIGHT else main_limit
 
 
@@ -162,14 +164,15 @@ class ProcessingQueue:
     def acquire(self, slug: str, episode_id: str, lane: str = LANE_MAIN, main_limit: int = 1,
                 timeout: float = 0) -> str | None:
         """Acquire a durable lease in `lane` and return its run ID; a duplicate episode is refused across lanes."""
-        limit = lane_limit(lane, main_limit)
         deadline = time.monotonic() + max(0.0, timeout)
         owner_pid, owner_start = self._owner_identity()
         while True:
             conn = None
             recovered = []
             try:
-                conn = self._database().get_connection()
+                database = self._database()
+                limit = lane_limit(lane, main_limit, database)
+                conn = database.get_connection()
                 conn.execute('BEGIN IMMEDIATE')
                 paused = conn.execute(
                     "SELECT value FROM system_settings WHERE key = ?",
@@ -204,7 +207,7 @@ class ProcessingQueue:
                     "WHERE lane = ? AND state IN ('running', 'cancel_requested')",
                     (lane,),
                 ).fetchone()[0]
-                if blocked or duplicate or active >= max(1, limit):
+                if blocked or duplicate or active >= (limit if lane == LANE_STREAM else max(1, limit)):
                     conn.commit()
                 else:
                     run_id = uuid.uuid4().hex

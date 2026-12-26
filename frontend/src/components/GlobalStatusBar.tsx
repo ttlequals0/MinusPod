@@ -29,6 +29,7 @@ interface ProcessingJob {
   elapsed: number;
   runId?: string | null;
   stageDetail?: StageDetail | null;
+  lane?: 'main' | 'light' | 'stream';
 }
 
 interface QueuedEpisode {

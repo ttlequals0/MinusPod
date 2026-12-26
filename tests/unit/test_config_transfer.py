@@ -1643,6 +1643,15 @@ def test_import_rejects_non_object_ui_preferences():
         config_transfer._validate_document(_document({'ui_preferences': ['theme']}))
 
 
+def test_stream_holds_per_worker_is_exported_and_imported_with_its_range(temp_db):
+    temp_db.set_setting('stream_holds_per_worker', '7')
+    assert config_transfer.export_config(temp_db, '2.99.0')['settings']['stream_holds_per_worker'] == 7
+    document = _document({'stream_holds_per_worker': 9})
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+    assert temp_db.get_setting('stream_holds_per_worker') == '9'
+    with pytest.raises(ConfigTransferError):
+        config_transfer.build_preview(temp_db, _document({'stream_holds_per_worker': 65}), 'global')
 def _listening_db(temp_db):
     temp_db.create_podcast('example-podcast', 'local://example-podcast', 'Example', feed_type='local')
     temp_db.upsert_episode('example-podcast', 'a1b2c3d4e5f6', title='One')

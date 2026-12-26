@@ -1,6 +1,7 @@
 """Outcome of a cancelled run: remove its partial output and return the episode to pending."""
 import logging
 
+import streaming_jit
 from database.podcasts import has_upstream_audio
 from utils.constants import CANCELED_ERROR_MESSAGE, EpisodeStatus
 from utils.episode_paths import episode_relative_path, published_episode_version
@@ -132,8 +133,11 @@ def finish_cancelled(slug, episode_id, run_id, queue, episode_at_start, remove_f
     try:
         if still_owned and queue.owns(run_id, allow_cancel_requested=True):
             if not published:
+                # A preview that exists keeps the episode servable, as after a failed normal run.
+                kept = streaming_jit.keeps_preview(storage, db, slug, episode_id)
                 db.upsert_episode(
-                    slug, episode_id, status=EpisodeStatus.PENDING.value,
+                    slug, episode_id,
+                    status=EpisodeStatus.STREAMED.value if kept else EpisodeStatus.PENDING.value,
                     error_message=CANCELED_ERROR_MESSAGE, rate_limited_since=None)
             status_service.complete_job(slug, episode_id, run_id=run_id)
     except Exception as db_err:

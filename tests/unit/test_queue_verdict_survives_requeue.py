@@ -217,10 +217,10 @@ def _drain_once(db, on_start, log):
     iterations = {'n': 0}
 
     def _is_set():
-        # 2 False calls: the outer loop check, then the dispatcher's
-        # inner claim-loop check that must pass to claim the row.
+        # 3 False calls: the outer loop check, the stream lane's inner check
+        # (it finds nothing), then the main lane's that must pass to claim the row.
         iterations['n'] += 1
-        return iterations['n'] > 2
+        return iterations['n'] > 3
 
     with patch.object(background, 'db', db), \
          patch.object(background, 'shutdown_event') as ev, \

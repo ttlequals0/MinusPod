@@ -15,6 +15,7 @@ import {
 import { feedsQueryOptions } from '../api/feeds';
 import { feedDisplayTitle } from '../utils/feedTitle';
 import { formatDateTime, formatElapsed } from '../utils/format';
+import { streamRunNote } from '../utils/streamHistory';
 import { ProcessingHistoryEntry } from '../api/types';
 import { SkeletonRows } from '../components/Skeleton';
 import { Pagination } from '../components/Pagination';
@@ -234,6 +235,9 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                 {entry.mode === 'chapters' && (
                   <p className="text-xs text-muted-foreground">Chapter regeneration</p>
                 )}
+                {streamRunNote(entry) && (
+                  <p className="text-xs text-muted-foreground">{streamRunNote(entry)}</p>
+                )}
                 {entry.status !== 'completed' && entry.errorMessage && (
                   <p
                     className="text-xs text-destructive break-words mt-1"
@@ -318,6 +322,9 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                       </Link>
                       {entry.mode === 'chapters' && (
                         <span className="block text-xs text-muted-foreground">Chapter regeneration</span>
+                      )}
+                      {streamRunNote(entry) && (
+                        <span className="block text-xs text-muted-foreground">{streamRunNote(entry)}</span>
                       )}
                       {entry.status !== 'completed' && entry.errorMessage && (
                         <span

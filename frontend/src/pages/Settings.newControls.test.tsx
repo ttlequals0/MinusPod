@@ -1,6 +1,6 @@
 /** Settings page with the real 2.103 sections: cross-category search and the sticky save bar. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../context/ThemeContext';
@@ -289,3 +289,36 @@ describe('Settings: 2.103 controls in the category layout', () => {
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   });
 });
+
+describe('Settings: streaming card', () => {
+  it('saves the stream slots, the listener cap and the Match output setting bitrate', async () => {
+    mockGetSettings.mockResolvedValue(makeSettings({
+      whisperBackend: sv('openai-api', false),
+      transcribeRawApiChunks: sv(false as unknown as string, true),
+      podpingEnabled: sv(false as unknown as string, true),
+      adaptiveRefreshEnabled: sv(true as unknown as string, true),
+      streamJitEnabled: { value: true, isDefault: false },
+      streamSlots: { value: 1, isDefault: true },
+      streamHoldsPerWorker: { value: 4, isDefault: true },
+      streamBitrate: sv('96k', false),
+      streamChunkSeconds: { value: 60, isDefault: true },
+      defaults: { streamBitrate: 'auto', streamChunkSeconds: 60, streamSlots: 1, streamHoldsPerWorker: 4 },
+    }));
+    const user = userEvent.setup();
+    renderSettings();
+    await user.type(await screen.findByRole('textbox', { name: 'Search settings' }), 'Concurrent streams');
+    const slots = await screen.findByLabelText('Concurrent streams');
+    await waitFor(() => expect((slots as HTMLInputElement).value).toBe('1'));
+    expect((screen.getByLabelText('Chunk length (seconds)') as HTMLInputElement).value).toBe('60');
+    fireEvent.change(slots, { target: { value: '3' } });
+    const holds = screen.getByLabelText('Listeners per worker') as HTMLInputElement;
+    expect(holds.value).toBe('4');
+    fireEvent.change(holds, { target: { value: '6' } });
+    await user.selectOptions(screen.getByLabelText('Stream bitrate'), 'auto');
+    await user.click(await screen.findByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ streamSlots: 3, streamHoldsPerWorker: 6, streamBitrate: 'auto' }),
+    ));
+  });
+});
+

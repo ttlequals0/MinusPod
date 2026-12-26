@@ -47,6 +47,8 @@
 
 ## TL;DR
 
+![F0.5 score per model, December 2026 run](report_assets/adbench.webp)
+
 ### Best Accuracy (F0.5 @ IoU >= 0.5)
 
 Models ranked by F0.5 (precision weighted 2x recall) against human-verified ground truth. MinusPod cuts what it flags, so a false positive (cutting real content) costs more than a false negative (leaving an ad in), and F0.5 penalizes it more. A model shares the tier above it unless it scores consistently lower across the same episodes (paired one-sided t-test, 95%). Models that trade wins episode to episode share a tier, so order within a tier is not meaningful on this 17-episode corpus. Flags caveat a model without changing its rank. `truncated N%` is the share of calls cut off at max_tokens, which score as no ads found. `fenced JSON` and `brittle JSON` both mean JSON compliance is under 0.90. Fenced means the only fault is a markdown code fence around valid JSON, which the parser reads. Brittle covers every other kind of recovery. `max_tokens N on P% of calls` means those calls were cut off and rerun with a higher output cap than the app's default. The row describes an install that raises the detection token limit.

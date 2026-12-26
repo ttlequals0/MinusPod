@@ -18,6 +18,7 @@ import community_consent
 import email_service
 import audiobookshelf_sync
 import gpodder_sync
+import streaming_jit
 import webhook_service
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
@@ -208,6 +209,7 @@ FEED_COLUMNS = (
     'keep_original_audio_override', 'author', 'explicit',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
     'audio_normalize_override', 'vad_gap_cut_speechless_override',
+    'stream_jit_override', 'stream_followup_override',
     'categories', 'p20_channel_json',
     *_YOUTUBE_COLUMN_ORDER,
 )
@@ -232,6 +234,7 @@ FEED_BOOL_COLUMNS = frozenset({
     'keep_original_audio_override',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
     'audio_normalize_override', 'vad_gap_cut_speechless_override',
+    'stream_jit_override', 'stream_followup_override',
     *YOUTUBE_BOOL_COLUMNS,
 })
 
@@ -1413,7 +1416,8 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                      'differential_fetch_enabled',
                      'keep_original_audio_override', 'audio_replacement_sound_override',
                      'audio_mp3_stream_copy_override', 'audio_normalize_override',
-                     'vad_gap_cut_speechless_override'):
+                     'vad_gap_cut_speechless_override', 'stream_jit_override',
+                     'stream_followup_override'):
             value, error = feed_api._normalize_cue_bool_override(value, key)
             if error:
                 raise ConfigTransferError(error)
@@ -1906,6 +1910,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
             raise ConfigTransferError(
                 (body or {}).get('error', 'Settings failed validation'), status) from rejected
     common.run_post_commit(_deferred)
+    streaming_jit.release_unrunnable_streams(db)
     if previous_calibration is not None:
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(

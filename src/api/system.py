@@ -474,6 +474,8 @@ def _queue_int_arg(name, default, low, high=None):
 @log_request
 def get_queue_status():
     """Auto-process queue status; `state` with `offset`/`limit` lists one state's rows."""
+    from main_app.pipeline.admission import resolve_admission_lane  # cycle: main_app imports this package
+
     db = get_database()
     state = request.args.get('state')
     if state is not None and state not in _QUEUE_STATES:
@@ -501,6 +503,7 @@ def get_queue_status():
             'status': item['status'],
             'priority': item['priority'],
             'createdAt': item['created_at'],
+            'lane': resolve_admission_lane(item['podcast_slug'], item['episode_id'], queue_row=item),
         }
         if state:
             entry.update(attempts=item['attempts'], errorMessage=item['error_message'],

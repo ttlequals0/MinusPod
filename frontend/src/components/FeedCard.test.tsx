@@ -52,7 +52,7 @@ describe('FeedCard footer', () => {
     const withCounts = renderCard(makeFeed({
       statusCounts: {
         discovered: 0, pending: 0, processing: 0, completed: 4,
-        failed: 0, permanently_failed: 0, deferred: 0,
+        failed: 0, permanently_failed: 0, deferred: 0, streamed: 0,
       },
     }));
     const withoutCounts = renderCard(makeFeed({ statusCounts: undefined }));
@@ -118,7 +118,7 @@ describe('FeedCard processed bar and buttons', () => {
       episodeCount: 10,
       statusCounts: {
         discovered: 0, pending: 0, processing: 0, completed: 4,
-        failed: 0, permanently_failed: 0, deferred: 0,
+        failed: 0, permanently_failed: 0, deferred: 0, streamed: 0,
       },
     }));
     expect(screen.getByRole('progressbar', { name: 'Episodes processed' }).getAttribute('aria-valuenow')).toBe('4');
@@ -135,7 +135,7 @@ describe('FeedCard processed bar and buttons', () => {
 describe('FeedCard aligned lines', () => {
   it('reserves two chip rows and pins the processed line to the card bottom', () => {
     renderCard(makeFeed({
-      statusCounts: { discovered: 2244, pending: 1, processing: 0, completed: 2, failed: 0, permanently_failed: 0, deferred: 0 },
+      statusCounts: { discovered: 2244, pending: 1, processing: 0, completed: 2, failed: 0, permanently_failed: 0, deferred: 0, streamed: 0 },
     }));
     const chips = screen.getByText('2244 Disc').parentElement as HTMLElement;
     expect(chips.parentElement?.className).toContain('min-[600px]:min-h-[2.75rem]');

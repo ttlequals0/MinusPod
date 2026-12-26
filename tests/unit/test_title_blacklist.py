@@ -300,6 +300,13 @@ class TestRssGateAutoProcessWindow:
 
 class TestOnDemandServeGate:
     EP = 'a1b2c3d4e5f6'
+
+    @pytest.fixture(autouse=True)
+    def _streaming_off(self):
+        # These tests exercise the title-blacklist serve gate; the streaming
+        # JIT path (#1235) has its own hold semantics and tests.
+        with patch('streaming_jit.streaming_enabled', return_value=False):
+            yield
     SLUG = 'example-podcast'
     LOOKUP = ({'id': EP, 'url': 'https://example.com/ep.mp3', 'title': 'Blacklisted Episode',
                'description': 'desc', 'artwork_url': None,
@@ -641,6 +648,7 @@ def test_jit_duration_filter_uses_rss_metadata_before_processing(duration):
         'rss_duration': duration,
     }, 'Example Podcast')
     with app.test_client() as client, \
+            patch('streaming_jit.streaming_enabled', return_value=False), \
             patch('main_app.routes.get_feed_map', return_value={slug: {'in': 'https://example.com/rss', 'out': slug}}), \
             patch('main_app.routes.db') as db, \
             patch('main_app.routes._lookup_episode', return_value=lookup), \
@@ -666,3 +674,78 @@ def test_description_skip_match_is_linear_on_hostile_input(filler):
     start = time.perf_counter()
     description_matches_skip_patterns(text, json.dumps(['*sponsor*']))
     assert time.perf_counter() - start < 1.0
+
+
+class TestStreamingJitServeGates:
+    """The streaming JIT gate on the serve path: who streams and who 503s."""
+
+    EP = 'a1b2c3d4e5f6'
+    SLUG = 'example-podcast'
+    LOOKUP = ({'id': EP, 'url': 'https://example.com/ep.mp3', 'title': 'Episode',
+               'description': 'desc', 'artwork_url': None,
+               'published': '2026-07-22T04:12:25Z',
+               'rss_duration': 600}, 'Example Podcast')
+
+    @pytest.fixture
+    def client(self):
+        app.config['TESTING'] = True
+        with app.test_client() as c:
+            yield c
+
+    @pytest.fixture
+    def jit_on(self):
+        with patch('streaming_jit.streaming_enabled', return_value=True):
+            yield
+
+    def _mock_db(self, mock_db):
+        mock_db.get_episode.return_value = mock_db.get_episode_stream_state.return_value = {
+            'episode_id': self.EP, 'status': 'discovered',
+            'original_url': 'https://example.com/ep.mp3',
+        }
+        mock_db.get_podcast_by_slug.return_value = {
+            'feed_type': 'subscribed',
+        }
+        mock_db.get_setting_bool.side_effect = (
+            lambda key, default=False: key == 'feed_auth_enabled' or default)
+        mock_db.get_podcast_queue_priority.return_value = 0
+        mock_db.get_stream_run.return_value = None
+        mock_db.has_open_queue_row.return_value = False
+        return mock_db
+
+    def _get(self, client, mock_start, culvert=False):
+        with patch('main_app.routes.db') as mock_db, \
+             patch('streaming_jit.stream_running', return_value=False), \
+             patch('main_app.routes.is_culvert_request', return_value=culvert), \
+             patch('main_app.routes.status_service.get_queue_position', return_value=1), \
+             patch('main_app.routes.status_service.queue_episode'):
+            self._mock_db(mock_db)
+            mock_start.return_value = (False, 'queue_busy:other:ep')
+            return client.get(f'/episodes/{self.SLUG}/{self.EP}.mp3')
+
+    @patch('main_app.processing.start_background_processing')
+    @patch('main_app.routes._lookup_episode', return_value=LOOKUP)
+    @patch('main_app.routes.status_service')
+    @patch('main_app.routes.get_feed_map',
+           return_value={SLUG: {'in': 'https://example.com/f.xml', 'out': SLUG}})
+    def test_culvert_relay_request_keeps_the_classic_503(
+            self, _feed_map, _status, _lookup, mock_start, client, jit_on):
+        resp = self._get(client, mock_start, culvert=True)
+
+        assert resp.status_code == 503
+        # The classic path handled the request; the JIT gate refused it.
+        assert mock_start.call_count == 1
+
+    @patch('main_app.processing.start_background_processing')
+    @patch('main_app.routes._lookup_episode', return_value=LOOKUP)
+    @patch('main_app.routes.status_service')
+    @patch('main_app.routes.get_feed_map',
+           return_value={SLUG: {'in': 'https://example.com/f.xml', 'out': SLUG}})
+    def test_queue_busy_start_returns_503_without_holding(
+            self, _feed_map, _status, _lookup, mock_start, client, jit_on):
+        resp = self._get(client, mock_start)
+
+        assert resp.status_code == 503
+        body = resp.get_json()
+        assert body['status'] == 'queued'
+        # The JIT start, then the classic queueing start after it declined.
+        assert mock_start.call_count == 2

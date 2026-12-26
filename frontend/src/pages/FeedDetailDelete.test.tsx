@@ -94,7 +94,7 @@ describe('FeedDetail: deleting the feed', () => {
   });
 
   it('warns that deleting stops the job when an episode is processing', async () => {
-    await renderFeedDetail({ statusCounts: { discovered: 0, pending: 0, processing: 1, completed: 0, failed: 0, permanently_failed: 0, deferred: 0 } });
+    await renderFeedDetail({ statusCounts: { discovered: 0, pending: 0, processing: 1, completed: 0, failed: 0, permanently_failed: 0, deferred: 0, streamed: 0 } });
 
     await userEvent.click(deleteButton());
 
@@ -102,7 +102,7 @@ describe('FeedDetail: deleting the feed', () => {
   });
 
   it('warns with a plural count when several episodes are processing', async () => {
-    await renderFeedDetail({ statusCounts: { discovered: 0, pending: 0, processing: 3, completed: 0, failed: 0, permanently_failed: 0, deferred: 0 } });
+    await renderFeedDetail({ statusCounts: { discovered: 0, pending: 0, processing: 3, completed: 0, failed: 0, permanently_failed: 0, deferred: 0, streamed: 0 } });
 
     await userEvent.click(deleteButton());
 
@@ -110,7 +110,7 @@ describe('FeedDetail: deleting the feed', () => {
   });
 
   it('does not warn about stopping a job when nothing is processing', async () => {
-    await renderFeedDetail({ statusCounts: { discovered: 0, pending: 2, processing: 0, completed: 1, failed: 0, permanently_failed: 0, deferred: 0 } });
+    await renderFeedDetail({ statusCounts: { discovered: 0, pending: 2, processing: 0, completed: 1, failed: 0, permanently_failed: 0, deferred: 0, streamed: 0 } });
 
     await userEvent.click(deleteButton());
 

@@ -26,6 +26,7 @@ from chapter_notes import format_chapter_block
 from utils.constants import EpisodeStatus
 from utils.episode_paths import episode_public_url
 import episode_runs
+import streaming_jit
 from api.episodes import common
 from youtube import sponsorblock_vote as sbv
 
@@ -431,6 +432,7 @@ def get_episode(slug, episode_id):
                             if resolve_chapters_in_notes(db, podcast) else '')
     status = base['status']
     base['jobState'] = common._episode_job_state(db, slug, episode_id, status)
+    base['streamPreview'] = streaming_jit.preview_summary(storage, db, slug, episode_id, episode)
 
     # Get file size and Podcasting 2.0 asset availability if processed
     file_size = None

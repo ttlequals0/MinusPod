@@ -1196,7 +1196,8 @@ class RSSParser:
                     processing_summaries: dict[str, str] | None = None,
                     itunes_block: bool = False,
                     podcasting2_flags: dict[str, tuple[bool, bool]] | None = None,
-                    podcast_row: dict | None = None) -> str:
+                    podcast_row: dict | None = None,
+                    declared_sizes: dict[str, int] | None = None) -> str:
         """Modify RSS feed to use our server URLs.
 
         Args:
@@ -1408,8 +1409,12 @@ class RSSParser:
             if processed_size:
                 length_attr = f' length="{int(processed_size)}"'
             else:
-                upstream_length = self._upstream_enclosure_length(enclosure)
-                length_attr = f' length="{upstream_length}"' if upstream_length else ''
+                declared_size = (declared_sizes or {}).get(episode_id)
+                if declared_size:
+                    length_attr = f' length="{int(declared_size)}"'
+                else:
+                    upstream_length = self._upstream_enclosure_length(enclosure)
+                    length_attr = f' length="{upstream_length}"' if upstream_length else ''
             lines.append(f'  <enclosure url="{modified_url}" type="audio/mpeg"{length_attr} />')
 
             # Processed enclosures need the duration of the served file.
@@ -1992,9 +1997,11 @@ class RSSParser:
         episodes = []
         for entry_index, entry in enumerate(feed.entries):
             episode_url = None
+            episode_length = None
             for enclosure in entry.get('enclosures', []):
                 if 'audio' in enclosure.get('type', ''):
                     episode_url = enclosure.get('href', '')
+                    episode_length = enclosure.get('length')
                     break
 
             if episode_url:
@@ -2055,6 +2062,7 @@ class RSSParser:
                 episodes.append({
                     'id': self.generate_episode_id(episode_url, entry.get('id', '')),
                     'url': episode_url,
+                    'enclosure_length': episode_length,
                     'title': entry.get('title', 'Unknown'),
                     'published': entry.get('published', ''),
                     'description': description,

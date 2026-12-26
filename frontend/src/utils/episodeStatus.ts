@@ -10,6 +10,7 @@ export const EPISODE_STATUS_COLORS: Record<string, string> = {
   failed: tint.destructive,
   permanently_failed: tint.destructive,
   deferred: tint.purple,
+  streamed: tint.purple,
 };
 
 export const EPISODE_STATUS_LABELS: Record<string, string> = {
@@ -21,6 +22,7 @@ export const EPISODE_STATUS_LABELS: Record<string, string> = {
   failed: 'failed',
   permanently_failed: 'permanently failed',
   deferred: 'queued (offline)',
+  streamed: 'Streamed',
 };
 
 export function isFailedStatus(status: string): boolean {
@@ -54,6 +56,7 @@ export const EPISODE_STATUS_TEXT_COLORS: Record<EpisodeStatusKey | 'queued', str
   failed: 'text-destructive',
   permanently_failed: 'text-destructive',
   deferred: 'text-c-purple',
+  streamed: 'text-c-purple',
 };
 
 // Compact labels for the dashboard per-feed summary pills.
@@ -65,6 +68,7 @@ export const EPISODE_STATUS_SHORT_LABELS: Record<EpisodeStatusKey, string> = {
   failed: 'Fail',
   permanently_failed: 'Perm Fail',
   deferred: 'Queued',
+  streamed: 'Streamed',
 };
 
 // Pass-through chip: processed in pass-through (feed, episode or YouTube relay) or flagged for it.
