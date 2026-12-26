@@ -1680,9 +1680,7 @@ def test_a_download_that_dies_while_a_chunk_is_cut_names_the_download_failure():
 
 
 def test_all_ad_chunk_does_not_fail_the_run():
-    """A chunk that is entirely ad emits no bytes; the stream file may not
-    exist yet, and the run must carry on (prod hit this on the first try:
-    an ad 0-35.8s across the 30s boundary left chunk 0 with no keeps)."""
+    """A chunk that is entirely ad emits no bytes, and the run carries on."""
     db = _db()
     storage = _storage()
     _settings(db)

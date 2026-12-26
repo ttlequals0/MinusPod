@@ -18,6 +18,28 @@ def test_override_wins_over_the_global_switch_in_both_directions(temp_db, overri
     assert streaming_jit.stream_eligible(temp_db, podcast, None, relay=False) is expected
 
 
+@pytest.mark.parametrize('override,global_value,expected', [
+    (None, None, True), (None, 'true', True), (None, 'false', False),
+    (1, 'false', True), (0, 'true', False),
+])
+def test_followup_resolves_feed_override_then_global_defaulting_on(temp_db, override, global_value, expected):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
+    if global_value is None:
+        temp_db.get_connection().execute("DELETE FROM settings WHERE key = 'stream_followup_enabled'")
+        temp_db.get_connection().commit()
+    else:
+        temp_db.set_setting('stream_followup_enabled', global_value)
+    temp_db.update_podcast('example-feed', stream_followup_override=override)
+    podcast = temp_db.get_podcast_row('example-feed')
+    assert streaming_jit.stream_followup_enabled(temp_db, podcast) is expected
+
+
+def test_followup_override_config_round_trip(temp_db):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml', 'Example')
+    temp_db.update_podcast('example-feed', stream_followup_override=0)
+    assert temp_db.get_podcast_row('example-feed')['stream_followup_override'] == 0
+
+
 def test_zero_slots_disable_streaming_even_for_an_override(temp_db):
     temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
     temp_db.update_podcast('example-feed', stream_jit_override=1)

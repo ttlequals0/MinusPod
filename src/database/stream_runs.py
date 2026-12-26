@@ -189,9 +189,9 @@ class StreamRunMixin:
             conn.commit()
 
     def conclude_stream_run(self, slug: str, episode_id: str, state: str, *, produced: bool,
-                            priority: int, error: str | None = None, no_resume: bool = False,
-                            ads_removed: int | None = None, ads_seconds: float | None = None) -> None:
-        """A stream ended: the episode becomes streamed (or is restored when nothing was served) and its normal run is queued."""
+                            priority: int, queue_normal: bool = True, error: str | None = None,
+                            no_resume: bool = False, ads_removed: int | None = None, ads_seconds: float | None = None) -> None:
+        """A stream ended: the episode becomes streamed (or is restored when nothing was served); its normal run is queued unless ``queue_normal`` is False, which closes its queue row."""
         with self.transaction(immediate=True) as conn:
             row = conn.execute(
                 "SELECT prior_status FROM stream_runs "  # noqa: S608
@@ -213,7 +213,26 @@ class StreamRunMixin:
             self.upsert_episode(
                 slug, episode_id, commit=False,
                 status=EpisodeStatus.STREAMED.value if produced else prior, **failure)
+            if queue_normal:
+                self.queue_normal_run_in(conn, slug, episode_id, priority)
+            else:
+                self.close_queue_rows_for_episode_in(conn, slug, episode_id)
+
+    def queue_kept_preview_run(self, slug: str, episode_id: str, priority: int) -> bool:
+        """Queue the normal run of a kept paused preview; False unless it is still streamed, paused, unretired and has no open queue row."""
+        with self.transaction(immediate=True) as conn:
+            kept = conn.execute(
+                "SELECT 1 FROM stream_runs sr JOIN episodes e ON e.podcast_id = sr.podcast_id "  # noqa: S608
+                "AND e.episode_id = sr.episode_id "
+                f"WHERE sr.podcast_id = {_PODCAST_ID} AND sr.episode_id = ? "
+                "AND sr.state = 'paused' AND sr.retired = 0 AND e.status = ? "
+                "AND NOT EXISTS (SELECT 1 FROM auto_process_queue q WHERE q.podcast_id = sr.podcast_id "
+                "AND q.episode_id = sr.episode_id AND q.status IN ('pending', 'processing'))",
+                (slug, episode_id, EpisodeStatus.STREAMED.value)).fetchone()
+            if kept is None:
+                return False
             self.queue_normal_run_in(conn, slug, episode_id, priority)
+            return True
 
     def enter_stream_waiting(self, slug: str, episode_id: str) -> None:
         """The run stops ahead of its listeners: the row waits, the queue row closes and the episode is streamed."""

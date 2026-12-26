@@ -692,6 +692,7 @@ The settings are under Settings > Streaming. Each reads its environment variable
 | Setting (API field) | Environment variable | Range | Default |
 |---------------------|----------------------|-------|---------|
 | Stream unprocessed episodes (`streamJitEnabled`) | `STREAM_JIT_ENABLED` | `true` or `false` | `false` |
+| Full process after a stream (`streamFollowupEnabled`) | `STREAM_FOLLOWUP_ENABLED` | `true` or `false`; `false` keeps the streamed audio and skips the normal run | `true` |
 | Concurrent streams (`streamSlots`) | `STREAM_SLOTS` | 0 to 8; 0 turns streaming off | `1` |
 | Listeners per worker (`streamHoldsPerWorker`) | `STREAM_HOLDS_PER_WORKER` | 1 to 64 | `4` |
 | Stream bitrate (`streamBitrate`) | `STREAM_BITRATE` | `auto` (shown as Match output setting), `64k`, `96k`, `128k` | `auto` |
@@ -701,17 +702,18 @@ The settings are under Settings > Streaming. Each reads its environment variable
 
 - Match output setting uses the Audio bitrate from the Output settings. A fixed bitrate is lowered when the episode's declared file size cannot hold it.
 - Lookahead is the smaller of 60 seconds and a third of the chunk length.
-- Each feed can override the switch under Feed Settings > Streaming (inherit, on or off); API field `streamJitOverride` on `PATCH /api/v1/feeds/{slug}`. The other settings are global.
+- Each feed can override the switch under Feed Settings > Streaming (inherit, on or off); API field `streamJitOverride` on `PATCH /api/v1/feeds/{slug}`. The **Full process** row below it overrides **Full process after a stream** (`streamFollowupOverride`). The other settings are global.
+- With **Full process after a stream** off, a stream that finishes, or that stops because its listeners left, keeps the preview as the episode and queues no normal run. A preview that stopped early resumes when a listener returns, and gets a normal run if it can no longer resume, for example after streaming is turned off. A stream that fails, or whose audio does not fit the declared size, still gets the normal run. Processing the episode by hand still replaces the preview. Turning the setting back on does not queue previews already kept.
 - Streams run in their own lane. The processing schedule does not hold them; pausing processing blocks new ones. A request that finds no free slot gets the normal 503 and the episode is queued as usual.
 - An episode on a YouTube feed, a pass-through episode, a Culvert relay request and an episode the feed filters skip are not streamed.
 
 Operator notes:
 
-- Podcast apps that download episodes in the background can keep the streamed preview until they fetch the episode again after the normal run.
+- Podcast apps that download episodes in the background can keep the streamed preview until they fetch the episode again after the normal run. With **Full process after a stream** off, the preview is the final audio.
 - A held stream uses one web worker thread for as long as the app is connected. A worker holds at most 4 stream connections by default (Listeners per worker), and a request past that gets an HTTP 503 with `Retry-After`. A value below `GUNICORN_THREADS` (default 8) keeps the UI and API responsive.
 - Behind a reverse proxy, turn response buffering off for the audio routes and raise the read and idle timeouts. The response stays open between chunks, so a proxy that buffers it or times it out cuts the stream off. On nginx that is `proxy_buffering off` and `proxy_read_timeout` (and `proxy_send_timeout`); Apache's equivalent is `proxy_io_timeout`.
 - A stream that fails after the response has started drops the connection, so the app sees an incomplete download.
-- The preview and the normal run both transcribe the episode and call the LLM.
+- The preview and the normal run both transcribe the episode and call the LLM. With **Full process after a stream** off, only the preview does.
 
 ### Per-feed retention
 

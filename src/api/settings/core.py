@@ -145,6 +145,8 @@ def _build_settings_payload():
         settings, 'chapters_in_notes', registry_default('chapters_in_notes')))
     stream_jit_enabled = coerce_bool_setting(common._setting_value(
         settings, 'stream_jit_enabled', registry_default('stream_jit_enabled')))
+    stream_followup_enabled = coerce_bool_setting(common._setting_value(
+        settings, 'stream_followup_enabled', registry_default('stream_followup_enabled')))
     episode_stream_player_enabled = coerce_bool_setting(common._setting_value(
         settings, 'episode_stream_player_enabled',
         registry_default('episode_stream_player_enabled')))
@@ -765,6 +767,7 @@ def _build_settings_payload():
         'timeFormat': _sv('time_format', _display_setting(settings, 'time_format')),
         'weekStart': _sv('week_start', _display_setting(settings, 'week_start')),
         'streamJitEnabled': _sv('stream_jit_enabled', stream_jit_enabled),
+        'streamFollowupEnabled': _sv('stream_followup_enabled', stream_followup_enabled),
         'streamFirstChunkSeconds': _sv('stream_first_chunk_seconds', stream_first_chunk_seconds),
         'episodeStreamPlayerEnabled': _sv(
             'episode_stream_player_enabled', episode_stream_player_enabled),

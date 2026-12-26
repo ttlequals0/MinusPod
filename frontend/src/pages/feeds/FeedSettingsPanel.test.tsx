@@ -202,10 +202,24 @@ describe('FeedSettingsPanel streaming override', () => {
     await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamJitOverride: null }));
   });
 
+  it('shows the global follow-up value, defaulting on, and saves on, off and inherit', async () => {
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ streamFollowupOverride: null }));
+    const select = await screen.findByLabelText('Full process after a stream');
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Use global (on)' })).toBeDefined());
+    await user.selectOptions(select, 'off');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamFollowupOverride: false }));
+    await user.selectOptions(select, 'on');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamFollowupOverride: true }));
+    await user.selectOptions(select, '');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamFollowupOverride: null }));
+  });
+
   it('is hidden for YouTube and pass-through feeds', async () => {
     renderPanel(makeFeed({ processingMode: 'passthrough' }));
     await screen.findByLabelText('Audio leveling');
     expect(screen.queryByLabelText('Streaming')).toBeNull();
+    expect(screen.queryByLabelText('Full process after a stream')).toBeNull();
   });
 });
 

@@ -96,6 +96,7 @@ SEED_SNAPSHOT = {    '_review_prompt_migrated': 'true',
     'enable_ad_review': 'true',
     'keep_original_audio': 'true',
     'stream_jit_enabled': 'false',
+    'stream_followup_enabled': 'true',
     'stream_bitrate': 'auto',
     'stream_chunk_seconds': '60',
     'stream_first_chunk_seconds': '30',
@@ -613,7 +614,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 233
+        assert len(payload_keys) == 234
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

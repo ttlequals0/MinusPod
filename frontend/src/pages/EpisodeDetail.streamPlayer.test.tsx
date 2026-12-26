@@ -72,10 +72,10 @@ function streamRun(state: 'fetching' | 'streaming' | 'waiting' | 'paused' | 'don
   };
 }
 
-function renderPage(run: ReturnType<typeof streamRun>, overrides: Partial<EpisodeDetailType> = {}) {
+function renderPage(run: ReturnType<typeof streamRun>, overrides: Partial<EpisodeDetailType> = {}, feedExtra: Record<string, unknown> = {}) {
   vi.mocked(getEpisode).mockResolvedValue({ ...episode, ...overrides });
   vi.mocked(getFeed).mockResolvedValue({
-    slug: 'test-feed', title: 'Feed', artworkUrl: null, feedType: 'subscribed',
+    slug: 'test-feed', title: 'Feed', artworkUrl: null, feedType: 'subscribed', ...feedExtra,
   } as never);
   vi.mocked(getOriginalSegments).mockResolvedValue({ episodeId: 'ep-1', segments: [] } as never);
   vi.mocked(getStreamingStreams).mockResolvedValue({ streams: [run] });
@@ -157,6 +157,13 @@ describe('EpisodeDetail streamed preview', () => {
   it('shows the live note only while streaming or starting', async () => {
     renderPage(streamRun('streaming'));
     expect(await screen.findByText(/Streaming while processing/)).toBeDefined();
+  });
+
+  it('does not promise a full run when the feed keeps the preview', async () => {
+    renderPage(streamRun('done'), { status: 'streamed', streamPreview: preview }, { streamFollowupOverride: false });
+    expect(await screen.findByText('Provisional. These come from the streamed preview.')).toBeDefined();
+    expect(screen.queryByText(/Full processing replaces/)).toBeNull();
+    expect(screen.getByText('Process the episode to open corrections.')).toBeDefined();
   });
 
   it('says the stream is waiting to resume', async () => {

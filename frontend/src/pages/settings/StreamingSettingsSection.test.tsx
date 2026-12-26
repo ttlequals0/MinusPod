@@ -23,12 +23,13 @@ function renderCard(props: Partial<Parameters<typeof StreamingSettingsSection>[0
   const handlers = {
     onStreamJitEnabledChange: vi.fn(), onStreamFirstChunkSecondsChange: vi.fn(), onStreamBitrateChange: vi.fn(),
     onStreamChunkSecondsChange: vi.fn(), onStreamSlotsChange: vi.fn(), onStreamHoldsPerWorkerChange: vi.fn(),
-    onEpisodeStreamPlayerEnabledChange: vi.fn(),
+    onEpisodeStreamPlayerEnabledChange: vi.fn(), onStreamFollowupEnabledChange: vi.fn(),
   };
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <StreamingSettingsSection
         streamJitEnabled
+        streamFollowupEnabled
         streamFirstChunkSeconds={0}
         streamBitrate="auto"
         streamChunkSeconds={60}
@@ -80,6 +81,15 @@ describe('StreamingSettingsSection', () => {
   it('explains background downloads under the main switch', () => {
     renderCard();
     expect(screen.getByText(/Apps that auto-download keep the streamed preview\./)).toBeDefined();
+  });
+
+  it('reports the follow-up switch with its help text, even with streaming off', async () => {
+    const handlers = renderCard({ streamJitEnabled: false });
+    const toggle = screen.getByRole('switch', { name: 'Full process after a stream' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await userEvent.setup().click(toggle);
+    expect(handlers.onStreamFollowupEnabledChange).toHaveBeenCalledWith(false);
+    expect(screen.getByText('Off keeps the streamed audio and skips the full run. A failed stream still gets one.')).toBeDefined();
   });
 
   it('warns about slow streams but ignores failed runs', async () => {

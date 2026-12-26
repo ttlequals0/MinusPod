@@ -203,6 +203,8 @@ export interface Feed {
   vadGapCutSpeechlessOverride?: boolean | null;
   // Per-feed streaming of unprocessed episodes: null inherits the global switch.
   streamJitOverride?: boolean | null;
+  // Per-feed full run after a stream: null inherits the global switch.
+  streamFollowupOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];
@@ -1124,6 +1126,7 @@ export interface Settings {
   sessionRememberDays: SettingValueRange;
   audioBitrate: SettingValue;
   streamJitEnabled: SettingValueBoolean;
+  streamFollowupEnabled: SettingValueBoolean;
   episodeStreamPlayerEnabled: SettingValueBoolean;
   streamFirstChunkSeconds: SettingValueNumber;
   streamBitrate: SettingValue;
@@ -1404,6 +1407,7 @@ export interface Settings {
     audioBitrate: string;
     streamFirstChunkSeconds: number;
     streamJitEnabled: boolean;
+    streamFollowupEnabled: boolean;
     episodeStreamPlayerEnabled: boolean;
     streamBitrate: string;
     streamChunkSeconds: number;
@@ -1585,6 +1589,7 @@ export interface UpdateSettingsPayload {
   audioBitrate?: string;
   streamFirstChunkSeconds?: number | null;
   streamJitEnabled?: boolean | null;
+  streamFollowupEnabled?: boolean | null;
   episodeStreamPlayerEnabled?: boolean | null;
   streamBitrate?: string;
   streamChunkSeconds?: number;

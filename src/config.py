@@ -3506,6 +3506,7 @@ ENV_BACKED_SETTINGS = (
     # On for a new install; the schema step pins an existing install's value before this default applies.
     ('feed_auth_enabled', 'FEED_AUTH_ENABLED', 'true', _validate_bool_string),
     ('stream_jit_enabled', 'STREAM_JIT_ENABLED', 'false', _validate_bool_string),
+    ('stream_followup_enabled', 'STREAM_FOLLOWUP_ENABLED', 'true', _validate_bool_string),
     ('stream_bitrate', 'STREAM_BITRATE', STREAM_BITRATE_DEFAULT, _validate_stream_bitrate),
     ('stream_chunk_seconds', 'STREAM_CHUNK_SECONDS', str(STREAM_CHUNK_SECONDS_DEFAULT),
      lambda value: SETTING_CONSTRAINTS['stream_chunk_seconds'].stored_valid(value)),

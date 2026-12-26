@@ -534,6 +534,9 @@ function EpisodeDetail() {
         ?? settings.streamJitEnabled?.value
         ?? settings.defaults?.streamJitEnabled ?? false))
     : false;
+  const fullRunFollowsStream = feed?.streamFollowupOverride
+    ?? settings?.streamFollowupEnabled?.value
+    ?? settings?.defaults?.streamFollowupEnabled ?? true;
   const streamPreview = episode?.streamPreview ?? null;
   const previewMarkers = streamPreview?.adMarkers ?? [];
   const { data: streamRuns } = useQuery({
@@ -1971,7 +1974,9 @@ function EpisodeDetail() {
         <div id="provisional-ads-section" className="bg-card rounded-lg border border-border p-6 mb-6 scroll-mt-4">
           <h2 className={cardTitle}>{`Detected ads (${previewMarkers.length})`}</h2>
           <p role="note" className="mt-1 text-sm text-muted-foreground">
-            Provisional. Full processing replaces these markers.
+            {fullRunFollowsStream
+              ? 'Provisional. Full processing replaces these markers.'
+              : 'Provisional. These come from the streamed preview.'}
           </p>
           {streamPreview?.adsRemoved != null && streamPreview.adsSeconds != null && (
             <p className="mt-1 text-sm text-muted-foreground">
@@ -1986,7 +1991,9 @@ function EpisodeDetail() {
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-muted-foreground">Corrections open after full processing.</p>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {fullRunFollowsStream ? 'Corrections open after full processing.' : 'Process the episode to open corrections.'}
+          </p>
         </div>
       )}
 

@@ -93,6 +93,35 @@ def test_concluding_reopens_the_claimed_queue_row_instead_of_adding_one():
     _assert_agree()
 
 
+@pytest.mark.parametrize('state,produced,no_resume,kept', [
+    ('done', True, False, True), ('paused', True, False, True),
+    ('paused', True, True, False), ('error', True, False, False),
+    ('done', False, False, False), ('paused', False, False, False)])
+def test_followup_off_keeps_only_a_finished_or_abandoned_preview(state, produced, no_resume, kept):
+    db.set_setting('stream_followup_enabled', 'false')
+    out_path = _running(produced)
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane='stream')
+    assert db.claim_next_queued_episode(lane='stream')['episode_id'] == EPISODE
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, state, no_resume=no_resume,
+                                   error='boom' if state == 'error' else None)
+    episode, run, queue = _records()
+    assert run['state'] == state
+    if kept:
+        assert (episode['status'], queue) == ('streamed', 'completed')
+        assert not db.has_open_queue_row(SLUG, EPISODE)
+    else:
+        assert queue == 'pending' and db.has_open_queue_row(SLUG, EPISODE)
+        _assert_agree()
+
+
+def test_followup_feed_override_beats_the_global_switch():
+    out_path = _running()
+    db.update_podcast(SLUG, stream_followup_override=0)
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
+    assert _records()[2] != 'pending'
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+
+
 def test_entering_waiting_closes_the_queue_row_and_marks_the_episode_streamed():
     _running()
     db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode')

@@ -1350,7 +1350,8 @@ def _audio_field_writes(data):
             ('audioReplacementSoundEnabled', 'audio_replacement_sound_enabled'),
             ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled'),
             ('episodeStreamPlayerEnabled', 'episode_stream_player_enabled'),
-            ('streamJitEnabled', 'stream_jit_enabled')):
+            ('streamJitEnabled', 'stream_jit_enabled'),
+            ('streamFollowupEnabled', 'stream_followup_enabled')):
         if payload_key in data:
             value = data[payload_key]
             if value is not None and not isinstance(value, bool):

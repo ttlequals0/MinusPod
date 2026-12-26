@@ -540,6 +540,11 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         payload_key='streamJitEnabled',
         payload_factory=lambda: coerce_bool_setting(
             resolve_env_backed_default('stream_jit_enabled'))),
+    'stream_followup_enabled': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key='streamFollowupEnabled',
+        payload_factory=lambda: coerce_bool_setting(
+            resolve_env_backed_default('stream_followup_enabled'))),
     'stream_bitrate': SettingSpec(
         env_backed=True, seeded=True, resettable=False,
         payload_key='streamBitrate',

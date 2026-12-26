@@ -927,6 +927,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('audio_normalize_override', 'INTEGER'),
             ('vad_gap_cut_speechless_override', 'INTEGER'),
             ('stream_jit_override', 'INTEGER'),
+            ('stream_followup_override', 'INTEGER'),
             # Local feeds: 'subscribed' (upstream RSS) or 'local' (imported
             # archive with no upstream). Immutable after creation.
             ('feed_type', "TEXT NOT NULL DEFAULT 'subscribed'"),

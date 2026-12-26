@@ -684,8 +684,8 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
             refresh_logger.info(f"[{slug}:{episode_id}] Deferred to offline queue (endpoint unreachable)")
         elif (episode and episode['status'] == 'streamed'
                 and db.get_queue_row_status(queue_id) in ('pending', 'completed')):
-            # A stream ended: its normal run is queued (or a waiting stream closed its row).
-            refresh_logger.info(f"[{slug}:{episode_id}] Stream ended; the normal run stays queued")
+            # A stream ended: its normal run is queued, or its row closed (waiting stream, kept preview).
+            refresh_logger.info(f"[{slug}:{episode_id}] Stream ended; queue row left as the stream set it")
         elif episode and episode['status'] == 'discovered':
             # A YouTube episode stepped aside to wait for SponsorBlock marks;
             # the watcher re-queues it, so the row closes without a failure.

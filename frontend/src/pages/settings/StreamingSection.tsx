@@ -90,7 +90,7 @@ export default function StreamingTab() {
   return (
     <div className="space-y-3">
       <p className={pageDescription}>
-        Episodes streaming while they process. Each gets a normal run afterward.
+        Episodes streaming while they process. A normal run follows unless turned off in Settings.
       </p>
       <div className={`hidden md:block ${tableCard}`}>
         <table className="w-full">

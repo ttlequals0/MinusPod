@@ -103,6 +103,12 @@ def streaming_enabled(db, podcast=None) -> bool:
                                 'stream_jit_enabled', podcast or {})
 
 
+def stream_followup_enabled(db, podcast=None) -> bool:
+    """Whether a finished stream is followed by the full normal run: the feed's override, else the global switch (default on)."""
+    return db.resolve_feed_bool((podcast or {}).get('slug'), 'stream_followup_override',
+                                'stream_followup_enabled', podcast or {}, default=True)
+
+
 def stream_eligible(db, podcast, episode, *, relay) -> bool:
     """Whether this episode may be streamed, the one check every serving path uses (feed-filtered upstream episodes are not)."""
     return (not relay
@@ -139,7 +145,7 @@ def _preview_file_exists(storage, slug, episode_id):
 
 
 def _preview_servable(episode, run, preview_exists):
-    """An unpublished episode's non-empty preview that did not end in error or cancellation (a partial file is never served)."""
+    """An unpublished episode's non-empty preview that did not end in error or cancellation (a paused one is served and resumes)."""
     return (preview_exists and run is not None and not (episode or {}).get('processed_file')
             and run['state'] not in UNFINISHED_STATES)
 
@@ -177,15 +183,20 @@ class ServeFacts:
 
 def decide_serve(db, storage, slug, episode_id, podcast, episode, *, relay, head, may_start) -> str:
     """The one streaming decision of a request, gathering only the facts it needs; a HEAD never holds a response."""
-    if not (stream_eligible(db, podcast, episode, relay=relay) and (head or holds_available(db))):
+    if not stream_eligible(db, podcast, episode, relay=relay):
+        return SERVE_NONE
+    # With the hold cap full only a streamed preview still holds: admit_hold answers it 503, and no run starts.
+    capped = not (head or holds_available(db))
+    status = (episode or {}).get('status')
+    if capped and status != EpisodeStatus.STREAMED:
         return SERVE_NONE
     running = stream_running(slug, episode_id)
     queued = not running and db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM)
-    status = (episode or {}).get('status')
     wants_preview = status == EpisodeStatus.STREAMED or (status == EpisodeStatus.PROCESSING and not (running or queued))
     facts = ServeFacts(True, running=running, queued=queued, may_start=may_start,
                        preview_exists=wants_preview and _preview_file_exists(storage, slug, episode_id))
-    return serve_decision(episode, db.get_stream_run(slug, episode_id), facts)
+    decision = serve_decision(episode, db.get_stream_run(slug, episode_id), facts)
+    return SERVE_NONE if capped and decision != SERVE_HOLD else decision
 
 
 def serve_decision(episode, run, facts: ServeFacts) -> str:
@@ -947,17 +958,38 @@ def _status_before_stream(episode):
                                 EpisodeStatus.DEFERRED.value) else EpisodeStatus.PENDING.value
 
 
-def _conclude_stream(db, slug, episode_id, out_path, state, *, error=None, no_resume=False,
-                     ads_removed=None, ads_seconds=None):
-    """The stream ended: mark the episode streamed (or restore it when nothing was served) and queue a normal run."""
-    podcast = db.get_podcast_row(slug) or {}
+def _normal_run_priority(db, slug, episode_id, podcast=None):
+    podcast = podcast or db.get_podcast_row(slug) or {}
     episode = db.get_episode_stream_state(slug, episode_id) or {}
-    priority = compute_queue_priority(
+    return compute_queue_priority(
         podcast.get('queue_priority'), episode.get('published_at'), manual=False,
         apply_fresh_boost=db.get_setting_bool('process_new_episodes_first', True))
+
+
+def _queue_unresumable_preview(db, storage, slug, episode_id, allowed):
+    """A reader ran out of bytes on a kept paused preview it cannot resume: queue the normal run, unless a busy slot or paused queue only needs time."""
+    if not allowed or stream_admission_block(db) is not None or not episode_may_stream(db, storage, slug, episode_id):
+        return
+    if db.queue_kept_preview_run(slug, episode_id, _normal_run_priority(db, slug, episode_id)):
+        logger.info(f"[{slug}:{episode_id}] Kept preview cannot resume; normal run queued")
+
+
+def _conclude_stream(db, slug, episode_id, out_path, state, *, error=None, no_resume=False,
+                     ads_removed=None, ads_seconds=None):
+    """The stream ended: mark the episode streamed (or restore it when nothing was served) and queue a normal run.
+
+    With the follow-up off, a finished or listener-abandoned stream that produced audio keeps its preview instead.
+    """
+    podcast = db.get_podcast_row(slug) or {}
+    priority = _normal_run_priority(db, slug, episode_id, podcast)
+    produced = _file_size(out_path) > 0
+    keep_preview = (produced and state in ('done', 'paused') and not no_resume
+                    and not stream_followup_enabled(db, podcast))
     db.conclude_stream_run(
-        slug, episode_id, state, produced=_file_size(out_path) > 0, priority=priority,
+        slug, episode_id, state, produced=produced, priority=priority, queue_normal=not keep_preview,
         error=error, no_resume=no_resume, ads_removed=ads_removed, ads_seconds=ads_seconds)
+    if keep_preview:
+        logger.info(f"[{slug}:{episode_id}] Preview kept; no normal run queued")
 
 
 def _begin_stream(db, slug, episode_id, out_path, manifest_path, episode_row):
@@ -1371,8 +1403,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
         end_run('completed', 'done', len(merged_ads),
                 ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1))
         logger.info(f"[{slug}:{episode_id}] Streaming JIT complete: "
-                    f"{len(merged_ads)} ad marker(s); episode queued for "
-                    f"normal processing")
+                    f"{len(merged_ads)} ad marker(s)")
     except RunWaiting:
         logger.info(f"[{slug}:{episode_id}] Streaming JIT waiting: "
                     f"{LISTENER_AHEAD_SECONDS}s ahead of the listeners; slot released")
@@ -1381,12 +1412,11 @@ def run_streaming_episode(db, storage, transcriber, detector,
         end_run('waiting')
     except RunAbandoned:
         logger.info(f"[{slug}:{episode_id}] Streaming JIT abandoned: "
-                    f"no listener for {LISTENER_ABANDON_SECONDS}s; episode "
-                    f"queued for normal processing")
+                    f"no listener for {LISTENER_ABANDON_SECONDS}s")
         end_run('abandoned', 'paused')
     except RunHandoff:
         logger.info(f"[{slug}:{episode_id}] Streaming JIT handed off: the audio does not fit the "
-                    f"declared size; episode queued for normal processing")
+                    f"declared size; the normal run takes over")
         # no_resume keeps a reader from restarting a run that would overflow again.
         end_run('abandoned', 'paused', no_resume=True)
     except STOP_EXCEPTIONS as e:
@@ -1680,6 +1710,9 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                         last_check = now
                         streamable = _reader_can_wait(db, storage, slug, episode_id, relay, run)
                     if not streamable and off >= size:
+                        if run.get('state') == 'paused':
+                            _queue_unresumable_preview(
+                                db, storage, slug, episode_id, may_start() if may_start is not None else True)
                         return off
                     if _resume_wanted(run, size, off):
                         if last_ask is None or now - last_ask >= RESUME_ASK_SECONDS:
@@ -1692,6 +1725,8 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                                 # A reader on a paused stream gets what exists, never a dead wait.
                                 if refused and (run.get('state') == 'paused'
                                                 or (not allowed and off >= size)):
+                                    if run.get('state') == 'paused':
+                                        _queue_unresumable_preview(db, storage, slug, episode_id, allowed)
                                     return off
                     elif (check_due and run.get('error') and off >= size
                             and not stream_in_flight(db, slug, episode_id)):

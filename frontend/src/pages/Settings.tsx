@@ -337,6 +337,7 @@ function Settings() {
   const [episodeLogLevel, setEpisodeLogLevel] = useState<EpisodeLogLevel>('debug');
   const [audioBitrate, setAudioBitrate] = useState('');
   const [streamJitEnabled, setStreamJitEnabled] = useState(false);
+  const [streamFollowupEnabled, setStreamFollowupEnabled] = useState(true);
   const [episodeStreamPlayerEnabled, setEpisodeStreamPlayerEnabled] = useState(false);
   const [streamFirstChunkSeconds, setStreamFirstChunkSeconds] = useState(0);
   const [streamBitrate, setStreamBitrate] = useState('');
@@ -1054,6 +1055,7 @@ function Settings() {
     { key: 'whisperPoolMaxEpisodes', kind: 'val', useDefault: true, literal: 1, value: whisperPoolMaxEpisodes, set: setWhisperPoolMaxEpisodes },
     // Audio output
     { key: 'streamJitEnabled', kind: 'val', useDefault: true, value: streamJitEnabled, set: setStreamJitEnabled },
+    { key: 'streamFollowupEnabled', kind: 'val', useDefault: true, value: streamFollowupEnabled, set: setStreamFollowupEnabled },
     { key: 'episodeStreamPlayerEnabled', kind: 'val', useDefault: true, value: episodeStreamPlayerEnabled, set: setEpisodeStreamPlayerEnabled },
     { key: 'streamFirstChunkSeconds', kind: 'val', useDefault: true, literal: 0, value: streamFirstChunkSeconds, set: setStreamFirstChunkSeconds },
     { key: 'streamBitrate', kind: 'str', useDefault: true, value: streamBitrate, set: setStreamBitrate },
@@ -1658,6 +1660,8 @@ function Settings() {
       <StreamingSettingsSection
         streamJitEnabled={streamJitEnabled}
         onStreamJitEnabledChange={setStreamJitEnabled}
+        streamFollowupEnabled={streamFollowupEnabled}
+        onStreamFollowupEnabledChange={setStreamFollowupEnabled}
         streamFirstChunkSeconds={streamFirstChunkSeconds}
         onStreamFirstChunkSecondsChange={setStreamFirstChunkSeconds}
         streamBitrate={streamBitrate}

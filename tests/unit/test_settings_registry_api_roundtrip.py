@@ -410,6 +410,29 @@ def test_stream_jit_override_api(client, temp_db):
     assert client.get(route).get_json()['streamJitOverride'] is None
 
 
+def test_stream_followup_override_api(client, temp_db):
+    temp_db.create_podcast('example-feed', 'https://example.com/feed.xml')
+    route = '/api/v1/feeds/example-feed'
+    assert client.get(route).get_json()['streamFollowupOverride'] is None
+    assert client.patch(route, json={'streamFollowupOverride': False}).status_code == 200
+    assert client.get(route).get_json()['streamFollowupOverride'] is False
+    assert client.patch(route, json={'streamFollowupOverride': True}).status_code == 200
+    assert client.get(route).get_json()['streamFollowupOverride'] is True
+    assert client.patch(route, json={'streamFollowupOverride': 'true'}).status_code == 400
+    assert client.patch(route, json={'streamFollowupOverride': None}).status_code == 200
+    assert client.get(route).get_json()['streamFollowupOverride'] is None
+
+
+def test_stream_followup_enabled_setting_round_trips(client):
+    route = f'{BASE}/ad-detection'
+    assert client.get(BASE).get_json()['streamFollowupEnabled']['value'] is True
+    assert client.put(route, json={'streamFollowupEnabled': False}).status_code == 200
+    assert client.get(BASE).get_json()['streamFollowupEnabled']['value'] is False
+    assert client.put(route, json={'streamFollowupEnabled': 'no'}).status_code == 400
+    assert client.put(route, json={'streamFollowupEnabled': True}).status_code == 200
+    assert client.get(BASE).get_json()['streamFollowupEnabled']['value'] is True
+
+
 def test_stream_holds_per_worker_round_trips_and_is_validated(client):
     def put(value):
         return client.put(f'{BASE}/ad-detection', data=json.dumps({'streamHoldsPerWorker': value}),

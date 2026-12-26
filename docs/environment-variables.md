@@ -150,6 +150,7 @@ Examples: `DETECTION_TEMPERATURE`, `VERIFICATION_MAX_TOKENS`, `REVIEWER_REASONIN
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `STREAM_JIT_ENABLED` | `false` | Streaming JIT: requests for unprocessed episodes hold the requesting HTTP session open and send cut (processed, ad-free) audio as it becomes ready. See [How it works > Streaming JIT](how-it-works.md#streaming-jit). |
+| `STREAM_FOLLOWUP_ENABLED` | `true` | Streaming JIT: whether a normal run follows a finished stream. `false` keeps the streamed audio as the episode. A failed stream still gets the run. |
 | `STREAM_SLOTS` | `1` | Streaming JIT: how many stream runs may run at once, in their own lane apart from normal processing and not held by the processing schedule. `0` turns streaming off. Range 0 to 8. |
 | `STREAM_BITRATE` | `auto` | Streaming JIT: MP3 bitrate of the preview. `auto` follows the Audio bitrate setting; `64k`, `96k` or `128k` fix it. |
 | `STREAM_CHUNK_SECONDS` | `60` | Streaming JIT: length of each chunk, 60 to 600 seconds. |

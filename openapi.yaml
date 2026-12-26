@@ -767,6 +767,9 @@ paths:
                 streamJitOverride:
                   type: [boolean, 'null']
                   description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
+                streamFollowupOverride:
+                  type: [boolean, 'null']
+                  description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1587,6 +1590,9 @@ paths:
                 streamJitOverride:
                   type: [boolean, 'null']
                   description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
+                streamFollowupOverride:
+                  type: [boolean, 'null']
+                  description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -11014,6 +11020,9 @@ paths:
           type: integer
           minimum: 0
           maximum: 600
+        streamFollowupEnabled:
+          type: boolean
+          description: Whether a normal run follows a finished stream. Off keeps the streamed audio as the episode. A stream that fails still gets the run. Default true.
         streamSlots:
           type: integer
           minimum: 0
@@ -20643,6 +20652,9 @@ components:
         streamJitOverride:
           type: [boolean, 'null']
           description: Override streaming for this feed; null inherits the global streamJitEnabled setting, true streams it even with the global switch off, false never streams it. Zero stream slots still turn streaming off. Does not apply to YouTube or pass-through feeds.
+        streamFollowupOverride:
+          type: [boolean, 'null']
+          description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -23900,6 +23912,14 @@ components:
         streamJitEnabled:
           type: object
           description: Whether an unprocessed episode is streamed as a cut preview while it is processed.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
+        streamFollowupEnabled:
+          type: object
+          description: Whether a normal run follows a finished stream (default on). Off keeps the streamed audio. A failed stream still gets the run.
           properties:
             value:
               type: boolean

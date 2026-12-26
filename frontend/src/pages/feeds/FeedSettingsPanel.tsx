@@ -1563,6 +1563,18 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   Play unprocessed episodes while they process. Apps that download in the background keep the streamed preview.
                 </GlobalOverrideRow>
               )}
+              {!isYouTube && processingMode !== 'passthrough' && (
+                <GlobalOverrideRow
+                  label="Full process"
+                  ariaLabel="Full process after a stream"
+                  value={feed.streamFollowupOverride == null ? null : feed.streamFollowupOverride ? 'on' : 'off'}
+                  globalOn={settingsReady ? settings.streamFollowupEnabled?.value ?? true : undefined}
+                  disabled={updateMutation.isPending}
+                  onChange={(value) => updateMutation.mutate({ streamFollowupOverride: value === null ? null : value === 'on' })}
+                >
+                  Off keeps the streamed audio and skips the full run. A failed stream still gets one.
+                </GlobalOverrideRow>
+              )}
               {/* Hide unprocessed episodes from the served feed. Local feeds list every episode and ignore it. */}
               {!isLocal && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">

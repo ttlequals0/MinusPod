@@ -771,6 +771,142 @@ def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
     assert db.has_open_queue_row(SLUG, EPISODE)
 
 
+def test_a_waiting_stream_nobody_listens_to_keeps_its_preview_when_the_followup_is_off():
+    _unprocessed()
+    _waiting_stream()
+    db.set_setting('stream_followup_enabled', 'false')
+    set_stream_state(db, SLUG, EPISODE, 'waiting', idle_since=time.time() - 200)
+    assert streaming_jit.settle_waiting_streams(db, storage) == 1
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'paused'
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+
+
+def _kept_paused_preview(produced=10, declared=64):
+    """A preview kept by the follow-up switch: paused, episode streamed, no queue row, partial file."""
+    _unprocessed()
+    canonical = _waiting_stream(produced=produced, declared=declared)
+    set_stream_state(db, SLUG, EPISODE, 'paused')
+    db.upsert_episode(SLUG, EPISODE, status='streamed', reprocess_mode=None)
+    db.set_setting('stream_followup_enabled', 'false')
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+    return canonical
+
+
+def _read_kept_preview(may_start=None, declared=64):
+    seen = []
+    with pytest.raises(streaming_jit.StreamTruncated):
+        for chunk in streaming_jit.stream_hold_generator(
+                storage, db, SLUG, EPISODE, start=0, end=declared - 1, may_start=may_start):
+            seen.append(chunk)
+    return b''.join(seen)
+
+
+def test_a_reader_resumes_a_kept_paused_preview_when_a_slot_is_free_and_queues_no_normal_run():
+    canonical = _kept_paused_preview()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+
+    def resume(*args, **kwargs):
+        out_path.write_bytes(canonical)
+        set_stream_state(db, SLUG, EPISODE, 'done')
+        return 'started'
+
+    with patch('streaming_jit.request_stream_start', side_effect=resume) as ask:
+        data = b''.join(streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE))
+    assert data == canonical and ask.call_count == 1
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+
+
+def test_a_kept_paused_preview_with_streaming_turned_off_queues_the_normal_run_on_the_next_request():
+    _kept_paused_preview()
+    db.set_setting('stream_jit_enabled', 'false')
+    response, _, mock_start = _get()
+    assert response.status_code == 503 and response.get_json()['status'] == 'queued'
+    assert 'lane' not in mock_start.call_args.kwargs
+    assert db.has_open_queue_row(SLUG, EPISODE) and _lane() is None
+
+
+def test_a_reader_on_a_kept_paused_preview_queues_the_normal_run_when_streaming_is_turned_off_mid_read():
+    _kept_paused_preview()
+    db.set_setting('stream_jit_enabled', 'false')
+    assert _read_kept_preview() == _audio_bytes(64)[:10]
+    assert db.has_open_queue_row(SLUG, EPISODE) and _lane() is None
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'paused'
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
+
+
+def test_a_reader_on_a_kept_paused_preview_queues_the_normal_run_when_the_resume_is_refused_for_good():
+    _kept_paused_preview()
+    with patch('streaming_jit.request_stream_start', return_value=None):
+        assert _read_kept_preview() == _audio_bytes(64)[:10]
+    assert db.has_open_queue_row(SLUG, EPISODE) and _lane() is None
+
+
+def test_a_busy_slot_or_paused_processing_leaves_a_kept_paused_preview_resumable_with_no_normal_run():
+    _kept_paused_preview()
+    run_id = ProcessingQueue().acquire(SLUG, OTHER, lane=LANE_STREAM)
+    assert run_id
+    assert _read_kept_preview() == _audio_bytes(64)[:10]
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+    ProcessingQueue().release(run_id)
+    set_processing_paused(True, db)
+    try:
+        assert _read_kept_preview() == _audio_bytes(64)[:10]
+    finally:
+        set_processing_paused(False, db)
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+
+
+@pytest.mark.parametrize('followup', ['false', 'true'])
+@pytest.mark.parametrize('state', ['done', 'paused'])
+def test_a_full_hold_cap_answers_a_kept_preview_503_without_starting_or_queueing_a_run(state, followup):
+    canonical = _kept_paused_preview(produced=64)
+    set_stream_state(db, SLUG, EPISODE, state)
+    db.set_setting('stream_followup_enabled', followup)
+    db.set_setting('stream_holds_per_worker', '1')
+    assert streaming_jit.reserve_hold(1)
+    try:
+        response, _, mock_start = _get()
+        head, _, head_start = _get('head')
+    finally:
+        streaming_jit.release_hold()
+    assert response.status_code == 503 and response.headers['Retry-After'] == '5'
+    mock_start.assert_not_called()
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+    assert head.status_code == 200 and head.headers['ETag']
+    head_start.assert_not_called()
+    response, data, mock_start = _get()
+    assert response.status_code == 200 and data == canonical
+    mock_start.assert_not_called()
+
+
+def test_a_full_hold_cap_still_lets_a_request_that_would_start_a_stream_fall_through():
+    _unprocessed()
+    db.set_setting('stream_holds_per_worker', '1')
+    assert streaming_jit.reserve_hold(1)
+    try:
+        response, _, mock_start = _get()
+    finally:
+        streaming_jit.release_hold()
+    _classic_503(response, mock_start)
+
+
+def test_a_reader_who_may_not_start_processing_queues_nothing_for_a_kept_paused_preview():
+    _kept_paused_preview()
+    assert _read_kept_preview(may_start=lambda: False) == _audio_bytes(64)[:10]
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+
+
+def test_the_normal_run_of_a_kept_paused_preview_is_queued_once_and_not_over_a_retired_stream():
+    _kept_paused_preview()
+    assert db.queue_kept_preview_run(SLUG, EPISODE, 5) is True
+    assert db.queue_kept_preview_run(SLUG, EPISODE, 5) is False
+    assert db.has_open_queue_row(SLUG, EPISODE)
+    db.close_queue_rows_for_episode(SLUG, EPISODE)
+    db.retire_stream_run(SLUG, EPISODE, published=True)
+    assert db.queue_kept_preview_run(SLUG, EPISODE, 5) is False
+
+
 def test_a_waiting_stream_with_a_listener_is_left_alone():
     _unprocessed()
     _waiting_stream()

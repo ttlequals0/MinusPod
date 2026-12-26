@@ -378,7 +378,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     # A stream-lane run with streaming since disabled drains through the classic pipeline instead.
     if lane == LANE_STREAM and streaming_jit.streaming_enabled(db, db.get_podcast_row(slug)):
         # Streaming JIT (#1235): chunked preview served to the held connection;
-        # the normal queue run that follows publishes the real audio.
+        # the normal queue run that follows (unless the feed keeps the preview) publishes the real audio.
         streaming_jit.run_streaming_episode(
             db, storage, transcriber, ad_detector,
             slug, episode_id, episode_url, episode_title, podcast_name,

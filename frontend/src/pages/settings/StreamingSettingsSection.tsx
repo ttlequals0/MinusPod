@@ -29,6 +29,8 @@ function useRecentStreamSpeed(enabled: boolean) {
 interface StreamingSettingsSectionProps {
   streamJitEnabled: boolean;
   onStreamJitEnabledChange: (enabled: boolean) => void;
+  streamFollowupEnabled: boolean;
+  onStreamFollowupEnabledChange: (enabled: boolean) => void;
   streamFirstChunkSeconds: number;
   onStreamFirstChunkSecondsChange: (seconds: number) => void;
   streamBitrate: string;
@@ -49,6 +51,8 @@ const dependentWrap = (jitEnabled: boolean) =>
 function StreamingSettingsSection({
   streamJitEnabled,
   onStreamJitEnabledChange,
+  streamFollowupEnabled,
+  onStreamFollowupEnabledChange,
   streamFirstChunkSeconds,
   onStreamFirstChunkSecondsChange,
   streamBitrate,
@@ -86,6 +90,22 @@ function StreamingSettingsSection({
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
             Plays unprocessed episodes while they process. Apps that auto-download keep the streamed preview.
+          </p>
+        </div>
+
+        <div>
+          <label className="flex items-center gap-3 cursor-pointer">
+            <ToggleSwitch
+              checked={streamFollowupEnabled}
+              onChange={onStreamFollowupEnabledChange}
+              ariaLabel="Full process after a stream"
+            />
+            <span className="text-sm font-medium text-foreground">
+              Full process after a stream
+            </span>
+          </label>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Off keeps the streamed audio and skips the full run. A failed stream still gets one.
           </p>
         </div>
 
