@@ -4,6 +4,7 @@ import logging
 import threading
 from contextlib import contextmanager
 
+from tools.reviewer_calibration import CALIBRATION_AGREEMENT_THRESHOLD
 from utils.time import utc_now_iso
 
 logger = logging.getLogger('podcast.system_jobs')
@@ -109,8 +110,17 @@ def _calibration_state(db) -> dict:
     if last is None:
         return {}
     agreement = last.get('agreement')
-    detail = f'agreement {agreement:.3f}' if isinstance(agreement, (int, float)) else None
-    return {'lastRunAt': last.get('ran_at'), 'lastOk': True, 'lastDetail': detail}
+    if last.get('error'):
+        ok, detail = False, str(last['error'])[:DETAIL_MAX]
+    elif isinstance(agreement, (int, float)):
+        ok = agreement >= CALIBRATION_AGREEMENT_THRESHOLD
+        detail = f'agreement {agreement:.3f}'
+        cases = last.get('cases')
+        if isinstance(cases, list) and cases:
+            detail = f"{sum(1 for c in cases if c.get('agree'))} of {len(cases)} cases agreed, {detail}"
+    else:
+        ok, detail = False, None
+    return {'lastRunAt': last.get('ran_at'), 'lastOk': ok, 'lastDetail': detail}
 
 
 def jobs_status(db) -> list[dict]:

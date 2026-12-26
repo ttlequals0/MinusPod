@@ -148,3 +148,44 @@ def test_unknown_feed_is_404(app_client, seeded_feed):
 def test_unknown_episode_is_404(app_client, seeded_feed):
     _authed(app_client)
     assert _progress(app_client, 'ffffffffffff').status_code == 404
+
+
+def _run_row(db, podcast_id, episode_id, state):
+    conn = db.get_connection()
+    conn.execute(
+        "INSERT INTO processing_runs (run_id, podcast_id, episode_id, owner_pid, state, lane) "
+        "VALUES (?, ?, ?, 1, ?, 'default')",
+        (f'run-{episode_id}-{state}', podcast_id, episode_id, state))
+    conn.commit()
+
+
+@pytest.mark.parametrize('run_state', ['running', 'cancel_requested'])
+def test_registered_run_without_a_job_is_processing(app_client, seeded_feed, run_state):
+    _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processing')
+    _run_row(seeded_feed['db'], seeded_feed['podcast_id'], 'a1b2c3d4e5f6', run_state)
+    _authed(app_client)
+
+    body = _progress(app_client, 'a1b2c3d4e5f6').get_json()
+
+    assert body['state'] == 'processing'
+    for field in ('stage', 'progress', 'startedAt', 'elapsed', 'stageDetail', 'queuePosition'):
+        assert body[field] is None
+    assert body['episodeStatus'] == 'processing'
+
+
+def test_finished_run_is_idle(app_client, seeded_feed):
+    _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processed')
+    _run_row(seeded_feed['db'], seeded_feed['podcast_id'], 'a1b2c3d4e5f6', 'finished')
+    _authed(app_client)
+
+    assert _progress(app_client, 'a1b2c3d4e5f6').get_json()['state'] == 'idle'
+
+
+def test_idle_episode_skips_the_backlog_lookup(app_client, seeded_feed):
+    _episode(seeded_feed['db'], 'a1b2c3d4e5f6', status='processed')
+    _authed(app_client)
+
+    with patch('api.episodes.runs._waiting_extras') as extras:
+        _progress(app_client, 'a1b2c3d4e5f6')
+
+    extras.assert_not_called()

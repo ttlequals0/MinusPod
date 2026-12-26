@@ -453,8 +453,10 @@ def _calibration_worker(db):
         except provider_clients.LLMDisabledError:
             logger.debug("Reviewer calibration stopped: the LLM provider is none")
             result = None
-        except Exception:
+        except Exception as exc:
             logger.exception("Reviewer calibration self-test failed")
+            result = {'ran_at': utc_now_iso(), 'revision': revision,
+                      'error': f'{type(exc).__name__}: {exc}'}
 
         with _CALIBRATION_LOCK:
             superseded = _CALIBRATION_STATE['revision'] != revision
@@ -476,7 +478,7 @@ def _calibration_worker(db):
         if superseded:
             logger.info("Reviewer calibration result superseded during save")
             continue
-        if result is None:
+        if result is None or 'error' in result:
             return
         agreement = result.get('agreement', 0.0)
         msg = (f"Reviewer calibration for {result.get('model')!r}: "

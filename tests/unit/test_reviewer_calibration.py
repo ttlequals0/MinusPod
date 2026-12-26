@@ -251,8 +251,11 @@ def test_trigger_calibration_swallows_a_failing_run(calibration_runs, monkeypatc
     assert thread is not None
     thread.join(timeout=5)
 
-    # Failure never blocks/raises and never writes a stale/partial result.
-    assert db.get_setting('reviewer_calibration_last') is None
+    # Failure never raises; it stores an error record without a partial result.
+    stored = json.loads(db.get_setting('reviewer_calibration_last'))
+    assert stored['error'] == 'RuntimeError: llm unreachable'
+    assert stored['revision'] == calibration_revision()
+    assert 'agreement' not in stored and 'cases' not in stored
     assert calib_mod._CALIBRATION_STATE['running'] is False
 
 

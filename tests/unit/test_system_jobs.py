@@ -129,6 +129,36 @@ def test_calibration_status_comes_from_the_calibration_setting(app_client, db):
     assert job['requestedAt'] is None
 
 
+def _calibration_job(app_client, db, stored):
+    db.set_setting(system_jobs.CALIBRATION_SETTING, json.dumps(stored))
+    jobs = {j['name']: j for j in app_client.get(JOBS_URL).get_json()['jobs']}
+    return jobs['reviewer_calibration']
+
+
+def test_calibration_below_threshold_is_not_ok_and_counts_cases(app_client, db):
+    cases = [{'agree': True}] * 5 + [{'agree': False}] * 3
+    job = _calibration_job(app_client, db, {
+        'agreement': 0.625, 'ran_at': '2026-01-02T03:04:05Z', 'cases': cases})
+    assert job['lastOk'] is False
+    assert job['lastDetail'] == '5 of 8 cases agreed, agreement 0.625'
+
+
+def test_calibration_at_threshold_is_ok(app_client, db):
+    cases = [{'agree': True}] * 6 + [{'agree': False}] * 2
+    job = _calibration_job(app_client, db, {
+        'agreement': 0.75, 'ran_at': '2026-01-02T03:04:05Z', 'cases': cases})
+    assert job['lastOk'] is True
+    assert job['lastDetail'] == '6 of 8 cases agreed, agreement 0.750'
+
+
+def test_calibration_error_record_is_a_failed_run(app_client, db):
+    job = _calibration_job(app_client, db, {
+        'ran_at': '2026-01-02T03:04:05Z', 'error': 'RuntimeError: llm unreachable'})
+    assert job['lastOk'] is False
+    assert job['lastDetail'] == 'RuntimeError: llm unreachable'
+    assert job['lastRunAt'] == '2026-01-02T03:04:05Z'
+
+
 def test_runtime_state_is_not_exposed_through_settings_or_config_export(app_client, db):
     system_jobs.record_run('geo_lookup', True)
     system_jobs.flush(db)

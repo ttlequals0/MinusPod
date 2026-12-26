@@ -594,6 +594,10 @@ def _validate_document(document):
                 'author', 'explicit', 'categories', 'p20_channel_json'}:
             raise ConfigTransferError(f'Feed {slug} contains local-only metadata')
         checked_feeds.append(feed)
+    if isinstance(settings.get('ui_preferences'), dict):
+        kept = _importable_ui_preferences(settings['ui_preferences'])
+        unknown += sorted(f'ui_preferences.{key}' for key in set(settings['ui_preferences']) - set(kept))
+        settings = {**settings, 'ui_preferences': kept}
     for key, value in settings.items():
         if key in PORTABLE_SETTINGS:
             _validate_setting_value(key, value)
@@ -617,6 +621,17 @@ def _translate_retired_settings(settings):
         translated['segment_override_actions'] = {
             'inserted_ad': inserted_ad_row_for_legacy_switch(legacy)}
     return translated
+
+
+def _importable_ui_preferences(value):
+    """Keep the preferences this build knows and accepts, as ui_preferences.stored() does."""
+    kept = {}
+    for key, item in value.items():
+        try:
+            kept[key] = ui_preferences.validate_value(key, item)
+        except ValueError:
+            continue
+    return kept
 
 
 def _validate_segment_override_actions_setting(value):

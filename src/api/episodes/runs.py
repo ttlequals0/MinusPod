@@ -890,11 +890,16 @@ def get_episode_progress(slug, episode_id):
     status = get_status_service().get_status()
     key = (slug, episode_id)
     job = next((j for j in status.jobs if (j.slug, j.episode_id) == key), None)
-    if (not job and key not in db.get_episode_job_states([episode_id])
-            and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes)):
+    owned = None if job else db.get_episode_job_states([episode_id]).get(key)
+    if not job and not owned and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes):
         return json_response(out)
 
     place = db.get_pending_queue_place(slug, episode_id)
+    if owned == 'processing' and not place:
+        # A registered or cancel-requested run with no published job yet.
+        out['state'] = 'processing'
+        return json_response(out)
+
     pending_total = place['total'] if place else db.count_pending_queued_episodes()
     # Display-queue extras trail the DB backlog, as in get_processing_episodes.
     extras = [(q['slug'], q['episode_id'])
