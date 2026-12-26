@@ -191,7 +191,7 @@ Key endpoints:
 - `GET /api/v1/feeds/{slug}/episodes/{id}/final-segments` - The post-cut transcript segments with timestamps adjusted for the removed ads. 404 when none were stored.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/transcript-span?start=&end=` - The transcript text inside a window, used by the ad editor to fill the text template when a new ad is marked. `start` and `end` are required.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/split-candidates?start=&end=` - Proposed divider points for a multi-sponsor ad marker. It finds ad-transition phrases in the transcript inside the window and maps each to the start of the transcript segment it falls in. A window with no phrase returns no candidates and a single piece, which is a valid answer. Candidates that would leave a piece shorter than the minimum ad duration are left out.
-- `GET /api/v1/feeds/{slug}/episodes/{id}/processed.mp3` - Stream the current processed (ad-free) audio under session auth. Range requests work. The public feed route serves the same file but needs a feed key when Authenticated feeds is on. 404 when the episode is not processed or the file is missing.
+- `GET /api/v1/feeds/{slug}/episodes/{id}/processed.mp3` - Stream the current processed (ad-free) audio under session auth. Range requests work. HEAD works too. The public feed route serves the same file but needs a feed key when Authenticated feeds is on. 404 when the episode is not processed or the file is missing.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/chapters` - The episode's Podcasting 2.0 chapters (`application/json+chapters`) under session or token auth, with no feed key. Local chapter images point at the chapter-images route. `?download=1` sends it as an attachment. 404 when there are no chapters.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/transcript.vtt` - The episode's WebVTT transcript under session or token auth, with no feed key. `?download=1` sends it as an attachment. 404 when there is none.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/chapter-images/{filename}` - A local JPEG or PNG extracted from an embedded chapter. 404 when it does not exist.
@@ -634,7 +634,7 @@ Key endpoints:
 - `GET /api/v1/settings/replacement-audio/file` - Download the audio in use for preview. 404 when there is none.
 - `GET/PUT /api/v1/settings/processing-timeouts` - Soft and hard processing timeouts in seconds
 - `GET/PUT /api/v1/settings/update-check` - Get or update the update-check settings (`enabled` for the daily auto-check, `channel`: `stable` or `edge`)
-- `GET /api/v1/feeds/{slug}/episodes/{id}/original.mp3` - Stream the retained pre-cut audio (used by ad editor Review mode)
+- `GET /api/v1/feeds/{slug}/episodes/{id}/original.mp3` - Stream the retained pre-cut audio (used by ad editor Review mode). HEAD works too.
 - `PUT /api/v1/settings/ad-detection` - Update ad detection config. `GET /api/v1/settings` returns each setting below as `{value, isDefault}` (defaults in `defaults`), and `POST /api/v1/settings/ad-detection/reset` restores them. A value outside its range or of the wrong type is a 400 that names the field, and nothing in the request is saved. Fields:
   - LLM provider:
     - `llmProvider` accepts `none` to run episodes with the model-free detectors only (no key, base URL or model needed; saved keys and models are kept). `secondaryProvider` and `failoverLlmProvider` reject it.

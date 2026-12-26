@@ -3488,6 +3488,21 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
+    head:
+      tags:
+        - Episodes
+      summary: Check the pre-cut (original) audio
+      description: Same parameters and auth as GET, headers only and no body.
+      operationId: headOriginalAudio
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/audio_download'
+      responses:
+        '200':
+          description: Original audio exists (headers only)
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /feeds/{slug}/episodes/{episode_id}/processed.mp3:
     get:
@@ -3513,6 +3528,21 @@ paths:
               schema:
                 type: string
                 format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+    head:
+      tags:
+        - Episodes
+      summary: Check the current cut (ad-free) audio
+      description: Same parameters and auth as GET, headers only and no body.
+      operationId: headProcessedAudio
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/audio_download'
+      responses:
+        '200':
+          description: Processed audio exists (headers only)
         '404':
           $ref: '#/components/responses/NotFound'
 
