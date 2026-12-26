@@ -2005,8 +2005,15 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('log_file', 'TEXT'),
             # Ledger correlation key: links to llm_call_usage.run_id
             ('run_id', 'TEXT'),
+            # Stream preview runs, kept out of totals
+            ('is_stream', 'INTEGER NOT NULL DEFAULT 0'),
+            ('stream_outcome', 'TEXT'),
+            ('stream_speed', 'REAL'),
         ]:
             self._add_column_if_missing(conn, 'processing_history', col, definition, hist_cols)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_history_is_stream ON processing_history(is_stream, processed_at DESC)")
+        conn.commit()
 
         # Migration: retention_period_minutes -> retention_days
         try:

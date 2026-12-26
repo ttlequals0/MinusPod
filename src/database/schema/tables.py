@@ -841,6 +841,10 @@ TABLE_DDL['processing_history'] = """CREATE TABLE IF NOT EXISTS processing_histo
     -- phase-cost breakdown. NULL for runs recorded before this column
     -- existed and for runs outside a bound run context (recuts).
     run_id TEXT,
+    -- Stream preview runs: real columns, so totals skip them without parsing the stats blob
+    is_stream INTEGER NOT NULL DEFAULT 0,
+    stream_outcome TEXT,
+    stream_speed REAL,
     FOREIGN KEY (podcast_id) REFERENCES podcasts(id) ON DELETE CASCADE
 )"""
 
@@ -1397,6 +1401,7 @@ CREATE INDEX IF NOT EXISTS idx_history_podcast_episode ON processing_history(pod
 CREATE INDEX IF NOT EXISTS idx_history_podcast_episode_status ON processing_history(podcast_id, episode_id, status);
 CREATE INDEX IF NOT EXISTS idx_history_episode_podcast ON processing_history(episode_id, podcast_id);
 CREATE INDEX IF NOT EXISTS idx_history_status ON processing_history(status);
+CREATE INDEX IF NOT EXISTS idx_history_is_stream ON processing_history(is_stream, processed_at DESC);
 
 -- auto_process_queue table (queue for automatic episode processing)
 """ + TABLE_DDL['auto_process_queue'] + """;

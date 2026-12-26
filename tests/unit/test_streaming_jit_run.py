@@ -185,7 +185,7 @@ def _manifest(storage):
 
 
 def _stream_outcome(history_row):
-    return json.loads(history_row['processing_stats_json'])['stream_outcome']
+    return history_row['stream_outcome']
 
 
 def _history_rows(db):
@@ -395,7 +395,7 @@ def test_abandoned_run_pauses_and_queues_normal_processing():
     assert not storage.get_episode_path(SLUG, EPISODE, version=1).exists()
     row = _history_rows(db)[0]
     assert row['status'] == 'completed'
-    assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
+    assert row['stream_outcome'] == 'abandoned' and row['is_stream'] == 1
 
 
 def test_abandoned_run_after_audio_marks_the_episode_streamed_and_queues_a_normal_run():
@@ -457,7 +457,7 @@ def test_run_with_a_listener_at_the_start_waits_ten_minutes_ahead_and_frees_its_
     assert not db.has_open_queue_row(SLUG, EPISODE)
     rows = _history_rows(db)
     assert [r['status'] for r in rows] == ['completed']
-    assert json.loads(rows[0]['processing_stats_json'])['stream_outcome'] == 'waiting'
+    assert rows[0]['stream_outcome'] == 'waiting'
 
 
 def test_a_listener_far_ahead_pulls_the_run_forward_instead_of_stalling():
@@ -749,7 +749,7 @@ def test_failed_detection_status_fails_the_run_and_records_a_failed_row():
     assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
     row = _history_rows(db)[0]
     assert row['status'] == 'failed'
-    assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'failed'
+    assert row['stream_outcome'] == 'failed'
 
 
 def test_empty_transcript_chunk_is_not_a_failure_and_skips_detection():
@@ -936,11 +936,12 @@ def test_history_row_counts_audio_over_busy_time_for_this_run_only():
 
     _run(db, storage, detector=SlowDetector(), listener=True)
 
-    stats = json.loads(_history_rows(db)[0]['processing_stats_json'])
+    row = _history_rows(db)[0]
+    stats = json.loads(row['processing_stats_json'])
     # Only the resumed run's own chunk (30s of audio) counts, not the 60s episode.
     assert stats['stream_seconds'] == 30.0
-    assert stats['stream_outcome'] == 'completed'
-    assert 0 < stats['stream_speed'] <= 30.0 / 0.3
+    assert row['stream_outcome'] == 'completed'
+    assert 0 < row['stream_speed'] <= 30.0 / 0.3
 
 
 def test_real_encoding_keeps_source_layout_across_pieces_after_a_cut():
@@ -1022,7 +1023,7 @@ def test_a_source_twenty_percent_longer_than_its_rss_duration_completes_at_a_low
     assert manifest['stream_format']['bitrate'] == '56k'
     assert out_path.stat().st_size == manifest['declared_size']
     assert _retry_count(db) == 0
-    assert json.loads(_history_rows(db)[0]['processing_stats_json'])['stream_outcome'] == 'completed'
+    assert _history_rows(db)[0]['stream_outcome'] == 'completed'
 
 
 def test_a_source_that_cannot_fit_even_at_the_lowest_rate_hands_off_without_spending_a_retry():
@@ -1045,7 +1046,7 @@ def test_a_source_that_cannot_fit_even_at_the_lowest_rate_hands_off_without_spen
     assert db.has_open_queue_row(SLUG, EPISODE)
     row = _history_rows(db)[0]
     assert row['status'] == 'completed'
-    assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
+    assert row['stream_outcome'] == 'abandoned' and row['is_stream'] == 1
 
 
 def test_a_source_whose_real_duration_shows_after_chunks_were_emitted_hands_off_cleanly():

@@ -53,19 +53,18 @@ _SAVED_SECONDS_CASE_SQL = (
     "THEN e.original_duration - e.new_duration END"
 )
 
-def _mode_not_in_sql(modes, alias=''):
-    """SQL true for history rows whose processing_stats mode is none of ``modes``."""
+def _not_chapters_sql(alias=''):
+    """SQL true for history rows whose processing_stats mode is not a chapters-only run."""
     column = f"{alias}.processing_stats_json" if alias else "processing_stats_json"
-    listed = ", ".join(f"'{mode}'" for mode in modes)
     return (f"COALESCE(CASE WHEN json_valid({column}) "
-            f"THEN json_extract({column}, '$.mode') END, '') NOT IN ({listed})")
+            f"THEN json_extract({column}, '$.mode') END, '') != 'chapters'")
 
 
 # Stream previews are not processing runs: totals skip them, the history list keeps them.
-_NOT_STREAM_SQL = _mode_not_in_sql(('stream',))
-_NOT_STREAM_H_SQL = _mode_not_in_sql(('stream',), 'h')
-_NOT_CHAPTERS_OR_STREAM_SQL = _mode_not_in_sql(('chapters', 'stream'))
-_NOT_CHAPTERS_OR_STREAM_H_SQL = _mode_not_in_sql(('chapters', 'stream'), 'h')
+_NOT_STREAM_SQL = "is_stream = 0"
+_NOT_STREAM_H_SQL = "h.is_stream = 0"
+_NOT_CHAPTERS_OR_STREAM_SQL = f"{_NOT_STREAM_SQL} AND {_not_chapters_sql()}"
+_NOT_CHAPTERS_OR_STREAM_H_SQL = f"{_NOT_STREAM_H_SQL} AND {_not_chapters_sql('h')}"
 
 # An episode counts toward episode-scoped stats once it has at least one
 # completed processing_history row. Shared for the same reason as above.
@@ -1776,12 +1775,15 @@ class StatsMixin:
                                    llm_cost: float = 0.0,
                                    audio_cues_detected: int = 0,
                                    processing_stats: dict = None,
-                                   run_id: str = None) -> int:
+                                   run_id: str = None, is_stream: bool = False,
+                                   stream_outcome: str = None, stream_speed: float = None) -> int:
         """Record a processing attempt in history. Returns history entry ID.
 
         ``processing_stats`` is the per-run stats dict (#519), JSON-encoded here.
         ``run_id`` links the row to its llm_call_usage attempts for the phase-cost
-        breakdown; None outside a bound run (recuts, offline-queue expiry)."""
+        breakdown; None outside a bound run (recuts, offline-queue expiry).
+        ``is_stream`` marks a stream preview run, which totals skip; ``stream_outcome`` and
+        ``stream_speed`` describe it."""
         conn = self.get_connection()
 
         # Calculate reprocess number (count existing real runs + 1; stream previews do not count)
@@ -1798,14 +1800,15 @@ class StatsMixin:
                (podcast_id, podcast_slug, podcast_title, episode_id, episode_title,
                 processed_at, processing_duration_seconds, status, ads_detected,
                 error_message, reprocess_number, input_tokens, output_tokens, llm_cost,
-                audio_cues_detected, processing_stats_json, app_version, run_id)
-               VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                audio_cues_detected, processing_stats_json, app_version, run_id,
+                is_stream, stream_outcome, stream_speed)
+               VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (podcast_id, podcast_slug, podcast_title, episode_id, episode_title,
              processing_duration_seconds, status, ads_detected, redact_error(error_message),
              reprocess_number, input_tokens, output_tokens, llm_cost,
              audio_cues_detected,
              redact_json_fields(json.dumps(processing_stats), _STATS_ERROR_FIELDS) if processing_stats else None,
-             __version__, run_id)
+             __version__, run_id, int(is_stream), stream_outcome, stream_speed)
         )
         conn.commit()
         # Logger errors must not propagate: callers (e.g. _record_history_and_event)
@@ -1976,15 +1979,10 @@ class StatsMixin:
             f"""SELECT *, CASE WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.downloaded_duration')
                        END AS downloaded_duration,
-                       CASE WHEN json_valid(processing_stats_json)
+                       CASE WHEN is_stream = 1 THEN 'stream'
+                            WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.mode')
-                       END AS mode,
-                       CASE WHEN json_valid(processing_stats_json)
-                            THEN json_extract(processing_stats_json, '$.stream_speed')
-                       END AS stream_speed,
-                       CASE WHEN json_valid(processing_stats_json)
-                            THEN json_extract(processing_stats_json, '$.stream_outcome')
-                       END AS stream_outcome
+                       END AS mode
                 FROM processing_history
                 WHERE {where_sql}
                 ORDER BY {sort_by} {sort_dir}
@@ -2040,15 +2038,10 @@ class StatsMixin:
             f"""SELECT *, CASE WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.downloaded_duration')
                        END AS downloaded_duration,
-                       CASE WHEN json_valid(processing_stats_json)
+                       CASE WHEN is_stream = 1 THEN 'stream'
+                            WHEN json_valid(processing_stats_json)
                             THEN json_extract(processing_stats_json, '$.mode')
-                       END AS mode,
-                       CASE WHEN json_valid(processing_stats_json)
-                            THEN json_extract(processing_stats_json, '$.stream_speed')
-                       END AS stream_speed,
-                       CASE WHEN json_valid(processing_stats_json)
-                            THEN json_extract(processing_stats_json, '$.stream_outcome')
-                       END AS stream_outcome
+                       END AS mode
                 FROM processing_history
                 WHERE {where_sql}
                 ORDER BY processed_at DESC""",  # noqa: S608

@@ -778,13 +778,8 @@ def _record_stream_history(db, slug, episode_id, podcast_title, episode_title,
             input_tokens=tokens['input_tokens'],
             output_tokens=tokens['output_tokens'],
             llm_cost=tokens['cost'],
-            processing_stats={
-                'mode': 'stream',
-                'stream_outcome': outcome,
-                'stream_seconds': round(audio_seconds, 1),
-                'stream_speed': speed,
-            },
-            run_id=run_id)
+            processing_stats={'mode': 'stream', 'stream_seconds': round(audio_seconds, 1)},
+            run_id=run_id, is_stream=True, stream_outcome=outcome, stream_speed=speed)
     except Exception as e:
         logger.warning(f"[{slug}:{episode_id}] Could not record stream history: {e}")
 
