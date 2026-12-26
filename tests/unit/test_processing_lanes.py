@@ -27,11 +27,13 @@ def feeds():
     db.get_connection().commit()
     set_processing_paused(False, db)
     db.set_setting('stream_slots', '1')
+    db.set_setting('stream_jit_enabled', 'true')
     ProcessingQueue().clear_all()
     yield
     ProcessingQueue().clear_all()
     set_processing_paused(False, db)
     db.set_setting('stream_slots', '1')
+    db.set_setting('stream_jit_enabled', 'false')
     db.get_connection().execute("DELETE FROM auto_process_queue")
     db.get_connection().commit()
     db.delete_podcast(FEED)

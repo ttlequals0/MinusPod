@@ -119,7 +119,8 @@ def test_stream_hold_generator_tails_growing_file(temp_dir, temp_db):
     def fake_paths(storage, slug, episode_id):
         return out, manifest
 
-    with mock.patch.object(streaming_jit, 'stream_paths', side_effect=fake_paths):
+    with mock.patch.object(streaming_jit, 'stream_paths', side_effect=fake_paths), \
+            mock.patch.object(streaming_jit, '_reader_can_wait', return_value=True):
         t = threading.Thread(target=consume)
         t.start()
         time.sleep(0.3)
@@ -615,7 +616,7 @@ def test_the_hold_generator_rereads_the_manifest_only_when_it_changed(temp_dir, 
         monotonic=time.monotonic, time=time.time, sleep=nap))
     with mock.patch.object(streaming_jit, 'stream_paths',
                            side_effect=lambda storage, slug, episode_id: (out, manifest)), \
-            mock.patch.object(streaming_jit, 'episode_may_stream', return_value=True):
+            mock.patch.object(streaming_jit, '_reader_can_wait', return_value=True):
         assert b''.join(streaming_jit.stream_hold_generator(None, temp_db, 's', 'e')) == b'abcdef'
     assert len(naps) == 5
     assert len(reads) == 2
@@ -687,6 +688,7 @@ def test_a_failed_stream_spends_one_retry_in_sql(temp_db, storage):
 
 
 def test_release_unrunnable_stamps_only_acts_with_no_stream_slots(temp_db):
+    temp_db.set_setting('stream_jit_enabled', 'true')
     slug, eid = 'stampone', 'aabbccddeeff'
     temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
     temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}', title='Episode',

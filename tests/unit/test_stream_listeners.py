@@ -99,6 +99,12 @@ def _hold(temp_dir, size=0, manifest=None):
     return out, manifest_path
 
 
+@pytest.fixture(autouse=True)
+def reader_can_wait(monkeypatch):
+    """These tests drive the tail loop on bare files; episode state is covered in test_stream_reader_end.py."""
+    monkeypatch.setattr(streaming_jit, '_reader_can_wait', lambda *a, **kw: True)
+
+
 @pytest.fixture
 def clock(monkeypatch):
     fake = FakeClock()

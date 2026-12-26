@@ -18,6 +18,7 @@ import community_consent
 import email_service
 import audiobookshelf_sync
 import gpodder_sync
+import streaming_jit
 import webhook_service
 from config import (
     FETCHED_RETENTION_GRACE_DAYS_MAX, FETCHED_RETENTION_GRACE_DAYS_MIN,
@@ -1849,6 +1850,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
             raise ConfigTransferError(
                 (body or {}).get('error', 'Settings failed validation'), status) from rejected
     common.run_post_commit(_deferred)
+    streaming_jit.release_unrunnable_stamps(db)
     if previous_calibration is not None:
         ad_detection.finish_settings_payload_after_commit(db, changed_stages, previous_calibration)
     warnings = _after_feed_commit(

@@ -46,6 +46,9 @@ logger = logging.getLogger('podcast.streaming')
 
 # Manifest states a new run continues from; a crash leaves 'streaming'.
 RESUMABLE_STATES = ('streaming', 'waiting', 'paused')
+# A stream in these states never grows again; 'error' and 'cancelled' also leave a partial file feed clients must not get.
+FINISHED_STATES = ('done', 'error', 'cancelled')
+UNFINISHED_STATES = ('error', 'cancelled')
 
 LOOKAHEAD_SECONDS = 60
 # The run processes at most this much audio ahead of the furthest listener.
@@ -124,17 +127,20 @@ def _published_exists(storage, slug, episode_id, episode):
 
 
 def episode_may_stream(db, storage, slug, episode_id, episode=None):
-    """False once the episode has moved on: published, awaiting approval or permanently failed."""
+    """False once the episode is gone or has moved on: published, awaiting approval or permanently failed."""
     episode = episode or db.get_episode_stream_state(slug, episode_id)
     if not episode:
-        return True
+        return False
     published = (episode.get('status') == EpisodeStatus.PROCESSED
                  and _published_exists(storage, slug, episode_id, episode))
     return episode_gate.start_refusal(episode, published_exists=published) is None
 
 
 def preview_manifest(storage, slug, episode_id, episode):
-    """The stream manifest when an unpublished episode has a non-empty preview file, else None."""
+    """The stream manifest when an unpublished episode has a servable non-empty preview file, else None.
+
+    A stream that ended in error or was cancelled left a partial file, which is never served.
+    """
     if (episode or {}).get('processed_file'):
         return None
     try:
@@ -143,14 +149,14 @@ def preview_manifest(storage, slug, episode_id, episode):
             return None
     except Exception:
         return None
-    return _read_manifest(manifest_path)
+    manifest = _read_manifest(manifest_path)
+    return None if manifest.get('state') in UNFINISHED_STATES else manifest
 
 
 def keeps_preview(storage, db, slug, episode_id):
     """Whether an unpublished episode whose run ended without publishing goes back to 'streamed'."""
     episode = db.get_episode_stream_state(slug, episode_id)
-    manifest = preview_manifest(storage, slug, episode_id, episode)
-    return manifest is not None and manifest.get('state') != 'cancelled'
+    return preview_manifest(storage, slug, episode_id, episode) is not None
 
 
 def processing_preview_servable(storage, slug, episode_id, episode):
@@ -266,6 +272,10 @@ class RunAbandoned(Exception):
     """No one listened for LISTENER_ABANDON_SECONDS; the run stopped itself."""
 
 
+class RunHandoff(Exception):
+    """The rest of the audio cannot fit the declared size; the run stops cleanly and the normal run takes over."""
+
+
 class RunWaiting(Exception):
     """The run is LISTENER_AHEAD_SECONDS ahead of every listener; it stops and frees its slot."""
 
@@ -319,6 +329,30 @@ def _fit_bitrate(configured, max_bps):
     return '8k'
 
 
+def _file_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _min_bitrate_bps(sample_rate):
+    """The lowest MP3 rate libmp3lame accepts: MPEG-1 sample rates start at 32 kbit/s."""
+    return 32000 if sample_rate >= 32000 else 8000
+
+
+def fit_remaining_bitrate(declared_size, emitted_bytes, remaining_seconds, bitrate, sample_rate):
+    """The bitrate (never above ``bitrate``) at which the rest of the audio fits ``declared_size``; None when even the lowest rate overflows."""
+    if remaining_seconds <= 0:
+        return bitrate
+    max_bps = (declared_size - emitted_bytes - TAG_RESERVE_BYTES) * 8 / remaining_seconds * 0.98
+    if _bitrate_bps(bitrate) <= max_bps:
+        return bitrate
+    if max_bps < _min_bitrate_bps(sample_rate):
+        return None
+    return _fit_bitrate(bitrate, max_bps)
+
+
 def canonical_etag(slug, episode_id, declared_size):
     raw = f'{slug}\0{episode_id}\0{declared_size}'.encode('utf-8')
     return '"' + hashlib.sha256(raw).hexdigest()[:32] + '"'
@@ -327,10 +361,15 @@ def canonical_etag(slug, episode_id, declared_size):
 def canonical_identity(storage, db, slug, episode_id, duration_hint=None, source_length=None,
                        persist=True):
     """The preview's declared size and the ETag derived from it; a new size is written to the manifest."""
-    _, manifest_path = stream_paths(storage, slug, episode_id)
+    out_path, manifest_path = stream_paths(storage, slug, episode_id)
     lock = _manifest_lock(manifest_path) if persist or os.path.exists(manifest_path) else nullcontext()
     with lock:
         manifest = _read_manifest(manifest_path)
+        if manifest.get('state') in FINISHED_STATES or manifest.get('retired'):
+            # A preview that will not grow again is its file's actual size, so a body never falls short of its header.
+            actual = _file_size(out_path)
+            if actual:
+                return {'declared_size': actual, 'etag': canonical_etag(slug, episode_id, actual)}
         cap = declared_size_cap_bytes()
         declared_size = manifest.get('declared_size')
         if not (isinstance(declared_size, int) and declared_size > 0):
@@ -872,7 +911,7 @@ def _begin_manifest(manifest_path, out_path, slug, episode_title, podcast_name, 
         manifest.update(state='fetching', slug=slug, title=episode_title,
                         feed=podcast_name, ready=False, done=False, error=None,
                         chunks=done_chunks, emitted_bytes=emitted_bytes,
-                        stream_format=stream_format, ended_at=None, retired=False)
+                        stream_format=stream_format, ended_at=None, retired=False, no_resume=False)
         _write_manifest(manifest_path, manifest)
     if resuming:
         with open(out_path, 'r+b') as f:
@@ -1118,6 +1157,19 @@ def run_streaming_episode(db, storage, transcriber, detector,
                 stream_format = {'bitrate': bitrate, 'channels': layout[0],
                                  'sample_rate': layout[1]}
                 _update_manifest(manifest_path, stream_format=stream_format)
+            if declared_size:
+                # The source can outrun its declared duration; bytes already promised cannot grow, so lower the rate or hand off.
+                fitted = fit_remaining_bitrate(
+                    declared_size, emitted_bytes, (duration or span_end) - pos,
+                    stream_format['bitrate'], stream_format['sample_rate'])
+                if fitted is None:
+                    raise RunHandoff()
+                if fitted != stream_format['bitrate']:
+                    logger.warning(f"[{slug}:{episode_id}] Source outruns its declared length: "
+                                   f"encoding the rest at {fitted} instead of {stream_format['bitrate']}")
+                    stream_format['bitrate'] = fitted
+                    bps = _bitrate_bps(fitted)
+                    _update_manifest(manifest_path, stream_format=stream_format)
             if download_done.is_set() and index == len(spans) - 1:
                 # The probed duration is final: clamp the last chunk.
                 real = _ffprobe_duration(original_path)
@@ -1203,6 +1255,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
         merged_ads = _merge_ads([m for chunk in done_chunks
                                  for m in _chunk_markers(chunk)])
         if declared_size:
+            if os.path.getsize(out_path) > declared_size:
+                raise RunHandoff()
             pad_stream_file(out_path, declared_size)
         _update_manifest(manifest_path, state='done', done=True,
                          ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1),
@@ -1225,6 +1279,12 @@ def run_streaming_episode(db, storage, transcriber, detector,
                     f"no listener for {LISTENER_ABANDON_SECONDS}s; episode "
                     f"queued for normal processing")
         _update_manifest(manifest_path, error=None)
+        end_run('abandoned', 'paused')
+    except RunHandoff:
+        logger.info(f"[{slug}:{episode_id}] Streaming JIT handed off: the audio does not fit the "
+                    f"declared size; episode queued for normal processing")
+        # no_resume keeps a reader from restarting a run that would overflow again.
+        _update_manifest(manifest_path, error=None, no_resume=True)
         end_run('abandoned', 'paused')
     except STOP_EXCEPTIONS as e:
         logger.info(f"[{slug}:{episode_id}] Streaming JIT stopped: {type(e).__name__}")
@@ -1306,6 +1366,8 @@ def request_stream_start(db, storage, slug, episode_id, *, relay, source=None, a
     # A finished or failed stream stays closed until its normal run has ended and retired the manifest.
     if manifest_state in ('error', 'done') and not manifest.get('retired'):
         return None
+    if manifest.get('no_resume'):
+        return None
     # A streamed episode keeps its preview: only a waiting or paused stream resumes.
     if previous not in (None, '', REPROCESS_MODE_STREAMING):
         return None
@@ -1367,6 +1429,18 @@ def settle_waiting_streams(db, storage):
             _conclude_stream(db, slug, episode_id, manifest_path, out_path, 'paused')
             settled += 1
     return settled
+
+
+def _reader_can_wait(db, storage, slug, episode_id, relay, manifest):
+    """Whether a reader out of bytes can still get more: the episode streams, and a run exists or can be resumed."""
+    episode = db.get_episode_stream_state(slug, episode_id)
+    if not episode_may_stream(db, storage, slug, episode_id, episode):
+        return False
+    if stream_running(slug, episode_id):
+        return True
+    if not stream_eligible(db, db.get_podcast_by_slug(slug), episode, relay=relay):
+        return False
+    return manifest.get('state') in ('waiting', 'paused') or stream_in_flight(db, slug, episode_id)
 
 
 def _resume_wanted(manifest, size, off):
@@ -1520,7 +1594,7 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
                     now = time.monotonic()
                     if last_check is None or now - last_check >= STREAMABLE_CHECK_SECONDS:
                         last_check = now
-                        streamable = episode_may_stream(db, storage, slug, episode_id)
+                        streamable = _reader_can_wait(db, storage, slug, episode_id, relay, manifest)
                     if not streamable and off >= size:
                         return
                     if _resume_wanted(manifest, size, off):
@@ -1555,8 +1629,9 @@ def _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, m
 
 
 def release_unrunnable_stamps(db) -> int:
-    """With no stream slots, queue stamped episodes as normal runs; a no-op while slots exist."""
-    return db.release_unrunnable_stream_stamps() if resolve_stream_slots(db) == 0 else 0
+    """Queue stamped episodes as normal runs when no stream lane can run them: no slot, or the feed's streaming is off."""
+    return db.release_unrunnable_stream_stamps(
+        all_feeds=resolve_stream_slots(db) == 0, global_on=streaming_enabled(db))
 
 
 def streams_usable(db) -> bool:

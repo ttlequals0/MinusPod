@@ -59,6 +59,7 @@ from llm_capabilities import chapters_capability_error
 # rss_parser.RSSParser take effect at call time.
 import rss_parser
 import run_context
+import streaming_jit
 import run_log
 from storage import _detect_image_mime
 from utils.constants import EpisodeStatus
@@ -2584,6 +2585,8 @@ def update_feed(slug):
         else:
             db.update_podcast(slug, **updates)
         logger.info(f"Updated feed {slug}: {updates}")
+        if 'stream_jit_override' in updates:
+            streaming_jit.release_unrunnable_stamps(db)
 
         # A priority change re-stamps still-pending queue rows so it takes
         # effect immediately instead of waiting for their next re-enqueue.

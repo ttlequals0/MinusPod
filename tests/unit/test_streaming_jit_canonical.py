@@ -140,6 +140,7 @@ def test_head_before_processing_reports_the_declared_contract_without_starting_a
     assert not os.path.exists(str(manifest_path) + '.lock')
 
 
+@patch.object(streaming_jit, '_reader_can_wait', new=lambda *a, **kw: True)
 def test_stream_player_initial_open_range_stays_a_full_200():
     db.set_setting('stream_jit_enabled', 'true')
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
@@ -179,6 +180,7 @@ def test_stream_player_initial_open_range_stays_a_full_200():
     assert resumed_data == b'56789'
 
 
+@patch.object(streaming_jit, '_reader_can_wait', new=lambda *a, **kw: True)
 def test_stream_player_holds_until_the_first_chunk_is_written():
     db.set_setting('stream_jit_enabled', 'true')
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
@@ -417,6 +419,7 @@ def test_canonical_identity_first_writer_wins_across_sqlite_connections():
     assert first['etag'] == second['etag']
 
 
+@patch.object(streaming_jit, '_reader_can_wait', new=lambda *a, **kw: True)
 def test_random_ranges_always_return_the_canonical_slice(temp_dir):
     declared = 5000
     canonical = _audio_bytes(declared)

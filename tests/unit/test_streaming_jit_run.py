@@ -992,3 +992,129 @@ def test_real_encoding_keeps_source_layout_across_pieces_after_a_cut():
     assert decode.stderr == b''
     decoded_seconds = len(decode.stdout) / 2 / 2 / 44100
     assert abs(decoded_seconds - 55.0) < 1.5
+
+
+def _episode_with_hint(hint):
+    """An episode whose feed declared ``hint`` seconds (upsert_episode does not store rss_duration)."""
+    original = _episode(rss_duration=hint)
+    db = _db()
+    db.get_connection().execute(
+        "UPDATE episodes SET rss_duration = ? WHERE episode_id = ?", (hint, EPISODE))
+    db.get_connection().commit()
+    return original
+
+
+def _sized_encode(calls):
+    """Writes as many bytes as the bitrate would produce and records the bitrate used."""
+    def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        calls.append(bitrate)
+        with open(dest, 'wb') as f:
+            f.write(bytes(int((end - start) * streaming_jit._bitrate_bps(bitrate) / 8)))
+    return encode
+
+
+def _retry_count(db):
+    return db.get_episode_stream_state(SLUG, EPISODE).get('retry_count') or 0
+
+
+def test_a_source_twenty_percent_longer_than_its_rss_duration_completes_at_a_lower_bitrate():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _listen(wanted_offset=10**9)
+    _episode_with_hint(600.0)
+    calls = []
+
+    _run(db, storage, duration=720.0, encode=_sized_encode(calls), listener=False)
+
+    manifest = _manifest(storage)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    assert manifest['state'] == 'done' and not manifest.get('error')
+    assert '64k' not in calls and set(calls) == {'56k'}
+    assert manifest['stream_format']['bitrate'] == '56k'
+    assert out_path.stat().st_size == manifest['declared_size']
+    assert _retry_count(db) == 0
+    assert json.loads(_history_rows(db)[0]['processing_stats_json'])['stream_outcome'] == 'completed'
+
+
+def test_a_source_that_cannot_fit_even_at_the_lowest_rate_hands_off_without_spending_a_retry():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _listen(wanted_offset=10**9)
+    _episode_with_hint(60.0)
+    calls = []
+
+    _run(db, storage, duration=2000.0, encode=_sized_encode(calls), listener=False)
+
+    manifest = _manifest(storage)
+    episode = db.get_episode_stream_state(SLUG, EPISODE)
+    assert manifest['state'] == 'paused' and manifest['no_resume'] is True
+    assert not manifest.get('error')
+    assert calls == []
+    assert _retry_count(db) == 0
+    assert episode['reprocess_mode'] is None and episode['status'] == 'discovered'
+    assert db.has_open_queue_row(SLUG, EPISODE)
+    row = _history_rows(db)[0]
+    assert row['status'] == 'completed'
+    assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
+
+
+def test_a_handed_off_stream_is_never_resumed_by_a_reader():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _listen(wanted_offset=10**9)
+    _episode_with_hint(60.0)
+    _run(db, storage, duration=2000.0, listener=False)
+    db.set_setting('stream_jit_enabled', 'true')
+    try:
+        assert streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=False) is None
+    finally:
+        db.set_setting('stream_jit_enabled', 'false')
+
+
+def test_an_overflow_that_could_not_be_predicted_hands_off_instead_of_raising_in_the_pad():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _listen(wanted_offset=10**9)
+    _episode_with_hint(60.0)
+
+    def fat_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        with open(dest, 'wb') as f:
+            f.write(bytes(450_000))
+
+    _run(db, storage, duration=60.0, encode=fat_encode, listener=False)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'paused' and manifest['no_resume'] is True
+    assert not manifest.get('error')
+    assert _retry_count(db) == 0
+
+
+@pytest.mark.parametrize('real,hint', [(720.0, 600.0), (60.0, 60.0), (63.0, 60.0)])
+def test_no_stream_file_ever_exceeds_its_declared_size(real, hint):
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _listen(wanted_offset=10**9)
+    _episode_with_hint(hint)
+
+    _run(db, storage, duration=real, encode=_sized_encode([]), listener=False)
+
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'done'
+    assert out_path.stat().st_size == manifest['declared_size']
+
+
+def test_fit_remaining_bitrate_respects_the_lowest_rate_of_the_sample_rate():
+    fit = streaming_jit.fit_remaining_bitrate
+    assert fit(1_000_000, 0, 100.0, '64k', 24000) == '64k'
+    assert fit(1_000_000, 0, 400.0, '64k', 24000) == '16k'
+    assert fit(1_000_000, 0, 4000.0, '64k', 24000) is None
+    assert fit(1_000_000, 0, 400.0, '64k', 44100) is None
+    assert fit(1_000_000, 0, 200.0, '64k', 44100) == '32k'
+    assert fit(1_000_000, 1_000_000, 10.0, '64k', 24000) is None
+    assert fit(1_000_000, 0, 0.0, '64k', 24000) == '64k'

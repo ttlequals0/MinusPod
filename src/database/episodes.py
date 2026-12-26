@@ -2350,6 +2350,10 @@ class EpisodeMixin:
             f"DELETE FROM auto_process_queue WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params
         )
+        conn.execute(
+            f"DELETE FROM stream_listeners WHERE slug = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            [slug] + list(episode_ids)
+        )
         delete_matches_for_episodes(conn, slug, episode_ids)
         self.detach_pattern_cuts(conn, slug, episode_ids)
         cursor = conn.execute(

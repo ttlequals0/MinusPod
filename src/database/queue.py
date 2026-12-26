@@ -697,17 +697,29 @@ class QueueMixin:
             (slug, episode_id),
         ).fetchone() is not None
 
-    def release_unrunnable_stream_stamps(self) -> int:
-        """Drop the streaming stamp from queued episodes when no stream lane can run them; a running stream keeps it."""
+    def release_unrunnable_stream_stamps(self, all_feeds: bool, global_on: bool) -> int:
+        """Drop the streaming stamp from queued episodes no stream lane can run; a running stream keeps it.
+
+        ``all_feeds`` releases every queued stamp (no stream slot); otherwise only feeds whose override
+        is off, or unset while the global switch is off.
+        """
         conn = self.get_connection()
+        # Read-only probe driven from the small pending set, so a no-op tick takes no write lock and scans no episodes.
+        ids = [row[0] for row in conn.execute(
+            "SELECT e.id FROM auto_process_queue q "
+            "JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id "
+            "WHERE q.status = 'pending' AND e.reprocess_mode = ? AND e.status != 'processing' "
+            "AND (? OR EXISTS (SELECT 1 FROM podcasts p WHERE p.id = e.podcast_id "
+            "AND (p.stream_jit_override = 0 OR (p.stream_jit_override IS NULL AND NOT ?))))",
+            (REPROCESS_MODE_STREAMING, int(all_feeds), int(global_on))).fetchall()]
+        if not ids:
+            return 0
+        marks = ','.join('?' for _ in ids)
         cursor = conn.execute(
-            "UPDATE episodes SET reprocess_mode = NULL, "
+            "UPDATE episodes SET reprocess_mode = NULL, "  # noqa: S608
             "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
-            "WHERE reprocess_mode = ? AND status != 'processing' AND EXISTS ("
-            "SELECT 1 FROM auto_process_queue q WHERE q.podcast_id = episodes.podcast_id "
-            "AND q.episode_id = episodes.episode_id AND q.status = 'pending')",
-            (REPROCESS_MODE_STREAMING,),
-        )
+            f"WHERE reprocess_mode = ? AND id IN ({marks})",
+            [REPROCESS_MODE_STREAMING, *ids])
         conn.commit()
         return cursor.rowcount
 
