@@ -10,10 +10,12 @@ logger = logging.getLogger('podcast.api')
 
 @api.route('/streaming/streams', methods=['GET'])
 def streaming_streams_route():
-    """List streaming JIT runs (active, finished and failed)."""
+    """List streaming JIT runs (active, finished and failed); empty while streaming is unusable."""
     from main_app import db, storage
-    from streaming_jit import list_streams
+    from streaming_jit import list_streams, streams_usable
 
+    if not streams_usable(db):
+        return json_response({'streams': []})
     try:
         return json_response({'streams': list_streams(db, storage)})
     except Exception as e:

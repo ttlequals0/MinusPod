@@ -2969,7 +2969,8 @@ paths:
       summary: List streaming JIT runs
       description: |
         Active, finished and failed streaming JIT runs, for the Queue page's
-        Streaming tab. Requires the Stream JIT setting.
+        Streaming tab. Returns an empty list (not an error) while streaming is
+        unusable: the Stream JIT setting is off or the stream slot count is 0.
       operationId: streamingStreams
       responses:
         '200':
@@ -2978,6 +2979,7 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [streams]
                 properties:
                   streams:
                     type: array
@@ -2994,28 +2996,29 @@ paths:
                           type: string
                         state:
                           type: string
-                          enum: [streaming, done, error, paused]
+                          enum: [fetching, streaming, waiting, paused, done, error, cancelled, unknown]
+                          description: |
+                            fetching and streaming are running; waiting is a run that gave its slot back
+                            with listeners still attached; paused is a run with no listener; unknown is a
+                            manifest that carries no state.
                         duration:
-                          type: number
-                          nullable: true
-                          description: Source audio duration in seconds.
+                          type: [number, 'null']
+                          description: Source audio duration in seconds, when the episode row knows it.
                         outputSeconds:
-                          type: number
-                          nullable: true
-                          description: Seconds of cut audio streamed so far.
-                        inputPos:
-                          type: number
-                          nullable: true
-                          description: Seconds into the source the run has processed.
+                          type: [number, 'null']
+                          description: Seconds of source audio whose cut is ready to play.
                         adsRemoved:
-                          type: integer
-                          nullable: true
+                          type: [integer, 'null']
+                          description: Ad segments cut so far.
                         adsSeconds:
-                          type: number
-                          nullable: true
+                          type: [number, 'null']
+                          description: Seconds of ads cut so far.
+                        endedAt:
+                          type: [string, 'null']
+                          description: UTC time the run last stopped (done, waiting, paused or failed); null while running.
                         error:
-                          type: string
-                          nullable: true
+                          type: [string, 'null']
+                          description: Why the run failed or was cancelled; null otherwise.
 
   /streaming/{slug}/{episode_id}/audio:
     get:
@@ -23309,6 +23312,14 @@ components:
               enum: ['64k', '96k', '128k', '192k', '256k']
             isDefault:
               type: boolean
+        streamJitEnabled:
+          type: object
+          description: Whether an unprocessed episode is streamed as a cut preview while it is processed.
+          properties:
+            value:
+              type: boolean
+            isDefault:
+              type: boolean
         streamSlots:
           type: object
           description: Stream runs allowed at once (0 turns streaming off, default 1).
@@ -23317,6 +23328,43 @@ components:
               type: integer
               minimum: 0
               maximum: 8
+            isDefault:
+              type: boolean
+        streamBitrate:
+          type: object
+          description: Bitrate of the streamed preview; auto follows the normal audio output setting.
+          properties:
+            value:
+              type: string
+              enum: [auto, 64k, 96k, 128k]
+            isDefault:
+              type: boolean
+        streamChunkSeconds:
+          type: object
+          description: Seconds of source audio per streamed chunk after the first.
+          properties:
+            value:
+              type: integer
+              minimum: 60
+              maximum: 600
+            isDefault:
+              type: boolean
+        streamFirstChunkSeconds:
+          type: object
+          description: Seconds of source audio in the first streamed chunk (0 uses the chunk length).
+          properties:
+            value:
+              type: integer
+              minimum: 0
+              maximum: 600
+            isDefault:
+              type: boolean
+        episodeStreamPlayerEnabled:
+          type: object
+          description: Whether the episode page plays the streamed cut while a stream runs.
+          properties:
+            value:
+              type: boolean
             isDefault:
               type: boolean
         audioEncoderCompressionLevel:
@@ -25342,7 +25390,7 @@ components:
 
     ProcessingEpisode:
       type: object
-      required: [episodeId, slug, title, podcast, startedAt, stage, queueTotal]
+      required: [episodeId, slug, title, podcast, startedAt, stage, lane, queueTotal]
       properties:
         episodeId:
           type: string
@@ -25369,6 +25417,10 @@ components:
           description: >-
             Active pipeline label, "queued" for a waiting episode, or null
             when live stage detail is unavailable.
+        lane:
+          type: string
+          enum: [main, light, stream]
+          description: Processing lane of the run, or of the lane a waiting episode will be admitted to. A stream is a preview run with its own slots.
         queuedAt:
           type:
             - string
@@ -25920,6 +25972,10 @@ components:
             elapsed:
               type: number
               description: Seconds since the job started
+            lane:
+              type: string
+              enum: [main, light, stream]
+              description: Processing lane the run holds a slot in.
             stageDetail:
               type:
                 - object
@@ -25959,6 +26015,10 @@ components:
               elapsed:
                 type: number
                 description: Seconds since the job started
+              lane:
+                type: string
+                enum: [main, light, stream]
+                description: Processing lane the run holds a slot in.
               stageDetail:
                 type:
                   - object
@@ -26241,7 +26301,18 @@ components:
           type:
             - string
             - 'null'
-          description: Processing mode. Chapters-only regeneration uses chapters; older runs may omit it.
+          description: Processing mode. Chapters-only regeneration uses chapters and a streaming preview run uses stream; older runs may omit it.
+        streamSpeed:
+          type:
+            - number
+            - 'null'
+          description: Audio seconds a stream run processed per second of work, so 1 is real time. Null for runs that are not streams.
+        streamOutcome:
+          type:
+            - string
+            - 'null'
+          enum: [completed, abandoned, failed, waiting, null]
+          description: How a stream run ended. Null for runs that are not streams.
 
     Sponsor:
       type: object

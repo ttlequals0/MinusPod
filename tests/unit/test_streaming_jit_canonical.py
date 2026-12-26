@@ -16,7 +16,7 @@ bootstrap('streaming_jit_canonical_')
 
 import streaming_jit  # noqa: E402
 from database import Database  # noqa: E402
-from main_app import app, db, storage  # noqa: E402
+from main_app import app, db, storage, status_service  # noqa: E402
 from config import LANE_STREAM  # noqa: E402
 from processing_queue import ProcessingQueue, set_processing_paused  # noqa: E402
 from rss_parser import RSSParser  # noqa: E402
@@ -32,6 +32,7 @@ def clean_episode():
     shutil.rmtree(storage.get_podcast_dir(SLUG), ignore_errors=True)
     yield
     ProcessingQueue().clear_all()
+    status_service.remove_feed_from_queue(SLUG)
     db.delete_podcast(SLUG)
     shutil.rmtree(storage.get_podcast_dir(SLUG), ignore_errors=True)
 

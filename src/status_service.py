@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+from config import LANE_MAIN
 from database import Database
 from utils.atomic_json import write_json_atomic
 from utils.paths import resolve_data_dir
@@ -52,6 +53,7 @@ class ProcessingJob:
     stage: str = "preparing"  # preparing, downloading, transcribing, detecting, processing, complete
     progress: float = 0.0  # 0-100
     run_id: str | None = None
+    lane: str = LANE_MAIN
     stage_detail: dict | None = None  # {processed, total, unit}
 
 
@@ -270,10 +272,12 @@ class StatusService:
         }
 
     def start_job(self, slug: str, episode_id: str, title: str, podcast_name: str,
-                  run_id: str = None):
-        """Mark an episode as starting processing."""
+                  run_id: str = None, lane: str | None = None):
+        """Mark an episode as starting processing; a repeat call (the run itself) keeps the lane already recorded."""
         with self._status_transaction():
             status = self._load()
+            previous = self._jobs(status).get(self._key(slug, episode_id)) or {}
+            lane = lane or previous.get('lane') or LANE_MAIN
             self._jobs(status)[self._key(slug, episode_id)] = {
                 'slug': slug,
                 'episode_id': episode_id,
@@ -281,7 +285,8 @@ class StatusService:
                 'podcast_name': podcast_name,
                 'started_at': time.time(),
                 'stage': 'preparing',
-                'progress': 0.0
+                'progress': 0.0,
+                'lane': lane,
             }
             if run_id:
                 self._jobs(status)[self._key(slug, episode_id)]['run_id'] = run_id
@@ -491,6 +496,7 @@ class StatusService:
                     stage=job.get('stage', 'preparing'),
                     progress=job.get('progress', 0.0),
                     run_id=job.get('run_id'),
+                    lane=job.get('lane') or LANE_MAIN,
                     stage_detail=job.get('stage_detail'),
                 )
                 for job in sorted(self._jobs(status).values(), key=lambda j: j['started_at'])
@@ -529,6 +535,7 @@ class StatusService:
                 'progress': j.progress, 'startedAt': j.started_at,
                 'elapsed': time.time() - j.started_at,
                 'runId': j.run_id,
+                'lane': j.lane,
                 'stageDetail': j.stage_detail,
             }
         jobs = [job_dict(j) for j in status.jobs]

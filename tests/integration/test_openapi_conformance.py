@@ -14,6 +14,7 @@ from tests.integration.openapi_conformance import (  # noqa: E402
     _spec, assert_response_conforms, response_schema,
 )
 from tests.fingerprint_match_helpers import record_fingerprint_match
+import streaming_jit  # noqa: E402
 
 SLUG = 'conformance-feed'
 EPISODE_ID = 'a1b2c3d4e5f6'
@@ -179,7 +180,6 @@ GET_ROUTES = [
     ('/patterns', ''),
     ('/patterns/{pattern_id}', ''),
     ('/patterns/{pattern_id}/audio', ''),
-    ('/streaming/streams', ''),
     ('/patterns/{pattern_id}/audio/matches', 'perPage=5'),
 ]
 
@@ -202,7 +202,7 @@ def _spec_paths_with_json_200(method, prefix=''):
 
 
 # Routes with their own conformance tests below (they need a generated original)
-OWN_TESTS = {'/feeds/{slug}/episodes/{episode_id}/peaks'}
+OWN_TESTS = {'/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams'}
 
 UNCOVERED = {
     '/feeds/{slug}/episodes/{episode_id}/runs/{run_number}/log': 'needs a recorded processing run',
@@ -246,6 +246,60 @@ def test_get_response_matches_spec(seeded, template, query):
     client, headers = seeded
     url = _fill(template + (f'?{query}' if query else ''))
     assert_response_conforms('get', template, client.get(f'/api/v1{url}', headers=headers))
+
+
+STREAM_STATES = ['fetching', 'streaming', 'waiting', 'paused', 'done', 'error', 'cancelled', None]
+
+
+@pytest.fixture
+def seeded_streams(seeded):
+    import shutil
+    from main_app import db, storage
+    db.set_setting('stream_jit_enabled', 'true')
+    db.set_setting('stream_slots', '1')
+    manifests = []
+    for i, state in enumerate(STREAM_STATES):
+        episode_id = f'a1b2c3d4e5{i:02x}'
+        _, manifest_path = streaming_jit.stream_paths(storage, SLUG, episode_id)
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest = {'title': f'Stream {i}', 'feed': 'Conformance Test Show'}
+        if state is not None:
+            manifest['state'] = state
+        if state in ('streaming', 'waiting', 'paused', 'done'):
+            manifest.update(output_seconds=60.0 * i, ads_removed=i, ads_seconds=12.5 * i)
+        if state in ('waiting', 'paused', 'done', 'error'):
+            manifest['ended_at'] = '2026-01-01T00:00:00Z'
+        if state in ('error', 'cancelled'):
+            manifest['error'] = 'cancelled' if state == 'cancelled' else 'boom'
+        streaming_jit._write_manifest(manifest_path, manifest)
+        manifests.append(manifest_path)
+    yield seeded
+    for path in manifests:
+        path.unlink(missing_ok=True)
+    shutil.rmtree(storage.get_podcast_dir(SLUG) / 'episodes', ignore_errors=True)
+    db.set_setting('stream_jit_enabled', 'false')
+
+
+def test_streaming_streams_matches_spec_in_every_state(seeded_streams):
+    client, headers = seeded_streams
+    response = client.get('/api/v1/streaming/streams', headers=headers)
+    assert_response_conforms('get', '/streaming/streams', response)
+    streams = response.get_json()['streams']
+    assert sorted(s['state'] for s in streams) == sorted(s or 'unknown' for s in STREAM_STATES)
+    declared = response_schema('get', '/streaming/streams')['properties']['streams']['items']['properties']['state']
+    assert {s['state'] for s in streams} <= set(declared['enum'])
+
+
+def test_streaming_streams_is_empty_when_streaming_is_unusable(seeded_streams):
+    from main_app import db
+    client, headers = seeded_streams
+    for key, value in (('stream_jit_enabled', 'false'), ('stream_slots', '0')):
+        db.set_setting('stream_jit_enabled', 'true')
+        db.set_setting('stream_slots', '1')
+        db.set_setting(key, value)
+        response = client.get('/api/v1/streaming/streams', headers=headers)
+        assert_response_conforms('get', '/streaming/streams', response)
+        assert response.get_json() == {'streams': []}
 
 
 @pytest.fixture

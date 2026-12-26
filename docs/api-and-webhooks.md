@@ -469,9 +469,9 @@ Key endpoints:
   - Optional `groups` (comma-separated subset of those five, default all) limits which are computed. An unrequested group is returned empty, not omitted. Names are case-sensitive, empty tokens from a stray comma are ignored, and duplicates are tolerated.
   - A query shorter than two characters returns every group empty.
   - A request that sends the removed `type` parameter gets a 400.
-- `GET /api/v1/episodes/processing` - List episodes currently processing, then the waiting queue. `queuePosition` counts the whole waiting list in dequeue order; a pass-through or standalone recut job can start before rows ahead of it. `startedAt` on a running job is an ISO 8601 date-time string, or null when unknown.
+- `GET /api/v1/episodes/processing` - List episodes currently processing, then the waiting queue. `queuePosition` counts the whole waiting list in dequeue order; a pass-through or standalone recut job can start before rows ahead of it. `startedAt` on a running job is an ISO 8601 date-time string, or null when unknown. Every row carries `lane` (`main`, `light` or `stream`): the lane a running job holds a slot in, or the lane a waiting episode will be admitted to.
 - `POST /api/v1/episodes/processing/cancel-all` - Cancel every active run and clear the waiting queue (failed rows stay for the automatic retry). The response reports `activeRequested`, `queueRowsClosed` (durable queue rows) and `displayEntriesRemoved` (the waiting display list) separately
-- `GET /api/v1/history` - Processing history with pagination and export
+- `GET /api/v1/history` - Processing history with pagination and export. A streaming preview run has `mode` `stream`, plus `streamSpeed` (audio seconds processed per second of work) and `streamOutcome` (`completed`, `abandoned`, `failed` or `waiting`); both are null on other rows.
 - `GET /api/v1/history/downloads` - Episode download history with filters, sorting and pagination; see [Download History](download-history.md)
 - `GET /api/v1/stats/reviewer` and `GET /api/v1/stats/addressing` - Reviewer and addressing statistics, each with a `byMode` block per addressing mode
 - `GET /api/v1/stats/dashboard` - Aggregate stats (avg/min/max time saved, ads, cost, tokens) with optional podcast filter
@@ -688,6 +688,7 @@ Both frames also carry `processingSchedule`: `{"enabled": true, "open": false, "
 - `nextChangeAt` is null when the schedule is disabled or never closes.
 
 - `jobs` lists every running job, oldest first, with the same fields as `currentJob`, which stays as the oldest one.
+- Each job carries `lane` (`main`, `light` or `stream`), the processing lane its run holds a slot in.
 - `stageDetail` is null unless a long stage reports sub-progress. During transcription it carries `processed` and `total` in `seconds` of audio (local decode) or `chunks` (remote API with parallel chunks). It is cleared when the stage changes and never changes `progress`.
 - `whisper` is the pool snapshot: whether it is on and active, the request cap, and how many requests and episodes are in flight. Pool counters are per gunicorn worker, so `inFlight` and `transcribingEpisodes` are only meaningful when `leader` is true. A non-leader worker always reports 0.
 
@@ -738,7 +739,7 @@ GET and HEAD enforce the same feed key on every public route. A HEAD request for
 
 Two routes under `/api/v1` serve the streaming JIT, both requiring the Stream JIT setting; see [How it works > Streaming JIT](how-it-works.md#streaming-jit).
 
-- `GET /api/v1/streaming/streams` - Lists the active, finished and failed streaming runs: slug, episode, state (`streaming`, `done`, `error`, `paused`), durations, ad counts. This is the Queue page's Streaming tab.
+- `GET /api/v1/streaming/streams` - Lists the active, finished and failed streaming runs: slug, episode, state (`fetching`, `streaming`, `waiting`, `paused`, `done`, `error`, `cancelled`), durations, ad counts and when it ended. It returns an empty list, not an error, while streaming is unusable (the switch is off or `streamSlots` is 0). This is the Queue page's Streaming tab.
 - `GET /api/v1/streaming/{slug}/{episodeId}/audio` - Serves the streamed cut. While the run processes, the response stays open and grows with each finished chunk (no Content-Length; a Range request resumes at that byte, which is how the episode-page player seeks). Once the episode's normal processing has published its audio, the published file is served instead. A run that fails ends the response; the episode goes to the normal queue.
 
 The reprocess endpoint's `mode` accepts `streaming` to start a stream through the API. It returns 409 with the reason when streaming is off for the episode, processing is paused or no stream slot is free, and stamps nothing. Streams run in their own lane: `streamSlots` (0 to 8, default 1, `STREAM_SLOTS`) in `GET` and `PUT /api/v1/settings` sets how many run at once, 0 turns streaming off, and the processing schedule does not hold them (a pause does). A request that finds no free slot gets the normal 503 and the episode queues as usual.

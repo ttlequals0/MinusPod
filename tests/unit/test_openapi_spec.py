@@ -300,3 +300,11 @@ def test_openapi_31_uses_json_schema_nullability():
                 check_schema(value)
 
     check_schema(doc)
+
+
+def test_every_stream_setting_is_documented_in_the_get_settings_response():
+    doc = yaml.safe_load(SPEC_PATH.read_text())
+    props = doc['components']['schemas']['Settings']['properties']
+    for key in ('streamJitEnabled', 'streamSlots', 'streamBitrate', 'streamChunkSeconds',
+                'streamFirstChunkSeconds', 'episodeStreamPlayerEnabled'):
+        assert set(props[key]['properties']) == {'value', 'isDefault'}, key

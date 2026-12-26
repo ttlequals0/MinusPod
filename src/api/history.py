@@ -141,6 +141,7 @@ def _row_to_json_entry(entry: dict) -> dict:
         'appVersion': entry.get('app_version'),
         'mode': entry.get('mode'),
         'streamSpeed': entry.get('stream_speed'),
+        'streamOutcome': entry.get('stream_outcome'),
     }
 
 

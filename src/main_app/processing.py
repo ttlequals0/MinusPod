@@ -247,7 +247,7 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
 
     # Update StatusService IMMEDIATELY after lock acquired (prevents race condition)
     # This ensures the new episode is tracked before any other episode can start
-    status_service.start_job(slug, episode_id, title, podcast_name, run_id=run_id)
+    status_service.start_job(slug, episode_id, title, podcast_name, run_id=run_id, lane=lane)
 
     # Create cancel event for cooperative cancellation
     cancel_event = threading.Event()

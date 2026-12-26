@@ -153,8 +153,8 @@ def _build_settings_payload():
         registry_default('stream_first_chunk_seconds')) or 0)
     stream_bitrate = common._setting_value(
         settings, 'stream_bitrate', registry_default('stream_bitrate'))
-    stream_chunk_seconds = common._setting_value(
-        settings, 'stream_chunk_seconds', registry_default('stream_chunk_seconds'))
+    stream_chunk_seconds = int(common._setting_value(
+        settings, 'stream_chunk_seconds', registry_default('stream_chunk_seconds')))
     stream_slots = int(common._setting_value(
         settings, 'stream_slots', registry_default('stream_slots')))
     review_links_in_notes = coerce_bool_setting(common._setting_value(

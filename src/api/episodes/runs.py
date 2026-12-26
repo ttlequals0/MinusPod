@@ -9,7 +9,7 @@ from api import (
     get_database, get_storage, get_status_service,
 )
 from config import (
-    LANE_STREAM, episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
+    LANE_MAIN, LANE_STREAM, episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
@@ -777,6 +777,8 @@ def get_processing_episodes():
     paginated with `offset`/`limit` (default 200, cap 1000), rows carry an offset-aware
     `queuePosition` (#696) and an `admission` object saying whether and by what it is blocked.
     """
+    from main_app.pipeline.admission import resolve_admission_lane  # cycle: main_app imports this package
+
     db = get_database()
     conn = db.get_connection()
 
@@ -791,6 +793,9 @@ def get_processing_episodes():
         WHERE e.status = 'processing'
         ORDER BY e.updated_at DESC
     """)
+    run_lanes = {(r['slug'], r['episode_id']): r['lane'] for r in conn.execute(
+        "SELECT p.slug, r.episode_id, r.lane FROM processing_runs r JOIN podcasts p ON p.id = r.podcast_id "
+        "WHERE r.state IN ('running', 'cancel_requested')")}
     episodes = [{
         'episodeId': ep['episode_id'],
         'slug': ep['slug'],
@@ -798,6 +803,7 @@ def get_processing_episodes():
         'podcast': ep['podcast'] or ep['slug'],
         'startedAt': None,
         'stage': None,
+        'lane': run_lanes.get((ep['slug'], ep['episode_id']), LANE_MAIN),
     } for ep in cursor.fetchall()]
 
     status = get_status_service().get_status()
@@ -809,6 +815,7 @@ def get_processing_episodes():
             match['podcast'] = job.podcast_name or match['podcast']
             match['startedAt'] = epoch_to_iso(job.started_at)
             match['stage'] = job.stage
+            match['lane'] = run_lanes.get((job.slug, job.episode_id), job.lane)
         else:
             episodes.append({
                 'episodeId': job.episode_id,
@@ -817,6 +824,7 @@ def get_processing_episodes():
                 'podcast': job.podcast_name or job.slug,
                 'startedAt': epoch_to_iso(job.started_at),
                 'stage': job.stage,
+                'lane': run_lanes.get((job.slug, job.episode_id), job.lane),
             })
 
     # Append the waiting queue after the active job(s). auto_process_queue rows are the
@@ -844,6 +852,7 @@ def get_processing_episodes():
             'queuedAt': row['created_at'],
             'priority': row['priority'],
             'stage': 'queued',
+            'lane': resolve_admission_lane(row['podcast_slug'], row['episode_id'], queue_row=row),
         })
 
     # Extras trail the DB backlog at virtual positions pending_total.., so
@@ -872,6 +881,7 @@ def get_processing_episodes():
             'queuedAt': epoch_to_iso(q.get('queued_at')),
             'priority': None,
             'stage': 'queued',
+            'lane': resolve_admission_lane(q['slug'], q['episode_id']),
         })
 
     _annotate_queue_admission(db, queued, pending_rows)

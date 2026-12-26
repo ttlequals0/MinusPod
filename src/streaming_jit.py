@@ -116,8 +116,7 @@ def stream_eligible(db, podcast, episode, *, relay) -> bool:
     A feed-filtered episode of an upstream feed is served as the original, never streamed.
     """
     return (not relay
-            and streaming_enabled(db)
-            and resolve_stream_slots(db) > 0
+            and streams_usable(db)
             and not is_youtube_feed(podcast)
             and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH
             and not (episode is not None and has_upstream_audio(podcast)
@@ -1615,11 +1614,13 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
         db.delete_stream_listener(listener_id)
 
 
-def list_streams(db, storage):
-    """All streaming runs (active and completed) for the Streaming tab.
+def streams_usable(db) -> bool:
+    """Whether streaming can run at all: the switch is on and at least one stream slot is set."""
+    return streaming_enabled(db) and resolve_stream_slots(db) > 0
 
-    Scans episode dirs for stream manifests and merges live episode rows.
-    """
+
+def list_streams(db, storage):
+    """All streaming runs (active and completed) for the Queue page, newest manifests merged with episode rows."""
     out = []
     data_root = storage.data_dir
     for manifest_path in sorted(data_root.glob('podcasts/*/episodes/*-stream.json')):
@@ -1632,12 +1633,12 @@ def list_streams(db, storage):
             'slug': slug,
             'title': manifest.get('title') or episode.get('title') or eid,
             'feed': manifest.get('feed') or slug,
-            'state': manifest.get('state', 'unknown'),
-            'duration': manifest.get('duration'),
+            'state': manifest.get('state') or 'unknown',
+            'duration': episode.get('original_duration') or episode.get('rss_duration'),
             'outputSeconds': manifest.get('output_seconds'),
-            'inputPos': manifest.get('input_pos'),
             'adsRemoved': manifest.get('ads_removed'),
             'adsSeconds': manifest.get('ads_seconds'),
+            'endedAt': manifest.get('ended_at'),
             'error': manifest.get('error'),
         })
     return out

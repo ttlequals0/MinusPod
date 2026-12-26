@@ -11,7 +11,7 @@ bootstrap('streamed_status_')
 
 import streaming_jit  # noqa: E402
 from config import LANE_MAIN, LANE_STREAM  # noqa: E402
-from main_app import app, background, db, storage  # noqa: E402
+from main_app import app, background, db, storage, status_service  # noqa: E402
 from main_app.pipeline import cancel_outcome  # noqa: E402
 from main_app.pipeline.failure import _handle_processing_failure  # noqa: E402
 from processing_queue import ProcessingQueue, set_processing_paused  # noqa: E402
@@ -35,6 +35,7 @@ def clean():
     db.set_setting('jit_blocked_user_agents', '[]')
     yield
     ProcessingQueue().clear_all()
+    status_service.remove_feed_from_queue(SLUG)
     db.delete_podcast(SLUG)
     shutil.rmtree(storage.get_podcast_dir(SLUG), ignore_errors=True)
 
