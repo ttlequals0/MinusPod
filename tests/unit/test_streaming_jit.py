@@ -700,3 +700,46 @@ def test_release_unrunnable_streams_only_acts_with_no_stream_slots(temp_db):
     assert streaming_jit.release_unrunnable_streams(temp_db) == 1
     assert temp_db.get_queue_row_lane(slug, eid) is None
     temp_db.set_setting('stream_slots', '1')
+
+
+def _run_row(state, retired=False):
+    return {'state': state, 'retired': retired}
+
+
+@pytest.mark.parametrize('status,run,facts,expected', [
+    ('streamed', _run_row('done'), dict(preview_exists=True), 'hold'),
+    ('streamed', _run_row('paused'), dict(preview_exists=True), 'hold'),
+    ('streamed', _run_row('error'), dict(preview_exists=True), 'start'),
+    ('streamed', _run_row('cancelled'), dict(preview_exists=True), 'start'),
+    ('streamed', _run_row('done'), dict(preview_exists=False), 'start'),
+    ('streamed', None, dict(preview_exists=True), 'start'),
+    ('processing', _run_row('streaming'), dict(running=True, preview_exists=True), 'hold'),
+    ('processing', None, dict(queued=True), 'hold'),
+    ('processing', _run_row('waiting'), dict(preview_exists=True), 'hold'),
+    ('processing', _run_row('waiting', retired=True), dict(), 'none'),
+    ('processing', _run_row('paused'), dict(preview_exists=True), 'hold'),
+    ('processing', _run_row('paused', retired=True), dict(preview_exists=True), 'none'),
+    ('processing', _run_row('error'), dict(preview_exists=True), 'none'),
+    ('processing', None, dict(), 'none'),
+    ('discovered', None, dict(), 'start'),
+    ('pending', None, dict(queued=True), 'hold'),
+    ('discovered', _run_row('waiting'), dict(), 'hold'),
+    ('discovered', _run_row('waiting', retired=True), dict(), 'start'),
+    ('failed', None, dict(running=True), 'start'),
+    ('permanently_failed', None, dict(running=True), 'none'),
+    (None, None, dict(), 'start'),
+])
+def test_serve_decision_for_an_eligible_request(status, run, facts, expected):
+    episode = {'status': status} if status else None
+    assert streaming_jit.serve_decision(episode, run, streaming_jit.ServeFacts(True, **facts)) == expected
+
+
+def test_serve_decision_is_none_for_an_ineligible_request_whatever_the_rows():
+    assert streaming_jit.serve_decision(
+        {'status': 'streamed'}, _run_row('done'), streaming_jit.ServeFacts(False, preview_exists=True)) == 'none'
+
+
+def test_a_published_preview_file_is_not_served_by_the_decision():
+    episode = {'status': 'streamed', 'processed_file': 'x-v1.mp3'}
+    assert streaming_jit.serve_decision(
+        episode, _run_row('done'), streaming_jit.ServeFacts(True, preview_exists=True)) == 'start'

@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
-from tests.stream_helpers import seed_stream_run
+from tests.stream_helpers import decide, seed_stream_run
 
 bootstrap('stream_consistency_')
 
@@ -62,7 +62,9 @@ def _request(method='get', headers=None, start=(False, 'queue_busy:other:x')):
          patch('main_app.processing.start_background_processing', return_value=start):
         with app.test_client() as client:
             response = getattr(client, method)(f'/episodes/{SLUG}/{EPISODE}.mp3', headers=headers or {})
-            return response, response.get_data()
+            data = response.get_data()
+            response.close()
+            return response, data
 
 
 def _assert_body_matches_length(response, data):
@@ -97,7 +99,7 @@ def test_failed_streams_are_not_servable_previews(state):
     episode = db.get_episode_stream_state(SLUG, EPISODE)
     assert streaming_jit.servable_stream_run(storage, db, SLUG, EPISODE, episode) is None
     assert streaming_jit.keeps_preview(storage, db, SLUG, EPISODE) is False
-    assert streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode) is False
+    assert decide(db, storage, SLUG, EPISODE) == streaming_jit.SERVE_START
 
 
 @pytest.mark.parametrize('state', ['waiting', 'paused', 'done'])
@@ -106,7 +108,7 @@ def test_resumable_and_finished_streams_stay_servable_previews(state):
     episode = db.get_episode_stream_state(SLUG, EPISODE)
     assert streaming_jit.servable_stream_run(storage, db, SLUG, EPISODE, episode) is not None
     assert streaming_jit.keeps_preview(storage, db, SLUG, EPISODE) is True
-    assert streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode) is True
+    assert decide(db, storage, SLUG, EPISODE) == streaming_jit.SERVE_HOLD
 
 
 def test_a_preview_that_will_not_grow_is_identified_by_its_actual_size():
@@ -120,12 +122,12 @@ def test_a_preview_that_will_not_grow_is_identified_by_its_actual_size():
 def test_a_stream_that_ends_in_error_under_a_held_response_never_exceeds_its_header():
     _streamed('error')
     # A response that raced the failure still gets a header equal to what exists.
-    with patch.object(streaming_jit, 'servable_stream_run', return_value={'state': 'streaming'}):
+    with patch.object(streaming_jit, 'serve_decision', return_value=streaming_jit.SERVE_HOLD):
         response, data = _request('get', {'Range': 'bytes=0-4095'})
     assert response.status_code == 206
     assert response.headers['Content-Range'] == f'bytes 0-{PARTIAL - 1}/{PARTIAL}'
     assert len(data) == int(response.headers['Content-Length']) == PARTIAL
-    with patch.object(streaming_jit, 'servable_stream_run', return_value={'state': 'streaming'}):
+    with patch.object(streaming_jit, 'serve_decision', return_value=streaming_jit.SERVE_HOLD):
         past, _ = _request('get', {'Range': 'bytes=2000-'})
     assert past.status_code == 416
     assert past.headers['Content-Range'] == f'bytes */{PARTIAL}'

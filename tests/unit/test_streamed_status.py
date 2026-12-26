@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
-from tests.stream_helpers import seed_stream_run, write_layout
+from tests.stream_helpers import decide, seed_stream_run, write_layout
 from utils.episode_paths import episode_relative_path
 
 bootstrap('streamed_status_')
@@ -298,15 +298,14 @@ def test_a_processing_episode_after_a_stream_serves_the_preview(method):
     assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] is None
 
 
-def test_a_processing_episode_serves_the_preview_only_while_no_stream_run_and_no_retirement():
+def test_a_processing_episode_serves_its_preview_until_its_normal_run_retires_it():
     _streamed()
     db.upsert_episode(SLUG, EPISODE, status='processing')
-    episode = db.get_episode(SLUG, EPISODE)
-    assert streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode)
+    assert decide(db, storage, SLUG, EPISODE) == streaming_jit.SERVE_HOLD
     with patch.object(streaming_jit, 'stream_running', return_value=True):
-        assert not streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode)
+        assert decide(db, storage, SLUG, EPISODE) == streaming_jit.SERVE_HOLD
     streaming_jit.retire_stream(db, SLUG, EPISODE, published=True)
-    assert not streaming_jit.processing_preview_servable(storage, db, SLUG, EPISODE, episode)
+    assert decide(db, storage, SLUG, EPISODE) == streaming_jit.SERVE_NONE
 
 
 def test_a_reader_of_a_complete_preview_finishes_it_after_the_episode_publishes():

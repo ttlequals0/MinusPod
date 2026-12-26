@@ -49,3 +49,11 @@ def set_stream_state(db, slug, episode_id, state, **columns):
         "WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?) AND episode_id = ?",
         [*columns.values(), slug, episode_id])
     conn.commit()
+
+
+def decide(db, storage, slug, episode_id, *, relay=False, head=False):
+    """What serve_decision says for the episode's stored rows."""
+    episode = db.get_episode_stream_state(slug, episode_id)
+    facts = streaming_jit.serve_facts(
+        db, storage, slug, episode_id, db.get_podcast_by_slug(slug), episode, relay=relay, head=head)
+    return streaming_jit.serve_decision(episode, db.get_stream_run(slug, episode_id), facts)

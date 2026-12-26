@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.app_bootstrap import bootstrap
-from tests.stream_helpers import seed_stream_run, set_stream_state
+from tests.stream_helpers import decide, seed_stream_run, set_stream_state
 from utils.episode_paths import episode_relative_path
 
 bootstrap('streaming_jit_canonical_')
@@ -677,12 +677,13 @@ def test_a_request_joining_a_waiting_stream_resumes_it_when_it_needs_more_bytes(
     assert ask.call_args.kwargs['source'] is None
 
 
-def test_a_paused_stream_is_not_joined_by_the_route():
+def test_a_paused_stream_is_served_its_preview_but_not_joined_as_in_flight():
     _unprocessed()
     _waiting_stream()
     set_stream_state(db, SLUG, EPISODE, 'paused')
     db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess')
-    assert not streaming_jit.stream_pending(db, SLUG, EPISODE)
+    assert decide(db, storage, SLUG, EPISODE) == streaming_jit.SERVE_HOLD
+    assert not streaming_jit.stream_in_flight(db, SLUG, EPISODE)
 
 
 def _request(start=(True, 'started')):
@@ -841,37 +842,35 @@ def test_a_head_before_processing_declares_the_stream_size_only_when_eligible():
     assert 'ETag' in on.headers
 
 
-def test_stream_pending_is_a_running_lease_an_open_stream_lane_row_or_a_waiting_stream():
+def test_an_unprocessed_episode_holds_only_for_a_running_lease_an_open_stream_lane_row_or_a_waiting_stream():
     _unprocessed()
     queue = ProcessingQueue()
     url = f'local://{EPISODE}'
+    hold, start = streaming_jit.SERVE_HOLD, streaming_jit.SERVE_START
 
-    def pending():
-        return streaming_jit.stream_pending(db, SLUG, EPISODE)
-
-    assert not pending()
+    assert decide(db, storage, SLUG, EPISODE) == start
     db.upsert_episode_for_processing(SLUG, EPISODE, url, title='Episode')
-    assert not pending()  # an ordinary queued run is not a stream
+    assert decide(db, storage, SLUG, EPISODE) == start  # an ordinary queued run is not a stream
     db.upsert_episode_for_processing(SLUG, EPISODE, url, title='Episode', lane=LANE_STREAM)
-    assert pending()  # handed to the leader's stream lane
+    assert decide(db, storage, SLUG, EPISODE) == hold  # handed to the leader's stream lane
     db.upsert_episode_for_processing(SLUG, EPISODE, url, title='Episode')
-    assert not pending()  # lane replaced: just a queued normal run
+    assert decide(db, storage, SLUG, EPISODE) == start  # lane replaced: just a queued normal run
     db.close_queue_rows_for_episode(SLUG, EPISODE)
     seed_stream_run(db, SLUG, EPISODE, 'waiting')
-    assert pending()  # waiting for its next reader
+    assert decide(db, storage, SLUG, EPISODE) == hold  # waiting for its next reader
     set_stream_state(db, SLUG, EPISODE, 'waiting', retired=1)
-    assert not pending()
+    assert decide(db, storage, SLUG, EPISODE) == start
     run_id = queue.acquire(SLUG, EPISODE, lane=LANE_STREAM)
-    assert pending() and streaming_jit.stream_running(SLUG, EPISODE)
+    assert decide(db, storage, SLUG, EPISODE) == hold and streaming_jit.stream_running(SLUG, EPISODE)
     queue.release(run_id)
-    assert not pending()
+    assert decide(db, storage, SLUG, EPISODE) == start
 
 
 def test_a_main_lane_run_is_not_a_running_stream():
     _unprocessed()
     assert ProcessingQueue().acquire(SLUG, EPISODE, main_limit=1)
     assert not streaming_jit.stream_running(SLUG, EPISODE)
-    assert not streaming_jit.stream_pending(db, SLUG, EPISODE)
+    assert not streaming_jit.stream_in_flight(db, SLUG, EPISODE)
 
 
 @pytest.mark.parametrize('setup,message', [

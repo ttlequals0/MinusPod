@@ -709,11 +709,12 @@ class TestStreamingJitServeGates:
             lambda key, default=False: key == 'feed_auth_enabled' or default)
         mock_db.get_podcast_queue_priority.return_value = 0
         mock_db.get_stream_run.return_value = None
+        mock_db.has_open_queue_row.return_value = False
         return mock_db
 
     def _get(self, client, mock_start, culvert=False):
         with patch('main_app.routes.db') as mock_db, \
-             patch('streaming_jit.stream_pending', return_value=False), \
+             patch('streaming_jit.stream_running', return_value=False), \
              patch('main_app.routes.is_culvert_request', return_value=culvert), \
              patch('main_app.routes.status_service.get_queue_position', return_value=1), \
              patch('main_app.routes.status_service.queue_episode'):

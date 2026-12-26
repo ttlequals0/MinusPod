@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 
 import episode_gate
 import run_context
@@ -125,21 +126,24 @@ def episode_may_stream(db, storage, slug, episode_id, episode=None):
     return episode_gate.start_refusal(episode, published_exists=published) is None
 
 
-def servable_stream_run(storage, db, slug, episode_id, episode):
-    """The stream row when an unpublished episode has a servable non-empty preview file, else None.
-
-    A stream that ended in error or was cancelled left a partial file, which is never served.
-    """
-    if (episode or {}).get('processed_file'):
-        return None
+def _preview_file_exists(storage, slug, episode_id):
     try:
         out_path, _ = stream_paths(storage, slug, episode_id)
-        if out_path.stat().st_size <= 0:
-            return None
+        return out_path.stat().st_size > 0
     except Exception:
-        return None
+        return False
+
+
+def _preview_servable(episode, run, preview_exists):
+    """An unpublished episode's non-empty preview that did not end in error or cancellation (a partial file is never served)."""
+    return (preview_exists and run is not None and not (episode or {}).get('processed_file')
+            and run['state'] not in UNFINISHED_STATES)
+
+
+def servable_stream_run(storage, db, slug, episode_id, episode):
+    """The stream row when the episode has a servable preview, else None."""
     run = db.get_stream_run(slug, episode_id)
-    return None if run is None or run['state'] in UNFINISHED_STATES else run
+    return run if _preview_servable(episode, run, _preview_file_exists(storage, slug, episode_id)) else None
 
 
 def keeps_preview(storage, db, slug, episode_id):
@@ -148,12 +152,50 @@ def keeps_preview(storage, db, slug, episode_id):
     return servable_stream_run(storage, db, slug, episode_id, episode) is not None
 
 
-def processing_preview_servable(storage, db, slug, episode_id, episode):
-    """Whether a processing episode runs its normal run after a stream and its preview is still served."""
-    if stream_running(slug, episode_id):
-        return False
-    run = servable_stream_run(storage, db, slug, episode_id, episode)
-    return run is not None and not run['retired']
+# What serve_decision tells the route to do with a request.
+SERVE_HOLD = 'hold'      # serve the preview, or join the stream in flight, holding the connection
+SERVE_START = 'start'    # a stream may be requested once the route's later gates pass
+SERVE_NONE = 'none'      # not a stream request
+
+
+@dataclass(frozen=True)
+class ServeFacts:
+    eligible: bool
+    running: bool = False
+    queued: bool = False
+    preview_exists: bool = False
+
+
+def serve_facts(db, storage, slug, episode_id, podcast, episode, *, relay, head) -> ServeFacts:
+    """The request facts serve_decision needs; a HEAD never holds a response, so only a GET waits on the per-worker hold cap."""
+    if not (stream_eligible(db, podcast, episode, relay=relay) and (head or holds_available())):
+        return ServeFacts(False)
+    return ServeFacts(True, running=stream_running(slug, episode_id),
+                      queued=db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM),
+                      preview_exists=_preview_file_exists(storage, slug, episode_id))
+
+
+def serve_decision(episode, run, facts: ServeFacts) -> str:
+    """What a request does with streaming, from the episode row, its stream row and the request facts.
+
+    A streamed episode's preview is served until its normal run publishes; a processing one is held while its stream
+    runs, is queued or waits for a reader, or while its preview is still servable and not retired. Anywhere else a
+    stream may start, unless one is already in flight to join.
+    """
+    if not facts.eligible:
+        return SERVE_NONE
+    status = (episode or {}).get('status')
+    state = (run or {}).get('state')
+    in_flight = facts.running or facts.queued or (state == 'waiting' and not run['retired'])
+    previewable = _preview_servable(episode, run, facts.preview_exists)
+    if status == EpisodeStatus.STREAMED:
+        return SERVE_HOLD if previewable else SERVE_START
+    if status == EpisodeStatus.PROCESSING:
+        return SERVE_HOLD if in_flight or (previewable and not run['retired']) else SERVE_NONE
+    if status == EpisodeStatus.PERMANENTLY_FAILED:
+        return SERVE_NONE
+    # A failed episode answers to its retry ladder before any stream starts or is joined.
+    return SERVE_HOLD if in_flight and status != EpisodeStatus.FAILED else SERVE_START
 
 
 def preview_summary(storage, db, slug, episode_id, episode):
@@ -1212,14 +1254,6 @@ def stream_running(slug, episode_id) -> bool:
 def stream_in_flight(db, slug, episode_id) -> bool:
     """Whether a stream run is running or admitted (an open queue row bound to the stream lane)."""
     return stream_running(slug, episode_id) or db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM)
-
-
-def stream_pending(db, slug, episode_id) -> bool:
-    """Whether a stream for this episode is in flight or waiting for its next reader to resume it."""
-    if stream_in_flight(db, slug, episode_id):
-        return True
-    run = db.get_stream_run(slug, episode_id)
-    return run is not None and run['state'] == 'waiting' and not run['retired']
 
 
 def _start_source(db, slug, episode):
