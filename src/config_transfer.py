@@ -488,8 +488,15 @@ def export_config(db, app_version):
     listening = db.listening_export()
     if listening['progress'] or listening['upNext']['items'] or listening['statistics'] or listening['items']:
         document['listening'] = listening
-    _validate_request_envelope(
-        document, 'everything', [feed['slug'] for feed in feeds])
+    slugs = [feed['slug'] for feed in feeds]
+    for part in ('items', 'statistics'):
+        if listening[part] and _exceeds_request_limit(document, 'everything', slugs):
+            logging.getLogger('podcast.config_transfer').warning(
+                'Configuration export leaves out listening %s: over the 10 MiB request limit', part)
+            listening[part] = []
+            # Without the id the target keeps its own, so clients see that it lacks this part and send it again.
+            listening.pop('libraryId', None)
+    _validate_request_envelope(document, 'everything', slugs)
     return document
 
 
@@ -497,14 +504,18 @@ def _canonical_json(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-def _validate_request_envelope(document, scope, selected_feeds=None):
+def _exceeds_request_limit(document, scope, selected_feeds=None):
     envelope = {
         'document': document,
         'scope': scope,
         'selectedFeeds': selected_feeds,
         'previewToken': '0' * 64,
     }
-    if len(_canonical_json(envelope).encode('utf-8')) > MAX_CONFIG_REQUEST_BYTES:
+    return len(_canonical_json(envelope).encode('utf-8')) > MAX_CONFIG_REQUEST_BYTES
+
+
+def _validate_request_envelope(document, scope, selected_feeds=None):
+    if _exceeds_request_limit(document, scope, selected_feeds):
         raise ConfigTransferError('Configuration transfer exceeds the 10 MiB request limit', 413)
 
 

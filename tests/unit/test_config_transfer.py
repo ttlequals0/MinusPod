@@ -1786,3 +1786,20 @@ def test_listening_section_must_be_an_object():
     document['listening'] = []
     with pytest.raises(ConfigTransferError, match='listening'):
         config_transfer._validate_document(document)
+
+
+@pytest.mark.parametrize('limit,kept', [(None, {'statistics', 'items', 'libraryId'}), (20_000, {'statistics'}), (0, set())])
+def test_an_export_over_the_limit_leaves_out_items_then_statistics(temp_db, monkeypatch, limit, kept):
+    _listening_db(temp_db)
+    base = len(config_transfer._canonical_json(config_transfer.export_config(temp_db, '2.107.0')))
+    import listening_sync
+    request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000,
+               'statistics': {'days': [{'deviceId': 'phone', 'day': '2026-12-25', 'slug': f'feed-{n}', 'listened': 90}
+                                       for n in range(50)]},
+               'items': {'items': [{'kind': 'playlist', 'id': 'a', 'value': 'x' * 50_000, 'changedAt': 1}]}}
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_002)
+    if limit is not None:
+        monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', base + 1_000 + limit)
+    listening = config_transfer.export_config(temp_db, '2.107.0')['listening']
+    assert {key for key in ('statistics', 'items', 'libraryId') if listening.get(key)} == kept
+    assert len(listening['progress']) == 1 and listening['upNext']['items']

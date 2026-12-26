@@ -761,3 +761,27 @@ def test_a_500_item_sync_takes_a_handful_of_statements(db, monkeypatch):
     sync(db, 'device-a', items=batch(0, *[shared(ident=f'id-{n}', value={'n': n}) for n in range(500)]))
     assert 0 < len(calls) < 20
     assert plain_row_count(db, 'listening_items') == 500
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), [1, {'a': float('-inf')}]])
+def test_a_shared_value_that_is_not_json_is_rejected(bad):
+    with pytest.raises(ValueError, match='value cannot be encoded as JSON'):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': {'items': [shared(value=bad)]}})
+
+
+@pytest.mark.parametrize('body', [
+    {'deviceId': '\ud800'},
+    {'progress': [item(0, slug='\ud800')]},
+    {'progress': [item(0, episodeId='a\udfff')]},
+    {'upNext': {'changedAt': NOW, 'items': [{**ep(), 'slug': '\ud800'}]}},
+    {'statistics': {'days': [day(slug='\ud800')]}},
+    {'items': {'items': [shared(ident='\ud800')]}},
+])
+def test_text_that_cannot_be_stored_is_rejected(body):
+    with pytest.raises(ValueError, match='valid characters'):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, **body})
+
+
+def test_an_emoji_in_an_item_id_is_stored(db):
+    sync(db, 'device-a', items={'items': [shared(ident='mix 🎧', value=1)]})
+    assert sync(db, 'device-b', items={})['items']['items'][0]['id'] == 'mix 🎧'
