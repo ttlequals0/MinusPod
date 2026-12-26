@@ -19599,6 +19599,61 @@ components:
             - 'null'
           format: date-time
           description: Last successful refresh. Falls back to lastRefreshed for feeds that succeeded before this field existed.
+        refreshState:
+          type: object
+          description: Raw refresh scheduler state. Present on the single-feed response only, never on the list.
+          properties:
+            lastRefreshAttemptAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When the last refresh attempt started, successful or not.
+            lastRefreshFailureAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When the last refresh attempt failed.
+            retryAfterUntil:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: Earliest time a host-supplied Retry-After lets the next fetch happen.
+            httpHintSeconds:
+              type:
+                - integer
+                - 'null'
+              description: Wait in seconds taken from the feed response Cache-Control max-age.
+            updateHintSeconds:
+              type:
+                - integer
+                - 'null'
+              description: Wait in seconds derived from the feed own update period hints.
+            feedComplete:
+              type: boolean
+              description: True when the feed declares itself complete, so no more episodes are expected.
+            parseFailureCount:
+              type: integer
+              description: Consecutive times the feed body could not be parsed; 0 when it parses cleanly.
+            lastParseFailureAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When the feed body last failed to parse.
+            channelMetadataAt:
+              type:
+                - string
+                - 'null'
+              format: date-time
+              description: When channel level metadata was last refreshed.
+            artworkFailureState:
+              type:
+                - string
+                - 'null'
+              description: Stored JSON record of artwork URLs that failed to download, or null.
         lastPodpingAt:
           type:
             - string

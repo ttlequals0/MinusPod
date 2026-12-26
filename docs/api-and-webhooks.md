@@ -77,6 +77,7 @@ Key endpoints:
 - `GET /api/v1/health` - Readiness check (database, storage); returns 503 if either is down. `checks.llm_model_configured` is always true while the LLM provider is `none`
 - `GET /api/v1/health/live` - Liveness probe (process up); always 200, safe for frequent polling
 - `GET /api/v1/openapi.yaml` - The OpenAPI spec file. Sign-in required (401 without it). Paths in the spec are relative to `/api/v1`.
+- `GET /api/v1/feeds/{slug}` - Feed detail. It adds `refreshState`, which the list leaves out: the raw refresh scheduler inputs (last attempt and failure times, `retryAfterUntil`, the HTTP and update hints, `feedComplete`, parse failure count and time, `channelMetadataAt` and `artworkFailureState`). Use it to see why a feed is waiting.
 - `GET /api/v1/feeds` - List feeds.
   - With no `page`/`limit`, returns every feed. Passing them paginates.
   - `includeLatestEpisodes=true` (optional `episodesPerFeed`, default 3, max 20) adds each feed's newest episodes.
