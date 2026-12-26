@@ -15,6 +15,8 @@ from tests.integration.openapi_conformance import (  # noqa: E402
 )
 from tests.fingerprint_match_helpers import record_fingerprint_match
 
+import listening_sync  # noqa: E402
+
 SLUG = 'conformance-feed'
 EPISODE_ID = 'a1b2c3d4e5f6'
 _SEEDED = {}
@@ -44,6 +46,10 @@ def seeded_rows():
         db.save_original_segments(SLUG, EPISODE_ID, segments)
         db.save_final_segments(SLUG, EPISODE_ID, segments)
         db.create_feed_subscriber_key(SLUG, 'Living room')
+        listening_sync.sync(db, listening_sync.validate_request({
+            'deviceId': 'conformance', 'clientTime': 1, 'progress': [{
+                'slug': SLUG, 'episodeId': EPISODE_ID, 'positionSeconds': 5.0, 'played': False, 'changedAt': 1}],
+            'upNext': {'changedAt': 1, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}), 1)
         _SEEDED['pattern_id'] = db.create_ad_pattern(
             scope='podcast', podcast_id=SLUG, text_template='Acme read for the conformance test ' * 3)
         db.create_audio_fingerprint(_SEEDED['pattern_id'], b'AQAA', 6.0, source_podcast_slug=SLUG,
@@ -112,6 +118,8 @@ GET_ROUTES = [
     ('/stats/episode-costs/runs', 'slug={slug}&episodeId={episode_id}'),
     ('/stats/ledger-filter-options', ''),
     ('/patterns', ''),
+    ('/listening/up-next', ''),
+    ('/feeds/{slug}/episodes/{episode_id}/listening', ''),
     ('/patterns/corrections/unresolved', ''),
     ('/patterns/stats', ''),
     ('/patterns/health', ''),
@@ -300,6 +308,13 @@ def test_served_spec_carries_running_version(seeded):
 
 
 MUTATIONS = [
+    ('post', '/listening/sync',
+     {'deviceId': 'conformance-2', 'clientTime': 5, 'since': 0,
+      'progress': [{'slug': SLUG, 'episodeId': EPISODE_ID, 'positionSeconds': 9.5, 'durationSeconds': 60.0,
+                    'played': True, 'processedVersion': 0, 'changedAt': 5},
+                   {'slug': SLUG, 'episodeId': 'ffffffffffff', 'positionSeconds': 1.0, 'played': False,
+                    'changedAt': 5}],
+      'upNext': {'changedAt': 5, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}),
     ('post', '/youtube/one-offs', {'url': 'https://youtu.be/aaaaaaaaaaa'}),
     ('put', '/settings/processing-schedule',
      {'enabled': True, 'start': '22:00', 'end': '06:00', 'days': ['mon', 'fri']}),
@@ -401,6 +416,25 @@ def test_delete_pattern_audio_matches_spec(seeded):
     template = '/patterns/{pattern_id}/audio'
     assert_response_conforms('delete', template, client.delete(f'/api/v1/patterns/{pid}/audio', headers=headers))
     db.delete_ad_pattern(pid)
+
+
+def test_delete_listening_matches_spec(seeded):
+    from api import get_database
+    client, headers = seeded
+    db = get_database()
+    db.create_podcast('conformance-listening', 'https://example.com/listening.xml', title='Listening')
+    try:
+        db.upsert_episode('conformance-listening', EPISODE_ID, title='Episode')
+        listening_sync.sync(db, listening_sync.validate_request({
+            'deviceId': 'conformance', 'clientTime': 1, 'progress': [{
+                'slug': 'conformance-listening', 'episodeId': EPISODE_ID, 'positionSeconds': 5.0,
+                'played': False, 'changedAt': 1}]}), 1)
+        assert_response_conforms('delete', '/listening', client.delete(
+            '/api/v1/listening?slug=conformance-listening', headers=headers))
+        assert_response_conforms('delete', '/listening', client.delete(
+            '/api/v1/listening?slug=missing-feed', headers=headers), status=404)
+    finally:
+        db.delete_podcast('conformance-listening')
 
 
 @pytest.mark.parametrize('template', ECHO_PUTS)

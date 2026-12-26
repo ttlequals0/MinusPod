@@ -57,6 +57,8 @@ tags:
     description: Processing queue management
   - name: Patterns
     description: Cross-episode ad pattern management
+  - name: Listening
+    description: Listening progress and the Up next list that playback clients sync.
   - name: Sponsors
     description: Sponsor name normalization
   - name: Settings
@@ -12295,6 +12297,117 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /listening/sync:
+    post:
+      tags:
+        - Listening
+      summary: Sync listening progress and Up next
+      description: >-
+        Sends one device's progress changes and optionally its whole Up next list, and returns what
+        other devices changed since the cursor. For each episode the change with the newest corrected
+        changedAt wins, and a tie goes to the higher deviceId. A losing change is ignored without error.
+        The server stores and returns; it never acts on this data. Every changedAt is corrected by
+        the offset between server time and clientTime, and a corrected time in the future is clamped
+        to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
+        request is applied in one transaction. More than 500 due entries are returned in pages: call
+        again with the returned cursor while hasMore is true.
+      operationId: syncListening
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListeningSyncRequest' }
+            example:
+              deviceId: phone-1
+              clientTime: 1800000000000
+              since: 0
+              progress:
+                - slug: example-podcast
+                  episodeId: a1b2c3d4e5f6
+                  positionSeconds: 123.5
+                  durationSeconds: 1800
+                  played: false
+                  processedVersion: 1
+                  changedAt: 1799999990000
+      responses:
+        '200':
+          description: Changes made by other devices since the cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningSyncResponse' }
+        '400':
+          description: The body is malformed, a field has the wrong type, a position is negative or a list has more than 500 items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /feeds/{slug}/episodes/{episode_id}/listening:
+    get:
+      tags:
+        - Listening
+      summary: Stored listening progress for an episode
+      description: Returns the progress stored for the episode, in the same shape as a sync entry. 404 when none is stored or the episode does not exist.
+      operationId: getEpisodeListening
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+      responses:
+        '200':
+          description: Stored progress
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningProgress' }
+        '404':
+          description: No progress is stored for this episode
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /listening/up-next:
+    get:
+      tags:
+        - Listening
+      summary: The stored Up next list
+      description: The ordered list with episode and podcast titles resolved, and the time of the last change.
+      operationId: getListeningUpNext
+      responses:
+        '200':
+          description: The Up next list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningUpNext' }
+  /listening:
+    delete:
+      tags:
+        - Listening
+      summary: Clear stored listening progress
+      description: >-
+        Clears stored progress for one feed with slug, or for every feed and the Up next list without it.
+        Cleared entries become tombstones so other devices learn of it on their next sync.
+      operationId: clearListening
+      parameters:
+        - in: query
+          name: slug
+          required: false
+          schema: { type: string }
+          description: Clear only this feed's progress and leave Up next alone.
+      responses:
+        '200':
+          description: Number of progress entries cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared]
+                properties:
+                  cleared: { type: integer }
+        '404':
+          description: Unknown feed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /system/jobs:
     get:
       tags: [System]
@@ -17834,6 +17947,106 @@ components:
         updateBannerDismissedVersion: { type: [string, 'null'], maxLength: 40, default: '' }
         whatsNewSeenVersion: { type: [string, 'null'], maxLength: 40, default: '' }
         patternServerHoldDismissed: { type: [string, 'null'], maxLength: 64, default: '' }
+    ListeningProgressChange:
+      type: object
+      required: [slug, episodeId, changedAt]
+      properties:
+        slug: { type: string, example: example-podcast }
+        episodeId: { type: string, example: a1b2c3d4e5f6 }
+        positionSeconds: { type: number, minimum: 0, description: Required unless deleted is true. }
+        durationSeconds: { type: [number, 'null'], minimum: 0 }
+        played: { type: boolean, description: Required unless deleted is true. }
+        processedVersion: { type: [integer, 'null'], minimum: 0, description: The episode's processed version when the position was recorded. Filled from the episode when omitted. }
+        changedAt: { type: integer, description: Device time of the change in milliseconds since the epoch. }
+        deleted: { type: boolean, description: Remove the stored progress. }
+    ListeningEpisodeRef:
+      type: object
+      required: [slug, episodeId]
+      properties:
+        slug: { type: string }
+        episodeId: { type: string }
+    ListeningSyncRequest:
+      type: object
+      required: [deviceId, clientTime]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 64 }
+        clientTime: { type: integer, description: Device time in milliseconds since the epoch, used to correct the device clock. }
+        since: { type: integer, minimum: 0, description: Cursor from the last response; omit or 0 on the first sync. }
+        progress:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/ListeningProgressChange' }
+        upNext:
+          type: object
+          description: The whole Up next list; the newest whole-list change wins.
+          required: [changedAt, items]
+          properties:
+            changedAt: { type: integer }
+            items:
+              type: array
+              maxItems: 500
+              items: { $ref: '#/components/schemas/ListeningEpisodeRef' }
+    ListeningProgress:
+      type: object
+      required: [slug, episodeId, positionSeconds, durationSeconds, played, processedVersion, currentProcessedVersion, stale, changedAt, deviceId, deleted]
+      properties:
+        slug: { type: string }
+        episodeId: { type: string }
+        positionSeconds: { type: number }
+        durationSeconds: { type: [number, 'null'] }
+        played: { type: boolean }
+        processedVersion: { type: [integer, 'null'] }
+        currentProcessedVersion: { type: [integer, 'null'], description: The episode's processed version now. }
+        stale: { type: boolean, description: True when processedVersion differs from currentProcessedVersion, so a re-cut may have shifted the position. }
+        changedAt: { type: integer, description: Server-corrected time of the change in milliseconds. }
+        deviceId: { type: string }
+        deleted: { type: boolean, description: True for a tombstone. }
+    ListeningUpNextItem:
+      type: object
+      required: [slug, episodeId, title, podcastTitle]
+      properties:
+        slug: { type: string }
+        episodeId: { type: string }
+        title: { type: [string, 'null'] }
+        podcastTitle: { type: [string, 'null'] }
+    ListeningUpNext:
+      type: object
+      required: [changedAt, items]
+      properties:
+        changedAt: { type: integer, description: Server-corrected time of the last list change in milliseconds; 0 when never set. }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ListeningUpNextItem' }
+    ListeningSyncResponse:
+      type: object
+      required: [cursor, serverTime, hasMore, skipped, progress]
+      properties:
+        cursor: { type: integer, description: Send as since on the next call. }
+        serverTime: { type: integer, description: Server time in milliseconds. }
+        hasMore: { type: boolean, description: More entries are due; call again with the cursor. }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [slug, episodeId, reason]
+            properties:
+              slug: { type: string }
+              episodeId: { type: string }
+              reason: { type: string, enum: [unknown feed, unknown episode] }
+        progress:
+          type: array
+          description: Entries changed since the cursor, leaving out this device's own writes in this request.
+          items: { $ref: '#/components/schemas/ListeningProgress' }
+        upNext:
+          description: Present only when the list changed since the cursor and this request did not write it.
+          type: object
+          required: [changedAt, deviceId, items]
+          properties:
+            changedAt: { type: integer }
+            deviceId: { type: string }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ListeningUpNextItem' }
     UiPreferencesResponse:
       type: object
       required: [preferences]
