@@ -31,7 +31,7 @@ JOBS = {
     'geo_lookup': ('Looks up the location of recent download addresses.', False),
     'deferred_upgrade_steps': ('Finishes data upgrade steps that startup left pending.', False),
     'stream_settle': ('Hands waiting streams that nobody listens to over to the normal queue.', False),
-    'stream_file_sweep': ('Removes stream preview files of episodes that finished normal processing.', False),
+    'stream_file_sweep': ('Removes stream preview files that are no longer served.', False),
     CALIBRATION_JOB: ('Self-tests the review model against a fixed set of cases.', True),
 }
 # Triggers handed to the background leader; the calibration runs in the answering worker.

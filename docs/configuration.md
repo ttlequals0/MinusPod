@@ -710,6 +710,7 @@ Operator notes:
 - Podcast apps that download episodes in the background can keep the streamed preview until they fetch the episode again after the normal run.
 - A held stream uses one web worker thread for as long as the app is connected. A worker holds at most 4 stream connections by default (Listeners per worker), and a request past that gets an HTTP 503 with `Retry-After`. A value below `GUNICORN_THREADS` (default 8) keeps the UI and API responsive.
 - Behind a reverse proxy, turn response buffering off for the audio routes and raise the read and idle timeouts. The response stays open between chunks, so a proxy that buffers it or times it out cuts the stream off. On nginx that is `proxy_buffering off` and `proxy_read_timeout` (and `proxy_send_timeout`); Apache's equivalent is `proxy_io_timeout`.
+- A stream that fails after the response has started drops the connection, so the app sees an incomplete download.
 - The preview and the normal run both transcribe the episode and call the LLM.
 
 ### Per-feed retention
