@@ -69,11 +69,44 @@ def clean_run_episode():
     db = _db()
     db.delete_podcast(SLUG)
     shutil.rmtree(_storage().get_podcast_dir(SLUG), ignore_errors=True)
-    streaming_jit.drop_listeners(SLUG, EPISODE)
+    _clear_listeners(db)
     yield
     db.delete_podcast(SLUG)
     shutil.rmtree(_storage().get_podcast_dir(SLUG), ignore_errors=True)
-    streaming_jit.drop_listeners(SLUG, EPISODE)
+    _clear_listeners(db)
+
+
+def _clear_listeners(db):
+    db.get_connection().execute("DELETE FROM stream_listeners WHERE slug = ?", (SLUG,))
+    db.get_connection().commit()
+
+
+def _listen(wanted_offset=0, listener_id='lst'):
+    """A live listener row, as a hold generator in any worker would keep it."""
+    _db().upsert_stream_listener(listener_id, SLUG, EPISODE, read_offset=0,
+                                 wanted_offset=wanted_offset)
+
+
+class FakeClock:
+    """Stands in for the time module: sleeping and advance() move it, nothing really waits."""
+
+    def __init__(self):
+        self.offset = 0.0
+
+    def advance(self, seconds):
+        self.offset += seconds
+
+    def monotonic(self):
+        return time.monotonic() + self.offset
+
+    def time(self):
+        return time.time() + self.offset
+
+    def sleep(self, seconds):
+        self.offset += seconds
+
+    def __getattr__(self, name):
+        return getattr(time, name)
 
 
 def _db():
@@ -132,7 +165,7 @@ def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
     storage = storage or _storage()
     if listener:
         # The play request that started the run is a listener at byte 0.
-        streaming_jit.listener_connected(SLUG, EPISODE)
+        _listen()
     thread_ns = (SimpleNamespace(Thread=SyncThread, Event=threading.Event)
                  if download else threading)
     with patch.object(streaming_jit, '_ParallelTranscriber', pipeline), \
@@ -304,7 +337,8 @@ def test_hold_back_cuts_a_cross_boundary_ad_once():
     assert markers[0]['confidence'] == 0.9
 
 
-def test_run_resumes_from_the_manifest():
+@pytest.mark.parametrize('state', ['streaming', 'waiting', 'paused'])
+def test_run_resumes_from_the_manifest(state):
     db = _db()
     storage = _storage()
     _settings(db)
@@ -314,7 +348,7 @@ def test_run_resumes_from_the_manifest():
     out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
     out_path.write_bytes(b'AAAABCDEAD')
     streaming_jit._write_manifest(manifest_path, {
-        'state': 'streaming', 'done': False, 'declared_size': None,
+        'state': state, 'done': False, 'declared_size': None,
         'emitted_bytes': 4,
         'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[1.0, 2.0]],
                     'ads_removed': 1, 'ads_seconds': 1.0}],
@@ -342,14 +376,16 @@ def test_abandoned_run_pauses_and_queues_normal_processing():
     storage = _storage()
     _settings(db)
     _episode()
-    # The starting listener went quiet 3 minutes ago: past the abandon timer.
-    streaming_jit.listener_connected(SLUG, EPISODE)
-    with streaming_jit._LISTENERS_LOCK:
-        state = streaming_jit._LISTENERS[(SLUG, EPISODE)]
-        state['last_connect'] = time.monotonic() - 180
-        state['last_disconnect'] = time.monotonic() - 179
+    clock = FakeClock()
 
-    _run(db, storage)
+    class SlowDetector(FakeDetector):
+        def detect_ads(self, segments, **kwargs):
+            clock.advance(180)
+            return super().detect_ads(segments, **kwargs)
+
+    # No listener ever connected and 3 minutes pass: past the abandon timer.
+    with patch.object(streaming_jit, 'time', clock):
+        _run(db, storage, detector=SlowDetector())
 
     manifest = _manifest(storage)
     assert manifest['state'] == 'paused'
@@ -360,6 +396,87 @@ def test_abandoned_run_pauses_and_queues_normal_processing():
     row = _history_rows(db)[0]
     assert row['status'] == 'completed'
     assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
+
+
+def test_run_with_a_listener_at_the_start_waits_ten_minutes_ahead_and_frees_its_slot():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=660.0)
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode='streaming')
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode')
+    encode_calls = []
+
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        encode_calls.append((start, end))
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    _run(db, storage, duration=660.0, encode=recording_encode, listener=True)
+
+    manifest = _manifest(storage)
+    episode = db.get_episode(SLUG, EPISODE)
+    assert manifest['state'] == 'waiting'
+    assert manifest['done'] is not True
+    assert manifest.get('error') is None
+    # 600s ahead of a listener at byte 0: chunks up to 600s are done, the next starts at 630s.
+    assert max(chunk['chunk_end'] for chunk in manifest['chunks']) == 630.0
+    # Nothing handed to the normal queue and no open queue row left to requeue.
+    assert episode['reprocess_mode'] == 'streaming'
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+    rows = _history_rows(db)
+    assert [r['status'] for r in rows] == ['completed']
+    assert json.loads(rows[0]['processing_stats_json'])['stream_outcome'] == 'waiting'
+
+
+def test_a_listener_far_ahead_pulls_the_run_forward_instead_of_stalling():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=660.0)
+    # The reader seeked to 11 minutes of audio at 64 kbit/s; the run is far behind it.
+    _listen(wanted_offset=660 * 64000 // 8)
+
+    _run(db, storage, duration=660.0)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'done'
+    assert manifest['done'] is True
+
+
+def test_the_run_paces_on_the_wanted_offset_not_on_delivered_bytes():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=660.0)
+    # Wanted 100s in: the cap is 600s ahead of that, so chunks run to 700s and the 660s episode finishes.
+    _listen(wanted_offset=100 * 64000 // 8)
+
+    _run(db, storage, duration=660.0)
+
+    assert _manifest(storage)['state'] == 'done'
+
+
+def test_the_run_reads_listeners_through_a_second_database_connection(temp_dir):
+    from tests.conftest import _new_isolated_database
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=660.0)
+    other = _new_isolated_database(str(db.data_dir))
+    other.upsert_stream_listener('lst', SLUG, EPISODE, read_offset=0, wanted_offset=0)
+    seen = []
+    real = db.stream_listener_summary
+
+    def spy(slug, episode_id, now=None):
+        seen.append(real(slug, episode_id, now=now))
+        return seen[-1]
+
+    with patch.object(db, 'stream_listener_summary', side_effect=spy):
+        _run(db, storage, duration=660.0)
+
+    assert seen and seen[0]['count'] == 1
+    assert _manifest(storage)['state'] == 'waiting'
 
 
 def test_download_renames_the_temp_file_on_completion(temp_dir):

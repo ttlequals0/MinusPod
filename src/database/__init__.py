@@ -29,6 +29,7 @@ from database.downloads import DownloadHistoryMixin
 from database.provider_admission import ProviderAdmissionMixin
 from database.upload_reservations import UploadReservationMixin
 from database.failover_events import FailoverEventsMixin
+from database.stream_listeners import StreamListenerMixin
 from database.community_outbox import CommunityOutboxMixin
 from database.community_snapshots import CommunitySnapshotMixin
 from database.community_stats import CommunityStatsMixin
@@ -498,7 +499,8 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
                DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin,
-               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, AudiobookshelfMixin, SponsorBlockStatsMixin):
+               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, AudiobookshelfMixin, SponsorBlockStatsMixin,
+               StreamListenerMixin):
     """SQLite database manager with thread-safe connections."""
 
     _instance = None

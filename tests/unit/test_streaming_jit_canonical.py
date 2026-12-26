@@ -445,7 +445,7 @@ def test_random_ranges_always_return_the_canonical_slice(temp_dir):
 
         def consume():
             got.append(b''.join(streaming_jit.stream_hold_generator(
-                None, None, SLUG, EPISODE, start=start, end=end,
+                None, db, SLUG, EPISODE, start=start, end=end,
                 declared_size=declared)))
 
         with patch.object(streaming_jit, 'stream_paths',
@@ -649,6 +649,154 @@ def test_a_second_listener_joins_the_running_stream():
         response, data, mock_start = _get()
         assert response.status_code == 200 and data == canonical
         mock_start.assert_not_called()
+
+
+def _waiting_stream(produced=64, declared=64):
+    """A stream whose run went waiting: stamp and a waiting manifest, no lease, no queue row."""
+    canonical = _finished_stream_files(declared)
+    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.write_bytes(canonical[:produced])
+    streaming_jit._write_manifest(manifest_path, {
+        'state': 'waiting', 'done': False, 'declared_size': declared,
+        'publish_version': 1, 'started_at_ts': 1700000000.0,
+        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000}})
+    db.upsert_episode(SLUG, EPISODE, status='processing', reprocess_mode='streaming')
+    return canonical
+
+
+def test_a_second_request_joins_a_waiting_stream():
+    _unprocessed()
+    canonical = _waiting_stream()
+    response, data, mock_start = _get()
+    assert response.status_code == 200 and data == canonical
+    mock_start.assert_not_called()
+
+
+def test_a_request_joining_a_waiting_stream_resumes_it_when_it_needs_more_bytes():
+    _unprocessed()
+    canonical = _waiting_stream(produced=10)
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+
+    def resume(*args, **kwargs):
+        out_path.write_bytes(canonical)
+        streaming_jit._update_manifest(manifest_path, state='done', done=True)
+        return 'started'
+
+    with patch('streaming_jit.request_stream_start', side_effect=resume) as ask:
+        response, data, _ = _get()
+    assert response.status_code == 200 and data == canonical
+    assert ask.call_count == 1
+    assert ask.call_args.kwargs['relay'] is False
+    # The processing branch has no feed lookup: the start reads the stored rows.
+    assert ask.call_args.kwargs['source'] is None
+
+
+def test_a_paused_stream_is_not_joined_by_the_route():
+    _unprocessed()
+    _waiting_stream()
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    streaming_jit._update_manifest(manifest_path, state='paused')
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess')
+    assert not streaming_jit.stream_pending(storage, db, SLUG, EPISODE)
+
+
+def _request(start=(True, 'started')):
+    with patch('main_app.processing.start_background_processing', return_value=start) as mock_start:
+        outcome = streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=False)
+    return outcome, mock_start
+
+
+def test_request_stream_start_stamps_and_starts_in_the_stream_lane():
+    _unprocessed()
+    outcome, mock_start = _request()
+    assert outcome == 'started'
+    assert mock_start.call_args.kwargs['lane'] == LANE_STREAM
+    assert mock_start.call_args.args[:3] == (SLUG, EPISODE, f'local://{EPISODE}')
+    assert _stamp() == 'streaming'
+
+
+def test_request_stream_start_hands_a_follower_start_to_the_leader():
+    _unprocessed()
+    outcome, _ = _request(start=(False, 'queue_only'))
+    assert outcome == 'queued'
+    assert db.has_open_queue_row(SLUG, EPISODE)
+
+
+@pytest.mark.parametrize('relay,enabled', [(True, 'true'), (False, 'false')])
+def test_request_stream_start_refuses_what_is_not_eligible(relay, enabled):
+    _unprocessed(enabled=enabled)
+    with patch('main_app.processing.start_background_processing') as mock_start:
+        assert streaming_jit.request_stream_start(db, storage, SLUG, EPISODE, relay=relay) is None
+    mock_start.assert_not_called()
+    assert _stamp() is None
+
+
+def test_request_stream_start_refuses_while_paused_or_without_a_slot():
+    _unprocessed()
+    set_processing_paused(True, db)
+    try:
+        outcome, mock_start = _request()
+    finally:
+        set_processing_paused(False, db)
+    assert outcome is None
+    mock_start.assert_not_called()
+    assert ProcessingQueue().acquire(SLUG, OTHER, lane=LANE_STREAM)
+    outcome, mock_start = _request()
+    assert outcome is None
+    mock_start.assert_not_called()
+
+
+def test_a_paused_stream_hand_off_is_taken_back_and_restored_when_refused():
+    _unprocessed()
+    _waiting_stream()
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    streaming_jit._update_manifest(manifest_path, state='paused')
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess', reprocess_source='jit')
+    outcome, _ = _request(start=(False, 'queue_busy:other:x'))
+    assert outcome is None
+    assert _stamp() == 'reprocess'
+    outcome, _ = _request()
+    assert outcome == 'started'
+    assert _stamp() == 'streaming'
+
+
+def test_a_finished_stream_hand_off_is_never_taken_back():
+    _unprocessed()
+    _finished_stream_files()
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode='reprocess', reprocess_source='jit')
+    outcome, mock_start = _request()
+    assert outcome is None
+    mock_start.assert_not_called()
+    assert _stamp() == 'reprocess'
+
+
+def test_a_waiting_stream_nobody_listens_to_goes_to_the_normal_queue():
+    _unprocessed()
+    _waiting_stream()
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    assert streaming_jit.settle_waiting_streams(db, storage) == 0
+    assert streaming_jit._read_manifest(manifest_path)['idle_since'] is not None
+    streaming_jit._update_manifest(manifest_path, idle_since=time.time() - 200)
+    assert streaming_jit.settle_waiting_streams(db, storage) == 1
+    assert streaming_jit._read_manifest(manifest_path)['state'] == 'paused'
+    assert _stamp() == 'reprocess'
+    assert db.has_open_queue_row(SLUG, EPISODE)
+
+
+def test_a_waiting_stream_with_a_listener_is_left_alone():
+    _unprocessed()
+    _waiting_stream()
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    streaming_jit._update_manifest(manifest_path, idle_since=time.time() - 200)
+    db.upsert_stream_listener('lst', SLUG, EPISODE, read_offset=0, wanted_offset=0)
+    try:
+        assert streaming_jit.settle_waiting_streams(db, storage) == 0
+    finally:
+        db.delete_stream_listener('lst')
+    assert streaming_jit._read_manifest(manifest_path)['state'] == 'waiting'
+    assert streaming_jit._read_manifest(manifest_path)['idle_since'] is None
+    assert _stamp() == 'streaming'
 
 
 @pytest.mark.parametrize('race', [True, False])

@@ -1052,6 +1052,21 @@ TABLE_DDL['community_outbox'] = """CREATE TABLE IF NOT EXISTS community_outbox (
 COMMUNITY_OUTBOX_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_community_outbox_due ON community_outbox(status, next_attempt_at)")
 
+# One row per open stream response; the run reads the aggregate, whichever worker holds the response.
+TABLE_DDL['stream_listeners'] = """CREATE TABLE IF NOT EXISTS stream_listeners (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    connected_at REAL NOT NULL,
+    last_read_at REAL,
+    read_offset INTEGER NOT NULL DEFAULT 0,
+    wanted_offset INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL
+)"""
+STREAM_LISTENERS_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_stream_listeners_episode ON stream_listeners(slug, episode_id)",
+)
+
 # What was sent to a gPodder server, per target device; the diff compares on url.
 TABLE_DDL['gpodder_pushed'] = """CREATE TABLE IF NOT EXISTS gpodder_pushed (
     device_id TEXT NOT NULL,
@@ -1498,4 +1513,6 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['abs_podcasts'] + """;
 """ + TABLE_DDL['abs_pushed'] + """;
 """ + TABLE_DDL['abs_pending_trims'] + """;
+""" + TABLE_DDL['stream_listeners'] + """;
+""" + ";\n".join(STREAM_LISTENERS_INDEX_SQL) + """;
 """

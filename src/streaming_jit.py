@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from email.utils import formatdate
@@ -46,10 +47,15 @@ from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, LANE_STREAM,
 from database.podcasts import is_youtube_feed
 from processing_queue import ProcessingQueue, is_processing_paused
 from utils.subprocess_registry import tracked_popen, tracked_run
-from utils.time import parse_iso_utc
-from utils.constants import EpisodeStatus
+from database.queue import compute_queue_priority
+from database.stream_listeners import LISTENER_LIVE_SECONDS
+from utils.time import parse_iso_utc, utc_now_iso
+from utils.constants import REPROCESS_SOURCE_JIT, EpisodeStatus
 
 logger = logging.getLogger('podcast.streaming')
+
+# Manifest states a new run continues from; a crash leaves 'streaming'.
+RESUMABLE_STATES = ('streaming', 'waiting', 'paused')
 
 LOOKAHEAD_SECONDS = 60
 # The run processes at most this much audio ahead of the furthest listener.
@@ -58,6 +64,13 @@ LISTENER_AHEAD_SECONDS = 600
 LISTENER_ABANDON_SECONDS = 120
 # A connected client that reads nothing for this long has its response closed.
 LISTENER_STALL_SECONDS = 900
+# A response refreshes its listener row at most this often; the run reads the aggregate at most this often.
+LISTENER_HEARTBEAT_SECONDS = 2.0
+LISTENER_POLL_SECONDS = 1.0
+# A connection asks for a resume at most this often.
+RESUME_ASK_SECONDS = 5.0
+# A reader on a waiting stream asks once it is this close to the end of the audio that exists.
+RESUME_LEAD_SECONDS = 300
 STREAM_SAMPLE_RATE = 24000
 # Sample rates libmp3lame accepts; other sources encode at 44.1 kHz.
 MP3_SAMPLE_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
@@ -138,56 +151,17 @@ def stream_paths(storage, slug, episode_id):
     return out_path, manifest_path
 
 
-# Which episodes have connected players and how far the furthest one has read.
-# The hold generators write it; the run reads it to pace itself and to decide
-# whether anyone is still listening.
-_LISTENERS: dict = {}
-_LISTENERS_LOCK = threading.Lock()
+# Downloads still running, by episode, so a resumed run follows them instead of starting another.
+_DOWNLOADS: dict = {}
+_DOWNLOADS_LOCK = threading.Lock()
 
 
 class RunAbandoned(Exception):
     """No one listened for LISTENER_ABANDON_SECONDS; the run stopped itself."""
 
 
-def listener_connected(slug, episode_id):
-    with _LISTENERS_LOCK:
-        state = _LISTENERS.setdefault((slug, episode_id), {
-            'listeners': 0, 'max_off': 0, 'last_read': None,
-            'last_disconnect': None, 'last_connect': None})
-        state['listeners'] += 1
-        state['last_connect'] = time.monotonic()
-        state['last_disconnect'] = None
-
-
-def listener_progress(slug, episode_id, off):
-    """A listener read up to byte ``off``: the furthest position drives pacing."""
-    with _LISTENERS_LOCK:
-        state = _LISTENERS.get((slug, episode_id))
-        if state is not None:
-            state['max_off'] = max(state['max_off'], off)
-            state['last_read'] = time.monotonic()
-
-
-def listener_disconnected(slug, episode_id):
-    with _LISTENERS_LOCK:
-        state = _LISTENERS.get((slug, episode_id))
-        if state is not None:
-            state['listeners'] = max(0, state['listeners'] - 1)
-            if state['listeners'] == 0:
-                state['last_disconnect'] = time.monotonic()
-
-
-def drop_listeners(slug, episode_id):
-    with _LISTENERS_LOCK:
-        _LISTENERS.pop((slug, episode_id), None)
-
-
-def _furthest_listener(slug, episode_id):
-    with _LISTENERS_LOCK:
-        state = _LISTENERS.get((slug, episode_id))
-        if state is None:
-            return None
-        return dict(state)
+class RunWaiting(Exception):
+    """The run is LISTENER_AHEAD_SECONDS ahead of every listener; it stops and frees its slot."""
 
 
 def _merge_spans(spans):
@@ -909,7 +883,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
     stream_format = None
     with _manifest_lock(manifest_path):
         manifest = _read_manifest(manifest_path)
-        if (manifest.get('state') == 'streaming'
+        if (manifest.get('state') in RESUMABLE_STATES
                 and not manifest.get('error') and not manifest.get('done')
                 and isinstance(manifest.get('emitted_bytes'), int)
                 and manifest['emitted_bytes'] > 0
@@ -963,15 +937,22 @@ def run_streaming_episode(db, storage, transcriber, detector,
         download_done = threading.Event()
         download_error = []
         if episode_url and not original_path.exists():
-            status_service.update_job_stage(slug, episode_id, 'downloading', 0)
-            if download_path.exists():
-                download_path.unlink()
-            threading.Thread(
-                target=_download_progressive,
-                args=(slug, episode_id, episode_url, download_path,
-                      download_done, download_error, original_path),
-                daemon=True,
-            ).start()
+            with _DOWNLOADS_LOCK:
+                live = _DOWNLOADS.get((slug, episode_id))
+                if live is not None and not live[0].is_set():
+                    # A run that went waiting left its download going: follow it, never start a second writer.
+                    download_done, download_error = live
+                else:
+                    status_service.update_job_stage(slug, episode_id, 'downloading', 0)
+                    if download_path.exists():
+                        download_path.unlink()
+                    _DOWNLOADS[(slug, episode_id)] = (download_done, download_error)
+                    threading.Thread(
+                        target=_download_progressive,
+                        args=(slug, episode_id, episode_url, download_path,
+                              download_done, download_error, original_path),
+                        daemon=True,
+                    ).start()
         else:
             episode_audio = storage.get_episode_path(slug, episode_id)
             if not original_path.exists():
@@ -1018,36 +999,42 @@ def run_streaming_episode(db, storage, transcriber, detector,
 
         bps = _bitrate_bps(bitrate)
 
-        def _listener_seconds():
-            state = _furthest_listener(slug, episode_id)
-            if state is None or state['max_off'] <= 0:
-                # A connected listener that has not read yet is at the start.
-                return 0.0 if (state and state['listeners']) else None
-            return state['max_off'] * 8.0 / max(bps, 1)
+        listener_cache = {'at': None, 'summary': None, 'swept_at': None}
+        last_live = [run_started]
+
+        def _listener_summary():
+            """Listeners of every worker for this episode, read at most once per LISTENER_POLL_SECONDS."""
+            now = time.monotonic()
+            if listener_cache['at'] is None or now - listener_cache['at'] >= LISTENER_POLL_SECONDS:
+                wall = time.time()
+                summary = db.stream_listener_summary(slug, episode_id, now=wall)
+                if (listener_cache['swept_at'] is None
+                        or now - listener_cache['swept_at'] >= LISTENER_LIVE_SECONDS):
+                    listener_cache['swept_at'] = now
+                    db.delete_stale_stream_listeners(now=wall)
+                listener_cache.update(at=now, summary=summary)
+                if summary['count'] > 0:
+                    last_live[0] = now
+            return listener_cache['summary']
 
         def _listeners_ok(next_start):
-            """Whether the furthest listener is within the cap of ``next_start``.
+            """Whether ``next_start`` is within the cap of the furthest wanted position.
 
-            A paused player keeps its connection open without reading, so
-            listening is judged from bytes read and connections made: any
-            LISTENER_ABANDON_SECONDS window with neither stops the run and
-            the episode goes to the normal queue.
+            With no live listener the run carries on until LISTENER_ABANDON_SECONDS
+            pass without one, then stops and the episode goes to the normal queue.
             """
             check_cancel()
-            state = _furthest_listener(slug, episode_id)
-            stamps = [t for t in ((state or {}).get('last_connect'),
-                                  (state or {}).get('last_read'),
-                                  (state or {}).get('last_disconnect'))
-                      if t is not None]
-            last_activity = max(stamps) if stamps else run_started
-            if time.monotonic() - last_activity > LISTENER_ABANDON_SECONDS:
-                raise RunAbandoned()
-            listener_s = _listener_seconds()
-            return listener_s is None or next_start - listener_s <= LISTENER_AHEAD_SECONDS
+            summary = _listener_summary()
+            if summary['count'] == 0:
+                if time.monotonic() - last_live[0] > LISTENER_ABANDON_SECONDS:
+                    raise RunAbandoned()
+                return True
+            wanted_s = summary['wanted_offset'] * 8.0 / max(bps, 1)
+            return next_start - wanted_s <= LISTENER_AHEAD_SECONDS
 
         def _wait_for_listeners(next_start):
-            while not _listeners_ok(next_start):
-                time.sleep(1.0)
+            if not _listeners_ok(next_start):
+                raise RunWaiting()
 
         def _wait_for_audio(needed):
             """Block until the growing download holds ``needed`` seconds."""
@@ -1234,6 +1221,17 @@ def run_streaming_episode(db, storage, transcriber, detector,
         logger.info(f"[{slug}:{episode_id}] Streaming JIT complete: "
                     f"{len(merged_ads)} ad marker(s); episode queued for "
                     f"normal processing")
+    except RunWaiting:
+        logger.info(f"[{slug}:{episode_id}] Streaming JIT waiting: "
+                    f"{LISTENER_AHEAD_SECONDS}s ahead of the listeners; slot released")
+        _update_manifest(manifest_path, state='waiting', error=None,
+                         waiting_since=time.time(), idle_since=None)
+        # Closed so the end-of-run path does not requeue it; a resume opens a fresh row.
+        db.close_queue_rows_for_episode(slug, episode_id)
+        _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
+                               run_audio, time.monotonic() - run_started, run_busy,
+                               0, 'waiting')
+        status_service.complete_job(slug, episode_id)
     except RunAbandoned:
         logger.info(f"[{slug}:{episode_id}] Streaming JIT abandoned: "
                     f"no listener for {LISTENER_ABANDON_SECONDS}s; episode "
@@ -1266,7 +1264,6 @@ def run_streaming_episode(db, storage, transcriber, detector,
             detect_pool.shutdown(wait=False, cancel_futures=True)
         if pipeline is not None:
             pipeline.close()
-        drop_listeners(slug, episode_id)
 
 
 def stream_running(slug, episode_id) -> bool:
@@ -1274,12 +1271,11 @@ def stream_running(slug, episode_id) -> bool:
     return (slug, episode_id) in ProcessingQueue().get_current(LANE_STREAM)
 
 
-def stream_pending(storage, db, slug, episode_id) -> bool:
+def stream_in_flight(db, slug, episode_id) -> bool:
     """Whether a stream run for this episode is running or admitted.
 
     Running: see stream_running. Admitted: the streaming stamp plus an open queue row, i.e. handed
-    to the leader worker. A stamp alone (a refused start, a lost slot race) does not count, and the
-    manifest is not consulted.
+    to the leader worker. A stamp alone (a refused start, a lost slot race) does not count.
     """
     if stream_running(slug, episode_id):
         return True
@@ -1288,40 +1284,164 @@ def stream_pending(storage, db, slug, episode_id) -> bool:
             and db.has_open_queue_row(slug, episode_id))
 
 
+def stream_pending(storage, db, slug, episode_id) -> bool:
+    """Whether a stream for this episode is in flight or waiting for its next reader to resume it."""
+    if stream_in_flight(db, slug, episode_id):
+        return True
+    episode = db.get_episode(slug, episode_id) or {}
+    if episode.get('reprocess_mode') != REPROCESS_MODE_STREAMING:
+        return False
+    _, manifest_path = stream_paths(storage, slug, episode_id)
+    return _read_manifest(manifest_path).get('state') == 'waiting'
+
+
+def _start_source(db, slug, episode):
+    """Start arguments from the stored rows, for a resume with no feed lookup at hand."""
+    podcast = db.get_podcast_by_slug(slug) or {}
+    return {
+        'original_url': episode.get('original_url'),
+        'title': episode.get('title') or 'Unknown',
+        'podcast_name': podcast.get('title') or slug,
+        'description': episode.get('description'),
+        'artwork_url': episode.get('artwork_url'),
+        'published': episode.get('published_at'),
+        'rss_duration': episode.get('rss_duration'),
+        'enclosure_length': None,
+    }
+
+
+def request_stream_start(db, storage, slug, episode_id, *, relay, source=None):
+    """Stamp, admit and start a stream run, or hand it to the leader worker.
+
+    Returns 'started', 'queued' (the leader picks it up), 'running' (one already runs), or None when
+    refused. ``source`` carries the feed lookup's fields; without it they come from the stored rows.
+    """
+    from main_app import status_service  # deferred: importing main_app builds the app
+    from main_app.processing import start_background_processing
+
+    podcast = db.get_podcast_by_slug(slug)
+    episode = db.get_episode(slug, episode_id)
+    if episode is None or not stream_eligible(db, podcast, episode, relay=relay):
+        return None
+    previous = episode.get('reprocess_mode')
+    _, manifest_path = stream_paths(storage, slug, episode_id)
+    # A paused stream was handed to the normal queue; a reader needing more takes it back.
+    reclaims_handoff = (previous == 'reprocess'
+                        and episode.get('reprocess_source') == REPROCESS_SOURCE_JIT
+                        and _read_manifest(manifest_path).get('state') == 'paused')
+    if previous not in (None, '', REPROCESS_MODE_STREAMING) and not reclaims_handoff:
+        return None
+    if stream_running(slug, episode_id):
+        return 'running'
+    if stream_admission_block(db) is not None:
+        return None
+    source = source or _start_source(db, slug, episode)
+    db.upsert_episode(slug, episode_id, reprocess_mode=REPROCESS_MODE_STREAMING,
+                      reprocess_requested_at=utc_now_iso(),
+                      reprocess_source=REPROCESS_SOURCE_JIT)
+    canonical_identity(
+        storage, db, slug, episode_id, episode=episode,
+        duration_hint=source.get('rss_duration') or episode.get('rss_duration'),
+        source_length=source.get('enclosure_length'))
+    started, reason = start_background_processing(
+        slug, episode_id, source['original_url'], source['title'], source['podcast_name'],
+        source['description'], source['artwork_url'], published_at=source['published'],
+        lane=LANE_STREAM)
+    if reason == 'queue_only':
+        # A follower worker cannot run it: the leader's dispatcher claims the stamped row.
+        priority = compute_queue_priority(
+            db.get_podcast_queue_priority(slug), source['published'], manual=True)
+        db.upsert_episode_for_processing(
+            slug, episode_id, source['original_url'], source['title'], source['published'],
+            source['description'], priority=priority)
+        status_service.queue_episode(slug, episode_id, source['title'], source['podcast_name'])
+        return 'queued'
+    if started:
+        return 'started'
+    if stream_running(slug, episode_id):
+        return 'running'
+    db.upsert_episode(slug, episode_id,
+                      reprocess_mode=previous if reclaims_handoff else None)
+    return None
+
+
+def settle_waiting_streams(db, storage):
+    """Hand waiting streams nobody listens to over to the normal queue; returns how many."""
+    settled = 0
+    for slug, episode_id in db.get_processing_stream_stamps():
+        _, manifest_path = stream_paths(storage, slug, episode_id)
+        manifest = _read_manifest(manifest_path)
+        if manifest.get('state') != 'waiting' or stream_running(slug, episode_id):
+            continue
+        now = time.time()
+        if db.stream_listener_summary(slug, episode_id, now=now)['count'] > 0:
+            if manifest.get('idle_since') is not None:
+                _update_manifest(manifest_path, idle_since=None)
+            continue
+        idle_since = manifest.get('idle_since')
+        if idle_since is None:
+            _update_manifest(manifest_path, idle_since=now)
+        elif now - idle_since >= LISTENER_ABANDON_SECONDS:
+            episode = db.get_episode(slug, episode_id) or {}
+            _hand_off_to_queue(db, slug, episode_id, manifest_path, 'paused')
+            db.upsert_episode_for_processing(
+                slug, episode_id, episode.get('original_url'), episode.get('title'),
+                episode.get('published_at'), episode.get('description'),
+                priority=compute_queue_priority(
+                    db.get_podcast_queue_priority(slug), episode.get('published_at'), manual=True))
+            settled += 1
+    return settled
+
+
+def _resume_wanted(manifest, size, off):
+    """Whether this reader needs a stream run: a paused stream out of bytes, or a waiting one nearly out."""
+    state = manifest.get('state')
+    if off >= size:
+        return state in ('waiting', 'paused')
+    if state != 'waiting':
+        return False
+    fmt = manifest.get('stream_format') or {}
+    byte_rate = _bitrate_bps(fmt.get('bitrate')) / 8.0
+    return size - off <= RESUME_LEAD_SECONDS * byte_rate
+
+
 def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
-                          declared_size=None):
+                          declared_size=None, relay=False, start_source=None):
     """Tail the streamed cut file between ``start`` and ``end`` inclusive.
 
-    The generator registers itself as a listener: the bytes it hands over are
-    the furthest-read position the run paces itself against, and a client
-    that stops reading for LISTENER_STALL_SECONDS has its response closed
-    (a paused player keeps the connection open without reading).
+    The generator keeps a listener row in the database: the byte it needs next paces the run in
+    whichever worker holds it, and a client that stops reading for LISTENER_STALL_SECONDS has its
+    response closed (a paused player keeps the connection open without reading). When it needs
+    bytes a waiting or paused stream does not have, it asks for the run to resume.
     """
     if end is None and isinstance(declared_size, int) and declared_size > 0:
         end = declared_size - 1
     out_path, manifest_path = stream_paths(storage, slug, episode_id)
     off = start
-    error_since = None
+    read_off = 0
     last_progress = time.monotonic()
-    listener_connected(slug, episode_id)
+    last_read_at = None
+    listener_id = uuid.uuid4().hex
+    last_beat = time.monotonic()
+    last_ask = None
+
+    def beat(force=False):
+        nonlocal last_beat
+        now = time.monotonic()
+        if force or now - last_beat >= LISTENER_HEARTBEAT_SECONDS:
+            last_beat = now
+            try:
+                db.upsert_stream_listener(listener_id, slug, episode_id, read_offset=read_off,
+                                          wanted_offset=off, last_read_at=last_read_at,
+                                          now=time.time())
+            except Exception as e:
+                logger.warning(f"[{slug}:{episode_id}] Could not record the listener: {e}")
+
+    beat(force=True)
     try:
         while True:
             try:
                 manifest = _read_manifest(manifest_path)
-                if manifest.get('error') and not manifest.get('done'):
-                    try:
-                        failed_size = os.path.getsize(out_path)
-                    except OSError:
-                        failed_size = 0
-                    if failed_size <= off and off == start:
-                        return
-                    if error_since is None:
-                        error_since = time.monotonic()
-                    elif time.monotonic() - error_since > 30:
-                        return
-                    time.sleep(1)
-                    continue
-                error_since = None
                 try:
                     size = os.path.getsize(out_path)
                 except OSError:
@@ -1339,8 +1459,10 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
                                 off += len(data)
                                 remaining -= len(data)
                                 last_progress = time.monotonic()
-                                listener_progress(slug, episode_id, off)
+                                last_read_at = time.time()
+                                read_off = off
                                 yield data
+                                beat()
                 if end is not None and off > end:
                     return
                 if manifest.get('done'):
@@ -1348,6 +1470,21 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
                         if off >= size:
                             return
                     elif size <= off:
+                        return
+                if not manifest.get('done'):
+                    now = time.monotonic()
+                    if _resume_wanted(manifest, size, off):
+                        if last_ask is None or now - last_ask >= RESUME_ASK_SECONDS:
+                            last_ask = now
+                            if not stream_in_flight(db, slug, episode_id):
+                                refused = request_stream_start(
+                                    db, storage, slug, episode_id,
+                                    relay=relay, source=start_source) is None
+                                # A reader on a paused stream gets what exists, never a dead wait.
+                                if refused and manifest.get('state') == 'paused':
+                                    return
+                    elif (manifest.get('error') and off >= size
+                            and not stream_in_flight(db, slug, episode_id)):
                         return
             except GeneratorExit:
                 raise
@@ -1359,9 +1496,10 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
                 logger.info(f"[{slug}:{episode_id}] Stream hold closed: no bytes "
                             f"read for {LISTENER_STALL_SECONDS}s")
                 return
+            beat()
             time.sleep(0.4)
     finally:
-        listener_disconnected(slug, episode_id)
+        db.delete_stream_listener(listener_id)
 
 
 def list_streams(db, storage):

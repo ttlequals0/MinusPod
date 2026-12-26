@@ -49,6 +49,8 @@ WAITER_POLL_SECONDS = 10
 # Idle wait while a hold blocks every pending row: the scan reads up to
 # BLOCKED_SCAN_MAX_ROWS, so repeating it on the short tick is wasted work.
 HELD_IDLE_WAIT_SECONDS = 30.0
+# While streaming is usable the idle waits poll this often for a stream start a follower worker queued.
+STREAM_POLL_SECONDS = 1.0
 MAINTENANCE_INTERVAL_SECONDS = 300.0
 # The refresh loop wakes on this short tick and refreshes only the feeds due
 # this tick, so feed writes spread across the interval instead of landing in
@@ -709,6 +711,10 @@ def _run_maintenance_tick(registry):
     if retry_count > 0:
         refresh_logger.info(f"Reset {retry_count} failed queue items for automatic retry")
 
+    # A waiting stream no one listens to goes to the normal queue before the stuck reset can touch it.
+    _run_tick(lambda settings_db: streaming_jit.settle_waiting_streams(settings_db, storage),
+              'stream_waiting_settle')
+
     # Episode rows orphaned in 'processing' by a killed worker.
     # This ran at startup only, so a row could sit unprocessable
     # until the next restart.
@@ -762,11 +768,36 @@ def _idle_checks() -> None:
     hard_timeout.enforce_if_due()
 
 
-def _wait_for_a_run_to_end(running: set) -> None:
+def _stream_request_pending(stream_cap: int, blocked) -> bool:
+    """Whether a stream-stamped row is claimable and the stream lane has a free slot."""
+    from processing_queue import ProcessingQueue
+    return (ProcessingQueue().slot_count(LANE_STREAM) < stream_cap
+            and db.has_claimable_queued_episode(blocked, LANE_STREAM))
+
+
+def _idle_wait(event: threading.Event, timeout: float, stream_cap: int = 0, blocked=()) -> bool:
+    """event.wait(timeout), cut short within STREAM_POLL_SECONDS by a queued stream start.
+
+    Streaming off (no stream slots, or the switch off) waits exactly as before.
+    """
+    if stream_cap <= 0 or not streaming_jit.streaming_enabled(db):
+        return event.wait(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if event.wait(timeout=min(STREAM_POLL_SECONDS, remaining)):
+            return True
+        if _stream_request_pending(stream_cap, blocked):
+            return False
+
+
+def _wait_for_a_run_to_end(running: set, stream_cap: int = 0, blocked=()) -> None:
     """Block until any claimed run ends or one idle interval passes, then run the idle checks."""
     if not any(waiter.is_alive() for waiter in running):
         return _idle_checks()
-    _run_ended.wait(timeout=IDLE_WAIT_SECONDS)
+    _idle_wait(_run_ended, IDLE_WAIT_SECONDS, stream_cap, blocked)
     _run_ended.clear()
     _idle_checks()
 
@@ -874,11 +905,14 @@ def background_queue_processor():
                 claimed_any = False
                 bounced = False
                 nothing_to_claim = False
+                stream_cap = 0
                 # The registry, not `running`: it also sees runs a Play or
                 # Reprocess started on this leader outside the dispatcher.
                 # Each lane fills to its own bound, so a full lane never blocks the other.
                 for lane in lanes:
                     lane_cap = lane_limit(lane, limit, db)
+                    if lane == LANE_STREAM:
+                        stream_cap = lane_cap
                     if lane == LANE_STREAM and lane_cap == 0:
                         # Nothing can run a stamped row with no stream slots: queue it as a normal run.
                         _run_tick(lambda tick_db: tick_db.release_unrunnable_stream_stamps(), 'stream_stamp_release')
@@ -908,7 +942,7 @@ def background_queue_processor():
                     backoff = min(backoff * 2, 300)  # Max 5 minutes
                 elif message and not claimed_any:
                     # Schedule closed and no stream to claim: check again on the idle tick.
-                    shutdown_event.wait(timeout=IDLE_WAIT_SECONDS)
+                    _idle_wait(shutdown_event, IDLE_WAIT_SECONDS, stream_cap, blocked_episodes)
                 elif not claimed_any:
                     # No queued episodes, wait before checking again. Under a hold
                     # an empty claim means the scan just scored every pending row,
@@ -916,13 +950,14 @@ def background_queue_processor():
                     if nothing_to_claim and (legacy_until or held_pairs):
                         shutdown_event.wait(timeout=HELD_IDLE_WAIT_SECONDS)
                     elif any(waiter.is_alive() for waiter in running):
-                        _wait_for_a_run_to_end(running)
+                        _wait_for_a_run_to_end(running, stream_cap, blocked_episodes)
                     else:
                         busy = pool.active or registry.slot_count() > 0
-                        shutdown_event.wait(timeout=IDLE_WAIT_SECONDS if busy else 30)
+                        _idle_wait(shutdown_event, IDLE_WAIT_SECONDS if busy else 30,
+                                   stream_cap, blocked_episodes)
                 elif running:
                     # The other lane may have work; wait for a run to end, then claim again.
-                    _wait_for_a_run_to_end(running)
+                    _wait_for_a_run_to_end(running, stream_cap, blocked_episodes)
 
             except Exception as e:
                 refresh_logger.error(f"Queue processor error: {e}")

@@ -31,10 +31,8 @@ from config import (
     HTTP_MAX_REDIRECTS_FEED,
     HTTP_TIMEOUT_API,
     JIT_RETRY_COOLDOWN_SECONDS,
-    LANE_STREAM,
     MAX_EPISODE_RETRIES,
     PROCESSING_MODE_PASSTHROUGH,
-    REPROCESS_MODE_STREAMING,
     episode_matches_feed_filters,
     resolve_jit_blocked_user_agents,
     resolve_processing_mode,
@@ -429,7 +427,7 @@ def _empty_status_response(status, headers, length=None):
     return response
 
 
-def _jit_audio_response(slug, episode_id, identity):
+def _jit_audio_response(slug, episode_id, identity, start_source=None):
     """Hold-open JIT audio: the canonical declared-size layout when known, open-ended otherwise."""
     total = identity.get('declared_size')
     headers = {'Cache-Control': 'no-store'}
@@ -480,7 +478,8 @@ def _jit_audio_response(slug, episode_id, identity):
         return _empty_status_response(status, headers, length)
     return Response(
         stream_with_context(streaming_jit.stream_hold_generator(
-            storage, db, slug, episode_id, start=start, end=end, declared_size=total)),
+            storage, db, slug, episode_id, start=start, end=end, declared_size=total,
+            relay=is_culvert_request(), start_source=start_source)),
         mimetype='audio/mpeg',
         headers=headers,
         status=status,
@@ -910,6 +909,19 @@ def register_routes(app):
             """A stream for this episode runs or was handed to the leader, and this request may join it."""
             return jit_eligible() and streaming_jit.stream_pending(storage, db, slug, episode_id)
 
+        def _start_source(ep_data, podcast_name=None):
+            """The feed lookup's fields a resumed stream starts with; None falls back to the stored rows."""
+            if not ep_data:
+                return None
+            return {
+                'original_url': ep_data['url'], 'title': ep_data.get('title', 'Unknown'),
+                'podcast_name': podcast_name or (podcast or {}).get('title') or slug,
+                'description': ep_data.get('description'),
+                'artwork_url': ep_data.get('artwork_url'), 'published': ep_data.get('published'),
+                'rss_duration': ep_data.get('rss_duration'),
+                'enclosure_length': ep_data.get('enclosure_length'),
+            }
+
         def jit_hold_response(ep_data=None, persist=True):
             """Serve the canonical JIT byte layout, holding until the bytes exist."""
             identity = streaming_jit.canonical_identity(
@@ -918,7 +930,7 @@ def register_routes(app):
                                or (episode or {}).get('rss_duration')),
                 source_length=(ep_data or {}).get('enclosure_length'),
                 persist=persist)
-            return _jit_audio_response(slug, episode_id, identity)
+            return _jit_audio_response(slug, episode_id, identity, start_source=_start_source(ep_data))
 
         feed_map = _routes.get_feed_map()
 
@@ -1084,29 +1096,11 @@ def register_routes(app):
         # Streaming JIT (#1235): stamp the episode for the chunked pipeline and hold
         # the connection while the stream lane runs it. No free slot, a pause or any
         # refusal leaves no stamp and the classic path below answers as without streaming.
-        if (jit_eligible() and episode is not None
-                and episode.get('reprocess_mode') in (None, '', REPROCESS_MODE_STREAMING)
-                and streaming_jit.stream_admission_block(db) is None):
-            # The play is user intent: mark it so the drainer honours the queued row.
-            db.upsert_episode(slug, episode_id, reprocess_mode=REPROCESS_MODE_STREAMING,
-                              reprocess_requested_at=utc_now_iso(),
-                              reprocess_source=REPROCESS_SOURCE_JIT)
-            streaming_jit.canonical_identity(
-                storage, db, slug, episode_id, episode=episode,
-                duration_hint=(ep_data.get('rss_duration')
-                               or (episode or {}).get('rss_duration')),
-                source_length=ep_data.get('enclosure_length'))
-            stream_started, stream_reason = start_background_processing(
-                slug, episode_id, original_url, episode_title, podcast_name,
-                episode_description, episode_artwork_url,
-                published_at=ep_data.get('published'), lane=LANE_STREAM)
-            if stream_reason == 'queue_only':
-                # A follower worker cannot run it: the leader's dispatcher claims the stamped row.
-                enqueue_play()
-            if (stream_started or stream_reason == 'queue_only'
-                    or streaming_jit.stream_running(slug, episode_id)):
+        if jit_eligible() and episode is not None:
+            if streaming_jit.request_stream_start(
+                    db, storage, slug, episode_id, relay=relay,
+                    source=_start_source(ep_data, podcast_name)):
                 return jit_hold_response(ep_data)
-            db.upsert_episode(slug, episode_id, reprocess_mode=None)
 
         # An own-audio play is user intent; acquire treats a stamp as manual, never over an existing one.
         if serves_own_audio:
