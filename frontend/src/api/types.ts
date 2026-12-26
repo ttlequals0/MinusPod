@@ -2429,3 +2429,40 @@ export interface FeedProblemsResponse {
   count: number;
   threshold: number;
 }
+
+export interface ListeningProgress {
+  slug: string;
+  episodeId: string;
+  positionSeconds: number;
+  durationSeconds: number | null;
+  played: boolean;
+  processedVersion: number | null;
+  currentProcessedVersion: number | null;
+  stale: boolean;
+  changedAt: number;
+  deviceId: string;
+  deleted: boolean;
+}
+
+export interface ListeningProgressChange {
+  slug: string;
+  episodeId: string;
+  positionSeconds: number;
+  durationSeconds?: number | null;
+  played: boolean;
+  changedAt: number;
+}
+
+export interface ListeningSyncRequest {
+  deviceId: string;
+  clientTime: number;
+  since: number;
+  progress: ListeningProgressChange[];
+}
+
+export interface ListeningSyncResponse {
+  cursor: number;
+  serverTime: number;
+  hasMore: boolean;
+  progress: ListeningProgress[];
+}
