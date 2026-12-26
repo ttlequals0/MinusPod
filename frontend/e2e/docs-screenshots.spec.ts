@@ -63,7 +63,7 @@ const chapters = {
 
 async function mockApi(page: Page) {
   await mockEpisodeAudio(page, `**/episodes/${SLUG}/${EPISODE_ID}.mp3`, DURATION_S);
-  await page.route('**/chapters.json', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(chapters) }));
+  await page.route('**/api/v1/feeds/*/episodes/*/chapters', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(chapters) }));
   await page.route('**/api/v1/**', async (route: Route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown;

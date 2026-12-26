@@ -3516,6 +3516,86 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /feeds/{slug}/episodes/{episode_id}/chapters:
+    get:
+      tags:
+        - Episodes
+      summary: Get the episode's Podcasting 2.0 chapters
+      description: |
+        Same chapters the public feed route serves, under session or token
+        auth and with no feed key. Local chapter images point at the
+        chapter-images route below. 404 when the episode has no chapters.
+      operationId: serveEpisodeChapters
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/text_download'
+      responses:
+        '200':
+          description: Chapters document
+          content:
+            application/json+chapters:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /feeds/{slug}/episodes/{episode_id}/transcript.vtt:
+    get:
+      tags:
+        - Episodes
+      summary: Get the episode's WebVTT transcript
+      description: |
+        Same transcript the public feed route serves, under session or token
+        auth and with no feed key. 404 when the episode has no VTT transcript.
+      operationId: serveEpisodeTranscriptVtt
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - $ref: '#/components/parameters/text_download'
+      responses:
+        '200':
+          description: WebVTT transcript
+          content:
+            text/vtt:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /feeds/{slug}/episodes/{episode_id}/chapter-images/{filename}:
+    get:
+      tags:
+        - Episodes
+      summary: Get a local chapter image
+      description: |
+        A JPEG or PNG extracted from an embedded chapter. 404 when the file
+        does not exist or the name is not a stored chapter image name.
+      operationId: serveEpisodeChapterImage
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Chapter image
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /feeds/{slug}/episodes/{episode_id}/queue-priority:
     post:
       tags:
@@ -17283,6 +17363,16 @@ components:
         When `1`, the file is sent as an attachment named after the episode
         title (`<Title>-original.mp3` or `<Title>-cut.mp3`) instead of
         streamed inline.
+      schema:
+        type: string
+        enum: ['1']
+    text_download:
+      name: download
+      in: query
+      required: false
+      description: >-
+        When `1`, the file is sent as an attachment named after the episode
+        title instead of served inline.
       schema:
         type: string
         enum: ['1']

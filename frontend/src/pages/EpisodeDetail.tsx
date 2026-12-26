@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   approveEpisode, downloadEpisodeAudio, episodeOriginalUrl, getEpisode, getFeed, reprocessEpisode, regenerateChapters,
   updateLocalEpisode, uploadLocalEpisodeArtwork, setEpisodesPassthrough,
+  episodeTextDownloadHref,
 } from '../api/feeds';
 import type { LocalEpisodePatch } from '../api/feeds';
 import { submitCorrection } from '../api/patterns';
@@ -1252,10 +1253,10 @@ function EpisodeDetail() {
   const showVttDownload = !!(episode?.transcriptVttAvailable && episode.transcriptVttUrl);
   const showChaptersDownload = !!(episode?.chaptersAvailable && episode.chaptersUrl && !IS_DEMO);
   if (showVttDownload) {
-    downloadItems.push({ title: 'Transcript (VTT)', subtitle: 'Timed text file', href: episode?.transcriptVttUrl, download: true });
+    downloadItems.push({ title: 'Transcript (VTT)', subtitle: 'Timed text file', href: episodeTextDownloadHref(slug!, episodeId!, 'transcript.vtt'), download: true });
   }
   if (showChaptersDownload) {
-    downloadItems.push({ title: 'Chapters', subtitle: 'Chapter markers file', href: episode?.chaptersUrl, download: true });
+    downloadItems.push({ title: 'Chapters', subtitle: 'Chapter markers file', href: episodeTextDownloadHref(slug!, episodeId!, 'chapters'), download: true });
   }
   const downloadKinds = [
     ...(episode?.processedAt || episode?.hasOriginalAudio ? ['audio'] : []),
@@ -1667,7 +1668,7 @@ function EpisodeDetail() {
           <div className="mt-4 pt-4">
             <EpisodePlayer
               src={audioUrl}
-              chaptersUrl={episode.chaptersAvailable && !IS_DEMO ? episode.chaptersUrl : undefined}
+              chaptersPath={episode.chaptersAvailable && !IS_DEMO ? `/feeds/${slug}/episodes/${episodeId}/chapters` : undefined}
               timeSaved={episode.timeSaved}
               originalDuration={episode.originalDuration}
             />

@@ -202,7 +202,7 @@ async function mockHeroPages(page: Page) {
     duration: 3600, originalDuration: 3600, newDuration: 3600, timeSaved: 0, adMarkers: [], rejectedAdMarkers: [], pendingReviewMarkers: [], keptMarkers: [], corrections: [],
     processedUrl: `/episodes/${HERO_SLUG}/${HERO_EPISODE}.mp3`, chaptersAvailable: true, chaptersUrl: `/episodes/${HERO_SLUG}/${HERO_EPISODE}/chapters.json`,
   };
-  await page.route('**/chapters.json', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: '1.2.0', chapters: [{ startTime: 0, title: 'Intro' }, { startTime: 420, title: 'Interview' }] }) }));
+  await page.route('**/api/v1/feeds/*/episodes/*/chapters', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: '1.2.0', chapters: [{ startTime: 0, title: 'Intro' }, { startTime: 420, title: 'Interview' }] }) }));
   await page.route('**/api/v1/**', (route) => {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     const bodies: Record<string, unknown> = {
