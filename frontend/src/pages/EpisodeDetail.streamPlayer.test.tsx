@@ -64,17 +64,16 @@ const episode = {
   originalTranscriptAvailable: false, processingRuns: [],
 } as EpisodeDetailType;
 
-function streamRun(state: 'streaming' | 'done') {
+function streamRun(state: 'fetching' | 'streaming' | 'waiting' | 'paused' | 'done') {
   return {
     slug: 'test-feed', episodeId: 'ep-1', title: 'Test Episode',
     feed: 'Feed', state, duration: 120, outputSeconds: state === 'done' ? 120 : 30,
-    inputPos: null,
     adsRemoved: 0, adsSeconds: 0, error: null,
   };
 }
 
-function renderPage(run: ReturnType<typeof streamRun>) {
-  vi.mocked(getEpisode).mockResolvedValue(episode);
+function renderPage(run: ReturnType<typeof streamRun>, overrides: Partial<EpisodeDetailType> = {}) {
+  vi.mocked(getEpisode).mockResolvedValue({ ...episode, ...overrides });
   vi.mocked(getFeed).mockResolvedValue({
     slug: 'test-feed', title: 'Feed', artworkUrl: null, feedType: 'subscribed',
   } as never);
@@ -119,5 +118,58 @@ describe('EpisodeDetail stream player src', () => {
     const doneSrc = donePlayer.getAttribute('data-src');
     expect(doneSrc).not.toContain('final=1');
     expect(donePlayer.getAttribute('data-live')).toBe('false');
+  });
+});
+
+const preview = {
+  state: 'done',
+  adMarkers: [{ start: 10, end: 40, confidence: 0.9, reason: 'Sponsor read' }],
+  adsRemoved: 1,
+  adsSeconds: 30,
+  endedAt: null,
+};
+
+describe('EpisodeDetail streamed preview', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('plays the preview of a streamed episode and shows provisional markers without editing', async () => {
+    renderPage(streamRun('done'), { status: 'streamed', streamPreview: preview, transcript: 'words' });
+    const player = await screen.findByTestId('stream-player');
+    expect(player.getAttribute('data-live')).toBe('false');
+    expect(await screen.findByText(/Provisional\. These markers come from the streamed preview/)).toBeDefined();
+    expect(screen.getByText('Available after full processing.')).toBeDefined();
+    expect(screen.getByText(/1 ad removed/)).toBeDefined();
+    expect(screen.getByText(/0:30 time saved \(provisional\)/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Edit ads' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add ad' })).toBeNull();
+  });
+
+  it('plays the preview of a processing episode that carries one', async () => {
+    renderPage(streamRun('paused'), { streamPreview: { ...preview, state: 'paused' } });
+    const player = await screen.findByTestId('stream-player');
+    expect(player.getAttribute('data-src')).toContain('/api/v1/streaming/test-feed/ep-1/audio');
+    expect(player.getAttribute('data-live')).toBe('false');
+    expect(screen.queryByText(/Live cut while processing/)).toBeNull();
+  });
+
+  it('shows the live note only while streaming or starting', async () => {
+    renderPage(streamRun('streaming'));
+    expect(await screen.findByText(/Live cut while processing/)).toBeDefined();
+  });
+
+  it('says the stream is waiting to resume', async () => {
+    renderPage(streamRun('waiting'), { status: 'streamed', streamPreview: { ...preview, state: 'waiting' } });
+    expect(await screen.findByText('Waiting for the stream to resume')).toBeDefined();
+    expect(screen.queryByText(/Live cut while processing/)).toBeNull();
+  });
+
+  it('shows the failure of the normal run on a streamed episode', async () => {
+    renderPage(streamRun('done'), {
+      status: 'streamed', streamPreview: preview, error: 'transcription failed',
+    } as Partial<EpisodeDetailType>);
+    expect(await screen.findByText('Processing failed')).toBeDefined();
+    expect(screen.getByText('transcription failed')).toBeDefined();
   });
 });

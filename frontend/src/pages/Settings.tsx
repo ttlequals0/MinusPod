@@ -339,7 +339,8 @@ function Settings() {
   const [episodeStreamPlayerEnabled, setEpisodeStreamPlayerEnabled] = useState(false);
   const [streamFirstChunkSeconds, setStreamFirstChunkSeconds] = useState(0);
   const [streamBitrate, setStreamBitrate] = useState('');
-  const [streamChunkSeconds, setStreamChunkSeconds] = useState(180);
+  const [streamChunkSeconds, setStreamChunkSeconds] = useState(0);
+  const [streamSlots, setStreamSlots] = useState(0);
   const [audioEncoderCompressionLevel, setAudioEncoderCompressionLevel] = useState('');
   const [audioReplacementSoundEnabled, setAudioReplacementSoundEnabled] = useState(true);
   const [audioMp3StreamCopyEnabled, setAudioMp3StreamCopyEnabled] = useState(false);
@@ -1053,7 +1054,8 @@ function Settings() {
     { key: 'episodeStreamPlayerEnabled', kind: 'val', useDefault: true, value: episodeStreamPlayerEnabled, set: setEpisodeStreamPlayerEnabled },
     { key: 'streamFirstChunkSeconds', kind: 'val', useDefault: true, literal: 0, value: streamFirstChunkSeconds, set: setStreamFirstChunkSeconds },
     { key: 'streamBitrate', kind: 'str', useDefault: true, value: streamBitrate, set: setStreamBitrate },
-    { key: 'streamChunkSeconds', kind: 'val', useDefault: true, literal: 180, value: streamChunkSeconds, set: setStreamChunkSeconds },
+    { key: 'streamChunkSeconds', kind: 'val', useDefault: true, value: streamChunkSeconds, set: setStreamChunkSeconds },
+    { key: 'streamSlots', kind: 'val', useDefault: true, value: streamSlots, set: setStreamSlots },
     { key: 'audioBitrate', kind: 'str', useDefault: true, value: audioBitrate, set: setAudioBitrate },
     { key: 'audioEncoderCompressionLevel', kind: 'str', useDefault: true, value: audioEncoderCompressionLevel, set: setAudioEncoderCompressionLevel },
     { key: 'audioReplacementSoundEnabled', kind: 'val', useDefault: true, value: audioReplacementSoundEnabled, set: setAudioReplacementSoundEnabled },
@@ -1658,6 +1660,8 @@ function Settings() {
         onStreamBitrateChange={setStreamBitrate}
         streamChunkSeconds={streamChunkSeconds}
         onStreamChunkSecondsChange={setStreamChunkSeconds}
+        streamSlots={streamSlots}
+        onStreamSlotsChange={setStreamSlots}
         episodeStreamPlayerEnabled={episodeStreamPlayerEnabled}
         onEpisodeStreamPlayerEnabledChange={setEpisodeStreamPlayerEnabled}
       />

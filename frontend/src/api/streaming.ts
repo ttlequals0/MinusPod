@@ -1,5 +1,9 @@
 import { apiRequest } from './client';
 
+export const STREAM_STATES = [
+  'fetching', 'streaming', 'waiting', 'paused', 'done', 'error', 'cancelled', 'unknown',
+] as const;
+
 export interface StreamRun {
   episodeId: string;
   slug: string;
@@ -8,9 +12,9 @@ export interface StreamRun {
   state: string;
   duration: number | null;
   outputSeconds: number | null;
-  inputPos: number | null;
   adsRemoved: number | null;
   adsSeconds: number | null;
+  endedAt?: string | null;
   error: string | null;
 }
 

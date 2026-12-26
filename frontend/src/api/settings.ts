@@ -235,6 +235,8 @@ export interface ProcessingEpisode {
   /** Size of the whole backlog, which can exceed the rows the API returns. */
   queueTotal?: number;
   priority?: number | null;
+  /** Processing lane; a stream is a preview run with its own slots. */
+  lane?: 'main' | 'light' | 'stream';
   /** Why the row is not admitted yet. Absent on builds that do not report it. */
   admission?: QueueAdmission | null;
 }

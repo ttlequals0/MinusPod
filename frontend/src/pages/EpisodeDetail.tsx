@@ -537,9 +537,12 @@ function EpisodeDetail() {
   const streamPlayerEnabled = streamPlayerSettings
     ? ((streamPlayerSettings.episodeStreamPlayerEnabled?.value
         ?? streamPlayerSettings.defaults?.episodeStreamPlayerEnabled ?? false)
-      && (streamPlayerSettings.streamJitEnabled?.value
+      && (feed?.streamJitOverride
+        ?? streamPlayerSettings.streamJitEnabled?.value
         ?? streamPlayerSettings.defaults?.streamJitEnabled ?? false))
     : false;
+  const streamPreview = episode?.streamPreview ?? null;
+  const previewMarkers = streamPreview?.adMarkers ?? [];
   const { data: streamRuns } = useQuery({
     queryKey: ['streaming-streams', slug, episodeId],
     queryFn: getStreamingStreams,
@@ -548,8 +551,11 @@ function EpisodeDetail() {
   });
   const streamRun = streamRuns?.streams.find(
     (r) => r.slug === slug && r.episodeId === episodeId && !r.error);
-  const liveStream = streamRun && streamRun.state !== 'done' ? streamRun : null;
-  const streamAudioUrl = streamRun
+  const streamState = streamRun?.state ?? streamPreview?.state ?? null;
+  const streamLive = streamState === 'fetching' || streamState === 'streaming';
+  const streamWaiting = streamState === 'waiting';
+  const liveStream = streamRun && (streamLive || streamWaiting) ? streamRun : null;
+  const streamAudioUrl = streamRun || streamPreview
     ? mediaUrl({ kind: 'audio', url: apiUrl(`/streaming/${encodeURIComponent(slug!)}/${encodeURIComponent(episodeId!)}/audio`) })
     : null;
   // The audio element can open before the first chunk exists: the streaming
@@ -557,7 +563,7 @@ function EpisodeDetail() {
   // written. A finished run keeps the player on the complete file until the
   // published episode takes over.
   const streamReady = !!streamRun && (streamRun.outputSeconds ?? 0) > 0;
-  const streamStarting = !!liveStream && !streamReady;
+  const streamStarting = !!liveStream && streamLive && !streamReady;
   const [streamPlaySignal, setStreamPlaySignal] = useState(0);
   const [streamPlayPending, setStreamPlayPending] = useState(false);
   // Resolve the pending flag during render: an effect here would cascade.
@@ -855,7 +861,9 @@ function EpisodeDetail() {
   const keptLinkLabel = keptCount > 0 && keptMarked === keptCount ? 'Marked segments'
     : keptMarked > 0 ? 'Kept and marked' : 'Kept segments';
   // In-tab jump links to the detection sections, in the order they stack.
+  const showProvisional = episode?.status !== 'completed' && previewMarkers.length > 0;
   const adsLinks: { id: string; label: string; count: number; tint: string }[] = [
+    ...(showProvisional ? [{ id: 'provisional-ads-section', label: 'Detected ads', count: previewMarkers.length, tint: tint.primary }] : []),
     ...((episode?.adMarkers?.length ?? 0) > 0 ? [{ id: 'detected-ads-section', label: 'Detected ads', count: episode!.adMarkers!.length, tint: tint.primary }] : []),
     ...(heldMarkers.length > 0 ? [{ id: 'held-for-review-section', label: 'Held for review', count: heldMarkers.length, tint: tint.warning }] : []),
     ...(keptCount > 0 ? [{ id: 'kept-segments-section', label: keptLinkLabel, count: keptCount, tint: tint.secondary }] : []),
@@ -1227,7 +1235,7 @@ function EpisodeDetail() {
   );
   const sbSubmitLabel = sponsorBlockSubmitLabel(episode.sponsorBlock);
   const failureReason =
-    isFailedStatus(episode.status) && episode.error ? episode.error : undefined;
+    (isFailedStatus(episode.status) || episode.status === 'streamed') && episode.error ? episode.error : undefined;
 
   const coverageGaps = [
     ['detection', episode.incompleteCoverage?.detection] as const,
@@ -1741,7 +1749,9 @@ function EpisodeDetail() {
             <p className="mt-2 text-xs text-muted-foreground">
               {streamStarting
                 ? 'Starting live cut: downloading the episode and cutting the first chunk. Playback begins automatically.'
-                : streamRun && streamRun.state === 'done'
+                : streamWaiting
+                ? 'Waiting for the stream to resume'
+                : streamState === 'done' || streamState === 'paused'
                 ? 'Live cut finished. Publishing the final cut now; this player switches to the published episode when it lands.'
                 : liveStream
                 ? <>Live cut while processing: {liveStream.outputSeconds != null
@@ -1749,6 +1759,8 @@ function EpisodeDetail() {
                     : '0s'} of {liveStream.duration != null
                     ? `${Math.round(liveStream.duration)}s`
                     : '?'} cut so far. Ads removed and length fill in as the run progresses.</>
+                : streamAudioUrl
+                ? null
                 : 'Press play to start the live cut: audio streams here as it processes, and the published episode follows.'}
             </p>
           </div>
@@ -1961,6 +1973,29 @@ function EpisodeDetail() {
           {mounted('ads') && (
             <>
       {adsLinks.length >= 2 && <SectionJumpNav label="Ad sections" links={adsLinks} />}
+
+      {showProvisional && (
+        <div id="provisional-ads-section" className="bg-card rounded-lg border border-border p-6 mb-6 scroll-mt-4">
+          <h2 className={cardTitle}>{`Detected ads (${previewMarkers.length})`}</h2>
+          <p role="note" className="mt-1 text-sm text-muted-foreground">
+            Provisional. These markers come from the streamed preview and are replaced when full processing finishes.
+          </p>
+          {streamPreview?.adsRemoved != null && streamPreview.adsSeconds != null && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {`${streamPreview.adsRemoved} ${streamPreview.adsRemoved === 1 ? 'ad' : 'ads'} removed - ${formatDuration(streamPreview.adsSeconds)} time saved (provisional)`}
+            </p>
+          )}
+          <ul className="mt-3 space-y-2 text-sm">
+            {previewMarkers.map((marker, i) => (
+              <li key={`${marker.start}-${i}`} className="break-words">
+                <span className="tabular-nums">{formatTimestamp(marker.start)} - {formatTimestamp(marker.end)}</span>
+                {marker.reason && <span className="text-muted-foreground"> {marker.reason}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-muted-foreground">Available after full processing.</p>
+        </div>
+      )}
 
       {episode.adMarkers && episode.adMarkers.length > 0 && (
         <div id="detected-ads-section" className="bg-card rounded-lg border border-border p-6 mb-6 scroll-mt-4">

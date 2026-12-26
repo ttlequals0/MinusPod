@@ -15,6 +15,7 @@ export const EPISODE_STATUS_KEYS = [
   'failed',
   'permanently_failed',
   'deferred',
+  'streamed',
 ] as const;
 
 export type EpisodeStatusKey = typeof EPISODE_STATUS_KEYS[number];
@@ -450,6 +451,14 @@ interface CoverageGap {
   failureClasses?: Record<string, number> | null;
 }
 
+export interface StreamPreview {
+  state: string | null;
+  adMarkers: { start: number; end: number; confidence?: number; reason?: string }[];
+  adsRemoved: number | null;
+  adsSeconds: number | null;
+  endedAt: string | null;
+}
+
 export interface EpisodeDetail extends Episode {
   description?: string;
   // Local feeds only; absent on a subscribed feed's episodes. Authoritative season/episode source: the id (e.g.
@@ -474,6 +483,8 @@ export interface EpisodeDetail extends Episode {
   // Chapter regeneration runs in the background; the error is the last failure.
   chaptersRegenerating?: boolean;
   chaptersRegenError?: string | null;
+  // Provisional result of a stream preview; replaced when full processing finishes.
+  streamPreview?: StreamPreview | null;
   adMarkers?: AdSegment[];
   rejectedAdMarkers?: AdSegment[];
   pendingReviewMarkers?: AdSegment[];
@@ -1117,6 +1128,7 @@ export interface Settings {
   streamFirstChunkSeconds: SettingValueNumber;
   streamBitrate: SettingValue;
   streamChunkSeconds: SettingValue;
+  streamSlots: SettingValueNumber;
   audioEncoderCompressionLevel: SettingValue;
   audioReplacementSoundEnabled: SettingValueBoolean;
   audioMp3StreamCopyEnabled: SettingValueBoolean;
@@ -1386,6 +1398,7 @@ export interface Settings {
     episodeStreamPlayerEnabled: boolean;
     streamBitrate: string;
     streamChunkSeconds: number;
+    streamSlots: number;
     audioEncoderCompressionLevel: string;
     audioReplacementSoundEnabled: boolean;
     audioMp3StreamCopyEnabled: boolean;
@@ -1565,6 +1578,7 @@ export interface UpdateSettingsPayload {
   episodeStreamPlayerEnabled?: boolean | null;
   streamBitrate?: string;
   streamChunkSeconds?: number;
+  streamSlots?: number;
   audioEncoderCompressionLevel?: string;
   audioReplacementSoundEnabled?: boolean | null;
   audioMp3StreamCopyEnabled?: boolean | null;
@@ -1982,6 +1996,7 @@ export interface ProcessingHistoryEntry {
   status: 'completed' | 'failed';
   mode?: string | null;
   streamSpeed?: number | null;
+  streamOutcome?: 'completed' | 'abandoned' | 'failed' | 'waiting' | null;
   adsDetected: number;
   errorMessage?: string;
   reprocessNumber: number;

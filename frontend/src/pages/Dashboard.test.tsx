@@ -223,7 +223,7 @@ describe('Dashboard delete confirmation', () => {
   it('warns that deleting stops the job when an episode is processing', async () => {
     mockFeedsQueryFn.mockResolvedValueOnce(page([{
       ...FEED,
-      statusCounts: { discovered: 0, pending: 0, processing: 1, completed: 0, failed: 0, permanently_failed: 0, deferred: 0 },
+      statusCounts: { discovered: 0, pending: 0, processing: 1, completed: 0, failed: 0, permanently_failed: 0, deferred: 0, streamed: 0 },
     }]));
     renderDashboard();
     await screen.findByText('Existing Feed');

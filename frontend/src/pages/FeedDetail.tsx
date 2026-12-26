@@ -857,6 +857,7 @@ function FeedDetail() {
               <option value="failed">Failed</option>
               <option value="permanently_failed">Permanently failed</option>
               <option value="deferred">Queued (offline)</option>
+              <option value="streamed">Streamed</option>
             </select>
             <select
               aria-label="Sort episodes"
