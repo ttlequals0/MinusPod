@@ -5,6 +5,7 @@ the stream ends (completed, failed or abandoned) the episode is handed to
 the normal queue, whose run publishes the processed audio.
 """
 import concurrent.futures
+import json
 import os
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -20,7 +21,10 @@ from tests.app_bootstrap import bootstrap
 
 bootstrap('streaming_jit_run_')
 
+import config  # noqa: E402
+import run_context  # noqa: E402
 import streaming_jit  # noqa: E402
+from cancel import ProcessingCancelled  # noqa: E402
 from main_app import status_service  # noqa: E402
 
 SLUG = 'jitrun'
@@ -106,7 +110,7 @@ def _episode(original_bytes=b'source-audio', rss_duration=60.0):
     return original
 
 
-def _fake_encode(original_path, start, end, dest, bitrate):
+def _fake_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
     with open(dest, 'wb') as f:
         f.write(b'piece')
 
@@ -123,7 +127,7 @@ class SyncThread:
 
 def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
          detector=None, listener=False, pipeline=FakePipeline, episode_url=None,
-         download=None):
+         download=None, layout=(1, 24000)):
     db = db or _db()
     storage = storage or _storage()
     if listener:
@@ -134,6 +138,7 @@ def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
     with patch.object(streaming_jit, '_ParallelTranscriber', pipeline), \
          patch.object(streaming_jit, 'threading', thread_ns), \
          patch.object(streaming_jit, '_ffprobe_duration', return_value=duration), \
+         patch.object(streaming_jit, '_probe_audio_layout', return_value=layout), \
          patch.object(streaming_jit, '_encode_piece', side_effect=encode or _fake_encode), \
          patch.object(streaming_jit, '_download_progressive', side_effect=download), \
          patch.object(streaming_jit, '_partial_audio_ready', return_value=True), \
@@ -150,8 +155,32 @@ def _manifest(storage):
     return streaming_jit._read_manifest(manifest_path)
 
 
+def _history_rows(db):
+    return [dict(r) for r in db.get_connection().execute(
+        "SELECT * FROM processing_history WHERE episode_id = ? ORDER BY id",
+        (EPISODE,)).fetchall()]
+
+
 def _encoded_ranges(encode_calls):
     return sorted((round(s), round(e)) for s, e, *_ in encode_calls)
+
+
+def test_default_stream_bitrate_is_auto():
+    assert config.STREAM_BITRATE_DEFAULT == 'auto'
+    assert 'auto' in config.STREAM_BITRATES
+    assert config.resolve_env_backed_default('stream_bitrate') == 'auto'
+
+
+def test_resolved_bitrate_follows_audio_bitrate_for_auto_only():
+    db = _db()
+    db.set_setting('audio_bitrate', '192k')
+    db.set_setting('stream_bitrate', 'auto')
+    assert streaming_jit.resolved_stream_bitrate(db) == '192k'
+    db.set_setting('stream_bitrate', '96k')
+    assert streaming_jit.resolved_stream_bitrate(db) == '96k'
+    db.set_setting('stream_bitrate', 'auto')
+    db.set_setting('audio_bitrate', '128k')
+    assert streaming_jit.resolved_stream_bitrate(db) == '128k'
 
 
 def test_run_streams_the_cut_and_hands_off_to_the_queue():
@@ -197,7 +226,7 @@ def test_detection_failure_fails_the_run_and_queues_normal_processing():
     _episode()
     original = storage.get_original_path(SLUG, EPISODE)
 
-    def explode(original_path, start, end, dest, bitrate):
+    def explode(original_path, start, end, dest, bitrate, channels, sample_rate):
         raise RuntimeError('encoder exploded')
 
     with pytest.raises(RuntimeError, match='encoder exploded'):
@@ -246,7 +275,7 @@ def test_hold_back_cuts_a_cross_boundary_ad_once():
     _episode()
     encode_calls = []
 
-    def recording_encode(original_path, start, end, dest, bitrate):
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
         encode_calls.append((start, end))
         with open(dest, 'wb') as f:
             f.write(b'piece')
@@ -268,15 +297,11 @@ def test_hold_back_cuts_a_cross_boundary_ad_once():
     # The ad never reaches the stream: no encoded piece covers any of 25-45.
     for start, end in _encoded_ranges(encode_calls):
         assert end <= 25 or start >= 45, (start, end)
-    # The merged marker list counts the ad once.
-    markers = _db().get_connection().execute(
-        "SELECT ed.ad_markers_json FROM episode_details ed "
-        "JOIN episodes e ON e.id = ed.episode_id WHERE e.episode_id = ?",
-        (EPISODE,)).fetchone()
-    import json as _json
-    markers = _json.loads(markers['ad_markers_json'])
+    # The merged marker list counts the ad once, with the detector's fields.
+    markers = manifest['ad_markers']
     assert len(markers) == 1
-    assert (round(float(markers[0]['start'])), round(float(markers[0]['end']))) == (25, 45)
+    assert (round(markers[0]['start']), round(markers[0]['end'])) == (25, 45)
+    assert markers[0]['confidence'] == 0.9
 
 
 def test_run_resumes_from_the_manifest():
@@ -292,11 +317,11 @@ def test_run_resumes_from_the_manifest():
         'state': 'streaming', 'done': False, 'declared_size': None,
         'emitted_bytes': 4,
         'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[1.0, 2.0]],
-                    'ads_removed': 1, 'ads_seconds': 1.0, 'segments': []}],
+                    'ads_removed': 1, 'ads_seconds': 1.0}],
     })
     encode_calls = []
 
-    def recording_encode(original_path, start, end, dest, bitrate):
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
         encode_calls.append((round(start), round(end)))
         with open(dest, 'wb') as f:
             f.write(b'piece')
@@ -332,6 +357,9 @@ def test_abandoned_run_pauses_and_queues_normal_processing():
     episode = db.get_episode(SLUG, EPISODE)
     assert episode['reprocess_mode'] == 'reprocess'
     assert not storage.get_episode_path(SLUG, EPISODE, version=1).exists()
+    row = _history_rows(db)[0]
+    assert row['status'] == 'completed'
+    assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'abandoned'
 
 
 def test_download_renames_the_temp_file_on_completion(temp_dir):
@@ -422,7 +450,7 @@ def test_slices_read_the_partial_download_then_the_renamed_original():
         Path(final_path).write_bytes(b'partial')
         state['done'] = done
 
-    def encode(original_path, start, end, dest, bitrate):
+    def encode(original_path, start, end, dest, bitrate, channels, sample_rate):
         sources.append(Path(original_path))
         if len(sources) == 1:
             os.replace(part, original)
@@ -521,11 +549,11 @@ def test_resume_carries_a_cut_that_crosses_the_resume_boundary():
         'state': 'streaming', 'done': False, 'declared_size': None,
         'emitted_bytes': 4,
         'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [[25.0, 45.0]],
-                    'ads_removed': 1, 'ads_seconds': 5.0, 'segments': []}],
+                    'ads_removed': 1, 'ads_seconds': 5.0}],
     })
     encode_calls = []
 
-    def recording_encode(original_path, start, end, dest, bitrate):
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
         encode_calls.append((round(start), round(end)))
         with open(dest, 'wb') as f:
             f.write(b'piece')
@@ -555,3 +583,264 @@ def test_declared_size_ignores_the_size_of_a_partial_download():
 
     assert _manifest(storage)['declared_size'] == streaming_jit.declared_size_from_hints(
         60.0, 5_000_000, '64k')
+
+
+def test_failed_detection_status_fails_the_run_and_records_a_failed_row():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+
+    class FailedDetector:
+        def detect_ads(self, segments, **kwargs):
+            return {'ads': [], 'status': 'failed', 'error': 'No API key',
+                    'credential_not_configured': True}
+
+    with pytest.raises(RuntimeError, match='Ad detection failed: No API key'):
+        _run(db, storage, detector=FailedDetector(), listener=True)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'error'
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] == 'reprocess'
+    row = _history_rows(db)[0]
+    assert row['status'] == 'failed'
+    assert json.loads(row['processing_stats_json'])['stream_outcome'] == 'failed'
+
+
+def test_empty_transcript_chunk_is_not_a_failure_and_skips_detection():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    calls = []
+
+    class SilentPipeline(FakePipeline):
+        def submit_transcription(self, pos, span_end):
+            future = concurrent.futures.Future()
+            future.set_result((pos, []))
+            return future
+
+    class CountingDetector:
+        def detect_ads(self, segments, **kwargs):
+            calls.append(segments)
+            return {'ads': [], 'status': 'failed', 'error': 'must not be called'}
+
+    _run(db, storage, detector=CountingDetector(), pipeline=SilentPipeline, listener=True)
+
+    assert calls == []
+    assert _manifest(storage)['done'] is True
+
+
+def test_no_transcript_or_markers_are_saved_for_the_episode():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    detector = FakeDetector(ads={'windows': [(0, 30, [(5.0, 15.0)])]})
+
+    with patch.object(storage, 'save_original_segments') as save_segments, \
+         patch.object(storage, 'save_transcript') as save_transcript:
+        _run(db, storage, detector=detector, listener=True)
+
+    save_segments.assert_not_called()
+    save_transcript.assert_not_called()
+    episode = db.get_episode(SLUG, EPISODE)
+    assert not episode.get('ad_markers')
+    assert not episode.get('has_transcript')
+    manifest = _manifest(storage)
+    assert all('segments' not in chunk for chunk in manifest['chunks'])
+    assert manifest['ad_markers'][0]['confidence'] == 0.9
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    assert not list(manifest_path.parent.glob(f'{EPISODE}-stream.segments*'))
+
+
+def test_markers_keep_detector_confidence_and_reason_across_a_carried_cut():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+
+    class ReasonDetector:
+        def detect_ads(self, segments, **kwargs):
+            if segments[0]['start'] < 30:
+                return {'ads': [{'start': 25.0, 'end': 45.0, 'confidence': 0.8,
+                                 'reason': 'sponsor read', 'end_text': 'x'}]}
+            return {'ads': []}
+
+    _run(db, storage, detector=ReasonDetector(), listener=True)
+
+    markers = _manifest(storage)['ad_markers']
+    assert markers == [{'start': 25.0, 'end': 45.0, 'confidence': 0.8,
+                        'reason': 'sponsor read'}]
+
+
+def test_worker_threads_run_inside_the_run_context():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    seen = {'transcribe': [], 'detect': []}
+
+    class ContextTranscriber:
+        def transcribe(self, path, **kwargs):
+            seen['transcribe'].append(run_context.current_run_id())
+            return [{'start': 0.0, 'end': 1.0, 'text': 'segment'}]
+
+    class ContextDetector:
+        def detect_ads(self, segments, **kwargs):
+            seen['detect'].append(run_context.current_run_id())
+            return {'ads': []}
+
+    def fake_slice_ffmpeg(*args):
+        open(args[-1], 'wb').close()
+
+    queue = MagicMock()
+    queue.poll.return_value = 'running'
+    ctx = run_context.begin(SLUG, EPISODE, run_id='run-ctx-1')
+    try:
+        with patch('cancel.ProcessingQueue', return_value=queue), \
+             patch.object(streaming_jit, '_ffmpeg', side_effect=fake_slice_ffmpeg):
+            _run(db, storage, transcriber=ContextTranscriber(),
+                 detector=ContextDetector(),
+                 pipeline=streaming_jit._ParallelTranscriber, listener=True)
+    finally:
+        run_context.end(ctx)
+
+    assert seen['transcribe'] and set(seen['transcribe']) == {'run-ctx-1'}
+    assert seen['detect'] and set(seen['detect']) == {'run-ctx-1'}
+
+
+def test_cancel_requested_through_the_database_stops_within_a_chunk():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    encode_calls = []
+    queue = MagicMock()
+    queue.poll.side_effect = lambda run_id: (
+        'cancel_requested' if encode_calls else 'running')
+
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        encode_calls.append((round(start), round(end)))
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    ctx = run_context.begin(SLUG, EPISODE, run_id='run-cancel-1')
+    try:
+        with patch('cancel.ProcessingQueue', return_value=queue), \
+             pytest.raises(ProcessingCancelled):
+            _run(db, storage, encode=recording_encode, listener=True)
+    finally:
+        run_context.end(ctx)
+
+    assert _manifest(storage)['state'] == 'cancelled'
+    assert all(end <= 30 for _, end in encode_calls)
+    assert db.get_episode(SLUG, EPISODE)['reprocess_mode'] != 'reprocess'
+
+
+def test_stream_format_is_decided_once_stored_and_reused_on_resume():
+    db = _db()
+    storage = _storage()
+    _settings(db, stream_bitrate='auto')
+    db.set_setting('audio_bitrate', '96k')
+    _episode()
+    pieces = []
+
+    def recording_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        pieces.append((bitrate, channels, sample_rate))
+        with open(dest, 'wb') as f:
+            f.write(b'piece')
+
+    try:
+        _run(db, storage, encode=recording_encode, listener=True, layout=(2, 44100))
+    finally:
+        db.set_setting('audio_bitrate', '128k')
+
+    assert set(pieces) == {('96k', 2, 44100)}
+    assert _manifest(storage)['stream_format'] == {
+        'bitrate': '96k', 'channels': 2, 'sample_rate': 44100}
+
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.write_bytes(b'AAAABCDEAD')
+    streaming_jit._write_manifest(manifest_path, {
+        'state': 'streaming', 'done': False, 'declared_size': None,
+        'emitted_bytes': 4,
+        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 22050},
+        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [],
+                    'ads_removed': 0, 'ads_seconds': 0.0}],
+    })
+    pieces.clear()
+    _run(db, storage, encode=recording_encode, listener=True, layout=(2, 44100))
+    assert set(pieces) == {('64k', 1, 22050)}
+
+
+def test_history_row_counts_audio_over_busy_time_for_this_run_only():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    _, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    storage.get_original_path(SLUG, EPISODE).parent.mkdir(parents=True, exist_ok=True)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.write_bytes(b'AAAABCDEAD')
+    streaming_jit._write_manifest(manifest_path, {
+        'state': 'streaming', 'done': False, 'declared_size': None,
+        'emitted_bytes': 4,
+        'stream_format': {'bitrate': '64k', 'channels': 1, 'sample_rate': 24000},
+        'chunks': [{'pos': 0.0, 'chunk_end': 30.0, 'cuts': [],
+                    'ads_removed': 0, 'ads_seconds': 0.0}],
+    })
+
+    class SlowDetector:
+        def detect_ads(self, segments, **kwargs):
+            time.sleep(0.3)
+            return {'ads': []}
+
+    _run(db, storage, detector=SlowDetector(), listener=True)
+
+    stats = json.loads(_history_rows(db)[0]['processing_stats_json'])
+    # Only the resumed run's own chunk (30s of audio) counts, not the 60s episode.
+    assert stats['stream_seconds'] == 30.0
+    assert stats['stream_outcome'] == 'completed'
+    assert 0 < stats['stream_speed'] <= 30.0 / 0.3
+
+
+def test_real_encoding_keeps_source_layout_across_pieces_after_a_cut():
+    db = _db()
+    storage = _storage()
+    _settings(db, stream_bitrate='auto')
+    original = storage.get_original_path(SLUG, EPISODE)
+    original.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi',
+         '-i', 'sine=frequency=330:duration=65', '-ac', '2', '-ar', '44100',
+         '-b:a', '128k', str(original)],
+        check=True)
+    db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
+    db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
+                      title='Episode', status='discovered')
+    detector = FakeDetector(ads={'windows': [(0, 30, [(10.0, 20.0)])]})
+
+    with patch.object(status_service, 'update_job_stage'), \
+         patch.object(status_service, 'complete_job'):
+        streaming_jit.run_streaming_episode(
+            db, storage, FakeTranscriber(), detector, SLUG, EPISODE,
+            None, 'Episode', 'Podcast', 'Description')
+
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    assert _manifest(storage)['stream_format'] == {
+        'bitrate': '128k', 'channels': 2, 'sample_rate': 44100}
+    probe = subprocess.run(
+        ['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries',
+         'stream=channels,sample_rate', '-of', 'json', str(out_path)],
+        capture_output=True, text=True, check=True)
+    stream = json.loads(probe.stdout)['streams'][0]
+    assert (stream['channels'], int(stream['sample_rate'])) == (2, 44100)
+    decode = subprocess.run(
+        ['ffmpeg', '-v', 'error', '-i', str(out_path), '-f', 's16le', '-'],
+        capture_output=True, check=True)
+    assert decode.stderr == b''
+    decoded_seconds = len(decode.stdout) / 2 / 2 / 44100
+    assert abs(decoded_seconds - 55.0) < 1.5

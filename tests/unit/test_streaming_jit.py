@@ -73,18 +73,6 @@ def test_plan_keeps_whole_chunk_ad_emits_nothing():
     assert streaming_jit.plan_keeps([(0.0, 180.0)], 180.0) == []
 
 
-def test_clip_segments_drops_lookahead_duplicates():
-    # Chunk i transcribes [180, 420) (180s + 60s lookahead); the persisted
-    # transcript keeps only segments inside the emit range [180, 360).
-    segments = [
-        {'start': 185.0, 'end': 200.0, 'text': 'in range'},
-        {'start': 350.0, 'end': 359.0, 'text': 'in range tail'},
-        {'start': 365.0, 'end': 380.0, 'text': 'lookahead duplicate'},
-    ]
-    clipped = streaming_jit._clip_segments(segments, 180.0, 360.0)
-    assert [s['text'] for s in clipped] == ['in range', 'in range tail']
-
-
 def _hold_with_paths(temp_dir):
     """Hold generator with stream_paths pointed at temp files in temp_dir."""
     out = os.path.join(temp_dir, 'out.bin')

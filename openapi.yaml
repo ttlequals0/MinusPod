@@ -10672,7 +10672,7 @@ paths:
           type: boolean
         streamBitrate:
           type: string
-          enum: [64k, 96k, 128k]
+          enum: [auto, 64k, 96k, 128k]
         streamChunkSeconds:
           type: integer
           minimum: 60

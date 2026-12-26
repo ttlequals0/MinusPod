@@ -8,7 +8,7 @@ HTTP session open. The dispatcher claims the row like any other run and
 1. The episode downloads while processing starts on the partial file.
 2. Each chunk (``stream_chunk_seconds``, plus lookahead into the next one) is
    transcribed and checked for ads by LLM detection only, then the kept audio
-   is encoded at ``stream_bitrate`` and appended to the file being served.
+   is encoded at the stream bitrate and appended to the file being served.
    A cut that crosses a chunk boundary is carried into the next chunk.
 3. The streamed file is a temporary preview and is never published. When the
    stream ends (finished, failed or abandoned) the episode goes to the
@@ -35,10 +35,12 @@ try:
 except ImportError:
     fcntl = None
 
-from cancel import ProcessingCancelled
+import run_context
+from cancel import STOP_EXCEPTIONS, ProcessingCancelled, _check_cancel
 from transcriber import common
-from config import (resolve_env_backed_default, STREAM_BITRATE_DEFAULT,
-                    STREAM_CHUNK_SECONDS_DEFAULT)
+from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE,
+                    STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
+                    resolve_env_backed_default)
 from utils.subprocess_registry import tracked_popen, tracked_run
 from utils.time import parse_iso_utc
 from utils.constants import EpisodeStatus
@@ -53,6 +55,8 @@ LISTENER_ABANDON_SECONDS = 120
 # A connected client that reads nothing for this long has its response closed.
 LISTENER_STALL_SECONDS = 900
 STREAM_SAMPLE_RATE = 24000
+# Sample rates libmp3lame accepts; other sources encode at 44.1 kHz.
+MP3_SAMPLE_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 MIN_CUT_SECONDS = 2.0
 MIN_KEEP_SECONDS = 1.0
 DECLARED_MARGIN_BYTES = 256 * 1024
@@ -92,6 +96,15 @@ def _tunable(db, key):
     if value is not None and str(value).strip() != '':
         return value
     return resolve_env_backed_default(key)
+
+
+def resolved_stream_bitrate(db):
+    """Numeric stream bitrate: 'auto' follows the normal audio_bitrate setting."""
+    value = str(_tunable(db, 'stream_bitrate') or '').strip()
+    if value in STREAM_BITRATES and value != 'auto':
+        return value
+    configured = db.get_setting('audio_bitrate')
+    return configured if configured in ALLOWED_AUDIO_BITRATES else DEFAULT_AUDIO_BITRATE
 
 
 def stream_paths(storage, slug, episode_id):
@@ -181,7 +194,8 @@ def _merge_ads(ads):
             if float(ad.get('start', 0.0)) <= last_end + 0.5:
                 if float(ad.get('confidence', 0.0)) > float(last.get('confidence', 0.0)):
                     last['confidence'] = ad.get('confidence')
-                    last['reason'] = ad.get('reason', last.get('reason'))
+                    if 'reason' in ad:
+                        last['reason'] = ad['reason']
                 last['end'] = max(last_end, float(ad.get('end', 0.0)))
                 continue
         kept.append(dict(ad))
@@ -190,7 +204,7 @@ def _merge_ads(ads):
 
 def _bitrate_bps(bitrate):
     try:
-        value = str(bitrate or STREAM_BITRATE_DEFAULT).strip().lower()
+        value = str(bitrate or DEFAULT_AUDIO_BITRATE).strip().lower()
         if value.endswith('k'):
             value = value[:-1]
         return max(8000, int(float(value) * 1000))
@@ -231,7 +245,8 @@ def canonical_identity(storage, db, slug, episode_id, episode=None,
                 duration_hint = manifest.get('duration')
             if source_length is None:
                 source_length = manifest.get('source_length')
-            bitrate = _tunable(db, 'stream_bitrate') if db is not None else STREAM_BITRATE_DEFAULT
+            bitrate = (resolved_stream_bitrate(db) if db is not None
+                       else DEFAULT_AUDIO_BITRATE)
             declared_size = declared_size_from_hints(
                 duration_hint, source_length, bitrate, max_bytes=cap)
             if declared_size:
@@ -477,18 +492,49 @@ def _source_audio(original_path):
     return original_path if original_path.exists() else _part_path(original_path)
 
 
-def _encode_piece(original_path, start, end, dest, bitrate):
+def _probe_audio_layout(path):
+    """(channels, sample_rate) the stream encodes with, from the source's first audio stream."""
+    out = tracked_run(
+        ['ffprobe', '-v', 'error', '-select_streams', 'a:0',
+         '-show_entries', 'stream=channels,sample_rate', '-of', 'json',
+         os.fspath(path)], capture_output=True, text=True)
+    try:
+        info = json.loads(out.stdout)['streams'][0]
+        channels = min(2, int(info['channels']))
+        rate = int(info['sample_rate'])
+    except (ValueError, TypeError, KeyError, IndexError):
+        return None
+    if channels < 1:
+        return None
+    return channels, (rate if rate in MP3_SAMPLE_RATES else 44100)
+
+
+def _encode_piece(original_path, start, end, dest, bitrate, channels, sample_rate):
+    """Encode one kept range; every piece of a run shares bitrate, channels and rate."""
     _ffmpeg('-ss', str(start), '-to', str(end), '-i', original_path,
-            '-vn', '-map_metadata', '-1', '-ac', '1', '-ar', str(STREAM_SAMPLE_RATE),
+            '-vn', '-map_metadata', '-1', '-ac', str(channels), '-ar', str(sample_rate),
             '-b:a', bitrate, '-write_xing', '0', '-write_id3v1', '0',
             '-id3v2_version', '0', dest)
 
 
-def _clip_segments(segments, start, end):
-    """Segments fully inside [start, end): drops lookahead duplicates so the
-    persisted transcript covers the episode exactly once."""
-    return [dict(s) for s in segments
-            if s['start'] >= start - 0.5 and s['end'] <= end + 0.5]
+def _chunk_markers(chunk):
+    """A manifest chunk's markers; older manifests only hold bare cut pairs."""
+    markers = chunk.get('markers')
+    if markers is None:
+        markers = [{'start': a, 'end': b} for a, b in chunk.get('cuts', [])]
+    return [dict(m) for m in markers]
+
+
+def _marker_fields(ad):
+    """The detector fields kept per marker: span, confidence and reason."""
+    marker = {'start': float(ad.get('start', 0.0)), 'end': float(ad.get('end', 0.0))}
+    try:
+        marker['confidence'] = float(ad['confidence'])
+    except (KeyError, TypeError, ValueError):
+        pass
+    if ad.get('reason'):
+        marker['reason'] = str(ad['reason'])
+    return marker
 
 
 def plan_keeps(cuts, chunk_len, min_cut=MIN_CUT_SECONDS, min_keep=MIN_KEEP_SECONDS):
@@ -605,24 +651,8 @@ class _ParallelTranscriber:
         return pos, segments
 
     def submit_transcription(self, pos, span_end):
-        """Queue one span: slice + transcribe."""
-        return self._pool.submit(self._run, pos, span_end)
-
-    def transcribe_all(self, spans, on_progress=None):
-        """Slice + transcribe every (pos, span_end); returns {pos: segments}."""
-        futures = {pos: self._pool.submit(self._run, pos, span_end)
-                   for pos, span_end in spans}
-        results = {}
-        total = len(futures)
-        for fut in list(futures.values()):
-            pos, segments = fut.result()
-            results[pos] = segments
-            if on_progress:
-                on_progress(len(results), total)
-        return results
-
-    def submit(self, fn):
-        return self._pool.submit(fn)
+        """Queue one span: slice + transcribe, inside the submitting run's context."""
+        return self._pool.submit(run_context.run_in_worker_thread(self._run), pos, span_end)
 
     def close(self):
         self._pool.shutdown(wait=False, cancel_futures=True)
@@ -757,45 +787,64 @@ def _detect_chunk(slug, episode_id, detector, podcast_name, episode_title,
                   episode_description, pos, chunk_end, tfut):
     """Detect ads in one chunk's transcript; a failed detection fails the run.
 
-    Swallowing the error here would stream the chunk with its ads still in
-    it and record nothing, so the exception propagates to the run loop,
-    which ends the stream and hands the episode to the normal queue.
+    detect_ads reports a failed call as status 'failed' instead of raising, the
+    same signal the normal detect stage fails on. Streaming such a chunk would
+    leave its ads in, so it raises and the run hands the episode to the queue.
     """
     _, segments = tfut.result()
+    if not segments:
+        # Silence or music: nothing to judge, and detect_ads would only report 'no_segments'.
+        return {'ads': [], 'finished_at': time.monotonic()}
     result = detector.detect_ads(
         segments, podcast_name=podcast_name, episode_title=episode_title,
         slug=slug, episode_id=episode_id,
         episode_description=episode_description)
-    return {'ads': (result or {}).get('ads') or [], 'segments': segments}
+    if (result or {}).get('status') == 'failed':
+        raise RuntimeError(
+            f"Ad detection failed: {result.get('error') or 'unknown error'}")
+    return {'ads': (result or {}).get('ads') or [], 'finished_at': time.monotonic()}
 
 
 def _record_stream_history(db, slug, episode_id, podcast_title, episode_title,
-                           audio_seconds, wall_seconds, ads_detected,
-                           status, error_message=None):
-    """A history row per stream run, with its speed versus playback.
+                           audio_seconds, wall_seconds, busy_seconds, ads_detected,
+                           outcome, error_message=None):
+    """A history row per stream run (mode 'stream'), with its speed versus playback.
 
-    The stream only runs detection, so the row is marked with
-    ``processing_stats.mode = 'stream'``; the speed factor (audio seconds
-    processed per wall second) is what the operator compares against 1x
-    when sizing the stream lane.
+    Finished and abandoned streams are 'completed'; only a real failure is
+    'failed'. The speed factor (audio seconds processed per busy second) is
+    what the operator compares against 1x when sizing the stream lane.
     """
     podcast = db.get_podcast_row(slug)
     if podcast is None:
         return
-    wall = max(0.0, wall_seconds)
-    speed = round(audio_seconds / wall, 2) if wall > 0 and audio_seconds else None
+    speed = (round(audio_seconds / busy_seconds, 2)
+             if busy_seconds > 0 and audio_seconds else None)
+    tokens = {'input_tokens': 0, 'output_tokens': 0, 'cost': 0.0}
+    ctx = run_context.current()
+    run_id = ctx.run_id if (ctx is not None and ctx.slug == slug
+                            and ctx.episode_id == str(episode_id)) else None
     try:
+        if run_id:
+            ledger = db.get_run_usage_totals(run_id)
+            tokens = {'input_tokens': ledger['input_tokens'],
+                      'output_tokens': ledger['output_tokens'],
+                      'cost': float(ledger['cost_usd'])}
         db.record_processing_history(
             podcast['id'], slug, podcast_title, episode_id, episode_title,
-            status=status,
-            processing_duration_seconds=round(wall, 1),
+            status='failed' if outcome == 'failed' else 'completed',
+            processing_duration_seconds=round(max(0.0, wall_seconds), 1),
             ads_detected=ads_detected,
             error_message=error_message,
+            input_tokens=tokens['input_tokens'],
+            output_tokens=tokens['output_tokens'],
+            llm_cost=tokens['cost'],
             processing_stats={
                 'mode': 'stream',
+                'stream_outcome': outcome,
                 'stream_seconds': round(audio_seconds, 1),
                 'stream_speed': speed,
-            })
+            },
+            run_id=run_id)
     except Exception as e:
         logger.warning(f"[{slug}:{episode_id}] Could not record stream history: {e}")
 
@@ -835,6 +884,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
     resuming = False
     done_chunks = []
     emitted_bytes = 0
+    stream_format = None
     with _manifest_lock(manifest_path):
         manifest = _read_manifest(manifest_path)
         if (manifest.get('state') == 'streaming'
@@ -845,9 +895,11 @@ def run_streaming_episode(db, storage, transcriber, detector,
             resuming = True
             done_chunks = list(manifest['chunks'])
             emitted_bytes = manifest['emitted_bytes']
+            stream_format = manifest.get('stream_format')
         manifest.update(state='fetching', slug=slug, title=episode_title,
                         feed=podcast_name, ready=False, done=False, error=None,
-                        chunks=done_chunks, emitted_bytes=emitted_bytes)
+                        chunks=done_chunks, emitted_bytes=emitted_bytes,
+                        stream_format=stream_format)
         _write_manifest(manifest_path, manifest)
     if resuming:
         with open(out_path, 'r+b') as f:
@@ -855,9 +907,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
     elif os.path.exists(out_path):
         os.remove(out_path)
 
-    def _check_cancel():
-        if cancel_event is not None and cancel_event.is_set():
-            raise ProcessingCancelled()
+    def check_cancel():
+        _check_cancel(cancel_event, slug, episode_id)
 
     from main_app import status_service
 
@@ -866,7 +917,12 @@ def run_streaming_episode(db, storage, transcriber, detector,
     duration = None
     declared_size = None
     original_path = None
-    bitrate = _tunable(db, 'stream_bitrate') or STREAM_BITRATE_DEFAULT
+    spans = []
+    run_started = time.monotonic()
+    # Speed rule: a chunk's busy time is its transcribe-plus-detect span (submit to
+    # detection result, counted once) plus its encode time; waits are excluded.
+    run_audio, run_busy = 0.0, 0.0
+    bitrate = resolved_stream_bitrate(db)
     try:
         db.upsert_episode(slug, episode_id, status=EpisodeStatus.PROCESSING.value)
 
@@ -924,6 +980,9 @@ def run_streaming_episode(db, storage, transcriber, detector,
             max_bps = max(8000, int(
                 (declared_size - TAG_RESERVE_BYTES) * 8 / duration_hint * 0.98))
             bitrate = _fit_bitrate(bitrate, max_bps)
+        if stream_format:
+            # A resumed run keeps the layout its earlier pieces were encoded with.
+            bitrate = stream_format['bitrate']
 
         logger.info(f"[{slug}:{episode_id}] Streaming JIT: "
                     f"{'resuming' if resuming else 'starting'} "
@@ -934,7 +993,6 @@ def run_streaming_episode(db, storage, transcriber, detector,
         pipeline = _ParallelTranscriber(transcriber, slug, episode_id, original_path)
         import concurrent.futures
         detect_pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
-        run_started = time.monotonic()
 
         bps = _bitrate_bps(bitrate)
 
@@ -953,7 +1011,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
             LISTENER_ABANDON_SECONDS window with neither stops the run and
             the episode goes to the normal queue.
             """
-            _check_cancel()
+            check_cancel()
             state = _furthest_listener(slug, episode_id)
             stamps = [t for t in ((state or {}).get('last_connect'),
                                   (state or {}).get('last_read'),
@@ -975,7 +1033,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
                    and not _partial_audio_ready(_source_audio(original_path), needed)):
                 if download_error:
                     raise RuntimeError(f'audio download failed: {download_error[0]}')
-                _check_cancel()
+                check_cancel()
                 time.sleep(0.5)
             if download_error:
                 raise RuntimeError(f'audio download failed: {download_error[0]}')
@@ -1015,8 +1073,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
 
         trans_futs = {}
         detect_futs = {}
-        all_segments = []
-        carry_cuts = []
+        launched_at = {}
+        carry = []
         ads_removed, ad_seconds = 0, 0.0
         part_index = len(done_chunks)
 
@@ -1024,23 +1082,24 @@ def run_streaming_episode(db, storage, transcriber, detector,
             pos_i = spans[i][0]
             if pos_i not in trans_futs:
                 trans_futs[pos_i] = pipeline.submit_transcription(pos_i, span_end_i)
+                launched_at[pos_i] = time.monotonic()
                 detect_futs[pos_i] = detect_pool.submit(
-                    _detect_chunk, slug, episode_id, detector, podcast_name,
+                    run_context.run_in_worker_thread(_detect_chunk),
+                    slug, episode_id, detector, podcast_name,
                     episode_title, episode_description,
                     pos_i, chunk_end_i, trans_futs[pos_i])
 
         index = 0
         while True:
-            _check_cancel()
+            check_cancel()
             if index < len(done_chunks):
                 # Resumed run: this chunk's detection already ran; its bytes
                 # are already in the file.
                 chunk = done_chunks[index]
                 ads_removed += chunk.get('ads_removed', 0)
                 ad_seconds += chunk.get('ads_seconds', 0.0)
-                all_segments.extend(chunk.get('segments', []))
-                carry_cuts = [(a, b) for a, b in chunk.get('cuts', [])
-                              if b > chunk['chunk_end']]
+                carry = [m for m in _chunk_markers(chunk)
+                         if m['end'] > chunk['chunk_end']]
                 index += 1
                 continue
             if not _extend_spans_to(index + 1):
@@ -1049,6 +1108,13 @@ def run_streaming_episode(db, storage, transcriber, detector,
             _wait_for_listeners(spans[index][0])
             pos, span_end, chunk_end = spans[index]
             _wait_for_audio(span_end)
+            if stream_format is None:
+                layout = _probe_audio_layout(_source_audio(original_path))
+                if layout is None:
+                    raise RuntimeError('could not read the source audio format')
+                stream_format = {'bitrate': bitrate, 'channels': layout[0],
+                                 'sample_rate': layout[1]}
+                _update_manifest(manifest_path, stream_format=stream_format)
             if download_done.is_set() and index == len(spans) - 1:
                 # The probed duration is final: clamp the last chunk.
                 real = _ffprobe_duration(original_path)
@@ -1070,19 +1136,16 @@ def run_streaming_episode(db, storage, transcriber, detector,
                     _launch(index + 1, next_chunk_end, next_span_end)
 
             detection = detect_futs[pos].result()
-            segments = detection['segments']
-            all_segments.extend(_clip_segments(segments, pos, chunk_end))
+            busy = max(0.0, detection['finished_at'] - launched_at[pos])
 
             # The detection window already reaches past chunk_end, so the chunk
             # emits on its own result; a cut running past it is carried forward.
-            ads_in = detection['ads'] + [
-                {'start': a, 'end': b, 'confidence': 1.0} for a, b in carry_cuts]
-
-            rel_cuts = _merge_spans(
-                (float(a.get('start', 0.0)), float(a.get('end', 0.0)))
-                for a in ads_in)
-            counted_before = [(a, b) for a, b in carry_cuts if (b - a) >= MIN_CUT_SECONDS]
-            carry_cuts = [(a, b) for a, b in rel_cuts if b > chunk_end]
+            ads_in = [_marker_fields(a) for a in detection['ads']] + carry
+            markers = _merge_ads(ads_in)
+            rel_cuts = [(m['start'], m['end']) for m in markers]
+            counted_before = [(m['start'], m['end']) for m in carry
+                              if (m['end'] - m['start']) >= MIN_CUT_SECONDS]
+            carry = [m for m in markers if m['end'] > chunk_end]
             # Long cuts only: a boundary-clipped tail may be shorter than MIN_CUT_SECONDS.
             keeps = plan_keeps(
                 [(max(0.0, a - pos), min(b, chunk_end) - pos)
@@ -1096,23 +1159,27 @@ def run_streaming_episode(db, storage, transcriber, detector,
                 if (b - a) >= MIN_CUT_SECONDS
                 and not any(ca < b and cb > a for ca, cb in counted_before))
             emitted = 0.0
+            encode_started = time.monotonic()
             for a, b in keeps:
                 part_path = original_path.parent / f'{episode_id}-stream-part-{part_index}.mp3'
                 part_index += 1
                 _encode_piece(_source_audio(original_path), pos + a, pos + b,
-                              str(part_path), bitrate)
+                              str(part_path), stream_format['bitrate'],
+                              stream_format['channels'], stream_format['sample_rate'])
                 with open(out_path, 'ab') as f, open(part_path, 'rb') as part:
                     shutil.copyfileobj(part, f, 65536)
                 os.remove(str(part_path))
                 emitted += b - a
+            run_busy += busy + (time.monotonic() - encode_started)
+            run_audio += chunk_end - pos
             ads_removed += chunk_ads
             ad_seconds += (chunk_end - pos) - emitted
             emitted_bytes = out_path.stat().st_size
             done_chunks.append({
                 'pos': pos, 'chunk_end': chunk_end,
                 'cuts': [[a, b] for a, b in rel_cuts],
+                'markers': markers,
                 'ads_removed': chunk_ads, 'ads_seconds': round((chunk_end - pos) - emitted, 1),
-                'segments': _clip_segments(segments, pos, chunk_end),
             })
             _update_manifest(manifest_path, state='streaming',
                              output_seconds=round(chunk_end, 1),
@@ -1130,20 +1197,17 @@ def run_streaming_episode(db, storage, transcriber, detector,
         detect_pool.shutdown(wait=False, cancel_futures=True)
         detect_pool = None
 
-        merged_ads = _merge_ads([ad for chunk in done_chunks for ad in
-                                 [{'start': a, 'end': b} for a, b in chunk['cuts']]])
-        storage.save_original_segments(slug, episode_id, all_segments)
-        storage.save_transcript(slug, episode_id,
-                                '\n'.join(s.get('text', '') for s in all_segments))
-        db.save_episode_details(slug, episode_id, ad_markers=merged_ads)
+        merged_ads = _merge_ads([m for chunk in done_chunks
+                                 for m in _chunk_markers(chunk)])
         if declared_size:
             pad_stream_file(out_path, declared_size)
         _update_manifest(manifest_path, state='done', done=True,
-                         ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1))
+                         ads_removed=ads_removed, ads_seconds=round(ad_seconds, 1),
+                         ad_markers=merged_ads)
         _hand_off_to_queue(db, slug, episode_id, manifest_path, 'done')
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
-                               duration or 0, time.monotonic() - run_started,
-                               len(merged_ads), status='completed')
+                               run_audio, time.monotonic() - run_started, run_busy,
+                               len(merged_ads), 'completed')
         status_service.complete_job(slug, episode_id)
         logger.info(f"[{slug}:{episode_id}] Streaming JIT complete: "
                     f"{len(merged_ads)} ad marker(s); episode queued for "
@@ -1155,14 +1219,14 @@ def run_streaming_episode(db, storage, transcriber, detector,
         _update_manifest(manifest_path, state='paused', error=None)
         _hand_off_to_queue(db, slug, episode_id, manifest_path, 'paused')
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
-                               (spans[-1][2] if spans else 0),
-                               time.monotonic() - run_started,
-                               0, status='failed',
-                               error_message='stream abandoned: no listener')
+                               run_audio, time.monotonic() - run_started, run_busy,
+                               0, 'abandoned')
         status_service.complete_job(slug, episode_id)
-    except ProcessingCancelled:
-        logger.info(f"[{slug}:{episode_id}] Streaming JIT cancelled")
-        _update_manifest(manifest_path, state='cancelled', error='cancelled')
+    except STOP_EXCEPTIONS as e:
+        logger.info(f"[{slug}:{episode_id}] Streaming JIT stopped: {type(e).__name__}")
+        cancelled = isinstance(e, ProcessingCancelled)
+        _update_manifest(manifest_path, state='cancelled' if cancelled else 'error',
+                         error='cancelled' if cancelled else str(e)[:300])
         raise
     except Exception as e:
         # Never serve or publish uncut audio: a failed run ends the stream
@@ -1172,9 +1236,8 @@ def run_streaming_episode(db, storage, transcriber, detector,
         _update_manifest(manifest_path, state='error', error=str(e)[:300])
         _hand_off_to_queue(db, slug, episode_id, manifest_path, 'error')
         _record_stream_history(db, slug, episode_id, podcast_name, episode_title,
-                               (spans[-1][2] if spans else 0),
-                               time.monotonic() - run_started,
-                               0, status='failed', error_message=str(e)[:300])
+                               run_audio, time.monotonic() - run_started, run_busy,
+                               0, 'failed', error_message=str(e)[:300])
         raise
     finally:
         if detect_pool is not None:

@@ -109,7 +109,9 @@ def test_if_range_mismatch_returns_the_full_file():
 
 
 def test_head_before_processing_reports_the_declared_contract_without_starting_a_run():
-    declared = streaming_jit.declared_size_from_hints(120.0, 1_000_000, '64k')
+    # The default stream bitrate is auto, which follows the normal audio bitrate.
+    declared = streaming_jit.declared_size_from_hints(
+        120.0, 1_000_000, streaming_jit.resolved_stream_bitrate(db))
     db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
     db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
                       title='Episode', status='discovered')

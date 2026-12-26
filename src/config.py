@@ -2966,10 +2966,10 @@ def _validate_audio_bitrate(value: str) -> bool:
     return value in ALLOWED_AUDIO_BITRATES
 
 
-# Streaming JIT encodes (#1235): mono streams at a reduced
-# bitrate, chunked at stream_chunk_seconds with lookahead.
-STREAM_BITRATES = ('64k', '96k', '128k')
-STREAM_BITRATE_DEFAULT = '64k'
+# Streaming JIT encodes (#1235), chunked at stream_chunk_seconds with
+# lookahead. 'auto' follows the normal audio_bitrate setting.
+STREAM_BITRATES = ('auto', '64k', '96k', '128k')
+STREAM_BITRATE_DEFAULT = 'auto'
 STREAM_CHUNK_SECONDS_DEFAULT = 60
 STREAM_CHUNK_SECONDS_RANGE = (60, 600)
 
