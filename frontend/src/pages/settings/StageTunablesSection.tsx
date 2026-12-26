@@ -596,7 +596,7 @@ function ConcurrencyConfigBlock({
             if (parsed === null) return;
             setField(FAILED_RATIO_KEY, parsed / 100);
           }}
-          help="A detection pass fails when more than this share of its windows fail."
+          help={`0 to 100 percent. Default ${Math.round(failedRatioDefault * 100)}. A detection pass fails when more than this share of its windows fail.`}
         />
       </div>
     </div>

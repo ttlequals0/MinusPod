@@ -273,7 +273,7 @@ function ReviewStageRow({ review, secondaryProviderEnabled, llmEnabled }: {
             : <>Ad reviewer is off. <Link to="#ad-reviewer" className={`${touchTarget} text-primary hover:underline ${focusRing}`}>Open Ad reviewer</Link> to turn it on.</>}
         </p>
       )}
-      <LlmGate disabled={!llmEnabled || locked} id="review-stage" describedBy={locked ? reasonId : undefined}>
+      <LlmGate disabled={!llmEnabled || locked} id="review-stage" describedBy={locked ? reasonId : undefined} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
           <StageProviderSelect
             id="reviewProvider"

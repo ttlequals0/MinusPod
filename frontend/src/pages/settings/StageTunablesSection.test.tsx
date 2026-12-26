@@ -111,7 +111,7 @@ describe('StageTunablesSection: Failed window limit', () => {
   it('shows the fraction as a whole percent with its help text', () => {
     render(<Harness failedWindowRatio={0.4} />);
     expect(input().value).toBe('40');
-    expect(screen.getByText('A detection pass fails when more than this share of its windows fail.')).toBeTruthy();
+    expect(screen.getByText('0 to 100 percent. Default 25. A detection pass fails when more than this share of its windows fail.')).toBeTruthy();
   });
 
   it('sends an edited percent as a 0 to 1 fraction and nothing else', async () => {
