@@ -21,6 +21,7 @@ from utils.markers import finalize_holds, reject_barriers
 from utils.pattern_catalog import pattern_catalog_scope
 from whisper_pool import get_pool, is_background_follower
 from config import (
+    LANE_STREAM,
     PROCESSING_MODE_PASSTHROUGH,
     PROCESSING_MODE_SPONSORBLOCK,
     PROCESSING_MODE_SKIP_DETECTION,
@@ -191,7 +192,8 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         - (False, "queue_busy:slug:episode_id") if another episode is processing
         - (False, "rate_limit_paused") while a rate-limit hold is active
         - (False, "processing_paused") while the operator has paused new processing
-        - (False, "outside_schedule") while the processing schedule window is closed
+        - (False, "outside_schedule") while the processing schedule window is closed (never for a stream run)
+        - (False, "shutdown_draining") while the process is shutting down
     """
     queue = ProcessingQueue()
 
@@ -199,20 +201,19 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         return False, "shutdown_draining"
     if is_processing_paused(db):
         return False, "processing_paused"
+    # The lane is fixed here, once, and bounds only that lane's runs.
+    lane = lane or admission.resolve_admission_lane(slug, episode_id)
+    # The schedule holds queued and automatic work; a stream is an interactive play and ignores it.
+    if lane != LANE_STREAM and is_schedule_closed(db):
+        return False, "outside_schedule"
 
     # Only the leader's dispatcher refreshes on a loop, so a non-leader worker
     # would otherwise hold whatever settings it saw at boot. TTL-throttled.
     get_pool().refresh()
 
     # Check if already processing this episode
-    episode_row = db.get_episode_state(slug, episode_id) or {}
     if queue.is_processing(slug, episode_id) or hard_timeout.has_live_orphan(slug, episode_id):
         return False, "already_processing"
-
-    # The processing schedule holds queued/automatic work, not interactive
-    # plays: a streaming JIT request outside the window still streams.
-    if episode_row.get('reprocess_mode') != 'streaming' and is_schedule_closed(db):
-        return False, "outside_schedule"
 
     # Only the background leader runs episodes, so every per-run state and
     # every GPU model lives in one process. Callers enqueue on any refusal.
@@ -237,8 +238,6 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         if any(is_queue_paused(db, provider, slot) for provider, slot in required_providers):
             return False, "rate_limit_paused"
 
-    # The lane is fixed here, once, and bounds only that lane's runs.
-    lane = lane or admission.resolve_admission_lane(slug, episode_id)
     run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=get_pool().max_episodes)
     if not run_id:
         current = queue.get_current(lane)

@@ -155,6 +155,8 @@ def _build_settings_payload():
         settings, 'stream_bitrate', registry_default('stream_bitrate'))
     stream_chunk_seconds = common._setting_value(
         settings, 'stream_chunk_seconds', registry_default('stream_chunk_seconds'))
+    stream_slots = int(common._setting_value(
+        settings, 'stream_slots', registry_default('stream_slots')))
     review_links_in_notes = coerce_bool_setting(common._setting_value(
         settings, 'review_links_in_notes', registry_default('review_links_in_notes')))
     processing_summary_in_notes = coerce_bool_setting(common._setting_value(
@@ -757,6 +759,7 @@ def _build_settings_payload():
             'episode_stream_player_enabled', episode_stream_player_enabled),
         'streamBitrate': _sv('stream_bitrate', stream_bitrate),
         'streamChunkSeconds': _sv('stream_chunk_seconds', stream_chunk_seconds),
+        'streamSlots': _sv('stream_slots', stream_slots),
         'reviewLinksInNotes': _sv('review_links_in_notes', review_links_in_notes),
         'processingSummaryInNotes': _sv('processing_summary_in_notes', processing_summary_in_notes),
         'usePublisherAssets': _sv('use_publisher_assets', use_publisher_assets),

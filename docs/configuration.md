@@ -693,6 +693,12 @@ lookahead and the stream bitrate are operator settings under Settings >
 Streaming. The streamed file is a preview: when the stream ends the episode
 goes through the normal queue, whose run publishes the processed audio.
 
+`STREAM_SLOTS` (default `1`, 0 to 8): how many streams may run at once. Streams
+run in their own lane, so they neither wait for nor block normal processing, and
+the processing schedule does not hold them (a pause does). `0` turns streaming
+off. A request that finds no free slot gets the normal 503 and the episode is
+queued as usual.
+
 Behind a reverse proxy, raise or disable the read and idle timeouts for
 these responses: the stream route stays open between chunks, and a proxy
 that times out an idle response cuts the stream off. On nginx that is

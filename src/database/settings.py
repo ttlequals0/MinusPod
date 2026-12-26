@@ -552,6 +552,10 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         env_backed=True, seeded=True, resettable=False,
         payload_key='streamFirstChunkSeconds',
         payload_factory=lambda: int(resolve_env_backed_default('stream_first_chunk_seconds'))),
+    'stream_slots': SettingSpec(
+        env_backed=True, seeded=True, resettable=False,
+        payload_key='streamSlots',
+        payload_factory=lambda: int(resolve_env_backed_default('stream_slots'))),
     'episode_stream_player_enabled': SettingSpec(
         default='false', seeded=True, resettable=False,
         payload_key='episodeStreamPlayerEnabled', payload_kind='bool'),

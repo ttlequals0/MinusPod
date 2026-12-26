@@ -42,9 +42,12 @@ See detailed sections below for configuration and usage.
 
 When `stream_jit_enabled` is on (`STREAM_JIT_ENABLED=true`, off by default), a
 request for an unprocessed own-audio episode does not wait for the full
-pipeline and never returns 503. Instead the requesting HTTP session is held
-open and cut (processed, ad-free) audio is sent to the client as it becomes
-ready:
+pipeline. Instead the requesting HTTP session is held open and cut (processed,
+ad-free) audio is sent to the client as it becomes ready, as long as processing
+is not paused and a slot in the stream lane is free (`STREAM_SLOTS`, default 1;
+the lane is separate from normal processing and ignores the processing
+schedule). With no free slot, or for a Culvert relay request, the request gets
+the normal 503 and the episode is queued as usual:
 
 1. **Download** - the original audio is fetched and retained (the operator's
    keep-original retention choice is honored at completion)
@@ -63,10 +66,9 @@ ready:
 
 First audio arrives in roughly the time one chunk takes to process
 (transcription-dominated; measured at about 15-20 seconds per 60 second
-chunk on a CPU-only host with the `tiny` backend). A request that arrives
-while another episode is processing holds until cut audio is published rather
-than returning 503, and a request for an episode whose run already streamed
-replays the finished file.
+chunk on a CPU-only host with the `tiny` backend). A second request for an
+episode whose stream is already running joins it, and a request for an episode
+whose run already streamed replays the finished file.
 
 ### Verification Pass
 

@@ -40,10 +40,10 @@ def streaming_audio_route(slug: str, episode_id: str):
 
     from main_app import db, storage
     from streaming_jit import (_read_manifest, published_stream_fallback,
-                               stream_hold_generator, stream_paths,
-                               streaming_enabled)
+                               stream_eligible, stream_hold_generator, stream_paths)
 
-    if not streaming_enabled(db):
+    # Relay requests are feed-listener only and never reach this blueprint.
+    if not stream_eligible(db, db.get_podcast_by_slug(slug), db.get_episode(slug, episode_id), relay=False):
         abort(404)
     path, manifest_path = stream_paths(storage, slug, episode_id)
     manifest = _read_manifest(manifest_path)

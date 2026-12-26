@@ -38,9 +38,13 @@ except ImportError:
 import run_context
 from cancel import STOP_EXCEPTIONS, ProcessingCancelled, _check_cancel
 from transcriber import common
-from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE,
+from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, LANE_STREAM,
+                    PROCESSING_MODE_PASSTHROUGH, REPROCESS_MODE_STREAMING,
                     STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
-                    resolve_env_backed_default)
+                    resolve_env_backed_default, resolve_processing_mode,
+                    resolve_stream_slots)
+from database.podcasts import is_youtube_feed
+from processing_queue import ProcessingQueue, is_processing_paused
 from utils.subprocess_registry import tracked_popen, tracked_run
 from utils.time import parse_iso_utc
 from utils.constants import EpisodeStatus
@@ -88,6 +92,24 @@ class RangeNotSatisfiable(ValueError):
 def streaming_enabled(db) -> bool:
     """Whether the stream_jit_enabled setting is on (default off)."""
     return db.get_setting_bool('stream_jit_enabled', False)
+
+
+def stream_eligible(db, podcast, episode, *, relay) -> bool:
+    """Whether this episode may be streamed: the one check every serving path uses."""
+    return (not relay
+            and streaming_enabled(db)
+            and resolve_stream_slots(db) > 0
+            and not is_youtube_feed(podcast)
+            and resolve_processing_mode(podcast, episode) != PROCESSING_MODE_PASSTHROUGH)
+
+
+def stream_admission_block(db) -> str | None:
+    """Why a new stream cannot start now ('paused' or 'no_slot'); None when a stream slot is free."""
+    if is_processing_paused(db):
+        return 'paused'
+    if ProcessingQueue().slot_count(LANE_STREAM) >= resolve_stream_slots(db):
+        return 'no_slot'
+    return None
 
 
 def _tunable(db, key):
@@ -1247,18 +1269,23 @@ def run_streaming_episode(db, storage, transcriber, detector,
         drop_listeners(slug, episode_id)
 
 
-def stream_pending(storage, db, slug, episode_id) -> bool:
-    """Whether a streaming run is active or queued for this episode.
+def stream_running(slug, episode_id) -> bool:
+    """Whether a stream-lane lease for the episode exists in the shared processing_runs table."""
+    return (slug, episode_id) in ProcessingQueue().get_current(LANE_STREAM)
 
-    Gates the hold-open serving path: episodes destined for the classic
-    pipeline keep the classic refusal semantics.
+
+def stream_pending(storage, db, slug, episode_id) -> bool:
+    """Whether a stream run for this episode is running or admitted.
+
+    Running: see stream_running. Admitted: the streaming stamp plus an open queue row, i.e. handed
+    to the leader worker. A stamp alone (a refused start, a lost slot race) does not count, and the
+    manifest is not consulted.
     """
-    episode = db.get_episode(slug, episode_id) or {}
-    if episode.get('reprocess_mode') == 'streaming':
+    if stream_running(slug, episode_id):
         return True
-    _, manifest_path = stream_paths(storage, slug, episode_id)
-    manifest = _read_manifest(manifest_path)
-    return bool(manifest) and not manifest.get('done') and not manifest.get('error')
+    episode = db.get_episode(slug, episode_id) or {}
+    return (episode.get('reprocess_mode') == REPROCESS_MODE_STREAMING
+            and db.has_open_queue_row(slug, episode_id))
 
 
 def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,

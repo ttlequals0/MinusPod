@@ -741,7 +741,7 @@ Two routes under `/api/v1` serve the streaming JIT, both requiring the Stream JI
 - `GET /api/v1/streaming/streams` - Lists the active, finished and failed streaming runs: slug, episode, state (`streaming`, `done`, `error`, `paused`), durations, ad counts. This is the Queue page's Streaming tab.
 - `GET /api/v1/streaming/{slug}/{episodeId}/audio` - Serves the streamed cut. While the run processes, the response stays open and grows with each finished chunk (no Content-Length; a Range request resumes at that byte, which is how the episode-page player seeks). Once the episode's normal processing has published its audio, the published file is served instead. A run that fails ends the response; the episode goes to the normal queue.
 
-The reprocess endpoint's `mode` accepts `streaming` to start the pipeline through the API.
+The reprocess endpoint's `mode` accepts `streaming` to start a stream through the API. It returns 409 with the reason when streaming is off for the episode, processing is paused or no stream slot is free, and stamps nothing. Streams run in their own lane: `streamSlots` (0 to 8, default 1, `STREAM_SLOTS`) in `GET` and `PUT /api/v1/settings` sets how many run at once, 0 turns streaming off, and the processing schedule does not hold them (a pause does). A request that finds no free slot gets the normal 503 and the episode queues as usual.
 
 A reverse proxy in front of the server needs its read and idle timeouts raised above the streaming duration, or disabled for these responses: the stream route deliberately stays open between chunks, and a proxy that times out an idle response cuts the stream off. On nginx that is `proxy_read_timeout` (and `proxy_send_timeout`); see [Configuration](configuration.md#streaming-jit).
 

@@ -150,6 +150,7 @@ Examples: `DETECTION_TEMPERATURE`, `VERIFICATION_MAX_TOKENS`, `REVIEWER_REASONIN
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `STREAM_JIT_ENABLED` | `false` | Streaming JIT: requests for unprocessed episodes hold the requesting HTTP session open and send cut (processed, ad-free) audio as it becomes ready. See [How it works > Streaming JIT](how-it-works.md#streaming-jit). |
+| `STREAM_SLOTS` | `1` | Streaming JIT: how many stream runs may run at once, in their own lane apart from normal processing and not held by the processing schedule. `0` turns streaming off. Range 0 to 8. |
 | `TUNNEL_TOKEN` | _(none)_ | Cloudflare tunnel token. See [Before enabling the tunnel profile](security-and-storage.md#before-enabling-the-tunnel-profile). |
 | `SENTRY_DSN` | _(none)_ | Opt-in Sentry. Requires `sentry-sdk` installed. Headers, cookies, CSRF tokens, and credential-like query params are scrubbed before send; no performance tracing. |
 | `MINUSPOD_RELEASE` | _(none)_ | Optional release tag forwarded to Sentry. |

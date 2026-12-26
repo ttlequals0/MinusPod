@@ -18,7 +18,7 @@ from audiobookshelf_sync import audiobookshelf_tick
 from gpodder_sync import gpodder_tick
 from config import (
     resolve_download_history_retention_days,
-    DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER, LANE_LIGHT, LANE_MAIN,
+    DEFER_SERVICE_LLM, DEFER_SERVICE_WHISPER, LANE_LIGHT, LANE_MAIN, LANE_STREAM,
     FEED_REFRESH_OUTAGE_MIN_FEEDS, MAX_EPISODE_RETRIES,
     PROCESSING_MODE_CUE_ONLY, resolve_run_lane,
     resolve_episode_log_retention_days, resolve_processing_mode, resolve_refresh_floor_seconds,
@@ -847,19 +847,23 @@ def background_queue_processor():
 
                 # Idle-wait while held instead of claiming and bouncing, which
                 # would ramp the backoff to its 5-minute ceiling and stall resume (#992).
-                if is_processing_paused(db):
+                # The schedule never holds the stream lane: a stream is an interactive play.
+                lanes = (LANE_STREAM, LANE_MAIN, LANE_LIGHT)
+                paused = is_processing_paused(db)
+                if paused:
                     message = "New processing paused by operator; queue holds until resumed"
                 elif is_schedule_closed(db):
                     message = "Outside the processing schedule; queue holds until the window opens"
+                    lanes = (LANE_STREAM,)
                 else:
                     message = None
-                if message:
-                    if message != held_message:
+                if message != held_message:
+                    if message:
                         refresh_logger.info(message)
                     held_message = message
+                if paused:
                     shutdown_event.wait(timeout=IDLE_WAIT_SECONDS)
                     continue
-                held_message = None
 
                 # Refreshed every pass (cheap: the settings reader has its own
                 # TTL) so an operator raising max_episodes takes effect without
@@ -873,8 +877,11 @@ def background_queue_processor():
                 # The registry, not `running`: it also sees runs a Play or
                 # Reprocess started on this leader outside the dispatcher.
                 # Each lane fills to its own bound, so a full lane never blocks the other.
-                for lane in (LANE_MAIN, LANE_LIGHT):
-                    lane_cap = lane_limit(lane, limit)
+                for lane in lanes:
+                    lane_cap = lane_limit(lane, limit, db)
+                    if lane == LANE_STREAM and lane_cap == 0:
+                        # Nothing can run a stamped row with no stream slots: queue it as a normal run.
+                        _run_tick(lambda tick_db: tick_db.release_unrunnable_stream_stamps(), 'stream_stamp_release')
                     while registry.slot_count(lane) < lane_cap and not shutdown_event.is_set():
                         # A plain read first: the claim opens a write transaction even when it finds nothing.
                         if not db.has_claimable_queued_episode(blocked_episodes, lane):
@@ -899,6 +906,9 @@ def background_queue_processor():
                     # instead of reclaiming the same row at full speed.
                     shutdown_event.wait(timeout=backoff)
                     backoff = min(backoff * 2, 300)  # Max 5 minutes
+                elif message and not claimed_any:
+                    # Schedule closed and no stream to claim: check again on the idle tick.
+                    shutdown_event.wait(timeout=IDLE_WAIT_SECONDS)
                 elif not claimed_any:
                     # No queued episodes, wait before checking again. Under a hold
                     # an empty claim means the scan just scored every pending row,

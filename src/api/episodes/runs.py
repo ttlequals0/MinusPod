@@ -9,7 +9,7 @@ from api import (
     get_database, get_storage, get_status_service,
 )
 from config import (
-    episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
+    LANE_STREAM, episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
     PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
@@ -23,6 +23,7 @@ from database.queue import (
 )
 from llm_client import start_episode_token_tracking, get_episode_token_totals, llm_disabled
 import run_context
+import streaming_jit
 from processing_schedule import schedule_state
 from reprocess_modes import (
     REPROCESS_MODE_NEEDS_TRANSCRIPT, batch_clear_episodes_for_mode, clear_episode_for_mode, reset_episode_for_reprocess,
@@ -36,6 +37,22 @@ from api.episode_delete import finish_hard_delete
 from api.episodes import common
 
 logger = logging.getLogger('podcast.api')
+
+
+_STREAM_REFUSALS = {
+    'paused': 'Processing is paused, so no stream can start now.',
+    'no_slot': 'No stream slot is free. Try again when a stream finishes.',
+}
+
+
+def _check_streaming_preconditions(db, slug, episode_id, episode):
+    """409 unless streaming is on for this episode, processing runs and a stream slot is free."""
+    if not streaming_jit.stream_eligible(db, db.get_podcast_row(slug), episode, relay=False):
+        return error_response(
+            'Streaming is not available for this episode: it is off, has no stream slots, '
+            'or the feed is pass-through or YouTube.', 409)
+    block = streaming_jit.stream_admission_block(db)
+    return error_response(_STREAM_REFUSALS[block], 409) if block else None
 
 
 def _check_recut_preconditions(db, slug, episode_id, episode):
@@ -174,11 +191,10 @@ REPROCESS_MODE_SPECS = {
         'contexts': ('single',),
         'preconditions': _check_recut_preconditions,
     },
-    # Streaming JIT: chunked pipeline serving cut audio live; the streamed
-    # file is published as the episode's processed audio at completion.
+    # Streaming JIT: chunked pipeline serving a cut preview live; the normal run that follows publishes.
     'streaming': {
         'contexts': ('single',),
-        'preconditions': None,
+        'preconditions': _check_streaming_preconditions,
     },
 }
 
@@ -1230,8 +1246,8 @@ def reprocess_episode_with_mode(slug, episode_id):
     detection and re-cut from the saved transcript, #349; needs a transcript), recut (re-cut
     the retained original from the current ad detections and re-time the saved transcript;
     no transcription or LLM, #422; needs the original audio, saved segments and ad markers),
-    streaming (chunked JIT: serves cut audio live while processing runs; the
-    streamed file is published as the episode's processed audio at completion).
+    streaming (chunked JIT preview of the cut audio, run in the stream lane; 409 when streaming
+    is off, processing is paused or no stream slot is free; the normal run that follows publishes).
     """
     return _reprocess_episode_with_mode(slug, episode_id)
 
@@ -1301,8 +1317,12 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
 
         started, reason = start_background_processing(
             slug, episode_id, episode_url, episode_title,
-            podcast_name, episode_description, None, episode_published_at
+            podcast_name, episode_description, None, episode_published_at,
+            lane=LANE_STREAM if mode == 'streaming' else None,
         )
+        if not started and mode == 'streaming' and reason != 'queue_only':
+            # Lost a slot race after the check: queue it as a normal run, not a stream.
+            db.upsert_episode(slug, episode_id, reprocess_mode=None)
 
         if started:
             return json_response({

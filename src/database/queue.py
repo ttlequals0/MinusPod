@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 from config import (
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     FEED_ADD_BACKFILL_COUNT_BOUNDS, FEED_ADD_BACKFILL_COUNT_DEFAULT,
-    DEFER_SERVICE_LLM, LANE_LIGHT, QUEUE_ORDERS, REPROCESS_MODE_RECUT, resolve_dormant_feed_days,
+    DEFER_SERVICE_LLM, LANE_LIGHT, LANE_STREAM, QUEUE_ORDERS, REPROCESS_MODE_RECUT,
+    REPROCESS_MODE_STREAMING, resolve_dormant_feed_days,
 )
 from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
 from database.error_text import redact_error
@@ -109,12 +110,15 @@ WITH ordered AS (
 """
 
 # Mirrors config.resolve_run_lane over one joined episodes row `e` (IS keeps a missing row at 0/1, never NULL):
-# a recut or a flagged episode is light; a pass-through feed is light unless the episode is forced to process (0).
+# a streaming stamp is the stream lane; else a recut or a flagged episode is light;
+# a pass-through feed is light unless the episode is forced to process (0).
 _LANE_JOIN_SQL = "\nLEFT JOIN episodes e ON e.podcast_id = q.podcast_id AND e.episode_id = q.episode_id"
 _LIGHT_ROW_SQL = (
     f"(e.reprocess_mode IS '{REPROCESS_MODE_RECUT}' OR e.passthrough_enabled IS 1 "
     "OR (COALESCE(p.passthrough_enabled, 0) != 0 AND e.passthrough_enabled IS NOT 0))"
 )
+
+_STREAM_ROW_SQL = f"e.reprocess_mode IS '{REPROCESS_MODE_STREAMING}'"
 
 _ORDERED_BY = "o.priority DESC, o.sort_created_at ASC, o.sort_id ASC"
 
@@ -456,7 +460,10 @@ class QueueMixin:
         join_sql = ''
         if lane is not None:
             join_sql = _LANE_JOIN_SQL
-            exclude_sql += f" AND {'' if lane == LANE_LIGHT else 'NOT '}{_LIGHT_ROW_SQL}"
+            if lane == LANE_STREAM:
+                exclude_sql += f" AND {_STREAM_ROW_SQL}"
+            else:
+                exclude_sql += f" AND NOT {_STREAM_ROW_SQL} AND {'' if lane == LANE_LIGHT else 'NOT '}{_LIGHT_ROW_SQL}"
         if skip_dormant:
             dormant_sql, dormant_params = self._dormant_exclusion()
             exclude_sql += dormant_sql
@@ -666,6 +673,31 @@ class QueueMixin:
             'SELECT status FROM auto_process_queue WHERE id = ?', (queue_id,)
         ).fetchone()
         return row['status'] if row else None
+
+    def has_open_queue_row(self, slug: str, episode_id: str) -> bool:
+        """Whether the episode has a pending or claimed queue row."""
+        return self.get_connection().execute(
+            "SELECT 1 FROM auto_process_queue q JOIN podcasts p ON q.podcast_id = p.id "
+            "WHERE p.slug = ? AND q.episode_id = ? AND q.status IN ('pending', 'processing') LIMIT 1",
+            (slug, episode_id),
+        ).fetchone() is not None
+
+    def release_unrunnable_stream_stamps(self) -> int:
+        """Drop the streaming stamp from queued episodes no stream lane can run (stream_slots is 0).
+
+        The episode then queues as a normal run. A running stream (status 'processing') keeps its stamp.
+        """
+        conn = self.get_connection()
+        cursor = conn.execute(
+            "UPDATE episodes SET reprocess_mode = NULL, "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+            "WHERE reprocess_mode = ? AND status != 'processing' AND EXISTS ("
+            "SELECT 1 FROM auto_process_queue q WHERE q.podcast_id = episodes.podcast_id "
+            "AND q.episode_id = episodes.episode_id AND q.status = 'pending')",
+            (REPROCESS_MODE_STREAMING,),
+        )
+        conn.commit()
+        return cursor.rowcount
 
     def close_queue_rows_for_episode(self, slug: str, episode_id: str) -> int:
         """Mark any non-terminal queue rows for this episode as completed.

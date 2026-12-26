@@ -1214,15 +1214,22 @@ def resolve_processing_mode(podcast_row, episode_row):
 # Processing lanes: a cheap run never waits behind a Whisper+LLM job. The main lane is bounded by max_episodes.
 LANE_MAIN = 'main'
 LANE_LIGHT = 'light'
+# Streaming JIT previews run here, bounded by the stream_slots setting.
+LANE_STREAM = 'stream'
 # One light run at a time: a recut re-encodes with ffmpeg.
 LIGHT_LANE_LIMIT = 1
 # reprocess_mode of a standalone recut, which reuses the saved detections.
 REPROCESS_MODE_RECUT = 'recut'
+# reprocess_mode stamped on an episode whose run is a streaming preview.
+REPROCESS_MODE_STREAMING = 'streaming'
 
 
 def resolve_run_lane(podcast_row, episode_row):
-    """Lane for a run known to be cheap up front (pass-through or standalone recut); everything else is main."""
-    if (episode_row or {}).get('reprocess_mode') == REPROCESS_MODE_RECUT:
+    """Lane for a run: a stream preview, a run known to be cheap up front (pass-through or recut), else main."""
+    reprocess_mode = (episode_row or {}).get('reprocess_mode')
+    if reprocess_mode == REPROCESS_MODE_STREAMING:
+        return LANE_STREAM
+    if reprocess_mode == REPROCESS_MODE_RECUT:
         return LANE_LIGHT
     if resolve_processing_mode(podcast_row, episode_row) == PROCESSING_MODE_PASSTHROUGH:
         return LANE_LIGHT
@@ -2972,6 +2979,8 @@ STREAM_BITRATES = ('auto', '64k', '96k', '128k')
 STREAM_BITRATE_DEFAULT = 'auto'
 STREAM_CHUNK_SECONDS_DEFAULT = 60
 STREAM_CHUNK_SECONDS_RANGE = (60, 600)
+STREAM_SLOTS_DEFAULT = 1
+STREAM_SLOTS_RANGE = (0, 8)
 
 
 def _validate_stream_bitrate(value: str) -> bool:
@@ -2993,6 +3002,27 @@ def _validate_stream_chunk_seconds(value: str) -> bool:
         return False
     low, high = STREAM_CHUNK_SECONDS_RANGE
     return low <= parsed <= high
+
+
+def _validate_stream_slots(value: str) -> bool:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return False
+    low, high = STREAM_SLOTS_RANGE
+    return low <= parsed <= high
+
+
+def resolve_stream_slots(db) -> int:
+    """Concurrent stream runs allowed (0 turns streaming off); read live so a change needs no restart."""
+    try:
+        stored = db.get_setting('stream_slots')
+    except Exception:
+        stored = None
+    for candidate in (stored, resolve_env_backed_default('stream_slots')):
+        if candidate is not None and _validate_stream_slots(str(candidate).strip()):
+            return int(str(candidate).strip())
+    return STREAM_SLOTS_DEFAULT
 
 
 def _validate_audio_encoder_compression_level(value: str) -> bool:
@@ -3493,6 +3523,7 @@ ENV_BACKED_SETTINGS = (
      _validate_stream_chunk_seconds),
     ('stream_first_chunk_seconds', 'STREAM_FIRST_CHUNK_SECONDS', '30',
      _validate_stream_first_chunk_seconds),
+    ('stream_slots', 'STREAM_SLOTS', str(STREAM_SLOTS_DEFAULT), _validate_stream_slots),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
     # Off unless the Mac app's server.env turns it on; sends listener IPs to an outside lookup service.
     ('download_geo_lookup_enabled', 'DOWNLOAD_GEO_LOOKUP_ENABLED', 'false', _validate_bool_string),

@@ -1075,9 +1075,8 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     declared_sizes = None
     if not processed_only:
         import streaming_jit
-        if (streaming_jit.streaming_enabled(db)
-                and not is_youtube_feed(podcast)
-                and not podcast.get('passthrough_enabled')):
+        # The cached feed is shared, so it declares sizes as for any non-relay listener.
+        if streaming_jit.stream_eligible(db, podcast, None, relay=False):
             bitrate = streaming_jit.resolved_stream_bitrate(db)
             declared_cap = streaming_jit.declared_size_cap_bytes()
             declared_sizes = {}

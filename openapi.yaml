@@ -10681,6 +10681,11 @@ paths:
           type: integer
           minimum: 0
           maximum: 600
+        streamSlots:
+          type: integer
+          minimum: 0
+          maximum: 8
+          description: Stream runs allowed at once, in their own lane apart from normal processing. 0 turns streaming off. Default 1.
         episodeStreamPlayerEnabled:
           type: boolean
       responses:
@@ -23260,6 +23265,16 @@ components:
             value:
               type: string
               enum: ['64k', '96k', '128k', '192k', '256k']
+            isDefault:
+              type: boolean
+        streamSlots:
+          type: object
+          description: Stream runs allowed at once (0 turns streaming off, default 1).
+          properties:
+            value:
+              type: integer
+              minimum: 0
+              maximum: 8
             isDefault:
               type: boolean
         audioEncoderCompressionLevel:

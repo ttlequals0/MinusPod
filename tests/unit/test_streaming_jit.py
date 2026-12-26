@@ -33,6 +33,20 @@ def test_streaming_enabled_reads_setting():
     assert streaming_jit.streaming_enabled(_StubDb({})) is False
 
 
+@pytest.mark.parametrize('settings,podcast,episode,relay,expected', [
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'subscribed'}, None, False, True),
+    ({'stream_jit_enabled': 'false'}, {'feed_type': 'subscribed'}, None, False, False),
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'subscribed'}, None, True, False),
+    ({'stream_jit_enabled': 'true', 'stream_slots': '0'}, {'feed_type': 'subscribed'}, None, False, False),
+    ({'stream_jit_enabled': 'true', 'stream_slots': '3'}, {'feed_type': 'subscribed'}, None, False, True),
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'youtube'}, None, False, False),
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'subscribed', 'passthrough_enabled': 1}, None, False, False),
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'subscribed'}, {'passthrough_enabled': 1}, False, False),
+])
+def test_stream_eligible(settings, podcast, episode, relay, expected):
+    assert streaming_jit.stream_eligible(_StubDb(settings), podcast, episode, relay=relay) is expected
+
+
 def test_plan_keeps_no_cuts_keeps_everything():
     assert streaming_jit.plan_keeps([], 180.0) == [(0.0, 180.0)]
 
