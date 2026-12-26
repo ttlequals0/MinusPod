@@ -216,3 +216,15 @@ describe('HistoryPage list state in the URL', () => {
     await waitFor(() => expect(lastParams()).toMatchObject({ page: 1, sortBy: 'ads_detected' }));
   });
 });
+
+describe('HistoryPage: stream rows', () => {
+  it('reads Stream with its outcome and speed', async () => {
+    renderPage([makeEntry({ mode: 'stream', streamOutcome: 'abandoned', streamSpeed: 1.42 })]);
+    expect((await screen.findAllByText('Stream: stopped early, 1.4x')).length).toBeGreaterThan(0);
+  });
+
+  it('reads plain Stream without an outcome or speed', async () => {
+    renderPage([makeEntry({ mode: 'stream', streamOutcome: null, streamSpeed: null })]);
+    expect((await screen.findAllByText('Stream')).length).toBeGreaterThan(0);
+  });
+});

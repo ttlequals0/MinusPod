@@ -593,6 +593,7 @@ class PodcastMixin:
                 'retention_days_override', 'keep_original_audio_override',
                 'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
                 'audio_normalize_override', 'vad_gap_cut_speechless_override',
+                'stream_jit_override', 'stream_followup_override',
                 'p20_channel_json', 'author', 'explicit', 'categories',
                 'artwork_failure_state',
                 'youtube_source_kind', 'youtube_source_id', 'youtube_include_shorts',
@@ -692,6 +693,8 @@ class PodcastMixin:
             "DELETE FROM ad_reviewer_log WHERE podcast_id = ?", (slug,))
         conn.execute(
             "DELETE FROM addressing_log WHERE podcast_slug = ?", (slug,))
+        conn.execute("DELETE FROM stream_listeners WHERE slug = ?", (slug,))
+        conn.execute("DELETE FROM stream_runs WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)", (slug,))
         self.detach_pattern_cuts(conn, slug)
         delete_matches_for_podcast(conn, slug)
         conn.execute(
@@ -817,15 +820,22 @@ class PodcastMixin:
         """Resolve detect_show_segments: per-feed value if non-NULL, else the global setting, else False."""
         return self.resolve_feed_bool(slug, 'detect_show_segments', 'detect_show_segments', podcast)
 
+    def any_stream_jit_override_on(self) -> bool:
+        """Whether any feed forces streaming on; one EXISTS over a small table."""
+        return self.get_connection().execute(
+            "SELECT EXISTS(SELECT 1 FROM podcasts WHERE stream_jit_override = 1)"
+        ).fetchone()[0] == 1
+
     def resolve_feed_bool(self, slug: str, column: str, setting_key: str,
-                          podcast: dict | None = None) -> bool:
-        """Per-feed `column` if non-NULL (0=off, 1=on), else the `setting_key` global."""
+                          podcast: dict | None = None, default: bool = False) -> bool:
+        """Per-feed `column` if non-NULL (0=off, 1=on), else the `setting_key` global (`default` when unset)."""
         if podcast is None:
             podcast = self.get_podcast_row(slug)
         per_feed = podcast.get(column) if podcast else None
         if per_feed is not None:
             return bool(per_feed)
-        return coerce_bool_setting(self.get_setting(setting_key))
+        value = self.get_setting(setting_key)
+        return default if value is None else coerce_bool_setting(value)
 
     def resolve_retention_days(self, slug: str,
                                podcast: dict | None = None) -> int:

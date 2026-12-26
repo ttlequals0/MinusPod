@@ -10,7 +10,8 @@ from database import Database
 
 _CANDIDATES = ('2', '3', '7', '5', '10', '0', '1', '4', 'true', 'false', '128k', '192k', 'bottom-left', 'top-right',
                '96k', '300', '240', 'nothing', 'redetect', 'debug', 'info', 'warning', 'openai-compatible', 'ollama',
-               'ExampleAgent/1.0', 'OtherAgent/2.0', 'chunked', 'declared', 'America/Los_Angeles', 'Europe/Berlin')
+               'ExampleAgent/1.0', 'OtherAgent/2.0', 'chunked', 'declared', 'America/Los_Angeles', 'Europe/Berlin',
+               '64k', '60', '120')
 _NEW_KEYS = {'gpu_transcribe_max_concurrent', 'whisper_device'}
 
 

@@ -135,3 +135,35 @@ def test_backfill_processed_size_returns_none_when_file_missing(tmp_path):
     assert size is None
     assert ep['processed_size_bytes'] is None
     assert db.calls == []
+
+
+def test_unprocessed_episode_uses_the_declared_jit_size():
+    xml = _render_declared(' length="42000"', {_episode_id(): 50000})
+
+    assert 'length="50000"' in _enclosure_line(xml)
+
+
+def test_processed_episode_still_wins_over_the_declared_jit_size():
+    extra = [{'episode_id': _episode_id(), 'new_duration': 100,
+              'processed_size_bytes': 1600000}]
+    xml = _render_declared(' length="42000"',
+                           {_episode_id(): 50000}, extra)
+
+    assert 'length="1600000"' in _enclosure_line(xml)
+
+
+def _render_declared(length='', declared_sizes=None, extra_episodes=None):
+    parser = RSSParser(base_url='https://minuspod.example')
+    return parser.modify_feed(
+        FEED_TEMPLATE.format(length=length),
+        'example-feed',
+        extra_episodes=extra_episodes,
+        declared_sizes=declared_sizes,
+    )
+
+
+def test_extract_episodes_carries_the_enclosure_length():
+    parser = RSSParser(base_url='https://minuspod.example')
+    episodes = parser.extract_episodes(FEED_TEMPLATE.format(length=' length="42000"'))
+
+    assert episodes[0]['enclosure_length'] == '42000'

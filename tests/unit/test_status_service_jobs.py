@@ -89,3 +89,11 @@ def test_stage_detail_dropped_on_stage_change_kept_on_same_stage(ss):
     assert ss.get_status().jobs[0].stage_detail is not None
     ss.update_job_stage('a', '1', 'pass1:detecting', 40)
     assert ss.get_status().jobs[0].stage_detail is None
+
+
+def test_a_job_carries_its_lane_and_a_repeat_start_keeps_it(ss):
+    ss.start_job('a', '1', 'A', 'Pod A', lane='stream')
+    ss.start_job('a', '1', 'A', 'Pod A')
+    ss.start_job('b', '2', 'B', 'Pod B')
+    assert [(j['slug'], j['lane']) for j in ss.to_dict()['jobs']] == [('a', 'stream'), ('b', 'main')]
+    assert ss.to_dict()['currentJob']['lane'] == 'stream'

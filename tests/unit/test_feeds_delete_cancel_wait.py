@@ -119,15 +119,21 @@ def test_unrecorded_cancellation_returns_503_and_keeps_the_feed(app_client):
 
     db, status_service, queue = get_database(), get_status_service(), ProcessingQueue()
     slug, episode_id = 'delete-cancel-unrecorded', 'ep-unrecorded'
-    _start_run(db, queue, status_service, slug, episode_id)
+    run_id = _start_run(db, queue, status_service, slug, episode_id)
     _authed(app_client)
 
-    with patch('api.feeds.request_cancellation', return_value=None):
-        resp = app_client.delete(f'/api/v1/feeds/{slug}', headers=_csrf_headers(app_client))
+    try:
+        with patch('api.feeds.request_cancellation', return_value=None):
+            resp = app_client.delete(f'/api/v1/feeds/{slug}', headers=_csrf_headers(app_client))
 
-    assert resp.status_code == 503
-    assert db.get_podcast_by_slug(slug) is not None
-    assert queue.active_run_id(slug, episode_id) is not None
+        assert resp.status_code == 503
+        assert db.get_podcast_by_slug(slug) is not None
+        assert queue.active_run_id(slug, episode_id) is not None
+    finally:
+        # The run stays held by design; later tests must not see it.
+        queue.release(run_id, terminal_state='interrupted')
+        status_service.clear_if_matches(slug, episode_id, run_id=run_id)
+        db.delete_podcast(slug)
 
 
 def test_delete_proceeds_when_the_run_ended_before_the_cancel(app_client):

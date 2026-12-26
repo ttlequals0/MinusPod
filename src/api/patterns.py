@@ -1996,6 +1996,14 @@ def _with_vote_offers(db, slug, episode_id, original_ad, payload):
     return payload
 
 
+def _streamed_locked(db, slug, episode_id):
+    """409 while the episode is a stream preview: its markers are provisional and not correctable."""
+    episode = db.get_episode(slug, episode_id)
+    if episode and episode.get('status') == EpisodeStatus.STREAMED:
+        return error_response('Corrections are locked until the full processing run finishes', 409)
+    return None
+
+
 @api.route('/episodes/<slug>/<episode_id>/corrections', methods=['POST'])
 @log_request
 def submit_correction(slug, episode_id):
@@ -2006,6 +2014,10 @@ def submit_correction(slug, episode_id):
     ad the detector missed).
     """
     db = get_database()
+
+    locked = _streamed_locked(db, slug, episode_id)
+    if locked:
+        return locked
 
     data = request.get_json()
     if not data:
@@ -2118,6 +2130,9 @@ def delete_episode_correction(slug, episode_id, correction_id):
     podcast = db.get_podcast_row(slug)
     if not podcast or not db.get_episode(slug, episode_id):
         return error_response('Episode not found', 404)
+    locked = _streamed_locked(db, slug, episode_id)
+    if locked:
+        return locked
     if not db.delete_episode_correction(podcast['id'], episode_id, correction_id):
         return error_response('Correction not found', 404)
     logger.info(f"CORRECTION: type=delete, episode={slug}/{episode_id}, correction_id={correction_id}")

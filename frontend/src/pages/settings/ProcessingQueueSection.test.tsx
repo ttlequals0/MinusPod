@@ -295,3 +295,16 @@ describe('queue admission explanation', () => {
     expect(screen.queryByText(/^Held/)).toBeNull();
   });
 });
+
+describe('ProcessingQueueSection lane tag', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAdmission.mockResolvedValue({ paused: false, activeRuns: 1, queuedEpisodes: 1 });
+  });
+
+  it('tags stream-lane rows only', () => {
+    renderSection([active({ lane: 'stream' }), queued(1, { lane: 'main' }), queued(2, { lane: 'stream' })]);
+    expect(screen.getAllByText('Stream').length).toBeGreaterThanOrEqual(2);
+    expect(within(screen.getByTestId('queue-cards')).getAllByText('Stream')).toHaveLength(1);
+  });
+});

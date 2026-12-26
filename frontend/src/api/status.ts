@@ -33,6 +33,7 @@ export interface ProcessingStatus {
     progress: number;
     elapsed: number;
     stageDetail?: StageDetail | null;
+    lane?: 'main' | 'light' | 'stream';
   } | null;
   jobs?: Array<NonNullable<ProcessingStatus['currentJob']>>;
   queueLength: number;

@@ -16,6 +16,7 @@ import { tableBody, tableCard, tableHead, tableLink, tableRow, td, tdMuted, tdNu
 import { subHeading } from '../../components/pageStyles';
 import { iconTarget, iconVisual } from '../../components/rowActionStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
+import { Badge } from '../../components/Badge';
 import { ConfirmModal, captureDialogTrigger } from '../../components/Modal';
 
 const STORAGE_KEY = 'settings-section-processing-queue';
@@ -262,10 +263,13 @@ function ProcessingQueueSection({
                     >
                       {episode.title}
                     </Link>
-                    <p className="text-sm text-muted-foreground truncate">
-                      {episode.podcast}
-                      {episode.stage ? ` · ${getStageLabel(episode.stage)}` : ''}
-                    </p>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="text-sm text-muted-foreground truncate">
+                        {episode.podcast}
+                        {episode.stage ? ` · ${getStageLabel(episode.stage)}` : ''}
+                      </p>
+                      {episode.lane === 'stream' && <Badge tone="secondary" className="shrink-0">Stream</Badge>}
+                    </div>
                   </div>
                   {cancelButton(episode)}
                 </div>
@@ -305,6 +309,7 @@ function ProcessingQueueSection({
                         </td>
                         <td className={tdMuted}>
                           <span className="block truncate max-w-[220px]" title={episode.podcast}>{episode.podcast}</span>
+                          {episode.lane === 'stream' && <Badge tone="secondary">Stream</Badge>}
                         </td>
                         <td className={td}><div className="flex justify-end">{priorityControl(episode)}</div></td>
                         <td className={`${td} text-right`}>{cancelButton(episode)}</td>
@@ -330,7 +335,10 @@ function ProcessingQueueSection({
                       >
                         {episode.title}
                       </Link>
-                      <p className="text-xs text-muted-foreground truncate">{episode.podcast}</p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-xs text-muted-foreground truncate">{episode.podcast}</p>
+                        {episode.lane === 'stream' && <Badge tone="secondary" className="shrink-0">Stream</Badge>}
+                      </div>
                       <AdmissionNote admission={episode.admission} />
                     </div>
                   </div>

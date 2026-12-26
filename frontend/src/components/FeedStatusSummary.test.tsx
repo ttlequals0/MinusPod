@@ -15,6 +15,7 @@ function makeCounts(overrides: Partial<EpisodeStatusCounts> = {}): EpisodeStatus
     failed: 0,
     permanently_failed: 0,
     deferred: 0,
+    streamed: 0,
     ...overrides,
   };
 }

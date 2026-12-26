@@ -44,7 +44,7 @@ def test_registry_lists_the_planned_jobs_and_triggerable_flags():
         'stuck_processing_reset', 'failed_queue_retry', 'queue_hygiene', 'requested_delete_sweep',
         'orphan_directory_sweep', 'offline_queue', 'rate_limit_hold', 'sponsorblock_watch',
         'youtube_metadata_backfill', 'community_outbox_drain', 'geo_lookup',
-        'deferred_upgrade_steps', 'reviewer_calibration']
+        'deferred_upgrade_steps', 'stream_settle', 'stream_file_sweep', 'reviewer_calibration']
     triggerable = {name for name, (_, flag) in system_jobs.JOBS.items() if flag}
     assert triggerable == {'stuck_processing_reset', 'failed_queue_retry', 'reviewer_calibration',
                            'youtube_metadata_backfill', 'community_outbox_drain'}
@@ -383,3 +383,10 @@ def test_previously_stored_calibration_error_is_redacted_on_read(app_client, db)
     job = {j['name']: j for j in app_client.get(JOBS_URL).get_json()['jobs']}['reviewer_calibration']
     assert job['lastDetail'].startswith('RuntimeError')
     _assert_clean(job['lastDetail'])
+
+
+def test_stream_maintenance_steps_are_registered_status_only():
+    from main_app import background
+    assert background._TICK_JOBS['stream_waiting_settle'] == 'stream_settle'
+    for name in ('stream_settle', 'stream_file_sweep'):
+        assert name in system_jobs.JOBS and not system_jobs.JOBS[name][1]

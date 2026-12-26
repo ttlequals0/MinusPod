@@ -76,7 +76,7 @@ class TestQueueListing:
         assert (body['pending'], body['processing'], body['completed'], body['failed'],
                 body['total']) == (1, 1, 1, 1, 4)
         assert [i['episodeId'] for i in body['items']] == ['a1b2c3d4e5f2', 'a1b2c3d4e5f1']
-        assert set(body['items'][0]) == {'id', 'episodeId', 'podcastSlug', 'status', 'priority', 'createdAt'}
+        assert set(body['items'][0]) == {'id', 'episodeId', 'podcastSlug', 'status', 'priority', 'createdAt', 'lane'}
 
     def test_default_payload_caps_items_at_100(self, app_client, seeded):
         db, pid = seeded['db'], seeded['ids'][SLUG]
@@ -109,7 +109,21 @@ class TestQueueListing:
         first = body['items'][1]
         assert (first['attempts'], first['errorMessage']) == (1, 'retry me')
         assert isinstance(first['updatedAt'], str)
-        assert {'id', 'episodeId', 'podcastSlug', 'status', 'priority', 'createdAt'} <= set(first)
+        assert {'id', 'episodeId', 'podcastSlug', 'status', 'priority', 'createdAt', 'lane'} <= set(first)
+
+    def test_rows_carry_their_lane(self, app_client, seeded):
+        db, pid = seeded['db'], seeded['ids'][SLUG]
+        for ep in ('a1b2c3d4e5f1', 'a1b2c3d4e5f2', 'a1b2c3d4e5f3'):
+            _row(db, pid, ep)
+            db.upsert_episode(SLUG, ep, title=ep, status='pending')
+        db.get_connection().execute("UPDATE auto_process_queue SET lane = 'stream' WHERE episode_id = 'a1b2c3d4e5f1'")
+        db.get_connection().commit()
+        db.upsert_episode(SLUG, 'a1b2c3d4e5f2', reprocess_mode='recut')
+        _authed(app_client)
+
+        for query in ('', '?state=pending'):
+            lanes = {i['episodeId']: i['lane'] for i in _queue(app_client, query).get_json()['items']}
+            assert lanes == {'a1b2c3d4e5f1': 'stream', 'a1b2c3d4e5f2': 'light', 'a1b2c3d4e5f3': 'main'}
 
     def test_state_processing_lists_only_processing(self, app_client, seeded):
         db, pid = seeded['db'], seeded['ids'][SLUG]

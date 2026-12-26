@@ -16,6 +16,19 @@ interface EpisodePlayerProps {
   chaptersPath?: string;
   timeSaved?: number;
   originalDuration?: number;
+  // Invoked when play is pressed with no audio yet (src null): lets a caller
+  // start on-demand processing and swap a real src in.
+  onPlayEmpty?: () => void;
+  // Bumped by the caller when a pending play should (re)start after src arrives.
+  playSignal?: number;
+  // Growing stream: when playback consumes everything emitted so far, reload
+  // from the last position (the server serves the grown file with Range)
+  // instead of reporting the media ended.
+  live?: boolean;
+  // Projected final length of the cut (original minus ads found so far): the
+  // progress bar scales against this while the stream grows, instead of the
+  // audio element's current (emitted-so-far) duration.
+  projectedDuration?: number;
 }
 
 const ghostBtn = `${btnBase} ${btnGhost} ${touchTarget} sm:min-h-8 touch-manipulation`;
@@ -32,16 +45,21 @@ function RetryNote({ message, label, onRetry }: { message: string; label: string
   );
 }
 
-export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDuration }: EpisodePlayerProps) {
+export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDuration, onPlayEmpty, playSignal, live, projectedDuration }: EpisodePlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const chapterMenuRef = useRef<HTMLDivElement>(null);
   const chapterTriggerRef = useRef<HTMLButtonElement>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
-  const p = useEpisodePlayer(audioRef, chaptersPath);
+  const p = useEpisodePlayer(audioRef, chaptersPath, live);
   const hasChapters = p.chapters.length > 0;
   const noAudio = src === null;
+  // While live, the scrubber scale is the projected final cut length, not the
+  // bytes emitted so far; the native audio duration only covers what arrived.
+  const displayDuration = live && projectedDuration && projectedDuration > (p.duration || 0)
+    ? projectedDuration
+    : p.duration;
   const canSeek = !noAudio && p.duration > 0 && !p.error;
-  const progressPct = p.duration > 0 ? Math.min(Math.max(p.time / p.duration, 0), 1) * 100 : 0;
+  const progressPct = displayDuration > 0 ? Math.min(Math.max(p.time / displayDuration, 0), 1) * 100 : 0;
 
   useOutsideClick(chapterMenuRef, chaptersOpen, () => setChaptersOpen(false));
   useEffect(() => {
@@ -61,9 +79,39 @@ export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDu
     () => (p.duration > 0 ? p.chapters.map((c, i) => ({ c, i })).filter(({ c }) => c.startTime > 0).map(({ c, i }) => ({ key: `${c.startTime}-${i}`, left: Math.min(c.startTime / p.duration, 1) * 100 })) : []),
     [p.chapters, p.duration],
   );
+  // Live: the element's duration estimate is stuck at its first fetch's
+  // length, so p.seek clamps back to it. A fresh fetch of the grown stream
+  // gets correct metadata, then the seek lands; targets past the emitted
+  // audio clamp to the live edge and the reconnect loop takes over.
+  const seekLive = (target: number) => {
+    const a = audioRef.current;
+    if (!a) {
+      p.seek(target);
+      return;
+    }
+    liveCtl.current.epoch += 1;
+    liveCtl.current.cancel?.();
+    const knownEnd = a.seekable.length ? a.seekable.end(a.seekable.length - 1) : (a.duration || 0);
+    if (target <= knownEnd - 0.25) {
+      liveCtl.current.cancel?.();
+      p.seek(target);
+      return;
+    }
+    a.src = `${a.src.split('?')[0]}?t=${Date.now()}`;
+    const seekTo = () => {
+      a.currentTime = Number.isFinite(a.duration) && a.duration > 0
+        ? Math.min(target, a.duration - 0.1)
+        : target;
+      a.play().catch(() => undefined);
+    };
+    a.addEventListener('loadedmetadata', seekTo, { once: true });
+    a.load();
+  };
+
   const endScrub = () => {
     if (!p.scrubbing) return;
-    p.seek(p.time);
+    if (live) seekLive(p.time);
+    else p.seek(p.time);
     p.setScrubTime(null);
   };
 
@@ -78,12 +126,67 @@ export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDu
     e.preventDefault();
   };
 
+  // After onPlayEmpty kicked off processing, start playback as soon as a src
+  // appears and the caller bumps the signal.
+  useEffect(() => {
+    if (!playSignal || src === null) return;
+    audioRef.current?.play().catch(() => undefined);
+  }, [playSignal, src]);
+
+  // Live stream: 'ended' or an aborted fetch means playback caught up with
+  // what has been emitted, not that the media is over. Reload from just
+  // before the end; the next Range request picks up the grown file. A tight
+  // retry cadence when there is still nothing new. A user seek invalidates
+  // any scheduled resume (epoch guard): without it the reconnect yanks the
+  // playhead back to the pre-seek position mid-catch-up.
+  const liveCtl = useRef<{ epoch: number; cancel?: () => void }>({ epoch: 0 });
+  useEffect(() => {
+    if (!live) return;
+    const a = audioRef.current;
+    if (!a) return;
+    let lastEnd = 0;
+    const reconnect = () => {
+      const myEpoch = liveCtl.current.epoch;
+      const at = Math.max(0, a.currentTime - 0.3);
+      const now = Date.now();
+      const wait = now - lastEnd < 8000 ? 2500 : 0;
+      lastEnd = now;
+      const resume = () => {
+        if (liveCtl.current.epoch !== myEpoch) return;
+        a.load();
+        const seek = () => {
+          a.currentTime = at;
+          a.play().catch(() => undefined);
+        };
+        a.addEventListener('loadedmetadata', seek, { once: true });
+      };
+      const timer = window.setTimeout(resume, wait);
+      liveCtl.current.cancel = () => window.clearTimeout(timer);
+    };
+    const onEnded = () => reconnect();
+    const onError = () => reconnect();
+    a.addEventListener('ended', onEnded);
+    a.addEventListener('error', onError);
+    return () => {
+      a.removeEventListener('ended', onEnded);
+      a.removeEventListener('error', onError);
+    };
+  }, [live]);
+
+  const handlePlay = () => {
+    if (noAudio && onPlayEmpty) {
+      onPlayEmpty();
+      return;
+    }
+    p.toggle();
+  };
+
   const playButton = (
     <button
       type="button"
       aria-label={p.playing ? 'Pause' : 'Play'}
-      disabled={noAudio}
-      onClick={p.toggle}
+      disabled={noAudio && !onPlayEmpty}
+      onClick={handlePlay}
       className={`${btnBase} ${btnPrimary} touch-manipulation h-14 w-14 min-h-14 min-w-14 rounded-full shadow-sm`}
     >
       {p.playing ? (
@@ -200,11 +303,11 @@ export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDu
           <input
             type="range"
             aria-label="Seek"
-            aria-valuetext={`${formatTimestamp(p.time)} of ${formatTimestamp(p.duration)}`}
+            aria-valuetext={`${formatTimestamp(p.time)} of ${formatTimestamp(displayDuration || p.duration)}`}
             min={0}
-            max={p.duration || 0}
+            max={displayDuration || 0}
             step={1}
-            value={Math.min(p.time, p.duration || 0)}
+            value={Math.min(p.time, displayDuration || 0)}
             disabled={!canSeek}
             onChange={(e) => {
               const v = Number(e.target.value);
@@ -240,20 +343,20 @@ export default function EpisodePlayer({ src, chaptersPath, timeSaved, originalDu
           </div>
         </div>
         <span className="col-start-2 row-start-2 justify-self-end text-xs font-medium tabular-nums text-muted-foreground @min-[18rem]:col-start-3 @min-[18rem]:row-start-1">
-          {p.duration > 0 ? `-${formatTimestamp(Math.max(0, p.duration - p.time))}` : '-'}
+          {displayDuration > 0 ? `-${formatTimestamp(Math.max(0, displayDuration - p.time))}` : '-'}
         </span>
       </div>
 
       <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-y-1">
         <div className="col-start-2 row-start-1 flex items-center gap-3">
-          <button type="button" aria-label={`Back ${SKIP_BACK_SECONDS} seconds`} disabled={!canSeek} onClick={() => p.skip(-SKIP_BACK_SECONDS)} className={skipBtn}>
+          <button type="button" aria-label={`Back ${SKIP_BACK_SECONDS} seconds`} disabled={!canSeek} onClick={() => (live ? seekLive(p.time - SKIP_BACK_SECONDS) : p.skip(-SKIP_BACK_SECONDS))} className={skipBtn}>
             <span className="relative inline-flex">
               <RotateCcw className={skipIcon} aria-hidden="true" />
               <span className={skipNum}>{SKIP_BACK_SECONDS}</span>
             </span>
           </button>
           <DemoDisabled when={noAudio} title={DEMO_AUDIO_TOOLTIP}>{playButton}</DemoDisabled>
-          <button type="button" aria-label={`Forward ${SKIP_FORWARD_SECONDS} seconds`} disabled={!canSeek} onClick={() => p.skip(SKIP_FORWARD_SECONDS)} className={skipBtn}>
+          <button type="button" aria-label={`Forward ${SKIP_FORWARD_SECONDS} seconds`} disabled={!canSeek} onClick={() => (live ? seekLive(p.time + SKIP_FORWARD_SECONDS) : p.skip(SKIP_FORWARD_SECONDS))} className={skipBtn}>
             <span className="relative inline-flex">
               <RotateCw className={skipIcon} aria-hidden="true" />
               <span className={skipNum}>{SKIP_FORWARD_SECONDS}</span>

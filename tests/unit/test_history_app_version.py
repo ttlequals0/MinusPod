@@ -73,6 +73,10 @@ class TestMigrationAddsAppVersionColumn:
         assert row['app_version'] is None
         assert row['status'] == 'completed'
         assert row['ads_detected'] == 3
+        # The stream columns arrive with their defaults, and the stats index follows them.
+        assert {'is_stream', 'stream_outcome', 'stream_speed'} <= _column_names(conn, 'processing_history')
+        assert (row['is_stream'], row['stream_outcome'], row['stream_speed']) == (0, None, None)
+        assert conn.execute("PRAGMA index_info(idx_history_is_stream)").fetchall()
 
         Database._instance = None
 
@@ -96,3 +100,5 @@ class TestFreshDbHasColumn:
     def test_fresh_db_processing_history_has_app_version(self, temp_db):
         conn = temp_db.get_connection()
         assert 'app_version' in _column_names(conn, 'processing_history')
+        assert {'is_stream', 'stream_outcome', 'stream_speed'} <= _column_names(conn, 'processing_history')
+        assert conn.execute("PRAGMA index_info(idx_history_is_stream)").fetchall()
