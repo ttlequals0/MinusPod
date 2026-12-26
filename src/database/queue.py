@@ -563,6 +563,32 @@ class QueueMixin:
         conn.commit()
         return row['priority'] if row else None
 
+    def set_queue_rows_priority(self, pairs: list[tuple[str, str]], priority: int | None = None,
+                                delta: int | None = None) -> dict[tuple[str, str], int | None]:
+        """set_queue_row_priority for many (slug, episode_id) pairs in one transaction; None marks no pending row."""
+        expr, value = ('?', priority) if delta is None else ('priority + ?', delta)
+        where = ("""WHERE episode_id = ? AND status = 'pending'
+                      AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)""")
+        conn = self.get_connection()
+        stored: dict[tuple[str, str], int | None] = {}
+        try:
+            for slug, episode_id in pairs:
+                cursor = conn.execute(
+                    f"""UPDATE auto_process_queue
+                        SET priority = MAX(?, MIN(?, {expr})),
+                            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                        {where}""",  # noqa: S608
+                    (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug))
+                row = conn.execute(
+                    f"SELECT priority FROM auto_process_queue {where}",  # noqa: S608
+                    (episode_id, slug)).fetchone() if cursor.rowcount else None
+                stored[(slug, episode_id)] = row['priority'] if row else None
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        return stored
+
     def count_pending_queued_episodes(self) -> int:
         """Uncapped pending-row count for the paginated queue view: the
         window-function total rides on the page's rows, which vanish past
@@ -770,6 +796,38 @@ class QueueMixin:
         ).fetchall()
         result['items'] = [dict(r) for r in items]
         return result
+
+    def list_queue_rows(self, state: str, offset: int = 0, limit: int = 100) -> tuple[list[dict], int]:
+        """One state's queue rows, paged, with the state's total.
+
+        Pending and processing keep the get_queue_status order; failed and completed list newest update first.
+        """
+        conn = self.get_connection()
+        total = conn.execute(
+            "SELECT COUNT(*) AS n FROM auto_process_queue WHERE status = ?", (state,)).fetchone()['n']
+        columns = """q.id, q.episode_id, q.status, q.priority, q.created_at, p.slug as podcast_slug,
+                      q.attempts, q.error_message, q.updated_at"""
+        if state in ('pending', 'processing'):
+            cte, params = self._ordered_pending()
+            sql = f"""{cte}
+               SELECT {columns}
+               FROM auto_process_queue q
+               JOIN podcasts p ON q.podcast_id = p.id
+               LEFT JOIN ordered o ON o.id = q.id
+               WHERE q.status = ?
+               ORDER BY q.priority DESC, COALESCE(o.sort_created_at, q.slot_created_at, q.created_at) ASC,
+                        COALESCE(o.sort_id, q.slot_id, q.id) ASC
+               LIMIT ? OFFSET ?"""  # noqa: S608
+            args = [*params, state, limit, offset]
+        else:
+            sql = f"""SELECT {columns}
+               FROM auto_process_queue q
+               JOIN podcasts p ON q.podcast_id = p.id
+               WHERE q.status = ?
+               ORDER BY q.updated_at DESC, q.id DESC
+               LIMIT ? OFFSET ?"""  # noqa: S608
+            args = [state, limit, offset]
+        return [dict(r) for r in conn.execute(sql, args).fetchall()], total
 
     def restamp_pending_priorities(self, podcast_id: int, feed_priority: int) -> int:
         """Re-stamp pending queue rows for a podcast after its feed priority changes.

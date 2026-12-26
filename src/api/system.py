@@ -421,32 +421,73 @@ def trigger_vacuum():
     })
 
 
+_QUEUE_STATES = ('pending', 'processing', 'failed', 'completed')
+_QUEUE_LIST_DEFAULT_LIMIT = 100
+_QUEUE_LIST_MAX_LIMIT = 1000
+
+
+def _queue_int_arg(name, default, low, high=None):
+    """An integer query parameter within bounds, or an error message naming it."""
+    raw = request.args.get(name)
+    if raw is None:
+        return default, None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None, f'{name} must be an integer'
+    if value < low or (high is not None and value > high):
+        bound = f'at least {low}' if high is None else f'between {low} and {high}'
+        return None, f'{name} must be {bound}'
+    return value, None
+
+
 @api.route('/system/queue', methods=['GET'])
 @log_request
 def get_queue_status():
-    """Get auto-process queue status."""
+    """Auto-process queue status; `state` with `offset`/`limit` lists one state's rows."""
     db = get_database()
-    queue_stats = db.get_queue_status()
+    state = request.args.get('state')
+    if state is not None and state not in _QUEUE_STATES:
+        return error_response(f"state must be one of {', '.join(_QUEUE_STATES)}", 400)
+    offset, err = _queue_int_arg('offset', 0, 0)
+    if err:
+        return error_response(err, 400)
+    limit, err = _queue_int_arg('limit', _QUEUE_LIST_DEFAULT_LIMIT, 1, _QUEUE_LIST_MAX_LIMIT)
+    if err:
+        return error_response(err, 400)
 
-    return json_response({
+    queue_stats = db.get_queue_status()
+    rows, items_total = queue_stats.get('items', []), None
+    if state:
+        rows, items_total = db.list_queue_rows(state, offset=offset, limit=limit)
+
+    items = []
+    for item in rows:
+        entry = {
+            'id': item['id'],
+            'episodeId': item['episode_id'],
+            'podcastSlug': item['podcast_slug'],
+            'status': item['status'],
+            'priority': item['priority'],
+            'createdAt': item['created_at'],
+        }
+        if state:
+            entry.update(attempts=item['attempts'], errorMessage=item['error_message'],
+                         updatedAt=item['updated_at'])
+        items.append(entry)
+
+    payload = {
         'pending': queue_stats.get('pending', 0),
         'processing': queue_stats.get('processing', 0),
         'completed': queue_stats.get('completed', 0),
         'failed': queue_stats.get('failed', 0),
         'deferred': db.count_deferred_episodes(),
         'total': queue_stats.get('total', 0),
-        'items': [
-            {
-                'id': item['id'],
-                'episodeId': item['episode_id'],
-                'podcastSlug': item['podcast_slug'],
-                'status': item['status'],
-                'priority': item['priority'],
-                'createdAt': item['created_at'],
-            }
-            for item in queue_stats.get('items', [])
-        ],
-    })
+        'items': items,
+    }
+    if state:
+        payload['itemsTotal'] = items_total
+    return json_response(payload)
 
 
 @api.route('/system/queue', methods=['DELETE'])

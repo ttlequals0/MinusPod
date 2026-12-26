@@ -4382,6 +4382,84 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /episodes/processing/queue-priority:
+    post:
+      tags:
+        - Processing
+      summary: Change the priority of many queued episodes
+      description: >-
+        Applies the same `priority` (absolute) or `delta` (added to each stored
+        value) to every listed episode in one transaction. Exactly one of the
+        two is required; both clamp to [-1000, 1000] like the single-episode
+        route. Duplicate items count once. Items with no pending queue row, or
+        an unknown feed, come back in `notQueued`.
+      operationId: setQueuePriorityBulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [slug, episodeId]
+                    properties:
+                      slug:
+                        type: string
+                      episodeId:
+                        type: string
+                priority:
+                  type: integer
+                  minimum: -1000
+                  maximum: 1000
+                  description: New dequeue priority; higher processes sooner.
+                delta:
+                  type: integer
+                  minimum: -1000
+                  maximum: 1000
+                  description: Amount to add to each stored priority, then clamped.
+      responses:
+        '200':
+          description: Priorities updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated, notQueued]
+                properties:
+                  updated:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        slug:
+                          type: string
+                        episodeId:
+                          type: string
+                        priority:
+                          type: integer
+                          description: The priority now stored, after clamping.
+                  notQueued:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        slug:
+                          type: string
+                        episodeId:
+                          type: string
+        '400':
+          description: >-
+            Body is not a JSON object, items is not a list of 1 to 500 objects
+            with string slug and episodeId, neither or both of priority/delta
+            were given, or the value is not an integer within bounds
+
   /episodes/processing:
     get:
       tags:
@@ -14608,6 +14686,34 @@ paths:
       summary: Get auto-process queue status
       description: Returns the current status of the auto-process queue for new episodes
       operationId: getQueueStatus
+      parameters:
+        - name: state
+          in: query
+          description: >-
+            List only this state's rows in `items`, with `attempts`,
+            `errorMessage` and `updatedAt` on each and `itemsTotal` in the
+            response. Pending rows are in dequeue order, processing rows keep
+            the default order, and failed and completed rows list the most
+            recently updated first. Without it, `items` holds the pending and
+            processing rows capped at 100 and `offset` and `limit` are ignored.
+          schema:
+            type: string
+            enum: [pending, processing, failed, completed]
+        - name: offset
+          in: query
+          description: Rows to skip within the state (0-based). Used with `state`.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          description: Maximum rows to return within the state. Used with `state`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         '200':
           description: Queue status
@@ -14653,6 +14759,24 @@ paths:
                           description: Higher runs first; feed base (10/0/-10) plus manual (+20) and fresh-episode (+5) boosts
                         createdAt:
                           type: string
+                        attempts:
+                          type: integer
+                          description: Present with `state`.
+                        errorMessage:
+                          type: [string, 'null']
+                          description: Last error recorded for the row. Present with `state`.
+                        updatedAt:
+                          type: string
+                          description: Present with `state`.
+                  itemsTotal:
+                    type: integer
+                    description: Rows in the requested state, before paging. Present with `state`.
+        '400':
+          description: state is not one of the listed values, offset is not a non-negative integer, or limit is outside 1 to 1000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     delete:
       tags:
         - System

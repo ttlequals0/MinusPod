@@ -998,6 +998,22 @@ def cancel_episode_processing(slug, episode_id):
     })
 
 
+_BULK_PRIORITY_MAX_ITEMS = 500
+
+
+def _queue_priority_change(data: dict):
+    """(priority, delta, problem) from a body holding exactly one in-range integer of the two."""
+    priority, delta = data.get('priority'), data.get('delta')
+    if (priority is None) == (delta is None):
+        return None, None, 'Provide exactly one of priority or delta'
+    given = priority if delta is None else delta
+    if not isinstance(given, int) or isinstance(given, bool):
+        return None, None, 'priority and delta must be integers'
+    if not QUEUE_PRIORITY_MIN <= given <= QUEUE_PRIORITY_MAX:
+        return None, None, f'Value must be between {QUEUE_PRIORITY_MIN} and {QUEUE_PRIORITY_MAX}'
+    return priority, delta, None
+
+
 @api.route('/feeds/<slug>/episodes/<episode_id>/queue-priority', methods=['POST'])
 @log_request
 def set_episode_queue_priority(slug, episode_id):
@@ -1011,15 +1027,9 @@ def set_episode_queue_priority(slug, episode_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return error_response('Body must be a JSON object', 400)
-    priority, delta = data.get('priority'), data.get('delta')
-    if (priority is None) == (delta is None):
-        return error_response('Provide exactly one of priority or delta', 400)
-    given = priority if delta is None else delta
-    if not isinstance(given, int) or isinstance(given, bool):
-        return error_response('priority and delta must be integers', 400)
-    if not QUEUE_PRIORITY_MIN <= given <= QUEUE_PRIORITY_MAX:
-        return error_response(
-            f'Value must be between {QUEUE_PRIORITY_MIN} and {QUEUE_PRIORITY_MAX}', 400)
+    priority, delta, problem = _queue_priority_change(data)
+    if problem:
+        return error_response(problem, 400)
 
     db = get_database()
     if not db.get_podcast_row(slug):
@@ -1034,6 +1044,38 @@ def set_episode_queue_priority(slug, episode_id):
         'slug': slug,
         'priority': stored,
     })
+
+
+@api.route('/episodes/processing/queue-priority', methods=['POST'])
+@log_request
+def set_queue_priority_bulk():
+    """Set or nudge the priority of many queued episodes in one transaction.
+
+    Body: {"items": [{"slug", "episodeId"}], "priority": int | "delta": int}; the value rules match the single route.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response('Body must be a JSON object', 400)
+    items = data.get('items')
+    if not isinstance(items, list) or not 1 <= len(items) <= _BULK_PRIORITY_MAX_ITEMS:
+        return error_response(f'items must be a list of 1 to {_BULK_PRIORITY_MAX_ITEMS} objects', 400)
+    pairs: list[tuple[str, str]] = []
+    for item in items:
+        if (not isinstance(item, dict) or not isinstance(item.get('slug'), str)
+                or not isinstance(item.get('episodeId'), str)):
+            return error_response('Each item needs a string slug and episodeId', 400)
+        pairs.append((item['slug'], item['episodeId']))
+    pairs = list(dict.fromkeys(pairs))
+    priority, delta, problem = _queue_priority_change(data)
+    if problem:
+        return error_response(problem, 400)
+
+    stored = get_database().set_queue_rows_priority(pairs, priority=priority, delta=delta)
+    updated = [{'slug': s, 'episodeId': e, 'priority': stored[(s, e)]}
+               for s, e in pairs if stored[(s, e)] is not None]
+    not_queued = [{'slug': s, 'episodeId': e} for s, e in pairs if stored[(s, e)] is None]
+    logger.info(f"Bulk queue priority: {len(updated)} updated, {len(not_queued)} not queued")
+    return json_response({'updated': updated, 'notQueued': not_queued})
 
 
 def _recut_handled_by_own_run(row) -> bool:

@@ -250,6 +250,7 @@ TOKEN_ALLOWED = frozenset({
     'api.serve_transcript_vtt',
     'api.set_cue_detection_verdict',
     'api.set_episode_queue_priority',
+    'api.set_queue_priority_bulk',
     'api.set_episodes_passthrough',
     'api.set_pattern_audio_enabled',
     'api.split_pattern',

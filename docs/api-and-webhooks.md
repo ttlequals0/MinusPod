@@ -520,6 +520,7 @@ Key endpoints:
 - `GET /api/v1/search/stats` - Search index statistics as `stats`, including item counts by type.
 - `GET /api/v1/episodes/processing` - List episodes currently processing, then the waiting queue. `queuePosition` counts the whole waiting list in dequeue order; a pass-through or standalone recut job can start before rows ahead of it. `startedAt` on a running job is an ISO 8601 date-time string, or null when unknown.
 - `POST /api/v1/episodes/processing/cancel-all` - Cancel every active run and clear the waiting queue (failed rows stay for the automatic retry). The response reports `activeRequested`, `queueRowsClosed` (durable queue rows) and `displayEntriesRemoved` (the waiting display list) separately
+- `POST /api/v1/episodes/processing/queue-priority` - Change the dequeue priority of many queued episodes at once. Body: `items` (1 to 500 objects with string `slug` and `episodeId`; duplicates count once) and exactly one of `priority` or `delta`, with the same rules and -1000 to 1000 clamp as the single-episode route. Applied in one transaction. Returns `updated` (each with the stored `priority`) and `notQueued` (no pending queue row, or an unknown feed).
 - `GET /api/v1/history` - Processing history with pagination and export
 - `GET /api/v1/history/stats` - Aggregate processing statistics: totals processed, completed and failed, ads detected, average processing time in seconds, and total input and output tokens.
 - `GET /api/v1/history/export?format=&status=&podcast_slug=` - Download processing history as a CSV or JSON file, optionally filtered by status or feed slug. 429 when rate limited.
@@ -563,7 +564,7 @@ Key endpoints:
 - `GET /api/v1/system/token-usage` - LLM token usage and cost breakdown by model
 - `GET /api/v1/system/model-pricing` - All known LLM model pricing rates
 - `POST /api/v1/system/model-pricing/refresh` - Force refresh pricing from provider source; returns 409 `llm_disabled` while the LLM provider is none (the background refresh also makes no request then)
-- `GET /api/v1/system/queue` - Auto-process queue status
+- `GET /api/v1/system/queue` - Auto-process queue status. Without parameters `items` holds the pending and processing rows, capped at 100. `state` (`pending`, `processing`, `failed` or `completed`) with `offset` (default 0) and `limit` (1 to 1000, default 100) lists that state's rows instead, each with `attempts`, `errorMessage` and `updatedAt`, and adds `itemsTotal`. Pending rows are in dequeue order; failed and completed rows list the most recently updated first. A bad `state`, `offset` or `limit` is a 400.
 - `POST /api/v1/system/vacuum` - Trigger SQLite VACUUM to reclaim disk space
 - `POST /api/v1/system/cleanup` - Run the cleanup of episodes older than the retention period now. 429 when rate limited.
 - `GET /api/v1/changelog` - Released changelog sections, newest first (`limit` 1 to 50, default 10, larger values clamp). Optional `since` X.Y.Z keeps only newer sections; 400 on a malformed `since` or `limit` below 1. Drives the What's new dialog
