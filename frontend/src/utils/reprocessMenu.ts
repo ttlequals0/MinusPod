@@ -159,8 +159,8 @@ export function reprocessMenuItems(
     },
     streaming: {
       title: REPROCESS_MODE_LABELS.streaming,
-      subtitle: 'Live cut preview, published after',
-      tooltip: 'Stream the ad-cut audio live while it processes (chunked pipeline); the published episode follows when done',
+      subtitle: 'Preview now, full run after',
+      tooltip: 'Streams the cut audio while it processes. A normal run follows.',
       mode: 'streaming',
     },
   };

@@ -18,6 +18,9 @@ export interface StreamRun {
   error: string | null;
 }
 
-export async function getStreamingStreams(): Promise<{ streams: StreamRun[] }> {
-  return apiRequest<{ streams: StreamRun[] }>('/streaming/streams');
+export async function getStreamingStreams(
+  filter?: { slug: string; episodeId: string },
+): Promise<{ streams: StreamRun[] }> {
+  const query = filter ? `?${new URLSearchParams(filter)}` : '';
+  return apiRequest<{ streams: StreamRun[] }>(`/streaming/streams${query}`);
 }

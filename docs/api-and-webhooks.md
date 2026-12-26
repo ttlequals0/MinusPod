@@ -738,7 +738,7 @@ GET and HEAD enforce the same feed key on every public route. A HEAD request for
 
 ### Streaming JIT routes
 
-Two routes under `/api/v1` serve the streaming JIT, both requiring the Stream JIT setting; see [How it works > Streaming JIT](how-it-works.md#streaming-jit).
+Two routes under `/api/v1` serve the streaming JIT, both requiring the Stream unprocessed episodes setting; see [How it works > Streaming JIT](how-it-works.md#streaming-jit).
 
 - `GET /api/v1/streaming/streams` - Lists the active, finished and failed streaming runs: slug, episode, state (`fetching`, `streaming`, `waiting`, `paused`, `done`, `error`, `cancelled`), durations, ad counts and when it ended. It returns an empty list, not an error, while streaming is unusable (the switch is off or `streamSlots` is 0). The unfiltered list holds the 100 most recently updated runs; the `slug` and `episodeId` query parameters narrow it, and with both only that one run is read. This is the Queue page's Streaming tab.
 - `GET /api/v1/streaming/{slug}/{episodeId}/audio` - Serves the streamed cut. While the run processes, the response stays open and grows with each finished chunk (no Content-Length; a Range request resumes at that byte, which is how the episode-page player seeks). A run that fails ends the response; the episode goes to the normal queue.

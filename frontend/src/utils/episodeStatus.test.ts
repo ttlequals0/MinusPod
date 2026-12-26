@@ -54,7 +54,7 @@ describe('streamed status', () => {
       expect(EPISODE_STATUS_SHORT_LABELS[key]).toBeDefined();
     }
     expect(displayStatusColor('streamed')).toBe(tint.purple);
-    expect(displayStatusLabel('streamed')).toBe('Streamed, full processing queued');
+    expect(displayStatusLabel('streamed')).toBe('Streamed');
     expect(EPISODE_STATUS_SHORT_LABELS.streamed).toBe('Streamed');
   });
 });

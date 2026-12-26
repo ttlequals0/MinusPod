@@ -525,27 +525,22 @@ function EpisodeDetail() {
   const { data: settings, isPending: chapterSettingsPending, error: chapterSettingsError, refetch: reloadChapterSettings } = useQuery({
     queryKey: ['settings'],
     queryFn: getSettings,
-    enabled: !!episode?.transcriptVttAvailable,
+    enabled: !!episode?.transcriptVttAvailable || (!!episode && episode.status !== 'completed'),
   });
   // Live stream preview: while the episode is still processing, the episode page
   // can play the growing cut with progressive stats (setting-gated).
-  const { data: streamPlayerSettings } = useQuery({
-    queryKey: ['settings-stream-player'],
-    queryFn: getSettings,
-    enabled: !!episode && episode.status !== 'completed',
-  });
-  const streamPlayerEnabled = streamPlayerSettings
-    ? ((streamPlayerSettings.episodeStreamPlayerEnabled?.value
-        ?? streamPlayerSettings.defaults?.episodeStreamPlayerEnabled ?? false)
+  const streamPlayerEnabled = settings && episode?.status !== 'completed'
+    ? ((settings.episodeStreamPlayerEnabled?.value
+        ?? settings.defaults?.episodeStreamPlayerEnabled ?? false)
       && (feed?.streamJitOverride
-        ?? streamPlayerSettings.streamJitEnabled?.value
-        ?? streamPlayerSettings.defaults?.streamJitEnabled ?? false))
+        ?? settings.streamJitEnabled?.value
+        ?? settings.defaults?.streamJitEnabled ?? false))
     : false;
   const streamPreview = episode?.streamPreview ?? null;
   const previewMarkers = streamPreview?.adMarkers ?? [];
   const { data: streamRuns } = useQuery({
     queryKey: ['streaming-streams', slug, episodeId],
-    queryFn: getStreamingStreams,
+    queryFn: () => getStreamingStreams({ slug: slug!, episodeId: episodeId! }),
     enabled: streamPlayerEnabled && !!slug && !!episodeId && episode?.status !== 'completed',
     refetchInterval: 4000,
   });
@@ -1427,7 +1422,7 @@ function EpisodeDetail() {
             {episode.author && (
               <p className="text-sm text-muted-foreground truncate" title={episode.author}>{episode.author}</p>
             )}
-            <div className={`flex ${audioRemoved ? 'flex-wrap gap-y-1' : 'flex-nowrap'} items-center gap-2 max-[360px]:gap-1 max-[360px]:text-xs sm:gap-4`}>
+            <div className={`flex flex-wrap gap-y-1 items-center gap-2 max-[360px]:gap-1 max-[360px]:text-xs sm:gap-4`}>
               <span className="shrink-0">{formatDate(episode.published)}</span>
               {episode.status === 'completed' && episode.newDuration ? (
                 <span className="shrink-0">{formatDuration(episode.newDuration)}</span>
@@ -1748,20 +1743,20 @@ function EpisodeDetail() {
             />
             <p className="mt-2 text-xs text-muted-foreground">
               {streamStarting
-                ? 'Starting live cut: downloading the episode and cutting the first chunk. Playback begins automatically.'
+                ? 'Starting the stream. Playback begins automatically.'
                 : streamWaiting
                 ? 'Waiting for the stream to resume'
                 : streamState === 'done' || streamState === 'paused'
-                ? 'Live cut finished. Publishing the final cut now; this player switches to the published episode when it lands.'
+                ? 'Stream finished. The player switches to the published episode when it is ready.'
                 : liveStream
-                ? <>Live cut while processing: {liveStream.outputSeconds != null
+                ? <>Streaming while processing: {liveStream.outputSeconds != null
                     ? `${Math.round(liveStream.outputSeconds)}s`
                     : '0s'} of {liveStream.duration != null
                     ? `${Math.round(liveStream.duration)}s`
-                    : '?'} cut so far. Ads removed and length fill in as the run progresses.</>
+                    : '?'} ready.</>
                 : streamAudioUrl
                 ? null
-                : 'Press play to start the live cut: audio streams here as it processes, and the published episode follows.'}
+                : 'Press play to stream this episode while it processes.'}
             </p>
           </div>
         )}
@@ -1978,11 +1973,11 @@ function EpisodeDetail() {
         <div id="provisional-ads-section" className="bg-card rounded-lg border border-border p-6 mb-6 scroll-mt-4">
           <h2 className={cardTitle}>{`Detected ads (${previewMarkers.length})`}</h2>
           <p role="note" className="mt-1 text-sm text-muted-foreground">
-            Provisional. These markers come from the streamed preview and are replaced when full processing finishes.
+            Provisional. Full processing replaces these markers.
           </p>
           {streamPreview?.adsRemoved != null && streamPreview.adsSeconds != null && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {`${streamPreview.adsRemoved} ${streamPreview.adsRemoved === 1 ? 'ad' : 'ads'} removed - ${formatDuration(streamPreview.adsSeconds)} time saved (provisional)`}
+              {`${streamPreview.adsRemoved} ${streamPreview.adsRemoved === 1 ? 'ad' : 'ads'} removed, ${formatDuration(streamPreview.adsSeconds)} saved`}
             </p>
           )}
           <ul className="mt-3 space-y-2 text-sm">
@@ -1993,7 +1988,7 @@ function EpisodeDetail() {
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-muted-foreground">Available after full processing.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Corrections open after full processing.</p>
         </div>
       )}
 

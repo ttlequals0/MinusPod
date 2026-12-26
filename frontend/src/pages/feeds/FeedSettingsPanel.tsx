@@ -1560,7 +1560,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   disabled={updateMutation.isPending}
                   onChange={(value) => updateMutation.mutate({ streamJitOverride: value === null ? null : value === 'on' })}
                 >
-                  Start playing an unprocessed episode while it is processed. Apps that download in the background keep the streamed preview.
+                  Play unprocessed episodes while they process. Apps that download in the background keep the streamed preview.
                 </GlobalOverrideRow>
               )}
               {/* Hide unprocessed episodes from the served feed. Local feeds list every episode and ignore it. */}

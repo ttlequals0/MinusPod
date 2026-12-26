@@ -22,7 +22,7 @@ export const EPISODE_STATUS_LABELS: Record<string, string> = {
   failed: 'failed',
   permanently_failed: 'permanently failed',
   deferred: 'queued (offline)',
-  streamed: 'Streamed, full processing queued',
+  streamed: 'Streamed',
 };
 
 export function isFailedStatus(status: string): boolean {

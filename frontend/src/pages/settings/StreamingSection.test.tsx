@@ -16,8 +16,8 @@ const LABELS: Record<string, string> = {
   fetching: 'Starting',
   streaming: 'Streaming',
   waiting: 'Waiting for listener',
-  paused: 'Stopped, queued for processing',
-  done: 'Finished, queued for processing',
+  paused: 'Stopped, queued',
+  done: 'Finished, queued',
   error: 'Failed',
   cancelled: 'Cancelled',
   unknown: 'Unknown',
@@ -73,10 +73,18 @@ describe('StreamingTab', () => {
     expect(container.textContent).not.toMatch(/null|NaN|undefined/);
   });
 
+  it('formats progress and ads with the app duration format', async () => {
+    mockStreams.mockResolvedValue({ streams: [run('streaming', {
+      duration: 3000, outputSeconds: 600, adsRemoved: 3, adsSeconds: 142,
+    })] });
+    renderTab();
+    expect(await screen.findByText('10:00 of 50:00, 3 ads removed (2:22)')).toBeDefined();
+  });
+
   it('shows an empty state for an empty list', async () => {
     mockStreams.mockResolvedValue({ streams: [] });
     renderTab();
-    expect(await screen.findByText('No streaming runs yet.')).toBeDefined();
+    expect(await screen.findByText('No streams yet.')).toBeDefined();
   });
 
   it('shows the failure reason of a failed run', async () => {

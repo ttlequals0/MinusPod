@@ -138,10 +138,10 @@ describe('EpisodeDetail streamed preview', () => {
     renderPage(streamRun('done'), { status: 'streamed', streamPreview: preview, transcript: 'words' });
     const player = await screen.findByTestId('stream-player');
     expect(player.getAttribute('data-live')).toBe('false');
-    expect(await screen.findByText(/Provisional\. These markers come from the streamed preview/)).toBeDefined();
-    expect(screen.getByText('Available after full processing.')).toBeDefined();
+    expect(await screen.findByText(/Provisional\. Full processing replaces these markers/)).toBeDefined();
+    expect(screen.getByText('Corrections open after full processing.')).toBeDefined();
     expect(screen.getByText(/1 ad removed/)).toBeDefined();
-    expect(screen.getByText(/0:30 time saved \(provisional\)/)).toBeDefined();
+    expect(screen.getByText(/ads? removed, 0:30 saved/)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Edit ads' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add ad' })).toBeNull();
   });
@@ -151,18 +151,18 @@ describe('EpisodeDetail streamed preview', () => {
     const player = await screen.findByTestId('stream-player');
     expect(player.getAttribute('data-src')).toContain('/api/v1/streaming/test-feed/ep-1/audio');
     expect(player.getAttribute('data-live')).toBe('false');
-    expect(screen.queryByText(/Live cut while processing/)).toBeNull();
+    expect(screen.queryByText(/Streaming while processing/)).toBeNull();
   });
 
   it('shows the live note only while streaming or starting', async () => {
     renderPage(streamRun('streaming'));
-    expect(await screen.findByText(/Live cut while processing/)).toBeDefined();
+    expect(await screen.findByText(/Streaming while processing/)).toBeDefined();
   });
 
   it('says the stream is waiting to resume', async () => {
     renderPage(streamRun('waiting'), { status: 'streamed', streamPreview: { ...preview, state: 'waiting' } });
     expect(await screen.findByText('Waiting for the stream to resume')).toBeDefined();
-    expect(screen.queryByText(/Live cut while processing/)).toBeNull();
+    expect(screen.queryByText(/Streaming while processing/)).toBeNull();
   });
 
   it('shows the failure of the normal run on a streamed episode', async () => {

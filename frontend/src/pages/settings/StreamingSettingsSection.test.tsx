@@ -53,12 +53,12 @@ describe('StreamingSettingsSection', () => {
     expect((slots as HTMLInputElement).disabled).toBe(false);
     fireEvent.change(slots, { target: { value: '3' } });
     expect(handlers.onStreamSlotsChange).toHaveBeenCalledWith(3);
-    expect(screen.getByText('How many episodes can stream at once. 0 turns streaming off.')).toBeDefined();
+    expect(screen.getByText('Episodes that can stream at once. 0 turns streaming off.')).toBeDefined();
   });
 
   it('offers Match output setting and shows it selected for auto', async () => {
     const handlers = renderCard({ streamBitrate: 'auto' });
-    const select = screen.getByLabelText('Streaming preview bitrate') as HTMLSelectElement;
+    const select = screen.getByLabelText('Stream bitrate') as HTMLSelectElement;
     expect(select.value).toBe('auto');
     expect(screen.getByRole('option', { name: 'Match output setting' })).toBeDefined();
     await userEvent.setup().selectOptions(select, '96k');
@@ -67,7 +67,7 @@ describe('StreamingSettingsSection', () => {
 
   it('explains background downloads under the main switch', () => {
     renderCard();
-    expect(screen.getByText(/Apps that download new episodes in the background will keep the streamed preview\./)).toBeDefined();
+    expect(screen.getByText(/Apps that download in the background keep the streamed preview\./)).toBeDefined();
   });
 
   it('warns about slow streams but ignores failed runs', async () => {
@@ -76,7 +76,7 @@ describe('StreamingSettingsSection', () => {
       row({ id: 2, streamSpeed: 0.5, streamOutcome: 'abandoned' }),
     ] });
     renderCard();
-    expect(await screen.findByText(/Recent streams ran at 0\.50x playback/)).toBeDefined();
+    expect(await screen.findByText(/Recent streams ran at 0\.50x playback speed/)).toBeDefined();
   });
 
   it('shows no warning when only failed runs are slow', async () => {

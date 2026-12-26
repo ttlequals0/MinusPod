@@ -308,9 +308,9 @@ describe('Settings: streaming card', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Search settings' }), 'Concurrent streams');
     const slots = await screen.findByLabelText('Concurrent streams');
     await waitFor(() => expect((slots as HTMLInputElement).value).toBe('1'));
-    expect((screen.getByLabelText('Streaming chunk length (seconds)') as HTMLInputElement).value).toBe('60');
+    expect((screen.getByLabelText('Chunk length (seconds)') as HTMLInputElement).value).toBe('60');
     fireEvent.change(slots, { target: { value: '3' } });
-    await user.selectOptions(screen.getByLabelText('Streaming preview bitrate'), 'auto');
+    await user.selectOptions(screen.getByLabelText('Stream bitrate'), 'auto');
     await user.click(await screen.findByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ streamSlots: 3, streamBitrate: 'auto' }),

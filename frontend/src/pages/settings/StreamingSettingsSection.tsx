@@ -64,8 +64,8 @@ function StreamingSettingsSection({
       <div className="space-y-4">
         {streamJitEnabled && recentSpeed.data != null && recentSpeed.data < 1 && (
           <p className="text-sm text-destructive" role="status">
-            Recent streams ran at {recentSpeed.data.toFixed(2)}x playback: listeners wait for
-            chunks at this speed. Fewer concurrent streams or a smaller chunk length helps.
+            Recent streams ran at {recentSpeed.data.toFixed(2)}x playback speed, so listeners wait for
+            audio. Use fewer concurrent streams or shorter chunks.
           </p>
         )}
         <div>
@@ -73,19 +73,16 @@ function StreamingSettingsSection({
             <ToggleSwitch
               checked={streamJitEnabled}
               onChange={onStreamJitEnabledChange}
-              ariaLabel="Stream JIT enabled"
+              ariaLabel="Stream unprocessed episodes"
             />
             <span className="text-sm font-medium text-foreground">
-              Stream JIT (play unprocessed episodes immediately)
+              Stream unprocessed episodes
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            When a player requests an unprocessed episode, hold the connection and stream
-            ad-cut audio while the episode processes. A normal run then publishes the real
-            file. Live runs are listed on the Queue page under Streaming.
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Apps that download new episodes in the background will keep the streamed preview. Turn streaming on per feed for shows you play on demand.
+            Plays an unprocessed episode while it processes. A normal run then publishes the final file.
+            Apps that download in the background keep the streamed preview. For shows you play on demand,
+            turn streaming on per feed.
           </p>
         </div>
 
@@ -107,7 +104,7 @@ function StreamingSettingsSection({
             aria-describedby="streamSlots-help"
           />
           <p id="streamSlots-help" className="mt-1 text-sm text-muted-foreground">
-            How many episodes can stream at once. 0 turns streaming off.
+            Episodes that can stream at once. 0 turns streaming off.
           </p>
         </div>
 
@@ -117,16 +114,14 @@ function StreamingSettingsSection({
               checked={episodeStreamPlayerEnabled}
               onChange={onEpisodeStreamPlayerEnabledChange}
               disabled={!streamJitEnabled}
-              ariaLabel="Show stream player in episode page"
+              ariaLabel="Show the stream player on the episode page"
             />
             <span className="text-sm font-medium text-foreground">
-              Show stream player in episode page
+              Show the stream player on the episode page
             </span>
           </label>
           <p className="mt-2 text-sm text-muted-foreground">
-            While an episode is still processing, show the normal player fed by the live
-            cut. Ads removed, processed length, and total length fill in as the run
-            acquires them.
+            Shown while the episode processes.
           </p>
         </div>
 
@@ -149,14 +144,13 @@ function StreamingSettingsSection({
             aria-describedby="streamFirstChunkSeconds-help"
           />
           <p id="streamFirstChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
-            0 uses the Streaming chunk length below. A shorter first chunk (e.g. 15-20) delivers the
-            first audio sooner.
+            0 uses the chunk length below. A shorter first chunk, such as 15 to 20, starts audio sooner.
           </p>
         </div>
 
         <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
           <label htmlFor="streamBitrate" className={labelBase}>
-            Streaming preview bitrate
+            Stream bitrate
           </label>
           <select
             id="streamBitrate"
@@ -172,14 +166,13 @@ function StreamingSettingsSection({
             <option value="128k">128 kbps</option>
           </select>
           <p id="streamBitrate-help" className="mt-1 text-sm text-muted-foreground">
-            Applies to live streamed previews (mono). The published episode uses the output
-            bitrate in the Audio section.
+            The published episode uses the output bitrate in the Audio section.
           </p>
         </div>
 
         <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
           <label htmlFor="streamChunkSeconds" className={labelBase}>
-            Streaming chunk length (seconds)
+            Chunk length (seconds)
           </label>
           <input
             id="streamChunkSeconds"
@@ -196,7 +189,7 @@ function StreamingSettingsSection({
             aria-describedby="streamChunkSeconds-help"
           />
           <p id="streamChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
-            How much audio the streaming pipeline processes before the next cut lands (60-600).
+            60 to 600. Audio processed before each new chunk plays.
           </p>
         </div>
       </div>

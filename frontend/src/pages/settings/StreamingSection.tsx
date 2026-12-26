@@ -8,6 +8,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import QueryError from '../../components/QueryError';
 import { pageDescription } from '../../components/pageStyles';
 import { rowCard, tableBody, tableCard, tableHead, tableLink, tableRow, td, th } from '../../components/tableStyles';
+import { formatTimestamp } from '../../utils/format';
 
 type StateView = { label: string; tone: keyof typeof tint };
 
@@ -15,8 +16,8 @@ const STATE_VIEWS: Record<string, StateView> = {
   fetching: { label: 'Starting', tone: 'warning' },
   streaming: { label: 'Streaming', tone: 'warning' },
   waiting: { label: 'Waiting for listener', tone: 'purple' },
-  paused: { label: 'Stopped, queued for processing', tone: 'purple' },
-  done: { label: 'Finished, queued for processing', tone: 'success' },
+  paused: { label: 'Stopped, queued', tone: 'purple' },
+  done: { label: 'Finished, queued', tone: 'success' },
   error: { label: 'Failed', tone: 'destructive' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
   unknown: { label: 'Unknown', tone: 'neutral' },
@@ -24,17 +25,16 @@ const STATE_VIEWS: Record<string, StateView> = {
 
 const stateView = (state: string): StateView => STATE_VIEWS[state] ?? STATE_VIEWS.unknown;
 
-const seconds = (value: number) => `${Math.round(value)}s`;
-
 function progressText(run: StreamRun): string {
   if (run.outputSeconds == null && run.duration == null) return '-';
-  if (run.duration == null) return seconds(run.outputSeconds ?? 0);
-  return `${seconds(run.outputSeconds ?? 0)} / ${seconds(run.duration)}`;
+  const done = formatTimestamp(run.outputSeconds ?? 0);
+  return run.duration == null ? done : `${done} of ${formatTimestamp(run.duration)}`;
 }
 
+const adsTime = (run: StreamRun) => (run.adsSeconds == null ? '' : ` (${formatTimestamp(run.adsSeconds)})`);
+
 function adsText(run: StreamRun): string {
-  if (run.adsRemoved == null) return '-';
-  return run.adsSeconds == null ? `${run.adsRemoved}` : `${run.adsRemoved} (${seconds(run.adsSeconds)})`;
+  return run.adsRemoved == null ? '-' : `${run.adsRemoved}${adsTime(run)}`;
 }
 
 function StateCell({ run }: { run: StreamRun }) {
@@ -50,22 +50,22 @@ function StateCell({ run }: { run: StreamRun }) {
 export default function StreamingTab() {
   const streams = useQuery({
     queryKey: ['streaming-streams'],
-    queryFn: getStreamingStreams,
+    queryFn: () => getStreamingStreams(),
     refetchInterval: 3000,
   });
 
   if (streams.isPending) return <LoadingSpinner size="sm" />;
   if (streams.isError) {
-    return <QueryError title="Streaming runs are unavailable." onRetry={() => void streams.refetch()} />;
+    return <QueryError title="Streams are unavailable." onRetry={() => void streams.refetch()} />;
   }
 
   const runs = streams.data.streams;
   if (runs.length === 0) {
     return (
       <div>
-        <p className={pageDescription}>No streaming runs yet.</p>
+        <p className={pageDescription}>No streams yet.</p>
         <p className="text-sm text-muted-foreground">
-          Play an unprocessed episode from its feed URL to start one; it streams cut audio while it processes.
+          Play an unprocessed episode from its feed URL to start one.
         </p>
       </div>
     );
@@ -83,8 +83,7 @@ export default function StreamingTab() {
   return (
     <div className="space-y-3">
       <p className={pageDescription}>
-        Live previews: cut audio streams while the episode processes. The published episode follows through the
-        normal pipeline.
+        Episodes streaming while they process. Each gets a normal run afterward.
       </p>
       <div className={`hidden md:block ${tableCard}`}>
         <table className="w-full">
@@ -117,7 +116,7 @@ export default function StreamingTab() {
             <div className="text-muted-foreground">{feedLink(run)}</div>
             <div><StateCell run={run} /></div>
             <p className="text-muted-foreground tabular-nums">
-              Progress {progressText(run)}; ads removed {adsText(run)}
+              {progressText(run)}, {run.adsRemoved ?? '-'} ads removed{adsTime(run)}
             </p>
           </div>
         ))}
