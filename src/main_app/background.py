@@ -283,6 +283,14 @@ def run_cleanup():
     except Exception as e:
         refresh_logger.error(f"Orphan cleanup failed: {e}")
 
+    try:
+        with system_jobs.track('listening_tombstone_purge') as purge:
+            removed = db.purge_listening_tombstones(int(time.time() * 1000))
+            purge.detail = f'{removed} removed' if removed else None
+    except Exception as e:
+        refresh_logger.error(f"Listening tombstone purge failed: {e}")
+        db.clear_leaked_transaction(refresh_logger, 'listening purge')
+
     # Episode run logs (#660): prune by age and drop files no row points at.
     # Hourly at most; the cleanup tick runs far more often than the log tree
     # changes, and the sweep walks every stored log.

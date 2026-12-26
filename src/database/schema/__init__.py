@@ -60,7 +60,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, LISTENING_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -288,6 +288,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         'abs_podcasts',
         'abs_pushed',
         'abs_pending_trims',
+        'listening_progress',
+        'listening_up_next',
     )
 
     def _create_new_tables_only(self, conn):
@@ -299,6 +301,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
+        conn.execute(LISTENING_INDEX_SQL)
         for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL:
             conn.execute(statement)
 

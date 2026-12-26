@@ -28,6 +28,7 @@ JOBS = {
     'sponsorblock_watch': ('Checks watched YouTube videos for new SponsorBlock segments.', False),
     'youtube_metadata_backfill': ('Fills missing YouTube episode descriptions and publish times.', True),
     'community_outbox_drain': ('Sends queued community pattern submissions and votes.', True),
+    'listening_tombstone_purge': ('Removes deleted listening progress entries after 90 days.', False),
     'geo_lookup': ('Looks up the location of recent download addresses.', False),
     'deferred_upgrade_steps': ('Finishes data upgrade steps that startup left pending.', False),
     CALIBRATION_JOB: ('Self-tests the review model against a fixed set of cases.', True),

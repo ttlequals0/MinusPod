@@ -36,6 +36,7 @@ from database.sponsorblock_stats import SponsorBlockStatsMixin
 from database.community_sponsors import CommunitySponsorMixin
 from database.audiobookshelf import AudiobookshelfMixin
 from database.gpodder import GpodderMixin
+from database.listening import ListeningMixin
 from database.patterns import SYNC_GUARD_DROP_SQL, SYNC_GUARD_SQL
 from database.pattern_cleanup import PatternCleanupMixin
 from database.sponsor_cleanup import SponsorCleanupMixin
@@ -498,7 +499,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
                DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin,
-               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, AudiobookshelfMixin, SponsorBlockStatsMixin):
+               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, ListeningMixin, AudiobookshelfMixin, SponsorBlockStatsMixin):
     """SQLite database manager with thread-safe connections."""
 
     _instance = None

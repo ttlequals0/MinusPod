@@ -43,8 +43,8 @@ def test_registry_lists_the_planned_jobs_and_triggerable_flags():
     assert list(system_jobs.JOBS) == [
         'stuck_processing_reset', 'failed_queue_retry', 'queue_hygiene', 'requested_delete_sweep',
         'orphan_directory_sweep', 'offline_queue', 'rate_limit_hold', 'sponsorblock_watch',
-        'youtube_metadata_backfill', 'community_outbox_drain', 'geo_lookup',
-        'deferred_upgrade_steps', 'reviewer_calibration']
+        'youtube_metadata_backfill', 'community_outbox_drain', 'listening_tombstone_purge',
+        'geo_lookup', 'deferred_upgrade_steps', 'reviewer_calibration']
     triggerable = {name for name, (_, flag) in system_jobs.JOBS.items() if flag}
     assert triggerable == {'stuck_processing_reset', 'failed_queue_retry', 'reviewer_calibration',
                            'youtube_metadata_backfill', 'community_outbox_drain'}
@@ -383,3 +383,8 @@ def test_previously_stored_calibration_error_is_redacted_on_read(app_client, db)
     job = {j['name']: j for j in app_client.get(JOBS_URL).get_json()['jobs']}['reviewer_calibration']
     assert job['lastDetail'].startswith('RuntimeError')
     _assert_clean(job['lastDetail'])
+
+
+def test_listening_tombstone_purge_is_a_status_only_job():
+    assert 'listening_tombstone_purge' in system_jobs.JOBS
+    assert system_jobs.JOBS['listening_tombstone_purge'][1] is False

@@ -35,7 +35,7 @@ _EMPTIED = (
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
-    'community_sponsors',
+    'community_sponsors', 'listening_progress', 'listening_up_next',
 )
 
 # Dropped before export; startup recreates them.
@@ -127,6 +127,8 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'pattern_corrections': ('podcast_id', 'id'),
     'processing_runs': ('podcast_id', 'id'),
     'upload_reservations': ('podcast_id', 'id'),
+    'listening_progress': ('podcast_id', 'id'),
+    'listening_up_next': ('podcast_id', 'id'),
     'feed_subscriber_keys': ('podcast_id', 'id'),
     'episode_downloads': ('podcast_id', 'id'),
     'processing_history': ('podcast_id', 'id'),
