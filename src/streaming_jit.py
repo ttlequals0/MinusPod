@@ -26,7 +26,7 @@ from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, FFPROBE_TIMEO
                     episode_matches_feed_filters,
                     STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
                     resolve_env_backed_default, resolve_processing_mode,
-                    resolve_stream_slots)
+                    resolve_stream_holds_per_worker, resolve_stream_slots)
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from processing_queue import ProcessingQueue, is_processing_paused
 from utils.safe_http import stream_to_file_capped
@@ -54,8 +54,6 @@ LISTENER_POLL_SECONDS = 1.0
 STREAMABLE_CHECK_SECONDS = 2.0
 # The Queue page lists at most this many streams, newest first.
 STREAM_LIST_LIMIT = 100
-# Concurrent held responses per worker process; past it a request is served as without streaming.
-MAX_STREAM_HOLDS_PER_WORKER = 4
 # A connection asks for a resume at most this often.
 RESUME_ASK_SECONDS = 5.0
 # A reader on a waiting stream asks once it is this close to the end of the audio that exists.
@@ -168,7 +166,7 @@ class ServeFacts:
 
 def serve_facts(db, storage, slug, episode_id, podcast, episode, *, relay, head) -> ServeFacts:
     """The request facts serve_decision needs; a HEAD never holds a response, so only a GET waits on the per-worker hold cap."""
-    if not (stream_eligible(db, podcast, episode, relay=relay) and (head or holds_available())):
+    if not (stream_eligible(db, podcast, episode, relay=relay) and (head or holds_available(db))):
         return ServeFacts(False)
     return ServeFacts(True, running=stream_running(slug, episode_id),
                       queued=db.has_open_queue_row(slug, episode_id, lane=LANE_STREAM),
@@ -1381,10 +1379,11 @@ _HOLDS = 0
 _HOLDS_LOCK = threading.Lock()
 
 
-def holds_available() -> bool:
+def holds_available(db) -> bool:
     """Whether this worker process can take another held response (a cheap pre-check; admission is reserve_hold)."""
+    cap = resolve_stream_holds_per_worker(db)
     with _HOLDS_LOCK:
-        return _HOLDS < MAX_STREAM_HOLDS_PER_WORKER
+        return _HOLDS < cap
 
 
 def active_holds() -> int:
@@ -1392,11 +1391,11 @@ def active_holds() -> int:
         return _HOLDS
 
 
-def reserve_hold() -> bool:
-    """Take a hold slot if one is free; the check and the increment are one step."""
+def reserve_hold(cap) -> bool:
+    """Take a hold slot if fewer than ``cap`` are taken; the check and the increment are one step."""
     global _HOLDS
     with _HOLDS_LOCK:
-        if _HOLDS >= MAX_STREAM_HOLDS_PER_WORKER:
+        if _HOLDS >= cap:
             return False
         _HOLDS += 1
         return True
@@ -1408,12 +1407,12 @@ def release_hold() -> None:
         _HOLDS = max(0, _HOLDS - 1)
 
 
-def admit_hold(make_response):
-    """Reserve a slot, then build the response with ``make_response(release)``; None when the cap is full.
+def admit_hold(db, make_response):
+    """Reserve a slot, then build the response with ``make_response(release)``; None when the per-worker cap is full.
 
     ``release`` is idempotent and runs when the generator ends or the response closes, iterated or not.
     """
-    if not reserve_hold():
+    if not reserve_hold(resolve_stream_holds_per_worker(db)):
         return None
     released = threading.Event()
 

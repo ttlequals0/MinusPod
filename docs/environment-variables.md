@@ -154,6 +154,7 @@ Examples: `DETECTION_TEMPERATURE`, `VERIFICATION_MAX_TOKENS`, `REVIEWER_REASONIN
 | `STREAM_BITRATE` | `auto` | Streaming JIT: MP3 bitrate of the preview. `auto` follows the Audio bitrate setting; `64k`, `96k` or `128k` fix it. |
 | `STREAM_CHUNK_SECONDS` | `60` | Streaming JIT: length of each chunk, 60 to 600 seconds. |
 | `STREAM_FIRST_CHUNK_SECONDS` | `30` | Streaming JIT: length of the first chunk, 0 to 600 seconds. 0 uses `STREAM_CHUNK_SECONDS`; otherwise the value is held between 10 seconds and the chunk length. |
+| `STREAM_HOLDS_PER_WORKER` | `4` | Streaming JIT: stream connections one web worker holds at once, 1 to 64. |
 | `TUNNEL_TOKEN` | _(none)_ | Cloudflare tunnel token. See [Before enabling the tunnel profile](security-and-storage.md#before-enabling-the-tunnel-profile). |
 | `SENTRY_DSN` | _(none)_ | Opt-in Sentry. Requires `sentry-sdk` installed. Headers, cookies, CSRF tokens, and credential-like query params are scrubbed before send; no performance tracing. |
 | `MINUSPOD_RELEASE` | _(none)_ | Optional release tag forwarded to Sentry. |

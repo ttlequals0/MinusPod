@@ -10,6 +10,7 @@ import pytest
 from flask import Response
 
 import streaming_jit
+from config import resolve_stream_holds_per_worker
 from tests.stream_helpers import seed_stream_run
 
 
@@ -529,57 +530,70 @@ def test_the_hold_count_returns_to_zero_after_every_way_a_generator_can_end(temp
 def test_holds_are_available_only_below_the_per_worker_cap(temp_dir, temp_db):
     out = _hold_args(temp_dir, temp_db)
     _set_run(temp_db, 'streaming')
-    with _paths_at(out), \
-            mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 1):
-        assert streaming_jit.holds_available()
+    temp_db.set_setting('stream_holds_per_worker', '1')
+    with _paths_at(out):
+        assert streaming_jit.holds_available(temp_db)
         held = _hold(temp_db, out)
         next(held)
-        assert not streaming_jit.holds_available()
+        assert not streaming_jit.holds_available(temp_db)
         held.close()
-        assert streaming_jit.holds_available()
+        assert streaming_jit.holds_available(temp_db)
 
 
-def test_simultaneous_admissions_admit_exactly_the_cap():
+def test_the_per_worker_cap_follows_the_setting_and_its_env_default(temp_db, monkeypatch):
+    assert resolve_stream_holds_per_worker(temp_db) == 4
+    temp_db.set_setting('stream_holds_per_worker', '9')
+    assert resolve_stream_holds_per_worker(temp_db) == 9
+    temp_db.set_setting('stream_holds_per_worker', '65')
+    assert resolve_stream_holds_per_worker(temp_db) == 4
+    temp_db.clear_setting('stream_holds_per_worker')
+    monkeypatch.setenv('STREAM_HOLDS_PER_WORKER', '2')
+    assert resolve_stream_holds_per_worker(temp_db) == 2
+    monkeypatch.setenv('STREAM_HOLDS_PER_WORKER', '0')
+    assert resolve_stream_holds_per_worker(temp_db) == 4
+
+
+def test_simultaneous_admissions_admit_exactly_the_cap(temp_db):
     cap = 3
     admitted, barrier = [], threading.Barrier(cap + 1)
+    temp_db.set_setting('stream_holds_per_worker', str(cap))
 
     def admit():
         barrier.wait()
-        response = streaming_jit.admit_hold(lambda release: Response(b'x'))
+        response = streaming_jit.admit_hold(temp_db, lambda release: Response(b'x'))
         if response is not None:
             admitted.append(response)
 
-    with mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', cap):
-        threads = [threading.Thread(target=admit) for _ in range(cap + 1)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=10)
-        assert len(admitted) == cap
-        assert streaming_jit.active_holds() == cap
-        for response in admitted:
-            response.close()
+    threads = [threading.Thread(target=admit) for _ in range(cap + 1)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    assert len(admitted) == cap
+    assert streaming_jit.active_holds() == cap
+    for response in admitted:
+        response.close()
     assert streaming_jit.active_holds() == 0
 
 
 def test_a_response_closed_without_iteration_releases_its_slot(temp_db):
-    with mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 1):
-        response = streaming_jit.admit_hold(lambda release: Response(
-            _hold(temp_db, None, release=release)))
-        assert streaming_jit.active_holds() == 1
-        assert streaming_jit.admit_hold(lambda release: Response(b'x')) is None
-        response.close()
-        assert streaming_jit.active_holds() == 0
+    temp_db.set_setting('stream_holds_per_worker', '1')
+    response = streaming_jit.admit_hold(temp_db, lambda release: Response(
+        _hold(temp_db, None, release=release)))
+    assert streaming_jit.active_holds() == 1
+    assert streaming_jit.admit_hold(temp_db, lambda release: Response(b'x')) is None
+    response.close()
+    assert streaming_jit.active_holds() == 0
 
 
 def test_a_slot_is_released_once_whether_the_generator_or_the_close_runs_first(temp_dir, temp_db):
     out = _hold_args(temp_dir, temp_db)
     _set_run(temp_db, 'done')
-    with _paths_at(out), \
-            mock.patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 2):
-        first = streaming_jit.admit_hold(lambda release: Response(
+    temp_db.set_setting('stream_holds_per_worker', '2')
+    with _paths_at(out):
+        first = streaming_jit.admit_hold(temp_db, lambda release: Response(
             _hold(temp_db, out, release=release)))
-        other = streaming_jit.admit_hold(lambda release: Response(b'x'))
+        other = streaming_jit.admit_hold(temp_db, lambda release: Response(b'x'))
         assert b''.join(first.response) == b'abcdef'
         assert streaming_jit.active_holds() == 1
         first.close()
@@ -588,12 +602,12 @@ def test_a_slot_is_released_once_whether_the_generator_or_the_close_runs_first(t
         assert streaming_jit.active_holds() == 0
 
 
-def test_a_failing_response_factory_releases_its_slot():
+def test_a_failing_response_factory_releases_its_slot(temp_db):
     def boom(release):
         raise RuntimeError('boom')
 
     with pytest.raises(RuntimeError):
-        streaming_jit.admit_hold(boom)
+        streaming_jit.admit_hold(temp_db, boom)
     assert streaming_jit.active_holds() == 0
 
 

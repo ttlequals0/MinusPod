@@ -342,6 +342,7 @@ function Settings() {
   const [streamBitrate, setStreamBitrate] = useState('');
   const [streamChunkSeconds, setStreamChunkSeconds] = useState(0);
   const [streamSlots, setStreamSlots] = useState(0);
+  const [streamHoldsPerWorker, setStreamHoldsPerWorker] = useState(0);
   const [audioEncoderCompressionLevel, setAudioEncoderCompressionLevel] = useState('');
   const [audioReplacementSoundEnabled, setAudioReplacementSoundEnabled] = useState(true);
   const [audioMp3StreamCopyEnabled, setAudioMp3StreamCopyEnabled] = useState(false);
@@ -1058,6 +1059,7 @@ function Settings() {
     { key: 'streamBitrate', kind: 'str', useDefault: true, value: streamBitrate, set: setStreamBitrate },
     { key: 'streamChunkSeconds', kind: 'val', useDefault: true, value: streamChunkSeconds, set: setStreamChunkSeconds },
     { key: 'streamSlots', kind: 'val', useDefault: true, value: streamSlots, set: setStreamSlots },
+    { key: 'streamHoldsPerWorker', kind: 'val', useDefault: true, value: streamHoldsPerWorker, set: setStreamHoldsPerWorker },
     { key: 'audioBitrate', kind: 'str', useDefault: true, value: audioBitrate, set: setAudioBitrate },
     { key: 'audioEncoderCompressionLevel', kind: 'str', useDefault: true, value: audioEncoderCompressionLevel, set: setAudioEncoderCompressionLevel },
     { key: 'audioReplacementSoundEnabled', kind: 'val', useDefault: true, value: audioReplacementSoundEnabled, set: setAudioReplacementSoundEnabled },
@@ -1664,6 +1666,8 @@ function Settings() {
         onStreamChunkSecondsChange={setStreamChunkSeconds}
         streamSlots={streamSlots}
         onStreamSlotsChange={setStreamSlots}
+        streamHoldsPerWorker={streamHoldsPerWorker}
+        onStreamHoldsPerWorkerChange={setStreamHoldsPerWorker}
         episodeStreamPlayerEnabled={episodeStreamPlayerEnabled}
         onEpisodeStreamPlayerEnabledChange={setEpisodeStreamPlayerEnabled}
       />

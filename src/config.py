@@ -2979,6 +2979,8 @@ STREAM_CHUNK_SECONDS_DEFAULT = 60
 STREAM_CHUNK_SECONDS_RANGE = (60, 600)
 STREAM_SLOTS_DEFAULT = 1
 STREAM_SLOTS_RANGE = (0, 8)
+STREAM_HOLDS_PER_WORKER_DEFAULT = 4
+STREAM_HOLDS_PER_WORKER_RANGE = (1, 64)
 
 
 def _validate_stream_bitrate(value: str) -> bool:
@@ -2995,6 +2997,18 @@ def resolve_stream_slots(db) -> int:
         if candidate is not None and SETTING_CONSTRAINTS['stream_slots'].stored_valid(str(candidate).strip()):
             return int(str(candidate).strip())
     return STREAM_SLOTS_DEFAULT
+
+
+def resolve_stream_holds_per_worker(db) -> int:
+    """Stream connections one web worker holds at once; read live so a change needs no restart."""
+    try:
+        stored = db.get_setting('stream_holds_per_worker')
+    except Exception:
+        stored = None
+    for candidate in (stored, resolve_env_backed_default('stream_holds_per_worker')):
+        if candidate is not None and SETTING_CONSTRAINTS['stream_holds_per_worker'].stored_valid(str(candidate).strip()):
+            return int(str(candidate).strip())
+    return STREAM_HOLDS_PER_WORKER_DEFAULT
 
 
 def _validate_audio_encoder_compression_level(value: str) -> bool:
@@ -3286,6 +3300,7 @@ SETTING_CONSTRAINTS = {
     'stream_first_chunk_seconds': SettingConstraint('int', 0, 600),
     'stream_chunk_seconds': SettingConstraint('int', *STREAM_CHUNK_SECONDS_RANGE),
     'stream_slots': SettingConstraint('int', *STREAM_SLOTS_RANGE),
+    'stream_holds_per_worker': SettingConstraint('int', *STREAM_HOLDS_PER_WORKER_RANGE),
     'community_consent': SettingConstraint('choice', options=CONSENTS),
     'community_instance_id': SettingConstraint('pattern', pattern=r'[0-9a-f]{64}', hint='64 hexadecimal characters'),
     'community_server_url': SettingConstraint('url'),
@@ -3501,6 +3516,8 @@ ENV_BACKED_SETTINGS = (
      lambda value: SETTING_CONSTRAINTS['stream_first_chunk_seconds'].stored_valid(value)),
     ('stream_slots', 'STREAM_SLOTS', str(STREAM_SLOTS_DEFAULT),
      lambda value: SETTING_CONSTRAINTS['stream_slots'].stored_valid(value)),
+    ('stream_holds_per_worker', 'STREAM_HOLDS_PER_WORKER', str(STREAM_HOLDS_PER_WORKER_DEFAULT),
+     lambda value: SETTING_CONSTRAINTS['stream_holds_per_worker'].stored_valid(value)),
     ('artwork_watermark_enabled', 'ARTWORK_WATERMARK_ENABLED', 'false', _validate_bool_string),
     # Off unless the Mac app's server.env turns it on; sends listener IPs to an outside lookup service.
     ('download_geo_lookup_enabled', 'DOWNLOAD_GEO_LOOKUP_ENABLED', 'false', _validate_bool_string),

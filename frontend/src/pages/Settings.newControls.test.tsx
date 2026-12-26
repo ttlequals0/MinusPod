@@ -291,7 +291,7 @@ describe('Settings: 2.103 controls in the category layout', () => {
 });
 
 describe('Settings: streaming card', () => {
-  it('saves the stream slots and the Match output setting bitrate', async () => {
+  it('saves the stream slots, the listener cap and the Match output setting bitrate', async () => {
     mockGetSettings.mockResolvedValue(makeSettings({
       whisperBackend: sv('openai-api', false),
       transcribeRawApiChunks: sv(false as unknown as string, true),
@@ -299,9 +299,10 @@ describe('Settings: streaming card', () => {
       adaptiveRefreshEnabled: sv(true as unknown as string, true),
       streamJitEnabled: { value: true, isDefault: false },
       streamSlots: { value: 1, isDefault: true },
+      streamHoldsPerWorker: { value: 4, isDefault: true },
       streamBitrate: sv('96k', false),
       streamChunkSeconds: { value: 60, isDefault: true },
-      defaults: { streamBitrate: 'auto', streamChunkSeconds: 60, streamSlots: 1 },
+      defaults: { streamBitrate: 'auto', streamChunkSeconds: 60, streamSlots: 1, streamHoldsPerWorker: 4 },
     }));
     const user = userEvent.setup();
     renderSettings();
@@ -310,10 +311,13 @@ describe('Settings: streaming card', () => {
     await waitFor(() => expect((slots as HTMLInputElement).value).toBe('1'));
     expect((screen.getByLabelText('Chunk length (seconds)') as HTMLInputElement).value).toBe('60');
     fireEvent.change(slots, { target: { value: '3' } });
+    const holds = screen.getByLabelText('Listeners per worker') as HTMLInputElement;
+    expect(holds.value).toBe('4');
+    fireEvent.change(holds, { target: { value: '6' } });
     await user.selectOptions(screen.getByLabelText('Stream bitrate'), 'auto');
     await user.click(await screen.findByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ streamSlots: 3, streamBitrate: 'auto' }),
+      expect.objectContaining({ streamSlots: 3, streamHoldsPerWorker: 6, streamBitrate: 'auto' }),
     ));
   });
 });

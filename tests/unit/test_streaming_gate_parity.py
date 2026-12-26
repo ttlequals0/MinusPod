@@ -350,8 +350,13 @@ def test_at_the_hold_cap_the_classic_response_is_served_and_nothing_starts(runni
     _setup(feed_type='subscribed')
     if running:
         _running_stream()
-    with patch.object(streaming_jit, 'MAX_STREAM_HOLDS_PER_WORKER', 0):
+    db.set_setting('stream_holds_per_worker', '1')
+    assert streaming_jit.reserve_hold(1)
+    try:
         response, _, start, stream_start, _ = _request()
+    finally:
+        streaming_jit.release_hold()
+        db.set_setting('stream_holds_per_worker', '4')
     assert response.status_code == 503
     stream_start.assert_not_called()
     assert _stamp() == ('stream' if running else None)

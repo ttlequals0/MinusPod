@@ -35,7 +35,7 @@ def streaming_audio_route(slug: str, episode_id: str):
     # Relay requests are feed-listener only and never reach this blueprint.
     if (not streaming_jit.stream_eligible(db, db.get_podcast_by_slug(slug),
                                           db.get_episode_stream_state(slug, episode_id), relay=False)
-            or not streaming_jit.holds_available()):
+            or not streaming_jit.holds_available(db)):
         abort(404)
     path, _ = streaming_jit.stream_paths(storage, slug, episode_id)
     run = db.get_stream_run(slug, episode_id) or {}
@@ -54,7 +54,7 @@ def streaming_audio_route(slug: str, episode_id: str):
         end = min(end, size - 1)
         headers = {'Content-Range': f'bytes {start}-{end}/*', 'Content-Length': str(end - start + 1)}
     headers['Cache-Control'] = 'no-store'
-    response = streaming_jit.admit_hold(lambda release: Response(
+    response = streaming_jit.admit_hold(db, lambda release: Response(
         stream_with_context(
             streaming_jit.stream_hold_generator(storage, db, slug, episode_id,
                                                 start=start, end=end, release=release)),

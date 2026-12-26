@@ -22,7 +22,8 @@ function row(overrides: Partial<ProcessingHistoryEntry>): ProcessingHistoryEntry
 function renderCard(props: Partial<Parameters<typeof StreamingSettingsSection>[0]> = {}) {
   const handlers = {
     onStreamJitEnabledChange: vi.fn(), onStreamFirstChunkSecondsChange: vi.fn(), onStreamBitrateChange: vi.fn(),
-    onStreamChunkSecondsChange: vi.fn(), onStreamSlotsChange: vi.fn(), onEpisodeStreamPlayerEnabledChange: vi.fn(),
+    onStreamChunkSecondsChange: vi.fn(), onStreamSlotsChange: vi.fn(), onStreamHoldsPerWorkerChange: vi.fn(),
+    onEpisodeStreamPlayerEnabledChange: vi.fn(),
   };
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -32,6 +33,7 @@ function renderCard(props: Partial<Parameters<typeof StreamingSettingsSection>[0
         streamBitrate="auto"
         streamChunkSeconds={60}
         streamSlots={1}
+        streamHoldsPerWorker={4}
         episodeStreamPlayerEnabled={false}
         {...handlers}
         {...props}
@@ -54,6 +56,16 @@ describe('StreamingSettingsSection', () => {
     fireEvent.change(slots, { target: { value: '3' } });
     expect(handlers.onStreamSlotsChange).toHaveBeenCalledWith(3);
     expect(screen.getByText('0 turns streaming off.')).toBeDefined();
+  });
+
+  it('reports a new listener cap with its approved help text', () => {
+    const handlers = renderCard();
+    const holds = screen.getByLabelText('Listeners per worker') as HTMLInputElement;
+    expect(holds.value).toBe('4');
+    expect([holds.min, holds.max]).toEqual(['1', '64']);
+    fireEvent.change(holds, { target: { value: '12' } });
+    expect(handlers.onStreamHoldsPerWorkerChange).toHaveBeenCalledWith(12);
+    expect(screen.getByText('1 to 64. Default 4. Each listener holds one worker thread.')).toBeDefined();
   });
 
   it('offers Match output setting and shows it selected for auto', async () => {

@@ -11019,6 +11019,11 @@ paths:
           minimum: 0
           maximum: 8
           description: Stream runs allowed at once, in their own lane apart from normal processing. 0 turns streaming off. Default 1.
+        streamHoldsPerWorker:
+          type: integer
+          minimum: 1
+          maximum: 64
+          description: Stream connections one web worker holds at once; a request past that gets an HTTP 503 with Retry-After. Default 4.
         episodeStreamPlayerEnabled:
           type: boolean
       responses:
@@ -23908,6 +23913,16 @@ components:
               type: integer
               minimum: 0
               maximum: 8
+            isDefault:
+              type: boolean
+        streamHoldsPerWorker:
+          type: object
+          description: Stream connections one web worker holds at once (default 4).
+          properties:
+            value:
+              type: integer
+              minimum: 1
+              maximum: 64
             isDefault:
               type: boolean
         streamBitrate:

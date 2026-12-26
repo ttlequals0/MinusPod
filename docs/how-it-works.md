@@ -46,7 +46,7 @@ The stream run downloads the original and handles it in chunks (60 seconds by de
 
 The run stays at most 600 seconds ahead of the furthest listener. That far ahead, the stream waits and costs no work, and a listener who gets within 300 seconds of the end of the audio wakes it. A stream with no listener for 120 seconds is settled: the run stops and the episode goes to the normal queue.
 
-When all chunks are done, or the stream stops, the episode status is `streamed`, the preview stays playable, and a normal run is queued. That run does the full pipeline and its audio replaces the preview. The preview skips audio fingerprints, text patterns, the ad validator and the reviewer. It also skips loudness leveling, the verification pass, chapters and Podcasting 2.0 assets. Its ads are provisional, and corrections are locked until the normal run finishes. Preview files of an episode that finished normal processing are removed after 48 hours.
+When all chunks are done, or the stream stops, the episode status is `streamed` and a normal run is queued. The preview stays playable unless the stream failed or was cancelled. That run does the full pipeline and its audio replaces the preview. The preview skips audio fingerprints, text patterns, the ad validator and the reviewer. It also skips loudness leveling, the verification pass, chapters and Podcasting 2.0 assets. Its ads are provisional, and corrections are locked until the normal run finishes. Preview files of an episode that finished normal processing are removed after 48 hours.
 
 ### Verification Pass
 

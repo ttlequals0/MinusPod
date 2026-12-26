@@ -199,6 +199,7 @@ _ALLOW_GENERAL = (
     'queue_bulk_boost', 'queue_order', 'session_lifetime_hours', 'session_remember_days',
     'podping_enabled', 'only_expose_processed_default',
     'stream_jit_enabled', 'stream_chunk_seconds', 'stream_first_chunk_seconds', 'stream_slots',
+    'stream_holds_per_worker',
     'episode_stream_player_enabled',
     'feed_itunes_block', 'require_manual_approval_default',
     'whats_new_on_upgrade', 'detect_show_segments', 'snip_short_asks', 'hold_for_review',

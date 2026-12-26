@@ -306,5 +306,5 @@ def test_every_stream_setting_is_documented_in_the_get_settings_response():
     doc = yaml.safe_load(SPEC_PATH.read_text())
     props = doc['components']['schemas']['Settings']['properties']
     for key in ('streamJitEnabled', 'streamSlots', 'streamBitrate', 'streamChunkSeconds',
-                'streamFirstChunkSeconds', 'episodeStreamPlayerEnabled'):
+                'streamFirstChunkSeconds', 'episodeStreamPlayerEnabled', 'streamHoldsPerWorker'):
         assert set(props[key]['properties']) == {'value', 'isDefault'}, key

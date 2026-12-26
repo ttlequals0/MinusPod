@@ -1129,6 +1129,7 @@ export interface Settings {
   streamBitrate: SettingValue;
   streamChunkSeconds: SettingValue;
   streamSlots: SettingValueNumber;
+  streamHoldsPerWorker: SettingValueNumber;
   audioEncoderCompressionLevel: SettingValue;
   audioReplacementSoundEnabled: SettingValueBoolean;
   audioMp3StreamCopyEnabled: SettingValueBoolean;
@@ -1407,6 +1408,7 @@ export interface Settings {
     streamBitrate: string;
     streamChunkSeconds: number;
     streamSlots: number;
+    streamHoldsPerWorker: number;
     audioEncoderCompressionLevel: string;
     audioReplacementSoundEnabled: boolean;
     audioMp3StreamCopyEnabled: boolean;
@@ -1587,6 +1589,7 @@ export interface UpdateSettingsPayload {
   streamBitrate?: string;
   streamChunkSeconds?: number;
   streamSlots?: number;
+  streamHoldsPerWorker?: number;
   audioEncoderCompressionLevel?: string;
   audioReplacementSoundEnabled?: boolean | null;
   audioMp3StreamCopyEnabled?: boolean | null;

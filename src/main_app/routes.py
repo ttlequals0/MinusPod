@@ -467,7 +467,7 @@ def _jit_audio_response(slug, episode_id, identity, start_source=None, may_start
         length = end - start + 1 if end is not None else None
     if request.method == 'HEAD':
         return _empty_status_response(status, headers, length)
-    response = streaming_jit.admit_hold(lambda release: Response(
+    response = streaming_jit.admit_hold(db, lambda release: Response(
         stream_with_context(streaming_jit.stream_hold_generator(
             storage, db, slug, episode_id, start=start, end=end,
             relay=is_culvert_request(), start_source=start_source,

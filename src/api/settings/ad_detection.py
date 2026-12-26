@@ -17,6 +17,7 @@ from config import (
     CUT_EDGE_PAUSE_DROP_DB_MAX, CUT_EDGE_PAUSE_DROP_DB_MIN,
     STREAM_BITRATES,
     STREAM_CHUNK_SECONDS_RANGE,
+    STREAM_HOLDS_PER_WORKER_RANGE,
     STREAM_SLOTS_RANGE,
     HELD_WIDEN_MAX_SECONDS, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN, global_hold_for_review, resolve_adaptive_refresh, resolve_refresh_floor_seconds,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
@@ -1393,6 +1394,15 @@ def _audio_field_writes(data):
         if not low <= val <= high:
             return None, (f'streamSlots must be between {low} and {high}', 400)
         writes.append(('stream_slots', val))
+    if 'streamHoldsPerWorker' in data:
+        try:
+            val = int(data['streamHoldsPerWorker'])
+        except (TypeError, ValueError):
+            return None, ('streamHoldsPerWorker must be an integer', 400)
+        low, high = STREAM_HOLDS_PER_WORKER_RANGE
+        if not low <= val <= high:
+            return None, (f'streamHoldsPerWorker must be between {low} and {high}', 400)
+        writes.append(('stream_holds_per_worker', val))
 
     if 'audioEncoderCompressionLevel' in data:
         val = str(data['audioEncoderCompressionLevel']).strip()

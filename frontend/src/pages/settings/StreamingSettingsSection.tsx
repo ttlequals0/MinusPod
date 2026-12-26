@@ -36,6 +36,8 @@ interface StreamingSettingsSectionProps {
   onStreamChunkSecondsChange: (seconds: number) => void;
   streamSlots: number;
   onStreamSlotsChange: (slots: number) => void;
+  streamHoldsPerWorker: number;
+  onStreamHoldsPerWorkerChange: (holds: number) => void;
   episodeStreamPlayerEnabled: boolean;
   onEpisodeStreamPlayerEnabledChange: (enabled: boolean) => void;
 }
@@ -54,6 +56,8 @@ function StreamingSettingsSection({
   onStreamChunkSecondsChange,
   streamSlots,
   onStreamSlotsChange,
+  streamHoldsPerWorker,
+  onStreamHoldsPerWorkerChange,
   episodeStreamPlayerEnabled,
   onEpisodeStreamPlayerEnabledChange,
 }: StreamingSettingsSectionProps) {
@@ -103,6 +107,28 @@ function StreamingSettingsSection({
           />
           <p id="streamSlots-help" className="mt-1 text-sm text-muted-foreground">
             0 turns streaming off.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="streamHoldsPerWorker" className={labelBase}>
+            Listeners per worker
+          </label>
+          <input
+            id="streamHoldsPerWorker"
+            type="number"
+            min={1}
+            max={64}
+            value={streamHoldsPerWorker}
+            onChange={(e) => {
+              const parsed = parseInt(e.target.value, 10);
+              if (!Number.isNaN(parsed)) onStreamHoldsPerWorkerChange(parsed);
+            }}
+            className={`w-full ${selectBase}`}
+            aria-describedby="streamHoldsPerWorker-help"
+          />
+          <p id="streamHoldsPerWorker-help" className="mt-1 text-sm text-muted-foreground">
+            1 to 64. Default 4. Each listener holds one worker thread.
           </p>
         </div>
 

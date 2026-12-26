@@ -693,6 +693,7 @@ The settings are under Settings > Streaming. Each reads its environment variable
 |---------------------|----------------------|-------|---------|
 | Stream unprocessed episodes (`streamJitEnabled`) | `STREAM_JIT_ENABLED` | `true` or `false` | `false` |
 | Concurrent streams (`streamSlots`) | `STREAM_SLOTS` | 0 to 8; 0 turns streaming off | `1` |
+| Listeners per worker (`streamHoldsPerWorker`) | `STREAM_HOLDS_PER_WORKER` | 1 to 64 | `4` |
 | Stream bitrate (`streamBitrate`) | `STREAM_BITRATE` | `auto` (shown as Match output setting), `64k`, `96k`, `128k` | `auto` |
 | First chunk length, seconds (`streamFirstChunkSeconds`) | `STREAM_FIRST_CHUNK_SECONDS` | 0 to 600; 0 uses the chunk length, other values are held to 10 seconds up to the chunk length | `30` |
 | Chunk length, seconds (`streamChunkSeconds`) | `STREAM_CHUNK_SECONDS` | 60 to 600 | `60` |
@@ -707,7 +708,7 @@ The settings are under Settings > Streaming. Each reads its environment variable
 Operator notes:
 
 - Podcast apps that download episodes in the background can keep the streamed preview until they fetch the episode again after the normal run.
-- A held stream uses one web worker thread for as long as the app is connected. A worker holds at most 4 stream connections; past that a request gets an HTTP 503 with `Retry-After`. With the default `GUNICORN_WORKERS=2` that is 8 held streams in all, and each takes one of the worker's `GUNICORN_THREADS` (default 8).
+- A held stream uses one web worker thread for as long as the app is connected. A worker holds at most 4 stream connections by default (Listeners per worker), and a request past that gets an HTTP 503 with `Retry-After`. A value below `GUNICORN_THREADS` (default 8) keeps the UI and API responsive.
 - Behind a reverse proxy, turn response buffering off for the audio routes and raise the read and idle timeouts. The response stays open between chunks, so a proxy that buffers it or times it out cuts the stream off. On nginx that is `proxy_buffering off` and `proxy_read_timeout` (and `proxy_send_timeout`); Apache's equivalent is `proxy_io_timeout`.
 - The preview and the normal run both transcribe the episode and call the LLM.
 

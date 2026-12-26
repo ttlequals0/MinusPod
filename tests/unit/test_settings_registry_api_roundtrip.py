@@ -408,3 +408,17 @@ def test_stream_jit_override_api(client, temp_db):
     assert client.get(route).get_json()['streamJitOverride'] is False
     assert client.patch(route, json={'streamJitOverride': None}).status_code == 200
     assert client.get(route).get_json()['streamJitOverride'] is None
+
+
+def test_stream_holds_per_worker_round_trips_and_is_validated(client):
+    def put(value):
+        return client.put(f'{BASE}/ad-detection', data=json.dumps({'streamHoldsPerWorker': value}),
+                          content_type='application/json')
+
+    assert client.get(BASE).get_json()['streamHoldsPerWorker'] == {'value': 4, 'isDefault': True}
+    assert put(12).status_code == 200
+    assert client.get(BASE).get_json()['streamHoldsPerWorker']['value'] == 12
+    for bad in (0, 65, 'many', None):
+        assert put(bad).status_code == 400
+    assert client.get(BASE).get_json()['streamHoldsPerWorker']['value'] == 12
+    assert put(4).status_code == 200
