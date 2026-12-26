@@ -166,7 +166,7 @@ def _run(db=None, storage=None, duration=60.0, encode=None, transcriber=None,
     if listener:
         # The play request that started the run is a listener at byte 0.
         _listen()
-    thread_ns = (SimpleNamespace(Thread=SyncThread, Event=threading.Event)
+    thread_ns = (SimpleNamespace(Thread=SyncThread, Event=threading.Event, Timer=threading.Timer)
                  if download else threading)
     probe = {'side_effect': duration} if callable(duration) else {'return_value': duration}
     with patch.object(streaming_jit, '_ParallelTranscriber', pipeline), \
@@ -530,7 +530,7 @@ def test_download_renames_the_temp_file_on_completion(temp_dir):
 
         return Response()
 
-    def fake_stream(response, f, max_bytes, chunk_size=65536):
+    def fake_stream(response, f, max_bytes, chunk_size=65536, on_chunk=None):
         f.write(b'0123456789AB')
         return 12
 
@@ -605,7 +605,7 @@ def test_slices_read_the_partial_download_then_the_renamed_original():
     state = {}
     sources = []
 
-    def download(slug, eid, url, part_path, final_path, db, done, errors):
+    def download(slug, eid, url, part_path, final_path, db, done, errors, abandoned=None):
         Path(part_path).write_bytes(b'partial')
         state['done'] = done
 
@@ -727,7 +727,7 @@ def test_declared_size_ignores_the_size_of_a_partial_download():
     original.unlink()
     seed_stream_run(db, SLUG, EPISODE, 'fetching', source_length=5_000_000, duration_seconds=60.0)
 
-    def download(slug, eid, url, part_path, final_path, db, done, errors):
+    def download(slug, eid, url, part_path, final_path, db, done, errors, abandoned=None):
         Path(part_path).write_bytes(bytes(6_000_000))
         done.set()
 
@@ -1209,9 +1209,10 @@ class _FakeDownload:
         self.step = 0
         self.done = None
         self.errors = None
+        self.abandoned = None
 
-    def start(self, slug, eid, url, part_path, final_path, db, done, errors):
-        self.done, self.errors = done, errors
+    def start(self, slug, eid, url, part_path, final_path, db, done, errors, abandoned=None):
+        self.done, self.errors, self.abandoned = done, errors, abandoned
 
     def tick(self):
         self.step += 1
@@ -1342,3 +1343,236 @@ def test_ads_outside_the_chunk_window_are_counted_in_their_own_chunk_only():
     assert [chunk['ads_removed'] for chunk in manifest['chunks']] == [1, 1]
     assert manifest['ads_removed'] == 2
     assert manifest['ads_seconds'] == 19.0
+
+
+class _FakeProbe:
+    """Stands in for an ffprobe process: yields packet times, or blocks until killed."""
+
+    def __init__(self, times=(), hang=False):
+        self.pid = 4242
+        self.times = list(times)
+        self.hang = hang
+        self.killed = threading.Event()
+        self.waited = False
+        self.returncode = None
+        self.stdout = self
+
+    def __iter__(self):
+        for t in self.times:
+            yield f'{t}\n'
+        if self.hang:
+            assert self.killed.wait(5), 'the probe was never killed'
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+        self.killed.set()
+
+    def send_signal(self, sig):
+        self.kill()
+
+    def wait(self, timeout=None):
+        self.waited = True
+        self.returncode = self.returncode if self.returncode is not None else 0
+        return self.returncode
+
+
+class _ProbeFactory:
+    """A subprocess.Popen replacement that hands out the queued fake probes in order."""
+
+    def __init__(self, *probes):
+        self.probes = list(probes)
+        self.calls = []
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append(cmd)
+        return self.probes.pop(0) if len(self.probes) > 1 else self.probes[0]
+
+
+def test_a_growing_download_is_probed_again_once_it_has_grown(tmp_path):
+    from utils import subprocess_registry
+    part = tmp_path / 'a.part.mp3'
+    part.write_bytes(b'x' * 10)
+    early, later = _FakeProbe([0.0, 10.0, 20.0]), _FakeProbe([0.0, 20.0, 31.0])
+    factory = _ProbeFactory(early, later)
+    memo = {}
+    with patch('subprocess.Popen', factory):
+        assert streaming_jit._partial_audio_ready(part, 30.0, memo) is False
+        assert streaming_jit._partial_audio_ready(part, 30.0, memo) is False
+        assert len(factory.calls) == 1
+        part.write_bytes(b'x' * 20)
+        assert streaming_jit._partial_audio_ready(part, 30.0, memo) is True
+    assert len(factory.calls) == 2
+    assert early.killed.is_set() and later.killed.is_set() and early.waited and later.waited
+    assert not subprocess_registry._processes
+
+
+def test_a_probe_that_times_out_is_killed_and_reads_as_not_yet(tmp_path):
+    from utils import subprocess_registry
+    part = tmp_path / 'a.part.mp3'
+    part.write_bytes(b'x' * 10)
+    probe = _FakeProbe([0.0], hang=True)
+    timers = []
+
+    class FireAtOnce:
+        def __init__(self, interval, function):
+            self.interval, self.function = interval, function
+            self.cancelled = False
+            timers.append(self)
+
+        def start(self):
+            self.function()
+
+        def cancel(self):
+            self.cancelled = True
+
+    with patch('subprocess.Popen', _ProbeFactory(probe)), \
+            patch.object(streaming_jit, 'threading', SimpleNamespace(Timer=FireAtOnce)):
+        assert streaming_jit._probe_packets_reach(part, 30.0) is False
+    assert probe.killed.is_set() and probe.waited
+    assert timers[0].interval == config.FFPROBE_TIMEOUT and timers[0].cancelled
+    assert not subprocess_registry._processes
+
+
+def test_a_missing_ffprobe_reads_as_not_yet(tmp_path):
+    with patch('subprocess.Popen', side_effect=FileNotFoundError('ffprobe')):
+        assert streaming_jit._probe_packets_reach(tmp_path / 'a.mp3', 5.0) is False
+
+
+def test_a_download_that_dies_after_the_first_chunk_drops_a_connection_that_has_headers():
+    db = _db()
+    storage = _storage()
+    probes = _ProbeFactory(_FakeProbe([0.0, 20.0, 41.0]))
+    steps = {1: _FakeDownload.write, 6: lambda d: d.fail('boom')}
+
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    fake = _FakeDownload(original, steps)
+    real = streaming_jit._partial_audio_ready
+    with patch('subprocess.Popen', probes):
+        _run(db, storage, listener=True, download=fake.start,
+             episode_url='https://example.com/a.mp3', clock=FakeClock(fake.tick), ready=real)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'error' and 'audio download failed: boom' in manifest['error']
+    assert 'generatorcontextmanager' not in manifest['error'].lower()
+    assert len(manifest['chunks']) == 1 and probes.calls
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
+    assert db.has_open_queue_row(SLUG, EPISODE) and not db.has_open_queue_row(SLUG, EPISODE, lane='stream')
+    assert _stream_outcome(_history_rows(db)[0]) == 'failed'
+    emitted = []
+    with pytest.raises(streaming_jit.StreamTruncated):
+        for chunk in streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE, start=0, end=99999):
+            emitted.append(chunk)
+    assert b''.join(emitted) == b'piece'
+    assert streaming_jit.active_holds() == 0
+
+
+class _GiveUpClock(FakeClock):
+    """A FakeClock whose run is aborted if it is still waiting after ``limit`` fake seconds."""
+
+    def __init__(self, on_sleep, limit=400.0):
+        super().__init__(on_sleep)
+        self.limit = limit
+
+    def sleep(self, seconds):
+        if self.offset > self.limit:
+            raise AssertionError(f'still waiting after {self.limit:.0f}s')
+        super().sleep(seconds)
+
+
+def _stalled_stream(steps, ready=None):
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode()
+    original.unlink()
+    fake = _FakeDownload(original, steps)
+    clock = _GiveUpClock(fake.tick)
+    _run(db, storage, listener=True, download=fake.start,
+         episode_url='https://example.com/a.mp3', clock=clock, ready=ready)
+    return fake, clock
+
+
+@pytest.mark.parametrize('steps', [{}, {1: _FakeDownload.write}])
+def test_a_download_that_sends_nothing_ends_the_stream_within_the_start_limit(steps):
+    db = _db()
+    fake, clock = _stalled_stream(steps, ready=lambda path, needed, memo=None: False)
+
+    manifest = _manifest(_storage())
+    assert manifest['state'] == 'error' and 'audio download timed out' in manifest['error']
+    assert clock.offset <= streaming_jit.SOURCE_START_SECONDS + 5
+    assert fake.abandoned.is_set()
+    assert not streaming_jit._DOWNLOADS and not fake.part.exists()
+    assert db.has_open_queue_row(SLUG, EPISODE) and not db.has_open_queue_row(SLUG, EPISODE, lane='stream')
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'discovered'
+
+
+def test_a_download_that_stalls_after_the_first_chunk_keeps_the_long_limit():
+    def ready(path, needed, memo=None):
+        return needed <= 40.0
+
+    fake, clock = _stalled_stream({1: _FakeDownload.write}, ready=ready)
+
+    manifest = _manifest(_storage())
+    assert manifest['state'] == 'error' and 'audio download timed out' in manifest['error']
+    assert len(manifest['chunks']) == 1
+    assert streaming_jit.SOURCE_WAIT_SECONDS <= clock.offset <= streaming_jit.SOURCE_WAIT_SECONDS + 10
+    assert fake.abandoned.is_set() and not fake.part.exists()
+
+
+class _FakeResponse:
+    def __init__(self, chunks, headers=None, on_chunk=None):
+        self.headers = headers or {}
+        self.chunks = chunks
+        self.on_chunk = on_chunk
+        self.closed = False
+
+    def iter_content(self, chunk_size=0):
+        for chunk in self.chunks:
+            if self.on_chunk:
+                self.on_chunk()
+            yield chunk
+
+    def close(self):
+        self.closed = True
+
+
+def _download_args(tmp_path, abandoned):
+    part, final = tmp_path / 'e.part.mp3', tmp_path / 'e.mp3'
+    return part, final, (SLUG, EPISODE, 'https://example.com/a.mp3', part, final, MagicMock(),
+                         threading.Event(), [], abandoned)
+
+
+def test_an_abandoned_download_that_wakes_late_writes_nothing(tmp_path):
+    abandoned = threading.Event()
+    abandoned.set()
+    part, final, args = _download_args(tmp_path, abandoned)
+    response = _FakeResponse([b'late'], {'Content-Length': '4'})
+    with patch.object(streaming_jit, 'open_audio_stream', return_value=response):
+        streaming_jit._download_progressive(*args)
+    assert not part.exists() and not final.exists()
+    assert args[5].update_stream_run.call_count == 0
+    assert args[6].is_set() and response.closed
+
+
+def test_a_download_abandoned_part_way_removes_its_partial_file_and_never_renames(tmp_path):
+    abandoned = threading.Event()
+    part, final, args = _download_args(tmp_path, abandoned)
+    response = _FakeResponse([b'one', b'two', b'three'])
+    seen = []
+    response.on_chunk = lambda: (seen.append(1), abandoned.set() if len(seen) == 2 else None)
+    with patch.object(streaming_jit, 'open_audio_stream', return_value=response):
+        streaming_jit._download_progressive(*args)
+    assert not part.exists() and not final.exists()
+    assert len(seen) <= 3 and args[6].is_set() and response.closed
+
+
+def test_a_completed_download_still_renames_when_never_abandoned(tmp_path):
+    part, final, args = _download_args(tmp_path, threading.Event())
+    with patch.object(streaming_jit, 'open_audio_stream', return_value=_FakeResponse([b'ab', b'cd'])):
+        streaming_jit._download_progressive(*args)
+    assert final.read_bytes() == b'abcd' and not part.exists() and not args[7]

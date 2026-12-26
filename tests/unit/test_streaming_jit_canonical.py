@@ -1,10 +1,12 @@
 """Canonical JIT byte layout: stable HEAD/GET/Range responses while a stream runs."""
 import concurrent.futures
+import errno
 import logging
 import random
 import shutil
 import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 from werkzeug.exceptions import RequestedRangeNotSatisfiable
 
@@ -990,3 +992,115 @@ def test_a_range_past_the_end_logs_at_info_like_a_404(caplog):
 
     records = [r for r in caplog.records if '416' in r.getMessage()]
     assert records and all(r.levelno == logging.INFO for r in records)
+
+
+def test_a_stream_that_never_starts_answers_503_with_retry_after_and_frees_its_hold():
+    _live_episode(4096, _audio_bytes(4096), done=False, produced=0, lease=False)
+    set_stream_state(db, SLUG, EPISODE, 'error', error='audio download timed out')
+
+    with patch('main_app.routes.get_feed_map', return_value=_feed_map()):
+        with app.test_client() as client:
+            response = client.get(f'/episodes/{SLUG}/{EPISODE}.mp3')
+
+    assert response.status_code == 503
+    assert response.headers['Retry-After'] == '30'
+    assert streaming_jit.active_holds() == 0
+
+
+def test_a_truncated_stream_is_a_connection_reset_the_server_treats_as_a_client_disconnect():
+    exc = streaming_jit.StreamTruncated('x')
+    assert isinstance(exc, ConnectionResetError) and exc.errno == errno.ECONNRESET
+
+
+def test_a_truncated_stream_logs_one_warning_naming_the_episode(caplog):
+    _live_episode(100, _audio_bytes(100), done=False, produced=10, lease=False)
+    set_stream_state(db, SLUG, EPISODE, 'error', error='boom')
+
+    with caplog.at_level(logging.DEBUG, logger='podcast.streaming'):
+        with pytest.raises(streaming_jit.StreamTruncated):
+            list(streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE, start=0, end=99))
+
+    lines = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(lines) == 1 and lines[0].levelno == logging.WARNING
+    assert EPISODE in lines[0].getMessage() and 'stream ended early, connection dropped' in lines[0].getMessage()
+
+
+def _clock_at(now):
+    """streaming_jit's clock reading ``now`` for wall time."""
+    return patch.object(streaming_jit, 'time', SimpleNamespace(time=lambda: now, monotonic=time.monotonic,
+                                                               sleep=time.sleep))
+
+
+def _stream_state():
+    """(run state, episode status, open queue lane or None, live lease) as an observer sees them."""
+    run = db.get_stream_run(SLUG, EPISODE)
+    return (run['state'], db.get_episode(SLUG, EPISODE)['status'], _lane(),
+            streaming_jit.stream_running(SLUG, EPISODE))
+
+
+def _stranded():
+    """A processing episode with a stream row, no queue row and no live run: nothing would ever move it."""
+    state, status, lane, running = _stream_state()
+    return status == 'processing' and lane is None and not running
+
+
+def test_a_waiting_stream_keeps_its_episode_reachable_while_the_listener_is_away_and_returns():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'x' * 64)
+    db.begin_stream_run(SLUG, EPISODE, resuming=False, prior_status='discovered')
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane=LANE_STREAM)
+    db.record_stream_chunk(SLUG, EPISODE, output_seconds=30.0, ads_removed=0, ads_seconds=0.0)
+    db.upsert_stream_listener('lst', SLUG, EPISODE, read_offset=0, wanted_offset=0)
+    assert _stream_state() == ('streaming', 'processing', 'stream', False)
+
+    db.enter_stream_waiting(SLUG, EPISODE)
+    assert _stream_state() == ('waiting', 'streamed', None, False)
+    assert streaming_jit.settle_waiting_streams(db, storage) == 0
+    assert db.get_stream_run(SLUG, EPISODE)['idle_since'] is None
+
+    db.delete_stream_listener('lst')
+    now = time.time()
+    with _clock_at(now):
+        assert streaming_jit.settle_waiting_streams(db, storage) == 0
+    with _clock_at(now + 20):
+        assert streaming_jit.settle_waiting_streams(db, storage) == 0
+    assert _stream_state() == ('waiting', 'streamed', None, False)
+    assert not _stranded()
+    run = db.get_stream_run(SLUG, EPISODE)
+    assert run['idle_since'] == pytest.approx(now) and not run['retired']
+    assert streaming_jit.decide_serve(
+        db, storage, SLUG, EPISODE, db.get_podcast_by_slug(SLUG), db.get_episode_stream_state(SLUG, EPISODE),
+        relay=False, head=False, may_start=lambda: True) == streaming_jit.SERVE_HOLD
+
+    db.upsert_stream_listener('lst', SLUG, EPISODE, read_offset=0, wanted_offset=0)
+    try:
+        outcome, _ = _request(start=(False, 'queue_only'))
+        assert outcome == 'queued'
+        assert _stream_state() == ('waiting', 'streamed', 'stream', False)
+        with _clock_at(now + 30):
+            assert streaming_jit.settle_waiting_streams(db, storage) == 0
+        assert db.get_stream_run(SLUG, EPISODE)['idle_since'] is None
+    finally:
+        db.delete_stream_listener('lst')
+
+    db.begin_stream_run(SLUG, EPISODE, resuming=True, prior_status='discovered')
+    assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
+    assert not _stranded() and _stream_state()[3] is True
+
+
+def test_a_waiting_stream_nobody_returns_to_ends_on_the_normal_queue_not_stranded():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'x' * 64)
+    db.begin_stream_run(SLUG, EPISODE, resuming=False, prior_status='discovered')
+    db.enter_stream_waiting(SLUG, EPISODE)
+    now = time.time()
+    with _clock_at(now):
+        streaming_jit.settle_waiting_streams(db, storage)
+    with _clock_at(now + streaming_jit.LISTENER_ABANDON_SECONDS + 1):
+        assert streaming_jit.settle_waiting_streams(db, storage) == 1
+    assert _stream_state() == ('paused', 'streamed', None, False)
+    assert db.has_open_queue_row(SLUG, EPISODE) and not db.has_open_queue_row(SLUG, EPISODE, lane='stream')

@@ -3,6 +3,7 @@
 The preview is never published; when the stream ends the episode goes to the normal queue, which publishes the real audio.
 """
 import concurrent.futures
+import errno
 import hashlib
 import json
 import logging
@@ -53,6 +54,8 @@ LISTENER_HEARTBEAT_SECONDS = 10.0
 LISTENER_POLL_SECONDS = 1.0
 # A download that adds no bytes for this long ends the stream as an error.
 SOURCE_WAIT_SECONDS = 300
+# Before the first chunk exists the limit is this short, so a held request answers with a 503 instead of hanging.
+SOURCE_START_SECONDS = 30
 # A held response re-checks that the episode can still stream this often.
 STREAMABLE_CHECK_SECONDS = 2.0
 # The Queue page lists at most this many streams, newest first.
@@ -293,8 +296,18 @@ _DOWNLOADS: dict = {}
 _DOWNLOADS_LOCK = threading.Lock()
 
 
-class StreamTruncated(Exception):
-    """A bounded hold ended before its last promised byte: the server must drop the connection, not keep it alive."""
+class StreamTruncated(ConnectionResetError):
+    """A bounded hold ended before its last promised byte: the server must drop the connection, not keep it alive.
+
+    A reset OSError is what gunicorn closes quietly (debug log) after headers went out, without a terminating chunk.
+    """
+
+    def __init__(self, message=''):
+        super().__init__(errno.ECONNRESET, message)
+
+
+class _DownloadAbandoned(Exception):
+    """The run gave up on a download thread; the thread unwinds without touching files."""
 
 
 class RunAbandoned(Exception):
@@ -666,27 +679,72 @@ def plan_keeps(cuts, chunk_len, min_cut=MIN_CUT_SECONDS, min_keep=MIN_KEEP_SECON
 
 
 def _download_progressive(slug, episode_id, episode_url, part_path, final_path, db,
-                          done, error_holder):
-    """Stream the enclosure to ``part_path``, renaming to ``final_path`` only on success; a failure removes the partial file."""
+                          done, error_holder, abandoned=None):
+    """Stream the enclosure to ``part_path``, renaming to ``final_path`` only on success; a failure removes the partial file.
+
+    Once ``abandoned`` is set the run has given up on this thread: it writes, renames and records nothing more.
+    """
+    abandoned = abandoned if abandoned is not None else threading.Event()
+
+    def check_abandoned(_total=None):
+        if abandoned.is_set():
+            raise _DownloadAbandoned()
+
+    response = None
+    opened = None
     try:
         response = open_audio_stream(episode_url)
+        check_abandoned()
         # The host's byte size feeds the declared stream size long before the download ends.
         declared = response.headers.get('Content-Length', '')
         if declared.isdigit() and int(declared) > 0:
             db.update_stream_run(slug, episode_id, source_length=int(declared))
         started = time.monotonic()
-        with open(part_path, 'wb') as f:
+        with _DOWNLOADS_LOCK:
+            check_abandoned()
+            f = open(part_path, 'wb')
+        opened = os.fstat(f.fileno())
+        with f:
             total = stream_to_file_capped(
-                response, f, _max_download_mb() * 1024 * 1024, chunk_size=65536)
-        os.replace(part_path, final_path)
+                response, f, _max_download_mb() * 1024 * 1024, chunk_size=65536, on_chunk=check_abandoned)
+        with _DOWNLOADS_LOCK:
+            check_abandoned()
+            os.replace(part_path, final_path)
         logger.info(f"[{slug}:{episode_id}] Progressive download complete: "
                     f"{total / (1024 * 1024):.1f}MB in {time.monotonic() - started:.0f}s")
+    except _DownloadAbandoned:
+        logger.info(f"[{slug}:{episode_id}] Progressive download abandoned")
+        _unlink_if_mine(part_path, opened)
     except Exception as e:
         logger.warning(f"[{slug}:{episode_id}] Progressive download failed: {e}")
-        common.unlink_quiet(os.fspath(part_path))
+        if not abandoned.is_set():
+            common.unlink_quiet(os.fspath(part_path))
         error_holder.append(e)
     finally:
+        if response is not None and hasattr(response, 'close'):
+            try:
+                response.close()
+            except Exception:
+                pass
         done.set()
+
+
+def _unlink_if_mine(path, opened):
+    """Remove ``path`` only when it is still the file this thread opened, never a newer download's."""
+    try:
+        if opened is not None and os.path.samestat(opened, os.stat(path)):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
+def _abandon_download(slug, episode_id, original_path):
+    """Give up on the live download: its thread ends on its own timeout and writes nothing more; its partial file goes."""
+    with _DOWNLOADS_LOCK:
+        live = _DOWNLOADS.pop((slug, episode_id), None)
+        if live is not None:
+            live[2].set()
+            common.unlink_quiet(os.fspath(_part_path(original_path)))
 
 
 class _ParallelTranscriber:
@@ -773,30 +831,34 @@ def _partial_audio_ready(path, needed, not_ready=None):
 
 
 def _probe_packets_reach(path, needed):
+    """Whether ffprobe finds an audio packet at or past ``needed`` seconds; killed after FFPROBE_TIMEOUT."""
     try:
-        proc = tracked_popen(
-            ['ffprobe', '-v', 'error', '-select_streams', 'a:0',
-             '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', os.fspath(path)],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        with tracked_popen(
+                ['ffprobe', '-v', 'error', '-select_streams', 'a:0',
+                 '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', os.fspath(path)],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
+            timer = threading.Timer(FFPROBE_TIMEOUT, proc.kill)
+            timer.start()
+            try:
+                for line in proc.stdout:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        if float(line) >= needed:
+                            return True
+                    except ValueError:
+                        continue
+                return False
+            finally:
+                timer.cancel()
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                proc.wait()
     except OSError:
         return False
-    try:
-        for line in proc.stdout:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                if float(line) >= needed:
-                    return True
-            except ValueError:
-                continue
-        return False
-    finally:
-        try:
-            proc.kill()
-        except OSError:
-            pass
-        proc.wait()
 
 
 def _detect_chunk(slug, episode_id, detector, podcast_name, episode_title,
@@ -899,6 +961,7 @@ def _start_or_follow_download(storage, db, slug, episode_id, episode_url, origin
     """(done event, error list, started) for the original: follow a live download, start one, or copy local audio."""
     download_done = threading.Event()
     download_error = []
+    abandoned = threading.Event()
     if not (episode_url and not original_path.exists()):
         episode_audio = storage.get_episode_path(slug, episode_id)
         if not original_path.exists():
@@ -915,11 +978,11 @@ def _start_or_follow_download(storage, db, slug, episode_id, episode_url, origin
         part_path = _part_path(original_path)
         if part_path.exists():
             part_path.unlink()
-        _DOWNLOADS[(slug, episode_id)] = (download_done, download_error)
+        _DOWNLOADS[(slug, episode_id)] = (download_done, download_error, abandoned)
         threading.Thread(
             target=_download_progressive,
             args=(slug, episode_id, episode_url, part_path, original_path, db,
-                  download_done, download_error),
+                  download_done, download_error, abandoned),
             daemon=True,
         ).start()
     return download_done, download_error, True
@@ -1048,13 +1111,27 @@ def run_streaming_episode(db, storage, transcriber, detector,
             if not _listeners_ok(next_start):
                 raise RunWaiting()
 
+        def _watch_source(watch):
+            """Raise once the download adds no bytes for too long: SOURCE_START_SECONDS before any chunk exists, else SOURCE_WAIT_SECONDS."""
+            size, now = _file_size(_source_audio(original_path)), time.monotonic()
+            if size != watch[0]:
+                watch[:] = [size, now]
+                return
+            limit = SOURCE_START_SECONDS if _file_size(out_path) == 0 else SOURCE_WAIT_SECONDS
+            if now - watch[1] > limit:
+                # The thread may sit in its own connect or read timeout: leave it to end there and write nothing.
+                _abandon_download(slug, episode_id, original_path)
+                raise RuntimeError('audio download timed out')
+
         def _wait_for_audio(needed):
             """Block until the growing download holds ``needed`` seconds."""
+            watch = [None, time.monotonic()]
             while (not download_done.is_set()
                    and not _partial_audio_ready(_source_audio(original_path), needed, probe_memo)):
                 if download_error:
                     raise RuntimeError(f'audio download failed: {download_error[0]}')
                 check_cancel()
+                _watch_source(watch)
                 time.sleep(0.5)
             if download_error:
                 raise RuntimeError(f'audio download failed: {download_error[0]}')
@@ -1085,7 +1162,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
 
         def _next_span_ready(i):
             """True once span ``i`` is planned; False when the audio ended. Waits while a running download can still supply it."""
-            last_size, quiet_since = None, time.monotonic()
+            watch = [None, time.monotonic()]
             while True:
                 finished = download_done.is_set()
                 if download_error:
@@ -1100,11 +1177,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
                 if spans and duration_hint:
                     return False
                 check_cancel()
-                size = _file_size(source)
-                if size != last_size:
-                    last_size, quiet_since = size, time.monotonic()
-                elif time.monotonic() - quiet_since > SOURCE_WAIT_SECONDS:
-                    raise RuntimeError('audio download timed out')
+                _watch_source(watch)
                 time.sleep(0.5)
 
         trans_futs = {}
@@ -1490,6 +1563,9 @@ def stream_hold_generator(storage, db, slug, episode_id, start=0, end=None,
     try:
         reached = yield from _hold_loop(storage, db, slug, episode_id, start, end, relay, start_source, may_start)
         if end is not None and reached <= end:
+            if reached > start:
+                logger.warning(f"[{slug}:{episode_id}] stream ended early, connection dropped: "
+                               f"byte {reached} of {end + 1}")
             raise StreamTruncated(f'{slug}:{episode_id} ended at byte {reached} of {end + 1}')
     finally:
         release()
