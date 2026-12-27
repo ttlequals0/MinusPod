@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.1] - 2026-12-27
+
+### Fixed
+
+- A small backward step of the server clock, such as a time sync correction, no longer signs you out. A session cookie stamped up to 60 seconds ahead of the server clock is accepted. Contributed by mrfootoyou (#1291).
+
 ## [2.107.0] - 2026-12-25
 
 ### Added

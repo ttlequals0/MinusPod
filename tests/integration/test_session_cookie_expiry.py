@@ -2,6 +2,7 @@ from tests.app_bootstrap import bootstrap
 _test_data_dir = bootstrap('session_expiry_test_', secret_key='expiry-test-secret')
 import time
 import pytest
+from itsdangerous.timed import TimestampSigner
 from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
 from flask import session
@@ -141,7 +142,6 @@ def test_no_password_instance_keeps_a_stale_session_cookie_harmless(client, db, 
 def _pre_upgrade_cookie(hours_ago):
     """A session cookie signed hours_ago, without auth_last_used."""
     import time
-    from itsdangerous.timed import TimestampSigner
     signed_at = int(time.time() - hours_ago * 3600)
     serializer = app.session_interface.get_signing_serializer(app)
     original = TimestampSigner.get_timestamp
@@ -334,7 +334,6 @@ def test_expired_session_stream_fails_at_connect(client, db, clock):
 
 
 def _make_signed_session_cookie(monkeypatch, db, signed_at_sec, last_used_sec=None):
-    import itsdangerous.timed
     serializer = app.session_interface.get_signing_serializer(app)
     payload = {
         '_permanent': True,
@@ -344,7 +343,7 @@ def _make_signed_session_cookie(monkeypatch, db, signed_at_sec, last_used_sec=No
         'auth_last_used': signed_at_sec if last_used_sec is None else last_used_sec,
     }
     with monkeypatch.context() as m:
-        m.setattr(itsdangerous.timed.TimestampSigner, 'get_timestamp', lambda self: int(signed_at_sec))
+        m.setattr(TimestampSigner, 'get_timestamp', lambda self: int(signed_at_sec))
         return serializer.dumps(payload)
 
 
