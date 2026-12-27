@@ -3057,9 +3057,13 @@ paths:
       description: |
         Serves the episode's streamed cut file. While the run processes, the
         response grows with each finished chunk and stays open until the run
-        ends; a Range request resumes at that byte. Once the episode's normal
-        processing has published its audio, the published file is served
-        instead. Requires the Stream JIT setting.
+        ends. A request with no Range, or with `bytes=0-`, gets a 200 with no
+        Content-Length. A closed range `bytes=N-M` is served from byte N. An
+        open-ended `bytes=N-` with N above 0 gets a 206 against the run's
+        declared final size once one is stored, and a 200 from the first byte
+        before then. Once the episode's normal processing has published its
+        audio, the published file is served instead. Requires the Stream JIT
+        setting.
       operationId: streamingAudio
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -3081,6 +3085,8 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
+        '416':
+          description: The range starts at or past the declared final size. Content-Range carries that size, or `*` when none is stored
 
   /feeds/{slug}/episodes/{episode_id}/regenerate-chapters:
     post:

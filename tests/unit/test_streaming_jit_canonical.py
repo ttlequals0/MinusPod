@@ -8,6 +8,7 @@ import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
+from flask import Response
 from werkzeug.exceptions import RequestedRangeNotSatisfiable
 
 import pytest
@@ -1372,6 +1373,73 @@ def test_streaming_audio_route_head_answers_without_taking_a_hold():
     assert resp.headers['Content-Type'] == 'audio/mpeg'
     build.assert_not_called()
     reserve.assert_not_called()
+
+
+def _growing_stream_request(method, range_header, declared_size):
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'0123456789')
+    extra = {} if declared_size is None else {'declared_size': declared_size}
+    seed_stream_run(db, SLUG, EPISODE, 'streaming', **extra)
+    created = db.create_api_token('stream-route-growing')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    if range_header:
+        headers['Range'] = range_header
+    try:
+        with patch.object(streaming_jit, '_reader_can_wait', new=lambda *a, **kw: True), \
+                patch.object(streaming_jit, 'build_hold_response',
+                             return_value=Response(b'x', status=206)) as build, \
+                app.test_client() as client:
+            resp = getattr(client, method)(
+                f'/api/v1/streaming/{SLUG}/{EPISODE}/audio', headers=headers)
+    finally:
+        db.revoke_api_token(created['id'])
+    return resp, build
+
+
+def test_growing_stream_open_range_with_a_declared_size_is_a_206_from_that_byte():
+    resp, build = _growing_stream_request('get', 'bytes=40-', 100)
+    assert resp.status_code == 206
+    build.assert_called_once()
+    kwargs = build.call_args.kwargs
+    assert (kwargs['start'], kwargs['end'], kwargs['status']) == (40, 99, 206)
+    assert kwargs['headers']['Content-Range'] == 'bytes 40-99/100'
+    assert kwargs['headers']['Content-Length'] == '60'
+    assert kwargs['headers']['Accept-Ranges'] == 'bytes'
+
+
+@pytest.mark.parametrize('header', ['bytes=100-', 'bytes=500-'])
+def test_growing_stream_open_range_at_or_past_the_declared_size_is_416(header):
+    resp, build = _growing_stream_request('get', header, 100)
+    assert resp.status_code == 416
+    assert resp.headers['Content-Range'] == 'bytes */100'
+    build.assert_not_called()
+
+
+def test_growing_stream_open_range_without_a_declared_size_stays_a_200_from_zero():
+    resp, build = _growing_stream_request('get', 'bytes=40-', None)
+    kwargs = build.call_args.kwargs
+    assert (kwargs['start'], kwargs['end'], kwargs['status']) == (0, None, 200)
+    assert 'Content-Range' not in kwargs['headers']
+    assert kwargs['headers']['Accept-Ranges'] == 'bytes'
+    assert db.get_stream_run(SLUG, EPISODE).get('declared_size') is None
+
+
+@pytest.mark.parametrize('header', [None, 'bytes=0-'])
+def test_growing_stream_zero_open_range_and_no_range_stay_open_ended_200s(header):
+    resp, build = _growing_stream_request('get', header, 100)
+    kwargs = build.call_args.kwargs
+    assert (kwargs['start'], kwargs['end'], kwargs['status']) == (0, None, 200)
+    assert kwargs['headers'] == {'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store'}
+
+
+def test_growing_stream_head_with_an_open_range_returns_206_headers_without_a_hold():
+    resp, build = _growing_stream_request('head', 'bytes=40-', 100)
+    assert resp.status_code == 206
+    assert resp.headers['Content-Range'] == 'bytes 40-99/100'
+    assert resp.headers['Content-Length'] == '60'
+    build.assert_not_called()
 
 
 def test_stream_admission_block_counts_pending_stream_queue_rows():

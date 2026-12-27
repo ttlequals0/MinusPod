@@ -498,8 +498,8 @@ def parse_range_header(range_header, total):
         raise RangeNotSatisfiable() from exc
 
 
-def parse_open_range(range_header, partial_from_zero=True):
-    """(start, end, status, headers) for a response of unknown total length; end < start is not satisfiable."""
+def parse_open_range(range_header, total=None):
+    """(start, end, status, headers) for a growing response; ``total`` is the declared final size when known. end < start is not satisfiable."""
     match = _OPEN_RANGE.match((range_header or '').strip())
     if not match:
         return 0, None, 200, {}
@@ -507,11 +507,18 @@ def parse_open_range(range_header, partial_from_zero=True):
     end = int(match.group(2)) if match.group(2) else None
     if end is not None and end < start:
         raise RangeNotSatisfiable()
+    known = isinstance(total, int) and total > 0
+    if known and start >= total:
+        raise RangeNotSatisfiable()
     if end is None:
-        # HTTP forbids Content-Range without a numeric last-pos; serve from byte 0.
-        return 0, None, 200, {}
+        if start == 0 or not known:
+            # Without a known total there is no valid Content-Range for an open end; serve from byte 0.
+            return 0, None, 200, {}
+        end = total - 1
+    elif known:
+        end = min(end, total - 1)
     headers = {
-        'Content-Range': f'bytes {start}-{end}/*',
+        'Content-Range': f'bytes {start}-{end}/{total if known else "*"}',
         'Content-Length': str(end - start + 1),
     }
     return start, end, 206, headers

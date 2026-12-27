@@ -73,11 +73,15 @@ def streaming_audio_route(slug: str, episode_id: str):
         else:
             start, end, status, headers = 0, size - 1, 200, {'Content-Length': str(size)}
     else:
+        # Only a size already stored on the run is trusted; this read-only route never persists one.
+        total = None
+        if range_header and isinstance(run.get('declared_size'), int) and run['declared_size'] > 0:
+            total = streaming_jit.canonical_identity(
+                storage, db, slug, episode_id, persist=False)['declared_size']
         try:
-            start, end, status, headers = streaming_jit.parse_open_range(
-                range_header, partial_from_zero=False)
+            start, end, status, headers = streaming_jit.parse_open_range(range_header, total=total)
         except streaming_jit.RangeNotSatisfiable:
-            return Response('', status=416, headers={'Content-Range': 'bytes */*'})
+            return Response('', status=416, headers={'Content-Range': f'bytes */{total or "*"}'})
     headers['Accept-Ranges'] = 'bytes'
     headers['Cache-Control'] = 'no-store'
     if request.method == 'HEAD':  # a probe must not take a hold slot or register a listener

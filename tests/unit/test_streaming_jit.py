@@ -703,13 +703,27 @@ def test_parse_open_range_matches_both_stream_routes():
     assert streaming_jit.parse_open_range(None) == (0, None, 200, {})
     assert streaming_jit.parse_open_range('bytes=0-') == (0, None, 200, {})
     assert streaming_jit.parse_open_range('bytes=5-') == (0, None, 200, {})
-    assert streaming_jit.parse_open_range('bytes=0-', partial_from_zero=False) == (0, None, 200, {})
     assert streaming_jit.parse_open_range('bytes=5-9') == (
         5, 9, 206, {'Content-Range': 'bytes 5-9/*', 'Content-Length': '5'})
     assert streaming_jit.parse_open_range('BYTES=5-9') == (
         5, 9, 206, {'Content-Range': 'bytes 5-9/*', 'Content-Length': '5'})
     with pytest.raises(streaming_jit.RangeNotSatisfiable):
         streaming_jit.parse_open_range('bytes=9-5')
+
+
+def test_parse_open_range_with_a_known_total():
+    assert streaming_jit.parse_open_range(None, total=100) == (0, None, 200, {})
+    assert streaming_jit.parse_open_range('bytes=0-', total=100) == (0, None, 200, {})
+    assert streaming_jit.parse_open_range('bytes=40-', total=100) == (
+        40, 99, 206, {'Content-Range': 'bytes 40-99/100', 'Content-Length': '60'})
+    assert streaming_jit.parse_open_range('bytes=40-60', total=100) == (
+        40, 60, 206, {'Content-Range': 'bytes 40-60/100', 'Content-Length': '21'})
+    assert streaming_jit.parse_open_range('bytes=40-500', total=100) == (
+        40, 99, 206, {'Content-Range': 'bytes 40-99/100', 'Content-Length': '60'})
+    for header in ('bytes=100-', 'bytes=150-'):
+        with pytest.raises(streaming_jit.RangeNotSatisfiable):
+            streaming_jit.parse_open_range(header, total=100)
+    assert streaming_jit.parse_open_range('bytes=40-', total=None) == (0, None, 200, {})
 
 
 def test_list_streams_filters_and_caps_to_the_newest(temp_db):
