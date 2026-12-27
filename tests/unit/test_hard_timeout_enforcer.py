@@ -16,6 +16,7 @@ bootstrap('hard_timeout_enforcer_')
 
 import processing_timeouts
 import run_context
+from api import get_status_service
 from cancel import ProcessingCancelled, ProcessingOwnershipLost, _check_cancel, request_cancellation
 from main_app import background, hard_timeout, processing
 from main_app.pipeline import finalize
@@ -44,6 +45,9 @@ def db():
     handle.create_podcast(SLUG, 'https://example.com/feed.xml', 'Enforcer')
     ProcessingQueue().clear_all()
     yield handle
+    for job in get_status_service().get_status().jobs:  # the stand-in bodies never complete their jobs
+        if job.slug == SLUG:
+            get_status_service().clear_if_matches(job.slug, job.episode_id)
     ProcessingQueue().clear_all()
     handle.delete_podcast(SLUG)
     handle.get_connection().execute("DELETE FROM auto_process_queue")

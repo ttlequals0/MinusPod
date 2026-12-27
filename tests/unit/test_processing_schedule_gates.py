@@ -8,6 +8,7 @@ import pytest
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('schedule_gates_test_')
+from api import get_status_service
 from main_app import db
 from main_app.pipeline.admission import admission_explanation
 from main_app.processing import start_background_processing
@@ -33,6 +34,9 @@ def clock(monkeypatch):
     set_processing_paused(False, db)
     ProcessingQueue().clear_all()
     yield now
+    for job in get_status_service().get_status().jobs:  # a patched thread never completes its job
+        if job.slug == SLUG:
+            get_status_service().clear_if_matches(job.slug, job.episode_id)
     ps.save_processing_schedule(db, enabled=False)
     ProcessingQueue().clear_all()
     db.delete_podcast(SLUG)
