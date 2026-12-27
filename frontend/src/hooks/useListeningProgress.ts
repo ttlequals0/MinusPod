@@ -32,9 +32,15 @@ const SAVED_HERE_LIMIT = 50;
 export const savedHere = new Map<string, Resumable>();
 
 export function rememberSaved(key: string, entry: Resumable): void {
+  const prev = savedHere.get(key);
+  if (prev && entry.changedAt < prev.changedAt) return;
   savedHere.delete(key);
   savedHere.set(key, entry);
   if (savedHere.size > SAVED_HERE_LIMIT) savedHere.delete(savedHere.keys().next().value as string);
+}
+
+export function clearSavedListening(): void {
+  savedHere.clear();
 }
 
 // randomUUID needs a secure context, so plain HTTP installs fall back to a random hex id.
@@ -71,6 +77,8 @@ export function useListeningProgress(
   const storedRef = useRef(stored);
   const startedRef = useRef(false);
   const appliedAtRef = useRef<number | null>(null);
+  const lastSavedRef = useRef<{ position: number; played: boolean } | null>(null);
+  const saveSeqRef = useRef(0);
   const key = slug && episodeId ? `${slug}/${episodeId}` : null;
   const initialEntry = !IS_DEMO && key ? pickEntry(key, stored) : null;
   const [state, setState] = useState<{ key: string | null; resumedAt: number; stale: boolean; played: boolean }>(() => ({
@@ -96,12 +104,21 @@ export function useListeningProgress(
           setState({ key, resumedAt: at, stale: Boolean(entry?.stale), played: false });
           return;
         }
+        if (entry?.played || at === 0) {
+          audio.currentTime = 0;
+          setState({ key, resumedAt: 0, stale: false, played: Boolean(entry?.played) });
+          return;
+        }
       }
     }
     setState((prev) => {
       const played = Boolean(entry?.played);
-      if (prev.key === key && prev.played === played) return prev;
-      return { key, resumedAt: prev.key === key ? prev.resumedAt : 0, stale: prev.key === key ? prev.stale : false, played };
+      const at = resumePosition(entry, audio && Number.isFinite(audio.duration) ? audio.duration : 0);
+      const clearResume = !startedRef.current && (played || at === 0);
+      const nextResumedAt = prev.key === key && !clearResume ? prev.resumedAt : 0;
+      const nextStale = prev.key === key && !clearResume ? prev.stale : false;
+      if (prev.key === key && prev.played === played && prev.resumedAt === nextResumedAt && prev.stale === nextStale) return prev;
+      return { key, resumedAt: nextResumedAt, stale: nextStale, played };
     });
   }, [audioRef, key, stored]);
 
@@ -109,9 +126,10 @@ export function useListeningProgress(
     const audio = audioRef.current;
     startedRef.current = false;
     appliedAtRef.current = null;
+    lastSavedRef.current = null;
+    saveSeqRef.current += 1;
     if (IS_DEMO || !audio || !slug || !episodeId || !key) return;
     let resumed = false;
-    let lastSaved: { position: number; played: boolean } | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
 
     const resume = () => {
@@ -132,9 +150,10 @@ export function useListeningProgress(
     const save = (keepalive: boolean, played = audio.ended) => {
       if (!startedRef.current) return;
       const position = audio.currentTime;
-      const finalPlayed = played || Boolean(lastSaved?.played && audio.ended);
-      if (lastSaved && lastSaved.position === position && lastSaved.played === finalPlayed) return;
-      lastSaved = { position, played: finalPlayed };
+      const finalPlayed = played || Boolean(lastSavedRef.current?.played && audio.ended);
+      if (lastSavedRef.current && lastSavedRef.current.position === position && lastSavedRef.current.played === finalPlayed) return;
+      lastSavedRef.current = { position, played: finalPlayed };
+      const seq = ++saveSeqRef.current;
       const now = Date.now();
       const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : undefined;
       syncListening({
@@ -151,15 +170,15 @@ export function useListeningProgress(
           stale: false,
           changedAt: response.serverTime,
         });
-      }).catch(() => { lastSaved = null; });
+      }).catch(() => {
+        if (saveSeqRef.current === seq) lastSavedRef.current = null;
+      });
     };
 
     const stopTimer = () => { clearInterval(timer); timer = undefined; };
     const onPlay = () => {
       startedRef.current = true;
-      setState((prev) => (prev.key === key && (prev.resumedAt > 0 || prev.played)
-        ? { ...prev, played: false }
-        : prev));
+      setState((prev) => (prev.key === key && prev.played ? { ...prev, played: false } : prev));
       stopTimer();
       timer = setInterval(() => save(false, false), SAVE_INTERVAL_MS);
     };
@@ -198,6 +217,8 @@ export function useListeningProgress(
     if (audio) audio.currentTime = 0;
     setState({ key, resumedAt: 0, stale: false, played: false });
     if (IS_DEMO || !slug || !episodeId || !key) return;
+    lastSavedRef.current = { position: 0, played: false };
+    const seq = ++saveSeqRef.current;
     const now = Date.now();
     const duration = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : undefined;
     syncListening({
@@ -214,7 +235,9 @@ export function useListeningProgress(
         stale: false,
         changedAt: response.serverTime,
       });
-    }).catch(() => undefined);
+    }).catch(() => {
+      if (saveSeqRef.current === seq) lastSavedRef.current = null;
+    });
   }, [audioRef, slug, episodeId, key]);
 
   const active = !IS_DEMO && state.key === key;

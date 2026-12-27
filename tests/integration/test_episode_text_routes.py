@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 from werkzeug.security import generate_password_hash
 
+import config
 from api import get_database
 
 SLUG = 'text-routes-slug'
@@ -47,9 +48,18 @@ def test_chapters_body_points_images_at_the_api_route_without_a_key(app_client, 
     assert 'key=' not in r.get_data(as_text=True)
 
 
+def test_chapters_respect_url_prefix(app_client, seeded, monkeypatch):
+    monkeypatch.setattr(config, 'URL_PREFIX', '/minuspod')
+    r = app_client.get(f'{URL}/chapters')
+    assert r.status_code == 200
+    body = json.loads(r.data)
+    assert body['chapters'][0]['img'] == f'/minuspod{URL}/chapter-images/{IMAGE}'
+
+
 def test_chapters_download_flag_sets_an_attachment_name(app_client, seeded):
     r = app_client.get(f'{URL}/chapters?download=1')
-    assert r.headers['Content-Disposition'] == 'attachment; filename=Episode_42_Hello_World-chapters.json'
+    assert r.headers['Content-Disposition'] == 'attachment; filename="Episode_42_Hello_World-chapters.json"'
+    assert r.headers['X-Content-Type-Options'] == 'nosniff'
     assert 'Content-Disposition' not in app_client.get(f'{URL}/chapters').headers
 
 
@@ -67,7 +77,8 @@ def test_vtt_serves_text(app_client, seeded):
 
 def test_vtt_download_flag_sets_an_attachment_name(app_client, seeded):
     r = app_client.get(f'{URL}/transcript.vtt?download=1')
-    assert r.headers['Content-Disposition'] == 'attachment; filename=Episode_42_Hello_World-transcript.vtt'
+    assert r.headers['Content-Disposition'] == 'attachment; filename="Episode_42_Hello_World-transcript.vtt"'
+    assert r.headers['X-Content-Type-Options'] == 'nosniff'
 
 
 def test_vtt_404_when_absent(app_client, seeded):

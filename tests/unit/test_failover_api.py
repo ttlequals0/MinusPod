@@ -237,3 +237,29 @@ def test_run_stats_expose_failover_usage():
                                                           'whisper': True}})
     assert out['failover'] == {'llm': ['llm-a', 'llm-b'], 'whisper': True}
     assert 'failover' not in run_stats_to_api({'mode': 'auto'})
+
+
+@pytest.mark.parametrize('path', [
+    '/api/v1/settings/providers/openai/test-connection',
+    '/api/v1/settings/providers/secondary/test-connection',
+    '/api/v1/settings/providers/failover/test-connection',
+    '/api/v1/settings/providers/failover-whisper/test-connection',
+])
+@pytest.mark.parametrize('payload', [[1], 'foo', True])
+def test_provider_connection_tests_reject_non_object_json(app_client, hdr, path, payload):
+    r = app_client.post(path, json=payload, headers=hdr)
+    assert r.status_code == 400
+
+
+def test_provider_test_ignores_seeded_default_openai_base_url(app_client, hdr, monkeypatch):
+    db = api.get_database()
+    monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
+    db.set_setting('openai_api_key', 'sk-test-secret', is_default=False)
+    db.set_setting('openai_base_url', 'http://localhost:8000/v1', is_default=True)
+    try:
+        r = app_client.post('/api/v1/settings/providers/openai/test', headers=hdr)
+        assert r.status_code == 200
+        assert r.get_json() == {'ok': False, 'error': 'base URL not configured'}
+    finally:
+        db.clear_setting('openai_api_key')
+        db.clear_setting('openai_base_url')

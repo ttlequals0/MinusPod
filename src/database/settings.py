@@ -949,7 +949,8 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('abs_enforce_episode_limit', 'false', _one_of('true', 'false')),
            ('abs_remove_on_delete', 'false', _one_of('true', 'false')),
            ('abs_address', 'local', _one_of('local', 'remote')))},
-    **{key: SettingSpec(resettable=False, run_state=True) for key in ('listening_seq', 'listening_library_id')},
+    **{key: SettingSpec(resettable=False, run_state=True) for key in (
+        'listening_seq', 'listening_library_id', 'system_jobs_state')},
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
         'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts')},
     'parakeet_cpu_workers': SettingSpec(

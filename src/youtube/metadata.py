@@ -2,10 +2,12 @@
 import json
 import logging
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
+import system_jobs
 from database.episodes import PodcastNotFoundError
 from utils.text import bound_description
 from utils.time import epoch_to_iso, utc_now, utc_now_iso
@@ -19,9 +21,11 @@ logger = logging.getLogger(__name__)
 METADATA_TIMEOUT_S = 180
 BATCH = 10
 IDLE_INTERVAL = timedelta(minutes=10)
+_lock = threading.Lock()
 _next_run = None
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='yt-metadata')
 _future = None
+_running = False
 MAX_MISSES = 3
 _misses: dict[str, int] = {}
 
@@ -73,54 +77,82 @@ def fetch_info(video_ids: list[str], lang: str | None = None) -> dict[str, dict]
 
 
 def backfill_tick(db, *, force=False):
-    """Start a background batch that fills missing descriptions and publish times, no download; force skips the idle wait."""
-    global _future
+    """Fill missing descriptions and publish times; force runs synchronously and skips the idle wait."""
+    global _future, _running
     if not yt_settings.enabled(db):
         return
-    if (_future is not None and not _future.done()) or (not force and _next_run is not None and utc_now() < _next_run):
-        return
-    _future = _executor.submit(_run_batch, db)
+    with _lock:
+        if _running or (_future is not None and not _future.done()):
+            return
+        if not force and _next_run is not None and utc_now() < _next_run:
+            return
+        if not force:
+            _future = _executor.submit(_run_batch, db)
+            return
+        _running = True
+    try:
+        _run_batch(db, raise_on_error=True)
+    finally:
+        with _lock:
+            _running = False
 
 
-def _run_batch(db):
+def _run_batch(db, *, raise_on_error: bool = False):
     global _next_run
     ok = False
+    first_error = None
+    filled = 0
+    row_count = 0
     try:
         rows = db.get_youtube_episodes_missing_metadata(BATCH)
-        ok = bool(rows)
+        row_count = len(rows)
         if rows:
             wanted = [(row, video_id_of(row), ytdlp.feed_lang(db, row.get('language_override'))) for row in rows]
-            try:
-                # One call per language: `lang` applies to the whole yt-dlp call.
-                infos = {}
-                for lang in dict.fromkeys(lang for _, _, lang in wanted):
-                    ids = [vid for _, vid, row_lang in wanted if vid and row_lang == lang]
-                    if ids:
-                        infos.update(fetch_info(ids, lang=lang))
-            except download.DownloadError as exc:
-                ok = False
-                logger.warning(f"YouTube metadata backfill failed: {exc}")
-                if exc.needs_update:
-                    ytdlp.update_after_failure(db, logger)
-                for row, vid, _ in wanted:
-                    if vid and _give_up(vid):
-                        _stamp(db, row)
-        if ok:
-            filled = 0
+            infos = {}
+            failed_langs = set()
+            # One call per language: `lang` applies to the whole yt-dlp call.
+            for lang in dict.fromkeys(lang for _, _, lang in wanted):
+                ids = [vid for _, vid, row_lang in wanted if vid and row_lang == lang]
+                if not ids:
+                    continue
+                try:
+                    infos.update(fetch_info(ids, lang=lang))
+                except download.DownloadError as exc:
+                    failed_langs.add(lang)
+                    if first_error is None:
+                        first_error = exc
+                    logger.warning(f"YouTube metadata backfill failed: {exc}")
+                    if exc.needs_update:
+                        ytdlp.update_after_failure(db, logger)
             for row, vid, lang in wanted:
-                if vid and vid not in infos and not _give_up(vid):
+                if vid and vid not in infos:
+                    if _give_up(vid):
+                        _stamp(db, row)
+                    continue
+                if lang in failed_langs and not vid:
                     continue
                 fields = fill_fields(row, infos.get(vid, {}), replace_title=bool(lang))
                 if fields.get('description'):
                     filled += 1
                 _stamp(db, row, **fields)
-            logger.info(f"YouTube metadata backfill: filled {filled} of {len(rows)} episode(s)")
-    except Exception:
+            ok = not failed_langs
+            if infos or not failed_langs:
+                logger.info(f"YouTube metadata backfill: filled {filled} of {len(rows)} episode(s)")
+    except Exception as exc:
         ok = False
+        first_error = exc
         logger.exception("YouTube metadata backfill failed")
     finally:
         db.clear_leaked_transaction(logger, 'youtube metadata backfill')
-    _next_run = None if ok else utc_now() + IDLE_INTERVAL
+    with _lock:
+        _next_run = None if ok else utc_now() + IDLE_INTERVAL
+    if first_error is not None:
+        system_jobs.record_run('youtube_metadata_backfill', False, f'{type(first_error).__name__}: {first_error}')
+        if raise_on_error:
+            raise first_error
+    else:
+        detail = f'filled {filled} of {row_count}' if row_count else None
+        system_jobs.record_run('youtube_metadata_backfill', True, detail)
 
 
 def _stamp(db, row, **fields):
@@ -132,8 +164,10 @@ def _stamp(db, row, **fields):
 
 def _give_up(vid) -> bool:
     """Count a miss for a video yt-dlp returned nothing for; True once it reaches MAX_MISSES."""
-    _misses[vid] = _misses.get(vid, 0) + 1
-    if _misses[vid] < MAX_MISSES:
-        return False
-    logger.info(f"YouTube metadata backfill: stamping a video with no metadata after {_misses.pop(vid)} misses")
+    with _lock:
+        _misses[vid] = _misses.get(vid, 0) + 1
+        if _misses[vid] < MAX_MISSES:
+            return False
+        misses = _misses.pop(vid)
+    logger.info(f"YouTube metadata backfill: stamping a video with no metadata after {misses} misses")
     return True

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DataManagementSection from './DataManagementSection';
+import { rememberSaved, savedHere } from '../../hooks/useListeningProgress';
 
 const mockDownloadBackup = vi.fn();
 const mockExportOpml = vi.fn();
@@ -147,12 +148,14 @@ describe('DataManagementSection listening progress reset', () => {
   });
 
   it('confirms before clearing listening progress and reports the cleared count', async () => {
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, changedAt: 10 });
     renderSection();
     await userEvent.click(screen.getByRole('button', { name: 'Clear listening progress' }));
     expect(mockClearListening).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Clear listening progress' }));
     await waitFor(() => expect(mockClearListening).toHaveBeenCalledOnce());
+    expect(savedHere.size).toBe(0);
     expect((await screen.findByRole('status')).textContent).toContain('Cleared 4 listening entries.');
   });
 });

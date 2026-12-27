@@ -924,3 +924,71 @@ def test_an_emoji_in_an_item_id_is_stored(db):
 def test_a_value_with_a_lone_surrogate_cannot_be_encoded(bad):
     with pytest.raises(ValueError, match='value cannot be encoded as JSON'):
         validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': {'items': [shared(value=bad)]}})
+
+
+def test_overflow_numbers_and_64bit_limits_are_rejected():
+    huge_float = 10 ** 309
+    over_int64 = (1 << 63)
+    for body in (
+        {'progress': [item(0, positionSeconds=huge_float)]},
+        {'progress': [item(0, durationSeconds=huge_float)]},
+        {'clientTime': over_int64},
+        {'since': over_int64},
+        {'progress': [item(0, changedAt=over_int64)]},
+        {'progress': [item(0, processedVersion=over_int64)]},
+        {'statistics': {'cursor': over_int64}},
+        {'items': {'cursor': over_int64}},
+    ):
+        with pytest.raises(ValueError):
+            validate_request({'deviceId': 'd', 'clientTime': NOW, **body})
+
+
+def test_listening_totals_stay_synced_and_reseed_on_upgrade(db, tmp_path):
+    conn = db.get_connection()
+    sync(db, items=batch(0, shared(ident='a', value='abc'), shared(ident='b', value='defgh')),
+         statistics=stats(0, day(listened=10)))
+    assert db.listening_item_totals(conn) == (2, 12, 2)
+    assert db.listening_statistics_count(conn) == 1
+    sync(db, items=batch(0, shared(ident='a', value=None, at=NOW + 1)))
+    assert db.listening_item_totals(conn) == (1, 7, 2)
+    conn.execute("DROP TRIGGER listening_totals_items_insert")
+    conn.execute("DELETE FROM listening_totals")
+    conn.commit()
+    Database._instance = None  # type: ignore[attr-defined]
+    upgraded = Database(data_dir=str(db.data_dir))
+    assert upgraded.listening_item_totals(upgraded.get_connection()) == (1, 7, 2)
+    assert upgraded.listening_statistics_count(upgraded.get_connection()) == 1
+
+
+def test_listening_export_omits_unset_up_next(db):
+    sync(db, progress=[item(0, position=30.0)])
+    exported = db.listening_export()
+    assert 'upNext' not in exported
+
+
+def test_identical_ties_do_not_burn_sequence_numbers(db):
+    first = sync(db, progress=[item(0, position=30.0)], up_next={'changedAt': NOW, 'items': [ep(0)]},
+                 statistics=stats(0, day(listened=10)))
+    seq_after_first = db.listening_seq(db.get_connection())
+    sync(db, progress=[item(0, position=30.0)], up_next={'changedAt': NOW, 'items': [ep(0)]},
+         statistics=stats(0, day(listened=10)))
+    assert db.listening_seq(db.get_connection()) == seq_after_first
+    assert first['cursor'] == seq_after_first
+
+
+def test_delete_episode_rows_cleans_listening_progress_and_up_next(db):
+    class _NoopStorage:
+        def cleanup_episode_files(self, *_args):
+            pass
+
+        def remove_episode_artwork(self, *_args):
+            pass
+
+    target = ep(0)
+    sync(db, progress=[item(0, position=42.0)], up_next={'changedAt': NOW + 5000, 'items': [target]})
+    before_state = db.listening_up_next_state(db.get_connection())
+    db.delete_episode_rows(target['slug'], [target['episodeId']], _NoopStorage())
+    assert db.get_listening_progress(target['slug'], target['episodeId']) is None
+    assert db.get_listening_up_next()['items'] == []
+    after_state = db.listening_up_next_state(db.get_connection())
+    assert after_state['changedAt'] > before_state['changedAt']

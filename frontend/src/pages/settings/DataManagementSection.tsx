@@ -11,6 +11,7 @@ import { useCulvertActive } from '../../hooks/useCulvertSettings';
 import AddressSelect from '../../components/AddressSelect';
 import { exportOpml, downloadBackup } from '../../api/settings';
 import { clearListening } from '../../api/listening';
+import { clearSavedListening } from '../../hooks/useListeningProgress';
 import { getErrorMessage } from '../../api/client';
 import { useTransientState } from '../../hooks/useTransientState';
 import { BYTES_PER_MB, formatStorage } from './settingsUtils';
@@ -55,6 +56,7 @@ function DataManagementSection({
     mutationFn: () => clearListening(),
     onMutate: () => setClearListeningError(null),
     onSuccess: ({ cleared }) => {
+      clearSavedListening();
       setClearListeningResult(cleared);
       setConfirmClearListening(false);
       queryClient.invalidateQueries({ queryKey: ['episode'] });
@@ -257,7 +259,7 @@ function DataManagementSection({
         )}
         {clearListeningResult !== null && (
           <span role="status" className="text-sm text-muted-foreground">
-            Cleared {clearListeningResult === 1 ? '1 listening entry' : `${clearListeningResult} listening entries`}.
+            Cleared {plural(clearListeningResult, 'listening entry', 'listening entries')}.
           </span>
         )}
       </div>

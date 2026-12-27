@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useWhatsNew } from './useWhatsNew';
-import { getUiPrefs, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
+import { getUiPrefs, markUiPrefsHydrated, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
 
 const mockStatus = vi.fn();
 const mockSettings = vi.fn();
@@ -24,6 +24,7 @@ function wrapper({ children }: { children: ReactNode }) {
 beforeEach(() => {
   localStorage.clear();
   reloadUiPrefsFromStorage();
+  markUiPrefsHydrated();
   vi.clearAllMocks();
   mockStatus.mockResolvedValue({ version: '2.101.17' });
   mockSettings.mockResolvedValue({ whatsNewOnUpgrade: { value: true, isDefault: true } });
@@ -92,5 +93,16 @@ describe('useWhatsNew', () => {
     setUiPref('whatsNewSeenVersion', '2.101.14');
     renderHook(() => useWhatsNew(false), { wrapper });
     expect(mockStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits until server preferences hydrate before opening or recording seen version', async () => {
+    localStorage.clear();
+    reloadUiPrefsFromStorage();
+    const { result } = renderHook(() => useWhatsNew(true), { wrapper });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(result.current.open).toBe(false);
+    expect(mockStatus).not.toHaveBeenCalled();
+    act(() => markUiPrefsHydrated());
+    await waitFor(() => expect(result.current.open).toBe(true));
   });
 });

@@ -20,6 +20,8 @@ export interface RuntimeConfigDocument {
     upNext?: { items?: unknown[] } | null;
     statistics?: unknown[];
     items?: unknown[];
+    libraryId?: string | null;
+    omitted?: string[];
   };
 }
 

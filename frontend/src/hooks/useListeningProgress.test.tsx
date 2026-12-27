@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { useRef } from 'react';
 import type { ListeningProgress } from '../api/types';
-import { DEVICE_ID_KEY, getDeviceId, rememberSaved, resumePosition, SAVE_INTERVAL_MS, savedHere, useListeningProgress } from './useListeningProgress';
+import { clearSavedListening, DEVICE_ID_KEY, getDeviceId, rememberSaved, resumePosition, SAVE_INTERVAL_MS, savedHere, useListeningProgress } from './useListeningProgress';
 
 const { mockSync, demo } = vi.hoisted(() => ({ mockSync: vi.fn(), demo: { on: false } }));
 vi.mock('../api/listening', () => ({
@@ -273,5 +273,75 @@ describe('useListeningProgress', () => {
     play(audio);
     pause(audio);
     expect(mockSync).not.toHaveBeenCalled();
+  });
+
+  it('clears savedHere and ignores older out-of-order rememberSaved entries', () => {
+    rememberSaved('feed/ep', { positionSeconds: 120, durationSeconds: 600, played: false, changedAt: 200 });
+    rememberSaved('feed/ep', { positionSeconds: 50, durationSeconds: 600, played: false, changedAt: 100 });
+    expect(savedHere.get('feed/ep')?.positionSeconds).toBe(120);
+    clearSavedListening();
+    expect(savedHere.size).toBe(0);
+  });
+
+  it('clears resumedAt and resets currentTime when remote stored marks the episode played before playback starts', async () => {
+    const audio = makeAudio();
+    let latest: ReturnType<typeof useListeningProgress> | null = null;
+    const { rerender } = render(
+      <Harness audio={audio} stored={entry({ positionSeconds: 185, stale: true, changedAt: 10 })} onState={(s) => { latest = s; }} />,
+    );
+    await flush();
+    expect(time).toBe(185);
+    expect(latest).toMatchObject({ resumedAt: 185, stale: true, played: false });
+    rerender(
+      <Harness audio={audio} stored={entry({ positionSeconds: 600, played: true, changedAt: 20 })} onState={(s) => { latest = s; }} />,
+    );
+    await flush();
+    expect(time).toBe(0);
+    expect(latest).toMatchObject({ resumedAt: 0, stale: false, played: true });
+  });
+
+  it('does not fire a redundant save on unmount after resetPosition', async () => {
+    const audio = makeAudio();
+    let latest: ReturnType<typeof useListeningProgress> | null = null;
+    const { unmount } = render(
+      <Harness audio={audio} stored={entry({ positionSeconds: 120 })} onState={(s) => { latest = s; }} />,
+    );
+    await flush();
+    play(audio);
+    act(() => { latest!.resetPosition(); });
+    await flush();
+    expect(mockSync).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(mockSync).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps resumedAt visible during playback and clears played on play', async () => {
+    const audio = makeAudio();
+    let latest: ReturnType<typeof useListeningProgress> | null = null;
+    render(<Harness audio={audio} stored={entry({ positionSeconds: 120 })} onState={(s) => { latest = s; }} />);
+    await flush();
+    expect(latest).toMatchObject({ resumedAt: 120, played: false });
+    play(audio);
+    expect(latest).toMatchObject({ resumedAt: 120, played: false });
+  });
+
+  it('ignores an older failed save catch after a newer save succeeds', async () => {
+    let rejectFirst!: (err: Error) => void;
+    mockSync
+      .mockImplementationOnce(() => new Promise((_res, rej) => { rejectFirst = rej; }))
+      .mockResolvedValueOnce({ cursor: 1, serverTime: 50, skipped: [] });
+    const audio = makeAudio();
+    const { unmount } = render(<Harness audio={audio} />);
+    await flush();
+    play(audio);
+    time = 30;
+    pause(audio);
+    time = 60;
+    pause(audio);
+    await flush();
+    rejectFirst(new Error('timeout'));
+    await flush();
+    unmount();
+    expect(mockSync).toHaveBeenCalledTimes(2);
   });
 });

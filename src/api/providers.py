@@ -290,6 +290,7 @@ def rotate_master_passphrase():
 
 
 @api.route('/settings/providers/<provider>/test', methods=['POST'])
+@limiter.limit('10 per minute')
 def test_provider(provider):
     if provider not in _PROVIDERS:
         return error_response('unknown provider', 404)
@@ -300,7 +301,7 @@ def test_provider(provider):
         return json_response({'ok': False, 'error': 'no key configured'}, 200)
 
     if provider in (PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE):
-        base = (db.get_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
+        base = (db.get_customized_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
                 if cfg['base_url'] else None)
         if provider == PROVIDER_SYSTEMONE_COMPATIBLE:
             if not base:
@@ -316,7 +317,7 @@ def test_provider(provider):
     if provider in _FIXED_PROVIDER_PROBES:
         url, headers = _fixed_probe_request(provider, api_key)
     else:
-        base = db.get_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
+        base = db.get_customized_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         if not base:
             return json_response({'ok': False, 'error': 'base URL not configured'}, 200)
         try:
@@ -442,7 +443,18 @@ def _probe_models_for_base(provider, base, saved_key, gate_base):
     return json_response(_probe_models_endpoint(norm, api_key), 200)
 
 
+def _json_object_body():
+    """Parse an optional JSON object body; reject non-object JSON values."""
+    raw = request.get_json(silent=True)
+    if raw is None:
+        return {}, None
+    if not isinstance(raw, dict):
+        return None, error_response('Body must be a JSON object', 400)
+    return raw, None
+
+
 @api.route('/settings/providers/<provider>/test-connection', methods=['POST'])
+@limiter.limit('10 per minute')
 def test_provider_connection(provider):
     """End-to-end probe of a configured external endpoint (#544).
 
@@ -455,7 +467,9 @@ def test_provider_connection(provider):
     if provider not in _CONNECTION_TEST_PROVIDERS:
         return error_response('unknown provider', 404)
 
-    body = request.get_json(silent=True) or {}
+    body, err = _json_object_body()
+    if err:
+        return err
 
     if provider in _FIXED_PROVIDER_PROBES:
         # Fixed public endpoint: nothing configurable to accept from the
@@ -474,7 +488,7 @@ def test_provider_connection(provider):
     if provider == PROVIDER_SYSTEMONE_COMPATIBLE:
         db = Database()
         cfg = _PROVIDERS[provider]
-        saved_base = db.get_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
+        saved_base = db.get_customized_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         base = body['baseUrl'] if 'baseUrl' in body else saved_base
         if not isinstance(base, str) or not base.strip():
             return json_response({'ok': False, 'reachable': False,
@@ -518,6 +532,7 @@ _SECONDARY_PROVIDER_TYPES = (
 
 
 @api.route('/settings/providers/secondary/test-connection', methods=['POST'])
+@limiter.limit('10 per minute')
 def test_secondary_provider_connection():
     """End-to-end probe of the optional secondary provider slot.
 
@@ -530,21 +545,28 @@ def test_secondary_provider_connection():
     key travels only when the requested type matches the saved type and the tested URL is
     the explicitly saved one.
     """
+    body, err = _json_object_body()
+    if err:
+        return err
     db = Database()
     return _llm_slot_connection_test(
         db.get_setting('secondary_provider'), db.get_customized_setting('secondary_provider_base_url') or '',
-        get_effective_secondary_provider_api_key, request.get_json(silent=True) or {},
+        get_effective_secondary_provider_api_key, body,
         'Configure a secondary provider type first.')
 
 
 @api.route('/settings/providers/failover/test-connection', methods=['POST'])
+@limiter.limit('10 per minute')
 def test_failover_provider_connection():
     """End-to-end probe of the shared LLM failover slot (#806); mirrors
     /settings/providers/secondary/test-connection against failover_llm_* settings."""
+    body, err = _json_object_body()
+    if err:
+        return err
     return _llm_slot_connection_test(
         failover.failover_llm_config()['provider'],
         Database().get_customized_setting('failover_llm_base_url') or '',
-        get_effective_failover_llm_api_key, request.get_json(silent=True) or {},
+        get_effective_failover_llm_api_key, body,
         'Configure a failover provider type first.', allow_systemone=False)
 
 
@@ -602,8 +624,11 @@ def _llm_slot_connection_test(saved_type, gate_base: str, saved_key_fn, body: di
 
 
 @api.route('/settings/providers/failover-whisper/test-connection', methods=['POST'])
+@limiter.limit('10 per minute')
 def test_failover_whisper_connection():
     """End-to-end probe of the whisper failover slot (#806); same contract as the
     primary whisper route, reading saved values via _get_failover_whisper_settings."""
-    body = request.get_json(silent=True) or {}
+    body, err = _json_object_body()
+    if err:
+        return err
     return _whisper_connection_test(transcriber.settings._get_failover_whisper_settings(), body)

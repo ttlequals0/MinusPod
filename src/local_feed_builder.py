@@ -14,6 +14,7 @@ as a nested container of remoteItem children (see ``_emit_podroll``), having no 
 import json
 import logging
 
+import streaming_jit
 from audio_processor import get_replacement_duration
 from base_url import scoped
 from chapter_notes import chapter_notes_for
@@ -122,8 +123,9 @@ def _safe_int_or_escaped(value) -> str:
         return rss_parser._escape_xml(str(value))
 
 
-def _enclosure_audio_metadata(slug: str, ep: dict, storage_) -> tuple[str, float | None]:
-    """Use the published file's length and duration, or the original fallback."""
+def _enclosure_audio_metadata(slug: str, ep: dict, storage_,
+                              declared_size: int | None = None) -> tuple[str, float | None]:
+    """Use the published file's length and duration, or the streaming/original fallback."""
     version = published_episode_version(ep)
     try:
         if version is not None:
@@ -136,6 +138,8 @@ def _enclosure_audio_metadata(slug: str, ep: dict, storage_) -> tuple[str, float
                 return '', ep.get('new_duration')
             else:
                 return f' length="{size}"', ep.get('new_duration')
+        if declared_size:
+            return f' length="{declared_size}"', ep.get('original_duration')
         path = storage_.get_original_path(slug, ep['episode_id'])
         size = path.stat().st_size
     except OSError:
@@ -183,7 +187,8 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
                                review_links: bool = False,
                                processing_summary: str | None = None,
                                applied_cuts: dict[str, str] | None = None,
-                               replacement_duration: float = 0.0) -> None:
+                               replacement_duration: float = 0.0,
+                               declared_size: int | None = None) -> None:
     ep_id = ep['episode_id']
     item_json = _load_json_dict(ep.get('p20_item_json'))
     cuts = (applied_cuts or {}).get(ep_id)
@@ -216,7 +221,8 @@ def _append_local_episode_item(lines: list, slug: str, ep: dict, base: str,
     version = ep.get('processed_version') or None
     enclosure_url = episode_public_url(base, slug, ep_id, version=version,
                                        key=feed_auth_key)
-    length_attr, duration = _enclosure_audio_metadata(slug, ep, storage_)
+    length_attr, duration = _enclosure_audio_metadata(
+        slug, ep, storage_, declared_size=declared_size)
     duration = duration or ep.get('rss_duration')
     lines.append(f'  <enclosure url="{enclosure_url}" type="audio/mpeg"{length_attr} />')
 
@@ -326,6 +332,19 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
 
     lines.append('<podcast:txt purpose="ai-content">true</podcast:txt>')
 
+    def _stream_hint_items():
+        for ep in episodes:
+            if published_episode_version(ep) is not None:
+                continue
+            ep_id = ep['episode_id']
+            try:
+                orig_size = storage.get_original_path(slug, ep_id).stat().st_size
+            except OSError:
+                orig_size = None
+            yield ep_id, ep.get('original_duration') or ep.get('rss_duration'), orig_size
+
+    declared_sizes = streaming_jit.declared_sizes_for_feed(db, podcast, _stream_hint_items()) or {}
+
     for ep in episodes:
         has_transcript, has_chapters = details.flags.get(ep['episode_id'], (False, False))
         title_prefix = f"{ep['author']}: " if prefix_authors and ep.get('author') else ''
@@ -335,7 +354,8 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
                                    processing_summary=summaries.get(ep['episode_id']),
                                    has_transcript=has_transcript, has_chapters=has_chapters,
                                    applied_cuts=details.applied_cuts,
-                                   replacement_duration=replacement_duration)
+                                   replacement_duration=replacement_duration,
+                                   declared_size=declared_sizes.get(ep['episode_id']))
 
     lines.append('</channel>')
     lines.append('</rss>')

@@ -112,8 +112,9 @@ function EpisodeRowActions({
   const deleteOnly = hardDelete && jobState === 'queued';
   const blocked = mutation.isPending || deleteMutation.isPending || (!deleteOnly && isActionBlocked(jobState, false));
   const processed = hasBeenProcessed ?? status === 'completed';
-  const deletable = hardDelete || (processed
-    && ['completed', 'failed', 'permanently_failed', 'deferred'].includes(status));
+  const deletable = hardDelete
+    || status === 'streamed'
+    || (processed && ['completed', 'failed', 'permanently_failed', 'deferred'].includes(status));
   const errorMessage = mutation.isError
     ? getErrorMessage(mutation.error, 'Could not start processing.')
     : null;

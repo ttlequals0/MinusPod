@@ -4,6 +4,8 @@ export const STREAM_STATES = [
   'fetching', 'streaming', 'waiting', 'paused', 'done', 'error', 'cancelled', 'unknown',
 ] as const;
 
+export type StreamState = (typeof STREAM_STATES)[number];
+
 export interface StreamRun {
   episodeId: string;
   slug: string;
@@ -15,6 +17,7 @@ export interface StreamRun {
   adsRemoved: number | null;
   adsSeconds: number | null;
   endedAt?: string | null;
+  followupQueued?: boolean;
   error: string | null;
 }
 

@@ -79,6 +79,7 @@ MAX_CONFIG_REQUEST_BYTES = 10 * 1024 * 1024
 LISTENING_OMISSIONS = ([], ['items'], ['items', 'statistics'])  # what an oversize export drops, in order
 LISTENING_ITEM_ROW_BYTES = 150  # estimated JSON overhead of one exported item around its value
 LISTENING_STATISTICS_ROW_BYTES = 200  # estimated JSON size of one exported statistics day
+EXCLUDED_SETTING_PREFIXES = ('job_run_requested:',)
 RUN_STATE_SETTINGS = frozenset(key for key, spec in SETTINGS_REGISTRY.items() if spec.run_state)
 EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'pattern_cleanup_schedule_anchor', 'provider_budget_fx_fetched_at',
@@ -489,42 +490,64 @@ def export_config(db, app_version):
         'feeds': feeds,
     }
     selected = [feed['slug'] for feed in feeds]
-    steps = LISTENING_OMISSIONS[_first_listening_step(db, document, selected):]
-    for omit in steps:
-        listening = db.listening_export(items='items' not in omit, statistics='statistics' not in omit)
-        if omit:
-            listening['omitted'] = list(omit)
-            listening.pop('libraryId', None)  # the importing server keeps its own id, so apps send their data again
-        if listening['progress'] or listening['upNext']['items'] or listening.get('statistics') \
-                or listening.get('items') or omit:
-            document['listening'] = listening
-        try:
-            _validate_request_envelope(document, 'everything', selected)
-            break
-        except ConfigTransferError as exc:
-            if exc.status != 413 or omit is steps[-1]:
-                raise
+    with db.transaction(immediate=False) as conn:
+        step, base_listening = _first_listening_step(db, conn, document, selected)
+        steps = LISTENING_OMISSIONS[step:]
+        for omit in steps:
+            listening = db.listening_export(
+                items='items' not in omit, statistics='statistics' not in omit,
+                conn=conn, base=base_listening)
+            if omit:
+                listening['omitted'] = list(omit)
+                listening.pop('libraryId', None)  # the importing server keeps its own id, so apps send their data again
+            if listening['progress'] or listening.get('upNext', {}).get('items') or listening.get('statistics') \
+                    or listening.get('items') or omit:
+                document['listening'] = listening
+            try:
+                _validate_request_envelope(document, 'everything', selected)
+                break
+            except ConfigTransferError as exc:
+                if exc.status != 413 or omit is steps[-1]:
+                    raise
     return document
 
 
-def _first_listening_step(db, document, selected):
-    """Index into LISTENING_OMISSIONS of the first attempt whose estimated size fits, without loading item values."""
-    conn = db.get_connection()
+def _first_listening_step(db, conn, document, selected):
+    """Index into LISTENING_OMISSIONS of the first attempt whose estimated size fits, plus base listening data."""
     base = dict(document)
-    section = db.listening_export(items=False, statistics=False)
-    if section['progress'] or section['upNext']['items']:
+    section = db.listening_export(items=False, statistics=False, conn=conn)
+    if section['progress'] or section.get('upNext', {}).get('items'):
         base['listening'] = section
     _, item_bytes, item_rows = db.listening_item_totals(conn)
     items = item_bytes + item_rows * LISTENING_ITEM_ROW_BYTES
     statistics = db.listening_statistics_count(conn) * LISTENING_STATISTICS_ROW_BYTES
     size = _envelope_size(base, 'everything', selected)
     if size + items + statistics <= MAX_CONFIG_REQUEST_BYTES:
-        return 0
-    return 1 if size + statistics <= MAX_CONFIG_REQUEST_BYTES else 2
+        return 0, section
+    return (1 if size + statistics <= MAX_CONFIG_REQUEST_BYTES else 2), section
+
+
+def _has_surrogate(text: str) -> bool:
+    return any('\ud800' <= char <= '\udfff' for char in text)
 
 
 def _canonical_json(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    try:
+        text = json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
+        text.encode('utf-8')
+        return text
+    except (RecursionError, UnicodeEncodeError, ValueError, TypeError):
+        raise ConfigTransferError('Configuration contains invalid JSON values') from None
+
+
+def _input_json_bytes(value) -> bytes:
+    """Encode untrusted input for sizing or hashing; listening items may carry bad values skipped per item."""
+    try:
+        return json.dumps(
+            value, sort_keys=True, separators=(',', ':'), ensure_ascii=False,
+        ).encode('utf-8', errors='surrogatepass')
+    except (RecursionError, ValueError, TypeError):
+        raise ConfigTransferError('Configuration contains invalid JSON values') from None
 
 
 def _envelope_size(document, scope, selected_feeds):
@@ -534,7 +557,7 @@ def _envelope_size(document, scope, selected_feeds):
         'selectedFeeds': selected_feeds,
         'previewToken': '0' * 64,
     }
-    return len(_canonical_json(envelope).encode('utf-8'))
+    return len(_input_json_bytes(envelope))
 
 
 def _validate_request_envelope(document, scope, selected_feeds=None):
@@ -552,7 +575,7 @@ def _import_source_url(url: str) -> str:
 
 
 def _validate_document(document):
-    if len(_canonical_json(document).encode('utf-8')) > MAX_CONFIG_REQUEST_BYTES:
+    if len(_input_json_bytes(document)) > MAX_CONFIG_REQUEST_BYTES:
         raise ConfigTransferError('Configuration file exceeds the 10 MiB request limit', 413)
     if not isinstance(document, dict) or document.get('format') != FORMAT:
         raise ConfigTransferError('File is not a MinusPod runtime configuration export')
@@ -572,7 +595,7 @@ def _validate_document(document):
     unknown += sorted(
         f'{key}.{field}' for key in SYSTEMONE_TUNABLE_PROFILE_KEYS.values()
         if isinstance(settings.get(key), dict) for field in LEGACY_REVIEW_FIELDS & set(settings[key]))
-    if any(key in EXCLUDED_SETTINGS or key in {
+    if any(key in EXCLUDED_SETTINGS or key.startswith(EXCLUDED_SETTING_PREFIXES) or key in {
             'flask_secret_key', 'app_password', 'provider_crypto_salt',
             'provider_config_revision'} for key in settings):
         raise ConfigTransferError('File contains non-transferable runtime or account settings')
@@ -658,13 +681,23 @@ def _validate_listening(section):
     skipped = []
     kept = _validate_listening_list(section, 'progress', skipped, listening_sync.validate_progress_item)
     up_next = None
-    if section.get('upNext') is not None:
-        try:
-            up_next = {**listening_sync.validate_up_next(section['upNext']),
-                       'deviceId': listening_sync.validate_device_id(section['upNext'].get('deviceId'))}
-        except ValueError:
-            skipped.append('listening.upNext')
-    statistics = _validate_listening_list(section, 'statistics', skipped, listening_sync.validate_stat_day)
+    raw_up_next = section.get('upNext')
+    if raw_up_next is not None:
+        is_legacy_unset = (
+            isinstance(raw_up_next, dict)
+            and type(raw_up_next.get('changedAt')) is int
+            and raw_up_next.get('changedAt') == 0
+            and raw_up_next.get('deviceId') == ''
+            and raw_up_next.get('items') == []
+        )
+        if not is_legacy_unset:
+            try:
+                up_next = {**listening_sync.validate_up_next(raw_up_next),
+                           'deviceId': listening_sync.validate_device_id(raw_up_next.get('deviceId'))}
+            except ValueError:
+                skipped.append('listening.upNext')
+    statistics = _validate_listening_list(
+        section, 'statistics', skipped, listening_sync.validate_stat_day, include_device_id=False)
     items = _validate_listening_list(section, 'items', skipped, listening_sync.validate_shared_item)
     library_id = section.get('libraryId')
     if library_id is not None:
@@ -696,15 +729,18 @@ def _omitted_warnings(listening):
             'The destination keeps its own.']
 
 
-def _validate_listening_list(section, key, skipped, check):
-    """Keep the well-formed entries of one list in the listening section, each with its deviceId."""
+def _validate_listening_list(section, key, skipped, check, *, include_device_id=True):
+    """Keep the well-formed entries of one list as (input_index, entry) tuples."""
     entries = section.get(key, [])
     if not isinstance(entries, list):
         raise ConfigTransferError(f'listening.{key} must be an array')
     kept = []
     for index, entry in enumerate(entries):
         try:
-            kept.append({**check(entry), 'deviceId': listening_sync.validate_device_id(entry.get('deviceId'))})
+            validated = check(entry)
+            if include_device_id:
+                validated = {**validated, 'deviceId': listening_sync.validate_device_id(entry.get('deviceId'))}
+            kept.append((index, validated))
         except ValueError:
             skipped.append(f'listening.{key}[{index}]')
     return kept
@@ -713,17 +749,23 @@ def _validate_listening_list(section, key, skipped, check):
 def _resolve_listening(db, conn, listening):
     """Return the progress rows and Up next entries the destination has, and labels for what it lacks."""
     skipped = []
+    progress_indexed = listening['progress']
     resolved = listening_sync.resolve_items(
-        db, conn, listening['progress'], lambda index, _item, _reason: skipped.append(f'listening.progress[{index}]'))
+        db, conn, [entry for _, entry in progress_indexed],
+        lambda i, _item, _reason: skipped.append(f'listening.progress[{progress_indexed[i][0]}]'))
     rows = [listening_sync.progress_row(item, podcast_id, device_id=item['deviceId'], changed_at=item['changedAt'],
                                         processed_version=item['processedVersion'])
             for item, podcast_id, _ in resolved]
     up_next = listening['upNext']
     entries = None if up_next is None else listening_sync.up_next_entries(
-        db, conn, up_next['items'], lambda *_: skipped.append('listening.upNext.items'))
-    days, days_rejected = listening_sync.fit_statistics(db, conn, listening['statistics'])
-    items, items_rejected = listening_sync.fit_items(db, conn, listening['items'])
-    skipped += [f'listening.statistics[{i}]' for i in days_rejected] + [f'listening.items[{i}]' for i in items_rejected]
+        db, conn, up_next['items'],
+        lambda index, _item, _reason: skipped.append(f'listening.upNext.items[{index}]'))
+    stats_indexed = listening['statistics']
+    days, days_rejected = listening_sync.fit_statistics(db, conn, [entry for _, entry in stats_indexed])
+    items_indexed = listening['items']
+    items, items_rejected = listening_sync.fit_items(db, conn, [entry for _, entry in items_indexed])
+    skipped += ([f'listening.statistics[{stats_indexed[i][0]}]' for i in days_rejected]
+                + [f'listening.items[{items_indexed[i][0]}]' for i in items_rejected])
     return rows, entries, skipped, days, items
 
 
@@ -731,10 +773,10 @@ def _apply_listening(db, conn, listening):
     rows, entries, _, days, items = _resolve_listening(db, conn, listening)
     db.listening_apply_many(conn, rows)
     db.listening_apply_statistics(conn, days)
-    db.listening_apply_items(conn, items)
-    if listening['libraryId']:
+    db.listening_apply_items(conn, items, planned=True)
+    if listening['libraryId'] and not listening['omitted']:
         db.listening_set_library_id(conn, listening['libraryId'])
-    if entries is not None:
+    if entries is not None and (entries or not listening['upNext']['items']):
         up_next = listening['upNext']
         db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next['changedAt'])
 
@@ -815,6 +857,8 @@ def _validate_pattern_cleanup_settings(settings):
 def _validate_setting_value(key, value):
     if isinstance(value, float) and not math.isfinite(value):
         raise ConfigTransferError(f'{key} must be finite')
+    if isinstance(value, str) and _has_surrogate(value):
+        raise ConfigTransferError(f'{key} contains invalid unicode characters')
     if isinstance(value, (dict, list)):
         _validate_json_tree(value, key)
     if value is None:
@@ -838,11 +882,6 @@ def _validate_setting_value(key, value):
         raise ConfigTransferError(f'{key} must be a {STRUCTURED_SETTING_TYPES[key].__name__}')
     if key == 'segment_override_actions':
         _validate_segment_override_actions_setting(value)
-    if key == 'ui_preferences':
-        try:
-            ui_preferences.validate_changes(value)
-        except ValueError as exc:
-            raise ConfigTransferError(f'ui_preferences: {exc}') from None
     if spec:
         if spec.payload_factory:
             contract = spec.payload_factory()
@@ -979,14 +1018,20 @@ def _validate_setting_value(key, value):
 
 
 def _validate_json_tree(value, key):
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ConfigTransferError(f'{key} must contain finite numbers')
-    if isinstance(value, dict):
-        for child in value.values():
-            _validate_json_tree(child, key)
-    elif isinstance(value, list):
-        for child in value:
-            _validate_json_tree(child, key)
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, float) and not math.isfinite(node):
+            raise ConfigTransferError(f'{key} must contain finite numbers')
+        if isinstance(node, str) and _has_surrogate(node):
+            raise ConfigTransferError(f'{key} contains invalid unicode characters')
+        if isinstance(node, dict):
+            for child_key, child in node.items():
+                if isinstance(child_key, str) and _has_surrogate(child_key):
+                    raise ConfigTransferError(f'{key} contains invalid unicode characters')
+                stack.append(child)
+        elif isinstance(node, list):
+            stack.extend(node)
 
 
 def _validate_webhooks(webhooks):
@@ -1031,6 +1076,10 @@ def _validate_feed_value(slug, key, value):
         return
     if isinstance(value, float) and not math.isfinite(value):
         raise ConfigTransferError(f'{slug}.{key} must be finite')
+    if isinstance(value, str) and _has_surrogate(value):
+        raise ConfigTransferError(f'{slug}.{key} contains invalid unicode characters')
+    if isinstance(value, (dict, list)):
+        _validate_json_tree(value, f'{slug}.{key}')
     if isinstance(value, bool) and key not in FEED_BOOL_COLUMNS:
         raise ConfigTransferError(f'{slug}.{key} has an invalid type')
     if key in FEED_JSON_COLUMNS:
@@ -1125,6 +1174,8 @@ def _normalize_import_settings(settings, db=None):
         normalized['segment_override_actions'] = resolve_segment_override_actions_map(
             normalized['segment_override_actions'],
             baseline=resolve_segment_override_actions_map(current))
+    if 'ui_preferences' in normalized and isinstance(normalized['ui_preferences'], dict) and db is not None:
+        normalized['ui_preferences'] = {**ui_preferences.stored(db), **normalized['ui_preferences']}
     if 'pattern_cleanup_cron' in normalized:
         normalized['pattern_cleanup_cron'] = normalized['pattern_cleanup_cron'].strip()
     if 'pattern_cleanup_provider' in normalized:
@@ -1331,7 +1382,7 @@ def _validate_import_feed_urls(feeds):
                 f"Feed {feed['slug']} source URL failed security validation: {exc}")) from None
 
 
-def build_preview(db, document, scope, selected_feeds=None):
+def build_preview(db, document, scope, selected_feeds=None, *, _include_listening_skips=True):
     _validate_request_envelope(document, scope, selected_feeds)
     plan = _validate_document(document)
     settings, feeds = _resolve_scope(plan, scope, selected_feeds)
@@ -1423,7 +1474,8 @@ def build_preview(db, document, scope, selected_feeds=None):
             feed['settings'], feed['feedType'], confirmed_ceiling=confirmed_ceiling)
     skipped = plan['unknown']
     if scope == 'everything':
-        skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'])[2]
+        if _include_listening_skips:
+            skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'])[2]
         warnings.extend(_omitted_warnings(plan['listening']))
     token_input = {
         'document': document,
@@ -1431,7 +1483,7 @@ def build_preview(db, document, scope, selected_feeds=None):
         'selected': sorted(feed['slug'] for feed in feeds),
         'destination': [setting_snapshot, feed_snapshot],
     }
-    digest = hashlib.sha256(_canonical_json(token_input).encode('utf-8')).hexdigest()
+    digest = hashlib.sha256(_input_json_bytes(token_input)).hexdigest()
     return {
         'previewToken': digest,
         'scope': scope,
@@ -1815,7 +1867,7 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     with common.post_commit_scope() as _deferred:
         try:
             with db.settings_transaction() as conn:
-                current = build_preview(db, document, scope, selected_feeds)
+                current = build_preview(db, document, scope, selected_feeds, _include_listening_skips=False)
                 if current['previewToken'] != preview_token:
                     raise ConfigTransferError('Destination changed since preview; preview again', 409)
                 credential_clears = _credential_clears(db, settings)

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
-import StreamingTab from './StreamingSection';
+import StreamingTab from './StreamingTab';
 import { STREAM_STATES } from '../../api/streaming';
 import type { StreamRun } from '../../api/streaming';
 
@@ -97,5 +97,19 @@ describe('StreamingTab', () => {
     mockStreams.mockResolvedValue({ streams: [run('done', { endedAt: '2026-12-26T17:58:00Z' })] });
     renderTab();
     expect((await screen.findAllByText(/2026/)).length).toBeGreaterThan(0);
+  });
+
+  it('drops the queued suffix when followupQueued is false', async () => {
+    mockStreams.mockResolvedValue({
+      streams: [
+        run('done', { episodeId: 'ep-1', followupQueued: false }),
+        run('paused', { episodeId: 'ep-2', followupQueued: false }),
+      ],
+    });
+    renderTab();
+    expect((await screen.findAllByText('Finished')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Stopped')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Finished, queued')).toBeNull();
+    expect(screen.queryByText('Stopped, queued')).toBeNull();
   });
 });

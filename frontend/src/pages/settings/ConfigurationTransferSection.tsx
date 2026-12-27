@@ -1,5 +1,7 @@
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { clearSavedListening } from '../../hooks/useListeningProgress';
 import Checkbox from '../../components/Checkbox';
+import { DemoDisabled } from '../../components/DemoDisabled';
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -62,8 +64,17 @@ function ConfigurationTransferSection() {
           && feed.settings && typeof feed.settings === 'object' && !Array.isArray(feed.settings))) {
         throw new Error('This is not a MinusPod runtime configuration file.');
       }
-      setDocument(typed);
-      setSelectedFeeds(typed.feeds.map((feed) => feed.slug));
+      const seenSlugs = new Set<string>();
+      const uniqueFeeds = typed.feeds.filter((feed) => {
+        if (seenSlugs.has(feed.slug)) return false;
+        seenSlugs.add(feed.slug);
+        return true;
+      });
+      const deduped: RuntimeConfigDocument = uniqueFeeds.length === typed.feeds.length
+        ? typed
+        : { ...typed, feeds: uniqueFeeds };
+      setDocument(deduped);
+      setSelectedFeeds(uniqueFeeds.map((feed) => feed.slug));
     } catch (err) {
       if (generation === fileGeneration.current) {
         setError(getErrorMessage(err, 'Could not read this configuration file.'));
@@ -103,6 +114,7 @@ function ConfigurationTransferSection() {
     setWarnings([]);
     try {
       const result = await applyConfigImport({ ...request(), previewToken: preview.previewToken });
+      clearSavedListening();
       setMessage('Configuration imported.');
       setWarnings(result.warnings);
       setPreview(null);
@@ -121,10 +133,11 @@ function ConfigurationTransferSection() {
     setPreview(null);
   };
 
-  const listeningProgressCount = scope === 'everything' ? (document?.listening?.progress?.length ?? 0) : 0;
-  const listeningUpNextCount = scope === 'everything' ? (document?.listening?.upNext?.items?.length ?? 0) : 0;
-  const listeningStatsCount = scope === 'everything' ? (document?.listening?.statistics?.length ?? 0) : 0;
-  const listeningItemsCount = scope === 'everything' ? (document?.listening?.items?.length ?? 0) : 0;
+  const listening = scope === 'everything' ? document?.listening : undefined;
+  const listeningProgressCount = Array.isArray(listening?.progress) ? listening.progress.length : 0;
+  const listeningUpNextCount = Array.isArray(listening?.upNext?.items) ? listening.upNext.items.length : 0;
+  const listeningStatsCount = Array.isArray(listening?.statistics) ? listening.statistics.length : 0;
+  const listeningItemsCount = Array.isArray(listening?.items) ? listening.items.length : 0;
   const skippedListening = (preview?.skippedUnknownSettings ?? []).filter((entry) => entry.startsWith('listening.'));
   const unknownSettings = (preview?.skippedUnknownSettings ?? []).filter((entry) => !entry.startsWith('listening.'));
   const skippedListeningProgress = skippedListening.filter((entry) => entry.startsWith('listening.progress')).length;
@@ -149,24 +162,26 @@ function ConfigurationTransferSection() {
           onChange={setDownloadAcknowledged}
           label="The export contains configured credentials and private feed URLs. It does not contain the administrator sign-in password."
         />
-        <button
-          type="button"
-          disabled={!downloadAcknowledged || downloading}
-          onClick={async () => {
-            setDownloading(true);
-            setError('');
-            try {
-              await downloadRuntimeConfig();
-            } catch (err) {
-              setError(getErrorMessage(err, 'Could not export configuration.'));
-            } finally {
-              setDownloading(false);
-            }
-          }}
-          className={`${btnBase} ${btnSecondary} mt-3`}
-        >
-          {downloading ? 'Preparing export...' : 'Download configuration JSON'}
-        </button>
+        <DemoDisabled>
+          <button
+            type="button"
+            disabled={!downloadAcknowledged || downloading}
+            onClick={async () => {
+              setDownloading(true);
+              setError('');
+              try {
+                await downloadRuntimeConfig();
+              } catch (err) {
+                setError(getErrorMessage(err, 'Could not export configuration.'));
+              } finally {
+                setDownloading(false);
+              }
+            }}
+            className={`${btnBase} ${btnSecondary} mt-3`}
+          >
+            {downloading ? 'Preparing export...' : 'Download configuration JSON'}
+          </button>
+        </DemoDisabled>
       </div>
 
       <div className="mt-4 border-t border-border pt-4">
@@ -212,14 +227,16 @@ function ConfigurationTransferSection() {
             ))}
           </fieldset>
         )}
-        <button
-          type="button"
-          disabled={!document || busy || reading || (scope === 'feeds' && selectedFeeds.length === 0)}
-          onClick={() => { void handlePreview(); }}
-          className={`${btnBase} ${btnSecondary} mt-3`}
-        >
-          {busy ? 'Working...' : 'Preview import'}
-        </button>
+        <DemoDisabled>
+          <button
+            type="button"
+            disabled={!document || busy || reading || (scope === 'feeds' && selectedFeeds.length === 0)}
+            onClick={() => { void handlePreview(); }}
+            className={`${btnBase} ${btnSecondary} mt-3`}
+          >
+            {busy ? 'Working...' : 'Preview import'}
+          </button>
+        </DemoDisabled>
         {preview && (
           <div className={`${subCard} mt-3 p-3 text-sm text-foreground`}>
             <p>
@@ -253,20 +270,22 @@ function ConfigurationTransferSection() {
                 ].filter(Boolean).join(', ')}): matching episodes were not found on this instance or were invalid.
               </p>
             )}
-            {preview.warnings.map((item) => <p key={item} className="mt-1 text-xs text-warning">{item}</p>)}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => { void handleApply(); }}
-              className={`${btnBase} ${btnPrimary} mt-3`}
-            >
-              {busy ? 'Applying...' : 'Apply import'}
-            </button>
+            {preview.warnings.map((item, idx) => <p key={`${idx}-${item}`} className="mt-1 text-xs text-warning">{item}</p>)}
+            <DemoDisabled>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { void handleApply(); }}
+                className={`${btnBase} ${btnPrimary} mt-3`}
+              >
+                {busy ? 'Applying...' : 'Apply import'}
+              </button>
+            </DemoDisabled>
           </div>
         )}
         {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
         {message && <p role="status" className="mt-3 text-sm text-success">{message}</p>}
-        {warnings.map((warning) => <p key={warning} role="status" className="mt-2 text-sm text-warning">{warning}</p>)}
+        {warnings.map((warning, idx) => <p key={`${idx}-${warning}`} role="status" className="mt-2 text-sm text-warning">{warning}</p>)}
       </div>
     </section>
   );

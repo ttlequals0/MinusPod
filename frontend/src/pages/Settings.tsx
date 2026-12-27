@@ -341,9 +341,9 @@ function Settings() {
   const [episodeStreamPlayerEnabled, setEpisodeStreamPlayerEnabled] = useState(false);
   const [streamFirstChunkSeconds, setStreamFirstChunkSeconds] = useState(0);
   const [streamBitrate, setStreamBitrate] = useState('');
-  const [streamChunkSeconds, setStreamChunkSeconds] = useState(0);
-  const [streamSlots, setStreamSlots] = useState(0);
-  const [streamHoldsPerWorker, setStreamHoldsPerWorker] = useState(0);
+  const [streamChunkSeconds, setStreamChunkSeconds] = useState(60);
+  const [streamSlots, setStreamSlots] = useState(1);
+  const [streamHoldsPerWorker, setStreamHoldsPerWorker] = useState(4);
   const [audioEncoderCompressionLevel, setAudioEncoderCompressionLevel] = useState('');
   const [audioReplacementSoundEnabled, setAudioReplacementSoundEnabled] = useState(true);
   const [audioMp3StreamCopyEnabled, setAudioMp3StreamCopyEnabled] = useState(false);
@@ -1057,11 +1057,11 @@ function Settings() {
     { key: 'streamJitEnabled', kind: 'val', useDefault: true, value: streamJitEnabled, set: setStreamJitEnabled },
     { key: 'streamFollowupEnabled', kind: 'val', useDefault: true, value: streamFollowupEnabled, set: setStreamFollowupEnabled },
     { key: 'episodeStreamPlayerEnabled', kind: 'val', useDefault: true, value: episodeStreamPlayerEnabled, set: setEpisodeStreamPlayerEnabled },
-    { key: 'streamFirstChunkSeconds', kind: 'val', useDefault: true, literal: 0, value: streamFirstChunkSeconds, set: setStreamFirstChunkSeconds },
+    { key: 'streamFirstChunkSeconds', kind: 'val', useDefault: true, literal: 0, value: streamFirstChunkSeconds, set: setStreamFirstChunkSeconds, ...issueOf('streamFirstChunkSeconds') },
     { key: 'streamBitrate', kind: 'str', useDefault: true, value: streamBitrate, set: setStreamBitrate },
-    { key: 'streamChunkSeconds', kind: 'val', useDefault: true, value: streamChunkSeconds, set: setStreamChunkSeconds },
-    { key: 'streamSlots', kind: 'val', useDefault: true, value: streamSlots, set: setStreamSlots },
-    { key: 'streamHoldsPerWorker', kind: 'val', useDefault: true, value: streamHoldsPerWorker, set: setStreamHoldsPerWorker },
+    { key: 'streamChunkSeconds', kind: 'val', useDefault: true, literal: 60, value: streamChunkSeconds, set: setStreamChunkSeconds, ...issueOf('streamChunkSeconds') },
+    { key: 'streamSlots', kind: 'val', useDefault: true, literal: 1, value: streamSlots, set: setStreamSlots, ...issueOf('streamSlots') },
+    { key: 'streamHoldsPerWorker', kind: 'val', useDefault: true, literal: 4, value: streamHoldsPerWorker, set: setStreamHoldsPerWorker, ...issueOf('streamHoldsPerWorker') },
     { key: 'audioBitrate', kind: 'str', useDefault: true, value: audioBitrate, set: setAudioBitrate },
     { key: 'audioEncoderCompressionLevel', kind: 'str', useDefault: true, value: audioEncoderCompressionLevel, set: setAudioEncoderCompressionLevel },
     { key: 'audioReplacementSoundEnabled', kind: 'val', useDefault: true, value: audioReplacementSoundEnabled, set: setAudioReplacementSoundEnabled },
@@ -1674,6 +1674,8 @@ function Settings() {
         onStreamHoldsPerWorkerChange={setStreamHoldsPerWorker}
         episodeStreamPlayerEnabled={episodeStreamPlayerEnabled}
         onEpisodeStreamPlayerEnabledChange={setEpisodeStreamPlayerEnabled}
+        tabActive={activeCategory === 'general' || searchMatches !== null}
+        onFieldIssue={reportFieldIssue}
       />
 
       <SettingsGroupHeader title="Integrations" />

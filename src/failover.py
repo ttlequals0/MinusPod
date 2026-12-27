@@ -68,7 +68,7 @@ def is_active(target: str) -> bool:
 def failover_llm_config() -> dict:
     return {
         'provider': _setting('failover_llm_provider') or '',
-        'base_url': _setting('failover_llm_base_url') or DEFAULT_OPENAI_BASE_URL,
+        'base_url': database.Database().get_customized_setting('failover_llm_base_url') or '',
         'timeout': _setting('failover_llm_timeout_seconds'),
         'max_retries': _setting('failover_llm_max_retries'),
         'models': {p: _setting(f'failover_llm_{p}_model') or '' for p in PHASES},
@@ -316,7 +316,7 @@ _PROBE_REQUEST_PREFIX = 'failover_probe_requested:'
 
 
 def _settings_query(keys) -> str:
-    return f"SELECT key, value FROM settings WHERE key IN ({','.join('?' * len(keys))})"  # noqa: S608
+    return f"SELECT key, value, is_default FROM settings WHERE key IN ({','.join('?' * len(keys))})"  # noqa: S608
 
 
 def probe_interval_seconds() -> int:
@@ -395,11 +395,18 @@ def probe_state(target: str) -> dict:
     return _public_probe_state(_probe_state_value(raw))
 
 
+def _configured_setting(settings: dict[str, str], default_keys: set[str] | None, key: str) -> str:
+    if default_keys and key in default_keys:
+        return ''
+    return settings.get(key) or ''
+
+
 def _probe_config_identity(conn, target: str) -> str:
     setting_keys, _ = _PROBE_CONFIG[target]
     rows = conn.execute(_settings_query(setting_keys), setting_keys).fetchall()
     settings = {row['key']: row['value'] for row in rows}
-    return _probe_config_identity_from_values(target, settings)
+    default_keys = {row['key'] for row in rows if row['is_default']}
+    return _probe_config_identity_from_values(target, settings, default_keys=default_keys)
 
 
 def _probe_observation_time() -> str:
@@ -417,13 +424,14 @@ def _capture_probe_context(db, target: str) -> dict:
         keys.extend(('failover_state:whisper', 'transcribe_last_local_outcome'))
     rows = conn.execute(_settings_query(keys), keys).fetchall()
     values = {row['key']: row['value'] for row in rows}
+    default_keys = {row['key'] for row in rows if row['is_default']}
     try:
         generation = max(0, int(values.get(f'failover_generation:{origin}') or 0)) if origin else None
     except (TypeError, ValueError):
         generation = 0 if origin else None
     environment = {key: os.environ.get(key) for key in _PROBE_CONFIG[target][1]}
-    identity = _probe_config_identity_from_values(target, values, environment)
-    request_config = _probe_request_config(db, target, values, environment)
+    identity = _probe_config_identity_from_values(target, values, environment, default_keys=default_keys)
+    request_config = _probe_request_config(db, target, values, environment, default_keys=default_keys)
     local_state = {}
     if target == 'whisper:active':
         try:
@@ -443,10 +451,12 @@ def _capture_probe_context(db, target: str) -> dict:
 
 
 def _probe_config_identity_from_values(target: str, settings: dict[str, str],
-                                       environment: dict[str, str | None] | None = None) -> str:
+                                       environment: dict[str, str | None] | None = None,
+                                       default_keys: set[str] | None = None) -> str:
     setting_keys, env_keys = _PROBE_CONFIG[target]
     payload = {
         'settings': {key: settings.get(key) for key in setting_keys},
+        'defaults': sorted(key for key in (default_keys or ()) if key in setting_keys),
         'environment': environment or {key: os.environ.get(key) for key in env_keys},
     }
     raw = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()
@@ -463,7 +473,8 @@ def _probe_secret(db, raw: str | None) -> str | None:
 
 
 def _probe_request_config(db, target: str, settings: dict[str, str],
-                          environment: dict[str, str | None]) -> dict:
+                          environment: dict[str, str | None],
+                          default_keys: set[str] | None = None) -> dict:
     if target.startswith('llm:'):
         slot = target.split(':', 1)[1]
         if slot == 'primary':
@@ -486,40 +497,57 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
                 env_name = ('TYPESAFE_API_KEY' if provider == PROVIDER_TYPESAFE
                             else 'SYSTEMONE_API_KEY')
                 key = _probe_secret(db, settings.get(key_name)) or environment.get(env_name)
+                configured_base = (_configured_setting(settings, default_keys, 'systemone_base_url')
+                                   or environment.get('SYSTEMONE_BASE_URL') or '')
                 return {
                     'provider': provider,
-                    'base_url': (TYPESAFE_SYSTEMONE_URL if provider == PROVIDER_TYPESAFE
-                                 else settings.get('systemone_base_url') or
-                                 environment.get('SYSTEMONE_BASE_URL', '')),
-                    'api_key': key or '',
+                    'base_url': TYPESAFE_SYSTEMONE_URL if provider == PROVIDER_TYPESAFE else configured_base,
+                    'api_key': (key or '') if (provider == PROVIDER_TYPESAFE or configured_base) else '',
                     'model': llm_route.systemone_probe_model(
                         {**settings, 'llm_provider': provider}, provider, slot),
                 }
             key = _probe_secret(db, settings.get(key_name)) or environment.get(env_name)
-            if key_name in ('openai_api_key', 'ollama_api_key') and not key:
-                key = 'not-needed'
+            configured_base = (_configured_setting(settings, default_keys, 'openai_base_url')
+                               or environment.get('OPENAI_BASE_URL') or '')
+            if provider in provider_probe.FIXED_PROVIDER_PROBES:
+                api_key = key or ''
+            else:
+                # Never ship a stored key to an unconfigured default localhost endpoint.
+                api_key = (key if configured_base else None) or 'not-needed'
             return {
                 'provider': provider,
-                'base_url': settings.get('openai_base_url') or
-                            environment.get('OPENAI_BASE_URL') or DEFAULT_OPENAI_BASE_URL,
-                'api_key': key or '',
+                'base_url': configured_base or DEFAULT_OPENAI_BASE_URL,
+                'api_key': api_key,
             }
         if slot == 'secondary':
             provider = settings.get('secondary_provider') or ''
-            base_url = settings.get('secondary_provider_base_url')
+            configured_base = _configured_setting(settings, default_keys, 'secondary_provider_base_url')
+            raw_key = _probe_secret(db, settings.get('secondary_provider_api_key')) or ''
             if provider == PROVIDER_TYPESAFE:
                 base_url = TYPESAFE_SYSTEMONE_URL
+                api_key = raw_key
             elif provider == PROVIDER_SYSTEMONE_COMPATIBLE:
-                base_url = base_url or ''
+                base_url = configured_base
+                api_key = raw_key if configured_base else ''
+            elif provider in provider_probe.FIXED_PROVIDER_PROBES:
+                base_url = None
+                api_key = raw_key
+            else:
+                base_url = configured_base or DEFAULT_OPENAI_BASE_URL
+                api_key = raw_key if configured_base else ''
             return {
                 'provider': provider, 'base_url': base_url,
-                'api_key': _probe_secret(db, settings.get('secondary_provider_api_key')) or '',
+                'api_key': api_key,
                 'model': llm_route.systemone_probe_model(settings, provider, slot),
             }
+        provider = settings.get('failover_llm_provider') or ''
+        configured_base = _configured_setting(settings, default_keys, 'failover_llm_base_url')
+        raw_key = _probe_secret(db, settings.get('failover_llm_api_key')) or ''
+        api_key = raw_key if (provider in provider_probe.FIXED_PROVIDER_PROBES or configured_base) else ''
         return {
-            'provider': settings.get('failover_llm_provider') or '',
-            'base_url': settings.get('failover_llm_base_url') or DEFAULT_OPENAI_BASE_URL,
-            'api_key': _probe_secret(db, settings.get('failover_llm_api_key')) or '',
+            'provider': provider,
+            'base_url': configured_base or DEFAULT_OPENAI_BASE_URL,
+            'api_key': api_key,
         }
     if target == 'whisper:active':
         active_backend = (settings.get('whisper_backend') or

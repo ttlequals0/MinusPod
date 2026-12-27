@@ -8,6 +8,7 @@ from typing import ClassVar, NamedTuple
 
 from database.error_text import redact_error, redact_json_error
 from database.fingerprint_cleanup import delete_matches_for_episodes
+from database.listening import SERVER_DEVICE
 from database.marker_refs import replace_marker_refs
 from processing_summary import format_processing_summary
 from database.podcasts import RECENTS_MEMBER_FEED_TYPES, is_oneoffs_feed
@@ -16,7 +17,7 @@ from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
 from utils.sql import chunked
 from utils.text import is_timezone_drift, normalize_title_for_match
-from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
+from utils.time import ISO_FORMAT, now_ms, parse_iso_utc, utc_now, utc_now_iso
 from utils.youtube_fields import MIDNIGHT_ONLY, PLACEHOLDER_TITLES
 
 logger = logging.getLogger(__name__)
@@ -617,17 +618,11 @@ class EpisodeMixin:
         return dict(row) if row else None
 
     def bump_episode_retry_count_in(self, conn, slug: str, episode_id: str) -> None:
-        """bump_episode_retry_count inside the caller's transaction."""
+        """Increment retry_count inside the caller's transaction."""
         conn.execute(
             "UPDATE episodes SET retry_count = COALESCE(retry_count, 0) + 1 "
             "WHERE episode_id = ? AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
             (episode_id, slug))
-
-    def bump_episode_retry_count(self, slug: str, episode_id: str) -> None:
-        """Spend one retry atomically, as a failed run does."""
-        conn = self.get_connection()
-        self.bump_episode_retry_count_in(conn, slug, episode_id)
-        conn.commit()
 
     def claim_chapters_regen(self, slug: str, episode_id: str) -> str | None:
         """Stamp a chapter regeneration as in flight and return the stamp that owns
@@ -2363,6 +2358,17 @@ class EpisodeMixin:
             f"DELETE FROM stream_runs WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params
         )
+        conn.execute(
+            f"DELETE FROM listening_progress WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            params
+        )
+        removed_up_next = conn.execute(
+            f"DELETE FROM listening_up_next WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
+            params
+        ).rowcount
+        if removed_up_next > 0:
+            at = max(now_ms(), self.listening_up_next_state(conn)['changedAt'] + 1)
+            self._listening_set_up_next_state(conn, at, SERVER_DEVICE)
         delete_matches_for_episodes(conn, slug, episode_ids)
         self.detach_pattern_cuts(conn, slug, episode_ids)
         cursor = conn.execute(

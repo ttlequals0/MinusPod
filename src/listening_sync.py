@@ -17,6 +17,7 @@ MAX_ITEM_TOTAL_ROWS = 200_000
 MAX_ITEM_BYTES = 64 * 1024 * 1024
 MAX_STATISTICS_ROWS = 1_000_000
 MAX_COUNTER = 2 ** 53
+MAX_SQLITE_INT = (1 << 63) - 1
 STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
 _DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 _KIND = re.compile(r'[a-z0-9_-]{1,64}')
@@ -31,7 +32,12 @@ def _is_int(value) -> bool:
 
 
 def _is_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _text(value, what: str, limit: int = MAX_REF_CHARS) -> str:
@@ -42,8 +48,8 @@ def _text(value, what: str, limit: int = MAX_REF_CHARS) -> str:
 
 
 def _time(value, what: str) -> int:
-    if not _is_int(value) or value < 0:
-        raise ValueError(f'{what} must be a whole number of milliseconds')
+    if not _is_int(value) or not 0 <= value <= MAX_SQLITE_INT:
+        raise ValueError(f'{what} must be a whole number of milliseconds from 0 to {MAX_SQLITE_INT}')
     return value
 
 
@@ -83,8 +89,8 @@ def validate_progress_item(item) -> dict:
     if not isinstance(item.get('played'), bool):
         raise ValueError('played must be true or false')
     version = item.get('processedVersion')
-    if version is not None and (not _is_int(version) or version < 0):
-        raise ValueError('processedVersion must be a whole number of at least 0')
+    if version is not None and (not _is_int(version) or not 0 <= version <= MAX_SQLITE_INT):
+        raise ValueError(f'processedVersion must be a whole number from 0 to {MAX_SQLITE_INT}')
     return {**ref, 'changedAt': changed_at, 'deleted': False, 'positionSeconds': float(position),
             'durationSeconds': None if duration is None else float(duration), 'played': item['played'],
             'processedVersion': version}
@@ -156,8 +162,8 @@ def _validate_batch(value, list_key: str, check) -> dict | None:
     cursor = value.get('cursor')
     if cursor is None:
         cursor = 0
-    if not _is_int(cursor) or cursor < 0:
-        raise ValueError('cursor must be a whole number of at least 0')
+    if not _is_int(cursor) or not 0 <= cursor <= MAX_SQLITE_INT:
+        raise ValueError(f'cursor must be a whole number from 0 to {MAX_SQLITE_INT}')
     entries = value.get(list_key)
     if entries is None:
         entries = []
@@ -173,8 +179,8 @@ def validate_request(body) -> dict:
     since = body.get('since')
     if since is None:
         since = 0
-    if not _is_int(since) or since < 0:
-        raise ValueError('since must be a whole number of at least 0')
+    if not _is_int(since) or not 0 <= since <= MAX_SQLITE_INT:
+        raise ValueError(f'since must be a whole number from 0 to {MAX_SQLITE_INT}')
     progress = body.get('progress', [])
     if not isinstance(progress, list) or len(progress) > MAX_ITEMS:
         raise ValueError(f'progress must be an array of at most {MAX_ITEMS} entries')
@@ -292,10 +298,13 @@ def sync(db, req: dict, now_ms: int) -> dict:
         stats, shared = req['statistics'], req['items']
         if stats is not None and fit_statistics(db, conn, stats['days'])[1]:
             raise QuotaError('The statistics store is full')
-        shared_rows = [] if shared is None else [
-            {**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id} for entry in shared['items']]
-        if shared is not None and fit_items(db, conn, shared_rows)[1]:
-            raise QuotaError('The shared item store is full')
+        shared_fit: list[dict] = []
+        if shared is not None:
+            shared_rows = [{**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id}
+                           for entry in shared['items']]
+            shared_fit, shared_rejected = fit_items(db, conn, shared_rows)
+            if shared_rejected:
+                raise QuotaError('The shared item store is full')
         rows = [progress_row(item, podcast_id, device_id=device_id, changed_at=corrected(item['changedAt']),
                              processed_version=current if item['processedVersion'] is None else item['processedVersion'])
                 for item, podcast_id, current in resolve_items(db, conn, req['progress'], skip)]
@@ -308,7 +317,7 @@ def sync(db, req: dict, now_ms: int) -> dict:
         if stats is not None:
             db.listening_apply_statistics(conn, stats['days'])
         if shared is not None:
-            db.listening_apply_items(conn, shared_rows)
+            db.listening_apply_items(conn, shared_fit, planned=True)
         top = db.listening_seq(conn)
         since = req['since'] if req['since'] <= top else 0
         if not req['pull']:

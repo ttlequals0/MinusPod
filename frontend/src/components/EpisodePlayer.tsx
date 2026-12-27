@@ -37,6 +37,9 @@ const ghostBtn = `${btnBase} ${btnGhost} ${touchTarget} sm:min-h-8 touch-manipul
 const skipBtn = `${ghostBtn} h-11 w-11 shrink-0 px-0`;
 const skipIcon = 'h-8 w-8';
 const skipNum = 'absolute inset-0 flex items-center justify-center text-[10px] font-semibold leading-none tabular-nums';
+const LIVE_ERROR_MAX_RETRIES = 5;
+const LIVE_ERROR_BASE_DELAY_MS = 1000;
+const LIVE_ERROR_MAX_DELAY_MS = 16000;
 
 function RetryNote({ message, label, onRetry }: { message: string; label: string; onRetry: () => void }) {
   return (
@@ -52,10 +55,15 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
   const chapterMenuRef = useRef<HTMLDivElement>(null);
   const chapterTriggerRef = useRef<HTMLButtonElement>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [blockedPlaySignal, setBlockedPlaySignal] = useState<number | null>(null);
   const p = useEpisodePlayer(audioRef, chaptersPath, live);
+  const { reportError } = p;
   const progress = useListeningProgress(audioRef, src === null ? undefined : listening);
   const hasChapters = p.chapters.length > 0;
   const noAudio = src === null;
+  const autoplayBlocked = blockedPlaySignal !== null && blockedPlaySignal === playSignal && !noAudio && !p.playing && !p.error;
+  const liveActiveRef = useRef(false);
+  const liveCtl = useRef<{ epoch: number; cancel?: () => void; resetRetries?: () => void }>({ epoch: 0 });
   // While live, the scrubber scale is the projected final cut length, not the
   // bytes emitted so far; the native audio duration only covers what arrived.
   const displayDuration = live && projectedDuration && projectedDuration > (p.duration || 0)
@@ -82,34 +90,42 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
     () => (p.duration > 0 ? p.chapters.map((c, i) => ({ c, i })).filter(({ c }) => c.startTime > 0).map(({ c, i }) => ({ key: `${c.startTime}-${i}`, left: Math.min(c.startTime / p.duration, 1) * 100 })) : []),
     [p.chapters, p.duration],
   );
-  // Live: the element's duration estimate is stuck at its first fetch's
-  // length, so p.seek clamps back to it. A fresh fetch of the grown stream
-  // gets correct metadata, then the seek lands; targets past the emitted
-  // audio clamp to the live edge and the reconnect loop takes over.
+  // Live: refresh metadata when seeking past the buffered range; epoch and cancel guards drop superseded seeks.
   const seekLive = (target: number) => {
     const a = audioRef.current;
     if (!a) {
       p.seek(target);
       return;
     }
-    liveCtl.current.epoch += 1;
-    liveCtl.current.cancel?.();
+    const ctl = liveCtl.current;
+    ctl.epoch += 1;
+    const myEpoch = ctl.epoch;
+    ctl.cancel?.();
+    ctl.cancel = undefined;
     const knownEnd = a.seekable.length ? a.seekable.end(a.seekable.length - 1) : (a.duration || 0);
     if (target <= knownEnd - 0.25) {
-      liveCtl.current.cancel?.();
       p.seek(target);
       return;
     }
+    const wasActive = liveActiveRef.current || !a.paused;
     const refreshed = new URL(a.src, window.location.href);
     refreshed.searchParams.set('t', String(Date.now()));
     a.src = refreshed.toString();
     const seekTo = () => {
+      ctl.cancel = undefined;
+      if (ctl.epoch !== myEpoch) return;
       a.currentTime = Number.isFinite(a.duration) && a.duration > 0
-        ? Math.min(target, a.duration - 0.1)
-        : target;
-      a.play().catch(() => undefined);
+        ? Math.max(0, Math.min(target, Math.max(0, a.duration - 0.1)))
+        : Math.max(0, target);
+      if (wasActive) {
+        liveActiveRef.current = true;
+        a.play()?.catch(() => undefined);
+      }
     };
     a.addEventListener('loadedmetadata', seekTo, { once: true });
+    ctl.cancel = () => {
+      a.removeEventListener('loadedmetadata', seekTo);
+    };
     a.load();
   };
 
@@ -120,11 +136,21 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
     p.setScrubTime(null);
   };
 
+  const handlePlay = () => {
+    setBlockedPlaySignal(null);
+    if (noAudio && onPlayEmpty) {
+      onPlayEmpty();
+      return;
+    }
+    if (live) liveCtl.current.resetRetries?.();
+    p.toggle();
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.repeat || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const target = e.target as HTMLElement;
     if (target.isContentEditable || target.closest('button, input, select, textarea')) return;
-    if (e.key === ' ') p.toggle();
+    if (e.key === ' ') handlePlay();
     else if (e.key === 'ArrowLeft' && canSeek) {
       if (live) seekLive(p.time - SKIP_BACK_SECONDS);
       else p.skip(-SKIP_BACK_SECONDS);
@@ -135,62 +161,129 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
     e.preventDefault();
   };
 
-  // After onPlayEmpty kicked off processing, start playback as soon as a src
-  // appears and the caller bumps the signal.
+  // Start playback once src arrives after onPlayEmpty; surface a quiet prompt if autoplay is blocked.
   useEffect(() => {
     if (!playSignal || src === null) return;
-    audioRef.current?.play().catch(() => undefined);
-  }, [playSignal, src]);
-
-  // Live stream: 'ended' or an aborted fetch means playback caught up with
-  // what has been emitted, not that the media is over. Reload from just
-  // before the end; the next Range request picks up the grown file. A tight
-  // retry cadence when there is still nothing new. A user seek invalidates
-  // any scheduled resume (epoch guard): without it the reconnect yanks the
-  // playhead back to the pre-seek position mid-catch-up.
-  const liveCtl = useRef<{ epoch: number; cancel?: () => void }>({ epoch: 0 });
-  useEffect(() => {
-    if (!live) return;
     const a = audioRef.current;
     if (!a) return;
+    liveActiveRef.current = true;
+    a.play()?.catch((err) => {
+      liveActiveRef.current = false;
+      if (err?.name === 'AbortError') return;
+      if (err?.name === 'NotAllowedError') {
+        setBlockedPlaySignal(playSignal);
+        return;
+      }
+      reportError();
+    });
+  }, [playSignal, src, reportError]);
+
+  // Live catch-up and bounded reconnect with exponential backoff while playback is active.
+  useEffect(() => {
     const ctl = liveCtl.current;
+    if (!live || noAudio) {
+      liveActiveRef.current = false;
+      ctl.epoch += 1;
+      ctl.cancel?.();
+      ctl.cancel = undefined;
+      ctl.resetRetries = undefined;
+      return;
+    }
+    const a = audioRef.current;
+    if (!a) return;
     let lastEnd = 0;
-    const reconnect = () => {
+    let errorRetries = 0;
+    let reloading = false;
+    ctl.resetRetries = () => { errorRetries = 0; };
+
+    const scheduleReconnect = (wait: number) => {
+      ctl.cancel?.();
       const myEpoch = ctl.epoch;
       const at = Math.max(0, a.currentTime - 0.3);
+      let seekListener: (() => void) | null = null;
+      const resume = () => {
+        if (ctl.epoch !== myEpoch) return;
+        reloading = true;
+        seekListener = () => {
+          reloading = false;
+          seekListener = null;
+          ctl.cancel = undefined;
+          if (ctl.epoch !== myEpoch) return;
+          const maxPos = Number.isFinite(a.duration) && a.duration > 0 ? Math.max(0, a.duration - 0.1) : at;
+          a.currentTime = Math.max(0, Math.min(at, maxPos));
+          if (liveActiveRef.current) a.play()?.catch(() => undefined);
+        };
+        a.addEventListener('loadedmetadata', seekListener, { once: true });
+        ctl.cancel = () => {
+          reloading = false;
+          if (seekListener) {
+            a.removeEventListener('loadedmetadata', seekListener);
+            seekListener = null;
+          }
+        };
+        a.load();
+      };
+      const timer = window.setTimeout(resume, wait);
+      ctl.cancel = () => {
+        window.clearTimeout(timer);
+        reloading = false;
+        if (seekListener) {
+          a.removeEventListener('loadedmetadata', seekListener);
+          seekListener = null;
+        }
+      };
+    };
+
+    const onPlay = () => { liveActiveRef.current = true; };
+    const onPlaying = () => {
+      liveActiveRef.current = true;
+      errorRetries = 0;
+      reloading = false;
+    };
+    const onPause = () => {
+      if (!a.ended && !reloading) liveActiveRef.current = false;
+    };
+    const onEnded = () => {
+      if (!liveActiveRef.current) return;
+      errorRetries = 0;
       const now = Date.now();
       const wait = now - lastEnd < 8000 ? 2500 : 0;
       lastEnd = now;
-      const resume = () => {
-        if (ctl.epoch !== myEpoch) return;
-        a.load();
-        const seek = () => {
-          a.currentTime = at;
-          a.play().catch(() => undefined);
-        };
-        a.addEventListener('loadedmetadata', seek, { once: true });
-      };
-      const timer = window.setTimeout(resume, wait);
-      ctl.cancel = () => window.clearTimeout(timer);
+      scheduleReconnect(wait);
     };
-    const onEnded = () => reconnect();
-    const onError = () => reconnect();
+    const onError = () => {
+      reloading = false;
+      if (!liveActiveRef.current) {
+        reportError();
+        return;
+      }
+      if (errorRetries >= LIVE_ERROR_MAX_RETRIES) {
+        liveActiveRef.current = false;
+        reportError();
+        return;
+      }
+      const wait = Math.min(LIVE_ERROR_BASE_DELAY_MS * (2 ** errorRetries), LIVE_ERROR_MAX_DELAY_MS);
+      errorRetries += 1;
+      scheduleReconnect(wait);
+    };
+
+    a.addEventListener('play', onPlay);
+    a.addEventListener('playing', onPlaying);
+    a.addEventListener('pause', onPause);
     a.addEventListener('ended', onEnded);
     a.addEventListener('error', onError);
     return () => {
+      ctl.epoch += 1;
       ctl.cancel?.();
+      ctl.cancel = undefined;
+      ctl.resetRetries = undefined;
+      a.removeEventListener('play', onPlay);
+      a.removeEventListener('playing', onPlaying);
+      a.removeEventListener('pause', onPause);
       a.removeEventListener('ended', onEnded);
       a.removeEventListener('error', onError);
     };
-  }, [live]);
-
-  const handlePlay = () => {
-    if (noAudio && onPlayEmpty) {
-      onPlayEmpty();
-      return;
-    }
-    p.toggle();
-  };
+  }, [live, noAudio, reportError]);
 
   const playButton = (
     <button
@@ -427,8 +520,21 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
           </button>
         </div>
       )}
+      {autoplayBlocked && <p role="status" className="mt-2 text-center text-sm text-muted-foreground">Stream is ready. Press play to start listening.</p>}
       {p.loading && !p.error && <p role="status" className="mt-2 text-center text-sm text-muted-foreground">Loading audio...</p>}
-      {p.error && <RetryNote message="Could not play this audio." label="Retry playback" onRetry={p.retry} />}
+      {p.error && (
+        <RetryNote
+          message="Could not play this audio."
+          label="Retry playback"
+          onRetry={() => {
+            if (live) {
+              liveCtl.current.resetRetries?.();
+              liveActiveRef.current = true;
+            }
+            p.retry();
+          }}
+        />
+      )}
       {p.chaptersFailed && <RetryNote message="Could not load chapters." label="Retry chapters" onRetry={p.retryChapters} />}
     </div>
   );

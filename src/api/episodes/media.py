@@ -8,6 +8,7 @@ from werkzeug.utils import secure_filename
 from api import (
     api, log_request, json_response, error_response, retry_after_response,
     get_database, get_storage, extract_transcript_segment, _resolve_original_audio,
+    public_path,
 )
 from ad_chapters import served_chapters_body
 from storage import is_chapter_image_filename
@@ -112,12 +113,21 @@ def _download_name(title, episode_id, suffix, ext='mp3'):
     return f"{secure_filename(title or '')[:120] or episode_id}-{suffix}.{ext}"
 
 
-def _attach(response, slug, episode_id, suffix, ext):
+def _episode_title(slug, episode_id):
+    row = get_database().get_connection().execute(
+        "SELECT e.title FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
+        "WHERE p.slug = ? AND e.episode_id = ?",
+        (slug, episode_id),
+    ).fetchone()
+    return row['title'] if row else None
+
+
+def _attach(response, slug, episode_id, suffix, ext, title=None):
     """Mark the response as a titled download when ?download=1 is set."""
     if _wants_download():
-        episode = get_database().get_episode(slug, episode_id)
-        name = _download_name((episode or {}).get('title'), episode_id, suffix, ext)
-        response.headers['Content-Disposition'] = f'attachment; filename={name}'
+        resolved = _episode_title(slug, episode_id) if title is None else title
+        name = _download_name(resolved, episode_id, suffix, ext)
+        response.headers['Content-Disposition'] = f'attachment; filename="{name}"'
     return response
 
 
@@ -172,10 +182,11 @@ def serve_chapters(slug, episode_id):
     chapters = get_storage().get_chapters_json(slug, episode_id)
     if not chapters:
         return error_response('Chapters not found', 404)
-    image_base = f'/api/v1/feeds/{slug}/episodes/{episode_id}/chapter-images/'
+    image_base = public_path(f'/api/v1/feeds/{slug}/episodes/{episode_id}/chapter-images/')
     body = served_chapters_body(chapters, slug, episode_id, lambda _path, name: image_base + name)
     response = Response(json.dumps(body), mimetype='application/json+chapters')
     response.headers['Cache-Control'] = 'private, no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
     return _attach(response, slug, episode_id, 'chapters', 'json')
 
 
@@ -188,6 +199,7 @@ def serve_transcript_vtt(slug, episode_id):
         return error_response('Transcript not found', 404)
     response = Response(vtt, mimetype='text/vtt')
     response.headers['Cache-Control'] = 'private, no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
     return _attach(response, slug, episode_id, 'transcript', 'vtt')
 
 

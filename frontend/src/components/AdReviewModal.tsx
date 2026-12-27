@@ -1008,7 +1008,7 @@ function AdReviewModal({
 
   return (
     <div
-      className="modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-background/95 backdrop-blur-sm p-4"
+      className="modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-background/95 backdrop-blur-sm"
       onMouseDown={(e) => {
         // Close only when the bare backdrop is the mousedown target; clicks inside the panel (including child popups)
         // are ignored without child stopPropagation. Create mode never auto-closes on backdrop click, since an

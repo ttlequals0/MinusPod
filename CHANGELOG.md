@@ -46,6 +46,11 @@ release notes.
 - Tinted warning and status banners meet 4.5:1 contrast in every theme, and dialogs keep pinned headers and footers reachable on narrow phones and zoomed screens.
 - The Queue Streaming tab stacks cards in a single column below desktop width and shows finish timestamps beside completed and failed runs.
 - Global status bar count chips add a space before the label, zero-count pattern scope cards render 0, and numeric fields in Settings > Streaming size to their values.
+- Model previews, `POST /api/v1/settings/providers/{provider}/test`, and failover probes no longer send stored keys to unconfigured default URLs or mismatched providers.
+- Streaming JIT follows provider spend caps, cut confidence, segment actions, start exclusions, feed language, and detection notes. It skips `skip_detection`, `cue_only`, and LLM-disabled feeds, rejects streaming reprocess on processed episodes, and cleans up stalled downloads and orphaned runs.
+- Streaming audio routes send valid `Range` and `Content-Range` headers, keep worker thread headroom, and stop on shutdown or pre-start timeouts. The live player stops retrying after failed reconnects and shows an error.
+- Listening sync, UI preferences, and config import return 400 on oversized integers, lone surrogates, and empty `?slug=` clears. Config backups omit unset Up Next state, keep stored Up Next items when imported episodes are missing, and merge UI preferences instead of replacing them.
+- Chapter image URLs include `MINUSPOD_URL_PREFIX`, and clearing listening progress drops cached browser positions. Finished streamed episodes support listening sync and list actions, and System theme follows OS light and dark changes live.
 
 ## [2.106.3] - 2026-12-25
 
@@ -361,10 +366,6 @@ release notes.
 
 - Processing stats shows the file size before and after for each run, in the run's Ads and audio panel. Runs from earlier versions show a dash. API: each `processingRuns` entry has `originalSizeBytes` and `processedSizeBytes`.
 - New setting Cut speech-free gaps next to ads, in Settings > Detection > Ad detection, with a per-feed override in Feed settings. It is off by default, which keeps music that touches an ad. Turn it on to cut such gaps with the ad. API: `vadGapCutSpeechlessAdjacent` in settings and `vadGapCutSpeechlessOverride` on a feed.
-
-### Added
-
-- Streaming JIT (off by default, `STREAM_JIT_ENABLED=true` to turn on): a request for an unprocessed own-audio episode now starts the JIT pipeline and holds the requesting HTTP session open, sending cut (processed, ad-free) audio as it becomes ready instead of returning 503, so playback begins on the order of 10s of seconds after the request. The episode downloads sequentially and is processed in chunks (60 seconds by default, 60-600, with 60 seconds of lookahead; the first chunk defaults to 30 seconds and is separately configurable), transcribed with the active backend and checked for ads with the existing detection prompts per chunk; audio is encoded and appended to the served file as each chunk completes. The last few seconds of each chunk are held back until the next chunk's detection has decided whether a cut crosses the boundary. The served file supports Range requests and seeking, and carries a Content-Length when the duration is known, so download progress indicators work. When the run finishes, the streamed file becomes the episode's processed audio; the client keeps playing through the transition, and the streamed copy is removed at publish since it duplicates the published audio byte for byte (stream URLs keep serving through the published copy). A sweep also removes leftover stream artifacts of finished or dead runs. Settings are in Settings > Streaming: Stream JIT (play unprocessed episodes immediately), Show stream player in episode page, First chunk length (seconds), Chunk length (seconds), and Stream bitrate (64k/96k/128k). The two toggles are off by default. Per-chunk detection sends the prompts more times than a single-pass run, roughly 3x the LLM input tokens for a JIT-triggered episode; transcription is unchanged. A streaming start counts as a play: it runs outside the processing schedule and uses one extra processing slot while the queue is full, and other requests for the same episode during the run wait for cut audio as well.
 
 ### Changed
 

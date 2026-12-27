@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { getStreamingStreams } from '../../api/streaming';
-import type { StreamRun } from '../../api/streaming';
+import type { StreamRun, StreamState } from '../../api/streaming';
 import { Badge } from '../../components/Badge';
 import { tint } from '../../components/badgeStyles';
 import LoadingSpinner from '../../components/LoadingSpinner';
@@ -12,7 +12,7 @@ import { formatDateTime, formatElapsed, formatTimestamp, plural } from '../../ut
 
 type StateView = { label: string; tone: keyof typeof tint };
 
-const STATE_VIEWS: Record<string, StateView> = {
+const STATE_VIEWS: Record<StreamState, StateView> = {
   fetching: { label: 'Starting', tone: 'warning' },
   streaming: { label: 'Streaming', tone: 'warning' },
   waiting: { label: 'Waiting for listener', tone: 'purple' },
@@ -23,7 +23,16 @@ const STATE_VIEWS: Record<string, StateView> = {
   unknown: { label: 'Unknown', tone: 'neutral' },
 };
 
-const stateView = (state: string): StateView => STATE_VIEWS[state] ?? STATE_VIEWS.unknown;
+const ACTIVE_STATES: ReadonlySet<string> = new Set(['fetching', 'streaming', 'waiting']);
+
+function stateView(run: StreamRun): StateView {
+  const base = STATE_VIEWS[run.state as StreamState] ?? STATE_VIEWS.unknown;
+  if (run.followupQueued === false) {
+    if (run.state === 'done') return { ...base, label: 'Finished' };
+    if (run.state === 'paused') return { ...base, label: 'Stopped' };
+  }
+  return base;
+}
 
 function progressText(run: StreamRun): string {
   if (run.outputSeconds == null && run.duration == null) return '-';
@@ -45,7 +54,7 @@ function cardSummary(run: StreamRun): string {
 }
 
 function StateCell({ run }: { run: StreamRun }) {
-  const view = stateView(run.state);
+  const view = stateView(run);
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -63,7 +72,10 @@ export default function StreamingTab() {
   const streams = useQuery({
     queryKey: ['streaming-streams'],
     queryFn: () => getStreamingStreams(),
-    refetchInterval: 3000,
+    refetchInterval: (query) => {
+      const hasActive = query.state.data?.streams.some((r) => ACTIVE_STATES.has(r.state));
+      return hasActive ? 3000 : 15000;
+    },
   });
 
   if (streams.isPending) return <LoadingSpinner size="sm" />;

@@ -223,6 +223,13 @@ describe('EpisodeRowActions: downloaded file deletion', () => {
     },
   );
 
+  it('offers Delete for a streamed episode even before full processing', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'streamed', hasBeenProcessed: false });
+    await openDelete(user);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
   it('rechecks the job guard while the confirmation is open', async () => {
     const user = userEvent.setup();
     const { rerender, client } = renderTrigger({ status: 'completed', jobState: 'idle', hasBeenProcessed: true });

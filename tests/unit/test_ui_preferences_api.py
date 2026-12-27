@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='ui-prefs-test-'))
 
+import config_transfer
 import ui_preferences
 from api import get_database
 from ui_preferences import PREFERENCES
@@ -141,8 +142,31 @@ def test_null_for_unknown_key_is_400(app_client):
 
 
 def test_config_import_validates_preferences():
-    import config_transfer
     assert 'ui_preferences' in config_transfer.PORTABLE_SETTINGS
-    config_transfer._validate_setting_value('ui_preferences', {'theme': 'dark'})
-    with pytest.raises(config_transfer.ConfigTransferError, match='theme'):
-        config_transfer._validate_setting_value('ui_preferences', {'theme': 'blue'})
+    doc = {
+        'format': config_transfer.FORMAT,
+        'formatVersion': config_transfer.FORMAT_VERSION,
+        'settings': {'ui_preferences': {'theme': 'dark', 'badKey': 1}},
+        'feeds': [],
+    }
+    plan = config_transfer._validate_document(doc)
+    assert plan['settings']['ui_preferences'] == {'theme': 'dark'}
+    assert plan['unknown'] == ['ui_preferences.badKey']
+    doc_bad = {
+        'format': config_transfer.FORMAT,
+        'formatVersion': config_transfer.FORMAT_VERSION,
+        'settings': {'ui_preferences': {'theme': 'blue'}},
+        'feeds': [],
+    }
+    bad_plan = config_transfer._validate_document(doc_bad)
+    assert bad_plan['settings']['ui_preferences'] == {}
+    assert bad_plan['unknown'] == ['ui_preferences.theme']
+
+
+def test_surrogate_and_huge_int_are_400_and_number_enum_canonicalizes(app_client):
+    assert _put(app_client, {'themeId': 'bad\ud800'}).status_code == 400
+    assert _put(app_client, {'dashboardEpisodesPerPodcast': 10 ** 400}).status_code == 400
+    resp = _put(app_client, {'transcriptContext': 1.0})
+    assert resp.status_code == 200
+    stored = get_database().get_json_setting('ui_preferences')
+    assert stored['transcriptContext'] == 1 and type(stored['transcriptContext']) is int

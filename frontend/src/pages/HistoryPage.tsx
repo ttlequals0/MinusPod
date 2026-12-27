@@ -210,7 +210,9 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
             {emptyMessage}
           </div>
         ) : (
-          history.map((entry: ProcessingHistoryEntry) => (
+          history.map((entry: ProcessingHistoryEntry) => {
+            const note = streamRunNote(entry);
+            return (
             <div key={entry.id} className={rowCard}>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <Link
@@ -237,8 +239,8 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                 {entry.mode === 'chapters' && (
                   <p className="text-xs text-muted-foreground">Chapter regeneration</p>
                 )}
-                {streamRunNote(entry) && (
-                  <p className="text-xs text-muted-foreground">{streamRunNote(entry)}</p>
+                {note && (
+                  <p className="text-xs text-muted-foreground">{note}</p>
                 )}
                 {entry.status !== 'completed' && entry.errorMessage && (
                   <p
@@ -262,7 +264,8 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                 {entry.reprocessNumber > 1 && <span>#{entry.reprocessNumber}</span>}
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -303,7 +306,9 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                   </td>
                 </tr>
               ) : (
-                history.map((entry: ProcessingHistoryEntry) => (
+                history.map((entry: ProcessingHistoryEntry) => {
+                  const note = streamRunNote(entry);
+                  return (
                   <tr key={entry.id} className={tableRow}>
                     <td className={td}>
                       <Link
@@ -325,8 +330,8 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                       {entry.mode === 'chapters' && (
                         <span className="block text-xs text-muted-foreground">Chapter regeneration</span>
                       )}
-                      {streamRunNote(entry) && (
-                        <span className="block text-xs text-muted-foreground">{streamRunNote(entry)}</span>
+                      {note && (
+                        <span className="block text-xs text-muted-foreground">{note}</span>
                       )}
                       {entry.status !== 'completed' && entry.errorMessage && (
                         <span
@@ -368,7 +373,8 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                 )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

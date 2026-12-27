@@ -15,7 +15,7 @@ import type { UpdateSettingsPayload } from '../api/types';
 import { getProcessingStatus } from '../api/status';
 import type { ProcessingStatus } from '../api/status';
 import ProcessingQueueSection, { QUEUE_PAGE_SIZE } from './settings/ProcessingQueueSection';
-import StreamingTab from './settings/StreamingSection';
+import StreamingTab from './queue/StreamingTab';
 import QueueControlSection from './settings/QueueControlSection';
 import ReviewTab from './queue/ReviewTab';
 import PageTabs from '../components/PageTabs';
@@ -164,7 +164,7 @@ function QueuePage() {
       queueLimit: QUEUE_PAGE_SIZE,
     }),
     placeholderData: keepPreviousData,
-    refetchInterval: 5000,
+    refetchInterval: activeTab === 'queue' ? 5000 : false,
   });
   const status = useQuery({
     queryKey: ['processing-status'],
@@ -177,8 +177,7 @@ function QueuePage() {
     mutationFn: (params: { slug: string; episodeId: string }) => cancelProcessing(params.slug, params.episodeId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['processing-episodes'] });
-      queryClient.invalidateQueries({ queryKey: ['processing-status'] });
-      queryClient.invalidateQueries({ queryKey: ['status'] });
+      queryClient.invalidateQueries({ queryKey: ['streaming-streams'] });
     },
   });
   const cancelAll = useMutation({
@@ -186,8 +185,7 @@ function QueuePage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['processing-episodes'] });
       queryClient.invalidateQueries({ queryKey: ['processing-admission'] });
-      queryClient.invalidateQueries({ queryKey: ['processing-status'] });
-      queryClient.invalidateQueries({ queryKey: ['status'] });
+      queryClient.invalidateQueries({ queryKey: ['streaming-streams'] });
     },
   });
   const priority = useMutation({

@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfigurationTransferSection from './ConfigurationTransferSection';
+import { rememberSaved, savedHere } from '../../hooks/useListeningProgress';
 
 const mocks = vi.hoisted(() => ({
   apply: vi.fn(),
@@ -172,5 +173,28 @@ describe('ConfigurationTransferSection', () => {
     expect(await screen.findByText(/1 listening position, 1 Up next item/)).toBeDefined();
     expect(screen.getByText(/Unknown settings skipped: legacy_flag/)).toBeDefined();
     expect(screen.getByText(/Listening entries skipped \(1 position, Up next\)/)).toBeDefined();
+  });
+
+  it('deduplicates feed slugs, ignores non-array listening fields, and clears saved listening on apply', async () => {
+    rememberSaved('example-feed/ep-1', { positionSeconds: 90, durationSeconds: 600, played: false, changedAt: 10 });
+    const dupDoc = {
+      ...document,
+      feeds: [
+        { slug: 'dup-feed', feedType: 'subscribed', settings: {} },
+        { slug: 'dup-feed', feedType: 'subscribed', settings: {} },
+      ],
+      listening: { progress: 'not-an-array', upNext: { items: 'bad' }, statistics: {}, items: null },
+    };
+    renderSection();
+    const input = screen.getByLabelText('Import configuration JSON');
+    await userEvent.upload(input, new File([JSON.stringify(dupDoc)], 'dup.json', { type: 'application/json' }));
+    await userEvent.selectOptions(screen.getByLabelText('Import scope'), 'feeds');
+    expect(screen.getAllByText('dup-feed')).toHaveLength(1);
+    await userEvent.selectOptions(screen.getByLabelText('Import scope'), 'everything');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }));
+    expect(await screen.findByText(/3 changed settings, 1 new feed/)).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply import' }));
+    await waitFor(() => expect(mocks.apply).toHaveBeenCalledOnce());
+    expect(savedHere.size).toBe(0);
   });
 });

@@ -1562,6 +1562,11 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   onChange={(value) => updateMutation.mutate({ streamJitOverride: value === null ? null : value === 'on' })}
                 >
                   Play unprocessed episodes while they process. Apps that download in the background keep the streamed preview.
+                  {settingsReady && (settings.streamSlots?.value ?? settings.defaults?.streamSlots ?? 1) === 0 && (
+                    <span className="mt-1 block text-warning">
+                      Concurrent streams is set to 0 in Settings, so streaming stays off until at least one slot is enabled.
+                    </span>
+                  )}
                 </GlobalOverrideRow>
               )}
               {!isYouTube && processingMode !== 'passthrough' && (

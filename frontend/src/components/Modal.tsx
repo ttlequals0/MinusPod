@@ -4,7 +4,7 @@ import CloseButton from './CloseButton';
 import { focusRing } from './fieldStyles';
 
 // Shared modal recipes; everything else renders through <Modal>.
-export const modalBackdrop = 'modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4';
+export const modalBackdrop = 'modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-black/50';
 // Modal's own panel omits text-foreground (see panelClassName comment below);
 // the exported recipe keeps it for standalone use.
 const modalPanelBase = 'bg-card rounded-lg border border-border shadow-xl';

@@ -12,6 +12,7 @@ bootstrap('config_transfer_test_')
 import config_transfer  # noqa: E402
 import listening_sync  # noqa: E402
 import secrets_crypto  # noqa: E402
+import ui_preferences  # noqa: E402
 from main_app import feeds as main_feeds  # noqa: E402
 from utils.feed_guid import compute_feed_guid  # noqa: E402
 from config_transfer import ConfigTransferError  # noqa: E402
@@ -1468,7 +1469,7 @@ def test_run_state_settings_are_declared_once_in_the_registry():
         'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
         'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
         'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
-    expected |= {'listening_seq', 'listening_library_id'}
+    expected |= {'listening_seq', 'listening_library_id', 'system_jobs_state'}
     expected |= {'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request'}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS
@@ -1926,3 +1927,78 @@ def test_importing_an_export_with_omitted_blocks_keeps_the_destinations_library_
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
     assert temp_db.listening_library_id(conn) == 'destination-id' != source_id
+
+
+def test_job_run_requested_prefix_is_rejected():
+    doc = _document()
+    doc['settings']['job_run_requested:failed_queue_retry'] = '2026-12-25T00:00:00Z'
+    with pytest.raises(ConfigTransferError, match='non-transferable'):
+        config_transfer._validate_document(doc)
+
+
+def test_legacy_unset_up_next_is_accepted_without_skip(temp_db):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening']['upNext'] = {'changedAt': 0, 'deviceId': '', 'items': []}
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert 'listening.upNext' not in preview['skippedUnknownSettings']
+
+
+def test_unresolved_up_next_preserves_destination_list(temp_db, monkeypatch):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening']['upNext'] = {
+        'changedAt': 1_900_000_000_000,
+        'deviceId': 'other',
+        'items': [{'slug': 'missing-feed', 'episodeId': 'aaaaaaaaaaaa'}],
+    }
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert 'listening.upNext.items[0]' in preview['skippedUnknownSettings']
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    assert len(temp_db.get_listening_up_next()['items']) == 1
+
+
+def test_omitted_listening_ignores_supplied_library_id(temp_db, monkeypatch):
+    conn = _export_with_listening_data(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening'].pop('items', None)
+    document['listening']['omitted'] = ['items']
+    document['listening']['libraryId'] = 'foreign-library-id'
+    conn.execute("UPDATE settings SET value = 'destination-id' WHERE key = 'listening_library_id'")
+    conn.commit()
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    assert temp_db.listening_library_id(conn) == 'destination-id'
+
+
+def test_listening_skipped_indexes_match_input_positions(temp_db):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    good = document['listening']['progress'][0]
+    document['listening']['progress'] = [
+        {**good, 'positionSeconds': -1},
+        {**good, 'slug': 'missing-feed'},
+    ]
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == ['listening.progress[0]', 'listening.progress[1]']
+
+
+def test_ui_preferences_import_merges_over_destination_prefs(temp_db, monkeypatch):
+    ui_preferences.update(temp_db, {'theme': 'dark', 'playbackRate': 1.5})
+    document = _document()
+    document['settings']['ui_preferences'] = {'theme': 'light', 'futureKey': 'x'}
+    preview = config_transfer.build_preview(temp_db, document, 'global')
+    assert preview['skippedUnknownSettings'] == ['ui_preferences.futureKey']
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'global', None, preview['previewToken'])
+    assert ui_preferences.stored(temp_db) == {'theme': 'light', 'playbackRate': 1.5}
+
+
+def test_surrogate_in_settings_is_rejected_with_400(temp_db):
+    document = _document()
+    document['settings']['openai_base_url'] = 'https://example.com/\ud800'
+    with pytest.raises(ConfigTransferError) as exc:
+        config_transfer.build_preview(temp_db, document, 'global')
+    assert exc.value.status == 400

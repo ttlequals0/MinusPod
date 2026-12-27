@@ -1,6 +1,7 @@
 """Provider budget, model, whisper and prompt settings routes."""
 
 import logging
+import os
 from decimal import Decimal, DecimalException, InvalidOperation, ROUND_CEILING, ROUND_FLOOR
 from flask import request
 from api import (
@@ -9,8 +10,8 @@ from api import (
 )
 from config import (
     OPENROUTER_ROUTER_ALIASES,
-    PROVIDER_OPENROUTER, SYSTEMONE_PROVIDERS,
-    PROVIDERS_NON_ANTHROPIC, DEFAULT_OPENAI_BASE_URL,
+    PROVIDER_OLLAMA, PROVIDER_OPENROUTER, PROVIDER_SYSTEMONE_COMPATIBLE,
+    SYSTEMONE_PROVIDERS, PROVIDERS_NON_ANTHROPIC, DEFAULT_OPENAI_BASE_URL,
 )
 from ad_detector import AdDetector
 from database.settings import SETTINGS_REGISTRY
@@ -18,7 +19,9 @@ from transcriber.settings import _get_chunk_settings
 from transcriber.remote import probe_whisper_health
 from whisper_pool import get_pool
 from llm_client import (
-    get_effective_provider, get_llm_client, create_client_for_provider, get_client_for_provider,
+    get_effective_ollama_api_key, get_effective_openai_api_key,
+    get_effective_provider, get_effective_systemone_api_key,
+    get_llm_client, create_client_for_provider, get_client_for_provider,
     llm_disabled,
 )
 from llm_route import (
@@ -339,21 +342,49 @@ def _models_from_client(client, provider: str) -> list:
 
 
 def _secondary_slot_base_url(db, provider: str) -> str | None:
-    """Non-secret endpoint for a preview client built against the secondary
-    slot. Only configurable-endpoint types have one; anthropic/openrouter
-    use their fixed public URL regardless of slot."""
+    """Endpoint for a secondary-slot preview; fixed providers ignore base_url."""
     if provider in PROVIDERS_NON_ANTHROPIC:
-        return db.get_setting('secondary_provider_base_url') or DEFAULT_OPENAI_BASE_URL
+        return db.get_customized_setting('secondary_provider_base_url') or DEFAULT_OPENAI_BASE_URL
+    if provider == PROVIDER_SYSTEMONE_COMPATIBLE:
+        return db.get_customized_setting('secondary_provider_base_url') or ''
     return None
 
 
 def _failover_slot_base_url(provider: str) -> str | None:
-    """Non-secret endpoint for a preview client built against the LLM
-    failover slot (#806). Only configurable-endpoint types have one;
-    anthropic/openrouter use their fixed public URL regardless of slot."""
+    """Endpoint for a failover-slot preview; fixed providers ignore base_url."""
     if provider in PROVIDERS_NON_ANTHROPIC:
-        return failover.failover_llm_config()['base_url']
+        return failover.failover_llm_config()['base_url'] or DEFAULT_OPENAI_BASE_URL
     return None
+
+
+def _preview_client_kwargs(db, slot: str, provider_override: str) -> dict:
+    """Block saved secrets when previewing another provider or an unconfigured default URL."""
+    needs_url = (provider_override in PROVIDERS_NON_ANTHROPIC
+                 or provider_override == PROVIDER_SYSTEMONE_COMPATIBLE)
+    if slot == SLOT_SECONDARY:
+        saved_provider = db.get_setting('secondary_provider') or ''
+        configured_url = db.get_customized_setting('secondary_provider_base_url') or ''
+        allow_key = provider_override == saved_provider and (not needs_url or bool(configured_url))
+        if not allow_key and db.get_setting('secondary_provider_api_key'):
+            return {'api_key_override': ''}
+        return {}
+    if slot == SLOT_FAILOVER:
+        cfg = failover.failover_llm_config()
+        allow_key = provider_override == cfg['provider'] and (not needs_url or bool(cfg['base_url']))
+        if not allow_key and db.get_setting('failover_llm_api_key'):
+            return {'api_key_override': ''}
+        return {}
+    if provider_override in PROVIDERS_NON_ANTHROPIC:
+        configured_url = db.get_customized_setting('openai_base_url') or os.environ.get('OPENAI_BASE_URL', '')
+        has_key = (get_effective_ollama_api_key() if provider_override == PROVIDER_OLLAMA
+                   else get_effective_openai_api_key())
+        if not configured_url and has_key:
+            return {'api_key_override': ''}
+    elif provider_override == PROVIDER_SYSTEMONE_COMPATIBLE:
+        configured_url = db.get_customized_setting('systemone_base_url') or os.environ.get('SYSTEMONE_BASE_URL', '')
+        if not configured_url and get_effective_systemone_api_key(provider_override):
+            return {'api_key_override': ''}
+    return {}
 
 
 @api.route('/settings/models', methods=['GET'])
@@ -379,17 +410,18 @@ def get_available_models():
             return json_response({'models': []})
         if slot == SLOT_FAILOVER and provider_override in SYSTEMONE_PROVIDERS:
             return error_response('Failover LLM is chat-only', 400)
+        db = get_database()
+        key_kwargs = _preview_client_kwargs(db, slot, provider_override)
         if slot == SLOT_SECONDARY:
-            db = get_database()
             client = create_client_for_provider(
                 provider_override, credential_slot=SLOT_SECONDARY,
-                base_url=_secondary_slot_base_url(db, provider_override))
+                base_url=_secondary_slot_base_url(db, provider_override), **key_kwargs)
         elif slot == SLOT_FAILOVER:
             client = create_client_for_provider(
                 provider_override, credential_slot=SLOT_FAILOVER,
-                base_url=_failover_slot_base_url(provider_override))
+                base_url=_failover_slot_base_url(provider_override), **key_kwargs)
         else:
-            client = create_client_for_provider(provider_override)
+            client = create_client_for_provider(provider_override, **key_kwargs)
         models = _models_from_client(client, provider_override)
     else:
         models = _current_provider_models()

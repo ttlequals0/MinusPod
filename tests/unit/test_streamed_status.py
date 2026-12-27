@@ -353,7 +353,7 @@ def _conclude_failed(produced):
     streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='boom')
 
 
-@pytest.mark.parametrize('produced,status', [(DECLARED, 'streamed'), (0, 'pending')])
+@pytest.mark.parametrize('produced,status', [(DECLARED, 'pending'), (0, 'pending')])
 def test_a_failed_stream_spends_one_retry_and_cannot_be_restarted(produced, status):
     _conclude_failed(produced)
     episode = db.get_episode(SLUG, EPISODE)

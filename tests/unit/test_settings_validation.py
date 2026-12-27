@@ -2513,3 +2513,52 @@ class TestDetectionAndReviewerSettings:
         resp = self._put(client, {field: value})
         assert resp.status_code == 400
         assert field in resp.get_json()['error']
+
+
+class TestStreamingSettingsValidation:
+    """Non-nullable stream bools, strict int constraints, and ETag invalidation."""
+    KEYS = ('stream_jit_enabled', 'stream_followup_enabled', 'episode_stream_player_enabled',
+            'stream_bitrate', 'stream_first_chunk_seconds', 'stream_chunk_seconds',
+            'stream_slots', 'stream_holds_per_worker')
+
+    @pytest.fixture(autouse=True)
+    def _restore(self, preserve_setting):
+        for key in self.KEYS:
+            preserve_setting(key)
+
+    def _put(self, client, payload):
+        return client.put('/api/v1/settings/ad-detection', data=json.dumps(payload),
+                          content_type='application/json')
+
+    @pytest.mark.parametrize('field', [
+        'streamJitEnabled', 'streamFollowupEnabled', 'episodeStreamPlayerEnabled',
+    ])
+    def test_rejects_null_for_non_nullable_stream_booleans(self, client, field):
+        resp = self._put(client, {field: None})
+        assert resp.status_code == 400
+        assert field in resp.get_json()['error']
+
+    @pytest.mark.parametrize('field', [
+        'streamFirstChunkSeconds', 'streamChunkSeconds', 'streamSlots', 'streamHoldsPerWorker',
+    ])
+    @pytest.mark.parametrize('bad_value', [True, False, 1.5, 'abc'])
+    def test_rejects_bool_and_float_for_stream_int_settings(self, client, field, bad_value):
+        resp = self._put(client, {field: bad_value})
+        assert resp.status_code == 400
+        assert field in resp.get_json()['error']
+
+    @pytest.mark.parametrize('payload', [
+        {'streamJitEnabled': True},
+        {'streamBitrate': '96k'},
+        {'streamSlots': 2},
+    ])
+    def test_changing_stream_rss_settings_clears_podcast_etags(self, client, payload):
+        from api import get_database
+        db = get_database()
+        db.set_setting('stream_jit_enabled', 'false')
+        db.set_setting('stream_bitrate', 'auto')
+        db.set_setting('stream_slots', '1')
+        with patch.object(db, 'clear_all_podcast_etags') as clear_etags:
+            resp = self._put(client, payload)
+        assert resp.status_code == 200
+        clear_etags.assert_called_once()

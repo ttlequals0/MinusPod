@@ -557,7 +557,7 @@ function CueMarkModal({
     // Data-entry modal: no backdrop click-to-close (an accidental outside tap
     // would lose the bracket). Only X / Cancel / Escape close it.
     <div
-      className="modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-background/95 backdrop-blur-sm p-4"
+      className="modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-background/95 backdrop-blur-sm"
     >
       <div
         ref={dialogRef}
@@ -917,7 +917,7 @@ function CueMarkModal({
         </p>
         </div>
 
-        <div className={`shrink-0 ${dialogFooterGrid} p-4 border-t border-border`}>
+        <div className={`shrink-0 ${dialogFooterGrid} sm:flex sm:justify-end sm:gap-2 p-4 border-t border-border`}>
           <button
             type="button"
             className={`${dialogFooterBtn} ${btnOutline}`}

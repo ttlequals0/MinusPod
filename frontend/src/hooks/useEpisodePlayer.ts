@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
-import { useUiPref } from '../utils/uiPrefs';
+import { PLAYBACK_RATES, useUiPref } from '../utils/uiPrefs';
 import { apiRequest } from '../api/client';
 
 interface PlayerChapter {
@@ -7,15 +7,15 @@ interface PlayerChapter {
   title: string;
 }
 
-const SPEED_PRESETS = [1, 1.25, 1.5, 1.75, 2, 0.8] as const;
+const SPEED_PRESETS: readonly number[] = PLAYBACK_RATES;
 export const SKIP_BACK_SECONDS = 15;
 export const SKIP_FORWARD_SECONDS = 30;
 const NO_CHAPTERS: PlayerChapter[] = [];
 const PREV_CHAPTER_RESTART_SECONDS = 3;
 
 export function nextRate(rate: number): number {
-  const i = SPEED_PRESETS.indexOf(rate as (typeof SPEED_PRESETS)[number]);
-  return SPEED_PRESETS[(i + 1) % SPEED_PRESETS.length];
+  const i = SPEED_PRESETS.indexOf(rate);
+  return i < 0 ? 1 : SPEED_PRESETS[(i + 1) % SPEED_PRESETS.length];
 }
 
 export function formatRate(rate: number): string {
@@ -23,7 +23,7 @@ export function formatRate(rate: number): string {
 }
 
 export function validRate(rate: unknown): number {
-  return SPEED_PRESETS.includes(rate as (typeof SPEED_PRESETS)[number]) ? (rate as number) : 1;
+  return typeof rate === 'number' && SPEED_PRESETS.includes(rate) ? rate : 1;
 }
 
 // Clamp a seek target to [0, duration]; an unknown duration (0) only clamps at 0.
@@ -133,6 +133,13 @@ export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, c
     });
   }, [audioRef]);
 
+  const reportError = useCallback(() => {
+    setError(true);
+    setPlaying(false);
+    setLoading(false);
+    setScrubTime(null);
+  }, []);
+
   const shownTime = scrubTime ?? time;
   const chapterIndex = currentChapterIndex(chapters, shownTime);
   const chapterTitle = chapters[chapterIndex]?.title ?? '';
@@ -157,6 +164,7 @@ export function useEpisodePlayer(audioRef: RefObject<HTMLAudioElement | null>, c
     nextTarget,
     toggle,
     toggleMute,
+    reportError,
     retry: () => { audioRef.current?.load(); toggle(); },
     skip,
     seek,

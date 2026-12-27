@@ -43,6 +43,9 @@ def get_listening_up_next():
 def clear_listening():
     db = get_database()
     slug = request.args.get('slug')
-    if slug and not db.get_podcast_by_slug(slug):
-        return error_response('Feed not found', 404)
-    return json_response({'cleared': db.listening_clear(now_ms(), slug or None)})
+    if slug is not None:
+        if slug == '':
+            return error_response('slug must not be empty', 400)
+        if not db.get_podcast_by_slug(slug):
+            return error_response('Feed not found', 404)
+    return json_response({'cleared': db.listening_clear(now_ms(), slug)})

@@ -93,7 +93,9 @@ function EpisodeRow({
 
   const canSelect = !isActionBlocked(episode.jobState, false);
   const failureReason =
-    isFailedStatus(episode.status) && episode.error ? episode.error : undefined;
+    (isFailedStatus(episode.status) || episode.status === 'streamed') && episode.error
+      ? episode.error
+      : undefined;
   const sbLabel = sponsorBlockLabel(episode.sponsorBlock);
   const filterRules = [
     episode.titleSkipped && 'title',

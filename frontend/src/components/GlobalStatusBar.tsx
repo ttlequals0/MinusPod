@@ -14,7 +14,7 @@ import { sponsorBlockLabel } from '../utils/sponsorBlock';
 import { formatElapsed, formatTime } from '../utils/format';
 import { focusRing } from './fieldStyles';
 import { btnBase, btnSecondary } from './buttonStyles';
-import { useUiPref } from '../utils/uiPrefs';
+import { useUiPref, useUiPrefsHydrated } from '../utils/uiPrefs';
 import { badgeBase, tint } from './badgeStyles';
 import { RetryHoldButton } from './AdSieveWriteNotice';
 
@@ -259,6 +259,7 @@ function GlobalStatusBar() {
   const queryClient = useQueryClient();
 
   // Dismissal is keyed by the hold's start, so a later hold shows again.
+  const prefsHydrated = useUiPrefsHydrated();
   const [dismissedHold, setDismissedHold] = useUiPref('patternServerHoldDismissed');
 
   const jobs = status?.jobs ?? (status?.currentJob ? [status.currentJob] : []);
@@ -290,6 +291,7 @@ function GlobalStatusBar() {
         queryClient.invalidateQueries({ queryKey: ['episodes'] });
         queryClient.invalidateQueries({ queryKey: ['feed'] });
         queryClient.invalidateQueries({ queryKey: ['feeds'] });
+        queryClient.invalidateQueries({ queryKey: ['streaming-streams'] });
       }
       if (prev?.feedRefreshes?.length &&
           data.feedRefreshes.length < prev.feedRefreshes.length) {
@@ -346,7 +348,7 @@ function GlobalStatusBar() {
   const queueActivity = !!status?.currentJob || (status?.queueLength ?? 0) > 0
     || (status?.feedRefreshes?.length ?? 0) > 0 || summary !== null;
   const patternHold = status?.patternServer;
-  const patternHoldActive = !!patternHold?.holdUntil && Date.parse(patternHold.holdUntil) > now
+  const patternHoldActive = prefsHydrated && !!patternHold?.holdUntil && Date.parse(patternHold.holdUntil) > now
     && dismissedHold !== (patternHold.holdSince ?? patternHold.holdUntil);
   const hasActivity = queueActivity || patternHoldActive;
   useEffect(() => {

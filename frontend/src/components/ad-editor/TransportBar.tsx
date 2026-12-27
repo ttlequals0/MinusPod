@@ -54,13 +54,13 @@ function TransportBar({
           three lines tall on a wide screen. The transport cluster keeps the speed control beside it. */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-x-4 sm:gap-y-2">
         <div className="flex items-center justify-center max-sm:flex-wrap gap-px sm:gap-0.5">
-          <button type="button" disabled={off} onClick={onSeekToStart} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Jump to START pin">
+          <button type="button" disabled={off} onClick={onSeekToStart} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Jump to START pin" aria-label="Jump to START pin">
             <SkipBack className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
-          <button type="button" disabled={off} onClick={() => onSeekRelative(-10)} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Back 10s">
+          <button type="button" disabled={off} onClick={() => onSeekRelative(-10)} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Back 10s" aria-label="Back 10s">
             <Rewind className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
-          <button type="button" disabled={off} onClick={onTogglePlay} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded max-sm:border max-sm:border-transparent ${primaryBtn} ${touchTargetRow} ${focusRing}`} title={disabledTitle ?? 'Play / pause (Space)'}>
+          <button type="button" disabled={off} onClick={onTogglePlay} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded max-sm:border max-sm:border-transparent ${primaryBtn} ${touchTargetRow} ${focusRing}`} title={disabledTitle ?? 'Play / pause (Space)'} aria-label="Play / pause">
             {isPlaying ? <Pause className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" /> : <Play className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />}
           </button>
           {onPlaySelection && (
@@ -77,13 +77,13 @@ function TransportBar({
               <span aria-hidden="true" className="text-xs font-bold leading-none">]</span>
             </button>
           )}
-          <button type="button" disabled={off} onClick={() => onSeekRelative(10)} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Forward 10s">
+          <button type="button" disabled={off} onClick={() => onSeekRelative(10)} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Forward 10s" aria-label="Forward 10s">
             <FastForward className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
-          <button type="button" disabled={off} onClick={onSeekToEnd} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Jump to END pin">
+          <button type="button" disabled={off} onClick={onSeekToEnd} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Jump to END pin" aria-label="Jump to END pin">
             <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
-          <button type="button" disabled={off} onClick={onStop} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Stop (pause + return to START)">
+          <button type="button" disabled={off} onClick={onStop} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Stop (pause + return to START)" aria-label="Stop">
             <Square className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
           {/* Under 336 px of row width the speed trigger drops to its own centered row, like the player. */}

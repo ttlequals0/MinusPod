@@ -5,6 +5,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from config import LANE_LIGHT, LANE_MAIN, LANE_STREAM, LIGHT_LANE_LIMIT, resolve_stream_slots
 from processing_timeouts import get_soft_timeout
@@ -150,6 +151,47 @@ class ProcessingQueue:
                             "AND status = 'processing'",
                             (row['podcast_id'], row['episode_id']),
                         )
+                        pending_stream = conn.execute(
+                            "SELECT 1 FROM auto_process_queue WHERE podcast_id = ? "
+                            "AND episode_id = ? AND lane = ? "
+                            "AND status IN ('pending', 'processing')",
+                            (row['podcast_id'], row['episode_id'], LANE_STREAM),
+                        ).fetchone()
+                        if not pending_stream:
+                            active_stream = conn.execute(
+                                "SELECT 1 FROM stream_runs WHERE podcast_id = ? "
+                                "AND episode_id = ? AND state IN ('fetching', 'streaming')",
+                                (row['podcast_id'], row['episode_id']),
+                            ).fetchone()
+                            if active_stream:
+                                preview = (
+                                    Path(self._database().data_dir) / 'podcasts'
+                                    / row['slug'] / 'episodes'
+                                    / f"{row['episode_id']}-stream.mp3"
+                                )
+                                try:
+                                    has_preview = preview.stat().st_size > 0
+                                except OSError:
+                                    has_preview = False
+                                if has_preview:
+                                    conn.execute(
+                                        "UPDATE stream_runs SET state = 'paused', "
+                                        "ended_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), "
+                                        "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                                        "WHERE podcast_id = ? AND episode_id = ? "
+                                        "AND state IN ('fetching', 'streaming')",
+                                        (row['podcast_id'], row['episode_id']),
+                                    )
+                                else:
+                                    conn.execute(
+                                        "UPDATE stream_runs SET state = 'error', "
+                                        "error = 'Reset after worker crash', "
+                                        "ended_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), "
+                                        "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                                        "WHERE podcast_id = ? AND episode_id = ? "
+                                        "AND state IN ('fetching', 'streaming')",
+                                        (row['podcast_id'], row['episode_id']),
+                                    )
                     recovered.append((row['slug'], row['episode_id'], row['run_id']))
                 continue
             try:
@@ -318,15 +360,16 @@ class ProcessingQueue:
             logger.warning("Could not read durable processing runs: %s", exc)
             return []
 
-    def active_run_id(self, slug: str, episode_id: str) -> str | None:
-        """Return the active run ID, failing closed with an opaque sentinel."""
+    def active_run_id(self, slug: str, episode_id: str, lane: str | None = None) -> str | None:
+        """Return the active run ID (optionally scoped to `lane`), failing closed with an opaque sentinel."""
         try:
             row = self._database().get_connection().execute(
                 "SELECT r.run_id FROM processing_runs r "
                 "JOIN podcasts p ON p.id = r.podcast_id "
                 "WHERE p.slug = ? AND r.episode_id = ? "
-                "AND r.state IN ('running', 'cancel_requested')",
-                (slug, episode_id),
+                "AND r.state IN ('running', 'cancel_requested') "
+                "AND (? IS NULL OR r.lane = ?)",
+                (slug, episode_id, lane, lane),
             ).fetchone()
             return row['run_id'] if row else None
         except Exception as exc:
@@ -378,8 +421,8 @@ class ProcessingQueue:
             logger.warning("Could not read owned running runs: %s", exc)
             return None
 
-    def is_processing(self, slug: str, episode_id: str) -> bool:
-        return self.active_run_id(slug, episode_id) is not None
+    def is_processing(self, slug: str, episode_id: str, lane: str | None = None) -> bool:
+        return self.active_run_id(slug, episode_id, lane=lane) is not None
 
     def clear_all(self) -> int:
         """Test cleanup helper that interrupts only this process's leases."""

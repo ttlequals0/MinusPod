@@ -701,10 +701,12 @@ def test_partial_audio_is_probed_again_only_after_it_grew(temp_dir):
 
 def test_parse_open_range_matches_both_stream_routes():
     assert streaming_jit.parse_open_range(None) == (0, None, 200, {})
-    assert streaming_jit.parse_open_range('bytes=0-') == (
-        0, None, 206, {'Content-Range': 'bytes 0-*/*'})
+    assert streaming_jit.parse_open_range('bytes=0-') == (0, None, 200, {})
+    assert streaming_jit.parse_open_range('bytes=5-') == (0, None, 200, {})
     assert streaming_jit.parse_open_range('bytes=0-', partial_from_zero=False) == (0, None, 200, {})
     assert streaming_jit.parse_open_range('bytes=5-9') == (
+        5, 9, 206, {'Content-Range': 'bytes 5-9/*', 'Content-Length': '5'})
+    assert streaming_jit.parse_open_range('BYTES=5-9') == (
         5, 9, 206, {'Content-Range': 'bytes 5-9/*', 'Content-Length': '5'})
     with pytest.raises(streaming_jit.RangeNotSatisfiable):
         streaming_jit.parse_open_range('bytes=9-5')
@@ -818,3 +820,130 @@ def test_a_published_preview_file_is_not_served_by_the_decision():
     episode = {'status': 'streamed', 'processed_file': 'x-v1.mp3'}
     assert streaming_jit.serve_decision(
         episode, _run_row('done'), streaming_jit.ServeFacts(True, preview_exists=True)) == 'start'
+
+
+@pytest.mark.parametrize('settings,podcast,episode', [
+    ({'stream_jit_enabled': 'true'}, None, None),
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'subscribed', 'skip_ad_detection': 1}, None),
+    ({'stream_jit_enabled': 'true'}, {'feed_type': 'subscribed', 'detection_mode': 'cue_only'}, None),
+    ({'stream_jit_enabled': 'true', 'llm_provider': 'none'}, {'feed_type': 'subscribed'}, None),
+])
+def test_stream_eligible_rejects_missing_podcast_ineligible_modes_and_disabled_llm(settings, podcast, episode):
+    assert streaming_jit.stream_eligible(_StubDb(settings), podcast, episode, relay=False) is False
+
+
+def test_stream_eligible_rejects_when_llm_disabled_returns_true():
+    with mock.patch('llm_client.llm_disabled', return_value=True):
+        assert streaming_jit.stream_eligible(
+            _StubDb({'stream_jit_enabled': 'true'}), {'feed_type': 'subscribed'}, None, relay=False) is False
+
+
+def test_serve_decision_joins_running_pending_episode_even_when_caller_may_not_start():
+    decision = streaming_jit.serve_decision(
+        {'status': 'pending'}, None,
+        streaming_jit.ServeFacts(True, running=True, may_start=lambda: False))
+    assert decision == 'hold'
+
+
+def test_zero_block_is_64kib_and_ape_tag_has_no_stray_null_byte():
+    assert len(streaming_jit.ZERO_BLOCK) == 64 * 1024
+    header, item, padding, footer = streaming_jit._ape_tag_parts(streaming_jit.APE_TAG_MIN_BYTES)
+    assert padding == 0
+    assert item.endswith(streaming_jit.APE_ITEM_VALUE)
+    assert len(header) + len(item) + padding + len(footer) == streaming_jit.APE_TAG_MIN_BYTES
+
+
+def test_effective_holds_cap_respects_gunicorn_threads(temp_db, monkeypatch):
+    temp_db.set_setting('stream_holds_per_worker', '12')
+    monkeypatch.setenv('GUNICORN_THREADS', '6')
+    assert streaming_jit._effective_holds_cap(temp_db) == 4
+    monkeypatch.setenv('GUNICORN_THREADS', '2')
+    assert streaming_jit._effective_holds_cap(temp_db) == 1
+    monkeypatch.setenv('GUNICORN_THREADS', '1')
+    assert streaming_jit._effective_holds_cap(temp_db) == 12
+
+
+def test_partial_audio_throttles_probes_for_large_files_until_growth_or_backoff(temp_dir):
+    path = os.path.join(temp_dir, 'large.part.mp3')
+    with open(path, 'wb') as f:
+        f.write(b'x' * (streaming_jit._PROBE_BACKOFF_MIN_SIZE + 1024))
+    memo = {}
+    clock = [100.0]
+    fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time, sleep=time.sleep)
+    with mock.patch.object(streaming_jit, 'time', fake_time), \
+            mock.patch.object(streaming_jit, '_probe_packets_reach', return_value=False) as probe:
+        assert not streaming_jit._partial_audio_ready(path, 60.0, memo)
+        assert probe.call_count == 1
+        with open(path, 'ab') as f:
+            f.write(b'y' * 4096)
+        clock[0] += 0.5
+        assert not streaming_jit._partial_audio_ready(path, 60.0, memo)
+        assert probe.call_count == 1
+        clock[0] += streaming_jit._PROBE_BACKOFF_SECONDS
+        assert not streaming_jit._partial_audio_ready(path, 60.0, memo)
+        assert probe.call_count == 2
+
+
+def test_ad_yield_latest_completed_run_skips_stream_runs():
+    import ad_yield
+    runs = [
+        {'id': 1, 'status': 'completed', 'stats': {'mode': 'auto'}},
+        {'id': 2, 'status': 'completed', 'stats': {'mode': 'stream'}},
+        {'id': 3, 'status': 'completed', 'stats': {'mode': 'chapters'}},
+    ]
+    assert ad_yield.latest_completed_run(runs)['id'] == 1
+
+
+def test_list_streams_reports_followup_queued_flag(temp_db):
+    slug = 'listfollowup'
+    temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
+    temp_db.set_setting('stream_followup_enabled', 'true')
+    temp_db.upsert_episode(slug, 'ep0000000001', original_url='local://1', title='Active', status='processing')
+    seed_stream_run(temp_db, slug, 'ep0000000001', 'streaming', updated_at='2026-01-01T00:00:03Z')
+    temp_db.upsert_episode(slug, 'ep0000000002', original_url='local://2', title='Queued', status='streamed')
+    seed_stream_run(temp_db, slug, 'ep0000000002', 'done', updated_at='2026-01-01T00:00:02Z')
+    temp_db.upsert_episode_for_processing(slug, 'ep0000000002', 'local://2', title='Queued')
+    temp_db.upsert_episode(slug, 'ep0000000003', original_url='local://3', title='Kept', status='streamed')
+    seed_stream_run(temp_db, slug, 'ep0000000003', 'done', updated_at='2026-01-01T00:00:01Z')
+
+    by_id = {s['episodeId']: s['followupQueued'] for s in streaming_jit.list_streams(temp_db, slug=slug)}
+    assert by_id == {'ep0000000001': True, 'ep0000000002': True, 'ep0000000003': False}
+
+    temp_db.set_setting('stream_followup_enabled', 'false')
+    by_id_off = {s['episodeId']: s['followupQueued'] for s in streaming_jit.list_streams(temp_db, slug=slug)}
+    assert by_id_off['ep0000000001'] is False
+    assert by_id_off['ep0000000002'] is True
+
+
+def test_storage_stream_cleanup_and_listing_include_partial_downloads(storage):
+    slug, eid = 'partclean', 'aabbccddeeff'
+    ep_dir = storage.get_original_path(slug, eid).parent
+    ep_dir.mkdir(parents=True, exist_ok=True)
+    part = ep_dir / f'{eid}-original.part.mp3'
+    part.write_bytes(b'partial-bytes')
+    assert (slug, eid) in storage.list_stream_file_episodes()
+    freed = storage.delete_stream_files(slug, eid)
+    assert freed == len(b'partial-bytes')
+    assert not part.exists()
+
+
+def test_sweep_published_stream_files_skips_malformed_processed_at(temp_db, storage):
+    slug, eid = 'badtime', 'aabbccddeeff'
+    temp_db.create_podcast(slug, f'local://{slug}', feed_type='local')
+    temp_db.upsert_episode(slug, eid, original_url=f'local://{eid}', title='Ep',
+                           status='processed', processed_at='not-a-timestamp')
+    seed_stream_run(temp_db, slug, eid, 'done')
+    removed, freed = streaming_jit.sweep_published_stream_files(storage, temp_db, now=1800000000.0)
+    assert (removed, freed) == (0, 0)
+    assert temp_db.get_stream_run(slug, eid) is not None
+
+
+def test_hold_loop_exits_immediately_on_shutdown_event(temp_dir, temp_db):
+    out = _hold_args(temp_dir, temp_db)
+    _set_run(temp_db, 'streaming')
+    streaming_jit._shutdown_event.set()
+    try:
+        with _paths_at(out), mock.patch.object(streaming_jit, '_reader_can_wait', return_value=True):
+            assert b''.join(_hold(temp_db, out)) == b''
+    finally:
+        streaming_jit._shutdown_event.clear()

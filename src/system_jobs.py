@@ -78,16 +78,36 @@ def _stored(db) -> dict:
 
 
 def flush(db) -> None:
-    """Write the in-memory runs into the one state setting, keeping entries from earlier leaders."""
+    """Merge newly recorded runs atomically into the state setting, keeping newer runs per job."""
     global _dirty
     with _LOCK:
         if not _dirty:
             return
         pending = dict(_STATE)
+        _STATE.clear()
         _dirty = False
-    merged = _stored(db)
-    merged.update(pending)
-    db.set_setting(STATE_SETTING, json.dumps(merged), is_default=False)
+
+    def merge(raw):
+        try:
+            current = json.loads(raw) if raw else {}
+        except ValueError:
+            current = {}
+        merged = dict(current) if isinstance(current, dict) else {}
+        for name, entry in pending.items():
+            existing = merged.get(name)
+            if not isinstance(existing, dict) or (entry.get('lastRunAt') or '') >= (existing.get('lastRunAt') or ''):
+                merged[name] = entry
+        return json.dumps(merged)
+
+    try:
+        db.merge_setting(STATE_SETTING, merge)
+    except Exception:
+        with _LOCK:
+            for name, entry in pending.items():
+                if name not in _STATE:
+                    _STATE[name] = entry
+            _dirty = True
+        raise
 
 
 def read_state(db) -> dict:
@@ -119,7 +139,7 @@ def _calibration_state(db) -> dict:
     agreement = last.get('agreement')
     if last.get('error'):
         ok, detail = False, redact_error(last['error'], DETAIL_MAX)
-    elif isinstance(agreement, (int, float)):
+    elif isinstance(agreement, (int, float)) and not isinstance(agreement, bool):
         ok = agreement >= CALIBRATION_AGREEMENT_THRESHOLD
         detail = f'agreement {agreement:.3f}'
         cases = last.get('cases')

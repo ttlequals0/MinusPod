@@ -90,12 +90,13 @@ class ListeningMixin:
     def listening_item_totals(conn) -> tuple[int, int, int]:
         """Return (live items, bytes of their stored values, all rows including tombstones)."""
         row = conn.execute(
-            "SELECT COUNT(value), COALESCE(SUM(length(CAST(value AS BLOB))), 0), COUNT(*) FROM listening_items").fetchone()
-        return row[0], row[1], row[2]
+            "SELECT live_items, live_bytes, total_items FROM listening_totals WHERE id = 1").fetchone()
+        return (row[0], row[1], row[2]) if row else (0, 0, 0)
 
     @staticmethod
     def listening_statistics_count(conn) -> int:
-        return conn.execute("SELECT COUNT(*) FROM listening_statistics").fetchone()[0]
+        row = conn.execute("SELECT stats_rows FROM listening_totals WHERE id = 1").fetchone()
+        return row[0] if row else 0
 
     @staticmethod
     def listening_stored_items(conn, keys: list[tuple[str, str]], values: bool = False) -> dict[tuple[str, str], tuple]:
@@ -146,16 +147,31 @@ class ListeningMixin:
             best[key] = day if prior is None else {**day, **{n: max(prior[n], day[n]) for n, _ in STAT_COLUMNS}}
         if not best:
             return
-        base = self._listening_next_seq(conn, len(best))
         names = [column for _, column in STAT_COLUMNS]
+        stored: dict[tuple[str, str, str], tuple[int, ...]] = {}
+        for chunk in _chunks(list(best), 250):
+            rows = conn.execute(
+                f"SELECT device_id, day, slug, {', '.join(names)} FROM listening_statistics "  # noqa: S608
+                f"WHERE (device_id, day, slug) IN (VALUES {', '.join(['(?, ?, ?)'] * len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            stored.update({(r[0], r[1], r[2]): tuple(r[3:]) for r in rows})
+        to_write = []
+        for key, day in best.items():
+            old = stored.get(key)
+            incoming = tuple(day[n] for n, _ in STAT_COLUMNS)
+            if old is None or any(new > cur for new, cur in zip(incoming, old, strict=True)):
+                to_write.append((day, incoming))
+        if not to_write:
+            return
+        base = self._listening_next_seq(conn, len(to_write))
         changed = ' OR '.join(f'excluded.{c} > {c}' for c in names)
         conn.executemany(
             f"INSERT INTO listening_statistics (device_id, day, slug, {', '.join(names)}, seq) "  # noqa: S608
             f"VALUES (?, ?, ?, {', '.join('?' * len(names))}, ?) ON CONFLICT(device_id, day, slug) DO UPDATE SET "
             + ', '.join(f'{c} = MAX({c}, excluded.{c})' for c in names)
             + f", seq = excluded.seq WHERE {changed}",
-            [(d['deviceId'], d['day'], d['slug'], *(d[n] for n, _ in STAT_COLUMNS), base + number)
-             for number, d in enumerate(best.values(), 1)])
+            [(d['deviceId'], d['day'], d['slug'], *incoming, base + number)
+             for number, (d, incoming) in enumerate(to_write, 1)])
 
     @staticmethod
     def _listening_page_bounds(conn, table: str, cursor: int) -> tuple[int, int]:
@@ -176,18 +192,18 @@ class ListeningMixin:
                  **{name: r[column] for name, column in STAT_COLUMNS}} for r in rows]
         return {'cursor': rows[-1]['seq'] if more else top, 'days': days, 'hasMore': more}
 
-    def listening_apply_items(self, conn, rows: list[dict]) -> None:
+    def listening_apply_items(self, conn, rows: list[dict], *, planned: bool = False) -> None:
         """Store each item that is newest by (changed_at, device_id); value is JSON text, None is a tombstone."""
-        plan = self.listening_plan_items(conn, rows)
-        if not plan:
+        to_write = rows if planned else [row for row, _ in self.listening_plan_items(conn, rows)]
+        if not to_write:
             return
-        base = self._listening_next_seq(conn, len(plan))
+        base = self._listening_next_seq(conn, len(to_write))
         conn.executemany(
             "INSERT INTO listening_items (kind, id, value, changed_at, device_id, seq) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(kind, id) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at, "
             "device_id = excluded.device_id, seq = excluded.seq",
             [(r['kind'], r['id'], r['value'], r['changedAt'], r['deviceId'], base + number)
-             for number, (r, _) in enumerate(plan, 1)])
+             for number, r in enumerate(to_write, 1)])
 
     def listening_items_page(self, conn, cursor: int, device_id: str, own_floor: int, limit: int, max_bytes: int) -> dict:
         """Items with seq past the cursor, stopping at limit entries or max_bytes of encoded values."""
@@ -195,18 +211,22 @@ class ListeningMixin:
         found = conn.execute(
             "SELECT kind, id, value, length(CAST(value AS BLOB)) AS bytes, changed_at, device_id, seq "
             "FROM listening_items "
-            "WHERE seq > ? AND NOT (device_id = ? AND seq > ?) ORDER BY seq", (since, device_id, own_floor))
+            "WHERE seq > ? AND NOT (device_id = ? AND seq > ?) ORDER BY seq LIMIT ?",
+            (since, device_id, own_floor, limit + 1))
         items, last_seq, size, more = [], 0, 0, False
-        for row in found:
-            weight = row['bytes'] or 0
-            if items and (len(items) >= limit or size + weight > max_bytes):
-                more = True
-                break
-            items.append({'kind': row['kind'], 'id': row['id'],
-                          'value': None if row['value'] is None else json.loads(row['value']),
-                          'changedAt': row['changed_at'], 'deviceId': row['device_id']})
-            size += weight
-            last_seq = row['seq']
+        try:
+            for row in found:
+                weight = row['bytes'] or 0
+                if items and (len(items) >= limit or size + weight > max_bytes):
+                    more = True
+                    break
+                items.append({'kind': row['kind'], 'id': row['id'],
+                              'value': None if row['value'] is None else json.loads(row['value']),
+                              'changedAt': row['changed_at'], 'deviceId': row['device_id']})
+                size += weight
+                last_seq = row['seq']
+        finally:
+            found.close()
         return {'cursor': last_seq if more else top, 'items': items, 'hasMore': more}
 
     @staticmethod
@@ -253,20 +273,31 @@ class ListeningMixin:
         best = _newest_per_key(rows, lambda row: (row['podcast_id'], row['episode_id']), 'changed_at', 'device_id')
         rows = list(best.values())
         keys = list(best)
-        newest = {}
+        stored = {}
         for chunk in _chunks(keys):
             found = conn.execute(
-                "SELECT lp.podcast_id, lp.episode_id, lp.changed_at, lp.device_id "  # noqa: S608
+                "SELECT lp.podcast_id, lp.episode_id, lp.changed_at, lp.device_id, "  # noqa: S608
+                "lp.position_seconds, lp.duration_seconds, lp.played, lp.processed_version, lp.deleted "
                 f"FROM (VALUES {_pairs_sql(len(chunk))}) AS k JOIN listening_progress lp "
                 "ON lp.podcast_id = k.column1 AND lp.episode_id = k.column2",
                 list(chain.from_iterable(chunk)))
-            newest.update({(r['podcast_id'], r['episode_id']): (r['changed_at'], r['device_id']) for r in found})
+            stored.update({
+                (r['podcast_id'], r['episode_id']): (
+                    (r['changed_at'], r['device_id']),
+                    (r['position_seconds'], r['duration_seconds'], r['played'],
+                     r['processed_version'], r['deleted']),
+                ) for r in found})
         winners = []
         for row in rows:
-            key, stamp = (row['podcast_id'], row['episode_id']), (row['changed_at'], row['device_id'])
-            if key in newest and stamp < newest[key]:
-                continue
-            newest[key] = stamp
+            key = (row['podcast_id'], row['episode_id'])
+            stamp = (row['changed_at'], row['device_id'])
+            existing = stored.get(key)
+            if existing is not None:
+                old_stamp, old_state = existing
+                if stamp < old_stamp:
+                    continue
+                if stamp == old_stamp and self._listening_row_state(row) == old_state:
+                    continue
             winners.append(row)
         if not winners:
             return 0
@@ -282,20 +313,31 @@ class ListeningMixin:
         return len(winners)
 
     @staticmethod
-    def _listening_row_values(row: dict, seq: int) -> tuple:
+    def _listening_row_state(row: dict) -> tuple:
         if row['deleted']:
-            state = (0.0, None, 0, None)
-        else:
-            state = (row['position'], row['duration'], int(row['played']), row['processed_version'])
-        return (row['podcast_id'], row['episode_id'], *state, row['changed_at'], row['device_id'], seq,
-                int(row['deleted']))
+            return (0.0, None, 0, None, 1)
+        return (float(row['position']), None if row['duration'] is None else float(row['duration']),
+                int(row['played']), row['processed_version'], 0)
+
+    @classmethod
+    def _listening_row_values(cls, row: dict, seq: int) -> tuple:
+        pos, dur, played, version, deleted = cls._listening_row_state(row)
+        return (row['podcast_id'], row['episode_id'], pos, dur, played, version,
+                row['changed_at'], row['device_id'], seq, deleted)
 
     def listening_replace_up_next(self, conn, entries: list[tuple[int, str]], *, device_id: str,
                                   changed_at: int) -> bool:
         """Replace the whole list when this change is newest; entries are (podcast_id, episode_id)."""
         state = self.listening_up_next_state(conn)
-        if (changed_at, device_id) < (state['changedAt'], state['deviceId']):
+        stamp = (changed_at, device_id)
+        old_stamp = (state['changedAt'], state['deviceId'])
+        if stamp < old_stamp:
             return False
+        if state['seq'] > 0 and stamp == old_stamp:
+            current = [(r['podcast_id'], r['episode_id']) for r in conn.execute(
+                "SELECT podcast_id, episode_id FROM listening_up_next ORDER BY position")]
+            if current == entries:
+                return False
         conn.execute("DELETE FROM listening_up_next")
         conn.executemany(
             "INSERT INTO listening_up_next (position, podcast_id, episode_id) VALUES (?, ?, ?)",
@@ -325,7 +367,7 @@ class ListeningMixin:
 
     def get_listening_progress(self, slug: str, episode_id: str) -> dict | None:
         row = self.get_connection().execute(
-            _ENTRY_SQL + "WHERE p.slug = ? AND lp.episode_id = ? AND lp.deleted = 0",
+            _ENTRY_SQL + "WHERE p.slug = ? AND lp.episode_id = ? AND lp.deleted = 0 AND e.episode_id IS NOT NULL",
             (slug, episode_id)).fetchone()
         return _entry(row) if row else None
 
@@ -362,21 +404,31 @@ class ListeningMixin:
         removed = conn.execute("DELETE FROM listening_up_next WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
                                (slug,)).rowcount
         if removed > 0:
-            self._listening_set_up_next_state(conn, now_ms, SERVER_DEVICE)
+            at = max(now_ms, self.listening_up_next_state(conn)['changedAt'] + 1)
+            self._listening_set_up_next_state(conn, at, SERVER_DEVICE)
 
-    def listening_export(self, items: bool = True, statistics: bool = True) -> dict:
+    def listening_export(self, items: bool = True, statistics: bool = True,
+                         *, conn=None, base: dict | None = None) -> dict:
         """Everything stored for export; items and statistics can be left out without reading them."""
-        conn = self.get_connection()
-        library = conn.execute("SELECT value FROM settings WHERE key = ?", (LIBRARY_KEY,)).fetchone()
-        rows = conn.execute(_ENTRY_SQL + "WHERE lp.deleted = 0 ORDER BY lp.seq").fetchall()
-        state = self.listening_up_next_state(conn)
-        out = {
-            'progress': [{k: v for k, v in _entry(r).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
-                         for r in rows],
-            'upNext': {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
-                       'items': [{'slug': i['slug'], 'episodeId': i['episodeId']}
-                                 for i in self.listening_up_next_items(conn)]},
-        }
+        conn = conn or self.get_connection()
+        if base is not None:
+            out = dict(base)
+        else:
+            library = conn.execute("SELECT value FROM settings WHERE key = ?", (LIBRARY_KEY,)).fetchone()
+            rows = conn.execute(_ENTRY_SQL + "WHERE lp.deleted = 0 ORDER BY lp.seq").fetchall()
+            state = self.listening_up_next_state(conn)
+            out = {
+                'progress': [{k: v for k, v in _entry(r).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
+                             for r in rows],
+            }
+            if state['seq'] > 0:
+                out['upNext'] = {
+                    'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
+                    'items': [{'slug': i['slug'], 'episodeId': i['episodeId']}
+                              for i in self.listening_up_next_items(conn)],
+                }
+            if library:
+                out['libraryId'] = library['value']
         if statistics:
             out['statistics'] = [
                 {'deviceId': r['device_id'], 'day': r['day'], 'slug': r['slug'],
@@ -389,6 +441,4 @@ class ListeningMixin:
                 {'kind': r['kind'], 'id': r['id'], 'value': None if r['value'] is None else json.loads(r['value']),
                  'changedAt': r['changed_at'], 'deviceId': r['device_id']}
                 for r in conn.execute("SELECT kind, id, value, changed_at, device_id FROM listening_items ORDER BY seq")]
-        if library:
-            out['libraryId'] = library['value']
         return out

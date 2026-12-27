@@ -1,10 +1,13 @@
+import { useCallback, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
-import CollapsibleSection from '../../components/CollapsibleSection';
+import CollapsibleSection, { useCollapsibleOpen, useSectionVisible } from '../../components/CollapsibleSection';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import { invalidField, labelBase, selectBase, underToggle } from '../../components/fieldStyles';
 import { getProcessingHistory } from '../../api/history';
 
+const STORAGE_KEY = 'settings.streaming';
 // A failed stream stops early and says nothing about throughput.
 const SPEED_OUTCOMES: readonly string[] = ['completed', 'waiting', 'abandoned'];
 
@@ -27,6 +30,8 @@ function useRecentStreamSpeed(enabled: boolean) {
   });
 }
 
+type FieldIssueReporter = (settingKey: string, focus: (() => void) | null) => void;
+
 interface StreamingSettingsSectionProps {
   streamJitEnabled: boolean;
   onStreamJitEnabledChange: (enabled: boolean) => void;
@@ -44,15 +49,20 @@ interface StreamingSettingsSectionProps {
   onStreamHoldsPerWorkerChange: (holds: number) => void;
   episodeStreamPlayerEnabled: boolean;
   onEpisodeStreamPlayerEnabledChange: (enabled: boolean) => void;
+  tabActive?: boolean;
+  onFieldIssue?: FieldIssueReporter;
 }
+
+const isOutOfRange = (v: unknown, min: number, max: number) =>
+  typeof v === 'number' && Number.isFinite(v) && (v < min || v > max);
 
 const parseIntOrNull = (raw: string): number | null => {
   const n = parseOptionalNumber(raw);
   return n === null ? null : Math.trunc(n);
 };
 
-const dependentWrap = (jitEnabled: boolean) =>
-  `transition-opacity ${jitEnabled ? '' : 'pointer-events-none opacity-50'}`;
+const dependentWrap = (enabled: boolean) =>
+  `transition-opacity ${enabled ? '' : 'pointer-events-none opacity-50'}`;
 
 function StreamingSettingsSection({
   streamJitEnabled,
@@ -71,15 +81,68 @@ function StreamingSettingsSection({
   onStreamHoldsPerWorkerChange,
   episodeStreamPlayerEnabled,
   onEpisodeStreamPlayerEnabledChange,
+  tabActive = true,
+  onFieldIssue,
 }: StreamingSettingsSectionProps) {
-  const recentSpeed = useRecentStreamSpeed(streamJitEnabled);
-  const slotsInvalid = streamSlots < 0 || streamSlots > 8;
-  const holdsInvalid = streamHoldsPerWorker < 1 || streamHoldsPerWorker > 64;
-  const firstChunkInvalid = streamFirstChunkSeconds < 0 || streamFirstChunkSeconds > 600;
-  const chunkInvalid = streamChunkSeconds < 60 || streamChunkSeconds > 600;
+  const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY);
+  const visible = useSectionVisible(STORAGE_KEY, open);
+  const [revealed, setRevealed] = useState(false);
+  const reveal = useCallback(() => flushSync(() => setRevealed(true)), []);
+  const focusField = useCallback((id: string) => () => {
+    reveal();
+    const el = document.getElementById(id);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView?.({ block: 'center' });
+  }, [reveal]);
+
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const markTouched = useCallback((key: string) => {
+    setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, []);
+
+  const recentSpeed = useRecentStreamSpeed(streamJitEnabled && tabActive && visible);
+  const streamingAvailable = typeof streamSlots !== 'number' || streamSlots > 0;
+  const slotsInvalid = isOutOfRange(streamSlots, 0, 8);
+  const holdsInvalid = isOutOfRange(streamHoldsPerWorker, 1, 64);
+  const firstChunkInvalid = isOutOfRange(streamFirstChunkSeconds, 0, 600);
+  const chunkInvalid = isOutOfRange(streamChunkSeconds, 60, 600);
+  const slotsBlocked = Boolean(touched.streamSlots) && slotsInvalid;
+  const holdsBlocked = Boolean(touched.streamHoldsPerWorker) && holdsInvalid;
+  const firstChunkBlocked = Boolean(touched.streamFirstChunkSeconds) && firstChunkInvalid;
+  const chunkBlocked = Boolean(touched.streamChunkSeconds) && chunkInvalid;
+  const anyBlocked = slotsBlocked || holdsBlocked || firstChunkBlocked || chunkBlocked;
+
+  useEffect(() => {
+    if (!onFieldIssue) return;
+    onFieldIssue('streamSlots', slotsBlocked ? focusField('streamSlots') : null);
+    return () => onFieldIssue('streamSlots', null);
+  }, [onFieldIssue, slotsBlocked, focusField]);
+
+  useEffect(() => {
+    if (!onFieldIssue) return;
+    onFieldIssue('streamHoldsPerWorker', holdsBlocked ? focusField('streamHoldsPerWorker') : null);
+    return () => onFieldIssue('streamHoldsPerWorker', null);
+  }, [onFieldIssue, holdsBlocked, focusField]);
+
+  useEffect(() => {
+    if (!onFieldIssue) return;
+    onFieldIssue('streamFirstChunkSeconds', firstChunkBlocked ? focusField('streamFirstChunkSeconds') : null);
+    return () => onFieldIssue('streamFirstChunkSeconds', null);
+  }, [onFieldIssue, firstChunkBlocked, focusField]);
+
+  useEffect(() => {
+    if (!onFieldIssue) return;
+    onFieldIssue('streamChunkSeconds', chunkBlocked ? focusField('streamChunkSeconds') : null);
+    return () => onFieldIssue('streamChunkSeconds', null);
+  }, [onFieldIssue, chunkBlocked, focusField]);
 
   return (
-    <CollapsibleSection title="Streaming">
+    <CollapsibleSection
+      title="Streaming"
+      storageKey={STORAGE_KEY}
+      onToggle={setOpen}
+      forceOpen={revealed && anyBlocked}
+    >
       <div className="space-y-4">
         {streamJitEnabled && recentSpeed.data != null && recentSpeed.data < 1 && (
           <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-on-tint" role="alert">
@@ -103,11 +166,12 @@ function StreamingSettingsSection({
           </p>
         </div>
 
-        <div>
+        <div className={dependentWrap(streamingAvailable)} aria-disabled={!streamingAvailable}>
           <label className="flex items-center gap-3 cursor-pointer">
             <ToggleSwitch
               checked={streamFollowupEnabled}
               onChange={onStreamFollowupEnabledChange}
+              disabled={!streamingAvailable}
               ariaLabel="Full process after a stream"
             />
             <span className="text-sm font-medium text-foreground">
@@ -131,13 +195,13 @@ function StreamingSettingsSection({
             value={streamSlots}
             fallback={streamSlots}
             parse={parseIntOrNull}
-            onChange={(v) => { if (v !== null) onStreamSlotsChange(v); }}
+            onChange={(v) => { markTouched('streamSlots'); if (v !== null) onStreamSlotsChange(v); }}
             ariaDescribedBy="streamSlots-help"
             ariaInvalid={slotsInvalid}
             className={`w-24 ${invalidField}`}
           />
           <p id="streamSlots-help" className="mt-1 text-sm text-muted-foreground">
-            0 turns streaming off.
+            0 to 8. 0 turns streaming off.
           </p>
         </div>
 
@@ -153,7 +217,7 @@ function StreamingSettingsSection({
             value={streamHoldsPerWorker}
             fallback={streamHoldsPerWorker}
             parse={parseIntOrNull}
-            onChange={(v) => { if (v !== null) onStreamHoldsPerWorkerChange(v); }}
+            onChange={(v) => { markTouched('streamHoldsPerWorker'); if (v !== null) onStreamHoldsPerWorkerChange(v); }}
             ariaDescribedBy="streamHoldsPerWorker-help"
             ariaInvalid={holdsInvalid}
             className={`w-24 ${invalidField}`}
@@ -163,12 +227,12 @@ function StreamingSettingsSection({
           </p>
         </div>
 
-        <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
+        <div className={dependentWrap(streamingAvailable)} aria-disabled={!streamingAvailable}>
           <label className="flex items-center gap-3 cursor-pointer">
             <ToggleSwitch
               checked={episodeStreamPlayerEnabled}
               onChange={onEpisodeStreamPlayerEnabledChange}
-              disabled={!streamJitEnabled}
+              disabled={!streamingAvailable}
               ariaLabel="Show the stream player on the episode page"
             />
             <span className="text-sm font-medium text-foreground">
@@ -180,7 +244,7 @@ function StreamingSettingsSection({
           </p>
         </div>
 
-        <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
+        <div className={dependentWrap(streamingAvailable)} aria-disabled={!streamingAvailable}>
           <label htmlFor="streamFirstChunkSeconds" className={labelBase}>
             First chunk length (seconds)
           </label>
@@ -191,26 +255,26 @@ function StreamingSettingsSection({
             step={1}
             value={streamFirstChunkSeconds}
             fallback={streamFirstChunkSeconds}
-            disabled={!streamJitEnabled}
+            disabled={!streamingAvailable}
             parse={parseIntOrNull}
-            onChange={(v) => { if (v !== null) onStreamFirstChunkSecondsChange(v); }}
+            onChange={(v) => { markTouched('streamFirstChunkSeconds'); if (v !== null) onStreamFirstChunkSecondsChange(v); }}
             ariaDescribedBy="streamFirstChunkSeconds-help"
             ariaInvalid={firstChunkInvalid}
             className={`w-24 ${invalidField}`}
           />
           <p id="streamFirstChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
-            0 uses the chunk length below. 15 to 20 starts audio sooner.
+            0 to 600. 0 uses the chunk length below. 15 to 20 starts audio sooner.
           </p>
         </div>
 
-        <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
+        <div className={dependentWrap(streamingAvailable)} aria-disabled={!streamingAvailable}>
           <label htmlFor="streamBitrate" className={labelBase}>
             Stream bitrate
           </label>
           <select
             id="streamBitrate"
             value={streamBitrate}
-            disabled={!streamJitEnabled}
+            disabled={!streamingAvailable}
             onChange={(e) => onStreamBitrateChange(e.target.value)}
             className={`w-full sm:w-56 ${selectBase}`}
             aria-describedby="streamBitrate-help"
@@ -225,7 +289,7 @@ function StreamingSettingsSection({
           </p>
         </div>
 
-        <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
+        <div className={dependentWrap(streamingAvailable)} aria-disabled={!streamingAvailable}>
           <label htmlFor="streamChunkSeconds" className={labelBase}>
             Chunk length (seconds)
           </label>
@@ -236,9 +300,9 @@ function StreamingSettingsSection({
             step={1}
             value={streamChunkSeconds}
             fallback={streamChunkSeconds}
-            disabled={!streamJitEnabled}
+            disabled={!streamingAvailable}
             parse={parseIntOrNull}
-            onChange={(v) => { if (v !== null) onStreamChunkSecondsChange(v); }}
+            onChange={(v) => { markTouched('streamChunkSeconds'); if (v !== null) onStreamChunkSecondsChange(v); }}
             ariaDescribedBy="streamChunkSeconds-help"
             ariaInvalid={chunkInvalid}
             className={`w-24 ${invalidField}`}

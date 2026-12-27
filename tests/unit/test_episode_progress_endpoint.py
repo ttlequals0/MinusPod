@@ -229,3 +229,33 @@ def test_streamed_episode_reports_its_normal_run_place(app_client, seeded_feed):
     assert body['episodeStatus'] == 'streamed'
     assert (body['state'], body['queuePosition'], body['queueTotal']) == ('queued', 2, 2)
     assert body['stream']['state'] == 'done'
+
+
+def test_active_job_does_not_scan_pending_queue_place(app_client, seeded_feed):
+    from api import get_status_service
+    db = seeded_feed['db']
+    _episode(db, 'a1b2c3d4e5f6', status='processing')
+    _queue_row(db, seeded_feed['podcast_id'], 'a1b2c3d4e5f1')
+    get_status_service().start_job(SLUG, 'a1b2c3d4e5f6', 'Episode', 'Progress Pod')
+    _authed(app_client)
+
+    with patch.object(db, 'get_pending_queue_place', side_effect=AssertionError('should not scan')):
+        body = _progress(app_client, 'a1b2c3d4e5f6').get_json()
+
+    assert body['state'] == 'processing'
+    assert body['queueTotal'] == 1
+
+
+def test_registered_run_with_queued_rerun_stays_processing_with_queue_total(app_client, seeded_feed):
+    db, pid = seeded_feed['db'], seeded_feed['podcast_id']
+    _episode(db, 'a1b2c3d4e5f6', status='processing')
+    _run_row(db, pid, 'a1b2c3d4e5f6', 'running')
+    _queue_row(db, pid, 'a1b2c3d4e5f6')
+    _queue_row(db, pid, 'a1b2c3d4e5f1')
+    _authed(app_client)
+
+    body = _progress(app_client, 'a1b2c3d4e5f6').get_json()
+
+    assert body['state'] == 'processing'
+    assert body['queuePosition'] is None
+    assert body['queueTotal'] == 2

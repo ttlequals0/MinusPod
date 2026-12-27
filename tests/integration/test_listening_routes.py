@@ -339,3 +339,21 @@ def test_an_item_value_with_a_lone_surrogate_is_400_and_stores_nothing(session, 
     resp = post_raw(client, csrf, item_entry(value))
     assert resp.status_code == 400 and 'cannot be encoded' in resp.get_json()['error']
     assert db.get_connection().execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 0
+
+
+def test_delete_listening_with_empty_slug_returns_400_and_preserves_data(session, db):
+    client, csrf = session
+    client.post('/api/v1/listening/sync', json=body(
+        upNext={'changedAt': NOW, 'items': [{'slug': SLUG, 'episodeId': EPISODE}]}), headers=csrf)
+    resp = client.delete('/api/v1/listening?slug=', headers=csrf)
+    assert resp.status_code == 400
+    assert client.get(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/listening').status_code == 200
+    assert len(client.get('/api/v1/listening/up-next').get_json()['items']) == 1
+
+
+def test_get_listening_progress_returns_404_when_episode_row_missing(session, db):
+    client, csrf = session
+    client.post('/api/v1/listening/sync', json=body(), headers=csrf)
+    db.get_connection().execute('DELETE FROM episodes WHERE episode_id = ?', (EPISODE,))
+    db.get_connection().commit()
+    assert client.get(f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/listening').status_code == 404

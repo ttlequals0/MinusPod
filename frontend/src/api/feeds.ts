@@ -11,7 +11,10 @@ export const CUE_SCORE_MAX = 0.99;
 // Direct URL for an episode's retained original audio; an <audio src> hits it
 // with the session cookie (GET needs no CSRF).
 export function episodeOriginalUrl(slug: string, episodeId: string): string | null {
-  return mediaUrl({ kind: 'audio', url: apiUrl(`/feeds/${slug}/episodes/${episodeId}/original.mp3`) });
+  return mediaUrl({
+    kind: 'audio',
+    url: apiUrl(`/feeds/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(episodeId)}/original.mp3`),
+  });
 }
 
 // Saves the original or the current cut. A HEAD preflight surfaces a 401
@@ -22,7 +25,7 @@ export async function downloadEpisodeAudio(
 ): Promise<void> {
   if (IS_DEMO) throw new Error(DEMO_AUDIO_TOOLTIP);
   const file = kind === 'cut' ? 'processed' : 'original';
-  const path = `/feeds/${slug}/episodes/${episodeId}/${file}.mp3?download=1`;
+  const path = `/feeds/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(episodeId)}/${file}.mp3?download=1`;
   await apiFileRequest(path, { method: 'HEAD' });
   window.location.assign(apiUrl(path));
 }
@@ -31,7 +34,7 @@ export async function downloadEpisodeAudio(
 export function episodeTextDownloadHref(
   slug: string, episodeId: string, file: 'transcript.vtt' | 'chapters',
 ): string {
-  return apiUrl(`/feeds/${slug}/episodes/${episodeId}/${file}?download=1`);
+  return apiUrl(`/feeds/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(episodeId)}/${file}?download=1`);
 }
 
 // Direct URL for a run's raw JSONL log; the browser downloads it with the
@@ -39,7 +42,7 @@ export function episodeTextDownloadHref(
 export function episodeRunLogDownloadUrl(
   slug: string, episodeId: string, runNumber: number,
 ): string {
-  return apiUrl(`/feeds/${slug}/episodes/${episodeId}/runs/${runNumber}/log?format=raw`);
+  return apiUrl(`/feeds/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(episodeId)}/runs/${runNumber}/log?format=raw`);
 }
 
 export async function getEpisodeRunLog(

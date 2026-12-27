@@ -466,7 +466,7 @@ function FeedDetail() {
   const discoveredCount = selectedEpisodes.filter(ep => ep.status === 'discovered' && !ep.titleSkipped && !ep.descriptionSkipped && !ep.durationSkipped).length;
   const pendingCount = selectedEpisodes.filter(ep => ep.status === 'pending' && !ep.titleSkipped && !ep.descriptionSkipped && !ep.durationSkipped).length;
   const processedCount = selectedEpisodes.filter(ep =>
-    ['completed', 'failed', 'permanently_failed', 'deferred'].includes(ep.status)
+    ['completed', 'failed', 'permanently_failed', 'deferred', 'streamed'].includes(ep.status)
   ).length;
   const hasSelection = effectiveSelectedIds.size > 0;
   const requestBulkReprocess = (action: BulkAction) => {
