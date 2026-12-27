@@ -1,12 +1,13 @@
+import time
 from datetime import datetime, timedelta, timezone
 
 from flask import g
 from flask.sessions import SecureCookieSessionInterface
-from itsdangerous import BadSignature
+from itsdangerous import BadData
 
 from api.auth_state import (
-    SESSION_LAST_USED_KEY, SESSION_REMEMBERED_KEY, auth_check_failed, cookie_auth,
-    session_cookie_secure, session_limit_seconds, stored_auth, valid_last_used,
+    CLOCK_SKEW_SECONDS, SESSION_LAST_USED_KEY, SESSION_REMEMBERED_KEY, auth_check_failed,
+    cookie_auth, session_cookie_secure, session_limit_seconds, stored_auth, valid_last_used,
 )
 
 _WRITES_COOKIE = 'session_cookie_is_written'
@@ -65,8 +66,14 @@ class IdleExpiryCookieSessionInterface(SecureCookieSessionInterface):
             return self.session_class()
         max_age = int(app.permanent_session_lifetime.total_seconds())
         try:
-            data, signed_at = serializer.loads(cookie, max_age=max_age, return_timestamp=True)
-        except BadSignature:
+            # Verify signature without itsdangerous's strict age < 0 check so a
+            # small backward clock step (e.g. NTP sync crossing a second boundary)
+            # doesn't silently drop the session; apply CLOCK_SKEW_SECONDS instead.
+            data, signed_at = serializer.loads(cookie, max_age=None, return_timestamp=True)
+        except BadData:
+            return self.session_class()
+        age = time.time() - signed_at.timestamp()
+        if age > max_age or age < -CLOCK_SKEW_SECONDS:
             return self.session_class()
         # No stamp means a cookie from before last-used was recorded: age it from signing.
         if data.get('authenticated') and not valid_last_used(data.get(SESSION_LAST_USED_KEY)):
