@@ -1,4 +1,6 @@
-from scripts.ci_scope import compute_scope, main
+import subprocess
+
+from scripts.ci_scope import compute_scope, main, split_paths
 
 
 def scope(*paths):
@@ -89,3 +91,30 @@ def test_main_all_flag_prints_every_key(capsys):
 def test_main_accepts_paths_as_arguments(capsys):
     main(['docs/a.md'])
     assert 'python_full=false' in capsys.readouterr().out.splitlines()
+
+
+def test_split_paths_reads_nul_separated_git_output():
+    assert split_paths('docs/a.md\0src/b.py\0') == ['docs/a.md', 'src/b.py', '']
+    assert split_paths('docs/a.md\nsrc/b.py\n') == ['docs/a.md', 'src/b.py']
+
+
+def test_a_file_moved_from_src_to_docs_is_still_backend(tmp_path):
+    def git(*args):
+        return subprocess.run(
+            ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args],
+            cwd=tmp_path, check=True, capture_output=True, text=True).stdout
+
+    git('init', '-q', '-b', 'main')
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'src' / 'module.py').write_text('value = 1\n' * 20)
+    git('add', '.')
+    git('commit', '-q', '-m', 'base')
+    git('checkout', '-q', '-b', 'move')
+    (tmp_path / 'docs').mkdir()
+    git('mv', 'src/module.py', 'docs/module.md')
+    git('commit', '-q', '-m', 'move')
+    # The workflow's exact diff flags: a rename must list the removed source path too.
+    changed = split_paths(git('diff', '--no-renames', '--name-only', '-z', 'main...HEAD'))
+    assert 'src/module.py' in changed and 'docs/module.md' in changed
+    scope = compute_scope(changed)
+    assert scope['python_full'] is True
