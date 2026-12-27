@@ -331,3 +331,11 @@ def test_the_quota_413_names_the_store_and_is_not_the_body_size_error(session, d
     assert full.get_json()['error'] == 'The shared item store is full'
     assert post_raw(client, csrf, '[{"kind": "star", "id": "a", "value": null, "changedAt": %d}]' % (NOW + 1)
                     ).status_code == 200
+
+
+@pytest.mark.parametrize('value', ['"\\ud800"', '["a", {"b": "\\udfff"}]'])
+def test_an_item_value_with_a_lone_surrogate_is_400_and_stores_nothing(session, db, value):
+    client, csrf = session
+    resp = post_raw(client, csrf, item_entry(value))
+    assert resp.status_code == 400 and 'cannot be encoded' in resp.get_json()['error']
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 0

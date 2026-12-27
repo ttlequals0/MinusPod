@@ -918,3 +918,9 @@ def test_text_that_cannot_be_stored_is_rejected(body):
 def test_an_emoji_in_an_item_id_is_stored(db):
     sync(db, 'device-a', items={'items': [shared(ident='mix \U0001F3A7', value=1)]})
     assert sync(db, 'device-b', items={})['items']['items'][0]['id'] == 'mix \U0001F3A7'
+
+
+@pytest.mark.parametrize('bad', ['\ud800', ['a', {'b': '\udfff'}]])
+def test_a_value_with_a_lone_surrogate_cannot_be_encoded(bad):
+    with pytest.raises(ValueError, match='value cannot be encoded as JSON'):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'items': {'items': [shared(value=bad)]}})

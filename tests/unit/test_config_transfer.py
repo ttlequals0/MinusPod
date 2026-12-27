@@ -1846,6 +1846,7 @@ def test_export_under_the_limit_has_every_block_and_no_omitted(temp_db):
     _export_with_listening_data(temp_db)
     section = config_transfer.export_config(temp_db, '2.107.0')['listening']
     assert 'omitted' not in section and section['items'] and section['statistics'] and section['progress']
+    assert section['libraryId']
 
 
 def test_an_oversize_export_leaves_out_items_then_statistics_and_keeps_the_rest(temp_db, monkeypatch):
@@ -1862,12 +1863,12 @@ def test_an_oversize_export_leaves_out_items_then_statistics_and_keeps_the_rest(
     items_out = config_transfer.export_config(temp_db, '2.107.0')
     section = items_out['listening']
     assert section['omitted'] == ['items'] and 'items' not in section
-    assert section['statistics'] and section['progress'] and section['libraryId']
+    assert section['statistics'] and section['progress'] and 'libraryId' not in section
     assert items_out['feeds'] == full['feeds'] and items_out['settings'] == full['settings']
     monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', size_without('items', 'statistics'))
     both = config_transfer.export_config(temp_db, '2.107.0')['listening']
     assert both['omitted'] == ['items', 'statistics'] and 'statistics' not in both and 'items' not in both
-    assert both['progress'] and both['libraryId']
+    assert both['progress'] and 'libraryId' not in both
 
 
 def test_an_export_that_cannot_fit_even_without_the_optional_blocks_is_413(temp_db, monkeypatch):
@@ -1910,3 +1911,18 @@ def test_listening_import_gives_a_losing_entry_no_credit(temp_db, monkeypatch):
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
     stored = temp_db.get_connection().execute('SELECT id, value FROM listening_items').fetchall()
     assert [(r['id'], r['value']) for r in stored] == [('a', '1')]
+
+
+def test_importing_an_export_with_omitted_blocks_keeps_the_destinations_library_id(temp_db, monkeypatch):
+    conn = _export_with_listening_data(temp_db)
+    source_id = temp_db.listening_library_id(conn)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening'].pop('items'), document['listening'].pop('statistics')
+    document['listening'].update(omitted=['items', 'statistics'])
+    document['listening'].pop('libraryId', None)
+    conn.execute("UPDATE settings SET value = 'destination-id' WHERE key = 'listening_library_id'")
+    conn.commit()
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    assert temp_db.listening_library_id(conn) == 'destination-id' != source_id

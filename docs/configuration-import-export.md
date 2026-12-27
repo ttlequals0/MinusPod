@@ -4,6 +4,8 @@ Export global settings and feed configuration as JSON for import into the same o
 
 The JSON export contains configured provider and SMTP credentials, webhook secrets, the global feed-auth key, and private feed source URLs. Protect the file like a password store.
 
+Listening data that playback apps have synced is included. If the file would pass 10 MiB, the export leaves out the shared items, then the statistics if it is still too large. It lists them under `omitted` and leaves out `libraryId`, so the apps send their data again to the server that imports the file.
+
 Not included: the administrator sign-in password, subscriber keys, encryption salt, runtime state, and media assets. The AdSieve choice, instance ID, server state and schedule slot belong to the instance and are not exported. So are the [Culvert](culvert.md) settings: the on or off switch, the relay server, the address values and any pending secret rotation. An import never turns Culvert on or moves an address between installs. Files a setting may reference, such as locally stored media, are not copied.
 
 Import re-encrypts provider and SMTP credentials with the destination installation's encryption key. An unreadable source credential or unavailable destination encryption prevents import.

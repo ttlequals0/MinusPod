@@ -139,9 +139,10 @@ def validate_shared_item(item) -> dict:
     _check_depth(value)
     try:
         text = None if value is None else json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-    except (RecursionError, ValueError, TypeError):
+        size = 0 if text is None else len(text.encode())
+    except (RecursionError, ValueError, TypeError):  # UnicodeEncodeError is a ValueError
         raise ValueError('value cannot be encoded as JSON') from None
-    if text is not None and len(text.encode()) > MAX_VALUE_BYTES:
+    if size > MAX_VALUE_BYTES:
         raise ValueError(f'value must encode to at most {MAX_VALUE_BYTES} bytes')
     return {'kind': kind, 'id': item_id, 'value': text, 'changedAt': _time(item.get('changedAt'), 'changedAt')}
 

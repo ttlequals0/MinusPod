@@ -494,6 +494,7 @@ def export_config(db, app_version):
         listening = db.listening_export(items='items' not in omit, statistics='statistics' not in omit)
         if omit:
             listening['omitted'] = list(omit)
+            listening.pop('libraryId', None)  # the importing server keeps its own id, so apps send their data again
         if listening['progress'] or listening['upNext']['items'] or listening.get('statistics') \
                 or listening.get('items') or omit:
             document['listening'] = listening
