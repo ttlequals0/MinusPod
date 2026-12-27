@@ -45,12 +45,17 @@ def compute_scope(paths, force_all=False):
     }
 
 
+def split_paths(text):
+    """Paths from `git diff -z` output (NUL separated) or one per line."""
+    return text.split('\0') if '\0' in text else text.splitlines()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('paths', nargs='*')
     parser.add_argument('--all', action='store_true', help='force every area on')
     args = parser.parse_args(argv)
-    paths = args.paths or ([] if args.all or sys.stdin.isatty() else sys.stdin.read().splitlines())
+    paths = args.paths or ([] if args.all or sys.stdin.isatty() else split_paths(sys.stdin.read()))
     for key, value in compute_scope(paths, args.all).items():
         print(f'{key}={"true" if value else "false"}')
 
