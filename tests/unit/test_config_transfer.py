@@ -10,6 +10,7 @@ from tests.app_bootstrap import bootstrap
 bootstrap('config_transfer_test_')
 
 import config_transfer  # noqa: E402
+import listening_sync  # noqa: E402
 import secrets_crypto  # noqa: E402
 from main_app import feeds as main_feeds  # noqa: E402
 from utils.feed_guid import compute_feed_guid  # noqa: E402
@@ -1660,7 +1661,6 @@ def _listening_db(temp_db):
     request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000, 'progress': [
         {**ref, 'positionSeconds': 33.0, 'played': True, 'changedAt': 1_800_000_000_000}],
         'upNext': {'changedAt': 1_800_000_000_000, 'items': [ref]}}
-    import listening_sync
     listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000)
     return ref
 
@@ -1688,7 +1688,6 @@ def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
 
 def test_listening_statistics_items_and_library_id_round_trip(temp_db, monkeypatch):
     _listening_db(temp_db)
-    import listening_sync
     request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000,
                'statistics': {'days': [{'deviceId': 'phone', 'day': '2026-12-25', 'slug': 'example-podcast',
                                         'listened': 90, 'savedByAdCuts': 4}]},
@@ -1728,7 +1727,6 @@ def test_listening_import_skips_malformed_statistics_and_items(temp_db):
 
 
 def test_listening_import_skips_an_item_value_that_cannot_be_encoded_and_applies_the_rest(temp_db, monkeypatch):
-    import listening_sync
     _listening_db(temp_db)
     document = config_transfer.export_config(temp_db, '2.107.0')
     document['listening']['items'] = [
@@ -1748,6 +1746,45 @@ def test_listening_import_skips_an_item_value_that_cannot_be_encoded_and_applies
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
     stored = temp_db.get_connection().execute('SELECT id FROM listening_items').fetchall()
     assert [r['id'] for r in stored] == ['ok']
+
+
+def _import_items(temp_db, monkeypatch, entries):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening']['items'] = [
+        {'kind': 'star', 'id': ident, 'value': value, 'changedAt': 1, 'deviceId': 'p'} for ident, value in entries]
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    stored = temp_db.get_connection().execute('SELECT id FROM listening_items ORDER BY id').fetchall()
+    return preview['skippedUnknownSettings'], [r['id'] for r in stored]
+
+
+def test_listening_import_skips_non_finite_and_too_deep_item_values(temp_db, monkeypatch):
+    depth_65 = []
+    for _ in range(65):
+        depth_65 = [depth_65]
+    nan, inf = float('nan'), float('inf')
+    skipped, stored = _import_items(temp_db, monkeypatch, [
+        ('nan', nan), ('inf', [inf]), ('deep', depth_65), ('ok', {'n': 1})])
+    assert skipped == ['listening.items[0]', 'listening.items[1]', 'listening.items[2]']
+    assert stored == ['ok']
+
+
+def test_listening_import_skips_items_and_days_that_do_not_fit_the_quotas(temp_db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 2)
+    skipped, stored = _import_items(temp_db, monkeypatch, [('a', 1), ('b', 2), ('c', 3)])
+    assert skipped == ['listening.items[2]'] and stored == ['a', 'b']
+
+
+def test_listening_import_skips_statistics_days_past_the_row_quota(temp_db, monkeypatch):
+    _listening_db(temp_db)
+    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening']['statistics'] = [
+        {'deviceId': 'p', 'day': f'2026-12-2{n}', 'slug': 's', 'listened': 1} for n in range(5, 7)]
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == ['listening.statistics[1]']
 
 
 def test_listening_export_is_read_only_and_omits_a_library_id_that_does_not_exist_yet(temp_db):
@@ -1786,3 +1823,72 @@ def test_listening_section_must_be_an_object():
     document['listening'] = []
     with pytest.raises(ConfigTransferError, match='listening'):
         config_transfer._validate_document(document)
+
+
+def test_listening_import_skips_new_keys_past_the_total_row_quota(temp_db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_TOTAL_ROWS', 2)
+    skipped, stored = _import_items(temp_db, monkeypatch, [('a', 1), ('b', None), ('c', 3), ('d', None)])
+    assert skipped == ['listening.items[2]', 'listening.items[3]'] and stored == ['a', 'b']
+
+
+def _export_with_listening_data(temp_db):
+    _listening_db(temp_db)
+    conn = temp_db.get_connection()
+    request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000,
+               'statistics': {'days': [{'deviceId': 'phone', 'day': '2026-12-25', 'slug': 'example-podcast',
+                                        'listened': 9}]},
+               'items': {'items': [{'kind': 'star', 'id': 'a', 'value': 'x' * 2000, 'changedAt': 1_800_000_000_000}]}}
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_001)
+    return conn
+
+
+def test_export_under_the_limit_has_every_block_and_no_omitted(temp_db):
+    _export_with_listening_data(temp_db)
+    section = config_transfer.export_config(temp_db, '2.107.0')['listening']
+    assert 'omitted' not in section and section['items'] and section['statistics'] and section['progress']
+
+
+def test_an_oversize_export_leaves_out_items_then_statistics_and_keeps_the_rest(temp_db, monkeypatch):
+    _export_with_listening_data(temp_db)
+    full = config_transfer.export_config(temp_db, '2.107.0')
+    selected = [f['slug'] for f in full['feeds']]
+
+    def size_without(*omitted):
+        section = {k: v for k, v in full['listening'].items() if k not in omitted}
+        return config_transfer._envelope_size({**full, 'listening': {**section, 'omitted': list(omitted)}},
+                                              'everything', selected)
+
+    monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', size_without('items') + 150)
+    items_out = config_transfer.export_config(temp_db, '2.107.0')
+    section = items_out['listening']
+    assert section['omitted'] == ['items'] and 'items' not in section
+    assert section['statistics'] and section['progress'] and section['libraryId']
+    assert items_out['feeds'] == full['feeds'] and items_out['settings'] == full['settings']
+    monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', size_without('items', 'statistics'))
+    both = config_transfer.export_config(temp_db, '2.107.0')['listening']
+    assert both['omitted'] == ['items', 'statistics'] and 'statistics' not in both and 'items' not in both
+    assert both['progress'] and both['libraryId']
+
+
+def test_an_export_that_cannot_fit_even_without_the_optional_blocks_is_413(temp_db, monkeypatch):
+    _export_with_listening_data(temp_db)
+    monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', 100)
+    with pytest.raises(ConfigTransferError) as raised:
+        config_transfer.export_config(temp_db, '2.107.0')
+    assert raised.value.status == 413
+
+
+def test_import_of_an_export_with_omitted_blocks_warns_once_and_keeps_the_targets_data(temp_db, monkeypatch):
+    conn = _export_with_listening_data(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening'].pop('items'), document['listening'].pop('statistics')
+    document['listening']['omitted'] = ['items', 'statistics', 'bogus']
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == ['listening.omitted[2]']
+    assert preview['warnings'] == [
+        'The export left out the shared items and statistics because they were too large. The destination keeps its own.']
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    result = config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    assert result['warnings'] == preview['warnings']
+    assert conn.execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 1
+    assert conn.execute('SELECT COUNT(*) FROM listening_statistics').fetchone()[0] == 1

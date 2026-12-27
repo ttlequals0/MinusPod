@@ -16,7 +16,10 @@ def sync_listening():
         return error_response('Request body is nested too deeply', 400)
     except ValueError as exc:
         return error_response(str(exc), 400)
-    return json_response(listening_sync.sync(get_database(), req, now_ms()))
+    try:
+        return json_response(listening_sync.sync(get_database(), req, now_ms()))
+    except listening_sync.QuotaError as exc:
+        return error_response(str(exc), 413)
 
 
 @api.route('/feeds/<slug>/episodes/<episode_id>/listening', methods=['GET'])

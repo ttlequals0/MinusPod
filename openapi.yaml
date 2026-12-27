@@ -12491,8 +12491,13 @@ paths:
         stored and sent counter and never decrease. Items are a store the server does not interpret:
         the newest corrected changedAt wins, a null value is a tombstone, and a tie goes to the
         higher deviceId. libraryId changes when DELETE /listening clears the library or the
-        database is replaced, so a client can tell the server no longer has what it sent. A single
-        request body is limited to 10 MB.
+        database is replaced, so a client can tell the server no longer has what it sent. An item
+        value nests at most 64 levels deep and cannot hold NaN or Infinity. The server stores at most
+        50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
+        statistics days. Tombstones are kept and count toward the row total, and DELETE /listening
+        without a slug empties both stores. A request that would go past one of these limits is refused
+        whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
+        still succeed. A single request body is limited to 10 MB.
       operationId: syncListening
       requestBody:
         required: true
@@ -12520,7 +12525,13 @@ paths:
         '400':
           description: >-
             The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
-            entries, a statistics day or counter is invalid, or an item has a bad kind or id or a value over 524288 bytes
+            entries, a statistics day or counter is invalid, or an item has a bad kind or id, a value over 524288 bytes,
+            a value nested more than 64 levels deep, or a value holding NaN or Infinity
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: The shared item store or the statistics store is full, and nothing in the request was applied
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -18213,7 +18224,7 @@ components:
       properties:
         kind: { type: string, pattern: '^[a-z0-9_-]{1,64}$', example: star }
         id: { type: string, minLength: 1, maxLength: 512, example: example-podcast/a1b2c3d4e5f6 }
-        value: { description: 'Any JSON value that encodes to at most 524288 bytes. null deletes the item and is kept as a tombstone.' }
+        value: { description: 'Any JSON value that encodes to at most 524288 bytes, nests at most 64 levels deep and holds no NaN or Infinity. null deletes the item and is kept as a tombstone.' }
         changedAt: { type: integer, description: Device time of the change in milliseconds since the epoch. }
     ListeningSharedItem:
       type: object

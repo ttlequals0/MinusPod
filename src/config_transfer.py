@@ -76,6 +76,9 @@ ABS_KEY_REMOVED = (
 FORMAT = 'minuspod-runtime-config'
 FORMAT_VERSION = 1
 MAX_CONFIG_REQUEST_BYTES = 10 * 1024 * 1024
+LISTENING_OMISSIONS = ([], ['items'], ['items', 'statistics'])  # what an oversize export drops, in order
+LISTENING_ITEM_ROW_BYTES = 150  # estimated JSON overhead of one exported item around its value
+LISTENING_STATISTICS_ROW_BYTES = 200  # estimated JSON size of one exported statistics day
 RUN_STATE_SETTINGS = frozenset(key for key, spec in SETTINGS_REGISTRY.items() if spec.run_state)
 EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'pattern_cleanup_schedule_anchor', 'provider_budget_fx_fetched_at',
@@ -485,26 +488,56 @@ def export_config(db, app_version):
         'settings': settings,
         'feeds': feeds,
     }
-    listening = db.listening_export()
-    if listening['progress'] or listening['upNext']['items'] or listening['statistics'] or listening['items']:
-        document['listening'] = listening
-    _validate_request_envelope(
-        document, 'everything', [feed['slug'] for feed in feeds])
+    selected = [feed['slug'] for feed in feeds]
+    steps = LISTENING_OMISSIONS[_first_listening_step(db, document, selected):]
+    for omit in steps:
+        listening = db.listening_export(items='items' not in omit, statistics='statistics' not in omit)
+        if omit:
+            listening['omitted'] = list(omit)
+        if listening['progress'] or listening['upNext']['items'] or listening.get('statistics') \
+                or listening.get('items') or omit:
+            document['listening'] = listening
+        try:
+            _validate_request_envelope(document, 'everything', selected)
+            break
+        except ConfigTransferError as exc:
+            if exc.status != 413 or omit is steps[-1]:
+                raise
     return document
+
+
+def _first_listening_step(db, document, selected):
+    """Index into LISTENING_OMISSIONS of the first attempt whose estimated size fits, without loading item values."""
+    conn = db.get_connection()
+    base = dict(document)
+    section = db.listening_export(items=False, statistics=False)
+    if section['progress'] or section['upNext']['items']:
+        base['listening'] = section
+    _, item_bytes, item_rows = db.listening_item_totals(conn)
+    items = item_bytes + item_rows * LISTENING_ITEM_ROW_BYTES
+    statistics = db.listening_statistics_count(conn) * LISTENING_STATISTICS_ROW_BYTES
+    size = _envelope_size(base, 'everything', selected)
+    if size + items + statistics <= MAX_CONFIG_REQUEST_BYTES:
+        return 0
+    return 1 if size + statistics <= MAX_CONFIG_REQUEST_BYTES else 2
 
 
 def _canonical_json(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-def _validate_request_envelope(document, scope, selected_feeds=None):
+def _envelope_size(document, scope, selected_feeds):
     envelope = {
         'document': document,
         'scope': scope,
         'selectedFeeds': selected_feeds,
         'previewToken': '0' * 64,
     }
-    if len(_canonical_json(envelope).encode('utf-8')) > MAX_CONFIG_REQUEST_BYTES:
+    return len(_canonical_json(envelope).encode('utf-8'))
+
+
+def _validate_request_envelope(document, scope, selected_feeds=None):
+    if _envelope_size(document, scope, selected_feeds) > MAX_CONFIG_REQUEST_BYTES:
         raise ConfigTransferError('Configuration transfer exceeds the 10 MiB request limit', 413)
 
 
@@ -616,7 +649,7 @@ def _validate_document(document):
 
 def _validate_listening(section):
     """Keep the well-formed entries of the optional listening section; the rest is reported as skipped."""
-    empty = {'progress': [], 'upNext': None, 'statistics': [], 'items': [], 'libraryId': None}
+    empty = {'progress': [], 'upNext': None, 'statistics': [], 'items': [], 'libraryId': None, 'omitted': []}
     if section is None:
         return empty, []
     if not isinstance(section, dict):
@@ -639,8 +672,27 @@ def _validate_listening(section):
         except ValueError:
             library_id = None
             skipped.append('listening.libraryId')
+    omitted = []
+    raw_omitted = section.get('omitted', [])
+    if not isinstance(raw_omitted, list):
+        skipped.append('listening.omitted')
+    else:
+        for index, name in enumerate(raw_omitted):
+            if name in ('items', 'statistics'):
+                omitted.append(name)
+            else:
+                skipped.append(f'listening.omitted[{index}]')
     return {'progress': kept, 'upNext': up_next, 'statistics': statistics, 'items': items,
-            'libraryId': library_id}, skipped
+            'libraryId': library_id, 'omitted': list(dict.fromkeys(omitted))}, skipped
+
+
+def _omitted_warnings(listening):
+    """One warning when the export left out blocks, which an import never treats as empty."""
+    names = {'items': 'shared items', 'statistics': 'statistics'}
+    if not listening['omitted']:
+        return []
+    return [f"The export left out the {' and '.join(names[n] for n in listening['omitted'])} because they were too large. "
+            'The destination keeps its own.']
 
 
 def _validate_listening_list(section, key, skipped, check):
@@ -668,14 +720,17 @@ def _resolve_listening(db, conn, listening):
     up_next = listening['upNext']
     entries = None if up_next is None else listening_sync.up_next_entries(
         db, conn, up_next['items'], lambda *_: skipped.append('listening.upNext.items'))
-    return rows, entries, skipped
+    days, days_rejected = listening_sync.fit_statistics(db, conn, listening['statistics'])
+    items, items_rejected = listening_sync.fit_items(db, conn, listening['items'])
+    skipped += [f'listening.statistics[{i}]' for i in days_rejected] + [f'listening.items[{i}]' for i in items_rejected]
+    return rows, entries, skipped, days, items
 
 
 def _apply_listening(db, conn, listening):
-    rows, entries, _ = _resolve_listening(db, conn, listening)
+    rows, entries, _, days, items = _resolve_listening(db, conn, listening)
     db.listening_apply_many(conn, rows)
-    db.listening_apply_statistics(conn, listening['statistics'])
-    db.listening_apply_items(conn, listening['items'])
+    db.listening_apply_statistics(conn, days)
+    db.listening_apply_items(conn, items)
     if listening['libraryId']:
         db.listening_set_library_id(conn, listening['libraryId'])
     if entries is not None:
@@ -1368,6 +1423,7 @@ def build_preview(db, document, scope, selected_feeds=None):
     skipped = plan['unknown']
     if scope == 'everything':
         skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'])[2]
+        warnings.extend(_omitted_warnings(plan['listening']))
     token_input = {
         'document': document,
         'scope': scope,
@@ -1937,6 +1993,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     warnings = _after_feed_commit(
         db, changed_feeds + added_feeds, priority_changes, refresh_slugs, mode_before)
     warnings.extend(sync_warnings)
+    if scope == 'everything':
+        warnings.extend(_omitted_warnings(plan['listening']))
     warnings.extend(i.imported_off_warning for i in SYNC_INTEGRATIONS if settings.get(i.enabled_key) in (True, 'true'))
     return {'message': 'Configuration imported', 'addedFeeds': added_feeds,
             'updatedFeeds': changed_feeds, 'warnings': warnings}

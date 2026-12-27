@@ -159,14 +159,18 @@ def stat_day(**counters):
     return {'deviceId': '5be0', 'day': '2026-12-25', 'slug': SLUG, **counters}
 
 
-def test_statistics_and_items_round_trip_with_the_library_id(session):
+def table_top(db, table):
+    return db.get_connection().execute(f'SELECT MAX(seq) FROM {table}').fetchone()[0]  # noqa: S608
+
+
+def test_statistics_and_items_round_trip_with_the_library_id(session, db):
     client, csrf = session
     sent = body(progress=[], statistics={'cursor': 0, 'days': [stat_day(deviceId='phone', listened=1840, savedBySpeed=368)]},
                 items={'cursor': 0, 'items': [
                     {'kind': 'star', 'id': f'{SLUG}/{EPISODE}', 'value': {}, 'changedAt': NOW}]})
     first = client.post('/api/v1/listening/sync', json=sent, headers=csrf).get_json()
-    assert first['statistics'] == {'cursor': 1, 'days': [], 'hasMore': False}
-    assert first['items'] == {'cursor': 2, 'items': [], 'hasMore': False}
+    assert first['statistics'] == {'cursor': table_top(db, 'listening_statistics'), 'days': [], 'hasMore': False}
+    assert first['items'] == {'cursor': table_top(db, 'listening_items'), 'items': [], 'hasMore': False}
     other = client.post('/api/v1/listening/sync', headers=csrf, json={
         'deviceId': 'tablet', 'clientTime': NOW, 'statistics': {'cursor': 0}, 'items': {'cursor': 0}}).get_json()
     assert other['libraryId'] == first['libraryId']
@@ -262,9 +266,68 @@ def test_a_value_at_the_limit_is_accepted_through_the_route(session):
     assert client.post('/api/v1/listening/sync', json=sent, headers=csrf).status_code == 200
 
 
-def test_a_token_can_sync_statistics_and_items(token):
+def test_a_token_can_sync_statistics_and_items(token, db):
     auth = {'Authorization': f'Bearer {token}'}
     sent = body(statistics={'days': [stat_day(listened=5)]},
                 items={'items': [{'kind': 'star', 'id': 'x', 'value': None, 'changedAt': NOW}]})
     reply = app.test_client().post('/api/v1/listening/sync', json=sent, headers=auth).get_json()
-    assert reply['statistics']['cursor'] == 2 and reply['items']['cursor'] == 3
+    assert reply['statistics']['cursor'] == table_top(db, 'listening_statistics')
+    assert reply['items']['cursor'] == table_top(db, 'listening_items')
+
+
+def item_entry(value_text, ident='x'):
+    return '[{"kind": "star", "id": "%s", "value": %s, "changedAt": %d}]' % (ident, value_text, NOW)
+
+
+@pytest.mark.parametrize('token', ['NaN', 'Infinity', '-Infinity', '1e999'])
+def test_a_non_finite_number_in_an_item_value_is_400_and_stores_nothing(session, db, token):
+    client, csrf = session
+    for value in (token, f'[{token}]', f'{{"a": [1, {{"b": {token}}}]}}'):
+        assert post_raw(client, csrf, item_entry(value)).status_code == 400
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 0
+
+
+def test_item_values_deeper_than_64_levels_are_400_and_64_is_returned_intact(session, db):
+    client, csrf = session
+    assert post_raw(client, csrf, item_entry('[' * 64 + ']' * 64)).status_code == 200
+    stored = db.get_connection().execute('SELECT value FROM listening_items').fetchone()[0]
+    assert stored == '[' * 64 + ']' * 64
+    start = time.monotonic()
+    for levels in (65, 5000):
+        assert post_raw(client, csrf, item_entry('[' * levels + ']' * levels, ident='y')).status_code == 400
+    assert time.monotonic() - start < 5
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 1
+
+
+def test_a_full_item_store_is_413_with_nothing_applied_and_deleting_still_works(session, db, monkeypatch):
+    client, csrf = session
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
+    assert post_raw(client, csrf, item_entry('1', ident='a')).status_code == 200
+    sent = body(items={'items': [{'kind': 'star', 'id': 'b', 'value': 2, 'changedAt': NOW}]})
+    full = client.post('/api/v1/listening/sync', json=sent, headers=csrf)
+    assert full.status_code == 413 and 'full' in full.get_json()['error']
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 0
+    assert post_raw(client, csrf, '[{"kind": "star", "id": "a", "value": null, "changedAt": %d}]' % (NOW + 1)
+                    ).status_code == 200
+
+
+def test_a_full_statistics_store_is_413(session, db, monkeypatch):
+    client, csrf = session
+    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
+    ok = client.post('/api/v1/listening/sync', json=body(progress=[], statistics={'days': [stat_day(listened=1)]}),
+                     headers=csrf)
+    assert ok.status_code == 200
+    more = client.post('/api/v1/listening/sync', json=body(statistics={'days': [stat_day(day='2026-12-24')]}),
+                       headers=csrf)
+    assert more.status_code == 413 and 'full' in more.get_json()['error']
+
+
+def test_the_quota_413_names_the_store_and_is_not_the_body_size_error(session, db, monkeypatch):
+    client, csrf = session
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_TOTAL_ROWS', 1)
+    assert post_raw(client, csrf, item_entry('1', ident='a')).status_code == 200
+    full = post_raw(client, csrf, item_entry('1', ident='b'))
+    assert full.status_code == 413
+    assert full.get_json()['error'] == 'The shared item store is full'
+    assert post_raw(client, csrf, '[{"kind": "star", "id": "a", "value": null, "changedAt": %d}]' % (NOW + 1)
+                    ).status_code == 200

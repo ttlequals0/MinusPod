@@ -41,9 +41,9 @@ def _entry(row, titles: bool = False) -> dict:
     return entry
 
 
-def _chunks(items: list):
-    for start in range(0, len(items), CHUNK):
-        yield items[start:start + CHUNK]
+def _chunks(items: list, size: int = CHUNK):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
 
 
 def _pairs_sql(count: int) -> str:
@@ -85,6 +85,41 @@ class ListeningMixin:
     def _listening_next_seq(self, conn, count: int) -> int:
         """Reserve count sequence numbers and return the last one before them."""
         return self.add_setting_int(conn, SEQ_KEY, count) - count
+
+    @staticmethod
+    def listening_item_totals(conn) -> tuple[int, int, int]:
+        """Return (live items, bytes of their stored values, all rows including tombstones)."""
+        row = conn.execute(
+            "SELECT COUNT(value), COALESCE(SUM(length(CAST(value AS BLOB))), 0), COUNT(*) FROM listening_items").fetchone()
+        return row[0], row[1], row[2]
+
+    @staticmethod
+    def listening_statistics_count(conn) -> int:
+        return conn.execute("SELECT COUNT(*) FROM listening_statistics").fetchone()[0]
+
+    @staticmethod
+    def listening_stored_items(conn, keys: list[tuple[str, str]]) -> dict[tuple[str, str], int]:
+        """Map (kind, id) to the stored value's byte size (None for a tombstone) for the stored items among keys."""
+        stored = {}
+        for chunk in _chunks(keys):
+            rows = conn.execute(
+                "SELECT kind, id, length(CAST(value AS BLOB)) FROM listening_items "  # noqa: S608
+                f"WHERE (kind, id) IN (VALUES {_pairs_sql(len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            stored.update({(r[0], r[1]): r[2] for r in rows})
+        return stored
+
+    @staticmethod
+    def listening_stored_statistics(conn, keys: list[tuple[str, str, str]]) -> set[tuple[str, str, str]]:
+        """The (device_id, day, slug) keys among keys that have a stored row."""
+        stored = set()
+        for chunk in _chunks(keys, 250):
+            rows = conn.execute(
+                "SELECT device_id, day, slug FROM listening_statistics "  # noqa: S608
+                f"WHERE (device_id, day, slug) IN (VALUES {', '.join(['(?, ?, ?)'] * len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            stored.update((r[0], r[1], r[2]) for r in rows)
+        return stored
 
     def listening_apply_statistics(self, conn, days: list[dict]) -> None:
         """Keep the larger of each stored and sent counter; a row that does not grow keeps its seq."""
@@ -315,25 +350,31 @@ class ListeningMixin:
         if removed > 0:
             self._listening_set_up_next_state(conn, now_ms, SERVER_DEVICE)
 
-    def listening_export(self) -> dict:
+    def listening_export(self, items: bool = True, statistics: bool = True) -> dict:
+        """Everything stored for export; items and statistics can be left out without reading them."""
         conn = self.get_connection()
         library = conn.execute("SELECT value FROM settings WHERE key = ?", (LIBRARY_KEY,)).fetchone()
         rows = conn.execute(_ENTRY_SQL + "WHERE lp.deleted = 0 ORDER BY lp.seq").fetchall()
         state = self.listening_up_next_state(conn)
-        return {
+        out = {
             'progress': [{k: v for k, v in _entry(r).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
                          for r in rows],
             'upNext': {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
                        'items': [{'slug': i['slug'], 'episodeId': i['episodeId']}
                                  for i in self.listening_up_next_items(conn)]},
-            'statistics': [{'deviceId': r['device_id'], 'day': r['day'], 'slug': r['slug'],
-                            **{name: r[column] for name, column in STAT_COLUMNS}}
-                           for r in conn.execute(
-                                "SELECT device_id, day, slug, listened, saved_by_speed, saved_by_trimming, skipped, "
-                                "saved_by_ad_cuts FROM listening_statistics ORDER BY seq")],
-            'items': [{'kind': r['kind'], 'id': r['id'], 'value': None if r['value'] is None else json.loads(r['value']),
-                       'changedAt': r['changed_at'], 'deviceId': r['device_id']}
-                      for r in conn.execute(
-                          "SELECT kind, id, value, changed_at, device_id FROM listening_items ORDER BY seq")],
-            **({'libraryId': library['value']} if library else {}),
         }
+        if statistics:
+            out['statistics'] = [
+                {'deviceId': r['device_id'], 'day': r['day'], 'slug': r['slug'],
+                 **{name: r[column] for name, column in STAT_COLUMNS}}
+                for r in conn.execute(
+                    "SELECT device_id, day, slug, listened, saved_by_speed, saved_by_trimming, skipped, "
+                    "saved_by_ad_cuts FROM listening_statistics ORDER BY seq")]
+        if items:
+            out['items'] = [
+                {'kind': r['kind'], 'id': r['id'], 'value': None if r['value'] is None else json.loads(r['value']),
+                 'changedAt': r['changed_at'], 'deviceId': r['device_id']}
+                for r in conn.execute("SELECT kind, id, value, changed_at, device_id FROM listening_items ORDER BY seq")]
+        if library:
+            out['libraryId'] = library['value']
+        return out

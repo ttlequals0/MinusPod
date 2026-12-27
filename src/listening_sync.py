@@ -11,10 +11,19 @@ MAX_REF_CHARS = 255
 MAX_SHARED_ID_CHARS = 512
 MAX_VALUE_BYTES = 512 * 1024
 PAGE_VALUE_BYTES = 1024 * 1024
+MAX_VALUE_DEPTH = 64
+MAX_ITEM_ROWS = 50_000
+MAX_ITEM_TOTAL_ROWS = 200_000
+MAX_ITEM_BYTES = 64 * 1024 * 1024
+MAX_STATISTICS_ROWS = 1_000_000
 MAX_COUNTER = 2 ** 53
 STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
 _DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 _KIND = re.compile(r'[a-z0-9_-]{1,64}')
+
+
+class QuotaError(Exception):
+    """A sync would take a store past its total size limit."""
 
 
 def _is_int(value) -> bool:
@@ -107,6 +116,17 @@ def validate_stat_day(item) -> dict:
     return out
 
 
+def _check_depth(value) -> None:
+    """Raise ValueError when containers nest deeper than MAX_VALUE_DEPTH; walks with a stack, not recursion."""
+    stack = [(value, 1)] if isinstance(value, (list, dict)) else []
+    while stack:
+        node, depth = stack.pop()
+        if depth > MAX_VALUE_DEPTH:
+            raise ValueError(f'value must nest at most {MAX_VALUE_DEPTH} levels deep')
+        children = node.values() if isinstance(node, dict) else node
+        stack.extend((child, depth + 1) for child in children if isinstance(child, (list, dict)))
+
+
 def validate_shared_item(item) -> dict:
     if not isinstance(item, dict):
         raise ValueError('must be an object')
@@ -119,8 +139,9 @@ def validate_shared_item(item) -> dict:
     if 'value' not in item:
         raise ValueError('value is required; null deletes the item')
     value = item['value']
+    _check_depth(value)
     try:
-        text = None if value is None else json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+        text = None if value is None else json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     except (RecursionError, ValueError, TypeError):
         raise ValueError('value cannot be encoded as JSON') from None
     if text is not None and len(text.encode()) > MAX_VALUE_BYTES:
@@ -205,6 +226,49 @@ def correct_time(changed_at: int, offset: int, now_ms: int) -> int:
     return max(0, min(changed_at + offset, now_ms))
 
 
+def fit_items(db, conn, items: list[dict]) -> tuple[list[dict], list[int]]:
+    """Split items into those that fit the item quotas and the indexes of those that do not; a change to a stored key that adds nothing always fits."""
+    if not items:
+        return [], []
+    rows, size, total = db.listening_item_totals(conn)
+    stored = db.listening_stored_items(conn, list(dict.fromkeys((item['kind'], item['id']) for item in items)))
+    fit, rejected = [], []
+    for index, item in enumerate(items):
+        key = (item['kind'], item['id'])
+        old = stored.get(key)
+        new = None if item['value'] is None else len(item['value'].encode())
+        more_rows = (new is not None) - (old is not None)
+        more_bytes = (new or 0) - (old or 0)
+        more_total = key not in stored
+        if ((more_rows > 0 and rows + more_rows > MAX_ITEM_ROWS) or (more_bytes > 0 and size + more_bytes > MAX_ITEM_BYTES)
+                or (more_total and total + 1 > MAX_ITEM_TOTAL_ROWS)):
+            rejected.append(index)
+            continue
+        rows, size, total = rows + more_rows, size + more_bytes, total + more_total
+        stored[key] = new
+        fit.append(item)
+    return fit, rejected
+
+
+def fit_statistics(db, conn, days: list[dict]) -> tuple[list[dict], list[int]]:
+    """Split days into those that fit the statistics quota and the indexes of those that do not; updates always fit."""
+    if not days:
+        return [], []
+    rows = db.listening_statistics_count(conn)
+    known = db.listening_stored_statistics(conn, list(dict.fromkeys((d['deviceId'], d['day'], d['slug']) for d in days)))
+    fit, rejected = [], []
+    for index, day in enumerate(days):
+        key = (day['deviceId'], day['day'], day['slug'])
+        if key not in known:
+            if rows >= MAX_STATISTICS_ROWS:
+                rejected.append(index)
+                continue
+            rows += 1
+            known.add(key)
+        fit.append(day)
+    return fit, rejected
+
+
 def sync(db, req: dict, now_ms: int) -> dict:
     """Apply one device's changes in a single transaction and return what it has not seen yet."""
     offset = now_ms - req['clientTime']
@@ -220,6 +284,10 @@ def sync(db, req: dict, now_ms: int) -> dict:
         library_id = db.listening_library_id(conn)
         floor = db.listening_seq(conn)
         stats, shared = req['statistics'], req['items']
+        if stats is not None and fit_statistics(db, conn, stats['days'])[1]:
+            raise QuotaError('The statistics store is full')
+        if shared is not None and fit_items(db, conn, shared['items'])[1]:
+            raise QuotaError('The shared item store is full')
         rows = [progress_row(item, podcast_id, device_id=device_id, changed_at=corrected(item['changedAt']),
                              processed_version=current if item['processedVersion'] is None else item['processedVersion'])
                 for item, podcast_id, current in resolve_items(db, conn, req['progress'], skip)]

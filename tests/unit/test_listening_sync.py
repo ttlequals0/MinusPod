@@ -761,3 +761,92 @@ def test_a_500_item_sync_takes_a_handful_of_statements(db, monkeypatch):
     sync(db, 'device-a', items=batch(0, *[shared(ident=f'id-{n}', value={'n': n}) for n in range(500)]))
     assert 0 < len(calls) < 20
     assert plain_row_count(db, 'listening_items') == 500
+
+
+NON_FINITE = ['NaN', 'Infinity', '-Infinity', '1e999']
+
+
+def nested(levels, leaf=None):
+    value = leaf
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize('token', NON_FINITE)
+def test_a_non_finite_number_in_an_item_value_is_refused(token):
+    for text in (token, f'[{token}]', f'{{"a": [1, {{"b": {token}}}]}}'):
+        entry = {'kind': 'star', 'id': 'x', 'value': json.loads(text), 'changedAt': NOW}
+        with pytest.raises(ValueError):
+            listening_sync.validate_shared_item(entry)
+
+
+def test_counters_and_times_must_be_whole_numbers():
+    base = {'deviceId': 'd', 'day': '2026-12-25', 'slug': 's'}
+    for bad in (1.5, float('nan'), float('inf'), True):
+        with pytest.raises(ValueError):
+            listening_sync.validate_stat_day({**base, 'listened': bad})
+        with pytest.raises(ValueError):
+            listening_sync.validate_shared_item({'kind': 'star', 'id': 'x', 'value': 1, 'changedAt': bad})
+        with pytest.raises(ValueError):
+            validate_request({'deviceId': 'd', 'clientTime': bad})
+
+
+def test_item_values_nest_at_most_64_levels():
+    deep = {'kind': 'star', 'id': 'x', 'value': nested(64), 'changedAt': NOW}
+    assert json.loads(listening_sync.validate_shared_item(deep)['value']) == nested(64)
+    assert listening_sync.validate_shared_item({**deep, 'value': {'a': nested(63)}})
+    for levels in (65, 5000):
+        with pytest.raises(ValueError):
+            listening_sync.validate_shared_item({**deep, 'value': nested(levels)})
+    with pytest.raises(ValueError):
+        listening_sync.validate_shared_item({**deep, 'value': {'a': nested(64)}})
+
+
+def test_item_row_quota_rejects_a_new_item_and_applies_nothing_but_allows_replace_and_delete(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 2)
+    sync(db, items=batch(0, shared(ident='a', value=1), shared(ident='b', value=2)))
+    with pytest.raises(listening_sync.QuotaError):
+        sync(db, progress=[item(0)], statistics=stats(0, day(listened=5)),
+             items=batch(0, shared(ident='c', value=3)))
+    assert plain_row_count(db, 'listening_progress') == plain_row_count(db, 'listening_statistics') == 0
+    assert plain_row_count(db, 'listening_items') == 2
+    sync(db, items=batch(0, shared(ident='a', value=9, at=NOW + 1)))
+    sync(db, items=batch(0, shared(ident='b', value=None, at=NOW + 1)))
+    sync(db, items=batch(0, shared(ident='c', value=3)))
+    live = db.get_connection().execute('SELECT id FROM listening_items WHERE value IS NOT NULL ORDER BY id').fetchall()
+    assert [r['id'] for r in live] == ['a', 'c']
+
+
+def test_item_byte_quota_rejects_growth_but_allows_shrinking_while_over(db, monkeypatch):
+    sync(db, items=batch(0, shared(ident='a', value='x' * 50)))
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 20)
+    with pytest.raises(listening_sync.QuotaError):
+        sync(db, items=batch(0, shared(ident='b', value='y')))
+    with pytest.raises(listening_sync.QuotaError):
+        sync(db, items=batch(0, shared(ident='a', value='x' * 60, at=NOW + 1)))
+    sync(db, items=batch(0, shared(ident='a', value='x' * 40, at=NOW + 1)))
+    sync(db, items=batch(0, shared(ident='a', value=None, at=NOW + 2)))
+    sync(db, items=batch(0, shared(ident='b', value='y')))
+
+
+def test_statistics_row_quota_rejects_new_days_but_allows_updates(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
+    sync(db, statistics=stats(0, day(listened=5)))
+    with pytest.raises(listening_sync.QuotaError):
+        sync(db, progress=[item(0)], statistics=stats(0, day(date='2026-12-24', listened=1)))
+    assert plain_row_count(db, 'listening_progress') == 0
+    sync(db, statistics=stats(0, day(listened=9)))
+    assert db.get_connection().execute('SELECT listened FROM listening_statistics').fetchone()[0] == 9
+
+
+def test_item_total_row_quota_counts_tombstones_and_refuses_only_new_keys(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_TOTAL_ROWS', 2)
+    sync(db, items=batch(0, shared(ident='a', value=1), shared(ident='b', value=None)))
+    for entry in (shared(ident='c', value=3), shared(ident='c', value=None)):
+        with pytest.raises(listening_sync.QuotaError):
+            sync(db, progress=[item(0)], items=batch(0, entry))
+    assert plain_row_count(db, 'listening_progress') == 0
+    sync(db, items=batch(0, shared(ident='a', value=2, at=NOW + 1), shared(ident='b', value=5, at=NOW + 1)))
+    sync(db, items=batch(0, shared(ident='a', value=None, at=NOW + 2), shared(ident='b', value=None, at=NOW + 2)))
+    assert plain_row_count(db, 'listening_items') == 2
