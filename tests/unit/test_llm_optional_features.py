@@ -325,6 +325,7 @@ def test_models_refresh_secondary_slot_still_answers_under_none(app_client, hdr,
     assert response.status_code == 200
     assert built == ['ollama']
     assert response.get_json()['count'] == 1
+    assert [m['id'] for m in response.get_json()['models']] == ['m1']
 
 
 def test_models_refresh_primary_still_rebuilds_with_a_provider(app_client, hdr, provider_anthropic, monkeypatch):

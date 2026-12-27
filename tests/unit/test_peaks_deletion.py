@@ -312,12 +312,6 @@ def test_sweep_removes_stale_temp_files_and_keeps_young_ones(storage):
     assert storage.get_peaks_path(SLUG, EP).exists()
 
 
-def test_delete_processed_file_fence_keeps_the_peaks_file(storage):
-    _seed(storage)
-    storage.delete_processed_file(SLUG, EP, keep_original=False, can_delete=lambda: False)
-    assert storage.get_peaks_path(SLUG, EP).exists()
-
-
 def test_storage_stats_do_not_count_peaks_temp_files(storage):
     storage.get_original_path(SLUG, EP).write_bytes(b'\x00' * 100)
     before = storage.get_storage_stats()

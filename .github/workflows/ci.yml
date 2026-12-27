@@ -19,8 +19,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      python_full: ${{ steps.scope.outputs.python_full }}
+      python_repo_text: ${{ steps.scope.outputs.python_repo_text }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+      browser: ${{ steps.scope.outputs.browser }}
+      dashboard: ${{ steps.scope.outputs.dashboard }}
+      ruff: ${{ steps.scope.outputs.ruff }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] \
+            && git diff --name-only "origin/${BASE_REF}...HEAD" > changed.txt; then
+            echo "Changed files:"
+            cat changed.txt
+            python3 scripts/ci_scope.py < changed.txt > scope.txt
+          else
+            echo "No PR diff available, running everything"
+            python3 scripts/ci_scope.py --all > scope.txt
+          fi
+          echo "Scope:"
+          cat scope.txt
+          cat scope.txt >> "$GITHUB_OUTPUT"
+
   python-tests:
     name: Python tests
+    needs: changes
     runs-on: ubuntu-latest
     # Observed 13 to 20+ min: the suite takes about 1.6x longer on a slow runner.
     timeout-minutes: 30
@@ -40,6 +76,7 @@ jobs:
         run: python scripts/check_markdown_links.py
 
       - name: Set up Node 22 (for frontend build that produces static/ui)
+        if: needs.changes.outputs.python_full == 'true' || needs.changes.outputs.python_repo_text == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
@@ -47,6 +84,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Build frontend (favicon and static asset tests require it)
+        if: needs.changes.outputs.python_full == 'true' || needs.changes.outputs.python_repo_text == 'true'
         working-directory: frontend
         run: npm ci && npm run build
 
@@ -54,11 +92,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Run pytest
+        if: needs.changes.outputs.python_full == 'true'
         env:
           PYTHONPATH: src
         run: pytest tests/ -n auto -v --tb=short
 
+      - name: Run repo-text tests (docs, frontend or dashboard change only)
+        if: needs.changes.outputs.python_full != 'true'
+        env:
+          PYTHONPATH: src
+        run: pytest tests/ -m repo_text -n auto -v --tb=short
+
       - name: Container import-path gate
+        if: needs.changes.outputs.python_full == 'true'
         # Already collected by the run above (tests/ is scanned recursively);
         # run it again by name so a boot-path regression shows as its own
         # named CI failure instead of being buried in the full-suite log.
@@ -68,6 +114,8 @@ jobs:
 
   frontend-build:
     name: Frontend build (tsc + vite)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -119,6 +167,8 @@ jobs:
 
   browser-contracts:
     name: Browser UI contracts (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -199,6 +249,8 @@ jobs:
 
   ruff:
     name: ruff (lint)
+    needs: changes
+    if: needs.changes.outputs.ruff == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -221,6 +273,8 @@ jobs:
 
   admin-dashboard:
     name: Admin dashboard (ruff + tests)
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -240,3 +294,32 @@ jobs:
 
       - name: Test
         run: python -m pytest admin-dashboard/tests -q
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - changes
+      - python-tests
+      - frontend-build
+      - browser-contracts
+      - pip-audit
+      - npm-audit
+      - ruff
+      - admin-dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass or be skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          bad = {k: v["result"] for k, v in needs.items() if v["result"] in ("failure", "cancelled")}
+          for k, v in needs.items():
+              print(k, v["result"])
+          if bad:
+              sys.exit("Failed jobs: " + ", ".join(f"{k}={v}" for k, v in bad.items()))
+          PY

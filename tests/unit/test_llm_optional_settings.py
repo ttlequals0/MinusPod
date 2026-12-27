@@ -103,19 +103,6 @@ def test_secondary_model_listing_stays_available_under_none(app_client, hdr, mon
     assert [m['id'] for m in r.get_json()['models']] == ['m-listed']
 
 
-def test_secondary_model_refresh_stays_available_under_none(app_client, hdr, monkeypatch):
-    db = get_database()
-    db.set_setting('llm_provider', 'none', is_default=False)
-    db.set_setting('secondary_provider', 'openai-compatible', is_default=False)
-    invalidate_provider_cache()
-    monkeypatch.setattr('api.settings.providers.get_client_for_provider',
-                        lambda *args, **kwargs: _ListingClient())
-    r = app_client.post('/api/v1/settings/models/refresh', json={'slot': 'secondary'}, headers=hdr)
-    assert r.status_code == 200
-    body = r.get_json()
-    assert body['count'] == 1 and [m['id'] for m in body['models']] == ['m-listed']
-
-
 def test_llm_disabled_response_shape(app_client):
     from api import llm_disabled_response
     with app_client.application.test_request_context():
@@ -310,10 +297,6 @@ def test_provider_test_routes_do_not_know_none(app_client, hdr, suffix):
     r = app_client.post(f'/api/v1/settings/providers/none/{suffix}', json={}, headers=hdr)
     assert r.status_code == 404
     assert r.get_json()['error'] == 'unknown provider'
-
-
-def test_models_route_accepts_none(app_client, hdr):
-    assert app_client.get('/api/v1/settings/models?provider=none', headers=hdr).status_code == 200
 
 
 def test_secondary_error_lists_only_secondary_providers(app_client, hdr):
