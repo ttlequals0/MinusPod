@@ -42,9 +42,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ] \
-            && git diff --name-only "origin/${BASE_REF}...HEAD" > changed.txt; then
+            && git diff --no-renames --name-only -z "origin/${BASE_REF}...HEAD" > changed.txt; then
             echo "Changed files:"
-            cat changed.txt
+            tr '\0' '\n' < changed.txt
             python3 scripts/ci_scope.py < changed.txt > scope.txt
           else
             echo "No PR diff available, running everything"
