@@ -14,7 +14,7 @@ function Harness() {
 describe('SponsorInput look-alike matching', () => {
   it('suggests Ink for lnk and does not offer to create a duplicate', async () => {
     render(<Harness />);
-    await userEvent.type(screen.getByRole('textbox'), 'lnk');
+    await userEvent.type(screen.getByRole('combobox'), 'lnk');
     expect(screen.getByRole('option', { name: 'Ink' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Acme' })).toBeNull();
     expect(screen.queryByText(/^Add/)).toBeNull();
@@ -22,13 +22,13 @@ describe('SponsorInput look-alike matching', () => {
 
   it('still offers to create a name that matches no sponsor', async () => {
     render(<Harness />);
-    await userEvent.type(screen.getByRole('textbox'), 'Widgetco');
+    await userEvent.type(screen.getByRole('combobox'), 'Widgetco');
     expect(screen.getByText('Widgetco', { selector: 'strong' })).toBeTruthy();
   });
 
   it('offers to create a name that only partly matches a sponsor', async () => {
     render(<Harness />);
-    await userEvent.type(screen.getByRole('textbox'), 'lnkwell');
+    await userEvent.type(screen.getByRole('combobox'), 'lnkwell');
     expect(screen.getByText('lnkwell', { selector: 'strong' })).toBeTruthy();
   });
 });

@@ -106,7 +106,7 @@ describe('ApiTokensBlock', () => {
     expect(JSON.stringify(queryClient.getQueryCache().getAll().map((q) => q.state.data))).not.toContain(PLAINTEXT);
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByDisplayValue(PLAINTEXT)).toBeNull();
   });

@@ -32,6 +32,7 @@ import { tableLink, tableCard, tableHead, th, thRight, tableBody, tableRow, td, 
 import { SLOT_LABELS } from '../api/types';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { tabStrip, tabItem } from '../components/PageTabs';
+import QueryError from '../components/QueryError';
 import StatTile from '../components/StatTile';
 import { Badge } from '../components/Badge';
 import { AdSieveStatsPanel } from '../components/AdSieveStatsPanel';
@@ -123,15 +124,8 @@ function formatCoverage(calls: number, unknownCostCount: number): string {
 // Failed list query: an empty table would otherwise read as "no spend".
 function QueryErrorPanel({ message, onRetry, retryLabel = 'Retry' }: { message: string; onRetry: () => void; retryLabel?: string }) {
   return (
-    <div role="alert" className="bg-destructive/10 text-destructive rounded-lg p-3 mb-3 flex flex-wrap items-center justify-between gap-3">
-      <span className="text-sm">{message}</span>
-      <button
-        type="button"
-        onClick={onRetry}
-        className={`${btnBase} ${btnSecondary}`}
-      >
-        {retryLabel}
-      </button>
+    <div className="mb-3">
+      <QueryError title={message} onRetry={onRetry} retryLabel={retryLabel} />
     </div>
   );
 }
@@ -1022,7 +1016,7 @@ export default function StatsPage() {
                   tickFormatter={(v: string) => v.length > podcastLabelMax + 1 ? v.slice(0, podcastLabelMax) + '..' : v}
                 />
                 <Tooltip {...tooltipStyle} />
-                <Bar dataKey="totalAds" name="Total Ads" radius={[0, 4, 4, 0]}>
+                <Bar dataKey="totalAds" name="Total ads" radius={[0, 4, 4, 0]}>
                   {topPodcasts.map((_, i) => {
                     const lead = i === 0;
                     return <Cell key={i} fill={lead ? theme.primary : theme.foreground} fillOpacity={lead ? 0.85 : 0.3} />;
@@ -1064,7 +1058,7 @@ export default function StatsPage() {
           {reviewer.totalReviews === 0 && (
             <p className="text-sm text-muted-foreground mb-4">
               {llmEnabled
-                ? 'No reviews yet. Enable ad reviewer in Settings, AI and processing section, then reprocess an episode.'
+                ? 'No reviews yet. Enable ad reviewer in Settings, Detection section, then reprocess an episode.'
                 : `No reviews. ${LLM_DISABLED_REASON}`}
             </p>
           )}
@@ -1119,7 +1113,7 @@ export default function StatsPage() {
                         )}
                       </>
                     ) : (
-                      <p className="text-xs text-muted-foreground">No yield data yet</p>
+                      <p className="text-xs text-muted-foreground">No yield data yet.</p>
                     )}
                   </div>
                 </div>
@@ -1488,7 +1482,7 @@ export default function StatsPage() {
               </div>
               <div className="sm:hidden space-y-3">
                 {Object.entries(cleanupStats.actions).map(([action, counts]) => (
-                  <div key={action} className="rounded-lg border border-border bg-muted/40 p-3">
+                  <div key={action} className={rowCard}>
                     <h5 className="text-sm font-semibold text-foreground mb-2">{CLEANUP_ACTION_LABELS[action] ?? action}</h5>
                     <dl className="text-sm space-y-1">
                       {(['proposed', 'accepted', 'applied', 'reverted'] as const).map((kind) => (

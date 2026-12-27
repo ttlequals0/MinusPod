@@ -31,11 +31,21 @@ release notes.
 - The episode page player resumes where playback stopped on any device. It saves the position every 30 seconds while playing, on pause and on leaving the page, and marks the episode played at the end. An episode within 30 seconds of its end starts from the beginning.
 - The listening sync route takes two optional blocks and returns a `libraryId`. `statistics` stores a device's daily counters (listened, saved by speed, saved by trimming, skipped, saved by ad cuts). It keeps the larger value of each, so a counter never goes down. `items` stores values of any kind that the server never reads. The newest change wins and `null` marks a deletion. Each block has its own cursor and pages at 500 entries. `libraryId` changes when listening data is cleared with `DELETE /api/v1/listening`, so a client can tell the server no longer holds what it sent. Progress entries in the sync response carry `title` and `podcastTitle`, and config export and import include the new data. Suggested by GarmonBz (#1283).
 - Limits on the new sync blocks: an item value is at most 512 KB and 64 levels deep and cannot hold NaN or Infinity. The server holds at most 50,000 live items, 64 MiB of item values, 200,000 item rows counting deleted ones, and 1,000,000 statistics days. A request past a limit is refused with 413 and nothing in it is applied. A config export that would be too large leaves out the shared items, then the statistics, lists them under `omitted` and leaves out `libraryId`. Import warns about that and keeps the destination's own data and library id, so apps send their data again.
+- The episode player shows a **Played** badge on completed episodes and a resume notice with a **Start over** button when playback resumes from synced progress or an earlier cut. **Settings > Data management** adds a **Clear listening progress** action.
 
 ### Changed
 
 - The API guide names every route (PR #1278).
 - `HEAD` is documented for the API audio routes.
+
+### Fixed
+
+- Plaintext database backup confirmation describes the unencrypted download risk instead of showing the setting reset text.
+- Unprocessed local episodes with streaming enabled show only the live stream player rather than two stacked players.
+- Leaving or closing a played episode keeps its played mark.
+- Tinted warning and status banners meet 4.5:1 contrast in every theme, and dialogs keep pinned headers and footers reachable on narrow phones and zoomed screens.
+- The Queue Streaming tab stacks cards in a single column below desktop width and shows finish timestamps beside completed and failed runs.
+- Global status bar count chips add a space before the label, zero-count pattern scope cards render 0, and numeric fields in Settings > Streaming size to their values.
 
 ## [2.106.3] - 2026-12-25
 

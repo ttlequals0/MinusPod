@@ -65,9 +65,14 @@ function makeAudio() {
   return audio;
 }
 
-function Harness({ audio, stored = null }: { audio: HTMLAudioElement; stored?: ListeningProgress | null }) {
+function Harness({ audio, stored = null, onState }: {
+  audio: HTMLAudioElement;
+  stored?: ListeningProgress | null;
+  onState?: (state: ReturnType<typeof useListeningProgress>) => void;
+}) {
   const ref = useRef<HTMLAudioElement | null>(audio);
-  useListeningProgress(ref, { slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', stored });
+  const state = useListeningProgress(ref, { slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', stored });
+  onState?.(state);
   return null;
 }
 
@@ -207,15 +212,39 @@ describe('useListeningProgress', () => {
 
   it('marks played at the end, once', async () => {
     const audio = makeAudio();
-    render(<Harness audio={audio} />);
+    const { unmount } = render(<Harness audio={audio} />);
     await flush();
     play(audio);
     time = 600;
     ended = true;
     pause(audio);
     act(() => { audio.dispatchEvent(new Event('ended')); });
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    unmount();
     expect(mockSync).toHaveBeenCalledTimes(1);
     expect(mockSync.mock.calls[0][0].progress[0]).toMatchObject({ played: true, positionSeconds: 600 });
+  });
+
+  it('exposes resumed state, stale flag, and resets position to zero', async () => {
+    const audio = makeAudio();
+    let latest: ReturnType<typeof useListeningProgress> | null = null;
+    render(<Harness audio={audio} stored={entry({ positionSeconds: 185, stale: true })} onState={(s) => { latest = s; }} />);
+    await flush();
+    expect(time).toBe(185);
+    expect(latest).toMatchObject({ resumedAt: 185, stale: true, played: false });
+    act(() => { latest!.resetPosition(); });
+    expect(time).toBe(0);
+    expect(latest).toMatchObject({ resumedAt: 0, stale: false });
+  });
+
+  it('applies late-arriving stored progress before playback starts', async () => {
+    const audio = makeAudio();
+    const { rerender } = render(<Harness audio={audio} stored={null} />);
+    await flush();
+    expect(time).toBe(0);
+    rerender(<Harness audio={audio} stored={entry({ positionSeconds: 210, changedAt: 50 })} />);
+    await flush();
+    expect(time).toBe(210);
   });
 
   it('saves with keepalive when the page is hidden or unloads', async () => {

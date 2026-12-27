@@ -431,8 +431,8 @@ describe('AdReviewModal footer labels follow the category', () => {
     await user.selectOptions(screen.getByLabelText('Segment category'), 'self_promo');
     expect(onSubmit).toHaveBeenCalledWith({ kind: 'recategorize', category: 'self_promo' });
     expect(screen.queryByRole('button', { name: /Not ad/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Keep & next/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Confirm self-promo & next/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Keep and next/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Confirm self-promo and next/ })).toBeTruthy();
   });
 });
 
@@ -468,7 +468,7 @@ describe('AdReviewModal with a category the feed keeps', () => {
     const { onSkip } = renderModal();
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText('Segment category'), 'outro');
-    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 
@@ -809,7 +809,7 @@ describe('AdReviewModal boundary errors', () => {
     const user = userEvent.setup();
     await typeEnd(user, '260');
     expect(screen.getByRole('alert').textContent).toBe(
-      'Selection must stay within the detected span (1:30.0 - 3:20.0)');
+      'Selection must stay within the detected span (1:30.0 - 3:20.0).');
   });
 
   it('held error points to Add ad', async () => {
@@ -825,7 +825,7 @@ describe('AdReviewModal boundary errors', () => {
     await typeEnd(user, '95');
     await typeStart(user, '150');
     expect(screen.getByRole('alert').textContent).toBe(
-      'Start must be before End');
+      'Start must be before end.');
   });
 
   it('error tells how to fix a too-short selection', async () => {
@@ -834,7 +834,7 @@ describe('AdReviewModal boundary errors', () => {
     await typeEnd(user, '150');
     await typeStart(user, '149.5');
     expect(screen.getByRole('alert').textContent).toBe(
-      'Selection must be at least 1s long');
+      'Selection must be at least 1s long.');
   });
 
   it('Confirm stays disabled while an error shows', async () => {
@@ -1036,7 +1036,7 @@ describe('AdReviewModal single-span mode', () => {
     await user.clear(end);
     await user.type(end, '15:00');
     await user.tab();
-    expect(screen.getByText('Selection must be at most 600s long')).toBeDefined();
+    expect(screen.getByText('Selection must be at most 600s long.')).toBeDefined();
     expect((screen.getByRole('button', { name: 'Save audio' }) as HTMLButtonElement).disabled).toBe(true);
     expect(onSaveSpan).not.toHaveBeenCalled();
   });

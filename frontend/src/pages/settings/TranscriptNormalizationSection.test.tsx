@@ -54,7 +54,7 @@ describe('TranscriptNormalizationSection', () => {
     renderSection();
     const user = userEvent.setup();
     await user.click(await screen.findByText('Add normalization'));
-    expect(within(screen.getByRole('dialog')).getByText(/add normalization/i)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: /add normalization/i })).toBeTruthy();
   });
 
   it('confirms before deleting a rule', async () => {
@@ -66,7 +66,7 @@ describe('TranscriptNormalizationSection', () => {
     await user.click((await screen.findAllByRole('button', { name: 'Delete' }))[0]);
     expect(screen.getByText('Delete normalization?')).toBeTruthy();
     const dialog = screen.getByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Delete normalization' }));
     await waitFor(() => {
       expect(mocked.deleteNormalization).toHaveBeenCalledWith(7);
     });

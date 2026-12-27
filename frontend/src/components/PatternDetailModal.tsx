@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { Plus } from 'lucide-react';
 import { useDraftClose } from '../hooks/useDraftClose';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdPattern, isAdSievePattern, isSponsorBlockPattern, updatePattern, deletePattern, splitPattern, describePatternAudioOutcome } from '../api/patterns';
 import { getSponsors, addSponsor } from '../api/sponsors';
@@ -10,7 +10,7 @@ import { ScopeBadge } from './ScopeBadge';
 import { usePlatformNames } from '../hooks/usePlatformNames';
 import { SegmentCategoryBadge } from './SegmentCategoryBadge';
 import { CleanupQueuedBadge } from './PatternStateCell';
-import { Modal, dialogFooterBtn, dialogFooterGrid } from './Modal';
+import { ConfirmModal, Modal, dialogFooterBtn, dialogFooterGrid } from './Modal';
 import Checkbox from './Checkbox';
 import {
   SEGMENT_CATEGORIES,
@@ -19,7 +19,7 @@ import {
   patternSubjectName,
   type SegmentCategory,
 } from '../utils/segmentCategory';
-import { btnBase, btnPrimary, btnOutline, btnDestructive, btnDestructiveOutline } from './buttonStyles';
+import { btnBase, btnPrimary, btnOutline, btnDestructiveOutline } from './buttonStyles';
 import { focusRing, inputBase, labelBase, selectBase, textareaBase } from './fieldStyles';
 import { subCard } from './pageStyles';
 import StatTile from './StatTile';
@@ -39,7 +39,21 @@ const BASE_TABS = [
 ] as const;
 const SHARE_TAB = { value: 'share', label: 'Share' } as const;
 
-// 44px icon buttons below sm, text buttons from sm
+// Variants arrive as a JSON-encoded string array (often "[]") or plain text.
+function formatVariantList(raw?: string | null): string[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '[]') return [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.map((v) => String(v).trim()).filter(Boolean);
+      }
+    } catch { /* fall back to literal text */ }
+  }
+  return [trimmed];
+}
 
 interface PatternDetailModalProps {
   pattern: AdPattern;
@@ -49,6 +63,8 @@ interface PatternDetailModalProps {
 
 function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProps) {
   const queryClient = useQueryClient();
+  const fieldId = useId();
+  const titleId = `${fieldId}-title`;
   const [isEditing, setIsEditing] = useState(false);
   const [requestedTab, setTab] = useState<DialogTab>('details');
   const { canContribute } = useCommunitySyncStatus();
@@ -56,17 +72,17 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
   const tab: DialogTab = requestedTab === 'share' && !showShare ? 'details' : requestedTab;
   const dialogTabs = showShare ? [...BASE_TABS, SHARE_TAB] : BASE_TABS;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [editedPattern, setEditedPattern] = useState({
+  const initialDraft = () => ({
     text_template: pattern.text_template || '',
     sponsor: pattern.sponsor || '',
     category: (pattern.category || '') as SegmentCategory | '',
     is_active: pattern.is_active,
     disabled_reason: pattern.disabled_reason || '',
   });
+  const [editedPattern, setEditedPattern] = useState(initialDraft);
   const dirty = isEditing && (editedPattern.text_template !== (pattern.text_template || '')
     || editedPattern.sponsor !== (pattern.sponsor || '') || editedPattern.category !== (pattern.category || '')
     || editedPattern.is_active !== pattern.is_active || editedPattern.disabled_reason !== (pattern.disabled_reason || ''));
-  const { requestClose, confirmation } = useDraftClose(dirty, onClose);
   const textTemplateRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-grow the textarea to fit its content so view and edit render at the
@@ -143,17 +159,27 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
 
   const splitLabel = splitMutation.isPending ? 'Splitting...' : 'Split';
   const saveLabel = updateMutation.isPending ? 'Saving...' : 'Save';
+  const busy = updateMutation.isPending || deleteMutation.isPending || splitMutation.isPending;
+  const { requestClose, confirmation } = useDraftClose(dirty, onClose, busy);
+  const introVariants = formatVariantList(pattern.intro_variants);
+  const outroVariants = formatVariantList(pattern.outro_variants);
 
   const closeButton = (
-    <button onClick={requestClose} className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}>Close</button>
+    <button type="button" onClick={requestClose} disabled={busy} className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}>Close</button>
   );
 
   return (
-    <Modal ariaLabel="Pattern details" onClose={requestClose} panelClassName="max-w-2xl w-full"
+    <>
+    <Modal
+      ariaLabelledBy={titleId}
+      onClose={requestClose}
+      closeDisabled={busy}
+      closeOnEscape={!busy}
+      panelClassName="max-w-2xl w-full"
       header={(
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-            <h2 className="text-lg font-semibold text-foreground">
+            <h2 id={titleId} className="text-lg font-semibold text-foreground">
               Pattern #{pattern.id}
             </h2>
             <ScopeBadge pattern={pattern} />
@@ -171,14 +197,15 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
           {closeButton}
         </div>
       ) : (
-        <div className={`flex flex-nowrap items-start justify-between gap-2 w-full ${showDeleteConfirm ? 'max-sm:grid max-sm:grid-cols-2 max-sm:gap-2' : dialogFooterGrid}`}>
+        <div className={`flex flex-nowrap items-start justify-between gap-2 w-full ${dialogFooterGrid}`}>
           <div className="flex flex-nowrap items-start gap-1 sm:gap-2 max-sm:contents">
             {pattern.is_active && (
-              <div className={`${showDeleteConfirm ? 'hidden sm:flex' : 'flex max-sm:contents'} flex-col items-start gap-1`}>
+              <div className="flex max-sm:contents flex-col items-start gap-1">
                 <DemoDisabled>
                   <button
+                    type="button"
                     onClick={() => splitMutation.mutate()}
-                    disabled={!pattern.can_split || splitMutation.isPending}
+                    disabled={!pattern.can_split || busy}
                     aria-describedby={!pattern.can_split ? `split-reason-${pattern.id}` : undefined}
                     title={pattern.can_split ? undefined : 'No reliable ad boundary found.'}
                     className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}
@@ -193,50 +220,33 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
                 )}
               </div>
             )}
-            {showDeleteConfirm ? (
-              <div className="flex flex-nowrap items-center gap-1 sm:gap-2 max-sm:contents">
-                <span className="text-sm text-destructive max-sm:col-span-full">
-                  <span className="sm:hidden">Delete?</span>
-                  <span className="hidden sm:inline">Delete this pattern?</span>
-                </span>
-                <DemoDisabled>
-                  <button
-                    onClick={() => deleteMutation.mutate()}
-                    disabled={deleteMutation.isPending}
-                    className={`${dialogFooterBtn} max-sm:w-full ${btnDestructive}`}
-                  >
-                    {deleteMutation.isPending ? 'Deleting...' : 'Delete pattern'}
-                  </button>
-                </DemoDisabled>
-                <button
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
+            <DemoDisabled>
               <button
-                onClick={() => setShowDeleteConfirm(true)}
+                type="button"
+                onClick={() => { deleteMutation.reset(); setShowDeleteConfirm(true); }}
+                disabled={busy}
                 className={`${dialogFooterBtn} max-sm:w-full ${btnDestructiveOutline}`}
               >
                 Delete
               </button>
-            )}
+            </DemoDisabled>
           </div>
-          <div className={`flex flex-nowrap items-center gap-1 sm:gap-2 ${showDeleteConfirm ? 'max-sm:hidden' : 'max-sm:contents'}`}>
+          <div className="flex flex-nowrap items-center gap-1 sm:gap-2 max-sm:contents">
             {isEditing ? (
               <>
                 <button
-                  onClick={() => setIsEditing(false)}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => { setEditedPattern(initialDraft()); setIsEditing(false); }}
                   className={`${dialogFooterBtn} max-sm:w-full ${btnOutline}`}
                 >
                   Cancel
                 </button>
                 <DemoDisabled>
                   <button
+                    type="button"
                     onClick={() => updateMutation.mutate()}
-                    disabled={updateMutation.isPending}
+                    disabled={busy}
                     className={`${dialogFooterBtn} max-sm:w-full ${btnPrimary}`}
                   >
                     {saveLabel}
@@ -247,6 +257,8 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
               <>
                 {closeButton}
                 <button
+                  type="button"
+                  disabled={busy}
                   onClick={() => { setTab('details'); setIsEditing(true); }}
                   className={`${dialogFooterBtn} max-sm:w-full ${btnPrimary}`}
                 >
@@ -338,6 +350,11 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
                   "{editedPattern.sponsor}" is not in the sponsor list. Select "Add sponsor" to add it.
                 </p>
               )}
+              {addSponsorMutation.isError && (
+                <p role="alert" className="text-xs text-destructive mt-1">
+                  {getErrorMessage(addSponsorMutation.error, 'Could not add sponsor.')}
+                </p>
+              )}
             </div>
 
             <div>
@@ -425,25 +442,25 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
               </div>
             </div>
 
-            {pattern.intro_variants && (
+            {introVariants.length > 0 && (
               <div>
                 <div className="text-xs font-medium text-muted-foreground mb-1">
                   Intro variants
                 </div>
-                <div className="text-sm text-muted-foreground">
-                  {pattern.intro_variants}
-                </div>
+                <ul className="list-disc pl-5 text-sm text-muted-foreground space-y-0.5">
+                  {introVariants.map((variant, idx) => <li key={idx}>{variant}</li>)}
+                </ul>
               </div>
             )}
 
-            {pattern.outro_variants && (
+            {outroVariants.length > 0 && (
               <div>
                 <div className="text-xs font-medium text-muted-foreground mb-1">
                   Outro variants
                 </div>
-                <div className="text-sm text-muted-foreground">
-                  {pattern.outro_variants}
-                </div>
+                <ul className="list-disc pl-5 text-sm text-muted-foreground space-y-0.5">
+                  {outroVariants.map((variant, idx) => <li key={idx}>{variant}</li>)}
+                </ul>
               </div>
             )}
 
@@ -513,24 +530,42 @@ function PatternDetailModal({ pattern, onClose, onSave }: PatternDetailModalProp
 
       {splitMutation.data && describePatternAudioOutcome(splitMutation.data) && (
         <div className="px-4 pb-4">
-          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
             {`Pattern split. ${describePatternAudioOutcome(splitMutation.data)}`}
           </div>
         </div>
       )}
 
       {/* Error Display */}
-      {(updateMutation.isError || deleteMutation.isError || splitMutation.isError) && (
+      {(updateMutation.isError || splitMutation.isError) && (
         <div className="px-4 pb-4">
-          <div className="text-sm text-destructive bg-destructive/10 rounded p-2">
+          <div role="alert" className="text-sm text-destructive-on-tint border border-destructive/40 bg-destructive/10 rounded p-3">
             {splitMutation.isError
               ? getErrorMessage(splitMutation.error, 'Could not split pattern.')
-              : `${deleteMutation.isError ? 'Could not delete pattern.' : 'Could not save changes.'} Try again.`}
+              : 'Could not save changes. Try again.'}
           </div>
         </div>
       )}
-      {confirmation}
     </Modal>
+    {showDeleteConfirm && (
+      <ConfirmModal
+        title={`Delete pattern #${pattern.id}?`}
+        confirmLabel="Delete pattern"
+        busyLabel="Deleting..."
+        pending={deleteMutation.isPending}
+        onCancel={() => { deleteMutation.reset(); setShowDeleteConfirm(false); }}
+        onConfirm={() => deleteMutation.mutate()}
+      >
+        <p>This permanently deletes the pattern and its audio fingerprints.</p>
+        {deleteMutation.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {getErrorMessage(deleteMutation.error, 'Could not delete pattern.')}
+          </p>
+        )}
+      </ConfirmModal>
+    )}
+    {confirmation}
+    </>
   );
 }
 

@@ -759,7 +759,7 @@ describe('FeedSettingsPanel source URL row (#484)', () => {
     await userEvent.clear(screen.getByPlaceholderText('https://example.com/feed.xml'));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(mockUpdateFeed).not.toHaveBeenCalled();
-    expect(screen.getByText('Source URL cannot be empty')).toBeDefined();
+    expect(screen.getByText('Source URL cannot be empty.')).toBeDefined();
   });
 
   it('a rejected save surfaces the backend message and stays in edit mode', async () => {
@@ -2337,7 +2337,7 @@ describe('FeedSettingsPanel under LLM provider None', () => {
 
   it('disables Keep content only and describes model-free detection once', async () => {
     renderPanel(makeFeed());
-    const select = screen.getByLabelText('Processing mode:') as HTMLSelectElement;
+    const select = screen.getByLabelText('Processing mode') as HTMLSelectElement;
     await waitFor(() => expect((within(select).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(true));
     const text = select.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join('|');
     expect(text).toContain('Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks');
@@ -2361,7 +2361,7 @@ describe('FeedSettingsPanel under LLM provider None', () => {
   it('leaves processing mode, verification and notes enabled when a provider is set', async () => {
     mockGetSettings.mockResolvedValue({ llmEnabled: true });
     renderPanel(makeFeed());
-    await waitFor(() => expect((within(screen.getByLabelText('Processing mode:')).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(false));
+    await waitFor(() => expect((within(screen.getByLabelText('Processing mode')).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(false));
     expectNotGatedByLlm(screen.getByLabelText('Verification pass'));
     expectNotGatedByLlm(screen.getByLabelText('Detection notes'));
   });

@@ -355,8 +355,8 @@ function WebhooksBlock() {
                 id="webhook-template-result" role="status"
                 className={`mt-2 p-3 rounded-lg text-xs font-mono whitespace-pre-wrap ${
                   templatePreview.valid
-                    ? 'bg-success/10 text-success'
-                    : 'bg-destructive/10 text-destructive'
+                    ? 'bg-success/10 text-success-on-tint'
+                    : 'bg-destructive/10 text-destructive-on-tint'
                 }`}
               >
                 {templatePreview.valid ? templatePreview.preview : templatePreview.error}
@@ -413,7 +413,7 @@ function WebhooksBlock() {
 
           {/* Error messages */}
           {(createMutation.isError || updateMutation.isError) && (
-            <div id="webhook-save-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+            <div id="webhook-save-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm">
               {((createMutation.error || updateMutation.error) as Error)?.message || 'Could not save webhook.'}
             </div>
           )}

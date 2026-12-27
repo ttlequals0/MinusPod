@@ -48,7 +48,7 @@ import {
 } from '../utils/segmentCategory';
 import { btnBase, btnPrimary, btnOutline, btnDestructive } from './buttonStyles';
 import { focusRing, inputBase, selectBase, textareaBase, labelBase, filterLabel } from './fieldStyles';
-import { badgeBase, tint } from './badgeStyles';
+import { tint } from './badgeStyles';
 import { apiUrl } from '../urlPrefix';
 import { DemoDisabled } from './DemoDisabled';
 import { IS_DEMO } from '../demo/flag';
@@ -858,17 +858,17 @@ function AdReviewModal({
   const shown = boundsWindow ? tenthsIn(boundsWindow) : null;
   const boundaryError: string | null =
     adStart < 0
-      ? 'Start must be at least 0:00'
+      ? 'Start must be at least 0:00.'
       : adEnd <= adStart
-        ? 'Start must be before End'
+        ? 'Start must be before end.'
         : adEnd - adStart < MIN_AD_DURATION
-          ? `Selection must be at least ${MIN_AD_DURATION}s long`
+          ? `Selection must be at least ${MIN_AD_DURATION}s long.`
           : caps.maxSelectionSeconds !== null && adEnd - adStart > caps.maxSelectionSeconds
-            ? `Selection must be at most ${caps.maxSelectionSeconds}s long`
+            ? `Selection must be at most ${caps.maxSelectionSeconds}s long.`
           : !boundsWindow || (adStart >= boundsWindow.min && adEnd <= boundsWindow.max)
             ? null
             : !heldContext
-              ? `Selection must stay within the detected span (${formatTime(boundsWindow.min)} - ${formatTime(boundsWindow.max)})`
+              ? `Selection must stay within the detected span (${formatTime(boundsWindow.min)} - ${formatTime(boundsWindow.max)}).`
               : adStart < boundsWindow.min
                 ? `Start must be at or after ${formatLimit(shown!.min)}.${ADD_AD_HINT}`
                 : `End must be at or before ${formatLimit(shown!.max)}.${ADD_AD_HINT}`;
@@ -972,7 +972,7 @@ function AdReviewModal({
   const dirty = adStart !== defaults.adStart || adEnd !== defaults.adEnd || sponsorInput !== (item.sponsor ?? '')
     || reasonInput !== ''
     || (caps.createFields && (textTemplateInput !== '' || categoryInput !== '' || runs.length > 0));
-  const { requestClose, confirmation } = useDraftClose(dirty, onClose, multiSubmitting);
+  const { requestClose, confirmation } = useDraftClose(dirty, onClose, multiSubmitting || spanSaving);
   const boundaryErrorId = useId();
   const selectionLabelId = useId();
   useEscape(requestClose, !showSplit && !multiSubmitting && !spanSaving, dialogRef);
@@ -1039,9 +1039,10 @@ function AdReviewModal({
             <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
               {/* Processed / Original toggle. Hidden in create mode (always original). */}
               {caps.audioToggle && onAudioModeChange && (
-                <div className="inline-flex rounded-md border border-input overflow-hidden" role="group">
+                <div className="inline-flex rounded-md border border-input overflow-hidden" role="group" aria-label="Audio source">
                   <button
                     type="button"
+                    aria-pressed={audioMode === 'processed'}
                     onClick={() => onAudioModeChange('processed')}
                     className={`px-2 py-1 text-xs transition-colors max-sm:min-h-11 ${
                       audioMode === 'processed'
@@ -1055,6 +1056,7 @@ function AdReviewModal({
                   <button
                     type="button"
                     disabled={!hasOriginal}
+                    aria-pressed={audioMode === 'original' && hasOriginal}
                     onClick={() => onAudioModeChange('original')}
                     className={`px-2 py-1 text-xs transition-colors max-sm:min-h-11 ${
                       audioMode === 'original' && hasOriginal
@@ -1143,10 +1145,11 @@ function AdReviewModal({
 
         {caps.createFields && (
           <div className="px-4 sm:px-6 pt-3">
-            <div className="inline-flex rounded-md border border-input overflow-hidden" role="group">
+            <div className="inline-flex rounded-md border border-input overflow-hidden" role="group" aria-label="Selection mode">
               <button
                 type="button"
                 disabled={multiSubmitting}
+                aria-pressed={inputMode === 'audio'}
                 onClick={() => setInputMode('audio')}
                 className={`px-3 py-1.5 text-xs transition-colors max-sm:min-h-11 ${
                   inputMode === 'audio'
@@ -1160,6 +1163,7 @@ function AdReviewModal({
               <button
                 type="button"
                 disabled={multiSubmitting}
+                aria-pressed={inputMode === 'text'}
                 onClick={() => setInputMode('text')}
                 className={`px-3 py-1.5 text-xs transition-colors max-sm:min-h-11 ${
                   inputMode === 'text'
@@ -1286,9 +1290,9 @@ function AdReviewModal({
                   >
                     {/* Compact circle pinhead at top. */}
                     <div className="absolute top-1 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-card bg-warning shadow-md cursor-ew-resize" />
-                    {/* Time label: hover or while moving. */}
-                    <div className="absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-warning text-warning-foreground text-[10px] font-bold whitespace-nowrap shadow-md transition-opacity duration-100 pointer-events-none opacity-0 group-hover/cursor:opacity-100">
-                      ▶ {formatTime(currentTime)}
+                    {/* Time label: hover, moving, or always on touch. */}
+                    <div className="absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-warning text-warning-foreground text-[10px] font-bold whitespace-nowrap shadow-md transition-opacity duration-100 pointer-events-none opacity-0 group-hover/cursor:opacity-100 pointer-coarse:opacity-100">
+                      {formatTime(currentTime)}
                     </div>
                     {/* Stem */}
                     <div className="absolute top-[20px] bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-warning shadow-[0_0_4px_rgba(245,158,11,0.8)] pointer-events-none" />
@@ -1343,30 +1347,32 @@ function AdReviewModal({
                   tabIndex={0}
                   onPointerDown={onScrubberPointerDown}
                   onKeyDown={onScrubberKeyDown}
-                  className={`group relative flex-1 h-3 rounded-full bg-background border border-border cursor-pointer touch-none ${focusRing}`}
+                  className={`group flex-1 min-h-6 pointer-coarse:min-h-11 flex items-center rounded-full cursor-pointer touch-none ${focusRing}`}
                 >
-                  {episodeDuration ? (
-                    <>
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-y-0 bg-muted-foreground/25 pointer-events-none"
-                        style={{
-                          left: `${pct(windowStart)}%`,
-                          width: `${pct(windowEnd - windowStart)}%`,
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 rounded-l-full bg-primary pointer-events-none"
-                        style={{ width: `${pct(currentTime)}%` }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-background shadow-sm pointer-events-none group-hover:scale-110 group-focus:scale-110 transition-transform"
-                        style={{ left: `${pct(currentTime)}%` }}
-                      />
-                    </>
-                  ) : null}
+                  <div className="relative w-full h-3 rounded-full bg-background border border-border">
+                    {episodeDuration ? (
+                      <>
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-y-0 bg-muted-foreground/25 pointer-events-none"
+                          style={{
+                            left: `${pct(windowStart)}%`,
+                            width: `${pct(windowEnd - windowStart)}%`,
+                          }}
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-y-0 left-0 rounded-l-full bg-primary pointer-events-none"
+                          style={{ width: `${pct(currentTime)}%` }}
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-primary ring-2 ring-background shadow-sm pointer-events-none group-hover:scale-110 group-focus:scale-110 transition-transform"
+                          style={{ left: `${pct(currentTime)}%` }}
+                        />
+                      </>
+                    ) : null}
+                  </div>
                 </div>
                 <span className="min-w-12 text-left shrink-0">{formatTime(epDur)}</span>
               </div>
@@ -1440,10 +1446,10 @@ function AdReviewModal({
             <div
               id={boundaryErrorId}
               role="alert"
-              className={`${badgeBase} mt-1.5 gap-1.5 ${tint.destructive}`}
+              className={`mt-1.5 flex items-start gap-1.5 rounded px-2.5 py-1.5 text-xs ${tint.destructive}`}
             >
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{boundaryError}</span>
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="min-w-0 break-words">{boundaryError}</span>
             </div>
           )}
 
@@ -1616,7 +1622,7 @@ function AdReviewModal({
             <span>
               Sponsor: <span className="text-foreground">{item.sponsor}</span>{' '}
               <button type="button" onClick={() => setShowSponsorPrompt(true)}
-                className={`ml-2 underline transition-colors hover:text-foreground ${focusRing}`}>edit</button>
+                className={`ml-2 underline transition-colors hover:text-foreground ${focusRing}`}>Edit</button>
             </span>
           </div>
         )}
@@ -1699,7 +1705,11 @@ function AdReviewModal({
                       void submitRuns();
                     }}
                     className={`${btnBase} ${btnPrimary}`}>
-                    {isMultiSpan ? `Mark ad (${orderedRuns.length} spans)` : singleRunStatus === 'saved' ? 'Close' : 'Save'}
+                    {multiSubmitting
+                      ? 'Saving...'
+                      : isMultiSpan
+                        ? `Mark ad (${orderedRuns.length} spans)`
+                        : singleRunStatus === 'saved' ? 'Close' : 'Save'}
                   </button>
                 </DemoDisabled>
               </div>
@@ -1742,13 +1752,13 @@ function AdReviewModal({
                 <button type="button" onClick={onSkip}
                   className={`${btnBase} ${btnOutline} flex-1 sm:flex-none sm:min-w-[7rem] basis-0`}
                   title={keptByCategory
-                    ? (hasNext ? 'Go to the next ad (S)' : 'Done (S)')
+                    ? (hasNext ? 'Go to the next ad (S)' : 'Close (S)')
                     : (hasNext ? 'Skip and advance to the next ad (S)' : 'Skip (S)')}>
                   {/* With no verdict to give, a category change is already saved: nothing is skipped. */}
-                  {keptByCategory ? (hasNext ? 'Next' : 'Done') : (
+                  {keptByCategory ? (hasNext ? 'Next' : 'Close') : (
                     <>
                       <span className="sm:hidden">Skip</span>
-                      <span className="hidden sm:inline">{hasNext ? 'Skip & next' : 'Skip'}</span>
+                      <span className="hidden sm:inline">{hasNext ? 'Skip and next' : 'Skip'}</span>
                     </>
                   )}
                 </button>
@@ -1758,7 +1768,7 @@ function AdReviewModal({
                       className={`${btnBase} ${btnDestructive} flex-1 sm:flex-none sm:min-w-[7rem] basis-0`}
                       title={`${rejectText} (R)`}>
                       <span className="sm:hidden">{rejectText}</span>
-                      <span className="hidden sm:inline">{hasNext ? `${rejectText} & next` : rejectText}</span>
+                      <span className="hidden sm:inline">{hasNext ? `${rejectText} and next` : rejectText}</span>
                     </button>
                   </DemoDisabled>
                 )}
@@ -1783,7 +1793,7 @@ function AdReviewModal({
                           ? 'Already cut. Move a boundary to save an adjustment.'
                           : `${confirmText} (C)`)}>
                       <span className="sm:hidden">Confirm</span>
-                      <span className="hidden sm:inline">{hasNext ? `${confirmText} & next` : confirmText}</span>
+                      <span className="hidden sm:inline">{hasNext ? `${confirmText} and next` : confirmText}</span>
                     </button>
                   </DemoDisabled>
                 )}

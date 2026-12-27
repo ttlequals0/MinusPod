@@ -12,7 +12,7 @@ import {
 } from './StageTunablesSection';
 import AdChaptersBlock, { type AdChaptersBlockProps } from './AdChaptersBlock';
 import { btnLg, btnPrimary } from '../../components/buttonStyles';
-import { selectBase, labelBase } from '../../components/fieldStyles';
+import { selectBase, labelBase, underToggle } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { GENERATE_AS_AUTO_NOTE, LlmDisabledNote, LlmGate } from './LlmGate';
@@ -151,7 +151,7 @@ export function ToggleRow({ checked, onChange, label, disabled, children }: {
         <ToggleSwitch checked={checked} onChange={onChange} disabled={disabled} ariaLabel={label} />
         <span className="text-sm font-medium text-foreground">{label}</span>
       </label>
-      <p className="mt-2 text-sm text-muted-foreground ml-14">{children}</p>
+      <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>{children}</p>
     </div>
   );
 }
@@ -200,7 +200,7 @@ function Podcasting20Section({
     <CollapsibleSection title="Transcripts and chapters" storageKey="settings-section-transcripts-&-chapters">
       <div className="space-y-4 max-sm:[&_select]:min-h-11 max-sm:[&_button]:min-h-11">
         <ToggleRow checked={vttTranscriptsEnabled} onChange={onVttTranscriptsEnabledChange}
-          label="Generate VTT Transcripts">
+          label="Generate VTT transcripts">
           Create WebVTT transcripts with adjusted timestamps for podcast apps
         </ToggleRow>
 
@@ -210,7 +210,7 @@ function Podcasting20Section({
           Create JSON chapters from ad boundaries and description timestamps
         </ToggleRow>
         {unsupportedChaptersRoute && (
-          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning-on-tint">
             System One cannot generate chapters. Select a chat provider and model.
           </div>
         )}

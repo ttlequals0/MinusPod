@@ -15,7 +15,7 @@ import { Pagination } from '../components/Pagination';
 import { tableBody, tableCard, tableHead, tableRow, td, tdEmpty, tdMuted, th, thBase, rowCard, cardGrid } from '../components/tableStyles';
 import { SortHeader } from '../components/SortHeader';
 import SortControls from '../components/SortControls';
-import { formatDate } from '../utils/format';
+import { formatDate, plural } from '../utils/format';
 import { sponsorNameMatch } from '../utils/sponsorSearch';
 import Checkbox from '../components/Checkbox';
 import { Plus } from 'lucide-react';
@@ -169,9 +169,9 @@ export function SponsorsSection() {
   const total = sorted.length;
   const emptyMessage = rows.length > 0 ? 'No sponsors match these filters.' : 'No sponsors yet.';
   const adsieveOnly = sorted.filter((r) => r.local === null).length;
-  let countText = `${total} sponsors`;
-  if (source === 'adsieve') countText = `${total} AdSieve sponsors`;
-  else if (source === 'all' && networkState === 'ok') countText = `${total} sponsors (${total - adsieveOnly} local, ${adsieveOnly} only on AdSieve)`;
+  let countText = plural(total, 'sponsor');
+  if (source === 'adsieve') countText = plural(total, 'AdSieve sponsor');
+  else if (source === 'all' && networkState === 'ok') countText = `${plural(total, 'sponsor')} (${total - adsieveOnly} local, ${adsieveOnly} only on AdSieve)`;
 
   const nameBadges = (row: RowView, showActive: boolean) => (
     <>
@@ -375,8 +375,9 @@ export function SponsorsSection() {
       {deleteTarget && (
         <ConfirmModal
           title={`Delete ${deleteTarget.name}?`}
+          confirmLabel="Delete sponsor"
           pending={del.isPending}
-          onCancel={() => setDeleteTarget(null)}
+          onCancel={() => { del.reset(); setDeleteTarget(null); }}
           onConfirm={() => del.mutate(deleteTarget.id)}
         >
           <p>This permanently removes the sponsor.</p>
@@ -389,6 +390,11 @@ export function SponsorsSection() {
           <p className="text-xs text-muted-foreground">
             Note: if this name is detected again, or it is part of the seeded list, it can reappear.
           </p>
+          {del.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {del.error instanceof Error ? del.error.message : 'Could not delete sponsor.'}
+            </p>
+          )}
         </ConfirmModal>
       )}
     </div>

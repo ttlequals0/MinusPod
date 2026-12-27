@@ -11,10 +11,11 @@ interface SaveCancelFooterProps {
 
 export default function SaveCancelFooter({ onCancel, onSave, pending, saveLabel }: SaveCancelFooterProps) {
   return (
-    <>
+    <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
       <button
         type="button"
         onClick={onCancel}
+        disabled={pending}
         className={`${dialogFooterBtn} ${btnOutline}`}
       >
         Cancel
@@ -29,6 +30,6 @@ export default function SaveCancelFooter({ onCancel, onSave, pending, saveLabel 
           {pending ? 'Saving...' : saveLabel}
         </button>
       </DemoDisabled>
-    </>
+    </div>
   );
 }

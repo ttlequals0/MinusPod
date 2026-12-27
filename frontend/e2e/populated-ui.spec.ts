@@ -63,7 +63,7 @@ test('pattern details open from the keyboard and restore focus to the trigger', 
   const trigger = page.getByRole('button', { name: /^View pattern / }).first();
   await trigger.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Pattern details', exact: true });
+  const dialog = page.getByRole('dialog', { name: /^Pattern #\d+/ });
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

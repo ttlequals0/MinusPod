@@ -1,5 +1,6 @@
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ToggleSwitch from '../../components/ToggleSwitch';
+import { underToggle } from '../../components/fieldStyles';
 
 interface PositionalPriorSectionProps {
   enabled: boolean;
@@ -23,7 +24,7 @@ function PositionalPriorSection({ enabled, onChange }: PositionalPriorSectionPro
             Enable learned ad positions
           </span>
         </label>
-        <p className="mt-2 text-sm text-muted-foreground ml-14">
+        <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
           Positions come from a feed's past cuts and your corrections. A feed needs at
           least 5 processed episodes before the hint kicks in. The hint never marks an
           ad on its own; a detector must still find one.

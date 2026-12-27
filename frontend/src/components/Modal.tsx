@@ -204,7 +204,7 @@ export function ConfirmModal({
     <Modal
       onClose={onCancel} closeOnEscape={!pending} closeDisabled={pending} ariaLabelledBy={titleId} panelClassName="max-w-md w-full"
       header={(
-        <h2 id={titleId} className="text-lg font-semibold text-foreground">{title}</h2>
+        <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">

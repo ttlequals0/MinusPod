@@ -74,7 +74,7 @@ function ActiveQueue({
               key={`${job.slug}:${job.episodeId}`}
               job={job}
               elapsed={job.elapsed}
-              linkTo={`/feeds/${job.slug}/episodes/${job.episodeId}`}
+              linkTo={`/feeds/${job.slug}/episodes/${encodeURIComponent(job.episodeId)}`}
               className="rounded-lg border border-border bg-secondary/50 p-4"
               actions={(
                 <DemoDisabled>
@@ -97,7 +97,7 @@ function ActiveQueue({
             <div key={`${episode.slug}:${episode.episodeId}`} className="rounded-lg border border-border bg-secondary/50 p-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <Link
-                  to={`/feeds/${episode.slug}/episodes/${episode.episodeId}`}
+                  to={`/feeds/${episode.slug}/episodes/${encodeURIComponent(episode.episodeId)}`}
                   className={`block font-medium truncate ${tableLink}`}
                 >
                   {episode.title}
@@ -122,7 +122,7 @@ function ActiveQueue({
       )}
       {(outsideSchedule || (hold && (hold.queuePaused || hold.offlineHeld > 0 || hold.offlineServices.some((s) => s.held > 0 || s.reachable === false)))) && (
         <div className="mt-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          <p className="font-medium text-warning">Queue hold</p>
+          <p className="font-medium text-warning-on-tint">Queue hold</p>
           {outsideSchedule && (
             <p className="mt-1">
               Processing is outside its schedule. Running episodes finish and the rest wait
@@ -232,11 +232,11 @@ function QueuePage() {
           failed={episodes.isError && !episodes.data && !status.data}
           onRetry={() => { void episodes.refetch(); void status.refetch(); }}
         />
-        {cancel.isError && <p className="text-sm text-destructive">Could not cancel the selected episode. Refresh and try again.</p>}
-        {priority.isError && <p className="text-sm text-destructive">Could not update queue priority. Refresh and try again.</p>}
+        {cancel.isError && <p role="alert" className="text-sm text-destructive">Could not cancel the selected episode. Refresh and try again.</p>}
+        {priority.isError && <p role="alert" className="text-sm text-destructive">Could not update queue priority. Refresh and try again.</p>}
 
         {settings.isPending && <LoadingSpinner size="sm" />}
-        {settings.isError && <p className="text-sm text-destructive">Could not load queue controls.</p>}
+        {settings.isError && <p role="alert" className="text-sm text-destructive">Could not load queue controls.</p>}
         {configured && <QueueControlSection
           storageKey="queue-page-control"
           processNewEpisodesFirst={configured?.processNewEpisodesFirst?.value ?? configured?.defaults.processNewEpisodesFirst ?? true}
@@ -251,10 +251,10 @@ function QueuePage() {
           queueOrderOptions={configured?.queueOrder?.options}
           onQueueOrderChange={(value) => tunable.mutate({ queueOrder: value })}
         />}
-        {tunable.isError && <p className="text-sm text-destructive">Could not save queue controls. Try again.</p>}
+        {tunable.isError && <p role="alert" className="text-sm text-destructive">Could not save queue controls. Try again.</p>}
 
         {episodes.isPending && <LoadingSpinner size="sm" />}
-        {episodes.isError && <p className="text-sm text-destructive">Could not load queued episodes.</p>}
+        {episodes.isError && <p role="alert" className="text-sm text-destructive">Could not load queued episodes.</p>}
         {episodes.data && <ProcessingQueueSection
           processingEpisodes={episodes.data}
           showActive={false}

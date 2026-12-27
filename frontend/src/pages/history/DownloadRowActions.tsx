@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { getErrorMessage } from '../../api/client';
 import { getSettings, updateSettings } from '../../api/settings';
@@ -23,19 +23,20 @@ interface Props {
 type Pending = 'block' | 'revoke' | 'agent' | 'request' | null;
 
 function DetailModal({ title, text, onClose }: { title: string; text: string; onClose: () => void }) {
+  const titleId = useId();
   return (
     <Modal
-      ariaLabel="Download request details" onClose={onClose} closeOnBackdrop panelClassName="max-w-lg w-full text-left"
+      ariaLabelledBy={titleId} onClose={onClose} closeOnBackdrop panelClassName="max-w-lg w-full text-left"
       header={(
-        <h2 className={cardTitle}>{title}</h2>
+        <h2 id={titleId} className={cardTitle}>{title}</h2>
       )}
       footer={(
-        <>
-          <CopyButton text={text} label="Copy" copiedLabel="Copied" className="px-2 py-1" labelClassName="text-sm" />
-          <button onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>
+        <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
+          <CopyButton text={text} label="Copy" copiedLabel="Copied" variant="secondary" className={dialogFooterBtn} labelClassName="text-sm" />
+          <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>
             Close
           </button>
-        </>
+        </div>
       )}
     >
       <div className="p-4">

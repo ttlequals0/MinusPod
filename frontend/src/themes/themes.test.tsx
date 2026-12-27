@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { THEMES, THEME_VAR_KEYS } from './themes';
 
-// A badge is a 20 percent fill of its hue, 30 percent while hovered, and it may
-// sit inside a 10 percent panel of the same hue. Every pairing has to clear AA.
-const FILLS = [0.2, 0.3];
+// Tinted alerts use 10 percent fill, badges use 20 percent (30 percent hovered),
+// and badges may sit inside a 10 percent panel of the same hue. Every pairing has to clear AA.
+const FILLS = [0.1, 0.2, 0.3];
 const PANELS = [0, 0.1];
 const MIN_RATIO = 4.5;
 // Body text sits well above muted text so the hierarchy survives; both clear AAA.

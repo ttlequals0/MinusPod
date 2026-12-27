@@ -508,7 +508,7 @@ export function AdSieveReviewStep({
                   <p className="text-xs font-medium text-muted-foreground">Your pattern</p>
                 </>
               )}
-              <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded bg-muted/40 p-2" tabIndex={0}>
+              <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded border border-border bg-muted/40 p-2" tabIndex={0}>
                 {body.text_template}
               </p>
               <SendList body={body} />
@@ -573,7 +573,7 @@ export function AdSieveReviewStep({
           );
         })}
       </div>
-      <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
+      <div className="shrink-0 p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
         <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
           {done ? (
             <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnPrimary}`}>Close</button>

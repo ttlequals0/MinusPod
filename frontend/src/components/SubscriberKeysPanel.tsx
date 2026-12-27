@@ -65,7 +65,7 @@ function SubscriberKeysPanel({ slug }: SubscriberKeysPanelProps) {
       </div>
       {createdFeedUrl && (
         <div className="rounded-md border border-success/40 bg-success/10 p-3 text-sm space-y-2">
-          <p className="font-medium text-success">Copy this URL now. It will not be shown again.</p>
+          <p className="font-medium text-success-on-tint">Copy this URL now. It will not be shown again.</p>
           {createdRemoteUrl && (
             <p className="text-xs text-muted-foreground">Local feed URL. Copy menu also includes the remote Culvert URL.</p>
           )}
@@ -110,7 +110,8 @@ function SubscriberKeysPanel({ slug }: SubscriberKeysPanelProps) {
       {keyToDelete && (
         <DeleteKeyRecordModal
           pending={deleteMutation.isPending}
-          onCancel={() => setKeyToDelete(null)}
+          error={error}
+          onCancel={() => { clearError(); setKeyToDelete(null); }}
           onConfirm={() => deleteMutation.mutate({ slug, id: keyToDelete }, { onSuccess: () => setKeyToDelete(null) })}
         />
       )}

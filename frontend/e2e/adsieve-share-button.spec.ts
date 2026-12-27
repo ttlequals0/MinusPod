@@ -83,7 +83,7 @@ for (const { width, scale } of CASES) {
         await page.getByRole('button', { name: 'Share to AdSieve' }).click();
         const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
         await expect(dialog).toBeVisible();
-        for (const b of [dialog.getByRole('button', { name: 'Cancel' }), dialog.getByRole('button', { name: 'Open AdSieve settings' })]) {
+        for (const b of [dialog.getByRole('button', { name: 'Close', exact: true }), dialog.getByRole('button', { name: 'Open AdSieve settings' })]) {
           const box = (await b.boundingBox())!;
           expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
           expect(box.x).toBeGreaterThanOrEqual(0);

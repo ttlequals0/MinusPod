@@ -72,7 +72,7 @@ describe('ConfigurationTransferSection', () => {
     await userEvent.upload(upload, file);
     await userEvent.click(screen.getByRole('button', { name: 'Preview import' }));
 
-    expect(await screen.findByText(/3 changed settings, 1 new feeds/)).toBeDefined();
+    expect(await screen.findByText(/3 changed settings, 1 new feed/)).toBeDefined();
     expect(screen.getByText('Setting: openai_api_key (credential)')).toBeDefined();
     expect(screen.getByText('Setting: openai_base_url')).toBeDefined();
     expect(screen.getAllByText('stored key will be cleared')).toHaveLength(1);
@@ -148,5 +148,29 @@ describe('ConfigurationTransferSection', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('10 MiB');
     expect(read).not.toHaveBeenCalled();
     expect(mocks.preview).not.toHaveBeenCalled();
+  });
+
+  it('accepts youtube feeds and summarizes listening progress separately from unknown settings', async () => {
+    const ytDoc = {
+      ...document,
+      feeds: [{ slug: 'yt-show', feedType: 'youtube', settings: {} }],
+      listening: {
+        progress: [{ slug: 'yt-show', episodeId: 'ep1', positionSeconds: 90, played: false }],
+        upNext: { items: [{ slug: 'yt-show', episodeId: 'ep1' }] },
+      },
+    };
+    mocks.preview.mockResolvedValue({
+      ...preview,
+      addedFeeds: ['yt-show'],
+      skippedUnknownSettings: ['legacy_flag', 'listening.progress[0]', 'listening.upNext.items'],
+    });
+    renderSection();
+    const input = screen.getByLabelText('Import configuration JSON');
+    await userEvent.upload(input, new File([JSON.stringify(ytDoc)], 'yt.json', { type: 'application/json' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }));
+
+    expect(await screen.findByText(/1 listening position, 1 Up next item/)).toBeDefined();
+    expect(screen.getByText(/Unknown settings skipped: legacy_flag/)).toBeDefined();
+    expect(screen.getByText(/Listening entries skipped \(1 position, Up next\)/)).toBeDefined();
   });
 });

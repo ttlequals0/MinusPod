@@ -10,9 +10,10 @@ import {
   RuntimeConfigDocument,
 } from '../../api/configTransfer';
 import { getErrorMessage } from '../../api/client';
-import { btnBase, btnSecondary, btnGhost } from '../../components/buttonStyles';
-import { focusRing, selectBase, labelBase } from '../../components/fieldStyles';
+import { btnBase, btnPrimary, btnSecondary, btnGhost } from '../../components/buttonStyles';
+import { fileInputBase, selectBase, labelBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
+import { plural } from '../../utils/format';
 
 type Scope = 'everything' | 'global' | 'feeds';
 
@@ -57,7 +58,7 @@ function ConfigurationTransferSection() {
       if (typed.format !== 'minuspod-runtime-config' || !Array.isArray(typed.feeds)
         || !typed.feeds.every((feed) => feed && typeof feed === 'object'
           && typeof feed.slug === 'string' && feed.slug.length > 0
-          && ['subscribed', 'local', 'recents'].includes(feed.feedType)
+          && ['subscribed', 'local', 'recents', 'youtube'].includes(feed.feedType)
           && feed.settings && typeof feed.settings === 'object' && !Array.isArray(feed.settings))) {
         throw new Error('This is not a MinusPod runtime configuration file.');
       }
@@ -120,16 +121,28 @@ function ConfigurationTransferSection() {
     setPreview(null);
   };
 
+  const listeningProgressCount = scope === 'everything' ? (document?.listening?.progress?.length ?? 0) : 0;
+  const listeningUpNextCount = scope === 'everything' ? (document?.listening?.upNext?.items?.length ?? 0) : 0;
+  const listeningStatsCount = scope === 'everything' ? (document?.listening?.statistics?.length ?? 0) : 0;
+  const listeningItemsCount = scope === 'everything' ? (document?.listening?.items?.length ?? 0) : 0;
+  const skippedListening = (preview?.skippedUnknownSettings ?? []).filter((entry) => entry.startsWith('listening.'));
+  const unknownSettings = (preview?.skippedUnknownSettings ?? []).filter((entry) => !entry.startsWith('listening.'));
+  const skippedListeningProgress = skippedListening.filter((entry) => entry.startsWith('listening.progress')).length;
+  const skippedListeningUpNext = skippedListening.filter((entry) => entry.startsWith('listening.upNext')).length;
+  const skippedListeningStats = skippedListening.filter((entry) => entry.startsWith('listening.statistics')).length;
+  const skippedListeningItems = skippedListening.filter((entry) => entry.startsWith('listening.items')).length;
+  const skippedListeningOther = skippedListening.length - skippedListeningProgress - skippedListeningUpNext - skippedListeningStats - skippedListeningItems;
+
   return (
     <section className={`${subCard} mt-4 p-4`} aria-labelledby="config-transfer-title">
       <h4 id="config-transfer-title" className={subHeading}>
         Configuration import and export
       </h4>
       <p className="mt-1 text-xs text-muted-foreground">
-        Export or merge global settings and feed configuration as JSON. Episodes, patterns, history and media are not included.
+        Export or merge global settings, feed configuration, and listening progress as JSON. Episodes, patterns, history and media are not included.
       </p>
 
-      <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3">
+      <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3">
         <Checkbox
           className="items-start"
           checked={downloadAcknowledged}
@@ -166,7 +179,7 @@ function ConfigurationTransferSection() {
           disabled={busy}
           accept="application/json,.json"
           onChange={(event) => { void handleFile(event.target.files?.[0] ?? null); }}
-          className={`mt-2 block min-h-[44px] w-full text-sm text-foreground file:mr-3 file:min-h-[44px] file:rounded-lg file:border-0 file:px-3 file:py-2 file:text-sm ${focusRing}`}
+          className={`mt-2 ${fileInputBase}`}
         />
         {file && <p className="mt-1 break-all text-xs text-muted-foreground">Selected: {file.name}</p>}
         <label htmlFor="config-import-scope" className={`${labelBase} mt-3`}>Import scope</label>
@@ -175,23 +188,23 @@ function ConfigurationTransferSection() {
           value={scope}
           disabled={busy}
           onChange={(event) => { setScope(event.target.value as Scope); setPreview(null); }}
-          className={`mt-1 min-h-[44px] w-full ${selectBase}`}
+          className={`mt-1 w-full ${selectBase}`}
         >
-          <option value="everything">Global and feeds</option>
+          <option value="everything">Global, feeds and listening</option>
           <option value="global">Global settings only</option>
           <option value="feeds">Feeds only</option>
         </select>
         {scope === 'feeds' && document && (
-          <fieldset disabled={busy} className="mt-3 max-h-48 overflow-y-auto rounded-md bg-background p-3">
+          <fieldset disabled={busy} className="mt-3 max-h-48 overflow-y-auto rounded-lg border border-border bg-background p-3">
             <legend className="px-1 text-sm font-medium text-foreground">Select feeds</legend>
-            <div className="flex gap-3 pb-2 text-xs">
+            <div className="flex gap-2 pb-2 text-xs">
               <button type="button" className={`${btnBase} ${btnGhost}`} onClick={() => { setSelectedFeeds(document.feeds.map((feed) => feed.slug)); setPreview(null); }}>Select all</button>
               <button type="button" className={`${btnBase} ${btnGhost}`} onClick={() => { setSelectedFeeds([]); setPreview(null); }}>Clear selection</button>
             </div>
             {document.feeds.map((feed) => (
               <Checkbox
                 key={feed.slug}
-                className="min-h-11 w-full"
+                className="w-full"
                 checked={selectedFeeds.includes(feed.slug)}
                 onChange={() => toggleFeed(feed.slug)}
                 label={<span className="min-w-0 break-all">{feed.slug}</span>}
@@ -208,8 +221,14 @@ function ConfigurationTransferSection() {
           {busy ? 'Working...' : 'Preview import'}
         </button>
         {preview && (
-          <div className="mt-3 rounded-md border border-border bg-secondary/30 p-3 text-sm text-foreground">
-            <p>Preview: {preview.changedSettings.length} changed settings, {preview.addedFeeds.length} new feeds, {preview.updatedFeeds.length} updated feeds.</p>
+          <div className={`${subCard} mt-3 p-3 text-sm text-foreground`}>
+            <p>
+              Preview: {plural(preview.changedSettings.length, 'changed setting')}, {plural(preview.addedFeeds.length, 'new feed')}, {plural(preview.updatedFeeds.length, 'updated feed')}
+              {listeningProgressCount > 0 ? `, ${plural(listeningProgressCount, 'listening position')}` : ''}
+              {listeningUpNextCount > 0 ? `, ${plural(listeningUpNextCount, 'Up next item')}` : ''}
+              {listeningStatsCount > 0 ? `, ${plural(listeningStatsCount, 'statistics day')}` : ''}
+              {listeningItemsCount > 0 ? `, ${plural(listeningItemsCount, 'shared item')}` : ''}.
+            </p>
             <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-words">
               {preview.changedSettings.map(({ key, secret, clearsCredential, blockedByEnvCredential }) => (
                 <li key={`setting-${key}`}>
@@ -221,14 +240,25 @@ function ConfigurationTransferSection() {
               {preview.addedFeeds.map((slug) => <li key={`new-${slug}`}>New feed: {slug}</li>)}
               {preview.updatedFeeds.map((slug) => <li key={`updated-${slug}`}>Update feed: {slug}</li>)}
             </ul>
-            <p className="mt-1 text-xs text-muted-foreground">Selected values merge into this instance and nothing else is removed. Credential values are never shown here.</p>
-            {preview.skippedUnknownSettings.length > 0 && <p className="mt-1 text-xs">Unknown settings skipped: {preview.skippedUnknownSettings.join(', ')}</p>}
+            <p className="mt-2 text-xs text-muted-foreground">Selected values merge into this instance and nothing else is removed. Credential values are never shown here.</p>
+            {unknownSettings.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Unknown settings skipped: {unknownSettings.join(', ')}</p>}
+            {skippedListening.length > 0 && (
+              <p className="mt-1 text-xs text-warning">
+                Listening entries skipped ({[
+                  skippedListeningProgress > 0 ? plural(skippedListeningProgress, 'position') : null,
+                  skippedListeningUpNext > 0 ? 'Up next' : null,
+                  skippedListeningStats > 0 ? plural(skippedListeningStats, 'statistics day') : null,
+                  skippedListeningItems > 0 ? plural(skippedListeningItems, 'shared item') : null,
+                  skippedListeningOther > 0 ? plural(skippedListeningOther, 'other field') : null,
+                ].filter(Boolean).join(', ')}): matching episodes were not found on this instance or were invalid.
+              </p>
+            )}
             {preview.warnings.map((item) => <p key={item} className="mt-1 text-xs text-warning">{item}</p>)}
             <button
               type="button"
               disabled={busy}
               onClick={() => { void handleApply(); }}
-              className={`${btnBase} ${btnSecondary} mt-3`}
+              className={`${btnBase} ${btnPrimary} mt-3`}
             >
               {busy ? 'Applying...' : 'Apply import'}
             </button>

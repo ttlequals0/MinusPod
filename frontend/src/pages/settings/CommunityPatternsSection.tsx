@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { Badge } from '../../components/Badge';
 import { SkeletonRows } from '../../components/Skeleton';
+import QueryError from '../../components/QueryError';
 import Checkbox from '../../components/Checkbox';
 import AdSieveConsentOptions from '../../components/AdSieveConsentOptions';
 import { ConfirmModal } from '../../components/Modal';
@@ -71,7 +72,7 @@ function SaveFeedback({ msg }: { msg: SaveMsg | null }) {
 
 function CommunityPatternsSection() {
   const qc = useQueryClient();
-  const { data, isLoading, consent } = useCommunitySyncStatus({
+  const { data, isLoading, isError, isFetching, refetch, consent } = useCommunitySyncStatus({
     refetchInterval: (status) => (status?.running ? SYNC_PENDING_POLL_MS : 60_000),
   });
   const { data: system } = useQuery({ queryKey: ['status'], queryFn: () => getSystemStatus() });
@@ -194,8 +195,14 @@ function CommunityPatternsSection() {
       anchorId="adsieve"
       headerRight={<Badge tone="primary">Beta</Badge>}
     >
-      {isLoading || !data ? (
+      {isLoading ? (
         <SkeletonRows count={3} />
+      ) : isError || !data ? (
+        <QueryError
+          title="Could not load AdSieve settings."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
       ) : (
         <div className="space-y-4">
           <div className="space-y-2">
@@ -405,13 +412,15 @@ function CommunityPatternsSection() {
               Deletes every AdSieve pattern on this instance, including protected ones, and the sync history.
               Your own patterns are kept.
             </p>
-            <button
-              type="button"
-              onClick={() => { setPurgeResult(null); setConfirmPurge(true); }}
-              className={`${btnBase} ${btnDestructiveOutline}`}
-            >
-              Remove all AdSieve patterns
-            </button>
+            <DemoDisabled>
+              <button
+                type="button"
+                onClick={() => { setPurgeResult(null); setConfirmPurge(true); }}
+                className={`${btnBase} ${btnDestructiveOutline}`}
+              >
+                Remove all AdSieve patterns
+              </button>
+            </DemoDisabled>
             {confirmPurge && (
               <ConfirmModal
                 title="Remove all AdSieve patterns?"

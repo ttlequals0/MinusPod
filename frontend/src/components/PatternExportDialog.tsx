@@ -9,6 +9,7 @@ import { useReviewRefresh } from '../hooks/useReviewRefresh';
 import { PatternExportEditRow } from './PatternExportEditRow';
 import { AdSieveReviewStep } from './AdSieveReviewStep';
 import { getErrorMessage } from '../api/client';
+import { useDraftClose } from '../hooks/useDraftClose';
 import { Modal, dialogFooterBtn } from './Modal';
 import CloseButton from './CloseButton';
 import Checkbox from './Checkbox';
@@ -135,6 +136,9 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
     setSyncWaitStart(null);
     onClose();
   }
+  const hasEdits = Object.keys(patternOverrides).length > 0;
+  const closeBlocked = busy && phase !== 'updating';
+  const { requestClose, confirmation } = useDraftClose(hasEdits, handleClose, closeBlocked);
 
   function changeDestination(d: Destination) {
     setDestination(d);
@@ -182,7 +186,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
       const result = await previewExportBundle(ids, overridesForIds(ids));
       setPreview(result);
     } catch (e) {
-      setError(getErrorMessage(e, 'Check failed'));
+      setError(getErrorMessage(e, 'Could not check pattern readiness.'));
     } finally {
       setBusy(false);
     }
@@ -223,7 +227,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
       if (result === 'applied' && alive.current && !closed.current) setPhase('review');
     } catch (e) {
       if (alive.current && !closed.current) {
-        setError(getErrorMessage(e, 'Could not prepare the review'));
+        setError(getErrorMessage(e, 'Could not prepare the review.'));
         setPhase('select');
       }
     } finally {
@@ -260,7 +264,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
     try {
       return (await review.recheck()) === 'applied';
     } catch (e) {
-      if (alive.current) setError(getErrorMessage(e, 'Check failed'));
+      if (alive.current) setError(getErrorMessage(e, 'Could not check pattern readiness.'));
       return false;
     }
   }
@@ -283,24 +287,24 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
   }
 
   return (
+    <>
     <Modal
       ariaLabelledBy={titleId}
-      onClose={handleClose}
-      closeOnBackdrop
-      panelClassName="w-full max-w-2xl max-h-[80vh] flex flex-col text-card-foreground"
+      onClose={requestClose}
+      closeOnEscape={!closeBlocked}
+      panelClassName="w-full max-w-2xl max-h-[85vh] flex flex-col !overflow-hidden text-card-foreground"
     >
-      <div className="p-4 pb-3 sm:p-6 sm:pb-3 border-b border-border flex items-start justify-between gap-3">
+      <div className="shrink-0 flex items-start justify-between gap-3 p-4 border-b border-border">
         <div className="min-w-0">
           <h2 id={titleId} className={`text-lg font-semibold${dialogSubtitle ? ' mb-1' : ''}`}>{dialogTitle}</h2>
           {dialogSubtitle && (
             <p className="text-sm text-muted-foreground">{dialogSubtitle}</p>
           )}
         </div>
-        <CloseButton onClick={handleClose} label="Close dialog" />
+        <CloseButton onClick={requestClose} label="Close dialog" disabled={closeBlocked} className="shrink-0" />
       </div>
-
       {phase === 'select' && (
-        <div className="px-6 py-3 border-b border-border space-y-2 text-sm">
+        <div className="shrink-0 px-4 py-3 border-b border-border space-y-2 text-sm">
           <label className="flex items-start gap-2 cursor-pointer pointer-coarse:min-h-11">
             <input
               type="radio"
@@ -374,19 +378,19 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
 
       {phase === 'select' && (destination === 'download' || !preview) && (
         <>
-          <div className="px-6 py-2 border-b border-border flex items-center justify-between text-sm">
+          <div className="shrink-0 px-4 py-2 border-b border-border flex items-center justify-between text-sm">
             <Checkbox
               checked={allSelected}
               onChange={toggleAll}
               label={allSelected ? 'Deselect all' : 'Select all'}
               labelClassName=""
             />
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {effectiveSelection.size} of {totalEligible} selected
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4">
             {visiblePatterns.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-8">
                 {destination === 'community'
@@ -407,32 +411,32 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
             <ul className="space-y-1">
               {visiblePatterns.map((p) => (
                 <li key={p.id}>
-                  <div className="flex items-start gap-2 px-2 py-1.5 rounded hover:bg-accent/50">
-                    <label htmlFor={`pattern-export-${p.id}`} className="flex flex-1 min-w-0 items-start gap-2 cursor-pointer">
-                      <Checkbox
-                        id={`pattern-export-${p.id}`}
-                        checked={effectiveSelection.has(p.id)}
-                        onChange={() => toggleOne(p.id)}
-                        className="mt-0.5"
-                        ariaLabel={`Select pattern ${p.id}`}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                          <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
-                          <span className="font-medium min-w-0 break-words">{patternSubjectName(p.sponsor, p.category) ?? UNKNOWN_SPONSOR}</span>
-                          <ScopeBadge pattern={p} truncate />
-                          {isAdSievePattern(p) && <PatternSourceBadge pattern={p} />}
-                          {patternOverrides[p.id] && destination === 'community' && (
-                            <Badge tone="warning">Edited</Badge>
-                          )}
-                        </div>
-                        {p.text_template && (
-                          <div className="text-xs text-muted-foreground truncate">
-                            {p.text_template.length > 100 ? `${p.text_template.substring(0, 100)}...` : p.text_template}
+                  <div className="-mx-2 flex items-start gap-2 px-2 py-1.5 rounded hover:bg-accent/50">
+                    <Checkbox
+                      checked={effectiveSelection.has(p.id)}
+                      onChange={() => toggleOne(p.id)}
+                      className="flex flex-1 min-w-0 items-start"
+                      labelClassName="flex-1 min-w-0"
+                      ariaLabel={`Select pattern ${p.id}`}
+                      label={(
+                        <>
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                            <span className="font-mono text-xs text-muted-foreground">#{p.id}</span>
+                            <span className="font-medium min-w-0 break-words">{patternSubjectName(p.sponsor, p.category) ?? UNKNOWN_SPONSOR}</span>
+                            <ScopeBadge pattern={p} truncate />
+                            {isAdSievePattern(p) && <PatternSourceBadge pattern={p} />}
+                            {patternOverrides[p.id] && destination === 'community' && (
+                              <Badge tone="warning">Edited</Badge>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    </label>
+                          {p.text_template && (
+                            <div className="text-xs text-muted-foreground truncate">
+                              {p.text_template.length > 100 ? `${p.text_template.substring(0, 100)}...` : p.text_template}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    />
                     {destination === 'community' && !isAdSievePattern(p) && (
                       <button
                         type="button"
@@ -467,7 +471,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
             </ul>
           </div>
 
-          <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
+          <div className="shrink-0 p-4 border-t border-border space-y-3">
             {destination === 'download' && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <Checkbox
@@ -486,13 +490,13 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
             )}
 
             {error && (
-              <p className="text-sm text-destructive">{error}</p>
+              <p role="alert" className="text-sm text-destructive">{error}</p>
             )}
 
             <div className="flex justify-end gap-2 max-sm:[&>*]:flex-auto">
               <button
                 type="button"
-                onClick={handleClose}
+                onClick={requestClose}
                 disabled={busy}
                 className={`${dialogFooterBtn} ${btnOutline}`}
               >
@@ -504,7 +508,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
                     type="button"
                     onClick={downloadSelected}
                     disabled={effectiveSelection.size === 0}
-                    className={`${dialogFooterBtn} ${btnPrimary}`}
+                    className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}
                   >
                     Export {effectiveSelection.size} pattern{effectiveSelection.size === 1 ? '' : 's'}
                   </button>
@@ -515,7 +519,7 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
                     type="button"
                     onClick={runPreview}
                     disabled={effectiveSelection.size === 0 || busy}
-                    className={`${dialogFooterBtn} ${btnPrimary}`}
+                    className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}
                   >
                     {busy ? 'Checking...' : 'Check readiness'}
                   </button>
@@ -526,6 +530,8 @@ function PatternExportDialogImpl({ patterns, onClose, onOpenPattern, initialDest
         </>
       )}
     </Modal>
+    {confirmation}
+    </>
   );
 }
 
@@ -553,9 +559,7 @@ function PreviewGroup({ label, include, children }: {
   return (
     <div className="flex items-start gap-1">
       {include === 'spacer' ? (
-        <span aria-hidden="true" className="invisible flex shrink-0">
-          <Checkbox checked={false} onChange={() => {}} disabled className="h-5" />
-        </span>
+        <span aria-hidden="true" className="w-4 shrink-0" />
       ) : include && (
         <Checkbox
           checked={include.checked}
@@ -599,7 +603,7 @@ function CommunityPreview({
   ].filter(Boolean).join(', ');
   return (
     <>
-      <div className="px-6 py-3 border-b border-border text-sm">
+      <div className="shrink-0 px-4 py-3 border-b border-border text-sm">
         <p>
           <span className="font-medium">{ready_count}</span> ready
           {warning_count > 0 && <> ({warning_count} with warnings)</>},{' '}
@@ -607,7 +611,7 @@ function CommunityPreview({
           {omitted_count > 0 && <>, {omitted_count} left out: {leftOut}</>}.
         </p>
       </div>
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
         {warnings.length === 0 && rejected.length === 0 && clean.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">
             {ready_count > 0
@@ -666,7 +670,7 @@ function CommunityPreview({
           </PreviewGroup>
         )}
       </div>
-      <div className="p-4 pt-3 sm:p-6 sm:pt-3 border-t border-border space-y-3">
+      <div className="p-4 border-t border-border space-y-3">
         {ready_count > 0 && !contributing && (
           <p className="text-xs text-muted-foreground">
             To submit these to AdSieve, choose Receive and contribute in Settings.

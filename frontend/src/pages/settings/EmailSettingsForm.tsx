@@ -278,7 +278,7 @@ function EmailSettingsForm() {
       />
 
       {saveMutation.isError && (
-        <div id="email-save-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+        <div id="email-save-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm">
           {(saveMutation.error as Error)?.message || 'Could not save email settings.'}
         </div>
       )}

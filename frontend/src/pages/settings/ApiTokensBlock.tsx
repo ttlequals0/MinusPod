@@ -7,7 +7,7 @@ import { DemoDisabled } from '../../components/DemoDisabled';
 import DropdownMenu from '../../components/DropdownMenu';
 import { ConfirmModal, Modal, dialogFooterBtn } from '../../components/Modal';
 import { btnBase, btnDestructiveOutline, btnOutline, btnPrimary } from '../../components/buttonStyles';
-import { inputBase, labelBase } from '../../components/fieldStyles';
+import { focusRing, inputBase, labelBase } from '../../components/fieldStyles';
 import { cardTitle, subHeading } from '../../components/pageStyles';
 import { tableBody, tableCard } from '../../components/tableStyles';
 import { DEMO_WRITE_TOOLTIP } from '../../demo/copy';
@@ -24,23 +24,23 @@ function RevealDialog({ token, onClose }: { token: string; onClose: () => void }
       ariaLabelledBy={titleId}
       panelClassName="max-w-lg w-full"
       header={<h2 id={titleId} className="text-lg font-semibold text-foreground">Copy your API token</h2>}
-      footer={<button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnPrimary}`}>Done</button>}
+      footer={<button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}>Close</button>}
     >
       <div className="p-4 space-y-3 text-sm text-foreground">
         <p className="font-medium text-warning">This token will not be shown again. Copy it now.</p>
         <p className="text-muted-foreground">
           Treat it like your password: it can read your configuration, including provider keys in an export.
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-2">
           <textarea
             readOnly
             rows={3}
             value={token}
             aria-label="New API token"
             onFocus={(e) => e.currentTarget.select()}
-            className="h-auto min-w-0 flex-1 resize-none break-all rounded border border-input bg-background px-2 py-1 font-mono text-xs"
+            className={`h-auto min-w-0 flex-1 resize-none break-all rounded border border-input bg-background px-2.5 py-2 font-mono text-xs ${focusRing}`}
           />
-          <CopyButton text={token} label="Copy token" className={`shrink-0 px-3 py-1 ${btnOutline}`} />
+          <CopyButton text={token} label="Copy token" variant="secondary" className="shrink-0 max-sm:w-full justify-center" />
         </div>
         <p className="text-muted-foreground">
           Send it as <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>.
@@ -51,14 +51,15 @@ function RevealDialog({ token, onClose }: { token: string; onClose: () => void }
 }
 
 function TokenDetailsModal({ token, onClose }: { token: ApiToken; onClose: () => void }) {
+  const titleId = useId();
   return (
     <Modal
-      ariaLabel="API token details"
+      ariaLabelledBy={titleId}
       onClose={onClose}
       closeOnBackdrop
       panelClassName="max-w-lg w-full text-left"
-      header={<h2 className={`${cardTitle} min-w-0 truncate`} title={token.name}>{token.name}</h2>}
-      footer={<button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Close</button>}
+      header={<h2 id={titleId} className={`${cardTitle} min-w-0 truncate`} title={token.name}>{token.name}</h2>}
+      footer={<button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline} max-sm:w-full`}>Close</button>}
     >
       <dl className="p-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
         <dt className="text-muted-foreground">Name</dt>
@@ -105,12 +106,12 @@ function ApiTokensBlock({ isPasswordSet }: { isPasswordSet: boolean }) {
   const revokeMutation = useMutation({
     mutationFn: (id: number) => revokeApiToken(id),
     onSuccess: () => {
+      setError(null);
       setToRevoke(null);
       setFocusCreate((n) => n + 1);
       queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY });
     },
     onError: (e) => {
-      setToRevoke(null);
       setError(getErrorMessage(e, 'Could not revoke the token.'));
     },
   });
@@ -118,12 +119,12 @@ function ApiTokensBlock({ isPasswordSet }: { isPasswordSet: boolean }) {
   const revokeAllMutation = useMutation({
     mutationFn: revokeAllApiTokens,
     onSuccess: () => {
+      setError(null);
       setConfirmRevokeAll(false);
       setFocusCreate((n) => n + 1);
       queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY });
     },
     onError: (e) => {
-      setConfirmRevokeAll(false);
       setError(getErrorMessage(e, 'Could not revoke the tokens.'));
     },
   });
@@ -239,7 +240,7 @@ function ApiTokensBlock({ isPasswordSet }: { isPasswordSet: boolean }) {
               </button>
             </DemoDisabled>
           </form>
-          {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
+          {error && !toRevoke && !confirmRevokeAll && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
         </>
       )}
 
@@ -251,10 +252,11 @@ function ApiTokensBlock({ isPasswordSet }: { isPasswordSet: boolean }) {
           confirmLabel="Revoke all tokens"
           busyLabel="Revoking..."
           pending={revokeAllMutation.isPending}
-          onCancel={() => setConfirmRevokeAll(false)}
+          onCancel={() => { setError(null); setConfirmRevokeAll(false); }}
           onConfirm={() => revokeAllMutation.mutate()}
         >
           <p>Every integration using a token stops working immediately. This cannot be undone.</p>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
         </ConfirmModal>
       )}
       {toRevoke && (
@@ -263,10 +265,11 @@ function ApiTokensBlock({ isPasswordSet }: { isPasswordSet: boolean }) {
           confirmLabel="Revoke token"
           busyLabel="Revoking..."
           pending={revokeMutation.isPending}
-          onCancel={() => setToRevoke(null)}
+          onCancel={() => { setError(null); setToRevoke(null); }}
           onConfirm={() => revokeMutation.mutate(toRevoke.id)}
         >
           <p>Anything using {toRevoke.name} stops working immediately. This cannot be undone.</p>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
         </ConfirmModal>
       )}
     </div>

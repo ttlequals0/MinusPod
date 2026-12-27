@@ -63,6 +63,9 @@ export function Pin({
   const color = isDivider
     ? 'bg-warning'
     : isStart ? 'bg-success' : 'bg-destructive';
+  const labelFg = isDivider
+    ? 'text-warning-foreground'
+    : isStart ? 'text-success-foreground' : 'text-destructive-foreground';
   const ringColor = isDivider
     ? 'ring-warning/40'
     : isStart ? 'ring-success/40' : 'ring-destructive/40';
@@ -183,7 +186,7 @@ export function Pin({
       {/* Time label: visible on touch devices and while dragging or hovered. */}
       <div
         ref={labelRef}
-        className={`absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded ${color} text-primary-foreground text-[10px] font-bold tracking-wider whitespace-nowrap shadow-md transition-opacity duration-100 motion-reduce:transition-none pointer-events-none ${
+        className={`absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded ${color} ${labelFg} text-[10px] font-bold tracking-wider whitespace-nowrap shadow-md transition-opacity duration-100 motion-reduce:transition-none pointer-events-none ${
           dragging ? 'opacity-100' : 'opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100'
         }`}
       >

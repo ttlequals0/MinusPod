@@ -37,6 +37,7 @@ function EpisodeLogsCard({ slug, episodeId, runs }: EpisodeLogsCardProps) {
             <span className="ml-auto">
               {run.hasLog ? (
                 <button
+                  type="button"
                   onClick={() => setOpenRun(run.runNumber)}
                   aria-label={`View log for run ${run.runNumber}`}
                   className={`${btnBase} ${btnOutline}`}

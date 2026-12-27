@@ -156,7 +156,7 @@ function SubmitDialog({ slug, episodeId, hasOriginalAudio, onClose }: {
       closeOnEscape={!submit.isPending}
       closeDisabled={submit.isPending}
       ariaLabelledBy={titleId}
-      panelClassName="w-full max-w-2xl max-h-[85vh] flex flex-col"
+      panelClassName="w-full max-w-2xl"
       header={(
         <div className="min-w-0">
           <h2 id={titleId} className={cardTitle}>Submit to SponsorBlock</h2>
@@ -168,13 +168,13 @@ function SubmitDialog({ slug, episodeId, hasOriginalAudio, onClose }: {
       footer={(
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button type="button" className={`${dialogFooterBtn} ${btnSecondary}`} disabled={submit.isPending} onClick={onClose}>
-            Cancel
+            {data?.allowed && data.segments.length > 0 ? 'Cancel' : 'Close'}
           </button>
-          {data?.allowed && (
+          {data?.allowed && data.segments.length > 0 && (
             <DemoDisabled>
               <button
                 type="button"
-                className={`${dialogFooterBtn} ${btnPrimary}`}
+                className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}
                 disabled={picked.size === 0 || submit.isPending}
                 onClick={() => submit.mutate()}
               >
@@ -224,7 +224,7 @@ function SubmitDialog({ slug, episodeId, hasOriginalAudio, onClose }: {
                 const from = formatTimestamp(c.start);
                 const to = formatTimestamp(c.end);
                 return (
-                  <li key={key} className={`flex items-start gap-3 rounded-lg border border-border p-3 ${done ? 'bg-muted/30 opacity-75' : ''}`}>
+                  <li key={key} className={`flex items-start gap-3 rounded-lg border border-border p-3 ${done ? 'bg-muted/30' : ''}`}>
                     {/* Outside the label so a tap on play never toggles the checkbox. */}
                     <AuditionPlayButton
                       playing={audition.playingKey === key}

@@ -78,7 +78,7 @@ describe('StreamingTab', () => {
       duration: 3000, outputSeconds: 600, adsRemoved: 3, adsSeconds: 142,
     })] });
     renderTab();
-    expect(await screen.findByText('10:00 of 50:00, 3 ads removed (2:22)')).toBeDefined();
+    expect(await screen.findByText('10:00 of 50:00, 3 ads removed (2m 22s)')).toBeDefined();
   });
 
   it('shows an empty state for an empty list', async () => {
@@ -91,5 +91,11 @@ describe('StreamingTab', () => {
     mockStreams.mockResolvedValue({ streams: [run('error', { error: 'download failed' })] });
     renderTab();
     expect((await screen.findAllByText('download failed')).length).toBeGreaterThan(0);
+  });
+
+  it('shows the ended timestamp when provided', async () => {
+    mockStreams.mockResolvedValue({ streams: [run('done', { endedAt: '2026-12-26T17:58:00Z' })] });
+    renderTab();
+    expect((await screen.findAllByText(/2026/)).length).toBeGreaterThan(0);
   });
 });

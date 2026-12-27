@@ -5,9 +5,11 @@ import CollapsibleSection, {
   useCollapsibleOpen, useSectionVisible,
 } from '../../components/CollapsibleSection';
 import { getNormalizations, deleteNormalization } from '../../api/sponsors';
+import { getErrorMessage } from '../../api/client';
 import { SponsorNormalization } from '../../api/types';
 import NormalizationEditModal from '../../components/NormalizationEditModal';
 import { ConfirmModal } from '../../components/Modal';
+import QueryError from '../../components/QueryError';
 import { SkeletonRows } from '../../components/Skeleton';
 import { btnBase, btnPrimary, btnOutline, btnDestructiveOutline } from '../../components/buttonStyles';
 import { tableActionBtn } from '../../components/rowActionStyles';
@@ -26,7 +28,7 @@ function TranscriptNormalizationSection() {
   const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY);
   const visible = useSectionVisible(STORAGE_KEY, open);
 
-  const { data: norms, isLoading, error } = useQuery({
+  const { data: norms, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['normalizations'],
     queryFn: getNormalizations,
     enabled: visible,
@@ -53,7 +55,7 @@ function TranscriptNormalizationSection() {
       {isLoading || !visible ? (
         <SkeletonRows count={4} />
       ) : error ? (
-        <div className="text-center py-12"><p className="text-destructive">Could not load normalizations.</p></div>
+        <QueryError title="Could not load normalizations." onRetry={() => void refetch()} retrying={isFetching} />
       ) : (
         <div>
           <div className="flex items-center justify-between mb-4">
@@ -147,11 +149,17 @@ function TranscriptNormalizationSection() {
           {deleteId !== null && (
             <ConfirmModal
               title="Delete normalization?"
+              confirmLabel="Delete normalization"
               pending={del.isPending}
-              onCancel={() => setDeleteId(null)}
+              onCancel={() => { del.reset(); setDeleteId(null); }}
               onConfirm={() => del.mutate(deleteId)}
             >
               <p className="text-muted-foreground">This permanently removes the rule.</p>
+              {del.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {getErrorMessage(del.error, 'Could not delete normalization.')}
+                </p>
+              )}
             </ConfirmModal>
           )}
         </div>

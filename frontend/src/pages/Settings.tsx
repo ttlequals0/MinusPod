@@ -1554,7 +1554,7 @@ function Settings() {
       <div className={isSearching ? 'space-y-4' : 'lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-6 lg:items-start'}>
         <nav
           aria-label="Settings categories"
-          className={`hidden ${isSearching ? '' : 'lg:block lg:sticky lg:top-20'} bg-card border border-border rounded-lg p-2 space-y-1`}
+          className={`hidden ${isSearching ? '' : 'lg:block lg:sticky lg:top-[calc(var(--status-bar-height,0px)+5rem)]'} bg-card border border-border rounded-lg p-2 space-y-1`}
         >
           {SETTINGS_CATEGORIES.map((cat) => {
             const active = activeCategory === cat.id;
@@ -2212,6 +2212,7 @@ function Settings() {
         })}
         saveIsPending={retentionMutation.isPending}
         saveIsSuccess={retentionMutation.isSuccess}
+        saveError={retentionMutation.error ? getErrorMessage(retentionMutation.error, 'Could not save retention settings.') : null}
       />
 
       <DataManagementSection
@@ -2253,7 +2254,7 @@ function Settings() {
 
       {/* Error display */}
       {(updateMutation.error || resetMutation.error || resetPromptsMutation.error || resetPromptMutation.error) && (
-        <div className="p-4 rounded-lg bg-destructive/10 text-destructive">
+        <div role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive-on-tint">
           <p>{((updateMutation.error || resetMutation.error || resetPromptsMutation.error || resetPromptMutation.error) as Error).message}</p>
         </div>
       )}

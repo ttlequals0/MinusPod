@@ -168,7 +168,7 @@ describe('EpisodeDetail streamed preview', () => {
 
   it('says the stream is waiting to resume', async () => {
     renderPage(streamRun('waiting'), { status: 'streamed', streamPreview: { ...preview, state: 'waiting' } });
-    expect(await screen.findByText('Waiting for the stream to resume')).toBeDefined();
+    expect(await screen.findByText('Waiting for the stream to resume.')).toBeDefined();
     expect(screen.queryByText(/Streaming while processing/)).toBeNull();
   });
 

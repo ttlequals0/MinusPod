@@ -55,13 +55,13 @@ function TransportBar({
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-x-4 sm:gap-y-2">
         <div className="flex items-center justify-center max-sm:flex-wrap gap-px sm:gap-0.5">
           <button type="button" disabled={off} onClick={onSeekToStart} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Jump to START pin">
-            <SkipBack className="w-4 h-4 shrink-0" />
+            <SkipBack className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
           <button type="button" disabled={off} onClick={() => onSeekRelative(-10)} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Back 10s">
-            <Rewind className="w-4 h-4 shrink-0" />
+            <Rewind className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
           <button type="button" disabled={off} onClick={onTogglePlay} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded max-sm:border max-sm:border-transparent ${primaryBtn} ${touchTargetRow} ${focusRing}`} title={disabledTitle ?? 'Play / pause (Space)'}>
-            {isPlaying ? <Pause className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" /> : <Play className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />}
+            {isPlaying ? <Pause className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" /> : <Play className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" aria-hidden="true" />}
           </button>
           {onPlaySelection && (
             <button
@@ -69,22 +69,22 @@ function TransportBar({
               disabled={off}
               onClick={onPlaySelection}
               className={`flex-none ${selectionBtn} ${touchTargetRow} ${focusRing}`}
-              title="Play the selection only"
+              title="Play selection"
               aria-label="Play selection"
             >
               <span aria-hidden="true" className="text-xs font-bold leading-none">[</span>
-              <Play className="w-3.5 h-3.5 shrink-0" />
+              <Play className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span aria-hidden="true" className="text-xs font-bold leading-none">]</span>
             </button>
           )}
           <button type="button" disabled={off} onClick={() => onSeekRelative(10)} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Forward 10s">
-            <FastForward className="w-4 h-4 shrink-0" />
+            <FastForward className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
           <button type="button" disabled={off} onClick={onSeekToEnd} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Jump to END pin">
-            <SkipForward className="w-4 h-4 shrink-0" />
+            <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
           <button type="button" disabled={off} onClick={onStop} className={`flex-1 sm:flex-none px-0 py-1.5 sm:px-1.5 rounded ${ghostBtn} ${touchTargetRow} ${focusRing}`} title="Stop (pause + return to START)">
-            <Square className="w-4 h-4 shrink-0" />
+            <Square className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
           {/* Under 336 px of row width the speed trigger drops to its own centered row, like the player. */}
           <div aria-hidden="true" className="hidden max-sm:@max-[21rem]:block basis-full h-0" />

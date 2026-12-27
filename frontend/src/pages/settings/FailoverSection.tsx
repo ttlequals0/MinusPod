@@ -273,7 +273,7 @@ function FailoverSection({
         )}
 
         {actionError && (
-          <p role="alert" className="bg-destructive/10 text-destructive rounded-lg p-3 text-sm">{actionError}</p>
+          <p role="alert" className="bg-destructive/10 text-destructive-on-tint rounded-lg p-3 text-sm">{actionError}</p>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -1,6 +1,6 @@
 import { useDraftClose } from '../hooks/useDraftClose';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import { usePeaks } from './ad-editor/usePeaks';
 import { usePeakSlice } from './ad-editor/usePeakSlice';
@@ -13,7 +13,7 @@ import { WaveformError, WaveformLoading } from './ad-editor/WaveformStatus';
 import { useWaveformWindow } from './ad-editor/useWaveformWindow';
 import { edgeBtn } from './ad-editor/controlStyles';
 import CloseButton from './CloseButton';
-import { useEscape, useFocusTrap } from './Modal';
+import { dialogFooterBtn, dialogFooterGrid, useEscape, useFocusTrap } from './Modal';
 import {
   formatTime,
   commitTimeInput,
@@ -190,10 +190,12 @@ function CueMarkModal({
   const windowPeaks = usePeakSlice(peaks, peakResolutionMs, windowStart, windowEnd);
 
   // Close on Escape, matching the rest of the app's modal behaviour.
+  const titleId = useId();
   const dirty = cueStart !== defaults.cueStart || cueEnd !== defaults.cueEnd || !removeWithAd
     || cueType !== (initialCueType ?? 'ad_break_boundary');
-  const { requestClose, confirmation } = useDraftClose(dirty, onClose, saving);
-  useEscape(requestClose, !saving, dialogRef);
+  const busy = saving || previewing;
+  const { requestClose, confirmation } = useDraftClose(dirty, onClose, busy);
+  useEscape(requestClose, !busy, dialogRef);
   useFocusTrap(dialogRef);
 
   // Keep the time-input buffers in sync with the bounds when the field is not
@@ -543,7 +545,7 @@ function CueMarkModal({
       const res = await previewCueTemplate(podcastSlug, episodeId, template.id);
       setPreviewMatches(res.matches);
     } catch (e) {
-      setError(getErrorMessage(e, 'Preview failed'));
+      setError(getErrorMessage(e, 'Could not preview cue.'));
     } finally {
       setPreviewing(false);
     }
@@ -562,22 +564,22 @@ function CueMarkModal({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label="Mark audio cue"
-        className="bg-card text-foreground rounded-lg border border-border shadow-2xl w-full max-w-4xl focus:outline-hidden"
+        aria-labelledby={titleId}
+        className={`bg-card text-foreground rounded-lg border border-border shadow-2xl w-full max-w-4xl ${focusRing}`}
         data-split
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 flex items-start justify-between px-4 sm:px-5 pt-4 sm:pt-5 pb-3">
+        <div className="shrink-0 flex items-start justify-between gap-2 p-4 border-b border-border">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold">Mark audio cue</h2>
+            <h2 id={titleId} className="text-lg font-semibold">Mark audio cue</h2>
             <p className="text-sm text-muted-foreground truncate max-w-2xl">
               {episodeTitle}
             </p>
           </div>
-          <CloseButton onClick={requestClose} label="Close dialog" />
+          <CloseButton onClick={requestClose} disabled={busy} label="Close dialog" />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <p className="text-sm text-muted-foreground mb-3">
           Drag the pins to bracket the cue ({MIN_REGION_SECONDS}-{MAX_REGION_SECONDS}s).
         </p>
@@ -639,9 +641,9 @@ function CueMarkModal({
                   <button
                     type="button"
                     onClick={() => seekTo(c.start)}
-                    title={`${cueCandidateLabel(c)}, ${formatTime(c.start)} - ${formatTime(c.end)} - click to jump`}
+                    title={`${cueCandidateLabel(c)}, ${formatTime(c.start)} to ${formatTime(c.end)}. Click to jump.`}
                     aria-label={`Cue candidate ${cueCandidateLabel(c)} at ${formatTime(c.start)}`}
-                    className={`pointer-events-auto absolute top-0 left-0 px-1 rounded-br text-[9px] font-bold leading-tight whitespace-nowrap cursor-pointer ${
+                    className={`pointer-coarse:hidden pointer-events-auto absolute top-0 left-0 px-1 rounded-br text-[9px] font-bold leading-tight whitespace-nowrap cursor-pointer ${
                       isXep
                         ? 'bg-warning text-warning-foreground hover:bg-warning/90'
                         : `${btnPrimary} text-primary-foreground`
@@ -720,10 +722,25 @@ function CueMarkModal({
             <span className="text-xs text-muted-foreground">
               {candidates.length === 0
                 ? 'No audio cues found.'
-                : `${candidates.length} audio cue${candidates.length === 1 ? '' : 's'} (markers) - tap one to jump.`}
+                : `${candidates.length} audio cue${candidates.length === 1 ? '' : 's'} found. Tap a marker to jump.`}
             </span>
           )}
         </div>
+
+        {candidates && candidates.length > 0 && (
+          <div className="hidden pointer-coarse:flex flex-wrap gap-1.5 mt-2">
+            {candidates.map((c) => (
+              <button
+                key={`${c.kind ?? 'recurring'}-${c.start}-${c.end}`}
+                type="button"
+                onClick={() => seekTo(c.start)}
+                className={`${btnBase} ${btnOutline} text-xs tabular-nums`}
+              >
+                {cueCandidateLabel(c)} ({formatTime(c.start)})
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Zoom: shared with the "Add new ad" editor. */}
         <ZoomControl
@@ -839,7 +856,6 @@ function CueMarkModal({
                 disabled={saving || previewing}
                 checked={removeWithAd}
                 onChange={setRemoveWithAd}
-                ariaLabel="Remove cue with ad"
               />
             )}
             {isNonAd && (
@@ -878,7 +894,7 @@ function CueMarkModal({
           </div>
         )}
 
-        {error && <p className="text-sm text-destructive mt-3">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive mt-3">{error}</p>}
         {saveWarning && (
           <p className="text-sm text-warning mt-3" role="alert">
             {saveWarning}
@@ -896,24 +912,24 @@ function CueMarkModal({
           />
         )}
 
-        <p className="text-xs text-muted-foreground mt-3 border-t border-border pt-3">
+        <p className="text-xs text-muted-foreground mt-3">
           Matched by sound alone. If it also plays outside ad breaks, cuts can land wrong.
         </p>
         </div>
 
-        <div className="shrink-0 flex flex-col sm:flex-row sm:justify-end gap-2 px-4 sm:px-5 pt-3 pb-4 sm:pb-5 border-t border-border">
+        <div className={`shrink-0 ${dialogFooterGrid} p-4 border-t border-border`}>
           <button
             type="button"
-            className={`${btnBase} ${btnOutline}`}
+            className={`${dialogFooterBtn} ${btnOutline}`}
             onClick={requestClose}
-            disabled={saving || previewing}
+            disabled={busy}
           >
             Cancel
           </button>
           <DemoDisabled>
             <button
               type="button"
-              className={`${btnBase} ${btnOutline}`}
+              className={`${dialogFooterBtn} ${btnOutline} max-sm:w-full`}
               onClick={handlePreview}
               disabled={!canSave || previewing}
             >
@@ -923,9 +939,9 @@ function CueMarkModal({
           <DemoDisabled>
             <button
               type="button"
-              className={`${btnBase} ${btnPrimary}`}
+              className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}
               onClick={handleSave}
-              disabled={!canSave}
+              disabled={!canSave || previewing}
             >
               {saving ? 'Saving...' : 'Save cue'}
             </button>

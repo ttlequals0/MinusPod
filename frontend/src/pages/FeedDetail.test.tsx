@@ -929,7 +929,7 @@ describe('FeedDetail: one-offs bulk hard delete', () => {
     const deleteSelected = screen.getByRole('button', { name: 'Delete selected (3)' });
     await user.click(deleteSelected);
 
-    const dialog = screen.getByRole('dialog', { name: 'Delete selected episodes' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete 3 episodes?' });
     expect(within(dialog).getByText('Removes the selected episodes and their audio, transcript and markers from this feed.')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Cancel' }).className).toContain('max-sm:flex-1');
     expect(within(dialog).getByRole('button', { name: 'Delete 3 episodes' }).className).toContain('max-sm:flex-1');

@@ -109,6 +109,8 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
 
   const history = historyData?.history || [];
   const totalPages = historyData?.totalPages || 1;
+  const hasFilters = statusFilter !== 'all' || Boolean(podcastFilter);
+  const emptyMessage = hasFilters ? 'No processing history matches these filters.' : 'No processing history yet.';
 
   return (
     <div>
@@ -205,7 +207,7 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
       <div className={`xl:hidden ${cardGrid} mb-4`}>
         {history.length === 0 ? (
           <div className={`${rowCard} min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>
-            No processing history yet.
+            {emptyMessage}
           </div>
         ) : (
           history.map((entry: ProcessingHistoryEntry) => (
@@ -297,7 +299,7 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
               {history.length === 0 ? (
                 <tr>
                   <td colSpan={10} className={tdEmpty}>
-                    No processing history yet.
+                    {emptyMessage}
                   </td>
                 </tr>
               ) : (

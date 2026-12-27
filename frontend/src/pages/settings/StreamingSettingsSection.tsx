@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
+import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
-import { selectBase, labelBase } from '../../components/fieldStyles';
+import { invalidField, labelBase, selectBase, underToggle } from '../../components/fieldStyles';
 import { getProcessingHistory } from '../../api/history';
 
 // A failed stream stops early and says nothing about throughput.
@@ -45,6 +46,11 @@ interface StreamingSettingsSectionProps {
   onEpisodeStreamPlayerEnabledChange: (enabled: boolean) => void;
 }
 
+const parseIntOrNull = (raw: string): number | null => {
+  const n = parseOptionalNumber(raw);
+  return n === null ? null : Math.trunc(n);
+};
+
 const dependentWrap = (jitEnabled: boolean) =>
   `transition-opacity ${jitEnabled ? '' : 'pointer-events-none opacity-50'}`;
 
@@ -67,15 +73,19 @@ function StreamingSettingsSection({
   onEpisodeStreamPlayerEnabledChange,
 }: StreamingSettingsSectionProps) {
   const recentSpeed = useRecentStreamSpeed(streamJitEnabled);
+  const slotsInvalid = streamSlots < 0 || streamSlots > 8;
+  const holdsInvalid = streamHoldsPerWorker < 1 || streamHoldsPerWorker > 64;
+  const firstChunkInvalid = streamFirstChunkSeconds < 0 || streamFirstChunkSeconds > 600;
+  const chunkInvalid = streamChunkSeconds < 60 || streamChunkSeconds > 600;
 
   return (
     <CollapsibleSection title="Streaming">
       <div className="space-y-4">
         {streamJitEnabled && recentSpeed.data != null && recentSpeed.data < 1 && (
-          <p className="text-sm text-destructive" role="status">
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-on-tint" role="alert">
             Recent streams ran at {recentSpeed.data.toFixed(2)}x playback speed, so listeners wait for
             audio. Use fewer concurrent streams or shorter chunks.
-          </p>
+          </div>
         )}
         <div>
           <label className="flex items-center gap-3 cursor-pointer">
@@ -88,7 +98,7 @@ function StreamingSettingsSection({
               Stream unprocessed episodes
             </span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Plays unprocessed episodes while they process. Apps that auto-download keep the streamed preview.
           </p>
         </div>
@@ -104,7 +114,7 @@ function StreamingSettingsSection({
               Full process after a stream
             </span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Off keeps the streamed audio and skips the full run. A failed stream still gets one.
           </p>
         </div>
@@ -113,18 +123,18 @@ function StreamingSettingsSection({
           <label htmlFor="streamSlots" className={labelBase}>
             Concurrent streams
           </label>
-          <input
+          <DraftNumberInput
             id="streamSlots"
-            type="number"
             min={0}
             max={8}
+            step={1}
             value={streamSlots}
-            onChange={(e) => {
-              const parsed = parseInt(e.target.value, 10);
-              if (!Number.isNaN(parsed)) onStreamSlotsChange(parsed);
-            }}
-            className={`w-full ${selectBase}`}
-            aria-describedby="streamSlots-help"
+            fallback={streamSlots}
+            parse={parseIntOrNull}
+            onChange={(v) => { if (v !== null) onStreamSlotsChange(v); }}
+            ariaDescribedBy="streamSlots-help"
+            ariaInvalid={slotsInvalid}
+            className={`w-24 ${invalidField}`}
           />
           <p id="streamSlots-help" className="mt-1 text-sm text-muted-foreground">
             0 turns streaming off.
@@ -135,18 +145,18 @@ function StreamingSettingsSection({
           <label htmlFor="streamHoldsPerWorker" className={labelBase}>
             Listeners per worker
           </label>
-          <input
+          <DraftNumberInput
             id="streamHoldsPerWorker"
-            type="number"
             min={1}
             max={64}
+            step={1}
             value={streamHoldsPerWorker}
-            onChange={(e) => {
-              const parsed = parseInt(e.target.value, 10);
-              if (!Number.isNaN(parsed)) onStreamHoldsPerWorkerChange(parsed);
-            }}
-            className={`w-full ${selectBase}`}
-            aria-describedby="streamHoldsPerWorker-help"
+            fallback={streamHoldsPerWorker}
+            parse={parseIntOrNull}
+            onChange={(v) => { if (v !== null) onStreamHoldsPerWorkerChange(v); }}
+            ariaDescribedBy="streamHoldsPerWorker-help"
+            ariaInvalid={holdsInvalid}
+            className={`w-24 ${invalidField}`}
           />
           <p id="streamHoldsPerWorker-help" className="mt-1 text-sm text-muted-foreground">
             1 to 64. Default 4. Each listener holds one worker thread.
@@ -165,25 +175,28 @@ function StreamingSettingsSection({
               Show the stream player on the episode page
             </span>
           </label>
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
+            Start and listen to a live stream from the episode page.
+          </p>
         </div>
 
         <div className={dependentWrap(streamJitEnabled)} aria-disabled={!streamJitEnabled}>
           <label htmlFor="streamFirstChunkSeconds" className={labelBase}>
             First chunk length (seconds)
           </label>
-          <input
+          <DraftNumberInput
             id="streamFirstChunkSeconds"
-            type="number"
             min={0}
             max={600}
+            step={1}
             value={streamFirstChunkSeconds}
+            fallback={streamFirstChunkSeconds}
             disabled={!streamJitEnabled}
-            onChange={(e) => {
-              const parsed = parseInt(e.target.value, 10);
-              if (!Number.isNaN(parsed)) onStreamFirstChunkSecondsChange(parsed);
-            }}
-            className={`w-full ${selectBase}`}
-            aria-describedby="streamFirstChunkSeconds-help"
+            parse={parseIntOrNull}
+            onChange={(v) => { if (v !== null) onStreamFirstChunkSecondsChange(v); }}
+            ariaDescribedBy="streamFirstChunkSeconds-help"
+            ariaInvalid={firstChunkInvalid}
+            className={`w-24 ${invalidField}`}
           />
           <p id="streamFirstChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
             0 uses the chunk length below. 15 to 20 starts audio sooner.
@@ -199,7 +212,7 @@ function StreamingSettingsSection({
             value={streamBitrate}
             disabled={!streamJitEnabled}
             onChange={(e) => onStreamBitrateChange(e.target.value)}
-            className={`w-full ${selectBase}`}
+            className={`w-full sm:w-56 ${selectBase}`}
             aria-describedby="streamBitrate-help"
           >
             <option value="auto">Match output setting</option>
@@ -216,19 +229,19 @@ function StreamingSettingsSection({
           <label htmlFor="streamChunkSeconds" className={labelBase}>
             Chunk length (seconds)
           </label>
-          <input
+          <DraftNumberInput
             id="streamChunkSeconds"
-            type="number"
             min={60}
             max={600}
+            step={1}
             value={streamChunkSeconds}
+            fallback={streamChunkSeconds}
             disabled={!streamJitEnabled}
-            onChange={(e) => {
-              const parsed = parseInt(e.target.value, 10);
-              if (!Number.isNaN(parsed)) onStreamChunkSecondsChange(parsed);
-            }}
-            className={`w-full ${selectBase}`}
-            aria-describedby="streamChunkSeconds-help"
+            parse={parseIntOrNull}
+            onChange={(v) => { if (v !== null) onStreamChunkSecondsChange(v); }}
+            ariaDescribedBy="streamChunkSeconds-help"
+            ariaInvalid={chunkInvalid}
+            className={`w-24 ${invalidField}`}
           />
           <p id="streamChunkSeconds-help" className="mt-1 text-sm text-muted-foreground">
             60 to 600. Audio processed per chunk.

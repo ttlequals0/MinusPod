@@ -65,7 +65,7 @@ const settle = (page: Page) => page.evaluate(
 
 const openSecurity = async (page: Page) => {
   await page.goto('settings#api-tokens');
-  await expect(page.getByText('No password set - app is publicly accessible')).toBeVisible();
+  await expect(page.getByText('No password set. The app is publicly accessible.')).toBeVisible();
 };
 
 test('token needed: shows the token field, sends the header and reminds to remove it', async ({ page }) => {

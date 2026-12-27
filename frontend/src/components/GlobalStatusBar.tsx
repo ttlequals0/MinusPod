@@ -234,7 +234,7 @@ function CountChip({ count, noun, className }: { count: number; noun: string; cl
       title={`${count} ${noun}`}
       className={`${badgeBase} shrink-0 ${className}`}
     >
-      +{count}<span className="hidden sm:inline"> {noun}</span>
+      +{count}<span className="hidden sm:inline sm:ml-1"> {noun}</span>
     </span>
   );
 }

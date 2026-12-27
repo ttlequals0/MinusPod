@@ -1,13 +1,13 @@
 import { useTransientState } from '../../hooks/useTransientState';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { useDraftClose } from '../../hooks/useDraftClose';
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import TabPanelCard from '../../components/TabPanelCard';
 import { Plus } from 'lucide-react';
 import { Modal, dialogFooterBtn } from '../../components/Modal';
-import { cardTitle, subHeading } from '../../components/pageStyles';
+import { cardTitle, subCard, subHeading } from '../../components/pageStyles';
 import Checkbox from '../../components/Checkbox';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import ImportPreviewTable from '../../components/ImportPreviewTable';
@@ -545,7 +545,7 @@ function LocalFeedPanel({ feed, slug }: Props) {
         subtitle="Manage this feed's episodes and artwork directly. There's no source RSS to refresh from."
       >
         {feed.hasArtwork === false && (
-          <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+          <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
             No artwork uploaded. Podcast apps may reject this feed.
           </div>
         )}
@@ -738,7 +738,7 @@ function LocalFeedPanel({ feed, slug }: Props) {
               left files in staging on purpose. Rescan picks up an in-place fix (e.g. a sidecar added via "Add files to
               staged set") without touching other staged files; "Choose files" above clears staging. */}
           {hasFixableLeftovers && (
-            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground" data-testid="fixable-leftovers-note">
+            <div className={`mb-3 flex flex-wrap items-center gap-2 ${subCard} px-3 py-2 text-xs text-muted-foreground`} data-testid="fixable-leftovers-note">
               <span>A file from the last run needs fixing before it can import. Neither of these clears what&apos;s already staged.</span>
               <div className="flex flex-wrap gap-2 sm:ml-auto">
                 <input
@@ -825,7 +825,7 @@ function LocalFeedPanel({ feed, slug }: Props) {
 
           {statusQuery.data && statusQuery.data.state !== 'idle'
             && statusQuery.data.startedAt !== dismissedRunStartedAt && (
-            <div className="mt-4 p-3 rounded-lg bg-muted/40">
+            <div className={`mt-4 p-3 ${subCard}`}>
               {importState === 'running' ? (
                 <p className="text-sm text-muted-foreground flex items-center gap-2" role="status">
                   <LoadingSpinner size="sm" inline /> Importing {statusQuery.data.processed} / {statusQuery.data.total}...
@@ -912,7 +912,7 @@ function P20TagEditor({ slug, def, rows, onChange, disabled }: P20TagEditorProps
             // Index key: rows have no natural identity until a field is
             // filled in, and this list only grows/shrinks from user clicks
             // right here, never reorders.
-            <div key={idx} className="rounded-md bg-muted/40 p-3">
+            <div key={idx} className={`${subCard} p-3`}>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {def.fields.map((field) => {
                   const inputId = `local-p20-${slug}-${def.tag}-${idx}-${field.key}`;
@@ -979,6 +979,7 @@ interface AddEpisodeModalProps {
 }
 
 function AddEpisodeModal({ slug, onClose }: AddEpisodeModalProps) {
+  const titleId = useId();
   const queryClient = useQueryClient();
   const uploadMaxMb = useUploadMaxMb();
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -1027,11 +1028,13 @@ function AddEpisodeModal({ slug, onClose }: AddEpisodeModalProps) {
 
   return (
     <Modal
-      ariaLabel="Add episode"
+      ariaLabelledBy={titleId}
       onClose={requestClose}
-      panelClassName="max-w-lg w-full max-h-[90vh]"
+      closeDisabled={mutation.isPending}
+      closeOnEscape={!mutation.isPending}
+      panelClassName="max-w-lg w-full"
       header={(
-        <h2 className={cardTitle}>Add episode</h2>
+        <h2 id={titleId} className={cardTitle}>Add episode</h2>
       )}
       footer={(
         <>
@@ -1043,14 +1046,16 @@ function AddEpisodeModal({ slug, onClose }: AddEpisodeModalProps) {
           >
             Cancel
           </button>
-          <button
-            type="submit"
-            form="add-episode-form"
-            disabled={mutation.isPending || !audioFile || !!sizeError}
-            className={`${dialogFooterBtn} ${btnPrimary}`}
-          >
-            {mutation.isPending ? 'Uploading...' : 'Add episode'}
-          </button>
+          <DemoDisabled>
+            <button
+              type="submit"
+              form="add-episode-form"
+              disabled={mutation.isPending || !audioFile || !!sizeError}
+              className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}
+            >
+              {mutation.isPending ? 'Uploading...' : 'Add episode'}
+            </button>
+          </DemoDisabled>
         </>
       )}
     >
@@ -1092,7 +1097,7 @@ function AddEpisodeModal({ slug, onClose }: AddEpisodeModalProps) {
               min={1}
               value={episode}
               onChange={(e) => setEpisode(e.target.value)}
-              placeholder="next available"
+              placeholder="Next available"
               className={`w-full ${inputBase}`}
             />
           </div>
@@ -1104,7 +1109,7 @@ function AddEpisodeModal({ slug, onClose }: AddEpisodeModalProps) {
             type="datetime-local"
             value={publishedAt}
             onChange={(e) => setPublishedAt(e.target.value)}
-            className={`w-full ${inputBase}`}
+            className={`w-full min-w-0 ${inputBase}`}
             aria-describedby="add-ep-published-help"
           />
           <p id="add-ep-published-help" className="mt-1 text-sm text-muted-foreground">Leave blank to use the upload time.</p>

@@ -169,7 +169,7 @@ describe('SecuritySection warning: password set', () => {
     expect(screen.queryByText(PASSPHRASE_TEXT)).toBeNull();
     // Password-set state still renders its normal UI.
     expect(screen.queryByText('Current password')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Logout' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeNull();
   });
 });
 

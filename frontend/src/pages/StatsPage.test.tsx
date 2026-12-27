@@ -293,7 +293,7 @@ describe('StatsPage addressing yield', () => {
   it('says yield has no data yet instead of showing a fake zero', async () => {
     renderPage();
     // The timestamps card in the fixture has yieldRuns 0.
-    expect(await screen.findByText('No yield data yet')).toBeTruthy();
+    expect(await screen.findByText('No yield data yet.')).toBeTruthy();
   });
 });
 
@@ -321,9 +321,9 @@ describe('StatsPage loading placeholders', () => {
     expect(screen.getAllByTestId('skeleton-chart').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('points at AI and processing for enabling the reviewer', async () => {
+  it('points at Detection for enabling the reviewer', async () => {
     renderPage();
-    expect(await screen.findByText(/Enable ad reviewer in Settings, AI and processing section/)).toBeTruthy();
+    expect(await screen.findByText(/Enable ad reviewer in Settings, Detection section/)).toBeTruthy();
   });
 
   it('says no reviews ran, not to enable the reviewer, when the LLM provider is None', async () => {

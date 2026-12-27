@@ -8,7 +8,7 @@ import { Modal } from './Modal';
 import Checkbox from './Checkbox';
 import { SEGMENT_CATEGORIES, SEGMENT_CATEGORY_LABELS, type SegmentCategory } from '../utils/segmentCategory';
 import SaveCancelFooter from './SaveCancelFooter';
-import { inputBase, labelBase, selectBase } from './fieldStyles';
+import { inputBase, invalidField, labelBase, selectBase } from './fieldStyles';
 
 interface Props {
   // null = create a new sponsor
@@ -35,7 +35,7 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
   const save = useMutation({
     mutationFn: async () => {
       const trimmed = name.trim();
-      if (!trimmed) throw new Error('Name is required');
+      if (!trimmed) throw new Error('Name is required.');
       const aliases = parseAliases();
       const cat = category.trim() || undefined;
       const segment = segmentCategory || null;
@@ -64,37 +64,45 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
     || isActive !== (sponsor?.is_active ?? true);
   const { requestClose, confirmation } = useDraftClose(dirty, onClose, save.isPending);
 
+  const titleId = `${fieldId}-title`;
+
   return (
-    <Modal ariaLabel={isNew ? 'Add sponsor' : `Edit ${sponsor!.name}`} onClose={requestClose} panelClassName="max-w-lg w-full"
-      header={(
-        <h2 className="min-w-0 truncate text-lg font-semibold text-foreground" title={isNew ? 'Add sponsor' : `Edit ${sponsor!.name}`}>
-          {isNew ? 'Add sponsor' : `Edit ${sponsor!.name}`}
-        </h2>
-      )}
-      footer={(
-        <SaveCancelFooter
-          onCancel={requestClose}
-          onSave={() => save.mutate()}
-          pending={save.isPending}
-          saveLabel={isNew ? 'Add sponsor' : 'Save'}
-        />
-      )}
-    >
-      <div className="p-4 space-y-4">
-        <div>
-          <label htmlFor={`${fieldId}-name`} className={labelBase}>Name</label>
-          <input
-            type="text"
-            id={`${fieldId}-name`}
-            value={name}
-            aria-required="true"
-            aria-invalid={!!error && !name.trim()}
-            aria-describedby={error ? `${fieldId}-error` : undefined}
-            onChange={(e) => setName(e.target.value)}
-            className={`w-full ${inputBase}`}
-            placeholder="Sponsor name"
+    <>
+      <Modal
+        ariaLabelledBy={titleId}
+        onClose={requestClose}
+        closeDisabled={save.isPending}
+        closeOnEscape={!save.isPending}
+        panelClassName="max-w-lg w-full"
+        header={(
+          <h2 id={titleId} className="min-w-0 truncate text-lg font-semibold text-foreground" title={isNew ? 'Add sponsor' : `Edit ${sponsor!.name}`}>
+            {isNew ? 'Add sponsor' : `Edit ${sponsor!.name}`}
+          </h2>
+        )}
+        footer={(
+          <SaveCancelFooter
+            onCancel={requestClose}
+            onSave={() => save.mutate()}
+            pending={save.isPending}
+            saveLabel={isNew ? 'Add sponsor' : 'Save'}
           />
-        </div>
+        )}
+      >
+        <div className="p-4 space-y-4">
+          <div>
+            <label htmlFor={`${fieldId}-name`} className={labelBase}>Name</label>
+            <input
+              type="text"
+              id={`${fieldId}-name`}
+              value={name}
+              aria-required="true"
+              aria-invalid={!!error && !name.trim()}
+              aria-describedby={error ? `${fieldId}-error` : undefined}
+              onChange={(e) => { setName(e.target.value); if (error) setError(null); }}
+              className={`w-full ${inputBase} ${invalidField}`}
+              placeholder="Sponsor name"
+            />
+          </div>
 
         <div>
           <label htmlFor={`${fieldId}-aliases`} className={labelBase}>
@@ -158,9 +166,9 @@ function SponsorEditModal({ sponsor, onClose, onSaved }: Props) {
 
         {error && <p id={`${fieldId}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
       </div>
-
-      {confirmation}
     </Modal>
+    {confirmation}
+    </>
   );
 }
 

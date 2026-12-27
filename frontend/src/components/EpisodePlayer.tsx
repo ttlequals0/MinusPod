@@ -53,7 +53,7 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
   const chapterTriggerRef = useRef<HTMLButtonElement>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const p = useEpisodePlayer(audioRef, chaptersPath, live);
-  useListeningProgress(audioRef, src === null ? undefined : listening);
+  const progress = useListeningProgress(audioRef, src === null ? undefined : listening);
   const hasChapters = p.chapters.length > 0;
   const noAudio = src === null;
   // While live, the scrubber scale is the projected final cut length, not the
@@ -100,7 +100,9 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
       p.seek(target);
       return;
     }
-    a.src = `${a.src.split('?')[0]}?t=${Date.now()}`;
+    const refreshed = new URL(a.src, window.location.href);
+    refreshed.searchParams.set('t', String(Date.now()));
+    a.src = refreshed.toString();
     const seekTo = () => {
       a.currentTime = Number.isFinite(a.duration) && a.duration > 0
         ? Math.min(target, a.duration - 0.1)
@@ -123,9 +125,13 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
     const target = e.target as HTMLElement;
     if (target.isContentEditable || target.closest('button, input, select, textarea')) return;
     if (e.key === ' ') p.toggle();
-    else if (e.key === 'ArrowLeft' && canSeek) p.skip(-SKIP_BACK_SECONDS);
-    else if (e.key === 'ArrowRight' && canSeek) p.skip(SKIP_FORWARD_SECONDS);
-    else return;
+    else if (e.key === 'ArrowLeft' && canSeek) {
+      if (live) seekLive(p.time - SKIP_BACK_SECONDS);
+      else p.skip(-SKIP_BACK_SECONDS);
+    } else if (e.key === 'ArrowRight' && canSeek) {
+      if (live) seekLive(p.time + SKIP_FORWARD_SECONDS);
+      else p.skip(SKIP_FORWARD_SECONDS);
+    } else return;
     e.preventDefault();
   };
 
@@ -147,15 +153,16 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
     if (!live) return;
     const a = audioRef.current;
     if (!a) return;
+    const ctl = liveCtl.current;
     let lastEnd = 0;
     const reconnect = () => {
-      const myEpoch = liveCtl.current.epoch;
+      const myEpoch = ctl.epoch;
       const at = Math.max(0, a.currentTime - 0.3);
       const now = Date.now();
       const wait = now - lastEnd < 8000 ? 2500 : 0;
       lastEnd = now;
       const resume = () => {
-        if (liveCtl.current.epoch !== myEpoch) return;
+        if (ctl.epoch !== myEpoch) return;
         a.load();
         const seek = () => {
           a.currentTime = at;
@@ -164,13 +171,14 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
         a.addEventListener('loadedmetadata', seek, { once: true });
       };
       const timer = window.setTimeout(resume, wait);
-      liveCtl.current.cancel = () => window.clearTimeout(timer);
+      ctl.cancel = () => window.clearTimeout(timer);
     };
     const onEnded = () => reconnect();
     const onError = () => reconnect();
     a.addEventListener('ended', onEnded);
     a.addEventListener('error', onError);
     return () => {
+      ctl.cancel?.();
       a.removeEventListener('ended', onEnded);
       a.removeEventListener('error', onError);
     };
@@ -210,20 +218,27 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
     >
       {!noAudio && <audio ref={audioRef} src={src} preload="metadata" {...p.audioProps} />}
 
-      {timeSaved != null && timeSaved > 0 && (
-        <div className={`flex items-center justify-center ${hasChapters ? 'mb-2' : 'mb-1'}`}>
-          <span
-            data-testid="player-time-saved"
-            className={`${badgeBase} ${tint.success} gap-1.5`}
-            title={
-              originalDuration && originalDuration > 0
-                ? `Cut from ${formatTimestamp(originalDuration)} original audio`
-                : undefined
-            }
-          >
-            <Scissors className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>{formatElapsed(timeSaved)} of ads removed</span>
-          </span>
+      {((timeSaved != null && timeSaved > 0) || (progress.played && progress.resumedAt === 0)) && (
+        <div className={`flex flex-wrap items-center justify-center gap-2 ${hasChapters ? 'mb-2' : 'mb-1'}`}>
+          {timeSaved != null && timeSaved > 0 && (
+            <span
+              data-testid="player-time-saved"
+              className={`${badgeBase} ${tint.success} gap-1.5`}
+              title={
+                originalDuration && originalDuration > 0
+                  ? `Cut from ${formatTimestamp(originalDuration)} original audio`
+                  : undefined
+              }
+            >
+              <Scissors className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{formatElapsed(timeSaved)} of ads removed</span>
+            </span>
+          )}
+          {progress.played && progress.resumedAt === 0 && (
+            <span data-testid="player-played" className={`${badgeBase} ${tint.neutral}`}>
+              Played
+            </span>
+          )}
         </div>
       )}
 
@@ -393,6 +408,25 @@ export default function EpisodePlayer({ src, chaptersPath, listening, timeSaved,
           </button>
         </div>
       </div>
+      {progress.resumedAt > 0 && (
+        <div data-testid="player-resumed" className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-xs">
+          <span className={progress.stale ? 'text-warning' : 'text-muted-foreground'}>
+            {progress.stale
+              ? `Resumed at ${formatTimestamp(progress.resumedAt)} from an earlier cut.`
+              : `Resumed at ${formatTimestamp(progress.resumedAt)}.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              p.seek(0);
+              progress.resetPosition();
+            }}
+            className={`${touchTarget} text-primary underline underline-offset-2 hover:text-primary/80 ${focusRing}`}
+          >
+            Start over
+          </button>
+        </div>
+      )}
       {p.loading && !p.error && <p role="status" className="mt-2 text-center text-sm text-muted-foreground">Loading audio...</p>}
       {p.error && <RetryNote message="Could not play this audio." label="Retry playback" onRetry={p.retry} />}
       {p.chaptersFailed && <RetryNote message="Could not load chapters." label="Retry chapters" onRetry={p.retryChapters} />}

@@ -1,4 +1,5 @@
 import { useDraftField } from '../../hooks/useDraftField';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { SAME_AS_PASS, SLOT_LABELS, SLOT_PRIMARY, SLOT_SECONDARY } from '../../api/types';
@@ -125,7 +126,7 @@ function AIModelsSection({
     >
       {llmEnabled && (!selectedModel || !verificationModel || !chaptersModel) && (
         <div className="mb-4 p-3 rounded-lg bg-warning/10 border border-warning/20">
-          <p className="text-sm text-warning">
+          <p className="text-sm text-warning-on-tint">
             No model selected from the provider.
           </p>
         </div>
@@ -139,7 +140,7 @@ function AIModelsSection({
         <CatalogStatus refreshError={modelsRefresh.error} />
 
         {isSystemOneRoute(effectiveChaptersProvider, chaptersModel) && (
-          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning-on-tint">
             System One cannot generate chapters. Select a chat provider and model.
           </div>
         )}
@@ -375,6 +376,7 @@ function ModelPricingFields({
   const [message, setMessage] = useState<string | null>(null);
 
   const isDirty = inputRate !== savedInput || outputRate !== savedOutput || cacheRate !== savedCache;
+  useUnsavedChanges(active && isDirty);
   const commit = async () => {
     setMessage(null);
     const blank = { input: inputRate.trim() === '', output: outputRate.trim() === '', cache: cacheRate.trim() === '' };

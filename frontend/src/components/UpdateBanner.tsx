@@ -23,7 +23,7 @@ export default function UpdateBanner() {
   if (!target || dismissed === target.version) return null;
 
   return (
-    <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
       <span>
         MinusPod {target.version} is available
         {target.url ? (

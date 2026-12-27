@@ -417,7 +417,7 @@ describe('PatternsPage Share to AdSieve button', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Share to AdSieve' });
     expect(within(dialog).getByText('Sharing sends patterns you choose to the AdSieve server so other MinusPod instances can use them.')).toBeDefined();
     expect(within(dialog).getByText(sentence)).toBeDefined();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Share to AdSieve' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Share to AdSieve' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Open AdSieve settings' }));

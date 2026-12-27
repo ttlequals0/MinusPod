@@ -133,7 +133,7 @@ function Search() {
         <div>
           <h1 className={pageTitle}>Search</h1>
           <p className={pageDescription}>
-            Search across shows, episodes, transcripts, patterns, and sponsors
+            Search across shows, episodes, transcripts, patterns, and sponsors.
           </p>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { downloadBlob } from './history';
 
 interface RuntimeConfigFeed {
   slug: string;
-  feedType: 'subscribed' | 'local' | 'recents';
+  feedType: 'subscribed' | 'local' | 'recents' | 'youtube';
   settings: Record<string, unknown>;
 }
 
@@ -15,6 +15,12 @@ export interface RuntimeConfigDocument {
   containsSecrets: boolean;
   settings: Record<string, unknown>;
   feeds: RuntimeConfigFeed[];
+  listening?: {
+    progress?: unknown[];
+    upNext?: { items?: unknown[] } | null;
+    statistics?: unknown[];
+    items?: unknown[];
+  };
 }
 
 export interface ConfigImportPreview {

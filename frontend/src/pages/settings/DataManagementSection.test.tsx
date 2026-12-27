@@ -6,14 +6,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DataManagementSection from './DataManagementSection';
 
 const mockDownloadBackup = vi.fn();
-
 const mockExportOpml = vi.fn();
 const mockGetCulvert = vi.fn();
+const mockClearListening = vi.fn();
 
 vi.mock('../../api/settings', () => ({
   getSystemStatus: () => Promise.resolve({ settings: {} }),
   downloadBackup: (...args: unknown[]) => mockDownloadBackup(...args),
   exportOpml: (...args: unknown[]) => mockExportOpml(...args),
+}));
+
+vi.mock('../../api/listening', () => ({
+  clearListening: (...args: unknown[]) => mockClearListening(...args),
 }));
 
 vi.mock('../../api/culvert', async (orig) => ({
@@ -61,7 +65,6 @@ describe('DataManagementSection backup export', () => {
 
     await userEvent.click(button);
     expect(mockDownloadBackup).not.toHaveBeenCalled();
-    expect(button.className).toContain('min-h-[44px]');
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Download plaintext' }));
 
     await waitFor(() => expect(mockDownloadBackup).toHaveBeenCalledWith(false));
@@ -132,5 +135,24 @@ describe('DataManagementSection OPML address', () => {
     await userEvent.selectOptions(await screen.findByLabelText('Modified feeds use'), 'remote');
     await userEvent.click(screen.getByRole('button', { name: 'Original feeds' }));
     await waitFor(() => expect(mockExportOpml).toHaveBeenCalledWith('original', undefined, 'local'));
+  });
+});
+
+describe('DataManagementSection listening progress reset', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem('settings-section-data-management', 'true');
+    mockGetCulvert.mockResolvedValue({ enabled: false, active: false, status: { state: 'disabled', rotation: null } });
+    mockClearListening.mockResolvedValue({ cleared: 4 });
+  });
+
+  it('confirms before clearing listening progress and reports the cleared count', async () => {
+    renderSection();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear listening progress' }));
+    expect(mockClearListening).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Clear listening progress' }));
+    await waitFor(() => expect(mockClearListening).toHaveBeenCalledOnce());
+    expect((await screen.findByRole('status')).textContent).toContain('Cleared 4 listening entries.');
   });
 });

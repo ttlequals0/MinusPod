@@ -3,7 +3,7 @@ import { formatPercent } from '../../utils/format';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import NumberInput from '../../components/NumberInput';
 import { ExperimentalBadge } from '../../components/ExperimentalBadge';
-import { labelBase, inputBase } from '../../components/fieldStyles';
+import { labelBase, inputBase, underToggle } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 
 export const BLOCK_REACH_HELP =
@@ -99,7 +99,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
               Enable audio cue detection
             </span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground ml-14">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Adds one ffmpeg pass per episode to find a recurring cue that sharpens ad boundaries. Cues create ads only via cut templates or cue pairs.
           </p>
         </div>
@@ -277,7 +277,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                     </span>
                     <ExperimentalBadge />
                   </label>
-                  <p className="mt-2 text-sm text-muted-foreground ml-14">
+                  <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
                     When two high-confidence cues bracket a break the model missed, creates a cue-only ad for the reviewer to check.
                   </p>
                 </div>
@@ -293,7 +293,7 @@ function AudioCueDetectionSection({ audioCue, onChange }: AudioCueDetectionSecti
                       Cut matched cue audio
                     </span>
                   </label>
-                  <p className="mt-2 text-sm text-muted-foreground ml-14">
+                  <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
                     Cuts every cue template match on its own, with no ad next to it. The feed's category action for the cue type sets the outcome.
                   </p>
                 </div>

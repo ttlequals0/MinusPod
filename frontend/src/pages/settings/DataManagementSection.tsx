@@ -1,20 +1,25 @@
 import { useState } from 'react';
 import { Check, Database, FileDown, X } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfirmResetButton from './ConfirmResetButton';
+import { ConfirmModal } from '../../components/Modal';
+import { DemoDisabled } from '../../components/DemoDisabled';
 import NumberInput from '../../components/NumberInput';
 import { useCulvertActive } from '../../hooks/useCulvertSettings';
 import AddressSelect from '../../components/AddressSelect';
 import { exportOpml, downloadBackup } from '../../api/settings';
+import { clearListening } from '../../api/listening';
 import { getErrorMessage } from '../../api/client';
 import { useTransientState } from '../../hooks/useTransientState';
 import { BYTES_PER_MB, formatStorage } from './settingsUtils';
 import ConfigurationTransferSection from './ConfigurationTransferSection';
-import { btnBase, btnSecondary } from '../../components/buttonStyles';
+import { btnBase, btnDestructiveOutline, btnLg, btnSecondary } from '../../components/buttonStyles';
 import { labelBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 import { useIsMacApp } from '../../hooks/useIsMacApp';
+import { plural } from '../../utils/format';
 
 
 type ActionStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -35,12 +40,27 @@ function DataManagementSection({
   onMaxRssBytesChange,
 }: DataManagementSectionProps) {
   const isMacApp = useIsMacApp();
+  const queryClient = useQueryClient();
   // 'loading' is set with ms=null (persists until the request settles);
   // 'success' auto-resets after the 3s default, 'error' after 5s.
   const [opmlStatus, setOpmlStatus] = useTransientState<ActionStatus>('idle', 3000);
   const [opmlError, setOpmlError] = useState('');
   const [backupStatus, setBackupStatus] = useTransientState<ActionStatus>('idle', 3000);
   const [backupError, setBackupError] = useState('');
+  const [confirmClearListening, setConfirmClearListening] = useState(false);
+  const [clearListeningResult, setClearListeningResult] = useState<number | null>(null);
+  const [clearListeningError, setClearListeningError] = useState<string | null>(null);
+
+  const clearListeningMutation = useMutation({
+    mutationFn: () => clearListening(),
+    onMutate: () => setClearListeningError(null),
+    onSuccess: ({ cleared }) => {
+      setClearListeningResult(cleared);
+      setConfirmClearListening(false);
+      queryClient.invalidateQueries({ queryKey: ['episode'] });
+    },
+    onError: (err) => setClearListeningError(getErrorMessage(err, 'Could not clear listening progress.')),
+  });
 
   // The address choice exists only while Culvert is active; it applies to the modified export.
   const culvertActive = useCulvertActive();
@@ -79,7 +99,7 @@ function DataManagementSection({
   const renderStatusIndicator = (status: ActionStatus, error: string) => {
     if (status === 'loading') {
       return (
-        <div className="flex items-center gap-2 mt-3">
+        <div role="status" className="flex items-center gap-2 mt-3">
           <LoadingSpinner inline className="w-4 h-4" />
           <span className="text-xs text-muted-foreground">Processing...</span>
         </div>
@@ -87,15 +107,15 @@ function DataManagementSection({
     }
     if (status === 'success') {
       return (
-        <div className="flex items-center gap-2 mt-3">
+        <div role="status" className="flex items-center gap-2 mt-3">
           <Check className="w-4 h-4 text-success" aria-hidden="true" />
-          <span className="text-xs text-success">Downloaded successfully</span>
+          <span className="text-xs text-success">Downloaded.</span>
         </div>
       );
     }
     if (status === 'error' && error) {
       return (
-        <div className="flex items-center gap-2 mt-3">
+        <div role="alert" className="flex items-center gap-2 mt-3">
           <X className="w-4 h-4 text-destructive" aria-hidden="true" />
           <span className="text-xs text-destructive">{error}</span>
         </div>
@@ -157,24 +177,26 @@ function DataManagementSection({
             </div>
           </div>
           <button
+            type="button"
             onClick={() => handleDownloadBackup(true)}
             disabled={backupStatus === 'loading'}
             className={`${btnBase} ${btnSecondary} mt-auto w-full`}
           >
             {backupStatus === 'loading' ? 'Preparing...' : 'Download encrypted backup'}
           </button>
-          <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3">
-            <p className="text-xs text-warning">
+          <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3">
+            <p className="text-xs text-warning-on-tint">
               This downloads the full database without file encryption. Protect the downloaded file.
             </p>
             <div className="mt-2">
               <ConfirmResetButton
                 label="Download plaintext"
                 ariaLabel="Download plaintext database backup"
+                confirmHint="This downloads the full database without file encryption, including configured credentials and private feed URLs. Protect the downloaded file."
+                busyLabel="Preparing..."
                 disabled={backupStatus === 'loading'}
                 onConfirm={() => handleDownloadBackup(false)}
                 size="compact"
-                className="min-h-[44px]"
               />
             </div>
           </div>
@@ -211,18 +233,48 @@ function DataManagementSection({
         </p>
       </div>
 
-      <div className="mt-4 pt-4 border-t border-border">
+      <div className="mt-4 pt-4 border-t border-border flex flex-wrap items-center gap-3">
         <ConfirmResetButton
           label="Reset all episodes"
+          confirmHint="Deletes all downloaded and processed episode audio and resets episodes to Discovered. Feed settings and history are kept."
           isPending={resetIsPending}
           onConfirm={onResetEpisodes}
         />
+        <DemoDisabled>
+          <button
+            type="button"
+            onClick={() => { setClearListeningError(null); setConfirmClearListening(true); }}
+            disabled={clearListeningMutation.isPending}
+            className={`${btnLg} ${btnDestructiveOutline}`}
+          >
+            {clearListeningMutation.isPending ? 'Clearing...' : 'Clear listening progress'}
+          </button>
+        </DemoDisabled>
         {resetData && (
-          <span className="ml-3 text-sm text-muted-foreground">
-            Reset {resetData.episodesRemoved} episodes, freed {formatStorage(resetData.spaceFreedMb ?? 0)}
+          <span role="status" className="text-sm text-muted-foreground">
+            Reset {plural(resetData.episodesRemoved, 'episode')}, freed {formatStorage(resetData.spaceFreedMb ?? 0)}.
+          </span>
+        )}
+        {clearListeningResult !== null && (
+          <span role="status" className="text-sm text-muted-foreground">
+            Cleared {clearListeningResult === 1 ? '1 listening entry' : `${clearListeningResult} listening entries`}.
           </span>
         )}
       </div>
+
+      {confirmClearListening && (
+        <ConfirmModal
+          title="Clear listening progress?"
+          confirmLabel="Clear listening progress"
+          busyLabel="Clearing..."
+          pending={clearListeningMutation.isPending}
+          onCancel={() => { setConfirmClearListening(false); setClearListeningError(null); }}
+          onConfirm={() => clearListeningMutation.mutate()}
+        >
+          <p>Clears all stored playback positions, Up next items, statistics, and synced app data. Connected apps learn of this on their next sync.</p>
+          {clearListeningError && <p role="alert" className="text-sm text-destructive">{clearListeningError}</p>}
+        </ConfirmModal>
+      )}
     </CollapsibleSection>
   );
 }

@@ -3,7 +3,7 @@ import { ApiError, getErrorMessage } from '../../api/client';
 import NumberInput, { parseInteger } from '../../components/NumberInput';
 import { inputBase, labelBase } from '../../components/fieldStyles';
 
-export const callout = 'rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning';
+export const callout = 'rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint';
 
 export function syncErrorText(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) return 'A sync is already running.';

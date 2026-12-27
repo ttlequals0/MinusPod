@@ -318,4 +318,66 @@ describe('EpisodePlayer', () => {
     expect(badge.textContent).toContain('6m 20s of ads removed');
     expect(badge.getAttribute('title')).toBe('Cut from 30:00 original audio');
   });
+
+  it('shows listening resume status with Start over and stale cut notice', async () => {
+    const { container } = render(
+      <EpisodePlayer
+        src="/a.mp3"
+        listening={{
+          slug: 'example-podcast',
+          episodeId: 'ep-1',
+          stored: {
+            slug: 'example-podcast',
+            episodeId: 'ep-1',
+            positionSeconds: 120,
+            durationSeconds: 300,
+            played: false,
+            processedVersion: 1,
+            currentProcessedVersion: 2,
+            stale: true,
+            changedAt: 100,
+            deviceId: 'other',
+            deleted: false,
+          },
+        }}
+      />,
+    );
+    const audio = ready(container, 0);
+    Object.defineProperty(audio, 'readyState', { configurable: true, get: () => 1 });
+    fireEvent.loadedMetadata(audio);
+    expect(await screen.findByText('Resumed at 2:00 from an earlier cut.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(audio.currentTime).toBe(0);
+    expect(screen.queryByText(/Resumed at/)).toBeNull();
+  });
+
+  it('shows a quiet Played badge when synced listening marks the episode played', async () => {
+    const { container } = render(
+      <EpisodePlayer
+        src="/a.mp3"
+        listening={{
+          slug: 'example-podcast',
+          episodeId: 'ep-2',
+          stored: {
+            slug: 'example-podcast',
+            episodeId: 'ep-2',
+            positionSeconds: 300,
+            durationSeconds: 300,
+            played: true,
+            processedVersion: 1,
+            currentProcessedVersion: 1,
+            stale: false,
+            changedAt: 100,
+            deviceId: 'other',
+            deleted: false,
+          },
+        }}
+      />,
+    );
+    const audio = ready(container, 0);
+    Object.defineProperty(audio, 'readyState', { configurable: true, get: () => 1 });
+    fireEvent.loadedMetadata(audio);
+    expect(await screen.findByText('Played')).toBeTruthy();
+    expect(screen.queryByText(/Resumed at/)).toBeNull();
+  });
 });

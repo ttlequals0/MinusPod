@@ -199,8 +199,8 @@ describe('QueuePage', () => {
 
     await screen.findByRole('link', { name: 'Episode 0' });
     expect(screen.getByText('1 active run and 0 queued episodes.')).toBeDefined();
-    expect(screen.getByText('No queued episodes')).toBeDefined();
-    expect(screen.queryByText('No episodes processing or queued')).toBeNull();
+    expect(screen.getByText('No queued episodes.')).toBeDefined();
+    expect(screen.queryByText('No episodes processing or queued.')).toBeNull();
   });
 
   it('shows the Queue tab by default and switches to Episode review', async () => {

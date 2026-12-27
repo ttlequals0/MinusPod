@@ -201,7 +201,9 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
   }
 }
 
-.modal-backdrop { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+@layer components {
+  .modal-backdrop { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+}
 [role="dialog"][aria-modal="true"] { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
 [role="dialog"][data-split] { display: flex; flex-direction: column; overflow: hidden; }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }

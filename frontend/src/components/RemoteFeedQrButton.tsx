@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Modal, dialogFooterBtn } from './Modal';
@@ -15,8 +15,6 @@ const PLATFORMS: { id: PhonePlatform; label: string; Mark: typeof AppleMark }[] 
   { id: 'ios', label: 'iPhone or iPad', Mark: AppleMark },
   { id: 'android', label: 'Android', Mark: AndroidMark },
 ];
-
-const TITLE_ID = 'remote-feed-qr-title';
 
 interface DialogProps {
   feedTitle: string;
@@ -45,6 +43,7 @@ function QrImage({ value, title }: { value: string; title: string }) {
 
 // The feed key is in the link, so the code is drawn in the browser and the link goes nowhere else.
 export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onClose }: DialogProps) {
+  const titleId = useId();
   const [platform, setPlatform] = useState<PhonePlatform | null>(null);
   const current = PLATFORMS.find((p) => p.id === platform);
   const other = PLATFORMS[current === PLATFORMS[0] ? 1 : 0];
@@ -56,11 +55,11 @@ export function RemoteFeedQrDialog({ feedTitle, remoteUrl, addPage = false, onCl
     <Modal
       onClose={onClose}
       closeOnBackdrop
-      ariaLabelledBy={TITLE_ID}
-      panelClassName="w-full max-w-sm max-h-[90vh] flex flex-col text-card-foreground"
+      ariaLabelledBy={titleId}
+      panelClassName="w-full max-w-sm flex flex-col text-card-foreground"
       header={(
         <div className="min-w-0">
-          <h2 id={TITLE_ID} className="text-lg font-semibold">Add to your phone</h2>
+          <h2 id={titleId} className="text-lg font-semibold">Add to your phone</h2>
           <p className="text-sm text-muted-foreground truncate" title={feedTitle}>{feedTitle}</p>
         </div>
       )}

@@ -602,6 +602,7 @@ function EpisodeDetail() {
     // button enabled and the click is refused; showing the 409 stops it just
     // flickering with nothing to explain it (#707).
     onError: async (error) => {
+      setStreamPlayPending(false);
       setCorrectionError(getErrorMessage(error, 'Could not start reprocessing.'));
       applyEpisodeJobState(queryClient, slug!, [episodeId!], jobStateFromError(error));
       await Promise.all([
@@ -629,6 +630,7 @@ function EpisodeDetail() {
     // The chained recut after a correction reaches this with no disabled
     // button in front of it, so a refusal has to say so rather than vanish.
     if (reprocessBlockedReason) {
+      setStreamPlayPending(false);
       setCorrectionError(reprocessBlockedReason);
       return;
     }
@@ -1306,7 +1308,12 @@ function EpisodeDetail() {
     ...(showVttDownload ? ['VTT'] : []),
     ...(showChaptersDownload ? ['chapters'] : []),
   ];
-  const downloadLabel = downloadKinds.length > 1 ? `Download (${downloadKinds.join(', ')})` : 'Download';
+  const downloadFullLabel = downloadKinds.length > 1 ? `Download (${downloadKinds.join(', ')})` : 'Download';
+  const downloadLabel = downloadKinds.length > 1 ? (
+    <>
+      Download<span className="hidden sm:inline"> ({downloadKinds.join(', ')})</span>
+    </>
+  ) : 'Download';
 
   // Detected-Ads header row 2: pass counts and time saved.
   const showPassCounts = episode.adsRemovedFirstPass !== undefined
@@ -1403,7 +1410,7 @@ function EpisodeDetail() {
       )}
 
       {correctionError && (
-        <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm flex items-center justify-between gap-3">
+        <div role="alert" className="mb-4 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive-on-tint text-sm flex items-center justify-between gap-3">
           <span>{correctionError}</span>
           <CloseButton onClick={() => setCorrectionError(null)} label="Dismiss" className="shrink-0" />
         </div>
@@ -1563,6 +1570,7 @@ function EpisodeDetail() {
                 <DemoDisabled title={DEMO_AUDIO_TOOLTIP}>
                   <DropdownMenu
                     triggerLabel={downloadLabel}
+                    ariaLabel={downloadFullLabel}
                     triggerClassName={`${btnBase} ${btnSecondary} shrink-0`}
                     chevronClassName="w-3 h-3"
                     title="Download files"
@@ -1656,7 +1664,7 @@ function EpisodeDetail() {
 
         {failureReason && (
           <div className="mt-4 pt-4">
-            <div className="p-4 rounded-lg bg-destructive/10 text-destructive text-sm">
+            <div role="alert" className="p-4 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive-on-tint text-sm">
               <p className="font-medium mb-1">
                 {episode.status === 'permanently_failed'
                   ? 'Processing failed permanently'
@@ -1669,7 +1677,7 @@ function EpisodeDetail() {
 
         {episode.partialDetection && (
           <div className="mt-4 pt-4">
-            <div className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
               <span>
                 AI detection failed. Ads were removed using pattern and cross-fetch evidence only, so some may remain.
               </span>
@@ -1678,7 +1686,7 @@ function EpisodeDetail() {
                   type="button"
                   onClick={() => handleReprocess('llm')}
                   disabled={reprocessBlocked}
-                  className={`${btnBase} ${btnSecondary} shrink-0`}
+                  className={`${btnBase} ${btnSecondary} self-start sm:self-auto shrink-0`}
                 >
                   Re-detect ads
                 </button>
@@ -1689,7 +1697,7 @@ function EpisodeDetail() {
 
         {coverageGaps.length > 0 && (
           <div className="mt-4 pt-4">
-            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
               {coverageGaps.join(' and ')}; that part of the episode was not examined for ads.
             </div>
           </div>
@@ -1700,7 +1708,7 @@ function EpisodeDetail() {
             <div
               role="status"
               aria-live="polite"
-              className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning"
+              className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint"
             >
               The requested thinking setting was not accepted for {formatList(thinkingNoticePasses)}. This run used provider defaults.
             </div>
@@ -1747,13 +1755,13 @@ function EpisodeDetail() {
               {streamStarting
                 ? 'Starting the stream. Playback begins automatically.'
                 : streamWaiting
-                ? 'Waiting for the stream to resume'
+                ? 'Waiting for the stream to resume.'
                 : streamState === 'done' || streamState === 'paused'
                 ? 'Stream finished. The player switches to the published episode when it is ready.'
                 : liveStream
                 ? <>Streaming while processing: {liveStream.outputSeconds != null
                     ? formatTimestamp(liveStream.outputSeconds)
-                    : '0s'} of {liveStream.duration != null
+                    : '0:00'} of {liveStream.duration != null
                     ? formatTimestamp(liveStream.duration)
                     : '?'} ready.</>
                 : streamAudioUrl
@@ -1763,7 +1771,7 @@ function EpisodeDetail() {
           </div>
         )}
 
-        {episode.status !== 'completed' && !episode.processedAt
+        {!streamPlayerEnabled && episode.status !== 'completed' && !episode.processedAt
           && feed?.feedType === 'local' && episode.hasOriginalAudio && (
           <div className="mt-4 pt-4">
             <EpisodePlayer src={markerAudioUrl} />
