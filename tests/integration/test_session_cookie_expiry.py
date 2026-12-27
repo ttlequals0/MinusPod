@@ -1,5 +1,6 @@
 from tests.app_bootstrap import bootstrap
 _test_data_dir = bootstrap('session_expiry_test_', secret_key='expiry-test-secret')
+import time
 import pytest
 from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
@@ -330,3 +331,48 @@ def test_expired_session_stream_fails_at_connect(client, db, clock):
     clock[0] += 24 * 3600 + 1
     response = client.get('/api/v1/status/stream', buffered=False)
     assert b'event: auth-failed' in next(iter(response.response))
+
+
+def _make_signed_session_cookie(monkeypatch, db, signed_at_sec, last_used_sec=None):
+    import itsdangerous.timed
+    serializer = app.session_interface.get_signing_serializer(app)
+    payload = {
+        '_permanent': True,
+        'authenticated': True,
+        'auth_generation': auth_state.current_generation(db),
+        'auth_remembered': True,
+        'auth_last_used': signed_at_sec if last_used_sec is None else last_used_sec,
+    }
+    with monkeypatch.context() as m:
+        m.setattr(itsdangerous.timed.TimestampSigner, 'get_timestamp', lambda self: int(signed_at_sec))
+        return serializer.dumps(payload)
+
+
+def test_cookie_signed_slightly_in_future_stays_authenticated(client, db, monkeypatch):
+    now = time.time()
+    cookie = _make_signed_session_cookie(monkeypatch, db, now + 10)
+    client.set_cookie('session', cookie)
+    resp = client.get('/api/v1/auth/status')
+    assert resp.status_code == 200
+    assert resp.get_json()['authenticated'] is True
+
+
+def test_cookie_signed_far_in_future_is_rejected(client, db, monkeypatch):
+    now = time.time()
+    cookie = _make_signed_session_cookie(
+        monkeypatch, db, now + auth_state.CLOCK_SKEW_SECONDS + 5, last_used_sec=now,
+    )
+    client.set_cookie('session', cookie)
+    resp = client.get('/api/v1/auth/status')
+    assert resp.status_code == 200
+    assert resp.get_json()['authenticated'] is False
+
+
+def test_cookie_signed_past_max_age_is_rejected(client, db, monkeypatch):
+    now = time.time()
+    max_age = int(app.permanent_session_lifetime.total_seconds())
+    cookie = _make_signed_session_cookie(monkeypatch, db, now - max_age - 5, last_used_sec=now)
+    client.set_cookie('session', cookie)
+    resp = client.get('/api/v1/auth/status')
+    assert resp.status_code == 200
+    assert resp.get_json()['authenticated'] is False
