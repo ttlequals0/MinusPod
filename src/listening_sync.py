@@ -226,28 +226,36 @@ def correct_time(changed_at: int, offset: int, now_ms: int) -> int:
     return max(0, min(changed_at + offset, now_ms))
 
 
-def fit_items(db, conn, items: list[dict]) -> tuple[list[dict], list[int]]:
-    """Split items into those that fit the item quotas and the indexes of those that do not; a change to a stored key that adds nothing always fits."""
-    if not items:
+def fit_items(db, conn, rows: list[dict]) -> tuple[list[dict], list[int]]:
+    """Check the writes that rows would make against the item quotas.
+
+    Returns the rows to write and the indexes of those refused. Rows that lose to a stored or newer row write
+    nothing and count for nothing. A write that adds no key and no bytes always fits.
+    """
+    if not rows:
         return [], []
-    rows, size, total = db.listening_item_totals(conn)
-    stored = db.listening_stored_items(conn, list(dict.fromkeys((item['kind'], item['id']) for item in items)))
+    held_rows, held_bytes, held_total = db.listening_item_totals(conn)
+    position = {id(row): index for index, row in enumerate(rows)}
+    steps = []
+    for row, old in db.listening_plan_items(conn, rows):
+        new = None if row['value'] is None else len(row['value'].encode())
+        was = None if old is None else old[2]
+        steps.append((row, (new is not None) - (was is not None), (new or 0) - (was or 0), old is None))
+    after = (held_rows + sum(s[1] for s in steps), held_bytes + sum(s[2] for s in steps),
+             held_total + sum(s[3] for s in steps))
+    if not any(now > limit and now > before for now, limit, before in zip(
+            after, (MAX_ITEM_ROWS, MAX_ITEM_BYTES, MAX_ITEM_TOTAL_ROWS), (held_rows, held_bytes, held_total), strict=True)):
+        return [step[0] for step in steps], []
     fit, rejected = [], []
-    for index, item in enumerate(items):
-        key = (item['kind'], item['id'])
-        old = stored.get(key)
-        new = None if item['value'] is None else len(item['value'].encode())
-        more_rows = (new is not None) - (old is not None)
-        more_bytes = (new or 0) - (old or 0)
-        more_total = key not in stored
-        if ((more_rows > 0 and rows + more_rows > MAX_ITEM_ROWS) or (more_bytes > 0 and size + more_bytes > MAX_ITEM_BYTES)
-                or (more_total and total + 1 > MAX_ITEM_TOTAL_ROWS)):
-            rejected.append(index)
+    rows_now, bytes_now, total_now = held_rows, held_bytes, held_total
+    for row, more_rows, more_bytes, new_key in sorted(steps, key=lambda s: not (s[1] < 0 or s[2] < 0)):  # entries that free space go first
+        if ((more_rows > 0 and rows_now + more_rows > MAX_ITEM_ROWS) or (more_bytes > 0 and bytes_now + more_bytes > MAX_ITEM_BYTES)
+                or (new_key and total_now + 1 > MAX_ITEM_TOTAL_ROWS)):
+            rejected.append(position[id(row)])
             continue
-        rows, size, total = rows + more_rows, size + more_bytes, total + more_total
-        stored[key] = new
-        fit.append(item)
-    return fit, rejected
+        rows_now, bytes_now, total_now = rows_now + more_rows, bytes_now + more_bytes, total_now + new_key
+        fit.append(row)
+    return fit, sorted(rejected)
 
 
 def fit_statistics(db, conn, days: list[dict]) -> tuple[list[dict], list[int]]:
@@ -286,7 +294,9 @@ def sync(db, req: dict, now_ms: int) -> dict:
         stats, shared = req['statistics'], req['items']
         if stats is not None and fit_statistics(db, conn, stats['days'])[1]:
             raise QuotaError('The statistics store is full')
-        if shared is not None and fit_items(db, conn, shared['items'])[1]:
+        shared_rows = [] if shared is None else [
+            {**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id} for entry in shared['items']]
+        if shared is not None and fit_items(db, conn, shared_rows)[1]:
             raise QuotaError('The shared item store is full')
         rows = [progress_row(item, podcast_id, device_id=device_id, changed_at=corrected(item['changedAt']),
                              processed_version=current if item['processedVersion'] is None else item['processedVersion'])
@@ -300,9 +310,7 @@ def sync(db, req: dict, now_ms: int) -> dict:
         if stats is not None:
             db.listening_apply_statistics(conn, stats['days'])
         if shared is not None:
-            db.listening_apply_items(conn, [
-                {**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id}
-                for entry in shared['items']])
+            db.listening_apply_items(conn, shared_rows)
         top = db.listening_seq(conn)
         since = req['since'] if req['since'] <= top else 0
         if not req['pull']:

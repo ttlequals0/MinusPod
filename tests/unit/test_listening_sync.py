@@ -850,3 +850,53 @@ def test_item_total_row_quota_counts_tombstones_and_refuses_only_new_keys(db, mo
     sync(db, items=batch(0, shared(ident='a', value=2, at=NOW + 1), shared(ident='b', value=5, at=NOW + 1)))
     sync(db, items=batch(0, shared(ident='a', value=None, at=NOW + 2), shared(ident='b', value=None, at=NOW + 2)))
     assert plain_row_count(db, 'listening_items') == 2
+
+
+def stored_item(db, ident):
+    row = db.get_connection().execute('SELECT value, changed_at FROM listening_items WHERE id = ?', (ident,)).fetchone()
+    return None if row is None else (row['value'], row['changed_at'])
+
+
+@pytest.mark.parametrize('losing', [None, 1])
+def test_a_losing_shrink_or_delete_earns_no_credit_for_new_keys(db, monkeypatch, losing):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 120)
+    sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value='x' * 100, at=NOW + 10)))
+    before = stored_item(db, 'a')
+    with pytest.raises(listening_sync.QuotaError):
+        sync(db, now=NOW + 100, client_time=NOW + 100, progress=[item(0)], items=batch(0, shared(ident='a', value=losing, at=NOW),
+                                                 shared(ident='b', value='y' * 60)))
+    assert stored_item(db, 'a') == before and stored_item(db, 'b') is None
+    assert plain_row_count(db, 'listening_progress') == 0
+
+
+def test_only_the_winner_of_duplicate_keys_in_a_request_counts(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 120)
+    sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value='x' * 100, at=NOW + 10)))
+    with pytest.raises(listening_sync.QuotaError):
+        sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value=None, at=NOW), shared(ident='a', value=None, at=NOW + 5),
+                             shared(ident='b', value='y' * 60)))
+    sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value='x' * 100, at=NOW), shared(ident='a', value=None, at=NOW + 20),
+                         shared(ident='b', value='y' * 60)))
+    assert stored_item(db, 'a')[0] is None and stored_item(db, 'b') is not None
+
+
+def test_duplicates_of_a_new_key_count_once(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 60)
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
+    sync(db, items=batch(0, shared(ident='a', value='x' * 40, at=NOW), shared(ident='a', value='z' * 40, at=NOW + 1),
+                         shared(ident='a', value='w' * 10, at=NOW + 2)))
+    assert stored_item(db, 'a')[0] == json.dumps('w' * 10)
+
+
+def test_a_winning_tombstone_frees_its_bytes_and_row_for_a_new_key(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 120)
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
+    sync(db, items=batch(0, shared(ident='a', value='x' * 100)))
+    sync(db, items=batch(0, shared(ident='b', value='y' * 100), shared(ident='a', value=None, at=NOW + 1)))
+    assert stored_item(db, 'a')[0] is None and stored_item(db, 'b') is not None
+
+
+def test_statistics_duplicates_of_a_new_day_count_once(db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
+    sync(db, statistics=stats(0, day(listened=1), day(listened=5)))
+    assert plain_row_count(db, 'listening_statistics') == 1

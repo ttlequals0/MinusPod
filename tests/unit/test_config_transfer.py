@@ -1892,3 +1892,21 @@ def test_import_of_an_export_with_omitted_blocks_warns_once_and_keeps_the_target
     assert result['warnings'] == preview['warnings']
     assert conn.execute('SELECT COUNT(*) FROM listening_items').fetchone()[0] == 1
     assert conn.execute('SELECT COUNT(*) FROM listening_statistics').fetchone()[0] == 1
+
+
+def test_listening_import_gives_a_losing_entry_no_credit(temp_db, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
+    _listening_db(temp_db)
+    temp_db.get_connection().execute(
+        "INSERT INTO listening_items (kind, id, value, changed_at, device_id, seq) VALUES ('star', 'a', '1', 10, 'p', 1)")
+    temp_db.get_connection().commit()
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening']['items'] = [
+        {'kind': 'star', 'id': 'a', 'value': None, 'changedAt': 5, 'deviceId': 'p'},
+        {'kind': 'star', 'id': 'b', 'value': 2, 'changedAt': 5, 'deviceId': 'p'}]
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == ['listening.items[1]']
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    stored = temp_db.get_connection().execute('SELECT id, value FROM listening_items').fetchall()
+    assert [(r['id'], r['value']) for r in stored] == [('a', '1')]

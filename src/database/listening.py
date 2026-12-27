@@ -98,16 +98,32 @@ class ListeningMixin:
         return conn.execute("SELECT COUNT(*) FROM listening_statistics").fetchone()[0]
 
     @staticmethod
-    def listening_stored_items(conn, keys: list[tuple[str, str]]) -> dict[tuple[str, str], int]:
-        """Map (kind, id) to the stored value's byte size (None for a tombstone) for the stored items among keys."""
+    def listening_stored_items(conn, keys: list[tuple[str, str]], values: bool = False) -> dict[tuple[str, str], tuple]:
+        """Map (kind, id) to (changed_at, device_id, value bytes or None for a tombstone, value text if asked)."""
         stored = {}
         for chunk in _chunks(keys):
             rows = conn.execute(
-                "SELECT kind, id, length(CAST(value AS BLOB)) FROM listening_items "  # noqa: S608
-                f"WHERE (kind, id) IN (VALUES {_pairs_sql(len(chunk))})",
+                f"SELECT kind, id, changed_at, device_id, length(CAST(value AS BLOB)){', value' if values else ''} "  # noqa: S608
+                f"FROM listening_items WHERE (kind, id) IN (VALUES {_pairs_sql(len(chunk))})",
                 list(chain.from_iterable(chunk)))
-            stored.update({(r[0], r[1]): r[2] for r in rows})
+            stored.update({(r[0], r[1]): tuple(r[2:]) for r in rows})
         return stored
+
+    def listening_plan_items(self, conn, rows: list[dict]) -> list[tuple[dict, tuple | None]]:
+        """The (row, stored) pairs that a write of these rows would change; stored is None for a new key."""
+        best = _newest_per_key(rows, lambda row: (row['kind'], row['id']), 'changedAt', 'deviceId')
+        stored = self.listening_stored_items(conn, list(best))
+        plan, ties = [], []
+        for key, row in best.items():
+            old = stored.get(key)
+            if old is None or (row['changedAt'], row['deviceId']) > old[:2]:
+                plan.append((row, old))
+            elif (row['changedAt'], row['deviceId']) == old[:2]:
+                ties.append((key, row, old))
+        if ties:  # the same change again is not a write
+            texts = self.listening_stored_items(conn, [key for key, _, _ in ties], values=True)
+            plan += [(row, old) for key, row, old in ties if texts[key][3] != row['value']]
+        return plan
 
     @staticmethod
     def listening_stored_statistics(conn, keys: list[tuple[str, str, str]]) -> set[tuple[str, str, str]]:
@@ -162,18 +178,16 @@ class ListeningMixin:
 
     def listening_apply_items(self, conn, rows: list[dict]) -> None:
         """Store each item that is newest by (changed_at, device_id); value is JSON text, None is a tombstone."""
-        best = _newest_per_key(rows, lambda row: (row['kind'], row['id']), 'changedAt', 'deviceId')
-        if not best:
+        plan = self.listening_plan_items(conn, rows)
+        if not plan:
             return
-        base = self._listening_next_seq(conn, len(best))
+        base = self._listening_next_seq(conn, len(plan))
         conn.executemany(
             "INSERT INTO listening_items (kind, id, value, changed_at, device_id, seq) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(kind, id) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at, "
-            "device_id = excluded.device_id, seq = excluded.seq "
-            "WHERE (excluded.changed_at, excluded.device_id) > (changed_at, device_id) "
-            "OR ((excluded.changed_at, excluded.device_id) = (changed_at, device_id) AND excluded.value IS NOT value)",
+            "device_id = excluded.device_id, seq = excluded.seq",
             [(r['kind'], r['id'], r['value'], r['changedAt'], r['deviceId'], base + number)
-             for number, r in enumerate(best.values(), 1)])
+             for number, (r, _) in enumerate(plan, 1)])
 
     def listening_items_page(self, conn, cursor: int, device_id: str, own_floor: int, limit: int, max_bytes: int) -> dict:
         """Items with seq past the cursor, stopping at limit entries or max_bytes of encoded values."""
