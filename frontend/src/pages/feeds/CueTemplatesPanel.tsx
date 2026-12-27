@@ -1,6 +1,6 @@
 import { Modal, dialogFooterBtn } from '../../components/Modal';
 import { DEMO_AUDIO_TOOLTIP, DEMO_DOWNLOAD_TOOLTIP } from '../../demo/copy';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, Plus, Square } from 'lucide-react';
 import StatTile from '../../components/StatTile';
@@ -12,7 +12,8 @@ import CueCrossEpisodeScanModal from '../../components/CueCrossEpisodeScanModal'
 import { ghostBtn, primaryBtn } from '../../components/cueScanStyles';
 import { btnDestructive, btnOutline, btnPrimary } from '../../components/buttonStyles';
 import { rowActionBtn, rowActionFieldSize } from '../../components/rowActionStyles';
-import { cardTitle, subHeading } from '../../components/pageStyles';
+import { cardTitle, subCard, subHeading } from '../../components/pageStyles';
+import QueryError from '../../components/QueryError';
 import { ConfirmModal } from '../../components/Modal';
 import {
   CUE_TYPE_OPTIONS,
@@ -83,6 +84,7 @@ function CueTemplatesPanel({ slug }: Props) {
   const thresholdCancelledRef = useRef(false);
   // Template whose optimize-window panel is expanded (one at a time).
   const [optimizeId, setOptimizeId] = useState<number | null>(null);
+  const promoteTitleId = useId();
 
   const togglePlay = (t: CueTemplate) => {
     const audio = audioRef.current;
@@ -300,7 +302,7 @@ function CueTemplatesPanel({ slug }: Props) {
       const onNetwork = feeds.filter((f) => (f.networkIdOverride || f.networkId) === networkId);
       setPromoteState({ template, feeds: onNetwork });
     } catch (e) {
-      setActionError(getErrorMessage(e, 'Could not load network feeds'));
+      setActionError(getErrorMessage(e, 'Could not load network feeds.'));
     }
   };
 
@@ -370,7 +372,7 @@ function CueTemplatesPanel({ slug }: Props) {
       setPickerOpen(false);
       setOpenModal({ episodeId: ep.id, episodeTitle: ep.title, duration: ep.duration ?? 0 });
     } catch (e) {
-      setActionError(getErrorMessage(e, 'Could not open this episode'));
+      setActionError(getErrorMessage(e, 'Could not open this episode.'));
     }
   };
 
@@ -426,25 +428,29 @@ function CueTemplatesPanel({ slug }: Props) {
           </button>
         </div>
 
-        {actionError && <p className="text-sm text-destructive mb-2">{actionError}</p>}
+        {actionError && !pickerOpen && <p role="alert" className="text-sm text-destructive mb-2">{actionError}</p>}
         {verifying && (
-          <p className="text-sm text-muted-foreground mb-2 flex items-center gap-2">
+          <p role="status" className="text-sm text-muted-foreground mb-2 flex items-center gap-2">
             <LoadingSpinner size="sm" inline /> Checking recent episodes...
           </p>
         )}
         {verifyState && !verifying && (
-          <p className={`text-sm mb-2 ${verifyState.matched > 0 ? 'text-success' : 'text-warning'}`}>
+          <p role="status" className={`text-sm mb-2 ${verifyState.matched > 0 ? 'text-success' : 'text-warning'}`}>
             Cue "{verifyState.label}" matched {verifyState.matched} of {verifyState.checked} recent
             episode{verifyState.checked === 1 ? '' : 's'}.
-            {verifyState.matched === 0 ? ' No matches yet - it may not recur, or the bracket is loose.' : ''}
+            {verifyState.matched === 0 ? ' No matches yet. It may not recur, or the bracket is loose.' : ''}
           </p>
         )}
         {templatesQuery.isLoading && <LoadingSpinner size="sm" className="my-2" />}
         {templatesQuery.error && (
-          <p className="text-sm text-destructive">Could not load cue templates.</p>
+          <QueryError
+            title="Could not load cue templates."
+            onRetry={() => templatesQuery.refetch()}
+            retrying={templatesQuery.isFetching}
+          />
         )}
 
-        {!templatesQuery.isLoading && templates.length === 0 && (
+        {!templatesQuery.isLoading && !templatesQuery.error && templates.length === 0 && (
           <p className="text-sm text-muted-foreground">
             No cues yet. Mark one to start.
           </p>
@@ -701,7 +707,12 @@ function CueTemplatesPanel({ slug }: Props) {
       </TabPanelCard>
 
       {pickerOpen && (
-        <EpisodePicker slug={slug} onClose={() => setPickerOpen(false)} onPick={handlePickEpisode} />
+        <EpisodePicker
+          slug={slug}
+          error={actionError}
+          onClose={() => { setActionError(null); setPickerOpen(false); }}
+          onPick={handlePickEpisode}
+        />
       )}
 
       {openModal && (
@@ -737,10 +748,10 @@ function CueTemplatesPanel({ slug }: Props) {
       {promoteState && (
         <Modal
           onClose={() => setPromoteState(null)}
-          ariaLabel="Promote cue to network"
+          ariaLabelledBy={promoteTitleId}
           panelClassName="text-foreground w-full max-w-md"
           header={(
-            <h3 className={cardTitle}>Promote to network</h3>
+            <h2 id={promoteTitleId} className={cardTitle}>Promote to network</h2>
           )}
           footer={(
             <>
@@ -774,11 +785,13 @@ function CueTemplatesPanel({ slug }: Props) {
 
 interface EpisodePickerProps {
   slug: string;
+  error?: string | null;
   onClose: () => void;
   onPick: (ep: Episode) => void;
 }
 
-function EpisodePicker({ slug, onClose, onPick }: EpisodePickerProps) {
+function EpisodePicker({ slug, error, onClose, onPick }: EpisodePickerProps) {
+  const titleId = useId();
   const [page, setPage] = useState(0);
 
   // Cues can only be marked on a processed episode whose original audio is
@@ -804,11 +817,11 @@ function EpisodePicker({ slug, onClose, onPick }: EpisodePickerProps) {
   return (
     <Modal
       onClose={onClose}
-      ariaLabel="Pick an episode"
-      panelClassName="text-foreground w-full max-w-2xl max-h-[85vh]"
+      ariaLabelledBy={titleId}
+      panelClassName="text-foreground w-full max-w-2xl"
       header={(
-        <div>
-          <h3 className={cardTitle}>Pick an episode</h3>
+        <div className="min-w-0">
+          <h2 id={titleId} className={cardTitle}>Pick an episode</h2>
           <p className="text-xs text-muted-foreground">
             Any episode with retained original audio. A cue applies to the whole feed.
           </p>
@@ -839,10 +852,19 @@ function EpisodePicker({ slug, onClose, onPick }: EpisodePickerProps) {
       ) : undefined}
     >
         <div>
+          {error && <p role="alert" className="px-3 pt-3 text-sm text-destructive">{error}</p>}
           {query.isLoading && <div className="p-4"><LoadingSpinner size="sm" /></div>}
-          {query.error && <p className="p-3 text-sm text-destructive">Could not load episodes.</p>}
-          {!query.isLoading && episodes.length === 0 && (
-            <p className="p-3 text-sm text-muted-foreground">No episodes match these filters.</p>
+          {query.error && (
+            <div className="p-3">
+              <QueryError
+                title="Could not load episodes."
+                onRetry={() => query.refetch()}
+                retrying={query.isFetching}
+              />
+            </div>
+          )}
+          {!query.isLoading && !query.error && episodes.length === 0 && (
+            <p className="p-3 text-sm text-muted-foreground">No episodes with retained original audio yet.</p>
           )}
           {episodes.length > 0 && (
             <ul className="divide-y divide-border">
@@ -878,6 +900,7 @@ interface CueScanModalProps {
 // run every enabled template against the episode and show peak score + match
 // times per template. No DB writes; pure diagnostic.
 function CueScanModal({ slug, onClose }: CueScanModalProps) {
+  const titleId = useId();
   const queryClient = useQueryClient();
   const [picking, setPicking] = useState(true);
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | null>(null);
@@ -925,7 +948,7 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
         }
         await new Promise((r) => setTimeout(r, 1000));
       }
-      setError('Threshold suggest timed out after 3 minutes');
+      setError('Threshold suggestion timed out after 3 minutes.');
     } catch (e) {
       setError(getErrorMessage(e, 'Could not suggest a threshold.'));
     } finally {
@@ -951,6 +974,7 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
   };
 
   const onPick = async (ep: Episode) => {
+    setError(null);
     try {
       const detail = await getEpisode(slug, ep.id);
       if (detail.hasOriginalAudio === false) {
@@ -966,17 +990,18 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
   };
 
   if (picking) {
-    return <EpisodePicker slug={slug} onClose={onClose} onPick={onPick} />;
+    return <EpisodePicker slug={slug} error={error} onClose={onClose} onPick={onPick} />;
   }
 
   return (
+    <>
     <Modal
       onClose={onClose}
-      ariaLabel="Cue scan"
-      panelClassName="text-foreground w-full max-w-3xl max-h-[90vh]"
+      ariaLabelledBy={titleId}
+      panelClassName="text-foreground w-full max-w-3xl"
       header={(
         <div className="min-w-0">
-          <h3 className={cardTitle}>Cue scan</h3>
+          <h2 id={titleId} className={cardTitle}>Cue scan</h2>
           <p className="text-xs text-muted-foreground truncate max-w-xl">{selectedEpisode?.title}</p>
         </div>
       )}
@@ -1008,7 +1033,7 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
                 if (!selectedEpisode) return;
                 const n = scoreOverride.trim() === '' ? undefined : Number(scoreOverride);
                 if (n !== undefined && (Number.isNaN(n) || n < 0 || n > CUE_SCORE_MAX)) {
-                  setError(`threshold must be between 0 and ${CUE_SCORE_MAX}`);
+                  setError(`Threshold must be between 0 and ${CUE_SCORE_MAX}.`);
                   return;
                 }
                 runScan(selectedEpisode, n);
@@ -1035,7 +1060,7 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
           </button>
         </div>
 
-        {error && <p className="text-sm text-destructive mb-3">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive mb-3">{error}</p>}
         {running && <LoadingSpinner size="sm" className="my-3" />}
 
         {suggestion?.suggestion && (() => {
@@ -1043,7 +1068,7 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
           const canApply = s.confidence !== 'low'
             && s.effectFloorWarning !== 'signal-below-floor';
           return (
-            <div className="mb-3 rounded-lg bg-muted/40 px-3 py-2 text-sm">
+            <div className={`${subCard} mb-3 px-3 py-2 text-sm`}>
               {s.suggested != null ? (
                 <p className="font-mono">
                   noise {s.noiseCeiling?.toFixed(3)} / signal {s.signalFloor?.toFixed(3)}
@@ -1066,17 +1091,19 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
                 </p>
               )}
               {s.suggested != null && (
-                <button
-                  type="button"
-                  className={`mt-2 ${ghostBtn}`}
-                  onClick={() => applySuggested(s.suggested as number)}
-                  disabled={!canApply}
-                >
-                  Apply to this feed
-                </button>
+                <DemoDisabled>
+                  <button
+                    type="button"
+                    className={`mt-2 ${ghostBtn}`}
+                    onClick={() => applySuggested(s.suggested as number)}
+                    disabled={!canApply}
+                  >
+                    Apply to this feed
+                  </button>
+                </DemoDisabled>
               )}
               {applied && (
-                <span className="ml-2 text-xs text-success">Saved as feed override</span>
+                <span role="status" className="ml-2 text-xs text-success">Saved as feed override.</span>
               )}
             </div>
           );
@@ -1130,20 +1157,21 @@ function CueScanModal({ slug, onClose }: CueScanModalProps) {
             </ul>
           </div>
         )}
-      {pendingThreshold !== null && (
-        <ConfirmModal
-          title="Apply the suggested threshold?"
-          confirmLabel="Apply threshold"
-          busyLabel="Applying..."
-          destructive={false}
-          onCancel={() => setPendingThreshold(null)}
-          onConfirm={() => doApplySuggested(pendingThreshold)}
-        >
-          <p>Sets this feed's cue match threshold to {pendingThreshold.toFixed(2)}. The global setting does not change.</p>
-        </ConfirmModal>
-      )}
       </div>
     </Modal>
+    {pendingThreshold !== null && (
+      <ConfirmModal
+        title="Apply the suggested threshold?"
+        confirmLabel="Apply threshold"
+        busyLabel="Applying..."
+        destructive={false}
+        onCancel={() => setPendingThreshold(null)}
+        onConfirm={() => doApplySuggested(pendingThreshold)}
+      >
+        <p>Sets this feed's cue match threshold to {pendingThreshold.toFixed(2)}. The global setting does not change.</p>
+      </ConfirmModal>
+    )}
+    </>
   );
 }
 

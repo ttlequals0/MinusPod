@@ -2,7 +2,7 @@ import CollapsibleSection from '../../components/CollapsibleSection';
 import NumberInput from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
 import ReplacementAudioField from './ReplacementAudioField';
-import { selectBase, labelBase } from '../../components/fieldStyles';
+import { selectBase, labelBase, underToggle } from '../../components/fieldStyles';
 
 interface AudioSectionProps {
   audioBitrate: string;
@@ -96,7 +96,7 @@ function AudioSection({
             />
             <span className="text-sm font-medium text-foreground">MP3 stream copy</span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground ml-14">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Tries compatible MP3 cuts; otherwise re-encodes.
           </p>
         </div>
@@ -110,7 +110,7 @@ function AudioSection({
             />
             <span className="text-sm font-medium text-foreground">Audio leveling (loudness normalization)</span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground ml-14">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Even out quiet and loud passages. A feed can override this on its Feed settings tab.
           </p>
         </div>
@@ -148,7 +148,7 @@ function AudioSection({
             />
             <span className="text-sm font-medium text-foreground">Replacement sound</span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground ml-14">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Insert a sound where audio is removed.
           </p>
         </div>

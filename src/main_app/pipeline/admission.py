@@ -7,6 +7,7 @@ from processing_schedule import schedule_state
 from config import (
     LANE_LIGHT,
     LANE_MAIN,
+    LANE_STREAM,
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_CUE_ONLY,
     CHAPTERS_MODE_OFF,
@@ -214,10 +215,11 @@ def admission_explanation(settings_db, slug: str, episode_id: str | None = None,
     if paused if paused is not None else is_processing_paused(settings_db):
         return {'blocked': True, 'phase': None, 'slot': None,
                 'reason': HOLD_REASON_PAUSED, 'resumesAt': None}
-    schedule = schedule if schedule is not None else schedule_state(settings_db)
-    if not schedule['open']:
-        return {'blocked': True, 'phase': None, 'slot': None,
-                'reason': HOLD_REASON_SCHEDULE, 'resumesAt': schedule['nextChangeAt']}
+    if (queue_row or {}).get('queue_lane') != LANE_STREAM:
+        schedule = schedule if schedule is not None else schedule_state(settings_db)
+        if not schedule['open']:
+            return {'blocked': True, 'phase': None, 'slot': None,
+                    'reason': HOLD_REASON_SCHEDULE, 'resumesAt': schedule['nextChangeAt']}
 
     def hold_for(provider_key, slot):
         if hold_cache is None:

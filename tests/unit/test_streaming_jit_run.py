@@ -130,11 +130,13 @@ def _settings(db, **overrides):
         db.set_setting(key, value)
 
 
-def _episode(original_bytes=b'source-audio', rss_duration=60.0):
+def _episode(original_bytes=b'source-audio', rss_duration=60.0, feed_type='local'):
     db = _db()
     storage = _storage()
-    db.create_podcast(SLUG, f'local://{SLUG}', feed_type='local')
-    db.upsert_episode(SLUG, EPISODE, original_url=f'local://{EPISODE}',
+    source_url = f'https://example.com/{SLUG}.xml' if feed_type == 'subscribed' else f'local://{SLUG}'
+    ep_url = f'https://example.com/{EPISODE}.mp3' if feed_type == 'subscribed' else f'local://{EPISODE}'
+    db.create_podcast(SLUG, source_url, feed_type=feed_type)
+    db.upsert_episode(SLUG, EPISODE, original_url=ep_url,
                       title='Episode', status='discovered')
     db.upsert_episode(SLUG, EPISODE, rss_duration=rss_duration)
     original = storage.get_original_path(SLUG, EPISODE)
@@ -605,13 +607,13 @@ def test_slices_read_the_partial_download_then_the_renamed_original():
     db = _db()
     storage = _storage()
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     part = original.with_suffix('.part.mp3')
     state = {}
     sources = []
 
-    def download(slug, eid, url, part_path, final_path, db, done, errors, abandoned=None):
+    def download(slug, eid, url, part_path, final_path, db, done, errors, abandoned=None, *args, **kwargs):
         Path(part_path).write_bytes(b'partial')
         state['done'] = done
 
@@ -729,11 +731,11 @@ def test_declared_size_ignores_the_size_of_a_partial_download():
     db = _db()
     storage = _storage()
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     seed_stream_run(db, SLUG, EPISODE, 'fetching', source_length=5_000_000, duration_seconds=60.0)
 
-    def download(slug, eid, url, part_path, final_path, db, done, errors, abandoned=None):
+    def download(slug, eid, url, part_path, final_path, db, done, errors, abandoned=None, *args, **kwargs):
         Path(part_path).write_bytes(bytes(6_000_000))
         done.set()
 
@@ -1217,7 +1219,7 @@ class _FakeDownload:
         self.errors = None
         self.abandoned = None
 
-    def start(self, slug, eid, url, part_path, final_path, db, done, errors, abandoned=None):
+    def start(self, slug, eid, url, part_path, final_path, db, done, errors, abandoned=None, *args, **kwargs):
         self.done, self.errors, self.abandoned = done, errors, abandoned
 
     def tick(self):
@@ -1244,7 +1246,7 @@ def _stream_without_original(steps, encode=None, ready=None):
     db = _db()
     storage = _storage()
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     fake = _FakeDownload(original, steps)
     _run(db, storage, encode=encode, listener=True, download=fake.start,
@@ -1284,7 +1286,7 @@ def test_the_first_chunk_is_emitted_before_the_download_finishes():
     db = _db()
     storage = _storage()
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     fake = _FakeDownload(original, steps)
     _run(db, storage, encode=encode, listener=True, download=fake.start,
@@ -1454,7 +1456,7 @@ def test_a_download_that_dies_after_the_first_chunk_drops_a_connection_that_has_
     steps = {1: _FakeDownload.write, 6: lambda d: d.fail('boom')}
 
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     fake = _FakeDownload(original, steps)
     real = streaming_jit._partial_audio_ready
@@ -1466,7 +1468,7 @@ def test_a_download_that_dies_after_the_first_chunk_drops_a_connection_that_has_
     assert manifest['state'] == 'error' and 'audio download failed: boom' in manifest['error']
     assert 'generatorcontextmanager' not in manifest['error'].lower()
     assert probes.calls
-    assert db.get_episode(SLUG, EPISODE)['status'] == 'streamed'
+    assert db.get_episode(SLUG, EPISODE)['status'] == 'discovered'
     assert db.has_open_queue_row(SLUG, EPISODE) and not db.has_open_queue_row(SLUG, EPISODE, lane='stream')
     assert _stream_outcome(_history_rows(db)[0]) == 'failed'
     assert not _stream_files(storage)
@@ -1492,7 +1494,7 @@ def _stalled_stream(steps, ready=None):
     db = _db()
     storage = _storage()
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     fake = _FakeDownload(original, steps)
     clock = _GiveUpClock(fake.tick)
@@ -1668,7 +1670,7 @@ def test_a_download_that_dies_while_a_chunk_is_cut_names_the_download_failure():
 
     storage = _storage()
     _settings(db)
-    original = _episode()
+    original = _episode(feed_type='subscribed')
     original.unlink()
     box['fake'] = fake = _FakeDownload(original, {1: _FakeDownload.write})
     _run(db, storage, encode=encode, listener=True, download=fake.start,
@@ -1704,3 +1706,255 @@ def test_all_ad_chunk_does_not_fail_the_run():
     assert manifest['done'] is True
     for start, end in _encoded_ranges(encode_calls):
         assert start >= 35, (start, end)
+
+
+def test_begin_stream_failure_runs_cleanup_and_completes_job():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    with patch.object(streaming_jit, '_begin_stream', side_effect=RuntimeError('begin exploded')), \
+            patch.object(status_service, 'complete_job') as complete:
+        streaming_jit.run_streaming_episode(
+            db, storage, FakeTranscriber(), FakeDetector(),
+            SLUG, EPISODE, f'local://{EPISODE}', 'Episode', 'Podcast', 'Description')
+    complete.assert_called_once_with(SLUG, EPISODE)
+    assert _history_rows(db)[0]['stream_outcome'] == 'failed'
+
+
+def test_begin_stream_does_not_zero_extend_missing_or_short_preview():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode()
+    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    seed_stream_run(db, SLUG, EPISODE, 'paused')
+    write_layout(storage, SLUG, EPISODE, chunks=[{'pos': 0.0, 'chunk_end': 30.0, 'emitted_bytes': 1000}])
+    out_path.write_bytes(b'short')
+
+    _, resuming, chunks, emitted_bytes, _ = streaming_jit._begin_stream(
+        db, SLUG, EPISODE, out_path, manifest_path, db.get_episode_stream_state(SLUG, EPISODE))
+    assert resuming is False
+    assert chunks == []
+    assert emitted_bytes == 0
+    assert not out_path.exists()
+
+
+def test_begin_stream_raises_when_stream_row_missing_after_begin():
+    db = _db()
+    storage = _storage()
+    _episode()
+    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with patch.object(db, 'begin_stream_run'), \
+            patch.object(db, 'get_stream_run', return_value=None), \
+            pytest.raises(RuntimeError, match='stream run row missing'):
+        streaming_jit._begin_stream(db, SLUG, EPISODE, out_path, manifest_path, {})
+
+
+def test_short_rss_duration_hint_does_not_truncate_live_download():
+    db = _db()
+    storage = _storage()
+    _settings(db, stream_chunk_seconds='30', stream_first_chunk_seconds='30')
+    original = _episode(rss_duration=30.0, feed_type='subscribed')
+    original.unlink()
+    probed_durations = [30.0]
+
+    def grow_then_finish(d):
+        d.write()
+        probed_durations[0] = 60.0
+        d.finish()
+
+    fake = _FakeDownload(original, {1: _FakeDownload.write, 3: grow_then_finish})
+    _run(db, storage, duration=lambda _p: probed_durations[0], listener=True,
+         download=fake.start, episode_url='https://example.com/a.mp3',
+         clock=FakeClock(fake.tick))
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'done'
+    assert [c['pos'] for c in manifest['chunks']] == [0.0, 30.0]
+
+
+def test_resume_after_chunk_length_change_starts_at_previous_chunk_end():
+    db = _db()
+    storage = _storage()
+    _settings(db, stream_chunk_seconds='60', stream_first_chunk_seconds='45')
+    _episode(rss_duration=90.0)
+    out_path, manifest_path = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'piece')
+    seed_stream_run(db, SLUG, EPISODE, 'paused',
+                    stream_format={'bitrate': '64k', 'channels': 1, 'sample_rate': 24000})
+    write_layout(storage, SLUG, EPISODE, chunks=[{'pos': 0.0, 'chunk_end': 25.0, 'emitted_bytes': 5}])
+
+    _run(db, storage, duration=90.0, listener=True)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'done'
+    assert [c['pos'] for c in manifest['chunks']] == [0.0, 25.0, 85.0]
+
+
+def test_mid_stream_part_exceeding_declared_size_hands_off_without_overflow():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=60.0)
+    seed_stream_run(db, SLUG, EPISODE, 'fetching', declared_size=20)
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+
+    def oversized_encode(original_path, start, end, dest, bitrate, channels, sample_rate):
+        with open(dest, 'wb') as f:
+            f.write(b'x' * 25)
+
+    # Bypass fit_remaining_bitrate so the per-piece overflow guard itself is exercised.
+    with patch.object(streaming_jit, 'fit_remaining_bitrate', return_value='64k'):
+        _run(db, storage, encode=oversized_encode, listener=True)
+
+    manifest = _manifest(storage)
+    assert manifest['state'] == 'paused' and manifest['no_resume'] is True
+    assert not out_path.exists()
+    assert list(out_path.parent.glob(f'{EPISODE}-stream-part-*.mp3')) == []
+
+
+def test_detection_filters_confidence_keep_actions_opening_exclusion_and_forwards_metadata():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    _episode(rss_duration=60.0)
+    db.set_setting('min_cut_confidence', '0.80')
+    db.set_setting('ad_detection_exclude_start_seconds', '15')
+    db.update_podcast(SLUG, description='Show desc', detection_notes='Watch for reads',
+                      language_override='de',
+                      segment_category_actions=json.dumps({'self_promo': 'keep'}))
+    seen_detect = []
+    seen_transcribe = []
+
+    class CapturingPipeline(FakePipeline):
+        def __init__(self, transcriber, slug, episode_id, original_path, **kwargs):
+            seen_transcribe.append(kwargs.get('language_override'))
+
+    class FilteringDetector:
+        def detect_ads(self, segments, **kwargs):
+            seen_detect.append(kwargs)
+            if segments[0]['start'] == 0.0:
+                return {'ads': [
+                    {'start': 5.0, 'end': 10.0, 'confidence': 0.95, 'category': 'sponsor'},
+                    {'start': 16.0, 'end': 20.0, 'confidence': 0.65, 'category': 'sponsor'},
+                    {'start': 20.0, 'end': 24.0, 'confidence': 0.95, 'category': 'self_promo'},
+                    {'start': 24.0, 'end': 28.0, 'confidence': 0.95, 'category': 'sponsor'},
+                ]}
+            return {'ads': []}
+
+    encode_calls = []
+
+    def recording_encode(original_path, start, end, dest, bitrate, channels, rate):
+        encode_calls.append((round(start), round(end)))
+        _fake_encode(original_path, start, end, dest, bitrate, channels, rate)
+
+    _run(db, storage, encode=recording_encode, detector=FilteringDetector(),
+         pipeline=CapturingPipeline, listener=True)
+
+    assert seen_transcribe == ['de']
+    assert seen_detect[0]['podcast_description'] == 'Show desc'
+    assert seen_detect[0]['detection_notes'] == 'Watch for reads'
+    assert seen_detect[0]['action_map']['self_promo'] == 'keep'
+    # Only the 24-28s sponsor ad survives opening exclusion (15s), min_cut_confidence (0.80), and keep action.
+    assert _encoded_ranges(encode_calls) == [(0, 24), (28, 30), (30, 60)]
+    assert _manifest(storage)['ads_removed'] == 1
+    assert _history_rows(db)[0]['ads_detected'] == 1
+
+
+def test_local_feed_never_calls_open_audio_stream():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode(feed_type='local')
+    original.unlink()
+    with patch.object(streaming_jit, 'open_audio_stream', side_effect=AssertionError('must not fetch local://')):
+        _run(db, storage, episode_url=f'local://{EPISODE}', listener=True)
+    assert _manifest(storage)['state'] == 'error'
+    assert 'no local episode audio exists' in _manifest(storage)['error']
+
+
+def test_download_progressive_pops_registry_forwards_user_agent_and_abandon_closes_response(tmp_path):
+    db = _db()
+    _episode(feed_type='subscribed')
+    closed = []
+    started = threading.Event()
+    gate = threading.Event()
+
+    class BlockingResponse:
+        headers = {'Content-Length': '100'}
+
+        def iter_content(self, chunk_size=65536):
+            started.set()
+            gate.wait(timeout=5)
+            yield b'chunk'
+
+        def close(self):
+            closed.append(True)
+            gate.set()
+
+    seen_ua = []
+    part = tmp_path / 'a.part.mp3'
+    final = tmp_path / 'a.mp3'
+    done = threading.Event()
+    errors = []
+    abandoned = threading.Event()
+    entry = {'done': done, 'error': errors, 'abandoned': abandoned, 'response': None}
+    streaming_jit._DOWNLOADS[(SLUG, EPISODE)] = entry
+
+    def fake_open(url, user_agent=None):
+        seen_ua.append(user_agent)
+        return BlockingResponse()
+
+    with patch.object(streaming_jit, 'open_audio_stream', side_effect=fake_open):
+        t = threading.Thread(target=streaming_jit._download_progressive, args=(
+            SLUG, EPISODE, 'https://example.com/a.mp3', part, final, db,
+            done, errors, abandoned, 'CustomUA/1.0', entry))
+        t.start()
+        assert started.wait(timeout=5)
+        streaming_jit._abandon_download(SLUG, EPISODE, final)
+        t.join(timeout=5)
+
+    assert seen_ua == ['CustomUA/1.0']
+    assert len(closed) >= 1
+    assert (SLUG, EPISODE) not in streaming_jit._DOWNLOADS
+    assert done.is_set()
+
+
+def test_conclude_done_keep_preview_deletes_or_stamps_original_file():
+    db = _db()
+    storage = _storage()
+    _settings(db)
+    original = _episode(feed_type='subscribed')
+    db.set_setting('stream_followup_enabled', 'false')
+    db.set_setting('keep_original_audio', 'false')
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'preview')
+    seed_stream_run(db, SLUG, EPISODE, 'streaming')
+
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
+    assert not original.exists()
+
+    # When keep_original_audio is true, original stays and episodes.original_file is stamped.
+    original.write_bytes(b'source-audio')
+    db.set_setting('keep_original_audio', 'true')
+    seed_stream_run(db, SLUG, EPISODE, 'streaming')
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'done')
+    assert original.exists()
+    assert db.get_episode(SLUG, EPISODE)['original_file'] == f'episodes/{EPISODE}-original.mp3'
+
+
+def test_record_stream_history_finalizes_run_log():
+    db = _db()
+    _episode()
+    with patch('main_app.pipeline.finalize._finalize_run_log') as fin:
+        streaming_jit._record_stream_history(
+            db, SLUG, EPISODE, 'Podcast', 'Episode', 30.0, 2.0, 1.5, 2, 'completed')
+    assert fin.call_count == 1
+    args = fin.call_args.args
+    assert args[0] is db and isinstance(args[1], int) and args[1] > 0
+    assert args[2:] == (SLUG, EPISODE)

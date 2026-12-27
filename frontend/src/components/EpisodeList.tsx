@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { Episode } from '../api/types';
 import { isFailedStatus, isPassthroughEpisode } from '../utils/episodeStatus';
 import { stripHtml } from '../utils/stripHtml';
-import { formatDate, formatDurationHoursMinutes } from '../utils/format';
+import { formatDate, formatDurationHoursMinutes, plural } from '../utils/format';
 import Artwork from './Artwork';
 import { episodeThumbSrc } from '../utils/artworkUrl';
 import Checkbox from './Checkbox';
@@ -93,7 +93,9 @@ function EpisodeRow({
 
   const canSelect = !isActionBlocked(episode.jobState, false);
   const failureReason =
-    isFailedStatus(episode.status) && episode.error ? episode.error : undefined;
+    (isFailedStatus(episode.status) || episode.status === 'streamed') && episode.error
+      ? episode.error
+      : undefined;
   const sbLabel = sponsorBlockLabel(episode.sponsorBlock);
   const filterRules = [
     episode.titleSkipped && 'title',
@@ -158,7 +160,7 @@ function EpisodeRow({
             {episode.ad_count !== undefined && episode.ad_count > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="whitespace-nowrap">{episode.ad_count} ads detected</span>
+                <span className="whitespace-nowrap">{plural(episode.ad_count, 'ad')} detected</span>
               </>
             )}
             {episode.pendingReviewCount !== undefined && episode.pendingReviewCount > 0 && (
@@ -168,7 +170,7 @@ function EpisodeRow({
             )}
             {episode.awaitingApproval && (
               <span className={`${badgeBase} ${tint.warning}`}>
-                awaiting approval
+                Awaiting approval
               </span>
             )}
             {isPassthroughEpisode(episode) && (

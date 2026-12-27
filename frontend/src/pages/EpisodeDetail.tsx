@@ -2,7 +2,7 @@ import { useTransientState } from '../hooks/useTransientState';
 import { pageTitle, heroCard, sectionPad } from '../components/pageStyles';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { mediaUrl } from '../utils/mediaUrl';
-import { PASSTHROUGH_OVERRIDE_NOTE, redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems } from '../utils/reprocessMenu';
+import { PASSTHROUGH_OVERRIDE_NOTE, redetectOffTooltip, reprocessMenuCopy, reprocessMenuItems, type ReprocessMenuMode } from '../utils/reprocessMenu';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { useParams, Link, useLocation } from 'react-router';
@@ -459,6 +459,9 @@ function displayedSpan(segment: AdSegment): { start: number; end: number } {
     : { start: segment.start, end: segment.end };
 }
 
+// Active stream run states that still need periodic polling.
+const ACTIVE_STREAM_STATES = new Set(['fetching', 'streaming', 'waiting']);
+
 function EpisodeDetail() {
   const { slug, episodeId } = useParams<{ slug: string; episodeId: string }>();
   const location = useLocation();
@@ -525,15 +528,34 @@ function EpisodeDetail() {
     queryFn: getSettings,
     enabled: !!episode?.transcriptVttAvailable || (!!episode && episode.status !== 'completed'),
   });
-  // Live stream preview: while the episode is still processing, the episode page
-  // can play the growing cut with progressive stats (setting-gated).
-  const streamPlayerEnabled = settings && episode?.status !== 'completed'
-    ? ((settings.episodeStreamPlayerEnabled?.value
-        ?? settings.defaults?.episodeStreamPlayerEnabled ?? false)
-      && (feed?.streamJitOverride
-        ?? settings.streamJitEnabled?.value
-        ?? settings.defaults?.streamJitEnabled ?? false))
-    : false;
+  const [streamPlaySignal, setStreamPlaySignal] = useState(0);
+  const [streamPlayPending, setStreamPlayPending] = useState(false);
+  // Mirror backend stream_eligible so ineligible or already-processed episodes never offer streaming.
+  const streamSlots = settings?.streamSlots?.value ?? settings?.defaults?.streamSlots ?? 1;
+  const streamJitEnabled = feed?.streamJitOverride
+    ?? settings?.streamJitEnabled?.value
+    ?? settings?.defaults?.streamJitEnabled ?? false;
+  const streamLlmEnabled = isLlmEnabled(settings) && settings?.llmProvider?.value !== 'none';
+  const streamMode = feed?.processingMode;
+  const episodeFiltered = !!(episode?.titleSkipped || episode?.descriptionSkipped || episode?.durationSkipped);
+  const hasProcessedAudio = episode?.status === 'completed' || !!episode?.processedAt;
+  const streamEligible = !IS_DEMO
+    && !!settings
+    && !!feed
+    && !!episode
+    && !hasProcessedAudio
+    && streamSlots > 0
+    && streamJitEnabled
+    && streamLlmEnabled
+    && feed.feedType !== 'youtube'
+    && streamMode !== 'passthrough'
+    && streamMode !== 'skip_detection'
+    && streamMode !== 'cue_only'
+    && !episode.passthroughEnabled
+    && !episodeFiltered;
+  const streamPlayerEnabled = streamEligible
+    && (settings?.episodeStreamPlayerEnabled?.value
+      ?? settings?.defaults?.episodeStreamPlayerEnabled ?? false);
   const fullRunFollowsStream = feed?.streamFollowupOverride
     ?? settings?.streamFollowupEnabled?.value
     ?? settings?.defaults?.streamFollowupEnabled ?? true;
@@ -542,11 +564,19 @@ function EpisodeDetail() {
   const { data: streamRuns } = useQuery({
     queryKey: ['streaming-streams', slug, episodeId],
     queryFn: () => getStreamingStreams({ slug: slug!, episodeId: episodeId! }),
-    enabled: streamPlayerEnabled && !!slug && !!episodeId && episode?.status !== 'completed',
-    refetchInterval: 4000,
+    enabled: !IS_DEMO && streamPlayerEnabled && !!slug && !!episodeId && !hasProcessedAudio,
+    refetchInterval: streamPlayPending
+      ? 4000
+      : (query) => {
+        const active = query.state.data?.streams.some(
+          (r) => r.slug === slug && r.episodeId === episodeId && !r.error && ACTIVE_STREAM_STATES.has(r.state),
+        );
+        return active ? 4000 : false;
+      },
   });
   const streamRun = streamRuns?.streams.find(
-    (r) => r.slug === slug && r.episodeId === episodeId && !r.error);
+    (r) => r.slug === slug && r.episodeId === episodeId && !r.error && r.state !== 'cancelled' && r.state !== 'error',
+  );
   const streamState = streamRun?.state ?? streamPreview?.state ?? null;
   const streamLive = streamState === 'fetching' || streamState === 'streaming';
   const streamWaiting = streamState === 'waiting';
@@ -560,8 +590,7 @@ function EpisodeDetail() {
   // published episode takes over.
   const streamReady = !!streamRun && (streamRun.outputSeconds ?? 0) > 0;
   const streamStarting = !!liveStream && streamLive && !streamReady;
-  const [streamPlaySignal, setStreamPlaySignal] = useState(0);
-  const [streamPlayPending, setStreamPlayPending] = useState(false);
+  const streamFollowupExpected = streamRun?.followupQueued ?? fullRunFollowsStream;
   // Resolve the pending flag during render: an effect here would cascade.
   if (streamPlayPending && streamAudioUrl) {
     setStreamPlayPending(false);
@@ -596,18 +625,21 @@ function EpisodeDetail() {
         queryClient.invalidateQueries({ queryKey: ['episode', slug, episodeId] }),
         queryClient.invalidateQueries({ queryKey: ['episodes', slug] }),
         queryClient.invalidateQueries({ queryKey: ['processing-episodes'] }),
+        queryClient.invalidateQueries({ queryKey: ['streaming-streams', slug, episodeId] }),
       ]);
     },
     // Processing is serialized by a lock, so a stale cached status leaves the
     // button enabled and the click is refused; showing the 409 stops it just
     // flickering with nothing to explain it (#707).
     onError: async (error) => {
+      setStreamPlayPending(false);
       setCorrectionError(getErrorMessage(error, 'Could not start reprocessing.'));
       applyEpisodeJobState(queryClient, slug!, [episodeId!], jobStateFromError(error));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['episode', slug, episodeId] }),
         queryClient.invalidateQueries({ queryKey: ['episodes', slug] }),
         queryClient.invalidateQueries({ queryKey: ['processing-episodes'] }),
+        queryClient.invalidateQueries({ queryKey: ['streaming-streams', slug, episodeId] }),
       ]);
     },
     onSettled: () => {
@@ -625,10 +657,14 @@ function EpisodeDetail() {
   // would fire two POSTs before the disabled prop re-renders. Above the early
   // returns because correctionMutation's onSuccess calls it after a re-render.
   const handleReprocess = (mode: 'reprocess' | 'full' | 'llm' | 'recut' | 'streaming') => {
-    if (reprocessSubmittingRef.current) return;
+    if (reprocessSubmittingRef.current) {
+      setStreamPlayPending(false);
+      return;
+    }
     // The chained recut after a correction reaches this with no disabled
     // button in front of it, so a refusal has to say so rather than vanish.
     if (reprocessBlockedReason) {
+      setStreamPlayPending(false);
       setCorrectionError(reprocessBlockedReason);
       return;
     }
@@ -1293,7 +1329,7 @@ function EpisodeDetail() {
     downloadItems.push({ title: 'Original audio', subtitle: 'As published, before any cuts',
       onClick: downloadTo('original') });
   }
-  const showVttDownload = !!(episode?.transcriptVttAvailable && episode.transcriptVttUrl);
+  const showVttDownload = !!(episode?.transcriptVttAvailable && episode.transcriptVttUrl && !IS_DEMO);
   const showChaptersDownload = !!(episode?.chaptersAvailable && episode.chaptersUrl && !IS_DEMO);
   if (showVttDownload) {
     downloadItems.push({ title: 'Transcript (VTT)', subtitle: 'Timed text file', href: episodeTextDownloadHref(slug!, episodeId!, 'transcript.vtt'), download: true });
@@ -1306,7 +1342,12 @@ function EpisodeDetail() {
     ...(showVttDownload ? ['VTT'] : []),
     ...(showChaptersDownload ? ['chapters'] : []),
   ];
-  const downloadLabel = downloadKinds.length > 1 ? `Download (${downloadKinds.join(', ')})` : 'Download';
+  const downloadFullLabel = downloadKinds.length > 1 ? `Download (${downloadKinds.join(', ')})` : 'Download';
+  const downloadLabel = downloadKinds.length > 1 ? (
+    <>
+      Download<span className="hidden sm:inline"> ({downloadKinds.join(', ')})</span>
+    </>
+  ) : 'Download';
 
   // Detected-Ads header row 2: pass counts and time saved.
   const showPassCounts = episode.adsRemovedFirstPass !== undefined
@@ -1403,7 +1444,7 @@ function EpisodeDetail() {
       )}
 
       {correctionError && (
-        <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm flex items-center justify-between gap-3">
+        <div role="alert" className="mb-4 p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive-on-tint text-sm flex items-center justify-between gap-3">
           <span>{correctionError}</span>
           <CloseButton onClick={() => setCorrectionError(null)} label="Dismiss" className="shrink-0" />
         </div>
@@ -1563,6 +1604,7 @@ function EpisodeDetail() {
                 <DemoDisabled title={DEMO_AUDIO_TOOLTIP}>
                   <DropdownMenu
                     triggerLabel={downloadLabel}
+                    ariaLabel={downloadFullLabel}
                     triggerClassName={`${btnBase} ${btnSecondary} shrink-0`}
                     chevronClassName="w-3 h-3"
                     title="Download files"
@@ -1587,7 +1629,9 @@ function EpisodeDetail() {
                         hasOriginalAudio: episode.hasOriginalAudio,
                         transcriptAvailable: !!episode.transcriptAvailable,
                       },
-                      ['reprocess', 'full', 'recut', 'llm', 'streaming'],
+                      (streamEligible
+                        ? ['reprocess', 'full', 'recut', 'llm', 'streaming']
+                        : ['reprocess', 'full', 'recut', 'llm']) as readonly ReprocessMenuMode[],
                     ).map(({ mode, ...item }) => ({ ...item, onClick: () => handleReprocess(mode) })),
                     ...(episode.transcriptVttAvailable ? [{
                       title: 'Regenerate chapters', subtitle: llmDisabled ? LLM_DISABLED_REASON : 'Use existing transcript',
@@ -1656,7 +1700,7 @@ function EpisodeDetail() {
 
         {failureReason && (
           <div className="mt-4 pt-4">
-            <div className="p-4 rounded-lg bg-destructive/10 text-destructive text-sm">
+            <div role="alert" className="p-4 rounded-lg border border-destructive/40 bg-destructive/10 text-destructive-on-tint text-sm">
               <p className="font-medium mb-1">
                 {episode.status === 'permanently_failed'
                   ? 'Processing failed permanently'
@@ -1669,7 +1713,7 @@ function EpisodeDetail() {
 
         {episode.partialDetection && (
           <div className="mt-4 pt-4">
-            <div className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
               <span>
                 AI detection failed. Ads were removed using pattern and cross-fetch evidence only, so some may remain.
               </span>
@@ -1678,7 +1722,7 @@ function EpisodeDetail() {
                   type="button"
                   onClick={() => handleReprocess('llm')}
                   disabled={reprocessBlocked}
-                  className={`${btnBase} ${btnSecondary} shrink-0`}
+                  className={`${btnBase} ${btnSecondary} self-start sm:self-auto shrink-0`}
                 >
                   Re-detect ads
                 </button>
@@ -1689,7 +1733,7 @@ function EpisodeDetail() {
 
         {coverageGaps.length > 0 && (
           <div className="mt-4 pt-4">
-            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
               {coverageGaps.join(' and ')}; that part of the episode was not examined for ads.
             </div>
           </div>
@@ -1700,7 +1744,7 @@ function EpisodeDetail() {
             <div
               role="status"
               aria-live="polite"
-              className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning"
+              className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint"
             >
               The requested thinking setting was not accepted for {formatList(thinkingNoticePasses)}. This run used provider defaults.
             </div>
@@ -1711,6 +1755,7 @@ function EpisodeDetail() {
           <div className="mt-4 pt-4">
             <EpisodePlayer
               src={audioUrl}
+              listening={slug && episodeId ? { slug, episodeId, stored: episode.listening } : undefined}
               chaptersPath={episode.chaptersAvailable && !IS_DEMO ? `/feeds/${slug}/episodes/${episodeId}/chapters` : undefined}
               timeSaved={episode.timeSaved}
               originalDuration={episode.originalDuration}
@@ -1725,34 +1770,49 @@ function EpisodeDetail() {
             run. !processedAt also excludes a once-processed episode that is mid-reprocess or failed: status cycles
             back through pending/processing, processedAt never clears (see neverProcessed below), and without it
             that episode would misleadingly show "ad removal hasn't run yet". */}
-        {streamPlayerEnabled && episode.status !== 'completed' && (
+        {streamPlayerEnabled && !hasProcessedAudio && (
           <div className="mt-4 pt-4">
             <EpisodePlayer
               src={streamAudioUrl}
+              listening={!liveStream && streamAudioUrl && slug && episodeId
+                ? { slug, episodeId, stored: episode.listening }
+                : undefined}
               live={!!liveStream}
               projectedDuration={liveStream?.duration != null
                 ? Math.max(0, liveStream.duration - (liveStream.adsSeconds ?? 0))
                 : undefined}
-              timeSaved={liveStream?.adsSeconds ?? 0}
-              originalDuration={liveStream?.duration ?? undefined}
+              timeSaved={streamRun?.adsSeconds ?? streamPreview?.adsSeconds ?? 0}
+              originalDuration={streamRun?.duration ?? episode.originalDuration ?? episode.duration ?? undefined}
               onPlayEmpty={() => {
-                if (streamPlayPending || streamStarting) return;
+                if (streamPlayPending || streamStarting || reprocessSubmittingRef.current) return;
+                if (reprocessBlockedReason) {
+                  setCorrectionError(reprocessBlockedReason);
+                  return;
+                }
                 setStreamPlayPending(true);
                 handleReprocess('streaming');
               }}
               playSignal={streamPlaySignal}
             />
             <p className="mt-2 text-xs text-muted-foreground">
-              {streamStarting
+              {streamPlayPending
+                ? 'Starting the stream...'
+                : streamStarting
                 ? 'Starting the stream. Playback begins automatically.'
                 : streamWaiting
-                ? 'Waiting for the stream to resume'
-                : streamState === 'done' || streamState === 'paused'
-                ? 'Stream finished. The player switches to the published episode when it is ready.'
+                ? 'Waiting for the stream to resume.'
+                : streamState === 'paused'
+                ? (streamFollowupExpected
+                  ? 'Stream paused. Full processing is queued, or press play to resume.'
+                  : 'Stream paused. Press play to resume.')
+                : streamState === 'done'
+                ? (streamFollowupExpected
+                  ? 'Stream finished. The player switches to the published episode when it is ready.'
+                  : 'Stream finished. Playing the streamed preview.')
                 : liveStream
                 ? <>Streaming while processing: {liveStream.outputSeconds != null
                     ? formatTimestamp(liveStream.outputSeconds)
-                    : '0s'} of {liveStream.duration != null
+                    : '0:00'} of {liveStream.duration != null
                     ? formatTimestamp(liveStream.duration)
                     : '?'} ready.</>
                 : streamAudioUrl
@@ -1762,7 +1822,7 @@ function EpisodeDetail() {
           </div>
         )}
 
-        {episode.status !== 'completed' && !episode.processedAt
+        {!streamPlayerEnabled && episode.status !== 'completed' && !episode.processedAt
           && feed?.feedType === 'local' && episode.hasOriginalAudio && (
           <div className="mt-4 pt-4">
             <EpisodePlayer src={markerAudioUrl} />
@@ -2633,8 +2693,8 @@ function EpisodeDetail() {
 // Keyed on the episode so per-episode transient state does not carry over when
 // Newer/Older swaps the episode under the same route.
 export function KeyedEpisodeDetail() {
-  const { episodeId } = useParams<{ episodeId: string }>();
-  return <EpisodeDetail key={episodeId} />;
+  const { slug, episodeId } = useParams<{ slug: string; episodeId: string }>();
+  return <EpisodeDetail key={`${slug ?? ''}/${episodeId ?? ''}`} />;
 }
 
 export default EpisodeDetail;

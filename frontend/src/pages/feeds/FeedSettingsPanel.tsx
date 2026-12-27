@@ -33,7 +33,7 @@ import { btnBase, btnGhost, btnPrimary, btnSecondary, btnOutline } from '../../c
 import { ConfirmModal } from '../../components/Modal';
 import SavedBadge from '../settings/SavedBadge';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
-import { inputBase, labelBase, selectBase } from '../../components/fieldStyles';
+import { inputBase, labelBase, selectBase, textareaBase } from '../../components/fieldStyles';
 import { LOW_AD_YIELD_ACTION_LABELS } from '../../utils/lowAdYield';
 import { GlobalOverrideRow, rowLabel, rowLabelTop } from './OverrideRows';
 import { SkipPatternsField } from './SkipPatternsField';
@@ -133,7 +133,7 @@ function TriStateRow({ label, description, ariaLabel, value, onChange, inheritNo
     <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 text-sm${divided ? ' pt-2 border-t border-border' : ''}`}>
       <div className="min-w-0">
         <span className="text-muted-foreground block">{label}</span>
-        <span className="text-xs text-muted-foreground/70 block">{description}</span>
+        <span className="text-xs text-muted-foreground block">{description}</span>
       </div>
       <div className="flex flex-col items-start sm:items-end gap-1">
         <SegmentedToggle
@@ -164,7 +164,7 @@ function SegmentInheritRow({ label, description, followingLabel, children }: {
     <div className={`${SEGMENT_ROW_GRID} text-sm`}>
       <div className="min-w-0">
         <span className="text-muted-foreground block">{label}</span>
-        <span className="text-xs text-muted-foreground/70 block">{description}</span>
+        <span className="text-xs text-muted-foreground block">{description}</span>
       </div>
       <div className="flex flex-col items-start gap-1">
         {children}
@@ -305,19 +305,20 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   // the button/badge update instantly. Dirty compare trims, so a whitespace-only edit isn't dirty.
   const notesField = useDraftField(feed, (f) => f.detectionNotes ?? '', (v) => v.trim());
   const chapterNotesField = useDraftField(feed, (f) => f.chapterNotes ?? '', (v) => v.trim());
-  useUnsavedChanges([cueScoreField, pairMinField, pairMaxField, pairFracField, snapConfField, snapLeadField,
-    snapLagField, maxAdDurField, maxAdDurRejectField, introExclusionField, autoProcessWindowField, notesField, chapterNotesField]
-    .some(field => field.dirty) || isEditingSourceUrl || isEditingNetwork);
-  const [chapterNotesSaved, setChapterNotesSaved] = useState(false);
-  const [chapterNotesError, setChapterNotesError] = useState<string | null>(null);
-  const [detectionNotesSaved, setDetectionNotesSaved] = useState(false);
-  const [detectionNotesError, setDetectionNotesError] = useState<string | null>(null);
   // Retention days edits stay local until blur. Committing per keystroke
   // would PATCH every intermediate digit (typing 365 sends 3, then 36) and
   // retention is the one field where an intermediate value deletes audio.
   const trimPatternField = useDraftField(feed, (f) => f.descriptionTrimPattern ?? '', (v) => v.trim());
   const retentionDaysField = useDraftField(feed, (f) =>
     f.retentionDaysOverride != null && f.retentionDaysOverride > 0 ? String(f.retentionDaysOverride) : '');
+  useUnsavedChanges([cueScoreField, pairMinField, pairMaxField, pairFracField, snapConfField, snapLeadField,
+    snapLagField, blockReachField, maxAdDurField, maxAdDurRejectField, introExclusionField, autoProcessWindowField,
+    minDurationField, maxDurationField, trimPatternField, retentionDaysField, notesField, chapterNotesField]
+    .some(field => field.dirty) || isEditingSourceUrl || isEditingNetwork);
+  const [chapterNotesSaved, setChapterNotesSaved] = useState(false);
+  const [chapterNotesError, setChapterNotesError] = useState<string | null>(null);
+  const [detectionNotesSaved, setDetectionNotesSaved] = useState(false);
+  const [detectionNotesError, setDetectionNotesError] = useState<string | null>(null);
 
   // Everything left here is not a single draft field's own concern: clearing
   // a stale notes error once the field is no longer dirty, and reseeding the
@@ -447,7 +448,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   const saveSourceUrl = () => {
     const url = editSourceUrl.trim();
     if (!url) {
-      setSourceUrlError('Source URL cannot be empty');
+      setSourceUrlError('Source URL cannot be empty.');
       return;
     }
     if (url === feed.sourceUrl) {
@@ -612,6 +613,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   const isLocal = feed.feedType === 'local';
   const isOneOffs = isOneOffsFeed(feed);
   const isYouTube = feed.feedType === 'youtube';
+  // Mirrors the server's stream eligibility: only standard and keep_content feeds stream, and never with the LLM off.
+  const streamRowsVisible = !isYouTube && !llmDisabled && (processingMode === 'standard' || processingMode === 'keep_content');
 
   return (
     <div className="mb-6">
@@ -903,7 +906,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     setDetectionNotesError(null);
                   }}
                   placeholder="What only this show does, e.g. host-read ads start right after 'a word from our sponsors'."
-                  className={`w-full resize-y placeholder:text-muted-foreground ${inputBase}`}
+                  className={`w-full resize-y placeholder:text-muted-foreground ${textareaBase}`}
                   aria-describedby="detection-notes-help"
                 />
                 <p id="detection-notes-help" className="flex justify-between gap-2 text-xs text-muted-foreground">
@@ -936,13 +939,13 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 )}
               </LlmGate>
 
-              {/* Auto-Process Control */}
+              {/* Auto-process control */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">
-                <label htmlFor={`feed-autoprocess-${slug}`} className={rowLabel}>Auto-Process</label>
+                <label htmlFor={`feed-autoprocess-${slug}`} className={rowLabel}>Auto-process</label>
                 <div className="flex items-center gap-2 flex-wrap">
                   <TriStateSelect
                     id={`feed-autoprocess-${slug}`}
-                    ariaLabel="Auto-Process"
+                    ariaLabel="Auto-process"
                     value={feed.autoProcessOverride}
                     onChange={(next) => updateMutation.mutate({ autoProcessOverride: next })}
                     disabled={updateMutation.isPending}
@@ -974,7 +977,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   those legacy fields stay available for external API callers. */}
               <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                 <label htmlFor="processing-mode" className={`${labelBase} mb-0 whitespace-nowrap sm:w-32 shrink-0 sm:pt-1.5`}>
-                  Processing mode:
+                  Processing mode
                 </label>
                 <div className="flex flex-col gap-1 flex-1 min-w-0">
                   <select
@@ -996,7 +999,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   {!cueOnlyEligible && (
                     <p className="text-xs text-muted-foreground">
                       Cue-only needs an enabled ad-break start template and end template.
-                      Mark one of each below.
+                      Mark one of each in the Audio cues tab.
                     </p>
                   )}
                   <p id="processing-mode-help" className={`text-xs ${processingModeHint(processingMode, !llmDisabled).warning ? 'text-warning' : 'text-muted-foreground'}`}>
@@ -1009,7 +1012,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     <div className="flex flex-col gap-3 pt-1">
                       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                         <label htmlFor="cue-only-safety" className={`${labelBase} mb-0 whitespace-nowrap sm:w-32 shrink-0`}>
-                          Cue-only safety:
+                          Cue-only safety
                         </label>
                         <select
                           id="cue-only-safety"
@@ -1026,7 +1029,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3">
                         <span className={rowLabelTopSm}>
-                          Transcription:
+                          Transcription
                         </span>
                         <div className="flex flex-col gap-1 flex-1 min-w-0">
                           <label className="flex items-center gap-2 cursor-pointer">
@@ -1276,7 +1279,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
 
               <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                 <span className={rowLabelTop}>
-                  Skipped episodes:
+                  Skipped episodes
                 </span>
                 <select
                   value={feed.titleSkipAction ?? 'serve_original'}
@@ -1345,7 +1348,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     setChapterNotesError(null);
                   }}
                   placeholder="Make listener donations their own chapter."
-                  className={`w-full resize-y placeholder:text-muted-foreground ${inputBase}`}
+                  className={`w-full resize-y placeholder:text-muted-foreground ${textareaBase}`}
                   aria-describedby="chapter-notes-help"
                 />
                 <p id="chapter-notes-help" className="flex justify-between gap-2 text-xs text-muted-foreground">
@@ -1455,7 +1458,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
             <div className="space-y-4 pt-1">
               <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                 <label htmlFor="description-trim-pattern" className={`${labelBase} mb-0 sm:w-32 shrink-0 sm:pt-2`}>
-                  Chapter title pattern:
+                  Chapter title pattern
                 </label>
                 <div className="flex flex-col gap-2 flex-1 min-w-0">
                   <input
@@ -1492,7 +1495,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                 && !!feed.descriptionTrimPattern?.trim() && (
                 <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 text-sm">
                   <span className={rowLabelTopSm}>
-                    Transcription:
+                    Transcription
                   </span>
                   <div className="flex flex-col gap-1 flex-1 min-w-0">
                     <label className="flex items-center gap-2 cursor-pointer">
@@ -1551,7 +1554,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               >
                 Evens out quiet and loud passages. Intensity stays global.
               </GlobalOverrideRow>
-              {!isYouTube && processingMode !== 'passthrough' && (
+              {streamRowsVisible && (
                 <GlobalOverrideRow
                   label="Streaming"
                   ariaLabel="Streaming"
@@ -1561,9 +1564,14 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   onChange={(value) => updateMutation.mutate({ streamJitOverride: value === null ? null : value === 'on' })}
                 >
                   Play unprocessed episodes while they process. Apps that download in the background keep the streamed preview.
+                  {settingsReady && (settings.streamSlots?.value ?? settings.defaults?.streamSlots ?? 1) === 0 && (
+                    <span className="mt-1 block text-warning">
+                      Concurrent streams is set to 0 in Settings, so streaming stays off until at least one slot is enabled.
+                    </span>
+                  )}
                 </GlobalOverrideRow>
               )}
-              {!isYouTube && processingMode !== 'passthrough' && (
+              {streamRowsVisible && (
                 <GlobalOverrideRow
                   label="Full process"
                   ariaLabel="Full process after a stream"
@@ -1911,7 +1919,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     {rerenderResult.queued} episode{rerenderResult.queued === 1 ? '' : 's'} queued, {rerenderResult.skipped} skipped.
                   </p>
                 )}
-                {rerenderError && <p className="text-xs text-destructive">{rerenderError}</p>}
+                {rerenderError && !confirmRerender && <p role="alert" className="text-xs text-destructive">{rerenderError}</p>}
               </div>
             </div>
           </CollapsibleSection>
@@ -2065,14 +2073,14 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               {(
                 [
                   {
-                    label: 'Silence snap:',
+                    label: 'Silence snap',
                     field: 'silenceSnapEnabled' as const,
                     ariaLabel: 'Snap cuts to silence',
                     toggleLabel: 'Snap cuts to silence',
                     warning: 'Moves cut edges to nearby silence; a bad match can clip speech.',
                   },
                   {
-                    label: 'Transition snap:',
+                    label: 'Transition snap',
                     field: 'transitionSnapEnabled' as const,
                     ariaLabel: 'Snap to content transitions',
                     toggleLabel: 'Snap to content transitions',
@@ -2339,10 +2347,11 @@ function FeedSettingsPanel({ feed, slug }: Props) {
           busyLabel="Starting..."
           destructive={false}
           pending={rerenderMutation.isPending}
-          onCancel={() => setConfirmRerender(false)}
-          onConfirm={() => { setConfirmRerender(false); rerenderMutation.mutate(); }}
+          onCancel={() => { setRerenderError(null); setConfirmRerender(false); }}
+          onConfirm={() => rerenderMutation.mutate(undefined, { onSuccess: () => setConfirmRerender(false) })}
         >
           <p>Re-renders this feed's processed episodes with the current segment actions. Episodes without a retained original are skipped.</p>
+          {rerenderError && <p role="alert" className="text-destructive">{rerenderError}</p>}
         </ConfirmModal>
       )}
     </div>

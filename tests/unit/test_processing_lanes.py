@@ -726,3 +726,49 @@ def test_shutdown_stops_claims_in_both_lanes_and_lets_both_runs_end(feeds, monke
         assert _wait_for(lambda: ProcessingQueue().slot_count() == 0)
     finally:
         _finish(release, stop, thread)
+
+
+def test_follower_stream_start_checks_rate_limit_hold_before_queue_only(feeds, monkeypatch):
+    import main_app.processing as processing
+    monkeypatch.setattr(processing, 'is_background_follower', lambda: True)
+    monkeypatch.setattr(processing.admission, '_required_providers_for_admission',
+                        lambda slug, eid: [('claude', 'primary')])
+    monkeypatch.setattr(processing, 'enforce_provider_rate_limit', lambda *a, **k: None)
+    monkeypatch.setattr(processing, 'is_queue_paused', lambda *a, **k: True)
+
+    assert processing.start_background_processing(
+        FEED, 'rl1', 'https://example.com/e.mp3', 't', 'p', 'd', None,
+        lane=LANE_STREAM) == (False, 'rate_limit_paused')
+
+
+def test_is_processing_filters_by_lane(feeds):
+    queue = ProcessingQueue()
+    try:
+        assert queue.acquire(FEED, 'ep1', lane=LANE_MAIN) is not None
+        assert queue.is_processing(FEED, 'ep1') is True
+        assert queue.is_processing(FEED, 'ep1', lane=LANE_MAIN) is True
+        assert queue.is_processing(FEED, 'ep1', lane=LANE_STREAM) is False
+    finally:
+        queue.clear_all()
+
+
+def test_admission_explanation_skips_schedule_for_stream_lane_rows(feeds):
+    closed_schedule = {'open': False, 'nextChangeAt': '2026-01-01T08:00:00Z'}
+    stream_info = admission.admission_explanation(
+        db, FEED, 'ep1', queue_row={'queue_lane': LANE_STREAM},
+        paused=False, schedule=closed_schedule)
+    main_info = admission.admission_explanation(
+        db, FEED, 'ep1', queue_row={'queue_lane': LANE_MAIN},
+        paused=False, schedule=closed_schedule)
+    assert stream_info['reason'] != 'outside_schedule'
+    assert main_info['blocked'] is True and main_info['reason'] == 'outside_schedule'
+
+
+def test_cancelling_normal_run_on_streamed_episode_closes_queue_row(feeds):
+    from utils.constants import CANCELED_ERROR_MESSAGE
+    _enqueue(FEED, 'st1')
+    claimed = db.claim_next_queued_episode(lane=LANE_MAIN)
+    assert claimed is not None
+    db.upsert_episode(FEED, 'st1', status='streamed', error_message=CANCELED_ERROR_MESSAGE)
+    background._wait_for_claimed_episode(claimed['id'], FEED, 'st1')
+    assert db.get_queue_row_status(claimed['id']) == 'completed'

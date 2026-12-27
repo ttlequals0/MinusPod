@@ -1104,3 +1104,31 @@ def test_probe_cpu_threads_match_the_runtime_read(stored, expected):
 def test_probe_config_carries_no_threads_off_cpu(monkeypatch):
     monkeypatch.setattr(failover, 'resolve_whisper_device', lambda: 'cuda')
     assert failover._local_runtime_config({'whisper_cpu_threads': '6'}, {}, 'local')['cpu_threads'] == 0
+
+
+def test_seeded_default_base_urls_do_not_receive_stored_keys(monkeypatch):
+    db = Database()
+    _reset(db)
+    monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
+    db.set_setting('llm_provider', 'openai-compatible', is_default=False)
+    db.set_setting('openai_base_url', 'http://localhost:8000/v1', is_default=True)
+    db.set_setting('openai_api_key', 'sk-primary-secret', is_default=False)
+    db.set_setting('secondary_provider', 'openai-compatible', is_default=False)
+    db.set_setting('secondary_provider_base_url', 'http://localhost:8000/v1', is_default=True)
+    db.set_setting('secondary_provider_api_key', 'sk-secondary-secret', is_default=False)
+    db.set_setting('failover_llm_provider', 'openai-compatible', is_default=False)
+    db.set_setting('failover_llm_base_url', 'http://localhost:8000/v1', is_default=True)
+    db.set_setting('failover_llm_api_key', 'sk-failover-secret', is_default=False)
+    try:
+        primary_cfg = failover._capture_probe_context(db, 'llm:primary')['request_config']
+        assert primary_cfg['api_key'] == 'not-needed'
+        secondary_cfg = failover._capture_probe_context(db, 'llm:secondary')['request_config']
+        assert secondary_cfg['api_key'] == ''
+        failover_cfg = failover._capture_probe_context(db, 'llm:failover')['request_config']
+        assert failover_cfg['api_key'] == ''
+        monkeypatch.setenv('OPENAI_BASE_URL', 'https://env-host.example/v1')
+        env_primary_cfg = failover._capture_probe_context(db, 'llm:primary')['request_config']
+        assert env_primary_cfg['base_url'] == 'https://env-host.example/v1'
+        assert env_primary_cfg['api_key'] == 'sk-primary-secret'
+    finally:
+        _reset(db)

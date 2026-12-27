@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -7,7 +7,9 @@ import {
 import { episodeOriginalUrl } from '../api/feeds';
 import { getSponsors } from '../api/sponsors';
 import { useAuditionPlayer } from '../hooks/useAuditionPlayer';
-import { Modal, modalPanel, dialogFooterBtn } from './Modal';
+import { useDraftClose } from '../hooks/useDraftClose';
+import { Modal, dialogFooterBtn } from './Modal';
+import { DemoDisabled } from './DemoDisabled';
 import { SkeletonRows } from './Skeleton';
 import { AuditionPlayButton } from './AuditionPlayButton';
 import { Pin } from './ad-editor/Pin';
@@ -119,6 +121,7 @@ function PeakStrip({ peaks }: { peaks: number[] | null }) {
 
 export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
   const { podcastSlug, episodeId, start, end } = target;
+  const titleId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef((start + end) / 2);
   const audition = useAuditionPlayer();
@@ -253,6 +256,9 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
     sponsorWrapRefs.current[i]?.querySelector('input')?.focus();
   };
 
+  const dirty = dividers !== null || sponsors.some((s) => s !== undefined);
+  const { requestClose, confirmation } = useDraftClose(dirty, onClose, saving);
+
   const timeInputCls = `w-24 ${inputBase} font-mono disabled:opacity-60`;
 
   // Editable divider time field; the outer block bounds render disabled.
@@ -279,14 +285,16 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
   };
 
   return (
+    <>
     <Modal
-      ariaLabel="Split marker"
-      onClose={onClose}
-      closeOnEscape
-      panelClassName={`${modalPanel} max-w-4xl w-full`}
+      ariaLabelledBy={titleId}
+      onClose={requestClose}
+      closeDisabled={saving}
+      closeOnEscape={!saving}
+      panelClassName="max-w-4xl w-full"
       header={(
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-foreground">Split ad block</h2>
+          <h2 id={titleId} className="text-lg font-semibold text-foreground">Split ad block</h2>
           <p className="text-sm text-muted-foreground mt-1">
             Add or drag dividers between ads.
           </p>
@@ -297,6 +305,7 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
           <button
             type="button"
             onClick={addDivider}
+            disabled={saving}
             className={`${dialogFooterBtn} ${btnOutline}`}
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -305,6 +314,7 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
           <button
             type="button"
             onClick={addDividerAtPlayhead}
+            disabled={saving}
             className={`${dialogFooterBtn} ${btnOutline}`}
           >
             <span className="md:hidden">At playhead</span>
@@ -312,23 +322,26 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
           </button>
           <button
             type="button"
-            onClick={submit}
-            disabled={saving || shortIdx !== null || effectiveDividers.length === 0}
-            className={`${dialogFooterBtn} ${btnPrimary}`}
-          >
-            Split into {pieces.length} {pieces.length === 1 ? 'ad' : 'ads'}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className={`${dialogFooterBtn} ${btnGhost}`}
+            onClick={requestClose}
+            disabled={saving}
+            className={`${dialogFooterBtn} ${btnOutline}`}
           >
             Cancel
           </button>
+          <DemoDisabled>
+            <button
+              type="button"
+              onClick={submit}
+              disabled={saving || shortIdx !== null || effectiveDividers.length === 0}
+              className={`${dialogFooterBtn} ${btnPrimary} max-sm:w-full`}
+            >
+              {saving ? 'Splitting...' : `Split into ${pieces.length} ${pieces.length === 1 ? 'ad' : 'ads'}`}
+            </button>
+          </DemoDisabled>
         </div>
       ) : undefined}
     >
-      <div className="p-5 pt-0 space-y-4">
+      <div className="p-4 space-y-4">
         {isLoading && <SkeletonRows count={3} />}
 
         {isError && (
@@ -346,7 +359,7 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 className={`${dialogFooterBtn} ${btnGhost}`}
               >
                 Cancel
@@ -365,7 +378,7 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
             )}
 
             {/* Waveform plus the dividers laid over it. */}
-            <div ref={containerRef} className="relative mt-4">
+            <div ref={containerRef} className="relative">
               <PeakStrip peaks={windowPeaks} />
               {peaksLoading && (
                 <WaveformLoading className="absolute left-2 top-2 z-20 rounded bg-secondary/90 px-1 pointer-events-none" />
@@ -403,10 +416,10 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
                     type="button"
                     key={i}
                     onClick={() => focusSponsor(i)}
-                    className={`rounded text-[10px] text-foreground flex items-center justify-center gap-1 px-1 overflow-hidden focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`rounded text-[10px] flex items-center justify-center gap-1 px-1 overflow-hidden focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                       i === shortIdx
-                        ? 'bg-destructive/30 border border-destructive'
-                        : 'bg-primary/20'
+                        ? 'bg-destructive/20 text-destructive-on-tint border border-destructive'
+                        : 'bg-primary/20 text-primary-on-tint'
                     }`}
                     style={{ width: `${Math.max(2, width)}%` }}
                     title={`${formatTime(p.start)} to ${formatTime(p.end)}`}
@@ -468,6 +481,7 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
                       })}
                       sponsors={sponsorOptions}
                       placeholder="Choose or type a sponsor"
+                      ariaLabel={`Ad ${i + 1} sponsor`}
                     />
                   </div>
                   {i > 0 && (
@@ -498,5 +512,7 @@ export default function SplitMarkerModal({ target, onClose, onSplit }: Props) {
       </div>
       {audition.audioElement}
     </Modal>
+    {confirmation}
+    </>
   );
 }

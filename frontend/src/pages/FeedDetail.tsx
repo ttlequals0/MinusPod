@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback, useId } from 'react';
 import { Pencil, Search, Trash2, X } from 'lucide-react';
 import ActionToastStack from '../components/ActionToastStack';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
@@ -41,7 +41,8 @@ import PodcastAdDistributionPanel from './feeds/PodcastAdDistributionPanel';
 import RecentsFeedPanel from './feeds/RecentsFeedPanel';
 import CueTemplatesPanel from './feeds/CueTemplatesPanel';
 import { formatStorage } from './settings/settingsUtils';
-import { formatDateTime } from '../utils/format';
+import { formatDateTime, plural } from '../utils/format';
+import QueryError from '../components/QueryError';
 import RichText from '../components/RichText';
 import { Modal, ConfirmModal, dialogFooterBtn } from '../components/Modal';
 import { btnBase, btnPrimary, btnSecondary, btnGhost, btnDestructive, btnPrimaryOutline, btnDestructiveOutline } from '../components/buttonStyles';
@@ -62,11 +63,11 @@ function ResultStatsGrid({ queued, skipped, queuedLabel }: {
   return (
     <div className="grid grid-cols-2 gap-4 text-center mb-4">
       <div className="p-3 rounded-lg bg-success/10">
-        <p className="text-2xl font-bold text-success">{queued}</p>
+        <p className="text-2xl font-bold text-success-on-tint">{queued}</p>
         <p className="text-xs text-muted-foreground">{queuedLabel}</p>
       </div>
       <div className="p-3 rounded-lg bg-warning/10">
-        <p className="text-2xl font-bold text-warning">{skipped}</p>
+        <p className="text-2xl font-bold text-warning-on-tint">{skipped}</p>
         <p className="text-xs text-muted-foreground">Skipped</p>
       </div>
     </div>
@@ -147,6 +148,9 @@ function FeedDetail() {
   const [passthroughResult, setPassthroughResult] = useState<
     { enabled: boolean; updated: number; queued: number } | null
   >(null);
+  const bulkDeleteTitleId = useId();
+  const bulkResultTitleId = useId();
+  const passthroughResultTitleId = useId();
 
   const [selectionFeedSlug, setSelectionFeedSlug] = useState(slug);
   if (selectionFeedSlug !== slug) {
@@ -203,7 +207,13 @@ function FeedDetail() {
   const prevLabel = feedSortBy === 'recent' ? 'Newer' : 'Prev';
   const nextLabel = feedSortBy === 'recent' ? 'Older' : 'Next';
 
-  const { data: episodesData, isLoading: episodesLoading } = useQuery({
+  const {
+    data: episodesData,
+    isLoading: episodesLoading,
+    error: episodesError,
+    refetch: refetchEpisodes,
+    isFetching: episodesFetching,
+  } = useQuery({
     queryKey: ['episodes', slug, page, pageSize, statusFilter, sortBy, sortDir, episodeSearch.trim()],
     queryFn: () => getEpisodes(slug!, {
       limit: pageSize,
@@ -340,9 +350,11 @@ function FeedDetail() {
       } else {
         clearSelection();
       }
-      if (bulkDeleteRemovesEpisodes && variables.action === 'delete') {
+      if (variables.action === 'delete') {
         setShowBulkDeleteConfirm(false);
-        queryClient.invalidateQueries({ queryKey: ['feeds'] });
+        if (bulkDeleteRemovesEpisodes) {
+          queryClient.invalidateQueries({ queryKey: ['feeds'] });
+        }
       }
       queryClient.invalidateQueries({ queryKey: ['episodes', slug] });
       queryClient.invalidateQueries({ queryKey: ['feed', slug] });
@@ -454,7 +466,7 @@ function FeedDetail() {
   const discoveredCount = selectedEpisodes.filter(ep => ep.status === 'discovered' && !ep.titleSkipped && !ep.descriptionSkipped && !ep.durationSkipped).length;
   const pendingCount = selectedEpisodes.filter(ep => ep.status === 'pending' && !ep.titleSkipped && !ep.descriptionSkipped && !ep.durationSkipped).length;
   const processedCount = selectedEpisodes.filter(ep =>
-    ['completed', 'failed', 'permanently_failed', 'deferred'].includes(ep.status)
+    ['completed', 'failed', 'permanently_failed', 'deferred', 'streamed'].includes(ep.status)
   ).length;
   const hasSelection = effectiveSelectedIds.size > 0;
   const requestBulkReprocess = (action: BulkAction) => {
@@ -725,12 +737,12 @@ function FeedDetail() {
                 lastPodpingAt={feed.lastPodpingAt}
               />
               {feedHasUpstream(feed) && feed.lastRefreshError && (
-                <span
-                  className="text-warning"
-                  title={feed.lastRefreshError}
-                >
-                  Refresh failing since {formatDateTime(feed.lastRefreshErrorAt ?? null)}
-                </span>
+                <details className="text-warning">
+                  <summary className="cursor-pointer">
+                    Refresh failing since {formatDateTime(feed.lastRefreshErrorAt ?? null)}
+                  </summary>
+                  <p className="mt-1 break-words text-xs">{feed.lastRefreshError}</p>
+                </details>
               )}
               {feed.dormant && (
                 <span className="text-foreground" title={DORMANT_TITLE}>
@@ -758,7 +770,7 @@ function FeedDetail() {
               menuClassName="min-w-0 max-sm:flex-1"
               label="Copy feed URL"
               className={`shrink-0 max-sm:w-full justify-center px-2.5 py-2 sm:px-0 sm:py-0 sm:p-1.5 gap-1.5 sm:gap-2 ${btnSecondary} sm:bg-transparent sm:text-muted-foreground sm:hover:bg-accent`}
-              copiedClassName="text-success bg-success/10 sm:bg-transparent"
+              copiedClassName="text-success-on-tint bg-success/10 sm:bg-transparent sm:text-success"
               labelClassName="text-xs sm:text-sm whitespace-nowrap"
             />
             <RemoteFeedQrButton
@@ -1002,6 +1014,12 @@ function FeedDetail() {
 
         {episodesLoading ? (
           <SkeletonRows count={6} />
+        ) : episodesError && !episodesData ? (
+          <QueryError
+            title="Could not load episodes."
+            onRetry={() => refetchEpisodes()}
+            retrying={episodesFetching}
+          />
         ) : (
           <EpisodeList
             episodes={episodes}
@@ -1077,19 +1095,20 @@ function FeedDetail() {
 
       {showBulkDeleteConfirm && (
         <Modal
-          ariaLabel="Delete selected episodes"
+          ariaLabelledBy={bulkDeleteTitleId}
           onClose={() => setShowBulkDeleteConfirm(false)}
           closeDisabled={bulkMutation.isPending}
           closeOnEscape={!bulkMutation.isPending}
           panelClassName="max-w-md w-full"
           header={(
-            <h2 className={cardTitle}>
+            <h2 id={bulkDeleteTitleId} className={cardTitle}>
               Delete {effectiveSelectedIds.size} episode{effectiveSelectedIds.size > 1 ? 's' : ''}?
             </h2>
           )}
           footer={(
             <>
               <button
+                type="button"
                 onClick={() => setShowBulkDeleteConfirm(false)}
                 disabled={bulkMutation.isPending}
                 className={`${dialogFooterBtn} ${btnSecondary} max-sm:flex-1`}
@@ -1098,6 +1117,7 @@ function FeedDetail() {
               </button>
               <DemoDisabled>
                 <button
+                  type="button"
                   onClick={() => bulkMutation.mutate({ action: 'delete' })}
                   disabled={bulkMutation.isPending || passthroughMutation.isPending || selectionOverLimit}
                   className={`${dialogFooterBtn} ${btnDestructive} max-sm:flex-1`}
@@ -1120,14 +1140,14 @@ function FeedDetail() {
 
       {bulkResult && (
         <Modal
-          ariaLabel="Bulk action complete"
+          ariaLabelledBy={bulkResultTitleId}
           onClose={() => setBulkResult(null)}
           panelClassName="max-w-md w-full"
           header={(
-            <h2 className={cardTitle}>Bulk action complete</h2>
+            <h2 id={bulkResultTitleId} className={cardTitle}>Bulk action complete</h2>
           )}
           footer={(
-            <button onClick={() => setBulkResult(null)} className={`${dialogFooterBtn} ${btnPrimary}`}>
+            <button type="button" onClick={() => setBulkResult(null)} className={`${dialogFooterBtn} ${btnPrimary}`}>
               Close
             </button>
           )}
@@ -1140,11 +1160,14 @@ function FeedDetail() {
               </p>
             )}
             {bulkResult.errors.length > 0 && (
-              <div className="mb-4 p-3 rounded-lg bg-destructive/10 space-y-1">
-                <p className="text-sm text-destructive">{bulkResult.errors.length} error(s)</p>
+              <div role="alert" className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive-on-tint space-y-1">
+                <p className="text-sm font-medium">{plural(bulkResult.errors.length, 'error')}</p>
                 {bulkResult.errors.slice(0, 3).map((msg, i) => (
-                  <p key={i} className="text-xs text-destructive">{msg}</p>
+                  <p key={i} className="text-xs break-words">{msg}</p>
                 ))}
+                {bulkResult.errors.length > 3 && (
+                  <p className="text-xs">+{bulkResult.errors.length - 3} more</p>
+                )}
               </div>
             )}
             {bulkResult.skippedEpisodes?.some(item => item.reason === 'Already queued' || item.reason === 'Already processing') && (
@@ -1163,16 +1186,16 @@ function FeedDetail() {
 
       {passthroughResult && (
         <Modal
-          ariaLabel="Pass-through result"
+          ariaLabelledBy={passthroughResultTitleId}
           onClose={() => setPassthroughResult(null)}
           panelClassName="max-w-md w-full"
           header={(
-            <h2 className={cardTitle}>
+            <h2 id={passthroughResultTitleId} className={cardTitle}>
               {passthroughResult.enabled ? 'Pass-through set' : 'Pass-through cleared'}
             </h2>
           )}
           footer={(
-            <button onClick={() => setPassthroughResult(null)} className={`${dialogFooterBtn} ${btnPrimary}`}>
+            <button type="button" onClick={() => setPassthroughResult(null)} className={`${dialogFooterBtn} ${btnPrimary}`}>
               Close
             </button>
           )}
@@ -1184,30 +1207,28 @@ function FeedDetail() {
           </p>
         </Modal>
       )}
-      {/* Same bottom-right confirm/error toasts the dashboard uses. */}
-      {(deleteConfirm || actionError) && (
-        <ActionToastStack error={deleteConfirm ? null : actionError} onDismissError={() => setActionError(null)}>
-          {deleteConfirm && (
-            <ConfirmModal title={`Delete ${feed?.title || slug}?`} confirmLabel="Delete feed" pending={deleteMutation.isPending}
-              onCancel={() => { setDeleteConfirm(false); setActionError(null); }} onConfirm={() => deleteMutation.mutate()}>
-              <p>This removes the feed and its downloaded files.</p>
-              {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
-              {stopsProcessingMessage && (
-                <p className="text-sm text-warning mt-1">{stopsProcessingMessage}</p>
-              )}
-              {feed?.feedType === 'local' && (
-                <p className="text-sm text-warning mt-1">
-                  This is a local feed: the imported originals are the only copy and will be deleted.
-                </p>
-              )}
-              {isRecents && (
-                <p className="text-sm text-muted-foreground mt-1">
-                  Only the combined feed is removed; the source feeds and episodes stay.
-                </p>
-              )}
-            </ConfirmModal>
+      {actionError && !deleteConfirm && (
+        <ActionToastStack error={actionError} onDismissError={() => setActionError(null)} />
+      )}
+      {deleteConfirm && (
+        <ConfirmModal title={`Delete ${feed?.title || slug}?`} confirmLabel="Delete feed" pending={deleteMutation.isPending}
+          onCancel={() => { setDeleteConfirm(false); setActionError(null); }} onConfirm={() => deleteMutation.mutate()}>
+          <p>This removes the feed and its downloaded files.</p>
+          {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
+          {stopsProcessingMessage && (
+            <p className="text-sm text-warning mt-1">{stopsProcessingMessage}</p>
           )}
-        </ActionToastStack>
+          {feed?.feedType === 'local' && (
+            <p className="text-sm text-warning mt-1">
+              This is a local feed: the imported originals are the only copy and will be deleted.
+            </p>
+          )}
+          {isRecents && (
+            <p className="text-sm text-muted-foreground mt-1">
+              Only the combined feed is removed; the source feeds and episodes stay.
+            </p>
+          )}
+        </ConfirmModal>
       )}
 
     </div>

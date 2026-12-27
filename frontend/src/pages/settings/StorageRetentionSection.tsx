@@ -22,6 +22,7 @@ interface StorageRetentionSectionProps {
   onSave: () => void;
   saveIsPending: boolean;
   saveIsSuccess: boolean;
+  saveError?: string | null;
 }
 
 function StorageRetentionSection({
@@ -41,6 +42,7 @@ function StorageRetentionSection({
   onSave,
   saveIsPending,
   saveIsSuccess,
+  saveError,
 }: StorageRetentionSectionProps) {
   const originalControlsActive = keepOriginalAudio && retentionEnabled;
   const originalExceedsProcessed =
@@ -95,7 +97,7 @@ function StorageRetentionSection({
         <div className="pt-4 border-t border-border">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <label htmlFor="unfetchedRetentionDays" className="text-sm text-muted-foreground whitespace-nowrap">
-              Keep never-downloaded episodes for:
+              Keep never-downloaded episodes for
             </label>
             <DraftNumberInput
               id="unfetchedRetentionDays"
@@ -118,7 +120,7 @@ function StorageRetentionSection({
 
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
             <label htmlFor="fetchedRetentionGraceDays" className="text-sm text-muted-foreground whitespace-nowrap">
-              Keep after first download for:
+              Keep after first download for
             </label>
             <DraftNumberInput
               id="fetchedRetentionGraceDays"
@@ -178,7 +180,7 @@ function StorageRetentionSection({
             <span className="text-sm text-muted-foreground">days</span>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
-            Drop the original copy sooner than the processed file. Capped at the processed retention ({retentionDays} {retentionDays === 1 ? 'day' : 'days'}). Saved with the button above.
+            Drop the original copy sooner than the processed file. Capped at the processed retention ({retentionDays} {retentionDays === 1 ? 'day' : 'days'}). Saved with the button below.
           </p>
           {originalExceedsProcessed && (
             <p className="mt-1 text-sm text-destructive">
@@ -190,6 +192,7 @@ function StorageRetentionSection({
         <div className="pt-2">
           <DemoDisabled>
             <button
+              type="button"
               onClick={onSave}
               disabled={saveIsPending || originalExceedsProcessed}
               className={`${btnLg} ${btnPrimary}`}
@@ -198,6 +201,9 @@ function StorageRetentionSection({
             </button>
           </DemoDisabled>
           {saveIsSuccess && <SavedBadge className="ml-3" />}
+          {saveError && (
+            <p role="alert" className="mt-2 text-sm text-destructive">{saveError}</p>
+          )}
         </div>
       </div>
     </CollapsibleSection>

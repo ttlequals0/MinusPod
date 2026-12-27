@@ -16,6 +16,8 @@ interface ConfirmResetButtonProps {
   // Consequence shown as visible text while armed, for touch users who never
   // see a title tooltip.
   confirmHint?: string;
+  // Pending label shown while the confirmed action runs.
+  busyLabel?: string;
   // Accessible name, for pages carrying more than one "Reset" button.
   ariaLabel?: string;
   className?: string;
@@ -23,7 +25,7 @@ interface ConfirmResetButtonProps {
 
 function ConfirmResetButton({
   label, isPending = false, onConfirm, size = 'default', disabled = false, title,
-  confirmHint, ariaLabel, className = '',
+  confirmHint, busyLabel = 'Resetting...', ariaLabel, className = '',
 }: ConfirmResetButtonProps) {
   const [armed, setArmed] = useState(false);
   const button = (
@@ -35,14 +37,14 @@ function ConfirmResetButton({
       disabled={isPending || disabled}
       className={`${size === 'compact' ? btnBase : btnLg} ${armed ? btnDestructive : btnDestructiveOutline} ${className}`}
     >
-      {isPending ? 'Resetting...' : label}
+      {isPending ? busyLabel : label}
     </button>
   );
 
   return (
     <>
       {button}
-      {armed && <ConfirmModal title={`${ariaLabel || label}?`} confirmLabel={label} busyLabel="Resetting..." pending={isPending}
+      {armed && <ConfirmModal title={`${ariaLabel || label}?`} confirmLabel={label} busyLabel={busyLabel} pending={isPending}
         onCancel={() => setArmed(false)} onConfirm={() => { setArmed(false); onConfirm(); }}>
         {confirmHint || 'Restore the default value. This replaces your current setting.'}
       </ConfirmModal>}

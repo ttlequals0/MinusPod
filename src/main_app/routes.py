@@ -14,7 +14,7 @@ from urllib.parse import urlencode, urlsplit
 
 import requests
 import requests.exceptions
-from flask import Response, g, send_file, abort, redirect, send_from_directory, request, stream_with_context
+from flask import Response, g, send_file, abort, redirect, send_from_directory, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.utils import safe_join
 
@@ -462,43 +462,20 @@ def _jit_audio_response(slug, episode_id, identity, start_source=None, may_start
                 request.headers.get('Range'))
         except streaming_jit.RangeNotSatisfiable:
             return Response('', status=416, headers={'Content-Range': 'bytes */*'})
+        headers['Accept-Ranges'] = 'bytes'
         headers.update(range_headers)
         length = end - start + 1 if end is not None else None
     if request.method == 'HEAD':
         return _empty_status_response(status, headers, length)
-    def hold_response(release):
-        gen = streaming_jit.stream_hold_generator(
-            storage, db, slug, episode_id, start=start, end=end,
-            relay=is_culvert_request(), start_source=start_source,
-            may_start=may_start, release=release)
-        # Headers go out with the first byte: a stream that fails before one answers as with streaming off.
-        try:
-            first = next(gen)
-        except (StopIteration, streaming_jit.StreamTruncated):
-            release()
-            return Response("Episode is being processed", status=503, headers={'Retry-After': '30'})
-        return Response(
-            stream_with_context(_replay_first(first, gen)),
-            mimetype='audio/mpeg',
-            headers=headers,
-            status=status,
-        )
-
-    response = streaming_jit.admit_hold(db, hold_response)
+    response = streaming_jit.build_hold_response(
+        db, storage, slug, episode_id, start=start, end=end,
+        status=status, headers=headers, relay=is_culvert_request(),
+        start_source=start_source, may_start=may_start,
+        on_first_byte=lambda: _record_download(slug, episode_id),
+    )
     if response is None:
         return Response('', status=503, headers={'Retry-After': '5'})
     return response
-
-
-def _replay_first(first, gen):
-    """Yield a chunk already taken from ``gen``, then the rest; closing it closes ``gen``."""
-    try:
-        yield first
-        yield from gen
-    finally:
-        close = getattr(gen, 'close', None)
-        if close:
-            close()
 
 
 def _head_local(slug, episode_id, episode, podcast, requested_version=None):
@@ -1022,7 +999,12 @@ def register_routes(app):
         stream_action = streaming_jit.decide_serve(
             db, storage, slug, episode_id, podcast, episode, relay=relay, head=head, may_start=_may_start_processing)
         if stream_action == streaming_jit.SERVE_HOLD:
-            return _stream_hold_response(slug, episode_id, podcast, episode, persist=not head)
+            resp = _stream_hold_response(slug, episode_id, podcast, episode, persist=not head)
+            if not head and serves_own_audio and resp.status_code == 503:
+                original_response = _routes._local_original_response(slug, episode_id, requested_version)
+                if original_response is not None:
+                    return original_response
+            return resp
 
         if status in (EpisodeStatus.FAILED, EpisodeStatus.STREAMED):
             # No preview or no streaming for this caller: the failed episode's retry gate.
@@ -1070,7 +1052,10 @@ def register_routes(app):
         if head and status != EpisodeStatus.PROCESSED:
             ep_data, _ = _routes._lookup_episode(slug, episode_id, feed_map, episode_row=episode)
             if ep_data:
-                if stream_action == streaming_jit.SERVE_START and not _feed_filtered(podcast, ep_data):
+                if (stream_action == streaming_jit.SERVE_START
+                        and episode is not None
+                        and _may_start_processing()
+                        and not _feed_filtered(podcast, ep_data, episode)):
                     return _stream_hold_response(slug, episode_id, podcast, episode, ep_data, persist=False)
                 if serves_own_audio:
                     return _routes._head_local(
@@ -1118,7 +1103,12 @@ def register_routes(app):
             if streaming_jit.request_stream_start(
                     db, storage, slug, episode_id, relay=relay,
                     source=_jit_start_source(slug, podcast, ep_data, podcast_name)):
-                return _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
+                resp = _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
+                if serves_own_audio and resp.status_code == 503:
+                    original_response = _routes._local_original_response(slug, episode_id, requested_version)
+                    if original_response is not None:
+                        return original_response
+                return resp
 
         # An own-audio play is user intent; acquire treats a stamp as manual, never over an existing one.
         if serves_own_audio:

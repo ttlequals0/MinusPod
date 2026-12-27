@@ -111,7 +111,7 @@ describe('per-episode breakdown', () => {
     expect(screen.getByLabelText('Play candidate')).toBeDefined();
     await userEvent.click(screen.getByLabelText('Show per-episode matches'));
     await waitFor(() => expect(screen.getByText('2 matches')).toBeDefined());
-    expect(screen.getByText('not found')).toBeDefined();
+    expect(screen.getByText('Not found')).toBeDefined();
     expect(screen.getByText('Episode 2')).toBeDefined();
     // Two match chips, each a play button labeled with its timestamp.
     expect(screen.getAllByLabelText(/^Play match at /)).toHaveLength(2);

@@ -205,9 +205,17 @@ def test_a_held_reader_keeps_waiting_while_the_run_can_still_start():
     clock = FakeClock()
     with patch.object(streaming_jit, 'time', clock):
         reader = streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE)
-        # Nothing is yielded while waiting; the stall limit ends it, not the episode state.
+        # Unstarted queued stream with zero bytes times out at SOURCE_START_SECONDS instead of hanging 15m.
         assert b''.join(reader) == b''
-    assert clock.offset >= streaming_jit.LISTENER_STALL_SECONDS
+    assert streaming_jit.SOURCE_START_SECONDS <= clock.offset < streaming_jit.LISTENER_STALL_SECONDS
+
+    # When a stream lease IS running, the reader waits up to LISTENER_STALL_SECONDS.
+    clock_running = FakeClock()
+    with patch.object(streaming_jit, 'time', clock_running), \
+            patch.object(streaming_jit, 'stream_running', return_value=True):
+        reader = streaming_jit.stream_hold_generator(storage, db, SLUG, EPISODE)
+        assert b''.join(reader) == b''
+    assert clock_running.offset >= streaming_jit.LISTENER_STALL_SECONDS
 
 
 def test_a_missing_episode_may_not_stream():

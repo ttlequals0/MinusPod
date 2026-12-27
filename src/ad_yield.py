@@ -18,7 +18,7 @@ def latest_completed_run(runs):
     run that produced the currently served audio."""
     return next((r for r in reversed(runs)
                  if r.get('status') == 'completed'
-                 and (r.get('stats') or {}).get('mode') != 'chapters'), None)
+                 and (r.get('stats') or {}).get('mode') not in ('chapters', 'stream')), None)
 
 
 def _detection_suppressed(stats):

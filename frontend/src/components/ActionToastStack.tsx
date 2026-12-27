@@ -12,9 +12,11 @@ export default function ActionToastStack({ error, onDismissError, children }: Ac
   return (
     <div className="pointer-events-none *:pointer-events-auto fixed z-50 above-bottom-nav mb-4 left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] flex flex-col items-end gap-2">
       {error && (
-        <div className="max-w-sm bg-destructive/10 border border-destructive text-destructive rounded-lg p-4 shadow-lg text-sm flex items-start gap-3">
-          <span className="flex-1">{error}</span>
-          <CloseButton onClick={onDismissError} label="Dismiss error" className="shrink-0" />
+        <div role="alert" className="max-w-sm rounded-lg border border-destructive bg-card shadow-lg overflow-hidden">
+          <div className="bg-destructive/10 text-destructive-on-tint p-4 text-sm flex items-start gap-3">
+            <span className="flex-1">{error}</span>
+            <CloseButton onClick={onDismissError} label="Dismiss error" className="shrink-0" />
+          </div>
         </div>
       )}
       {children}

@@ -13,6 +13,7 @@ from tests.app_bootstrap import bootstrap
 _test_data_dir = bootstrap('settings_models_refresh_test_')
 
 import database
+import llm_client
 from config import DEFAULT_OPENAI_BASE_URL
 from llm_client import LLMModel
 from main_app import app
@@ -98,3 +99,87 @@ class TestRefreshModelsSlot:
     def test_unknown_slot_is_rejected(self, client, db, slot):
         response = _post(client, {'slot': slot})
         assert response.status_code == 400
+
+
+class TestModelsPreviewKeyIsolation:
+    def test_secondary_preview_blocks_saved_key_on_provider_mismatch_or_unconfigured_url(self, client, db):
+        db.set_setting('secondary_provider', 'anthropic', is_default=False)
+        db.set_setting('secondary_provider_api_key', 'sk-secondary-secret', is_default=False)
+        db.set_setting('secondary_provider_base_url', DEFAULT_OPENAI_BASE_URL, is_default=True)
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=openrouter&slot=secondary')
+                assert r.status_code == 200
+                assert make.call_args.kwargs.get('api_key_override') == ''
+
+            db.set_setting('secondary_provider', 'openai-compatible', is_default=False)
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=openai-compatible&slot=secondary')
+                assert r.status_code == 200
+                assert make.call_args.kwargs.get('api_key_override') == ''
+        finally:
+            db.clear_setting('secondary_provider_api_key')
+            db.clear_setting('secondary_provider_base_url')
+
+    def test_typesafe_preview_keeps_its_key_without_a_custom_openai_url(self, client, db, monkeypatch):
+        monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
+        db.set_setting('openai_api_key', 'sk-oai-secret', is_default=False)
+        llm_client.clear_settings_cache()
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=typesafe')
+                assert r.status_code == 200
+                assert 'api_key_override' not in make.call_args.kwargs
+        finally:
+            db.clear_setting('openai_api_key')
+            llm_client.clear_settings_cache()
+
+    def test_systemone_compatible_preview_blanks_key_without_configured_url(self, client, db, monkeypatch):
+        monkeypatch.delenv('SYSTEMONE_BASE_URL', raising=False)
+        db.set_setting('systemone_api_key', 'sk-s1-secret', is_default=False)
+        db.clear_setting('systemone_base_url')
+        llm_client.clear_settings_cache()
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=systemone-compatible')
+                assert r.status_code == 200
+                assert make.call_args.kwargs.get('api_key_override') == ''
+        finally:
+            db.clear_setting('systemone_api_key')
+            llm_client.clear_settings_cache()
+
+    def test_secondary_typesafe_preview_keeps_its_key(self, client, db):
+        db.set_setting('secondary_provider', 'typesafe', is_default=False)
+        db.set_setting('secondary_provider_api_key', 'sk-secondary-secret', is_default=False)
+        db.clear_setting('secondary_provider_base_url')
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=typesafe&slot=secondary')
+                assert r.status_code == 200
+                assert 'api_key_override' not in make.call_args.kwargs
+        finally:
+            db.clear_setting('secondary_provider_api_key')
+
+    def test_build_client_honors_empty_api_key_override_for_all_providers(self, db):
+        db.set_setting('anthropic_api_key', 'sk-ant-primary', is_default=False)
+        db.set_setting('openrouter_api_key', 'sk-or-primary', is_default=False)
+        db.set_setting('openai_api_key', 'sk-oai-primary', is_default=False)
+        db.set_setting('ollama_api_key', 'sk-oll-primary', is_default=False)
+        db.set_setting('systemone_api_key', 'sk-s1-primary', is_default=False)
+        llm_client.clear_settings_cache()
+        try:
+            ant = llm_client._build_client('anthropic', api_key_override='')
+            assert ant.api_key == ''
+            openrouter = llm_client._build_client('openrouter', api_key_override='')
+            assert openrouter.api_key == 'not-needed'
+            oai = llm_client._build_client('openai-compatible', base_url='http://127.0.0.1:8000/v1', api_key_override='')
+            assert oai.api_key == 'not-needed'
+            oll = llm_client._build_client('ollama', base_url='http://127.0.0.1:11434/v1', api_key_override='')
+            assert oll.api_key == 'not-needed'
+            s1 = llm_client._build_client('systemone-compatible', base_url='http://127.0.0.1:8000/v1', api_key_override='')
+            assert s1.api_key == ''
+        finally:
+            for key in ('anthropic_api_key', 'openrouter_api_key', 'openai_api_key',
+                        'ollama_api_key', 'systemone_api_key'):
+                db.clear_setting(key)
+            llm_client.clear_settings_cache()

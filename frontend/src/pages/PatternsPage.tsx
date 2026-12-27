@@ -387,10 +387,10 @@ function PatternsPage() {
         <section aria-label="Pattern statistics" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4 mb-6">
           <StatTile label="Total" value={stats.total} />
           <StatTile label="Active" value={stats.active} tone="success" />
-          <StatTile label="Global" value={stats.by_scope.global} />
-          <StatTile label="Network" value={stats.by_scope.network} />
-          <StatTile label="Ad platform" value={stats.by_scope.platform} />
-          <StatTile label="Podcast" value={stats.by_scope.podcast} />
+          <StatTile label="Global" value={stats.by_scope.global ?? 0} />
+          <StatTile label="Network" value={stats.by_scope.network ?? 0} />
+          <StatTile label="Ad platform" value={stats.by_scope.platform ?? 0} />
+          <StatTile label="Podcast" value={stats.by_scope.podcast ?? 0} />
           <StatTile label="Unknown sponsor" value={stats.no_sponsor} tone={stats.no_sponsor > 0 ? 'warning' : 'default'} />
           <StatTile label="High false positives" value={stats.high_false_positive_count}
             tone={stats.high_false_positive_count > 0 ? 'destructive' : 'default'} />
@@ -508,7 +508,7 @@ function PatternsPage() {
       </div>
 
       {protectError && (
-        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-on-tint">
           <span>{protectError}</span>
           <CloseButton onClick={() => setProtectError(null)} label="Dismiss error" />
         </div>

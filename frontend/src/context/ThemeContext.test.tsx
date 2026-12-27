@@ -74,4 +74,23 @@ describe('ThemeProvider mode', () => {
     expect(getByRole('button').textContent).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
+
+  it('updates when prefers-color-scheme changes while set to system and cleans up', () => {
+    let matches = false;
+    let listener: (() => void) | null = null;
+    const removeEventListener = vi.fn(() => { listener = null; });
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return matches; },
+      addEventListener: (_event: string, fn: () => void) => { listener = fn; },
+      removeEventListener,
+    }));
+    const { getByRole, unmount } = render(<ThemeProvider><ModeProbe /></ThemeProvider>);
+    expect(getByRole('button').textContent).toBe('light');
+    matches = true;
+    act(() => { listener?.(); });
+    expect(getByRole('button').textContent).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    unmount();
+    expect(removeEventListener).toHaveBeenCalledTimes(1);
+  });
 });

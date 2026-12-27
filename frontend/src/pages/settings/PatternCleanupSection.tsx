@@ -183,7 +183,7 @@ function PatternCleanupSection({
       ) : (
         <LlmGate disabled={!llmEnabled} id="pattern-cleanup" className="space-y-4">
         {cleanupUsesSystemOne && (
-          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+          <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning-on-tint">
             System One does not support pattern cleanup. Disable cleanup or select a chat provider and model.
           </div>
         )}

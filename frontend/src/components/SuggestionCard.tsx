@@ -69,7 +69,7 @@ const PROPOSED_CHANGE: Record<CleanupKind, (s: PatternCleanupSuggestion, origina
     return (
       <div className="grid gap-2 sm:grid-cols-2">
         {pieces.map((piece, i) => (
-          <div key={i} data-testid="split-piece" className="rounded bg-muted/40 p-3 min-w-0">
+          <div key={i} data-testid="split-piece" className="rounded border border-border bg-muted/40 p-3 min-w-0">
             <span className={`${badgeBase} ${tint.secondary}`}>{piece.sponsor}</span>
             {piece.category && (
               <CategoryChange from={s.before?.category} to={piece.category} />
@@ -220,7 +220,7 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
       {PROPOSED_CHANGE[s.kind](s, s.before?.textTemplate ?? '')}
 
       {s.before?.textTemplate && (
-        <details className="rounded bg-muted/40 px-3 py-2">
+        <details className="rounded border border-border bg-muted/40 px-3 py-2">
           <summary className="flex max-sm:min-h-11 cursor-pointer items-center text-sm font-medium text-foreground">
             Original pattern text
           </summary>
@@ -230,7 +230,7 @@ export function SuggestionCard({ s, selected, onSelect, onAction, busy }: {
         </details>
       )}
       {s.before?.sourceContext && (
-        <details className="rounded bg-muted/40 px-3 py-2">
+        <details className="rounded border border-border bg-muted/40 px-3 py-2">
           <summary className="flex max-sm:min-h-11 cursor-pointer items-center text-sm font-medium text-foreground">
             Source context
           </summary>

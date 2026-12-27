@@ -162,17 +162,17 @@ function CorrectionRow({ correction, selected, onSelected }: CorrectionRowProps)
           </button>
         </DemoDisabled>
       </div>
-      {deleteMutation.error && <p className="mt-2 text-sm text-destructive">{(deleteMutation.error as Error).message}</p>}
       {confirmDelete && (
         <ConfirmModal
           title="Delete this saved correction?"
           confirmLabel="Delete correction"
           busyLabel="Deleting..."
           pending={deleteMutation.isPending}
-          onCancel={() => setConfirmDelete(false)}
+          onCancel={() => { deleteMutation.reset(); setConfirmDelete(false); }}
           onConfirm={() => deleteMutation.mutate()}
         >
           <p>Permanently removes this saved correction. Patterns, media and feeds are unchanged.</p>
+          {deleteMutation.error && <p role="alert" className="text-sm text-destructive">{(deleteMutation.error as Error).message}</p>}
         </ConfirmModal>
       )}
     </li>
@@ -246,7 +246,7 @@ export default function UnresolvedCorrectionsPanel() {
             <p className="mt-3 text-sm text-destructive">Could not load unassigned corrections.</p>
           ) : (<>
             <ul className="mt-4 space-y-3">
-              <li className="rounded bg-muted/40 p-3">
+              <li className="rounded-lg border border-border bg-muted/40 p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span>{activeIds.length} selected</span>
                   <button type="button" onClick={() => setSelectedIds(data?.corrections.map((correction) => correction.id) ?? [])} className={`${btnBase} ${btnOutline}`}>Select all</button>
@@ -270,7 +270,7 @@ export default function UnresolvedCorrectionsPanel() {
                 <CorrectionRow key={correction.id} correction={correction} selected={selectedIds.includes(correction.id)} onSelected={(checked) => setSelectedIds((ids) => checked ? [...ids, correction.id] : ids.filter((id) => id !== correction.id))} />
               ))}
             </ul>
-            {bulkAction && <ConfirmModal title={bulkAction === 'assign' ? `Assign ${selectedLabel} to ${selectedFeed?.podcast_title || bulkSlug}?` : `Delete ${selectedLabel}?`} confirmLabel={bulkAction === 'assign' ? `Assign ${selectedLabel}` : `Delete ${selectedLabel}`} busyLabel={bulkAction === 'assign' ? 'Assigning...' : 'Deleting...'} pending={bulkMutation.isPending} onCancel={closeBulkAction} onConfirm={() => bulkMutation.mutate({ action: bulkAction, correctionIds: activeIds, slug: bulkAction === 'assign' ? bulkSlug : undefined })}>
+            {bulkAction && <ConfirmModal title={bulkAction === 'assign' ? `Assign ${selectedLabel} to ${selectedFeed?.podcast_title || bulkSlug}?` : `Delete ${selectedLabel}?`} confirmLabel={bulkAction === 'assign' ? `Assign ${selectedLabel}` : `Delete ${selectedLabel}`} busyLabel={bulkAction === 'assign' ? 'Assigning...' : 'Deleting...'} destructive={bulkAction === 'delete'} pending={bulkMutation.isPending} onCancel={closeBulkAction} onConfirm={() => bulkMutation.mutate({ action: bulkAction, correctionIds: activeIds, slug: bulkAction === 'assign' ? bulkSlug : undefined })}>
               <p>{bulkAction === 'assign' ? 'The selected corrections will be assigned to this feed.' : 'Permanently removes the selected unassigned corrections. Patterns, media and feeds are unchanged.'}</p>
               {bulkMutation.error && <p role="alert" className="mt-3 text-sm text-destructive">{(bulkMutation.error as Error).message}</p>}
             </ConfirmModal>}

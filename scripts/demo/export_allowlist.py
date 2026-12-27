@@ -35,7 +35,9 @@ _EMPTIED = (
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
-    'community_sponsors', 'stream_listeners', 'stream_runs',
+    'community_sponsors', 'listening_progress', 'listening_up_next',
+    'listening_up_next_state', 'listening_statistics', 'listening_items',
+    'listening_totals', 'stream_listeners', 'stream_runs',
 )
 
 # Dropped before export; startup recreates them.
@@ -127,6 +129,8 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'pattern_corrections': ('podcast_id', 'id'),
     'processing_runs': ('podcast_id', 'id'),
     'upload_reservations': ('podcast_id', 'id'),
+    'listening_progress': ('podcast_id', 'id'),
+    'listening_up_next': ('podcast_id', 'id'),
     'feed_subscriber_keys': ('podcast_id', 'id'),
     'episode_downloads': ('podcast_id', 'id'),
     'processing_history': ('podcast_id', 'id'),
@@ -243,8 +247,6 @@ _ALLOW_LLM_PROVIDER = (
     'auto_process_enabled', 'auto_process_max_age_hours', 'feed_add_backfill_count',
     'download_history_enabled', 'download_geo_lookup_enabled',
     'download_history_retention_days', 'artwork_watermark_enabled', 'allow_public_processing',
-    'artwork_badge_position', 'audio_bitrate', 'audio_encoder_compression_level',
-    'download_history_retention_days', 'artwork_watermark_enabled',
     'artwork_badge_position', 'audio_bitrate', 'stream_bitrate', 'audio_encoder_compression_level',
     'skip_flac_compression', 'transcribe_raw_api_chunks', 'ad_detection_max_failed_window_ratio',
     'low_ad_yield_action', 'episode_log_retention_days', 'episode_log_level',

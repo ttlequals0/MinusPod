@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import type { ChangelogSection } from '../api/types';
 import { ResponsiveLabel } from './ResponsiveLabel';
 import { Modal, dialogFooterBtn } from './Modal';
@@ -75,14 +75,15 @@ interface WhatsNewDialogProps {
 }
 
 function WhatsNewDialog({ current, sections, isError = false, onClose }: WhatsNewDialogProps) {
+  const titleId = useId();
   return (
     <Modal
       onClose={onClose}
       closeOnBackdrop
-      ariaLabelledBy="whats-new-title"
+      ariaLabelledBy={titleId}
       panelClassName="w-full max-w-lg max-h-[85dvh] flex flex-col text-card-foreground"
       header={(
-        <h2 id="whats-new-title" className="text-lg font-semibold">What's new in {current}</h2>
+        <h2 id={titleId} className="min-w-0 text-lg font-semibold">What's new in {current}</h2>
       )}
       footer={(
         // One line: the repository link shortens to GitHub where its full label would crowd Close.

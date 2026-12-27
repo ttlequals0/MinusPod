@@ -256,22 +256,23 @@ function SecuritySection({
       title="Security"
       anchorId="api-tokens"
       scrollToId="api-tokens-block"
-      subtitle={isPasswordSet ? 'Password protection is enabled' : 'No password set - app is publicly accessible'}
+      subtitle={isPasswordSet ? 'Password protection is enabled.' : 'No password set. The app is publicly accessible.'}
     >
       <div className="flex justify-end mb-4">
         {isPasswordSet && (
           <button
+            type="button"
             onClick={handleLogout}
             className={`${btnBase} ${btnSecondary}`}
           >
-            Logout
+            Log out
           </button>
         )}
       </div>
 
       {!isPasswordSet && (
         <div className="mb-4 p-3 rounded-lg bg-warning/10 border border-warning/20">
-          <p className="text-sm text-warning">
+          <p className="text-sm text-warning-on-tint">
             {cryptoReady
               ? 'The master passphrase encrypts stored API keys but does not limit access to the app. Set a password below to protect it.'
               : 'No password is set, so anyone with network access has full control, including settings, feeds and database backups. Set a password below.'}
@@ -333,13 +334,13 @@ function SecuritySection({
           )}
 
           {passwordError && (
-            <div id="password-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+            <div id="password-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm">
               {passwordError}
             </div>
           )}
 
           {passwordSuccess && (
-            <div role="status" className="p-3 rounded-lg bg-success/10 text-success text-sm">
+            <div role="status" className="p-3 rounded-lg bg-success/10 text-success-on-tint text-sm">
               {passwordSuccess}
             </div>
           )}
@@ -427,7 +428,7 @@ function SecuritySection({
         </p>
 
         {plaintextSecretsCount > 0 && (
-          <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+          <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
             {plaintextSecretsCount} provider key
             {plaintextSecretsCount === 1 ? '' : 's'} still stored as plaintext.
             {isMacApp ? (
@@ -448,7 +449,7 @@ function SecuritySection({
               MinusPod generated this key and keeps a copy in the data folder. You need it to restore an encrypted database backup.
             </p>
             {!setupState?.encryptionKey.backupAcknowledged && (
-              <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+              <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
                 You have not confirmed that you saved this key. Show it and store a copy somewhere safe.
               </div>
             )}
@@ -462,7 +463,7 @@ function SecuritySection({
               The encryption key is stored in the MinusPod data folder (choose Open Data Folder from the menu bar).
             </p>
           ) : (
-            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning space-y-2">
+            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint space-y-2">
               <p>Stop every MinusPod worker before rotating the master passphrase.</p>
               <p>Run <code className="font-mono break-all">python scripts/rotate_master_passphrase.py</code>, update the container environment, then restart all workers together.</p>
               <p>Keep an encrypted backup and the current passphrase until the restarted service can read every stored key.</p>

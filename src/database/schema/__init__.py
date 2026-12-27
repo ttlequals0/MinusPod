@@ -60,7 +60,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, LISTENING_INDEX_SQL, LISTENING_TOTALS_TRIGGERS, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -236,6 +236,25 @@ class SchemaMixin(DeferredUpgradeMixin):
                    if name not in installed and self._table_exists(conn, 'episode_details')]
         for statement in missing:
             conn.execute(statement)
+        if (self._table_exists(conn, 'listening_totals')
+                and self._table_exists(conn, 'listening_items')
+                and self._table_exists(conn, 'listening_statistics')):
+            listening_installed = {row['name'] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+                "AND tbl_name IN ('listening_items', 'listening_statistics')")}
+            missing_listening = [ddl for name, ddl in LISTENING_TOTALS_TRIGGERS.items()
+                                 if name not in listening_installed]
+            for statement in missing_listening:
+                conn.execute(statement)
+            has_totals = conn.execute("SELECT 1 FROM listening_totals WHERE id = 1").fetchone() is not None
+            if missing_listening or not has_totals:
+                conn.execute(
+                    "INSERT OR REPLACE INTO listening_totals (id, live_items, live_bytes, total_items, stats_rows) "
+                    "SELECT 1, "
+                    "(SELECT COUNT(value) FROM listening_items), "
+                    "(SELECT COALESCE(SUM(length(CAST(value AS BLOB))), 0) FROM listening_items), "
+                    "(SELECT COUNT(*) FROM listening_items), "
+                    "(SELECT COUNT(*) FROM listening_statistics)")
         for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
         seed_ad_scope_tables_once(conn)
@@ -291,6 +310,12 @@ class SchemaMixin(DeferredUpgradeMixin):
         'abs_podcasts',
         'abs_pushed',
         'abs_pending_trims',
+        'listening_progress',
+        'listening_up_next',
+        'listening_up_next_state',
+        'listening_statistics',
+        'listening_items',
+        'listening_totals',
         'stream_listeners',
         'stream_runs',
     )
@@ -304,7 +329,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
-        for statement in PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
+        for statement in LISTENING_INDEX_SQL + PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
             conn.execute(statement)
 
         # Create indexes for processing_history
@@ -434,8 +459,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         """Swap in the episodes table defined by ``new_sql`` with every row, in one transaction."""
         if "'streamed'" not in new_sql:
             raise RuntimeError("episodes status CHECK not recognised; table left unchanged")
-        new_sql = re.sub(r'^CREATE TABLE (IF NOT EXISTS )?"?episodes"?', 'CREATE TABLE episodes_new',
-                         new_sql, count=1)
+        new_sql = re.sub(r'^CREATE TABLE (IF NOT EXISTS )?["`\[\]]?episodes["`\[\]]?', 'CREATE TABLE episodes_new',
+                         new_sql, count=1, flags=re.I)
         columns = ', '.join(f'"{r["name"]}"' for r in conn.execute("PRAGMA table_info(episodes)"))
         seq_row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'episodes'").fetchone()
         seq = seq_row[0] if seq_row else None
@@ -567,6 +592,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         ('addressing_log', 'al', 'al.podcast_slug = p.slug AND al.episode_id = e.episode_id'),
         ('ad_reviewer_log', 'rl', 'rl.episode_id = e.episode_id'),
         ('llm_call_usage', 'lu', 'lu.podcast_id = e.podcast_id AND lu.episode_id = e.episode_id'),
+        ('listening_progress', 'lp', 'lp.podcast_id = e.podcast_id AND lp.episode_id = e.episode_id'),
+        ('listening_up_next', 'lun', 'lun.podcast_id = e.podcast_id AND lun.episode_id = e.episode_id'),
     )
 
     def _backfill_platform_from_urls(self, conn) -> None:
@@ -1655,6 +1682,14 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(conn, 'auto_process_queue', 'slot_created_at', 'TEXT', queue_columns)
         self._add_column_if_missing(conn, 'auto_process_queue', 'slot_id', 'INTEGER', queue_columns)
         self._add_column_if_missing(conn, 'auto_process_queue', 'lane', 'TEXT', queue_columns)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_queue_status_updated "
+            "ON auto_process_queue(status, updated_at DESC, id DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_queue_pending_lane "
+            "ON auto_process_queue(status, lane) WHERE lane IS NOT NULL"
+        )
         conn.commit()
 
         # Queued rows can carry the raw feed date; the processing order needs ISO 8601.

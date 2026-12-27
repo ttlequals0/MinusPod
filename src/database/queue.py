@@ -12,6 +12,7 @@ from config import (
 from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
 from database.error_text import redact_error
 from database.podcasts import has_upstream
+from utils.sql import chunked
 from utils.time import ISO_FORMAT, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -551,23 +552,29 @@ class QueueMixin:
                                 delta: int | None = None) -> dict[tuple[str, str], int | None]:
         """set_queue_row_priority for many (slug, episode_id) pairs in one transaction; None marks no pending row."""
         expr, value = ('?', priority) if delta is None else ('priority + ?', delta)
-        conn = self.get_connection()
         stored: dict[tuple[str, str], int | None] = {}
-        try:
+        if not pairs:
+            return stored
+        with self.transaction(immediate=True) as conn:
+            podcast_ids: dict[str, int] = {}
+            for slugs in chunked(list(dict.fromkeys(slug for slug, _ in pairs))):
+                placeholders = ', '.join('?' for _ in slugs)
+                rows = conn.execute(
+                    f"SELECT slug, id FROM podcasts WHERE slug IN ({placeholders})", slugs)  # noqa: S608
+                podcast_ids.update({r['slug']: r['id'] for r in rows})
             for slug, episode_id in pairs:
+                podcast_id = podcast_ids.get(slug)
+                if podcast_id is None:
+                    stored[(slug, episode_id)] = None
+                    continue
                 row = conn.execute(
                     f"""UPDATE auto_process_queue
                         SET priority = MAX(?, MIN(?, {expr})),
                             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                        WHERE episode_id = ? AND status = 'pending'
-                          AND podcast_id = (SELECT id FROM podcasts WHERE slug = ?)
+                        WHERE podcast_id = ? AND episode_id = ? AND status = 'pending'
                         RETURNING priority""",  # noqa: S608
-                    (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), episode_id, slug)).fetchone()
+                    (QUEUE_PRIORITY_MIN, QUEUE_PRIORITY_MAX, int(value), podcast_id, episode_id)).fetchone()
                 stored[(slug, episode_id)] = row['priority'] if row else None
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
         return stored
 
     def count_pending_queued_episodes(self) -> int:
@@ -705,7 +712,9 @@ class QueueMixin:
         conn.execute(
             "INSERT INTO auto_process_queue (podcast_id, episode_id, original_url, title, published_at, "
             "description, priority) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET lane = NULL",
+            "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET lane = NULL, "
+            "priority = MAX(auto_process_queue.priority, excluded.priority), "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
             (episode['podcast_id'], episode_id, episode['original_url'] or '', episode['title'],
              normalize_published_at(episode['published_at']), episode['description'], priority))
 

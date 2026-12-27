@@ -11,6 +11,7 @@ import { previewYouTube, searchYouTube, YOUTUBE_KIND_LABELS, YouTubePreview, You
 import { getSettings } from '../api/settings';
 import LoadingSpinner from '../components/LoadingSpinner';
 import TriStateSelect from '../components/TriStateSelect';
+import SegmentedToggle from '../components/SegmentedToggle';
 import Checkbox from '../components/Checkbox';
 import Artwork from '../components/Artwork';
 import ExpandableText from '../components/ExpandableText';
@@ -278,7 +279,7 @@ function LocalFeedForm({ onCancel }: LocalFeedFormProps) {
       </div>
 
       {mutation.error && (
-        <div id="add-feed-error" role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive">
+        <div id="add-feed-error" role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive-on-tint">
           {(mutation.error as Error).message}
         </div>
       )}
@@ -344,13 +345,13 @@ function validateUrl(url: string): UrlValidation {
     if (!hasProtocol(url)) {
       return {
         isValid: false,
-        error: 'URL must start with http:// or https://',
+        error: 'URL must start with http:// or https://.',
         warning: null
       };
     }
     return {
       isValid: false,
-      error: 'Invalid URL format',
+      error: 'Invalid URL format.',
       warning: null
     };
   }
@@ -534,6 +535,7 @@ function AddFeed() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [opmlResult, setOpmlResult] = useState<OpmlImportResult | null>(null);
+  const [opmlFileError, setOpmlFileError] = useState<string | null>(null);
 
   // Detect URL vs search
   const isUrl = hasProtocol(inputValue.trim());
@@ -728,9 +730,10 @@ function AddFeed() {
       file.name.toLowerCase().endsWith(ext)
     );
     if (!hasValidExt) {
-      alert('Please select an OPML file (.opml or .xml)');
+      setOpmlFileError('Select an OPML file (.opml or .xml).');
       return;
     }
+    setOpmlFileError(null);
     opmlMutation.mutate(file);
   }, [opmlMutation]);
 
@@ -770,18 +773,18 @@ function AddFeed() {
 
       {/* Mode toggle: subscribed feeds pull from an upstream RSS URL; local
           feeds have no upstream source and are seeded entirely from this form. */}
-      <div className="grid grid-cols-1 min-[560px]:flex border border-border rounded overflow-hidden mb-6 w-full min-[560px]:w-fit [&>button]:rounded-none">
-        {MODES.filter(([value]) => value !== 'recents' || !hasRecents).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setMode(value)}
-            aria-pressed={mode === value}
-            className={`${btnLg} ${mode === value ? btnPrimary : btnSecondary}`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="mb-6">
+        <SegmentedToggle
+          variant="toolbar"
+          stackBelow560
+          ariaLabel="Feed type"
+          value={mode}
+          onChange={setMode}
+          options={MODES.filter(([value]) => value !== 'recents' || !hasRecents).map(([value, label]) => ({
+            value,
+            label,
+          }))}
+        />
       </div>
 
       {mode === 'local' && <LocalFeedForm onCancel={() => setMode('subscribe')} />}
@@ -792,7 +795,7 @@ function AddFeed() {
       {settingsPending && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading feed options...</p>}
       {settingsError && <div className="mb-4"><QueryError title="Could not load feed options." onRetry={() => void refetchSettings()} retrying={settingsFetching} /></div>}
       {settings && !settings.podcastSearchReady && (
-        <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+        <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
           PodcastIndex is selected but its credentials are missing. Add them in{' '}
           <Link to="/settings#podcast-index" className="underline">Settings</Link>
           {' '}or switch the provider to iTunes.
@@ -948,7 +951,7 @@ function AddFeed() {
         {(isUrl || isYouTube) && !youtubeInDemo && (
           <>
             {(isYouTube ? youtubeError : mutation.error) && (
-              <div id="add-feed-error" role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive">
+              <div id="add-feed-error" role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive-on-tint">
                 {getErrorMessage(isYouTube ? youtubeError : mutation.error)}
               </div>
             )}
@@ -1080,7 +1083,7 @@ function AddFeed() {
           )}
 
           {searchError && (
-            <div className="p-4 rounded-lg bg-destructive/10 text-destructive text-sm">
+            <div role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm">
               {searchError}
             </div>
           )}
@@ -1136,7 +1139,7 @@ function AddFeed() {
       <div className="space-y-4">
         <h2 className={cardTitle}>Import from OPML</h2>
         <p className="text-sm text-muted-foreground">
-          Upload an OPML file to import multiple feeds
+          Upload an OPML file to import multiple feeds.
         </p>
 
         <div
@@ -1179,14 +1182,14 @@ function AddFeed() {
                   browse to select
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground">Supports .opml and .xml files</p>
+              <p className="text-xs text-muted-foreground">Supports .opml and .xml files.</p>
             </div>
           )}
         </div>
 
-        {opmlMutation.error && (
-          <div className="p-4 rounded-lg bg-destructive/10 text-destructive">
-            {(opmlMutation.error as Error).message}
+        {(opmlFileError || opmlMutation.error) && (
+          <div role="alert" className="p-4 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm">
+            {opmlFileError ?? (opmlMutation.error as Error).message}
           </div>
         )}
 

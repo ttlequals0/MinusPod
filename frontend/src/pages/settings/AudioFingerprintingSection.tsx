@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ToggleSwitch from '../../components/ToggleSwitch';
-import { inputBase, invalidField, labelBase } from '../../components/fieldStyles';
+import { inputBase, invalidField, labelBase, underToggle } from '../../components/fieldStyles';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 import { formatPercent } from '../../utils/format';
 import { limitsOf } from '../../utils/settingLimits';
@@ -180,7 +180,7 @@ function AudioFingerprintingSection({ fingerprint, limits, onChange, onFieldIssu
             />
             <span className="text-sm font-medium text-foreground">Enable audio fingerprinting</span>
           </label>
-          <p className="mt-2 text-sm text-muted-foreground ml-14">
+          <p className={`mt-2 text-sm text-muted-foreground ${underToggle}`}>
             Matches new episodes against stored ad audio. Works with any LLM provider, including None.
           </p>
         </div>

@@ -168,6 +168,9 @@
 | Queue priority | Orders feeds High, Normal or Low with automatic boosts | [Queue priority](configuration.md#queue-priority) |
 | Processing order | Runs a feed's episodes oldest first, newest first or as queued; per-feed override | [Processing order](configuration.md#processing-order) |
 | Light lane | Runs pass-through and recut jobs beside a full run | [Processing queue](how-it-works.md#processing-queue) |
+| Streaming of unprocessed episodes | Sends cut audio to a podcast app as it becomes ready instead of an HTTP 503; off by default, with a global setting and a per-feed override (`streamJitOverride`) | [Streaming JIT](configuration.md#streaming-jit) |
+| Stream follow-up | Queues a normal run after a stream ends, or keeps the streamed audio when **Full process after a stream** is off | [Streaming JIT](how-it-works.md#streaming-jit) |
+| Bulk queue priority | Sets the priority of up to 500 queued episodes in one API call | [API](api-and-webhooks.md#api) |
 | Offline queue | Holds episodes while a self-hosted endpoint is down | [Offline queue](configuration.md#offline-queue) |
 | Rate-limit hold | Pauses the queue while the provider reports a reset time | [Rate-limit hold](configuration.md#rate-limit-hold) |
 | Provider admission controls | Caps daily provider spend and concurrent reservations | [Provider admission controls](security-and-storage.md#provider-admission-controls) |
@@ -216,6 +219,7 @@
 | Dashboard | Lists feeds with artwork and per-status counts | [Dashboard views](web-interface.md#dashboard-views) |
 | Feed detail tabs | Splits a feed into episodes, settings, ad distribution and cues | [Feed detail tabs](web-interface.md#feed-detail-tabs) |
 | Episode player | Plays processed audio with ad markers | [Episode player](web-interface.md#episode-player) |
+| Server-stored preferences | Keeps theme, playback speed, transcript view, dashboard layout and dismissed notices on the server so they follow you to another browser | [Preferences](web-interface.md#preferences-across-browsers) |
 | Search | Finds shows, episodes, transcript text, patterns and sponsors | [Search index](web-interface.md#search-index) |
 | Stats dashboard | Charts ads removed, time saved and token use | [Stats dashboard](web-interface.md#stats-dashboard) |
 | Processing history | Lists processing runs with failure reasons; exports CSV or JSON | [Processing history](web-interface.md#processing-history) |
@@ -234,6 +238,11 @@
 | Feature | What it does | Where |
 |---|---|---|
 | REST API | Exposes every feature under /api/v1 with OpenAPI docs | [API](api-and-webhooks.md#api) |
+| Listening progress sync | Stores each playback app's position, played mark and Up next list so devices share them | [Listening progress](api-and-webhooks.md#listening-progress) |
+| Streaming routes | Lists streams and serves the streamed audio | [Streaming JIT routes](api-and-webhooks.md#streaming-jit-routes) |
+| Background jobs | Lists the periodic jobs with their last run and runs one on request | [API](api-and-webhooks.md#api) |
+| Chapters, VTT transcript and chapter images | Serves an episode's chapters, VTT transcript and chapter images over the API | [API](api-and-webhooks.md#api) |
+| Episode progress | Returns one episode's stage, percent and queue position | [API](api-and-webhooks.md#api) |
 | API tokens | Authenticates scripts without a signed-in session | [API tokens](api-and-webhooks.md#api-tokens) |
 | Webhooks | Posts JSON to a URL on processing events | [Webhooks](api-and-webhooks.md#webhooks) |
 | Webhook events | Lists the event types, such as Episode Processed and Episode Failed | [Events](api-and-webhooks.md#events) |

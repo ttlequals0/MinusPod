@@ -194,7 +194,7 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, { consent: 'contribute' });
       await page.goto('patterns?id=1');
-      const dialog = page.getByRole('dialog', { name: 'Pattern details' });
+      const dialog = page.getByRole('dialog', { name: /^Pattern #\d+/ });
       await dialog.getByRole('tab', { name: 'Share' }).click();
       const send = dialog.getByRole('button', { name: 'Share to AdSieve' });
       await expect(send).toBeEnabled();
@@ -211,7 +211,7 @@ for (const { width, scale } of CASES) {
       await page.goto('patterns');
       await page.getByRole('button', { name: 'Share to AdSieve' }).click();
       const dialog = page.getByRole('dialog', { name: 'Share to AdSieve' });
-      await expectSingleRow([dialog.getByRole('button', { name: 'Cancel' }), dialog.getByRole('button', { name: 'Open AdSieve settings' })], { label: 'receive-only buttons' });
+      await expectSingleRow([dialog.getByRole('button', { name: 'Close', exact: true }), dialog.getByRole('button', { name: 'Open AdSieve settings' })], { label: 'receive-only buttons' });
       await shoot(page, `receive-only-${width}-${scale}`);
     });
 

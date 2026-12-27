@@ -107,7 +107,7 @@ describe('DownloadsTab', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getByText('Local network')).toBeTruthy();
     expect(within(table).getAllByText('Unknown')).toHaveLength(2);
-    expect(within(table).getByText('lookup off')).toBeTruthy();
+    expect(within(table).getByText('Lookup off')).toBeTruthy();
   });
 
   it('refetches with the podcast filter', async () => {

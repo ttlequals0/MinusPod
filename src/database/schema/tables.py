@@ -574,6 +574,115 @@ TABLE_DDL['upload_reservations'] = """CREATE TABLE IF NOT EXISTS upload_reservat
     finished_at TEXT
 )"""
 
+TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progress (
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL,
+    position_seconds REAL NOT NULL DEFAULT 0,
+    duration_seconds REAL,
+    played INTEGER NOT NULL DEFAULT 0,
+    processed_version INTEGER,
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (podcast_id, episode_id)
+)"""
+
+TABLE_DDL['listening_up_next'] = """CREATE TABLE IF NOT EXISTS listening_up_next (
+    position INTEGER PRIMARY KEY,
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL
+)"""
+
+TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_up_next_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL
+)"""
+
+TABLE_DDL['listening_statistics'] = """CREATE TABLE IF NOT EXISTS listening_statistics (
+    device_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    listened INTEGER NOT NULL DEFAULT 0,
+    saved_by_speed INTEGER NOT NULL DEFAULT 0,
+    saved_by_trimming INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    saved_by_ad_cuts INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (device_id, day, slug)
+)"""
+
+TABLE_DDL['listening_items'] = """CREATE TABLE IF NOT EXISTS listening_items (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    value TEXT,
+    changed_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (kind, id)
+)"""
+
+TABLE_DDL['listening_totals'] = """CREATE TABLE IF NOT EXISTS listening_totals (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    live_items INTEGER NOT NULL DEFAULT 0,
+    live_bytes INTEGER NOT NULL DEFAULT 0,
+    total_items INTEGER NOT NULL DEFAULT 0,
+    stats_rows INTEGER NOT NULL DEFAULT 0
+)"""
+
+LISTENING_TOTALS_TRIGGERS = {
+    'listening_totals_items_insert': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_items_insert "
+        "AFTER INSERT ON listening_items BEGIN "
+        "UPDATE listening_totals SET "
+        "live_items = live_items + (NEW.value IS NOT NULL), "
+        "live_bytes = live_bytes + COALESCE(length(CAST(NEW.value AS BLOB)), 0), "
+        "total_items = total_items + 1 "
+        "WHERE id = 1; "
+        "END"
+    ),
+    'listening_totals_items_update': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_items_update "
+        "AFTER UPDATE OF value ON listening_items BEGIN "
+        "UPDATE listening_totals SET "
+        "live_items = live_items + (NEW.value IS NOT NULL) - (OLD.value IS NOT NULL), "
+        "live_bytes = live_bytes + COALESCE(length(CAST(NEW.value AS BLOB)), 0) "
+        "- COALESCE(length(CAST(OLD.value AS BLOB)), 0) "
+        "WHERE id = 1; "
+        "END"
+    ),
+    'listening_totals_items_delete': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_items_delete "
+        "AFTER DELETE ON listening_items BEGIN "
+        "UPDATE listening_totals SET "
+        "live_items = live_items - (OLD.value IS NOT NULL), "
+        "live_bytes = live_bytes - COALESCE(length(CAST(OLD.value AS BLOB)), 0), "
+        "total_items = total_items - 1 "
+        "WHERE id = 1; "
+        "END"
+    ),
+    'listening_totals_stats_insert': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_stats_insert "
+        "AFTER INSERT ON listening_statistics BEGIN "
+        "UPDATE listening_totals SET stats_rows = stats_rows + 1 WHERE id = 1; "
+        "END"
+    ),
+    'listening_totals_stats_delete': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_stats_delete "
+        "AFTER DELETE ON listening_statistics BEGIN "
+        "UPDATE listening_totals SET stats_rows = stats_rows - 1 WHERE id = 1; "
+        "END"
+    ),
+}
+
+LISTENING_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(seq)",
+)
+
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
     id TEXT PRIMARY KEY CHECK(length(id) = 16),
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
@@ -1073,6 +1182,7 @@ TABLE_DDL['stream_listeners'] = """CREATE TABLE IF NOT EXISTS stream_listeners (
 )"""
 STREAM_LISTENERS_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_stream_listeners_episode ON stream_listeners(slug, episode_id)",
+    "CREATE INDEX IF NOT EXISTS idx_stream_listeners_updated ON stream_listeners(updated_at)",
 )
 
 # One row per episode that has or had a stream: the scalar state every reader and transition goes through.
@@ -1410,6 +1520,8 @@ CREATE INDEX IF NOT EXISTS idx_queue_status ON auto_process_queue(status);
 CREATE INDEX IF NOT EXISTS idx_queue_created ON auto_process_queue(created_at);
 CREATE INDEX IF NOT EXISTS idx_queue_status_created ON auto_process_queue(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_queue_status_priority ON auto_process_queue(status, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS idx_queue_status_updated ON auto_process_queue(status, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_queue_pending_lane ON auto_process_queue(status, lane) WHERE lane IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_podcasts_slug ON podcasts(slug);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_id ON episodes(podcast_id);
@@ -1555,4 +1667,11 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + ";\n".join(STREAM_LISTENERS_INDEX_SQL) + """;
 """ + TABLE_DDL['stream_runs'] + """;
 """ + ";\n".join(STREAM_RUNS_INDEX_SQL) + """;
+""" + TABLE_DDL['listening_progress'] + """;
+""" + TABLE_DDL['listening_statistics'] + """;
+""" + TABLE_DDL['listening_items'] + """;
+""" + TABLE_DDL['listening_totals'] + """;
+""" + ";\n".join(LISTENING_INDEX_SQL) + """;
+""" + TABLE_DDL['listening_up_next'] + """;
+""" + TABLE_DDL['listening_up_next_state'] + """;
 """

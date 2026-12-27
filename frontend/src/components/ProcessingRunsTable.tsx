@@ -99,7 +99,7 @@ function RunResultDetails({ run }: { run: EpisodeProcessingRun }) {
   const kind = runDetailKind(run);
   if (kind === 'error' && run.errorMessage) {
     return (
-      <div className="max-w-3xl whitespace-normal break-words rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+      <div className="max-w-3xl whitespace-normal break-words rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive-on-tint">
         <p className="font-medium">Run failed</p>
         <p className="mt-1">{run.errorMessage}</p>
         <CopyButton text={run.errorMessage} label="Copy error" copiedLabel="Error copied" />

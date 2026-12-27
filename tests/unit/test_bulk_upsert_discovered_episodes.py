@@ -168,12 +168,15 @@ def test_guid_rename_rechecks_processing_barrier_under_writer_lock(monkeypatch, 
                 (podcast_id, old_id))
 
     monkeypatch.setattr(db, '_refresh_discovery_state', refresh_then_transition)
-    db.bulk_upsert_discovered_episodes(
-        slug, [_episode(new_id, title='Shared title')])
+    try:
+        db.bulk_upsert_discovered_episodes(
+            slug, [_episode(new_id, title='Shared title')])
 
-    assert db.get_episode(slug, old_id) is not None
-    assert db.get_episode(slug, new_id) is None
-    if barrier == 'active_run':
+        assert db.get_episode(slug, old_id) is not None
+        assert db.get_episode(slug, new_id) is None
+    finally:
+        # Shared DB: a leftover processing row leaks into queue-listing tests
+        db.delete_podcast(slug)
         conn = db.get_connection()
         conn.execute("DELETE FROM processing_runs WHERE run_id = 'run-guid-barrier'")
         conn.commit()

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router';
 import { modalBackdrop, modalPanel, useEscape, useFocusTrap } from './Modal';
+import { btnBase, btnSecondary } from './buttonStyles';
+import { focusRing } from './fieldStyles';
 import CloseButton from './CloseButton';
 import SearchResults from './SearchResults';
 import type { SearchResultRow } from './SearchResults';
@@ -49,10 +51,11 @@ function Palette({ seed, onClose }: { seed: string; onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label="Quick search"
-        className={`${modalPanel} w-full max-w-xl overflow-hidden`}
+        data-split
+        className={`${modalPanel} w-full max-w-xl ${focusRing}`}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="relative flex items-center border-b border-border pr-2">
+        <div className="shrink-0 relative flex items-center border-b border-border pr-2">
           <svg className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
@@ -73,15 +76,19 @@ function Palette({ seed, onClose }: { seed: string; onClose: () => void }) {
           />
           <CloseButton onClick={onClose} label="Close search" />
         </div>
-        <ul id="quick-search-results" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto py-1">
+        <ul id="quick-search-results" role="listbox" aria-label="Results" className="min-h-0 flex-1 max-h-[50vh] overflow-y-auto py-1">
           <SearchResults rows={rows} activeIndex={current} onHover={setActive} onSelect={go} ready={ready} loading={loading} failed={isError} />
         </ul>
-        {isError && <button type="button" className="px-4 py-3 text-primary" onClick={() => void refetch()}>Retry search</button>}
-        <div className="border-t border-border bg-secondary/50 px-4 py-2 text-sm">
+        {isError && (
+          <div className="shrink-0 px-4 pb-3">
+            <button type="button" className={`${btnBase} ${btnSecondary}`} onClick={() => void refetch()}>Retry search</button>
+          </div>
+        )}
+        <div className="shrink-0 border-t border-border bg-secondary/50 px-4 py-2 text-sm">
           <Link
             to={ready ? `/search?q=${encodeURIComponent(debounced)}` : '/search'}
             onClick={onClose}
-            className="text-primary hover:underline"
+            className={`text-primary hover:underline rounded ${focusRing}`}
           >
             {ready ? 'Advanced search' : 'Open full search'}
           </Link>

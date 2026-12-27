@@ -75,7 +75,7 @@ function TimezoneSettingsForm() {
         </DemoDisabled>
       </div>
       {saveMutation.isError && (
-        <div id="notification-timezone-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+        <div id="notification-timezone-error" role="alert" className="p-3 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm">
           {getErrorMessage(saveMutation.error, 'Could not save timezone.')}
         </div>
       )}

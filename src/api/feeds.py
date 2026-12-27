@@ -2641,6 +2641,16 @@ def update_feed(slug):
                     recents_feed.rebuild_recents_feed()
                 except Exception as e:
                     logger.warning(f"Recents rebuild after settings change failed for {slug}: {e}")
+        elif (not mode_refreshed and 'stream_jit_override' in updates
+              and updates['stream_jit_override'] != before_row.get('stream_jit_override')):
+            # Clear cached validators so the next refresh re-renders declared sizes; local feeds rebuild immediately.
+            db.update_podcast_etag(slug, None, None)
+            if podcast.get('feed_type') == 'local':
+                try:
+                    from main_app.feeds import refresh_rss_feed
+                    refresh_rss_feed(slug, podcast['source_url'], force=True)
+                except Exception as e:
+                    logger.warning(f"Local feed rebuild after streaming override failed for {slug}: {e}")
 
         feed_auth_key = get_feed_auth_key(db)
         return json_response({

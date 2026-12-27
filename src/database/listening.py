@@ -1,0 +1,444 @@
+"""Listening progress and the Up next list that playback clients sync through the API."""
+import json
+import uuid
+from itertools import chain
+
+SEQ_KEY = 'listening_seq'
+LIBRARY_KEY = 'listening_library_id'
+SERVER_DEVICE = 'server'
+CHUNK = 400  # pairs per IN list, two variables each
+
+STAT_COLUMNS = (('listened', 'listened'), ('savedBySpeed', 'saved_by_speed'),
+                ('savedByTrimming', 'saved_by_trimming'), ('skipped', 'skipped'),
+                ('savedByAdCuts', 'saved_by_ad_cuts'))
+
+_ENTRY_SQL = (
+    "SELECT p.slug, lp.episode_id, lp.position_seconds, lp.duration_seconds, lp.played, "
+    "lp.processed_version, lp.changed_at, lp.device_id, lp.deleted, lp.seq, "
+    "e.processed_version AS current_version, e.title, p.title AS podcast_title "
+    "FROM listening_progress lp JOIN podcasts p ON p.id = lp.podcast_id "
+    "LEFT JOIN episodes e ON e.podcast_id = lp.podcast_id AND e.episode_id = lp.episode_id ")
+
+
+def _entry(row, titles: bool = False) -> dict:
+    current = row['current_version']
+    stored = row['processed_version']
+    entry = {
+        'slug': row['slug'],
+        'episodeId': row['episode_id'],
+        'positionSeconds': row['position_seconds'],
+        'durationSeconds': row['duration_seconds'],
+        'played': bool(row['played']),
+        'processedVersion': stored,
+        'currentProcessedVersion': current,
+        'stale': stored is not None and current is not None and stored != current and not row['deleted'],
+        'changedAt': row['changed_at'],
+        'deviceId': row['device_id'],
+        'deleted': bool(row['deleted']),
+    }
+    if titles:
+        entry.update(title=row['title'], podcastTitle=row['podcast_title'])
+    return entry
+
+
+def _chunks(items: list, size: int = CHUNK):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
+def _pairs_sql(count: int) -> str:
+    return ', '.join(['(?, ?)'] * count)
+
+
+def _newest_per_key(rows: list[dict], key_of, changed_at: str, device_id: str) -> dict:
+    """One winner per key, the newest by (changed_at, device_id); the later row takes a tie."""
+    best: dict = {}
+    for row in rows:
+        key = key_of(row)
+        if key not in best or (row[changed_at], row[device_id]) >= (best[key][changed_at], best[key][device_id]):
+            best[key] = row
+    return best
+
+
+class ListeningMixin:
+    """Primitives take the caller's connection so one request commits or rolls back as a whole."""
+
+    @staticmethod
+    def listening_seq(conn) -> int:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (SEQ_KEY,)).fetchone()
+        return int(row['value']) if row else 0
+
+    @classmethod
+    def listening_library_id(cls, conn) -> str:
+        """The id of this database's listening library, created on first use."""
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (LIBRARY_KEY,)).fetchone()
+        if row:
+            return row['value']
+        library_id = uuid.uuid4().hex
+        cls._upsert_setting(conn, LIBRARY_KEY, library_id, is_default=False)
+        return library_id
+
+    @classmethod
+    def listening_set_library_id(cls, conn, library_id: str) -> None:
+        cls._upsert_setting(conn, LIBRARY_KEY, library_id, is_default=False)
+
+    def _listening_next_seq(self, conn, count: int) -> int:
+        """Reserve count sequence numbers and return the last one before them."""
+        return self.add_setting_int(conn, SEQ_KEY, count) - count
+
+    @staticmethod
+    def listening_item_totals(conn) -> tuple[int, int, int]:
+        """Return (live items, bytes of their stored values, all rows including tombstones)."""
+        row = conn.execute(
+            "SELECT live_items, live_bytes, total_items FROM listening_totals WHERE id = 1").fetchone()
+        return (row[0], row[1], row[2]) if row else (0, 0, 0)
+
+    @staticmethod
+    def listening_statistics_count(conn) -> int:
+        row = conn.execute("SELECT stats_rows FROM listening_totals WHERE id = 1").fetchone()
+        return row[0] if row else 0
+
+    @staticmethod
+    def listening_stored_items(conn, keys: list[tuple[str, str]], values: bool = False) -> dict[tuple[str, str], tuple]:
+        """Map (kind, id) to (changed_at, device_id, value bytes or None for a tombstone, value text if asked)."""
+        stored = {}
+        for chunk in _chunks(keys):
+            rows = conn.execute(
+                f"SELECT kind, id, changed_at, device_id, length(CAST(value AS BLOB)){', value' if values else ''} "  # noqa: S608
+                f"FROM listening_items WHERE (kind, id) IN (VALUES {_pairs_sql(len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            stored.update({(r[0], r[1]): tuple(r[2:]) for r in rows})
+        return stored
+
+    def listening_plan_items(self, conn, rows: list[dict]) -> list[tuple[dict, tuple | None]]:
+        """The (row, stored) pairs that a write of these rows would change; stored is None for a new key."""
+        best = _newest_per_key(rows, lambda row: (row['kind'], row['id']), 'changedAt', 'deviceId')
+        stored = self.listening_stored_items(conn, list(best))
+        plan, ties = [], []
+        for key, row in best.items():
+            old = stored.get(key)
+            if old is None or (row['changedAt'], row['deviceId']) > old[:2]:
+                plan.append((row, old))
+            elif (row['changedAt'], row['deviceId']) == old[:2]:
+                ties.append((key, row, old))
+        if ties:  # the same change again is not a write
+            texts = self.listening_stored_items(conn, [key for key, _, _ in ties], values=True)
+            plan += [(row, old) for key, row, old in ties if texts[key][3] != row['value']]
+        return plan
+
+    @staticmethod
+    def listening_stored_statistics(conn, keys: list[tuple[str, str, str]]) -> set[tuple[str, str, str]]:
+        """The (device_id, day, slug) keys among keys that have a stored row."""
+        stored = set()
+        for chunk in _chunks(keys, 250):
+            rows = conn.execute(
+                "SELECT device_id, day, slug FROM listening_statistics "  # noqa: S608
+                f"WHERE (device_id, day, slug) IN (VALUES {', '.join(['(?, ?, ?)'] * len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            stored.update((r[0], r[1], r[2]) for r in rows)
+        return stored
+
+    def listening_apply_statistics(self, conn, days: list[dict]) -> None:
+        """Keep the larger of each stored and sent counter; a row that does not grow keeps its seq."""
+        best: dict[tuple, dict] = {}
+        for day in days:
+            key = (day['deviceId'], day['day'], day['slug'])
+            prior = best.get(key)
+            best[key] = day if prior is None else {**day, **{n: max(prior[n], day[n]) for n, _ in STAT_COLUMNS}}
+        if not best:
+            return
+        names = [column for _, column in STAT_COLUMNS]
+        stored: dict[tuple[str, str, str], tuple[int, ...]] = {}
+        for chunk in _chunks(list(best), 250):
+            rows = conn.execute(
+                f"SELECT device_id, day, slug, {', '.join(names)} FROM listening_statistics "  # noqa: S608
+                f"WHERE (device_id, day, slug) IN (VALUES {', '.join(['(?, ?, ?)'] * len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            stored.update({(r[0], r[1], r[2]): tuple(r[3:]) for r in rows})
+        to_write = []
+        for key, day in best.items():
+            old = stored.get(key)
+            incoming = tuple(day[n] for n, _ in STAT_COLUMNS)
+            if old is None or any(new > cur for new, cur in zip(incoming, old, strict=True)):
+                to_write.append((day, incoming))
+        if not to_write:
+            return
+        base = self._listening_next_seq(conn, len(to_write))
+        changed = ' OR '.join(f'excluded.{c} > {c}' for c in names)
+        conn.executemany(
+            f"INSERT INTO listening_statistics (device_id, day, slug, {', '.join(names)}, seq) "  # noqa: S608
+            f"VALUES (?, ?, ?, {', '.join('?' * len(names))}, ?) ON CONFLICT(device_id, day, slug) DO UPDATE SET "
+            + ', '.join(f'{c} = MAX({c}, excluded.{c})' for c in names)
+            + f", seq = excluded.seq WHERE {changed}",
+            [(d['deviceId'], d['day'], d['slug'], *incoming, base + number)
+             for number, (d, incoming) in enumerate(to_write, 1)])
+
+    @staticmethod
+    def _listening_page_bounds(conn, table: str, cursor: int) -> tuple[int, int]:
+        """Return the table's top seq and the cursor, or 0 when the cursor is past that top."""
+        top = conn.execute(f"SELECT COALESCE(MAX(seq), 0) FROM {table}").fetchone()[0]  # noqa: S608
+        return top, cursor if cursor <= top else 0
+
+    def listening_statistics_page(self, conn, cursor: int, device_id: str, own_floor: int, limit: int) -> dict:
+        """Days with seq past the cursor, leaving out this device's writes newer than own_floor."""
+        top, since = self._listening_page_bounds(conn, 'listening_statistics', cursor)
+        rows = conn.execute(
+            "SELECT device_id, day, slug, listened, saved_by_speed, saved_by_trimming, skipped, saved_by_ad_cuts, seq "
+            "FROM listening_statistics WHERE seq > ? AND NOT (device_id = ? AND seq > ?) ORDER BY seq LIMIT ?",
+            (since, device_id, own_floor, limit + 1)).fetchall()
+        more = len(rows) > limit
+        rows = rows[:limit]
+        days = [{'deviceId': r['device_id'], 'day': r['day'], 'slug': r['slug'],
+                 **{name: r[column] for name, column in STAT_COLUMNS}} for r in rows]
+        return {'cursor': rows[-1]['seq'] if more else top, 'days': days, 'hasMore': more}
+
+    def listening_apply_items(self, conn, rows: list[dict], *, planned: bool = False) -> None:
+        """Store each item that is newest by (changed_at, device_id); value is JSON text, None is a tombstone."""
+        to_write = rows if planned else [row for row, _ in self.listening_plan_items(conn, rows)]
+        if not to_write:
+            return
+        base = self._listening_next_seq(conn, len(to_write))
+        conn.executemany(
+            "INSERT INTO listening_items (kind, id, value, changed_at, device_id, seq) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(kind, id) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at, "
+            "device_id = excluded.device_id, seq = excluded.seq",
+            [(r['kind'], r['id'], r['value'], r['changedAt'], r['deviceId'], base + number)
+             for number, r in enumerate(to_write, 1)])
+
+    def listening_items_page(self, conn, cursor: int, device_id: str, own_floor: int, limit: int, max_bytes: int) -> dict:
+        """Items with seq past the cursor, stopping at limit entries or max_bytes of encoded values."""
+        top, since = self._listening_page_bounds(conn, 'listening_items', cursor)
+        found = conn.execute(
+            "SELECT kind, id, value, length(CAST(value AS BLOB)) AS bytes, changed_at, device_id, seq "
+            "FROM listening_items "
+            "WHERE seq > ? AND NOT (device_id = ? AND seq > ?) ORDER BY seq LIMIT ?",
+            (since, device_id, own_floor, limit + 1))
+        items, last_seq, size, more = [], 0, 0, False
+        try:
+            for row in found:
+                weight = row['bytes'] or 0
+                if items and (len(items) >= limit or size + weight > max_bytes):
+                    more = True
+                    break
+                items.append({'kind': row['kind'], 'id': row['id'],
+                              'value': None if row['value'] is None else json.loads(row['value']),
+                              'changedAt': row['changed_at'], 'deviceId': row['device_id']})
+                size += weight
+                last_seq = row['seq']
+        finally:
+            found.close()
+        return {'cursor': last_seq if more else top, 'items': items, 'hasMore': more}
+
+    @staticmethod
+    def listening_up_next_state(conn) -> dict:
+        row = conn.execute("SELECT changed_at, device_id, seq FROM listening_up_next_state WHERE id = 1").fetchone()
+        if row is None:
+            return {'changedAt': 0, 'deviceId': '', 'seq': 0}
+        return {'changedAt': row['changed_at'], 'deviceId': row['device_id'], 'seq': row['seq']}
+
+    def _listening_set_up_next_state(self, conn, changed_at: int, device_id: str) -> None:
+        seq = self.add_setting_int(conn, SEQ_KEY)
+        conn.execute(
+            "INSERT INTO listening_up_next_state (id, changed_at, device_id, seq) VALUES (1, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET changed_at = excluded.changed_at, device_id = excluded.device_id, "
+            "seq = excluded.seq", (changed_at, device_id, seq))
+
+    @staticmethod
+    def listening_resolve_many(conn, pairs) -> dict[tuple[str, str], tuple[int, int | None]]:
+        """Map (slug, episode_id) to (podcast_id, processed_version) for the pairs the server has."""
+        found = {}
+        for chunk in _chunks(list(dict.fromkeys(pairs))):
+            rows = conn.execute(
+                "SELECT p.slug, e.episode_id, p.id AS podcast_id, e.processed_version "  # noqa: S608
+                "FROM podcasts p JOIN episodes e ON e.podcast_id = p.id "
+                f"WHERE (p.slug, e.episode_id) IN (VALUES {_pairs_sql(len(chunk))})",
+                list(chain.from_iterable(chunk))).fetchall()
+            found.update({(r['slug'], r['episode_id']): (r['podcast_id'], r['processed_version']) for r in rows})
+        return found
+
+    @staticmethod
+    def listening_known_slugs(conn, slugs) -> set[str]:
+        """The slugs of these that name a feed."""
+        slugs = list(slugs)
+        known = set()
+        for start in range(0, len(slugs), 2 * CHUNK):
+            chunk = slugs[start:start + 2 * CHUNK]
+            rows = conn.execute(
+                f"SELECT slug FROM podcasts WHERE slug IN ({', '.join('?' * len(chunk))})", chunk)  # noqa: S608
+            known.update(r['slug'] for r in rows)
+        return known
+
+    def listening_apply_many(self, conn, rows: list[dict]) -> int:
+        """Store each change that is newest by (changed_at, device_id), in order; return how many were stored."""
+        best = _newest_per_key(rows, lambda row: (row['podcast_id'], row['episode_id']), 'changed_at', 'device_id')
+        rows = list(best.values())
+        keys = list(best)
+        stored = {}
+        for chunk in _chunks(keys):
+            found = conn.execute(
+                "SELECT lp.podcast_id, lp.episode_id, lp.changed_at, lp.device_id, "  # noqa: S608
+                "lp.position_seconds, lp.duration_seconds, lp.played, lp.processed_version, lp.deleted "
+                f"FROM (VALUES {_pairs_sql(len(chunk))}) AS k JOIN listening_progress lp "
+                "ON lp.podcast_id = k.column1 AND lp.episode_id = k.column2",
+                list(chain.from_iterable(chunk)))
+            stored.update({
+                (r['podcast_id'], r['episode_id']): (
+                    (r['changed_at'], r['device_id']),
+                    (r['position_seconds'], r['duration_seconds'], r['played'],
+                     r['processed_version'], r['deleted']),
+                ) for r in found})
+        winners = []
+        for row in rows:
+            key = (row['podcast_id'], row['episode_id'])
+            stamp = (row['changed_at'], row['device_id'])
+            existing = stored.get(key)
+            if existing is not None:
+                old_stamp, old_state = existing
+                if stamp < old_stamp:
+                    continue
+                if stamp == old_stamp and self._listening_row_state(row) == old_state:
+                    continue
+            winners.append(row)
+        if not winners:
+            return 0
+        base = self._listening_next_seq(conn, len(winners))
+        conn.executemany(
+            "INSERT INTO listening_progress (podcast_id, episode_id, position_seconds, duration_seconds, "
+            "played, processed_version, changed_at, device_id, seq, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(podcast_id, episode_id) DO UPDATE SET position_seconds = excluded.position_seconds, "
+            "duration_seconds = excluded.duration_seconds, played = excluded.played, "
+            "processed_version = excluded.processed_version, changed_at = excluded.changed_at, "
+            "device_id = excluded.device_id, seq = excluded.seq, deleted = excluded.deleted",
+            [self._listening_row_values(row, base + number) for number, row in enumerate(winners, 1)])
+        return len(winners)
+
+    @staticmethod
+    def _listening_row_state(row: dict) -> tuple:
+        if row['deleted']:
+            return (0.0, None, 0, None, 1)
+        return (float(row['position']), None if row['duration'] is None else float(row['duration']),
+                int(row['played']), row['processed_version'], 0)
+
+    @classmethod
+    def _listening_row_values(cls, row: dict, seq: int) -> tuple:
+        pos, dur, played, version, deleted = cls._listening_row_state(row)
+        return (row['podcast_id'], row['episode_id'], pos, dur, played, version,
+                row['changed_at'], row['device_id'], seq, deleted)
+
+    def listening_replace_up_next(self, conn, entries: list[tuple[int, str]], *, device_id: str,
+                                  changed_at: int) -> bool:
+        """Replace the whole list when this change is newest; entries are (podcast_id, episode_id)."""
+        state = self.listening_up_next_state(conn)
+        stamp = (changed_at, device_id)
+        old_stamp = (state['changedAt'], state['deviceId'])
+        if stamp < old_stamp:
+            return False
+        if state['seq'] > 0 and stamp == old_stamp:
+            current = [(r['podcast_id'], r['episode_id']) for r in conn.execute(
+                "SELECT podcast_id, episode_id FROM listening_up_next ORDER BY position")]
+            if current == entries:
+                return False
+        conn.execute("DELETE FROM listening_up_next")
+        conn.executemany(
+            "INSERT INTO listening_up_next (position, podcast_id, episode_id) VALUES (?, ?, ?)",
+            [(position, podcast_id, episode_id) for position, (podcast_id, episode_id) in enumerate(entries)])
+        self._listening_set_up_next_state(conn, changed_at, device_id)
+        return True
+
+    @staticmethod
+    def listening_changes(conn, since: int, device_id: str, own_floor: int, limit: int) -> tuple[list[dict], int | None, bool]:
+        """Return (entries, last seq, more due) for seq > since, leaving out this device's writes newer than own_floor."""
+        rows = conn.execute(
+            _ENTRY_SQL + "WHERE lp.seq > ? AND NOT (lp.device_id = ? AND lp.seq > ?) ORDER BY lp.seq LIMIT ?",
+            (since, device_id, own_floor, limit + 1)).fetchall()
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return [_entry(row, titles=True) for row in rows], rows[-1]['seq'] if rows else None, more
+
+    @staticmethod
+    def listening_up_next_items(conn) -> list[dict]:
+        rows = conn.execute(
+            "SELECT p.slug, u.episode_id, e.title, p.title AS podcast_title FROM listening_up_next u "
+            "JOIN podcasts p ON p.id = u.podcast_id "
+            "LEFT JOIN episodes e ON e.podcast_id = u.podcast_id AND e.episode_id = u.episode_id "
+            "ORDER BY u.position").fetchall()
+        return [{'slug': r['slug'], 'episodeId': r['episode_id'], 'title': r['title'],
+                 'podcastTitle': r['podcast_title']} for r in rows]
+
+    def get_listening_progress(self, slug: str, episode_id: str) -> dict | None:
+        row = self.get_connection().execute(
+            _ENTRY_SQL + "WHERE p.slug = ? AND lp.episode_id = ? AND lp.deleted = 0 AND e.episode_id IS NOT NULL",
+            (slug, episode_id)).fetchone()
+        return _entry(row) if row else None
+
+    def get_listening_up_next(self) -> dict:
+        conn = self.get_connection()
+        return {'changedAt': self.listening_up_next_state(conn)['changedAt'],
+                'items': self.listening_up_next_items(conn)}
+
+    def listening_clear(self, now_ms: int, slug: str | None = None) -> int:
+        """Tombstone stored progress (and empty Up next when no slug is given); return entries cleared."""
+        with self.transaction(immediate=True) as conn:
+            live = conn.execute(
+                "SELECT podcast_id, episode_id, changed_at FROM listening_progress WHERE deleted = 0 "
+                "AND (? IS NULL OR podcast_id = (SELECT id FROM podcasts WHERE slug = ?))", (slug, slug)).fetchall()
+            # One ms past the stored change, so the server's clear always wins the newest-wins rule.
+            self.listening_apply_many(conn, [
+                {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
+                 'changed_at': max(now_ms, r['changed_at'] + 1), 'deleted': True} for r in live])
+            if slug is None:
+                if conn.execute("SELECT 1 FROM listening_up_next LIMIT 1").fetchone():
+                    at = max(now_ms, self.listening_up_next_state(conn)['changedAt'] + 1)
+                    self.listening_replace_up_next(conn, [], device_id=SERVER_DEVICE, changed_at=at)
+                # clients that still hold this data learn of it from the new library id
+                conn.execute("DELETE FROM listening_statistics")
+                conn.execute("DELETE FROM listening_items")
+                self.listening_set_library_id(conn, uuid.uuid4().hex)
+        return len(live)
+
+    def listening_forget_podcast(self, conn, slug: str, now_ms: int) -> None:
+        """Drop a deleted feed's progress and Up next entries; the list's seq moves when it changed."""
+        # No tombstones on purpose: the episodes are gone, and a device that pushes them is told unknown feed.
+        conn.execute("DELETE FROM listening_progress WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+                     (slug,))
+        removed = conn.execute("DELETE FROM listening_up_next WHERE podcast_id = (SELECT id FROM podcasts WHERE slug = ?)",
+                               (slug,)).rowcount
+        if removed > 0:
+            at = max(now_ms, self.listening_up_next_state(conn)['changedAt'] + 1)
+            self._listening_set_up_next_state(conn, at, SERVER_DEVICE)
+
+    def listening_export(self, items: bool = True, statistics: bool = True,
+                         *, conn=None, base: dict | None = None) -> dict:
+        """Everything stored for export; items and statistics can be left out without reading them."""
+        conn = conn or self.get_connection()
+        if base is not None:
+            out = dict(base)
+        else:
+            library = conn.execute("SELECT value FROM settings WHERE key = ?", (LIBRARY_KEY,)).fetchone()
+            rows = conn.execute(_ENTRY_SQL + "WHERE lp.deleted = 0 ORDER BY lp.seq").fetchall()
+            state = self.listening_up_next_state(conn)
+            out = {
+                'progress': [{k: v for k, v in _entry(r).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
+                             for r in rows],
+            }
+            if state['seq'] > 0:
+                out['upNext'] = {
+                    'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
+                    'items': [{'slug': i['slug'], 'episodeId': i['episodeId']}
+                              for i in self.listening_up_next_items(conn)],
+                }
+            if library:
+                out['libraryId'] = library['value']
+        if statistics:
+            out['statistics'] = [
+                {'deviceId': r['device_id'], 'day': r['day'], 'slug': r['slug'],
+                 **{name: r[column] for name, column in STAT_COLUMNS}}
+                for r in conn.execute(
+                    "SELECT device_id, day, slug, listened, saved_by_speed, saved_by_trimming, skipped, "
+                    "saved_by_ad_cuts FROM listening_statistics ORDER BY seq")]
+        if items:
+            out['items'] = [
+                {'kind': r['kind'], 'id': r['id'], 'value': None if r['value'] is None else json.loads(r['value']),
+                 'changedAt': r['changed_at'], 'deviceId': r['device_id']}
+                for r in conn.execute("SELECT kind, id, value, changed_at, device_id FROM listening_items ORDER BY seq")]
+        return out

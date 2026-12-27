@@ -15,10 +15,8 @@ from api import (
 from config import (
     CUT_EDGE_CROSSFADE_MS_MAX, CUT_EDGE_CROSSFADE_MS_MIN,
     CUT_EDGE_PAUSE_DROP_DB_MAX, CUT_EDGE_PAUSE_DROP_DB_MIN,
+    SETTING_CONSTRAINTS,
     STREAM_BITRATES,
-    STREAM_CHUNK_SECONDS_RANGE,
-    STREAM_HOLDS_PER_WORKER_RANGE,
-    STREAM_SLOTS_RANGE,
     HELD_WIDEN_MAX_SECONDS, RSS_REFRESH_MINUTES_MAX, RSS_REFRESH_MINUTES_MIN, global_hold_for_review, resolve_adaptive_refresh, resolve_refresh_floor_seconds,
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     ALLOWED_AUDIO_BITRATES, ALLOWED_AUDIO_ENCODER_COMPRESSION_LEVELS, AD_DETECTION_PARALLEL_WINDOWS_MIN,
@@ -1333,7 +1331,14 @@ def _apply_audio_fields(db, data):
     writes, issue = _audio_field_writes(data)
     if issue is not None:
         return error_response(*issue)
+    etag_keys = ('stream_jit_enabled', 'stream_bitrate', 'stream_slots')
+    stream_rss_changed = False
     for db_key, value in writes:
+        if db_key in etag_keys:
+            before = str(streaming_jit._tunable(db, db_key))
+            after = str(value) if value is not None else str(registry_default(db_key))
+            if before != after:
+                stream_rss_changed = True
         if value is None:
             db.reset_setting(db_key)
         else:
@@ -1341,6 +1346,8 @@ def _apply_audio_fields(db, data):
         logger.info(f"Updated {db_key} to: {value}")
     if any(db_key in ('stream_slots', 'stream_jit_enabled') for db_key, _ in writes):
         streaming_jit.release_unrunnable_streams(db)
+    if stream_rss_changed:
+        common.after_commit(db.clear_all_podcast_etags)
     return None
 
 
@@ -1348,15 +1355,21 @@ def _audio_field_writes(data):
     writes = []
     for payload_key, db_key in (
             ('audioReplacementSoundEnabled', 'audio_replacement_sound_enabled'),
-            ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled'),
-            ('episodeStreamPlayerEnabled', 'episode_stream_player_enabled'),
-            ('streamJitEnabled', 'stream_jit_enabled'),
-            ('streamFollowupEnabled', 'stream_followup_enabled')):
+            ('audioMp3StreamCopyEnabled', 'audio_mp3_stream_copy_enabled')):
         if payload_key in data:
             value = data[payload_key]
             if value is not None and not isinstance(value, bool):
                 return None, (f'{payload_key} must be boolean or null', 400)
             writes.append((db_key, None if value is None else str(value).lower()))
+    for payload_key, db_key in (
+            ('episodeStreamPlayerEnabled', 'episode_stream_player_enabled'),
+            ('streamJitEnabled', 'stream_jit_enabled'),
+            ('streamFollowupEnabled', 'stream_followup_enabled')):
+        if payload_key in data:
+            value = data[payload_key]
+            if not isinstance(value, bool):
+                return None, (f'{payload_key} must be a boolean', 400)
+            writes.append((db_key, str(value).lower()))
     if 'audioBitrate' in data:
         val = str(data['audioBitrate']).strip()
         if val not in ALLOWED_AUDIO_BITRATES:
@@ -1369,41 +1382,16 @@ def _audio_field_writes(data):
             return None, (
                 f'streamBitrate must be one of: {", ".join(STREAM_BITRATES)}', 400)
         writes.append(('stream_bitrate', val))
-    if 'streamFirstChunkSeconds' in data:
-        try:
-            val = int(data['streamFirstChunkSeconds'])
-        except (TypeError, ValueError):
-            return None, ('streamFirstChunkSeconds must be an integer', 400)
-        if not 0 <= val <= 600:
-            return None, ('streamFirstChunkSeconds must be between 0 and 600', 400)
-        writes.append(('stream_first_chunk_seconds', val))
-    if 'streamChunkSeconds' in data:
-        try:
-            val = int(data['streamChunkSeconds'])
-        except (TypeError, ValueError):
-            return None, ('streamChunkSeconds must be an integer', 400)
-        low, high = STREAM_CHUNK_SECONDS_RANGE
-        if not low <= val <= high:
-            return None, (f'streamChunkSeconds must be between {low} and {high}', 400)
-        writes.append(('stream_chunk_seconds', val))
-    if 'streamSlots' in data:
-        try:
-            val = int(data['streamSlots'])
-        except (TypeError, ValueError):
-            return None, ('streamSlots must be an integer', 400)
-        low, high = STREAM_SLOTS_RANGE
-        if not low <= val <= high:
-            return None, (f'streamSlots must be between {low} and {high}', 400)
-        writes.append(('stream_slots', val))
-    if 'streamHoldsPerWorker' in data:
-        try:
-            val = int(data['streamHoldsPerWorker'])
-        except (TypeError, ValueError):
-            return None, ('streamHoldsPerWorker must be an integer', 400)
-        low, high = STREAM_HOLDS_PER_WORKER_RANGE
-        if not low <= val <= high:
-            return None, (f'streamHoldsPerWorker must be between {low} and {high}', 400)
-        writes.append(('stream_holds_per_worker', val))
+    for payload_key, db_key in (
+            ('streamFirstChunkSeconds', 'stream_first_chunk_seconds'),
+            ('streamChunkSeconds', 'stream_chunk_seconds'),
+            ('streamSlots', 'stream_slots'),
+            ('streamHoldsPerWorker', 'stream_holds_per_worker')):
+        if payload_key in data:
+            val, issue = SETTING_CONSTRAINTS[db_key].payload_issue(payload_key, data[payload_key])
+            if issue is not None:
+                return None, (issue, 400)
+            writes.append((db_key, val))
 
     if 'audioEncoderCompressionLevel' in data:
         val = str(data['audioEncoderCompressionLevel']).strip()

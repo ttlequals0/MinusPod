@@ -1,12 +1,12 @@
-import { Modal } from './Modal';
+import { Modal, dialogFooterBtn } from './Modal';
 import { IS_DEMO } from '../demo/flag';
 import { DEMO_AUDIO_TOOLTIP } from '../demo/copy';
 import { DemoDisabled } from './DemoDisabled';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Play, Square } from 'lucide-react';
-import CloseButton from './CloseButton';
 import LoadingSpinner from './LoadingSpinner';
+import QueryError from './QueryError';
 import CueMarkModal from './CueMarkModal';
 import { ghostBtn, primaryBtn } from './cueScanStyles';
 import { useScanQuery } from '../hooks/useScanQuery';
@@ -20,8 +20,10 @@ import type { Episode } from '../api/types';
 import { formatDate, formatTimestamp } from '../utils/format';
 import { useAuditionPlayer } from '../hooks/useAuditionPlayer';
 import Checkbox from './Checkbox';
+import { btnOutline, btnPrimary } from './buttonStyles';
 import { focusRing } from './fieldStyles';
 import { badgeBase, tint } from './badgeStyles';
+import { cardTitle } from './pageStyles';
 
 const PICKER_PAGE_SIZE = 50;
 // Maximum episodes a user may select for the cross-episode scan (server cap).
@@ -47,6 +49,7 @@ export default function CueCrossEpisodeScanModal({
   onClose,
   onSaved,
 }: CueCrossEpisodeScanModalProps) {
+  const titleId = useId();
   const [pickerPage, setPickerPage] = useState(0);
   // Selected episodes in click order (first = target). Full objects, not ids,
   // so title/duration survive paging away from the page they were picked on.
@@ -91,8 +94,8 @@ export default function CueCrossEpisodeScanModal({
       queryFn: () => crossEpisodeScan(slug, selectedIds),
       rescanFn: () => crossEpisodeScan(slug, selectedIds, true),
       enabled: phase === 'results' && selected.length >= CROSS_EPISODE_MIN,
-      savedErrorFallback: 'Scan failed.',
-      thrownError: 'Scan failed. Try again.',
+      savedErrorFallback: 'Could not scan episodes.',
+      thrownError: 'Could not scan episodes. Try again.',
     });
 
   const candidates: CrossEpisodeCandidate[] = scanData?.candidates ?? [];
@@ -165,22 +168,58 @@ export default function CueCrossEpisodeScanModal({
   // Picker phase
   if (phase === 'picker') {
     return (
-      <Modal onClose={onClose} ariaLabel="Find cues across episodes" panelClassName="text-foreground w-full max-w-2xl p-5 max-h-[85vh] flex flex-col">
-          <div className="flex items-start justify-between mb-3">
-            <div>
-              <h3 className="text-base font-semibold">Find cues across episodes</h3>
-              <p className="text-xs text-muted-foreground">
-                Select {CROSS_EPISODE_MIN}-{CROSS_EPISODE_MAX} episodes. Results are shown in the first selected episode's time.
-              </p>
-            </div>
-            <CloseButton onClick={onClose} label="Close dialog" />
+      <Modal
+        onClose={onClose}
+        ariaLabelledBy={titleId}
+        panelClassName="text-foreground w-full max-w-2xl"
+        header={(
+          <div className="min-w-0">
+            <h2 id={titleId} className={cardTitle}>Find cues across episodes</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Select {CROSS_EPISODE_MIN} to {CROSS_EPISODE_MAX} episodes. Results use the first selected episode&apos;s timeline.
+            </p>
           </div>
-
-          <div className="flex-1 overflow-y-auto border border-border rounded">
+        )}
+        footer={(
+          <div className="w-full space-y-2.5">
+            <p className="text-xs text-muted-foreground truncate">
+              {selected.length === 0 && 'Select at least 2 episodes.'}
+              {selected.length === 1 && 'Select 1 more episode.'}
+              {selected.length >= CROSS_EPISODE_MIN && (
+                <>
+                  {selected.length} selected{selected.length === CROSS_EPISODE_MAX ? ' (max)' : ''}
+                  {targetEp && (
+                    <>, target: <span className="font-medium text-foreground">{targetEp.title}</span></>
+                  )}
+                </>
+              )}
+            </p>
+            <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
+              <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`${dialogFooterBtn} ${btnPrimary}`}
+                disabled={selected.length < CROSS_EPISODE_MIN}
+                onClick={() => setPhase('results')}
+              >
+                Scan
+              </button>
+            </div>
+          </div>
+        )}
+      >
+        <div className="p-4 space-y-3">
+          <div className="border border-border rounded-lg overflow-hidden">
             {pickerQuery.isLoading && <div className="p-4"><LoadingSpinner size="sm" /></div>}
-            {pickerQuery.error && <p className="p-3 text-sm text-destructive">Could not load episodes.</p>}
-            {!pickerQuery.isLoading && pickerEpisodes.length === 0 && (
-              <p className="p-3 text-sm text-muted-foreground">No episodes with original audio found.</p>
+            {pickerQuery.error && (
+              <div className="p-3">
+                <QueryError title="Could not load episodes." onRetry={() => void pickerQuery.refetch()} retrying={pickerQuery.isFetching} />
+              </div>
+            )}
+            {!pickerQuery.isLoading && !pickerQuery.error && pickerEpisodes.length === 0 && (
+              <p className="p-4 text-sm text-muted-foreground">No episodes with retained original audio yet.</p>
             )}
             {pickerEpisodes.length > 0 && (
               <ul className="divide-y divide-border">
@@ -192,7 +231,7 @@ export default function CueCrossEpisodeScanModal({
                     <li key={ep.id}>
                       <label
                         htmlFor={`cue-scan-ep-${ep.id}`}
-                        className={`flex items-start gap-3 px-3 py-2 cursor-pointer select-none ${atMax ? 'opacity-50 cursor-not-allowed' : 'hover:bg-muted/50'}`}
+                        className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer select-none ${atMax ? 'opacity-50 cursor-not-allowed' : 'hover:bg-muted/50'}`}
                       >
                         <Checkbox
                           id={`cue-scan-ep-${ep.id}`}
@@ -203,18 +242,18 @@ export default function CueCrossEpisodeScanModal({
                           ariaLabel={`Select episode ${ep.title}`}
                         />
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">
-                            {ep.title}
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-medium truncate min-w-0">{ep.title}</span>
                             {rank === 0 && (
-                              <span className={`${badgeBase} ml-2 ${tint.primary} align-middle`}>
-                                target
+                              <span className={`${badgeBase} ${tint.primary} shrink-0`}>
+                                Target
                               </span>
                             )}
-                          </p>
+                          </div>
                           <p className="text-xs text-muted-foreground">
-                            {ep.published ? formatDate(ep.published) : 'unknown date'}
+                            {ep.published ? formatDate(ep.published) : '-'}
                             {typeof ep.duration === 'number' && ep.duration > 0
-                              ? ` - ${Math.round(ep.duration / 60)} min` : ''}
+                              ? ` · ${Math.round(ep.duration / 60)} min` : ''}
                           </p>
                         </div>
                       </label>
@@ -226,7 +265,7 @@ export default function CueCrossEpisodeScanModal({
           </div>
 
           {pickerTotalPages > 1 && (
-            <div className="flex items-center justify-between mt-3 text-sm">
+            <div className="flex items-center justify-between text-sm">
               <button
                 type="button"
                 className={ghostBtn}
@@ -248,53 +287,34 @@ export default function CueCrossEpisodeScanModal({
               </button>
             </div>
           )}
-
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <div className="text-xs text-muted-foreground">
-              {selected.length === 0 && 'Select at least 2 episodes.'}
-              {selected.length === 1 && 'Select 1 more episode.'}
-              {selected.length >= CROSS_EPISODE_MIN && (
-                <>
-                  {selected.length} selected{selected.length === CROSS_EPISODE_MAX ? ' (max)' : ''}
-                  {targetEp && (
-                    <> - results on: <span className="font-medium text-foreground truncate max-w-[180px] inline-block align-bottom">{targetEp.title}</span></>
-                  )}
-                </>
-              )}
-            </div>
-            <button
-              type="button"
-              className={primaryBtn}
-              disabled={selected.length < CROSS_EPISODE_MIN}
-              onClick={() => setPhase('results')}
-            >
-              Scan
-            </button>
-          </div>
-        </Modal>
+        </div>
+      </Modal>
     );
   }
 
   // Results phase
   return (
     <>
-      <Modal onClose={onClose} closeOnEscape={!seed} ariaLabel="Cross-episode scan results" panelClassName="text-foreground w-full max-w-2xl p-5 max-h-[85vh] flex flex-col">
-          <div className="flex items-start justify-between mb-3">
-            <div>
-              <h3 className="text-base font-semibold">Cross-episode scan</h3>
-              {targetEp && (
-                <p className="text-xs text-muted-foreground truncate max-w-xl">
-                  Results on: {targetEp.title}
-                </p>
-              )}
-            </div>
-            <CloseButton onClick={onClose} label="Close dialog" />
+      <Modal
+        onClose={onClose}
+        closeOnEscape={!seed}
+        ariaLabelledBy={titleId}
+        panelClassName="text-foreground w-full max-w-2xl"
+        header={(
+          <div className="min-w-0">
+            <h2 id={titleId} className={cardTitle}>Cross-episode scan</h2>
+            {targetEp && (
+              <p className="mt-0.5 text-xs text-muted-foreground truncate" title={targetEp.title}>
+                Results on: {targetEp.title}
+              </p>
+            )}
           </div>
-
-          <div className="flex flex-wrap gap-2 mb-3">
+        )}
+        footer={(
+          <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
             <button
               type="button"
-              className={ghostBtn}
+              className={`${dialogFooterBtn} ${btnOutline}`}
               onClick={() => {
                 stopPlayback();
                 setPhase('picker');
@@ -302,7 +322,15 @@ export default function CueCrossEpisodeScanModal({
             >
               Change episodes
             </button>
-            {!scanning && (
+            <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>
+              Close
+            </button>
+          </div>
+        )}
+      >
+        <div className="p-4 space-y-3">
+          {!scanning && (
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 className={ghostBtn}
@@ -314,49 +342,50 @@ export default function CueCrossEpisodeScanModal({
               >
                 Rescan
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {scanning && (
-            <p className="text-sm text-muted-foreground flex items-center gap-2 mb-3">
+            <p role="status" className="text-sm text-muted-foreground flex items-center gap-2">
               <LoadingSpinner size="sm" inline /> Scanning audio, this can take a minute...
             </p>
           )}
           {!scanning && scanError && (
-            <p className="text-sm text-destructive mb-3">{scanError}</p>
+            <p role="alert" className="text-sm text-destructive">{scanError}</p>
           )}
           {!scanning && !scanError && scanData?.status === 'ready' && candidates.length === 0 && (
             <p className="text-sm text-muted-foreground">No recurring segments found.</p>
           )}
           {!scanning && !scanError && candidates.length > 0
             && candidates.some((c) => !c.episodes) && (
-            <p className="text-xs text-muted-foreground mb-2">
+            <p className="text-xs text-muted-foreground">
               Some rows have no per-episode matches yet. Rescan to fill them in.
             </p>
           )}
 
           {candidates.length > 0 && (
-            <ul className="flex-1 overflow-y-auto divide-y divide-border border border-border rounded">
+            <ul className="divide-y divide-border border border-border rounded-lg overflow-hidden">
               {candidates.map((c) => {
                 const rowKey = `${c.start}-${c.end}`;
                 const rowPlayKey = targetEpId
                   ? playKey(targetEpId, c.start, c.end)
                   : undefined;
                 const expanded = expandedKey === rowKey;
+                const playLabel = playingKey === rowPlayKey ? 'Stop candidate' : 'Play candidate';
                 return (
                   <li key={rowKey} className="px-3 py-2 text-sm">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                       <DemoDisabled when={!audioAvailable} title={DEMO_AUDIO_TOOLTIP}>
-                      <button
-                        type="button"
-                        className={`shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center ${ghostBtn}`}
-                        onClick={() => targetEpId && playWindow(targetEpId, c.start, c.end)}
-                        disabled={!targetEpId || !audioAvailable}
-                        title={audioAvailable ? (playingKey === rowPlayKey ? 'Stop' : 'Play candidate') : undefined}
-                        aria-label={playingKey === rowPlayKey ? 'Stop candidate' : 'Play candidate'}
-                      >
-                        {playingKey === rowPlayKey ? <Square size={14} /> : <Play size={14} />}
-                      </button>
+                        <button
+                          type="button"
+                          className={`shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center ${ghostBtn}`}
+                          onClick={() => targetEpId && playWindow(targetEpId, c.start, c.end)}
+                          disabled={!targetEpId || !audioAvailable}
+                          title={audioAvailable ? playLabel : undefined}
+                          aria-label={playLabel}
+                        >
+                          {playingKey === rowPlayKey ? <Square size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+                        </button>
                       </DemoDisabled>
                       <div className="flex-1 min-w-28">
                         <span className="font-mono text-sm whitespace-nowrap">
@@ -368,7 +397,7 @@ export default function CueCrossEpisodeScanModal({
                         {c.episodeMatches != null && (
                           <span className={`${badgeBase} ml-2 ${tint.blue}`}>
                             {/* episodeMatches counts SIBLINGS; the target is always a match too, so +1. */}
-                            in {c.episodeMatches + 1} of {episodeCount} episodes
+                            In {c.episodeMatches + 1} of {episodeCount} episodes
                           </span>
                         )}
                       </div>
@@ -380,7 +409,7 @@ export default function CueCrossEpisodeScanModal({
                           aria-label={expanded ? 'Hide per-episode matches' : 'Show per-episode matches'}
                           aria-expanded={expanded}
                         >
-                          {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                          {expanded ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
                         </button>
                       )}
                       <button
@@ -392,7 +421,7 @@ export default function CueCrossEpisodeScanModal({
                       </button>
                     </div>
                     {expanded && c.episodes && (
-                      <ul className="mt-2 ml-9 space-y-2">
+                      <ul className="mt-2 sm:ml-9 space-y-2">
                         {c.episodes.map((epm) => (
                           <li key={epm.episodeId} className="text-xs">
                             <span className="font-medium">
@@ -400,7 +429,7 @@ export default function CueCrossEpisodeScanModal({
                             </span>
                             <span className="ml-2 text-muted-foreground">
                               {epm.matchCount === 0
-                                ? 'not found'
+                                ? 'Not found'
                                 : `${epm.matchCount} match${epm.matchCount === 1 ? '' : 'es'}`}
                             </span>
                             {epm.matches.length > 0 && (
@@ -408,20 +437,20 @@ export default function CueCrossEpisodeScanModal({
                                 {epm.matches.map((m) => {
                                   const mKey = playKey(epm.episodeId, m.start, m.end);
                                   return (
-                                    <button
-                                      key={mKey}
-                                      type="button"
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded border border-border font-mono hover:bg-muted/50 ${focusRing}`}
-                                      onClick={() => playWindow(epm.episodeId, m.start, m.end)}
-                                      disabled={!audioAvailable}
-                                      title={audioAvailable ? undefined : DEMO_AUDIO_TOOLTIP}
-                                      aria-label={playingKey === mKey
-                                        ? `Stop match at ${formatTimestamp(m.start)}`
-                                        : `Play match at ${formatTimestamp(m.start)}`}
-                                    >
-                                      {playingKey === mKey ? <Square size={10} /> : <Play size={10} />}
-                                      {formatTimestamp(m.start)}
-                                    </button>
+                                    <DemoDisabled key={mKey} when={!audioAvailable} title={DEMO_AUDIO_TOOLTIP}>
+                                      <button
+                                        type="button"
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-2.5 rounded border border-border font-mono hover:bg-muted/50 ${focusRing}`}
+                                        onClick={() => playWindow(epm.episodeId, m.start, m.end)}
+                                        disabled={!audioAvailable}
+                                        aria-label={playingKey === mKey
+                                          ? `Stop match at ${formatTimestamp(m.start)}`
+                                          : `Play match at ${formatTimestamp(m.start)}`}
+                                      >
+                                        {playingKey === mKey ? <Square size={10} aria-hidden="true" /> : <Play size={10} aria-hidden="true" />}
+                                        {formatTimestamp(m.start)}
+                                      </button>
+                                    </DemoDisabled>
                                   );
                                 })}
                               </div>
@@ -436,7 +465,8 @@ export default function CueCrossEpisodeScanModal({
             </ul>
           )}
           {audioElement}
-        </Modal>
+        </div>
+      </Modal>
 
       {seed && targetEp && (
         <CueMarkModal

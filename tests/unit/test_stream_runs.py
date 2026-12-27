@@ -71,7 +71,7 @@ def test_begin_moves_the_row_and_the_episode_together():
 
 @pytest.mark.parametrize('state,produced,status', [
     ('done', True, 'streamed'), ('paused', True, 'streamed'), ('paused', False, 'discovered'),
-    ('error', True, 'streamed'), ('error', False, 'discovered')])
+    ('error', True, 'discovered'), ('error', False, 'discovered')])
 def test_concluding_a_stream_updates_all_three_records_at_once(state, produced, status):
     out_path = _running(produced)
     streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, state, error='boom' if state == 'error' else None)
@@ -314,3 +314,162 @@ def test_a_stopped_stream_row_is_always_settled_with_the_episode_and_queue_by_th
         assert queue != 'pending'  # the dispatcher closes the claimed row; the handler never requeues it
     finally:
         ProcessingQueue().clear_all()
+
+
+def test_update_stream_run_with_no_fields_returns_false():
+    seed_stream_run(db, SLUG, EPISODE, 'fetching')
+    assert db.update_stream_run(SLUG, EPISODE) is False
+
+
+def test_request_stream_run_preserves_existing_reprocess_and_withdraw_reverts_own_stamp():
+    # Pre-existing manual reprocess metadata must not be overwritten.
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode='full',
+                      reprocess_requested_at='2025-01-01T00:00:00Z', reprocess_source='manual')
+    created = db.request_stream_run(SLUG, EPISODE, requested_at='2026-01-01T00:00:00Z', source='jit')
+    assert created is True
+    ep = db.get_episode(SLUG, EPISODE)
+    assert ep['reprocess_source'] == 'manual'
+    assert ep['reprocess_requested_at'] == '2025-01-01T00:00:00Z'
+    db.withdraw_stream_request(SLUG, EPISODE, created=created,
+                               requested_at='2026-01-01T00:00:00Z', source='jit')
+    assert db.get_episode(SLUG, EPISODE)['reprocess_source'] == 'manual'
+
+    # Unstamped episode gets stamped and reverted when withdrawn.
+    db.upsert_episode(SLUG, EPISODE, reprocess_mode=None, reprocess_requested_at=None, reprocess_source=None)
+    created = db.request_stream_run(SLUG, EPISODE, requested_at='2026-02-02T00:00:00Z', source='jit')
+    assert db.get_episode(SLUG, EPISODE)['reprocess_source'] == 'jit'
+    db.withdraw_stream_request(SLUG, EPISODE, created=created,
+                               requested_at='2026-02-02T00:00:00Z', source='jit')
+    ep_after = db.get_episode(SLUG, EPISODE)
+    assert ep_after['reprocess_source'] is None and ep_after['reprocess_requested_at'] is None
+
+
+def test_conclude_stream_error_at_max_retries_marks_permanently_failed_without_normal_queue():
+    from config import MAX_EPISODE_RETRIES
+    db.upsert_episode(SLUG, EPISODE, retry_count=MAX_EPISODE_RETRIES - 1)
+    out_path = _running(produced=False)
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='fatal')
+    ep = db.get_episode(SLUG, EPISODE)
+    assert ep['retry_count'] == MAX_EPISODE_RETRIES
+    assert ep['status'] == 'permanently_failed'
+    assert not db.has_open_queue_row(SLUG, EPISODE)
+
+
+def test_conclude_stream_error_without_count_failure_keeps_retries_and_status():
+    from config import MAX_EPISODE_RETRIES
+    db.upsert_episode(SLUG, EPISODE, retry_count=MAX_EPISODE_RETRIES - 1)
+    out_path = _running(produced=False)
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='denied', count_failure=False)
+    ep = db.get_episode(SLUG, EPISODE)
+    assert ep['retry_count'] == MAX_EPISODE_RETRIES - 1
+    assert ep['status'] != 'permanently_failed'
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'error'
+
+
+def test_provider_admission_denial_does_not_spend_an_episode_retry():
+    from config import MAX_EPISODE_RETRIES
+    from main_app import processing
+    db.set_setting('stream_jit_enabled', 'true')
+    db.upsert_episode(SLUG, EPISODE, retry_count=MAX_EPISODE_RETRIES - 1)
+    seed_stream_run(db, SLUG, EPISODE, 'fetching')
+    with patch.object(processing.db, 'reserve_provider_spend',
+                      return_value={'allowed': False, 'reason': 'daily cap exceeded', 'reservation_id': None}), \
+            patch.object(processing.admission, '_resolve_or_load_route_snapshot', return_value=None), \
+            patch.object(processing.admission, '_assert_route_snapshot_current'):
+        assert processing.process_episode(SLUG, EPISODE, f'local://{EPISODE}', lane=LANE_STREAM) is False
+    ep = db.get_episode(SLUG, EPISODE)
+    assert ep['retry_count'] == MAX_EPISODE_RETRIES - 1
+    assert ep['status'] != 'permanently_failed'
+
+
+@pytest.mark.parametrize('updates', [
+    {'skip_ad_detection': 1},
+    {'detection_mode': 'cue_only'},
+])
+def test_process_episode_falls_through_for_ineligible_stream_modes(updates):
+    from main_app import processing
+    db.set_setting('stream_jit_enabled', 'true')
+    db.update_podcast(SLUG, **updates)
+    try:
+        with patch.object(streaming_jit, 'run_streaming_episode') as run, \
+                patch.object(processing.db, 'get_podcast_by_slug', side_effect=_Fallthrough), \
+                patch.object(processing.admission, '_resolve_or_load_route_snapshot', return_value=None), \
+                patch.object(processing.admission, '_assert_route_snapshot_current'):
+            with pytest.raises(_Fallthrough):
+                processing.process_episode(SLUG, EPISODE, f'local://{EPISODE}', lane=LANE_STREAM)
+        run.assert_not_called()
+    finally:
+        db.set_setting('stream_jit_enabled', 'false')
+
+
+def test_process_episode_stream_enforces_and_reconciles_provider_spend_budget():
+    from main_app import processing
+    db.set_setting('stream_jit_enabled', 'true')
+    seed_stream_run(db, SLUG, EPISODE, 'fetching')
+    try:
+        # Denied budget concludes stream as error and skips run_streaming_episode.
+        with patch.object(processing.db, 'reserve_provider_spend',
+                          return_value={'allowed': False, 'reason': 'daily cap exceeded', 'reservation_id': None}), \
+                patch.object(streaming_jit, 'run_streaming_episode') as run, \
+                patch.object(processing.admission, '_resolve_or_load_route_snapshot', return_value=None), \
+                patch.object(processing.admission, '_assert_route_snapshot_current'):
+            result = processing.process_episode(SLUG, EPISODE, f'local://{EPISODE}', lane=LANE_STREAM)
+        assert result is False
+        run.assert_not_called()
+        assert db.get_stream_run(SLUG, EPISODE)['state'] == 'error'
+
+        # Granted reservation reconciles in finally.
+        run_id = ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
+        assert run_id is not None
+        try:
+            with patch.object(processing.db, 'reserve_provider_spend',
+                              return_value={'allowed': True, 'reason': None, 'reservation_id': 'res-1'}), \
+                    patch.object(processing.db, 'run_provider_spend_is_incomplete', return_value=False), \
+                    patch.object(processing.db, 'get_run_provider_spend', return_value=0.12), \
+                    patch.object(processing.db, 'reconcile_provider_spend') as reconcile, \
+                    patch.object(streaming_jit, 'run_streaming_episode') as run, \
+                    patch.object(processing.admission, '_resolve_or_load_route_snapshot', return_value=None), \
+                    patch.object(processing.admission, '_assert_route_snapshot_current'):
+                processing.process_episode(SLUG, EPISODE, f'local://{EPISODE}', lane=LANE_STREAM, run_id=run_id)
+            run.assert_called_once()
+            reconcile.assert_called_once_with('res-1', 0.12)
+        finally:
+            ProcessingQueue().clear_all()
+    finally:
+        db.set_setting('stream_jit_enabled', 'false')
+
+
+def test_release_unrunnable_streams_releases_ineligible_modes_and_disabled_llm():
+    db.set_setting('stream_jit_enabled', 'true')
+    db.set_setting('stream_slots', '1')
+    db.upsert_episode_for_processing(SLUG, EPISODE, f'local://{EPISODE}', 'Episode', lane=LANE_STREAM)
+    db.update_podcast(SLUG, detection_mode='cue_only')
+    try:
+        assert streaming_jit.release_unrunnable_streams(db) == 1
+        assert db.get_queue_row_lane(SLUG, EPISODE) is None
+    finally:
+        db.set_setting('stream_jit_enabled', 'false')
+
+
+def test_reconcile_dead_owners_and_orphaned_stream_runs_recover_stuck_rows():
+    from main_app import background
+    podcast_id = db.get_podcast_row(SLUG)['id']
+    # Case 1: dead processing_runs owner with preview -> paused.
+    out_path = _running(produced=True)
+    assert out_path.exists()
+    conn = db.get_connection()
+    conn.execute(
+        "INSERT INTO processing_runs (run_id, podcast_id, episode_id, owner_pid, state, lane) "
+        "VALUES ('dead-stream-1', ?, ?, 999999, 'running', 'stream')",
+        (podcast_id, EPISODE))
+    conn.commit()
+    with patch.object(ProcessingQueue, '_owner_proven_dead', return_value=True):
+        assert ProcessingQueue().reconcile_dead_owners() >= 1
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'paused'
+
+    # Case 2: orphaned streaming row without preview -> error via reconcile_orphaned_stream_runs.
+    out_path.unlink()
+    seed_stream_run(db, SLUG, EPISODE, 'streaming')
+    paused_n, errored_n = background.reconcile_orphaned_stream_runs()
+    assert (paused_n, errored_n) == (0, 1)
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'error'

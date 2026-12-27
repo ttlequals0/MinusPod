@@ -279,7 +279,7 @@ function HeldDetections() {
           <Link
             to={`${episodePath(row)}#held-for-review-section`}
             aria-label={`Review ${row.title}`}
-            className={`${touchTarget} gap-1 text-xs font-medium px-2.5 py-1 rounded bg-primary/15 text-primary hover:bg-primary/25 shrink-0 ${focusRing}`}
+            className={`${touchTarget} gap-1 text-xs font-medium px-2.5 py-1 rounded bg-primary/15 text-primary-on-tint hover:bg-primary/25 shrink-0 ${focusRing}`}
           >
             Review <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>

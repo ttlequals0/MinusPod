@@ -152,7 +152,7 @@ function ImportPreviewTable({ entries, rejected, totals, batchErrors }: Props) {
       {batchErrors && batchErrors.length > 0 && (
         <div
           role="alert"
-          className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-on-tint"
         >
           {batchErrors.map((message) => (
             <p key={message}>{message}</p>

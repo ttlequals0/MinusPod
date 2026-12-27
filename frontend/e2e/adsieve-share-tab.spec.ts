@@ -77,7 +77,7 @@ async function mockApi(page: Page, scenario: Scenario) {
 
 async function openShare(page: Page) {
   await page.goto('patterns?id=7');
-  const dialog = page.getByRole('dialog', { name: 'Pattern details' });
+  const dialog = page.getByRole('dialog', { name: /^Pattern #\d+/ });
   await dialog.getByRole('tab', { name: 'Share' }).click();
   // The old tab's underline fades out; capture only after it has.
   const details = dialog.getByRole('tab', { name: 'Details' });
@@ -236,7 +236,7 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, 'local-feed');
       await page.goto('patterns?id=7');
-      const dialog = page.getByRole('dialog', { name: 'Pattern details' });
+      const dialog = page.getByRole('dialog', { name: /^Pattern #\d+/ });
       const tabs = dialog.getByRole('tab');
       const expectOneActive = async (name: string) => {
         await expect(dialog.getByRole('tab', { selected: true })).toHaveCount(1);
@@ -263,7 +263,7 @@ for (const { width, scale } of CASES) {
       await setTextScale(page, scale);
       await mockApi(page, 'ready');
       await page.goto('patterns?id=7');
-      const dialog = page.getByRole('dialog', { name: 'Pattern details' });
+      const dialog = page.getByRole('dialog', { name: /^Pattern #\d+/ });
       await dialog.getByRole('button', { name: 'Edit' }).click();
       await dialog.getByLabel(/Sponsor/).first().fill('Acme Two');
       await dialog.getByRole('tab', { name: 'Share' }).click();

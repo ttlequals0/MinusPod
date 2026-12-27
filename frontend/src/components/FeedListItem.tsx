@@ -60,15 +60,13 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
             compact
             className="ml-2"
           />
-          {hasUpstream && feed.lastRefreshError && (
-            <span
-              className="ml-2 text-warning"
-              title={feed.lastRefreshError}
-            >
-              Refresh failing
-            </span>
-          )}
         </p>
+        {hasUpstream && feed.lastRefreshError && (
+          <details className="text-xs text-warning mt-1">
+            <summary className="cursor-pointer">Refresh failing</summary>
+            <p className="break-words mt-1">{feed.lastRefreshError}</p>
+          </details>
+        )}
         <FeedStatusSummary counts={feed.statusCounts} className="mt-1" />
       </div>
       <div className="w-full sm:w-auto flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">

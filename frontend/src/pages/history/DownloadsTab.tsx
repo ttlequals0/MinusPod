@@ -75,7 +75,7 @@ function Location({ row, geoEnabled }: { row: DownloadHistoryEntry; geoEnabled: 
     return <>{[row.city, row.region, row.country].filter(Boolean).join(', ') || 'Unknown'}</>;
   }
   return (
-    <span className="text-muted-foreground/70">{geoEnabled ? 'Pending' : 'lookup off'}</span>
+    <span className="text-muted-foreground">{geoEnabled ? 'Pending' : 'Lookup off'}</span>
   );
 }
 
@@ -124,6 +124,8 @@ function DownloadsTab({ tabs }: Props) {
   const rows = data?.downloads ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / LIMIT));
+  const hasFilters = Boolean(podcast || subscriber || since || until || search);
+  const emptyMessage = hasFilters ? 'No downloads match these filters.' : 'No downloads yet.';
 
 
   return (
@@ -211,7 +213,7 @@ function DownloadsTab({ tabs }: Props) {
           <div className={`md:hidden ${cardGrid} mb-4`}>
             {rows.length === 0 ? (
               <div className={`${rowCard} min-[600px]:col-span-2 p-8 text-center text-muted-foreground`}>
-                No downloads yet.
+                {emptyMessage}
               </div>
             ) : rows.map((row) => (
               <div key={row.id} className={rowCard}>
@@ -263,7 +265,7 @@ function DownloadsTab({ tabs }: Props) {
                   {rows.length === 0 ? (
                     <tr>
                       <td colSpan={9} className={tdEmpty}>
-                        No downloads yet.
+                        {emptyMessage}
                       </td>
                     </tr>
                   ) : rows.map((row) => (

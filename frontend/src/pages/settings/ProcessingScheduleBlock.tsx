@@ -137,7 +137,7 @@ function ProcessingScheduleBlock({ active }: { active: boolean }) {
                 onClick={() => toggleDay(day.value)}
                 className={`inline-flex items-center justify-center min-h-10 min-w-12 px-3 rounded border text-sm transition-colors ${focusRing} ${
                   selected
-                    ? 'border-primary bg-primary/10 text-primary font-medium'
+                    ? 'border-primary bg-primary/10 text-primary-on-tint font-medium'
                     : 'border-input bg-background text-foreground hover:bg-accent'
                 }`}
               >

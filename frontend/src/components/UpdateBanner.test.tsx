@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UpdateBanner from './UpdateBanner';
-import { getUiPrefs, reloadUiPrefsFromStorage } from '../utils/uiPrefs';
+import { getUiPrefs, markUiPrefsHydrated, reloadUiPrefsFromStorage } from '../utils/uiPrefs';
 
 const mockGetStatus = vi.fn();
 const mockGetSettings = vi.fn();
@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   reloadUiPrefsFromStorage();
+  markUiPrefsHydrated();
   mockGetSettings.mockResolvedValue({ enabled: true, channel: 'stable' });
 });
 
@@ -83,5 +84,16 @@ describe('UpdateBanner', () => {
     renderBanner();
     await new Promise((r) => setTimeout(r, 0));
     expect(mockGetStatus).not.toHaveBeenCalled();
+  });
+
+  it('stays hidden until server preferences hydrate', async () => {
+    localStorage.clear();
+    reloadUiPrefsFromStorage();
+    mockGetStatus.mockResolvedValue(AVAILABLE);
+    renderBanner();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText(/2\.75\.0 is available/i)).toBeNull();
+    act(() => markUiPrefsHydrated());
+    expect(await screen.findByText(/2\.75\.0 is available/i)).toBeTruthy();
   });
 });

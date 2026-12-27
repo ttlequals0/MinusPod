@@ -246,14 +246,20 @@ def test_orphan_run_for_missing_podcast_self_terminates_via_api_path(app_client)
     assert run_id
 
     conn = db.get_connection()
-    conn.execute("PRAGMA foreign_keys = OFF")
-    conn.execute("DELETE FROM podcasts WHERE slug = ?", (slug,))
-    conn.commit()
-    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("DELETE FROM podcasts WHERE slug = ?", (slug,))
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
 
-    assert queue.reconcile_dead_owners() == 0
-    row = conn.execute(
-        "SELECT state FROM processing_runs WHERE run_id = ?", (run_id,)
-    ).fetchone()
-    assert row['state'] == 'interrupted'
-    assert queue.get_current() == []
+        assert queue.reconcile_dead_owners() == 0
+        row = conn.execute(
+            "SELECT state FROM processing_runs WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        assert row['state'] == 'interrupted'
+        assert queue.get_current() == []
+    finally:
+        # the FK-off podcast delete skipped the cascade, so drop the episode by hand
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("DELETE FROM episodes WHERE episode_id = ?", (ep,))
+        conn.commit()

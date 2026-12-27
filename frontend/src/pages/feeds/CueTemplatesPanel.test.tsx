@@ -282,7 +282,7 @@ describe('Episode picker', () => {
     await userEvent.click(screen.getByLabelText('Select episode Episode 1'));
 
     await waitFor(() => {
-      expect(screen.getByText('target')).toBeDefined();
+      expect(screen.getByText('Target')).toBeDefined();
     });
   });
 });

@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import GlobalStatusBar from './GlobalStatusBar';
 import { makeFailoverTarget } from '../test/failover';
-import { getUiPrefs, reloadUiPrefsFromStorage } from '../utils/uiPrefs';
+import { getUiPrefs, markUiPrefsHydrated, reloadUiPrefsFromStorage } from '../utils/uiPrefs';
 
 vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
 const retryCommunityHold = vi.hoisted(() => vi.fn());
@@ -513,7 +513,7 @@ describe('GlobalStatusBar completion invalidation', () => {
     await FakeEventSource.instances[1].emit(
       makeStatus({ currentJob: a, jobs: [a], hold: emptyHold() }));
     expect(invalidate.mock.calls.map((c) => c[0]?.queryKey)).toEqual([
-      ['episode'], ['episodes'], ['feed'], ['feeds'],
+      ['episode'], ['episodes'], ['feed'], ['feeds'], ['streaming-streams'],
     ]);
   });
 
@@ -581,6 +581,7 @@ describe('GlobalStatusBar pattern server hold', () => {
     FakeEventSource.instances = [];
     localStorage.clear();
     reloadUiPrefsFromStorage();
+    markUiPrefsHydrated();
     installStatusFetch();
   });
 
@@ -630,6 +631,15 @@ describe('GlobalStatusBar pattern server hold', () => {
     cleanup();
     FakeEventSource.instances = [];
     await renderBar(makeStatus({ patternServer: hold('2026-12-03T10:00:00Z') }));
+    expect(screen.getByText(/AdSieve rate limit/)).toBeDefined();
+  });
+
+  it('waits until server preferences hydrate before showing the rate limit notice', async () => {
+    localStorage.clear();
+    reloadUiPrefsFromStorage();
+    await renderBar(makeStatus({ patternServer: hold('2026-12-01T10:00:00Z') }));
+    expect(screen.queryByText(/AdSieve rate limit/)).toBeNull();
+    act(() => markUiPrefsHydrated());
     expect(screen.getByText(/AdSieve rate limit/)).toBeDefined();
   });
 });

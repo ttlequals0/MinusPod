@@ -1000,6 +1000,7 @@ def test_youtube_passthrough_with_preacquired_audio_leaves_settling_to_the_calle
 
 def test_youtube_passthrough_settles_exactly_once_through_process_episode():
     with patch.object(processing, 'db') as db, \
+         patch.object(processing, 'status_service'), \
          patch.object(processing, 'start_episode_token_tracking'), \
          patch.object(recut, '_passthrough_episode', return_value=True) as pt, \
          patch.object(sb_stage, 'acquire', return_value=sb_stage.YouTubeRun('/a.mp3', [], [], None, 'passthrough', None)), \

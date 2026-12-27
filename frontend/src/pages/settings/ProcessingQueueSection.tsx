@@ -12,7 +12,7 @@ import { getProcessingAdmission, setProcessingAdmission } from '../../api/settin
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { btnBase, btnSecondary, btnGhost, btnDestructive, btnDestructiveOutline } from '../../components/buttonStyles';
 import { inputBase } from '../../components/fieldStyles';
-import { tableBody, tableCard, tableHead, tableLink, tableRow, td, tdMuted, tdNum, th, thRight } from '../../components/tableStyles';
+import { rowCard, tableBody, tableCard, tableHead, tableLink, tableRow, td, tdMuted, tdNum, th, thRight } from '../../components/tableStyles';
 import { subHeading } from '../../components/pageStyles';
 import { iconTarget, iconVisual } from '../../components/rowActionStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
@@ -198,15 +198,21 @@ function ProcessingQueueSection({
       storageKey={storageKey ?? STORAGE_KEY}
       key={hasProcessing ? 'processing-active' : 'processing-idle'}
     >
+      {admission.isError && (
+        <p role="alert" className="mb-4 text-sm text-destructive">Could not load queue admission status.</p>
+      )}
       {admission.data ? (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
           <div>
             <h3 className={subHeading}>Processing admission</h3>
             <p className="text-xs text-muted-foreground">
             {admission.data.paused
-                ? `${admission.data.activeRuns} active ${admission.data.activeRuns === 1 ? 'run is' : 'runs are'} draining. New work stays queued.`
-                : `${admission.data.activeRuns} active ${admission.data.activeRuns === 1 ? 'run' : 'runs'} and ${admission.data.queuedEpisodes} queued ${admission.data.queuedEpisodes === 1 ? 'episode' : 'episodes'}.`}
+                ? `${admission.data.activeRuns ?? 0} active ${(admission.data.activeRuns ?? 0) === 1 ? 'run is' : 'runs are'} draining. New work stays queued.`
+                : `${admission.data.activeRuns ?? 0} active ${(admission.data.activeRuns ?? 0) === 1 ? 'run' : 'runs'} and ${admission.data.queuedEpisodes ?? 0} queued ${(admission.data.queuedEpisodes ?? 0) === 1 ? 'episode' : 'episodes'}.`}
             </p>
+            {updateAdmission.isError && (
+              <p role="alert" className="mt-1 text-xs text-destructive">Could not update queue admission. Try again.</p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <DemoDisabled>
@@ -244,7 +250,7 @@ function ProcessingQueueSection({
           onConfirm={() => { onCancelAll().then(() => setConfirmingCancelAll(false), () => undefined); }}
         >
           <p>This stops every active run and removes every queued episode from the queue. Cancelled episodes go back to pending.</p>
-          {cancelAllFailed && <p className="text-destructive">Could not cancel the queue. Try again.</p>}
+          {cancelAllFailed && <p role="alert" className="text-destructive">Could not cancel the queue. Try again.</p>}
         </ConfirmModal>
       )}
       {hasProcessing ? (
@@ -258,7 +264,7 @@ function ProcessingQueueSection({
                 >
                   <div className="flex-1 min-w-0">
                     <Link
-                      to={`/feeds/${episode.slug}/episodes/${episode.episodeId}`}
+                      to={`/feeds/${episode.slug}/episodes/${encodeURIComponent(episode.episodeId)}`}
                       className={`block font-medium truncate ${tableLink}`}
                     >
                       {episode.title}
@@ -299,7 +305,7 @@ function ProcessingQueueSection({
                         <td className={tdNum}>{episode.queuePosition}</td>
                         <td className={td}>
                           <Link
-                            to={`/feeds/${episode.slug}/episodes/${episode.episodeId}`}
+                            to={`/feeds/${episode.slug}/episodes/${encodeURIComponent(episode.episodeId)}`}
                             className={`${tableLink} block truncate max-w-[320px]`}
                             title={episode.title}
                           >
@@ -322,7 +328,7 @@ function ProcessingQueueSection({
               {queued.map((episode) => (
                 <div
                   key={episodeKey(episode)}
-                  className="bg-secondary/30 rounded-lg border border-border px-4 py-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+                  className={`${rowCard} flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3`}
                 >
                   <div className="flex items-center gap-3 min-w-0 sm:flex-1">
                     <span className="text-sm text-muted-foreground tabular-nums min-w-6 shrink-0 text-right">
@@ -330,7 +336,7 @@ function ProcessingQueueSection({
                     </span>
                     <div className="min-w-0">
                       <Link
-                        to={`/feeds/${episode.slug}/episodes/${episode.episodeId}`}
+                        to={`/feeds/${episode.slug}/episodes/${encodeURIComponent(episode.episodeId)}`}
                         className={`block text-sm font-medium truncate ${tableLink}`}
                       >
                         {episode.title}
@@ -360,7 +366,7 @@ function ProcessingQueueSection({
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {showActive ? 'No episodes processing or queued' : 'No queued episodes'}
+          {showActive ? 'No episodes processing or queued.' : 'No queued episodes.'}
         </p>
       )}
     </CollapsibleSection>

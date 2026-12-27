@@ -52,7 +52,7 @@ for (const width of WIDTHS) {
       await mockApi(page);
       await page.goto('patterns');
       await page.getByRole('button', { name: /View pattern 1:/ }).locator('visible=true').first().click();
-      const dialog = page.getByRole('dialog', { name: 'Pattern details' });
+      const dialog = page.getByRole('dialog', { name: /^Pattern #\d+/ });
       await dialog.getByRole('tab', { name: 'Audio' }).click();
       const reason = dialog.getByText('Waiting for its automatic review. Add audio after Pattern Cleanup has reviewed this pattern.');
       await expect(reason).toBeVisible({ timeout: 20_000 });

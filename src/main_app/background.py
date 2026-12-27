@@ -53,6 +53,8 @@ WAITER_POLL_SECONDS = 10
 HELD_IDLE_WAIT_SECONDS = 30.0
 # While streaming is usable the idle waits poll this often for a stream start a follower worker queued.
 STREAM_POLL_SECONDS = 1.0
+# Waiting streams settle on a shorter cadence than the 5-minute maintenance tick so idle abandons happen promptly.
+STREAM_SETTLE_INTERVAL_SECONDS = 30.0
 MAINTENANCE_INTERVAL_SECONDS = 300.0
 # The refresh loop wakes on this short tick and refreshes only the feeds due
 # this tick, so feed writes spread across the interval instead of landing in
@@ -696,7 +698,7 @@ def _wait_for_claimed_episode(queue_id: int, slug: str, episode_id: str) -> None
             # The failure handler already reopened the row as
             # pending; it is claimed again after the reset.
             refresh_logger.info(f"[{slug}:{episode_id}] Paused by rate-limit hold; stays queued")
-        elif (episode and episode['status'] == 'pending'
+        elif (episode and episode['status'] in ('pending', 'streamed')
                 and episode.get('error_message') == CANCELED_ERROR_MESSAGE):
             # Only a user cancel closes the row. The stuck-row
             # sweep also writes 'pending', and that one still
@@ -881,6 +883,7 @@ def background_queue_processor():
         running: set[threading.Thread] = set()
         # Backdated so the very first pass always runs the maintenance block.
         last_maintenance = time.monotonic() - MAINTENANCE_INTERVAL_SECONDS
+        last_stream_settle = time.monotonic() - STREAM_SETTLE_INTERVAL_SECONDS
         last_probe = time.monotonic() - 3600
         backoff = 30  # Initial backoff for a bounced claim
         rate_limit_pause_logged = False
@@ -893,7 +896,13 @@ def background_queue_processor():
                 # every 5 minutes of wall-clock time (the first pass runs it too).
                 if time.monotonic() - last_maintenance >= MAINTENANCE_INTERVAL_SECONDS:
                     last_maintenance = time.monotonic()
+                    last_stream_settle = last_maintenance
                     _run_maintenance_tick(registry)
+                elif (time.monotonic() - last_stream_settle >= STREAM_SETTLE_INTERVAL_SECONDS
+                        and streaming_jit.streams_usable(db)):
+                    last_stream_settle = time.monotonic()
+                    _run_tick(lambda settings_db: streaming_jit.settle_waiting_streams(settings_db, storage),
+                              'stream_waiting_settle')
 
                 _idle_checks()
 
@@ -1102,3 +1111,22 @@ def reset_stuck_processing_episodes():
             f"Stuck episode cleanup: {reset_count} reset to pending, "
             f"{failed_count} marked permanently_failed"
         )
+    reconcile_orphaned_stream_runs()
+
+
+def reconcile_orphaned_stream_runs(fetching_grace_seconds: int = 60) -> tuple[int, int]:
+    """Transition active stream rows with no live lease or stream queue row to paused or error."""
+    paused_count = 0
+    errored_count = 0
+    for row in db.list_orphaned_active_stream_runs(fetching_grace_seconds=fetching_grace_seconds):
+        has_preview = streaming_jit._preview_file_exists(storage, row['slug'], row['episode_id'])
+        if db.recover_orphaned_stream_run(row['podcast_id'], row['episode_id'], has_preview=has_preview):
+            if has_preview:
+                paused_count += 1
+            else:
+                errored_count += 1
+    if paused_count or errored_count:
+        refresh_logger.info(
+            f"Orphaned stream cleanup: {paused_count} paused, {errored_count} marked error"
+        )
+    return paused_count, errored_count

@@ -25,7 +25,7 @@ function renderCard(props: Partial<Parameters<typeof StreamingSettingsSection>[0
     onStreamChunkSecondsChange: vi.fn(), onStreamSlotsChange: vi.fn(), onStreamHoldsPerWorkerChange: vi.fn(),
     onEpisodeStreamPlayerEnabledChange: vi.fn(), onStreamFollowupEnabledChange: vi.fn(),
   };
-  render(
+  const result = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <StreamingSettingsSection
         streamJitEnabled
@@ -41,12 +41,14 @@ function renderCard(props: Partial<Parameters<typeof StreamingSettingsSection>[0
       />
     </QueryClientProvider>,
   );
-  return handlers;
+  return { ...handlers, rerender: result.rerender };
 }
 
 describe('StreamingSettingsSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    localStorage.setItem('settings.streaming', 'true');
     mockHistory.mockResolvedValue({ history: [] });
   });
 
@@ -56,7 +58,7 @@ describe('StreamingSettingsSection', () => {
     expect((slots as HTMLInputElement).disabled).toBe(false);
     fireEvent.change(slots, { target: { value: '3' } });
     expect(handlers.onStreamSlotsChange).toHaveBeenCalledWith(3);
-    expect(screen.getByText('0 turns streaming off.')).toBeDefined();
+    expect(screen.getByText('0 to 8. 0 turns streaming off.')).toBeDefined();
   });
 
   it('reports a new listener cap with its approved help text', () => {
@@ -111,5 +113,94 @@ describe('StreamingSettingsSection', () => {
   it('does not fetch history while streaming is off', () => {
     renderCard({ streamJitEnabled: false });
     expect(mockHistory).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch history when collapsed or when the General tab is inactive', () => {
+    localStorage.removeItem('settings.streaming');
+    renderCard({ streamJitEnabled: true });
+    expect(mockHistory).not.toHaveBeenCalled();
+
+    localStorage.setItem('settings.streaming', 'true');
+    renderCard({ streamJitEnabled: true, tabActive: false });
+    expect(mockHistory).not.toHaveBeenCalled();
+  });
+
+  it('unlocks streaming options when slots > 0 even with global switch off, and locks them at 0 slots', () => {
+    renderCard({ streamJitEnabled: false, streamSlots: 1 });
+    expect((screen.getByLabelText('Stream bitrate') as HTMLSelectElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Chunk length (seconds)') as HTMLInputElement).disabled).toBe(false);
+    expect(screen.getByRole('switch', { name: 'Show the stream player on the episode page' }).getAttribute('aria-disabled')).toBe('false');
+
+    renderCard({ streamJitEnabled: true, streamSlots: 0 });
+    const bitrates = screen.getAllByLabelText('Stream bitrate') as HTMLSelectElement[];
+    expect(bitrates[bitrates.length - 1].disabled).toBe(true);
+    const followups = screen.getAllByRole('switch', { name: 'Full process after a stream' });
+    expect(followups[followups.length - 1].getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('reports out-of-range edited fields via onFieldIssue', () => {
+    const onFieldIssue = vi.fn();
+    const { rerender } = renderCard({ streamSlots: 1, streamChunkSeconds: 60, onFieldIssue });
+    fireEvent.change(screen.getByLabelText('Concurrent streams'), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText('Chunk length (seconds)'), { target: { value: '30' } });
+    rerender(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StreamingSettingsSection
+          streamJitEnabled={false}
+          onStreamJitEnabledChange={() => {}}
+          streamFollowupEnabled={true}
+          onStreamFollowupEnabledChange={() => {}}
+          streamFirstChunkSeconds={0}
+          onStreamFirstChunkSecondsChange={() => {}}
+          streamBitrate="auto"
+          onStreamBitrateChange={() => {}}
+          streamChunkSeconds={30}
+          onStreamChunkSecondsChange={() => {}}
+          streamSlots={9}
+          onStreamSlotsChange={() => {}}
+          streamHoldsPerWorker={4}
+          onStreamHoldsPerWorkerChange={() => {}}
+          episodeStreamPlayerEnabled={false}
+          onEpisodeStreamPlayerEnabledChange={() => {}}
+          onFieldIssue={onFieldIssue}
+        />
+      </QueryClientProvider>,
+    );
+    expect(onFieldIssue).toHaveBeenCalledWith('streamSlots', expect.any(Function));
+    expect(onFieldIssue).toHaveBeenCalledWith('streamChunkSeconds', expect.any(Function));
+  });
+
+  it('stops blocking on a disabled field once concurrent streams is 0', () => {
+    const onFieldIssue = vi.fn();
+    const { rerender } = renderCard({ streamSlots: 1, onFieldIssue });
+    fireEvent.change(screen.getByLabelText('First chunk length (seconds)'), { target: { value: '700' } });
+    const noop = () => {};
+    const withSlots = (streamSlots: number) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StreamingSettingsSection
+          streamJitEnabled
+          onStreamJitEnabledChange={noop}
+          streamFollowupEnabled
+          onStreamFollowupEnabledChange={noop}
+          streamFirstChunkSeconds={700}
+          onStreamFirstChunkSecondsChange={noop}
+          streamBitrate="auto"
+          onStreamBitrateChange={noop}
+          streamChunkSeconds={60}
+          onStreamChunkSecondsChange={noop}
+          streamSlots={streamSlots}
+          onStreamSlotsChange={noop}
+          streamHoldsPerWorker={4}
+          onStreamHoldsPerWorkerChange={noop}
+          episodeStreamPlayerEnabled={false}
+          onEpisodeStreamPlayerEnabledChange={noop}
+          onFieldIssue={onFieldIssue}
+        />
+      </QueryClientProvider>
+    );
+    rerender(withSlots(1));
+    expect(onFieldIssue).toHaveBeenLastCalledWith('streamFirstChunkSeconds', expect.any(Function));
+    rerender(withSlots(0));
+    expect(onFieldIssue).toHaveBeenLastCalledWith('streamFirstChunkSeconds', null);
   });
 });

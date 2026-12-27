@@ -415,25 +415,25 @@ function Dashboard() {
         />
       )}
 
-      {(deleteConfirm || actionError) && (
-        <ActionToastStack error={deleteConfirm ? null : actionError} onDismissError={() => setActionError(null)}>
-          {deleteConfirm && (
-            <ConfirmModal title={`Delete ${feeds?.find(f => f.slug === deleteConfirm)?.title || deleteConfirm}?`}
-              confirmLabel="Delete feed" pending={deleteMutation.isPending}
-              onCancel={() => { setDeleteConfirm(null); setActionError(null); }} onConfirm={() => deleteMutation.mutate(deleteConfirm)}>
-              <p>This removes the feed and its downloaded files.</p>
-              {feeds?.find(f => f.slug === deleteConfirm)?.feedType === 'local' && <p className="text-warning">Uploaded originals will also be deleted.</p>}
-              {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
-              {(() => {
-                const processingCount = feeds?.find((f) => f.slug === deleteConfirm)?.statusCounts?.processing ?? 0;
-                const message = deleteStopsProcessingMessage(processingCount);
-                return message && (
-                  <p className="text-sm text-warning mt-1">{message}</p>
-                );
-              })()}
-            </ConfirmModal>
-          )}
-        </ActionToastStack>
+      {actionError && !deleteConfirm && (
+        <ActionToastStack error={actionError} onDismissError={() => setActionError(null)} />
+      )}
+
+      {deleteConfirm && (
+        <ConfirmModal title={`Delete ${feeds?.find(f => f.slug === deleteConfirm)?.title || deleteConfirm}?`}
+          confirmLabel="Delete feed" pending={deleteMutation.isPending}
+          onCancel={() => { setDeleteConfirm(null); setActionError(null); }} onConfirm={() => deleteMutation.mutate(deleteConfirm)}>
+          <p>This removes the feed and its downloaded files.</p>
+          {feeds?.find(f => f.slug === deleteConfirm)?.feedType === 'local' && <p className="text-warning">Uploaded originals will also be deleted.</p>}
+          {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
+          {(() => {
+            const processingCount = feeds?.find((f) => f.slug === deleteConfirm)?.statusCounts?.processing ?? 0;
+            const message = deleteStopsProcessingMessage(processingCount);
+            return message && (
+              <p className="text-sm text-warning mt-1">{message}</p>
+            );
+          })()}
+        </ConfirmModal>
       )}
 
       <FeedOpmlExportDialog open={opmlExportOpen} onClose={() => setOpmlExportOpen(false)} />

@@ -221,6 +221,28 @@ describe('FeedSettingsPanel streaming override', () => {
     expect(screen.queryByLabelText('Streaming')).toBeNull();
     expect(screen.queryByLabelText('Full process after a stream')).toBeNull();
   });
+
+  it.each(['standard', 'keep_content'] as const)('is shown for %s feeds', async (processingMode) => {
+    renderPanel(makeFeed({ processingMode }));
+    expect(await screen.findByLabelText('Streaming')).toBeDefined();
+    expect(screen.getByLabelText('Full process after a stream')).toBeDefined();
+  });
+
+  it.each(['skip_detection', 'cue_only', 'passthrough'] as const)('is hidden for %s feeds', async (processingMode) => {
+    renderPanel(makeFeed({ processingMode }));
+    await screen.findByLabelText('Audio leveling');
+    expect(screen.queryByLabelText('Streaming')).toBeNull();
+    expect(screen.queryByLabelText('Full process after a stream')).toBeNull();
+  });
+
+  it('is hidden when the LLM is disabled', async () => {
+    mockGetSettings.mockResolvedValue({ llmEnabled: false, streamJitEnabled: { value: true, isDefault: false } });
+    renderPanel(makeFeed({ processingMode: 'standard' }));
+    await screen.findByLabelText('Audio leveling');
+    await waitFor(() => expect(mockGetSettings).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByLabelText('Streaming')).toBeNull());
+    expect(screen.queryByLabelText('Full process after a stream')).toBeNull();
+  });
 });
 
 describe('FeedSettingsPanel processing mode preset', () => {
@@ -759,7 +781,7 @@ describe('FeedSettingsPanel source URL row (#484)', () => {
     await userEvent.clear(screen.getByPlaceholderText('https://example.com/feed.xml'));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(mockUpdateFeed).not.toHaveBeenCalled();
-    expect(screen.getByText('Source URL cannot be empty')).toBeDefined();
+    expect(screen.getByText('Source URL cannot be empty.')).toBeDefined();
   });
 
   it('a rejected save surfaces the backend message and stays in edit mode', async () => {
@@ -2337,7 +2359,7 @@ describe('FeedSettingsPanel under LLM provider None', () => {
 
   it('disables Keep content only and describes model-free detection once', async () => {
     renderPanel(makeFeed());
-    const select = screen.getByLabelText('Processing mode:') as HTMLSelectElement;
+    const select = screen.getByLabelText('Processing mode') as HTMLSelectElement;
     await waitFor(() => expect((within(select).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(true));
     const text = select.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join('|');
     expect(text).toContain('Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks');
@@ -2361,7 +2383,7 @@ describe('FeedSettingsPanel under LLM provider None', () => {
   it('leaves processing mode, verification and notes enabled when a provider is set', async () => {
     mockGetSettings.mockResolvedValue({ llmEnabled: true });
     renderPanel(makeFeed());
-    await waitFor(() => expect((within(screen.getByLabelText('Processing mode:')).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(false));
+    await waitFor(() => expect((within(screen.getByLabelText('Processing mode')).getByRole('option', { name: /Keep content only/ }) as HTMLOptionElement).disabled).toBe(false));
     expectNotGatedByLlm(screen.getByLabelText('Verification pass'));
     expectNotGatedByLlm(screen.getByLabelText('Detection notes'));
   });

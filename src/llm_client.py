@@ -2404,6 +2404,8 @@ def _build_client(provider: str, base_url: str | None = None,
                    api_key_override=_UNSET_API_KEY) -> LLMClient | None:
     """Build an uncached client; secondary and standby credentials never fall back to primary."""
     def slot_key(primary_getter):
+        if api_key_override is not _UNSET_API_KEY:
+            return api_key_override
         if credential_slot == 'secondary':
             return get_effective_secondary_provider_api_key()
         if credential_slot == 'failover':
@@ -2412,16 +2414,11 @@ def _build_client(provider: str, base_url: str | None = None,
 
     if provider == PROVIDER_ANTHROPIC:
         client = AnthropicClient()
-        if credential_slot != 'primary':
+        if api_key_override is not _UNSET_API_KEY or credential_slot != 'primary':
             client.api_key = slot_key(lambda: client.api_key)
         return client
     elif provider in SYSTEMONE_PROVIDERS:
-        if api_key_override is not _UNSET_API_KEY:
-            api_key = api_key_override
-        elif credential_slot in ('secondary', 'failover'):
-            api_key = slot_key(lambda: None)
-        else:
-            api_key = get_effective_systemone_api_key(provider)
+        api_key = slot_key(lambda: get_effective_systemone_api_key(provider))
         if provider == PROVIDER_TYPESAFE:
             if not api_key:
                 raise ValueError("TypeSafe requires an API key for the selected credential slot")

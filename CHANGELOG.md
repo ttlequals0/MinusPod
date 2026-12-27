@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.1] - 2026-12-27
+
+### Fixed
+
+- A small backward step of the server clock, such as a time sync correction, no longer signs you out. A session cookie stamped up to 60 seconds ahead of the server clock is accepted. Contributed by mrfootoyou (#1291).
+
 ## [2.107.0] - 2026-12-25
 
 ### Added
@@ -27,11 +33,30 @@ release notes.
 - History marks stream runs and leaves them out of the averages. `GET /api/v1/history` returns `streamSpeed` and `streamOutcome` on them.
 - API: `GET /api/v1/streaming/streams` lists streams and takes `slug` and `episodeId`. The episode detail has `streamPreview`, and the progress route returns a `stream` object. Processing and queue rows carry `lane` (`main`, `light` or `stream`). The settings API has `streamJitEnabled`, `streamFollowupEnabled`, `streamSlots`, `streamHoldsPerWorker`, `streamBitrate`, `streamFirstChunkSeconds`, `streamChunkSeconds` and `episodeStreamPlayerEnabled`. `GET /api/v1/system/jobs` lists `stream_settle` and `stream_file_sweep`.
 - Streams run in their own lane and do not wait for normal processing or its schedule, but pausing processing blocks new streams. The preview skips fingerprint and text pattern matching, the validator and the reviewer, so it can leave in an ad the full run cuts. An app that downloads in the background keeps the preview until it fetches the episode again. A worker holds at most 4 stream connections by default, and a request past that gets an HTTP 503 with `Retry-After`. Requests through a Culvert relay are not streamed. The reverse proxy must not buffer responses and must allow long ones. The preview and the normal run both call the LLM.
+- Playback apps that stream episodes through MinusPod can share their listening progress. A new sync route stores each device's position, played mark and Up next list, and hands other devices what changed. The newest change wins, device clocks are corrected, and MinusPod only stores the data and never acts on it. Suggested by GarmonBz (#1277).
+- The episode page player resumes where playback stopped on any device. It saves the position every 30 seconds while playing, on pause and on leaving the page, and marks the episode played at the end. An episode within 30 seconds of its end starts from the beginning.
+- The listening sync route takes two optional blocks and returns a `libraryId`. `statistics` stores a device's daily counters (listened, saved by speed, saved by trimming, skipped, saved by ad cuts). It keeps the larger value of each, so a counter never goes down. `items` stores values of any kind that the server never reads. The newest change wins and `null` marks a deletion. Each block has its own cursor and pages at 500 entries. `libraryId` changes when listening data is cleared with `DELETE /api/v1/listening`, so a client can tell the server no longer holds what it sent. Progress entries in the sync response carry `title` and `podcastTitle`, and config export and import include the new data. Suggested by GarmonBz (#1283).
+- Limits on the new sync blocks: an item value is at most 512 KB and 64 levels deep and cannot hold NaN or Infinity. The server holds at most 50,000 live items, 64 MiB of item values, 200,000 item rows counting deleted ones, and 1,000,000 statistics days. A request past a limit is refused with 413 and nothing in it is applied. A config export that would be too large leaves out the shared items, then the statistics, lists them under `omitted` and leaves out `libraryId`. Import warns about that and keeps the destination's own data and library id, so apps send their data again.
+- The episode player shows a **Played** badge on completed episodes and a resume notice with a **Start over** button when playback resumes from synced progress or an earlier cut. **Settings > Data management** adds a **Clear listening progress** action.
 
 ### Changed
 
 - The API guide names every route (PR #1278).
 - `HEAD` is documented for the API audio routes.
+
+### Fixed
+
+- Plaintext database backup confirmation describes the unencrypted download risk instead of showing the setting reset text.
+- Unprocessed local episodes with streaming enabled show only the live stream player rather than two stacked players.
+- Leaving or closing a played episode keeps its played mark.
+- Tinted warning and status banners meet 4.5:1 contrast in every theme, and dialogs keep pinned headers and footers reachable on narrow phones and zoomed screens.
+- The Queue Streaming tab stacks cards in a single column below desktop width and shows finish timestamps beside completed and failed runs.
+- Global status bar count chips add a space before the label, zero-count pattern scope cards render 0, and numeric fields in Settings > Streaming size to their values.
+- Model previews, `POST /api/v1/settings/providers/{provider}/test`, and failover probes no longer send stored keys to unconfigured default URLs or mismatched providers.
+- Streaming JIT follows provider spend caps, cut confidence, segment actions, start exclusions, feed language, and detection notes. It skips `skip_detection`, `cue_only`, and LLM-disabled feeds, rejects streaming reprocess on processed episodes, and cleans up stalled downloads and orphaned runs.
+- Streaming audio routes send valid `Range` and `Content-Range` headers, keep worker thread headroom, and stop on shutdown or pre-start timeouts. The live player stops retrying after failed reconnects and shows an error.
+- Listening sync, UI preferences, and config import return 400 on oversized integers, lone surrogates, and empty `?slug=` clears. Config backups omit unset Up Next state, keep stored Up Next items when imported episodes are missing, and merge UI preferences instead of replacing them.
+- Chapter image URLs include `MINUSPOD_URL_PREFIX`, and clearing listening progress drops cached browser positions. Finished streamed episodes support listening sync and list actions, and System theme follows OS light and dark changes live.
 
 ## [2.106.3] - 2026-12-25
 
@@ -347,10 +372,6 @@ release notes.
 
 - Processing stats shows the file size before and after for each run, in the run's Ads and audio panel. Runs from earlier versions show a dash. API: each `processingRuns` entry has `originalSizeBytes` and `processedSizeBytes`.
 - New setting Cut speech-free gaps next to ads, in Settings > Detection > Ad detection, with a per-feed override in Feed settings. It is off by default, which keeps music that touches an ad. Turn it on to cut such gaps with the ad. API: `vadGapCutSpeechlessAdjacent` in settings and `vadGapCutSpeechlessOverride` on a feed.
-
-### Added
-
-- Streaming JIT (off by default, `STREAM_JIT_ENABLED=true` to turn on): a request for an unprocessed own-audio episode now starts the JIT pipeline and holds the requesting HTTP session open, sending cut (processed, ad-free) audio as it becomes ready instead of returning 503, so playback begins on the order of 10s of seconds after the request. The episode downloads sequentially and is processed in chunks (60 seconds by default, 60-600, with 60 seconds of lookahead; the first chunk defaults to 30 seconds and is separately configurable), transcribed with the active backend and checked for ads with the existing detection prompts per chunk; audio is encoded and appended to the served file as each chunk completes. The last few seconds of each chunk are held back until the next chunk's detection has decided whether a cut crosses the boundary. The served file supports Range requests and seeking, and carries a Content-Length when the duration is known, so download progress indicators work. When the run finishes, the streamed file becomes the episode's processed audio; the client keeps playing through the transition, and the streamed copy is removed at publish since it duplicates the published audio byte for byte (stream URLs keep serving through the published copy). A sweep also removes leftover stream artifacts of finished or dead runs. Settings are in Settings > Streaming: Stream JIT (play unprocessed episodes immediately), Show stream player in episode page, First chunk length (seconds), Chunk length (seconds), and Stream bitrate (64k/96k/128k). The two toggles are off by default. Per-chunk detection sends the prompts more times than a single-pass run, roughly 3x the LLM input tokens for a JIT-triggered episode; transcription is unchanged. A streaming start counts as a play: it runs outside the processing schedule and uses one extra processing slot while the queue is full, and other requests for the same episode during the run wait for cut audio as well.
 
 ### Changed
 

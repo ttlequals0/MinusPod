@@ -27,6 +27,19 @@ export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' |
 // Mode an episode was processed in; sponsorblock is recorded only, never a feed setting.
 export type ProcessedMode = ProcessingMode | 'sponsorblock';
 
+export interface FeedRefreshState {
+  lastRefreshAttemptAt: string | null;
+  lastRefreshFailureAt: string | null;
+  retryAfterUntil: string | null;
+  httpHintSeconds: number | null;
+  updateHintSeconds: number | null;
+  feedComplete: boolean;
+  parseFailureCount: number;
+  lastParseFailureAt: string | null;
+  channelMetadataAt: string | null;
+  artworkFailureState: string | null;
+}
+
 export interface Feed {
   slug: string;
   title: string;
@@ -89,6 +102,7 @@ export interface Feed {
   refreshIntervalReason?: RefreshIntervalReason | null;
   consecutiveRefreshFailures?: number;
   lastRefreshOkAt?: string | null;
+  refreshState?: FeedRefreshState;
   // Last time a client fetched the served RSS (stamped at most every 10
   // minutes); dormant is set when dormantFeedDays is on and that is too old.
   lastFeedRequestAt?: string | null;
@@ -482,6 +496,8 @@ export interface EpisodeDetail extends Episode {
   transcriptVttUrl?: string;
   chaptersAvailable?: boolean;
   chaptersUrl?: string;
+  // The listening progress stored for this episode, or null.
+  listening?: ListeningProgress | null;
   // Chapter regeneration runs in the background; the error is the last failure.
   chaptersRegenerating?: boolean;
   chaptersRegenError?: string | null;
@@ -1130,7 +1146,7 @@ export interface Settings {
   episodeStreamPlayerEnabled: SettingValueBoolean;
   streamFirstChunkSeconds: SettingValueNumber;
   streamBitrate: SettingValue;
-  streamChunkSeconds: SettingValue;
+  streamChunkSeconds: SettingValueNumber;
   streamSlots: SettingValueNumber;
   streamHoldsPerWorker: SettingValueNumber;
   audioEncoderCompressionLevel: SettingValue;
@@ -1587,7 +1603,7 @@ export interface UpdateSettingsPayload {
   sessionLifetimeHours?: number;
   sessionRememberDays?: number;
   audioBitrate?: string;
-  streamFirstChunkSeconds?: number | null;
+  streamFirstChunkSeconds?: number;
   streamJitEnabled?: boolean | null;
   streamFollowupEnabled?: boolean | null;
   episodeStreamPlayerEnabled?: boolean | null;
@@ -2469,4 +2485,45 @@ export interface FeedProblemsResponse {
   problems: FeedProblem[];
   count: number;
   threshold: number;
+}
+
+export interface ListeningProgress {
+  slug: string;
+  episodeId: string;
+  positionSeconds: number;
+  durationSeconds: number | null;
+  played: boolean;
+  processedVersion: number | null;
+  currentProcessedVersion: number | null;
+  stale: boolean;
+  changedAt: number;
+  deviceId: string;
+  deleted: boolean;
+}
+
+export interface ListeningProgressChange {
+  slug: string;
+  episodeId: string;
+  positionSeconds: number;
+  durationSeconds?: number | null;
+  played: boolean;
+  changedAt: number;
+}
+
+export interface ListeningSyncRequest {
+  deviceId: string;
+  clientTime: number;
+  since: number;
+  // false: apply the changes and return only the cursor, time and skips.
+  pull?: boolean;
+  progress: ListeningProgressChange[];
+}
+
+export interface ListeningSyncResponse {
+  cursor: number;
+  serverTime: number;
+  skipped: { slug: string; episodeId: string; reason: string }[];
+  hasMore?: boolean;
+  progress?: ListeningProgress[];
+  libraryId?: string;
 }

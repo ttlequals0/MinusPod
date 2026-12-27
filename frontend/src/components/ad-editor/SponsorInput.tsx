@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
 import { inputBase } from '../fieldStyles';
@@ -10,6 +10,8 @@ export interface SponsorOption {
 }
 
 interface Props {
+  id?: string;
+  ariaLabel?: string;
   value: string;
   onChange: (next: string) => void;
   sponsors: SponsorOption[];
@@ -21,7 +23,8 @@ interface Props {
 // Controlled sponsor combobox. The dropdown renders in the React tree (not a native <datalist>) so a
 // suggestion click inside a modal does not bubble past its stopPropagation boundary and dismiss it.
 // Selection uses onMouseDown, not onClick: onBlur fires before onClick and would collapse the menu first.
-export function SponsorInput({ value, onChange, sponsors, placeholder, inputClassName = '', disabled = false }: Props) {
+export function SponsorInput({ id, ariaLabel, value, onChange, sponsors, placeholder, inputClassName = '', disabled = false }: Props) {
+  const listboxId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -36,7 +39,7 @@ export function SponsorInput({ value, onChange, sponsors, placeholder, inputClas
   // Close the menu on outside click (so a click on the modal chrome but
   // outside this input does not leave a stray dropdown). target: window
   // preserves this component's original listener target.
-  useOutsideClick(wrapperRef, open, () => setOpen(false), { touch: false, target: window });
+  useOutsideClick(wrapperRef, open, () => setOpen(false), { touch: true, target: window });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -55,10 +58,16 @@ export function SponsorInput({ value, onChange, sponsors, placeholder, inputClas
     setOpen(false);
   };
 
+  const showList = open && (filtered.length > 0 || (!exactMatch && trimmed.length > 0));
+
   return (
     <div ref={wrapperRef} className="relative">
       <input
+        id={id}
         type="text"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-controls={showList ? listboxId : undefined}
         value={query}
         disabled={disabled}
         placeholder={placeholder ?? 'e.g. BetterHelp, Squarespace, Progressive'}
@@ -76,15 +85,17 @@ export function SponsorInput({ value, onChange, sponsors, placeholder, inputClas
         }}
         className={`w-full pr-8 ${inputBase} ${inputClassName}`}
         aria-autocomplete="list"
-        aria-expanded={open}
+        aria-expanded={showList}
       />
       <ChevronDown
         className={`absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none transition-transform ${open ? 'rotate-180' : ''}`}
         aria-hidden
       />
-      {open && (filtered.length > 0 || (!exactMatch && trimmed.length > 0)) && (
+      {showList && (
         <ul
+          id={listboxId}
           role="listbox"
+          aria-label={ariaLabel ? `${ariaLabel} suggestions` : 'Sponsor suggestions'}
           className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-md border border-border bg-card shadow-lg text-sm"
         >
           {filtered.map((s) => (
@@ -104,6 +115,7 @@ export function SponsorInput({ value, onChange, sponsors, placeholder, inputClas
           {!exactMatch && trimmed.length > 0 && (
             <li
               role="option"
+              aria-selected={false}
               onMouseDown={(e) => {
                 e.preventDefault();
                 commit(trimmed);

@@ -710,6 +710,7 @@ class TestStreamingJitServeGates:
         mock_db.get_podcast_queue_priority.return_value = 0
         mock_db.get_stream_run.return_value = None
         mock_db.has_open_queue_row.return_value = False
+        mock_db.count_pending_stream_queue_rows.return_value = 0
         return mock_db
 
     def _get(self, client, mock_start, culvert=False):

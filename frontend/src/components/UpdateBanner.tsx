@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { getUpdateCheckSettings, getUpdateStatus } from '../api/updates';
-import { useUiPref } from '../utils/uiPrefs';
+import { useUiPref, useUiPrefsHydrated } from '../utils/uiPrefs';
 import { focusRing } from './fieldStyles';
 
 export default function UpdateBanner() {
+  const hydrated = useUiPrefsHydrated();
   const [dismissed, setDismissed] = useUiPref('updateBannerDismissedVersion');
   const { data: settings } = useQuery({
     queryKey: ['update-check-settings'],
@@ -18,12 +19,12 @@ export default function UpdateBanner() {
     enabled: settings?.enabled === true,
   });
 
-  if (!status?.updateAvailable) return null;
+  if (!hydrated || !status?.updateAvailable) return null;
   const target = status.channel === 'stable' ? status.stable : status.edge;
   if (!target || dismissed === target.version) return null;
 
   return (
-    <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
       <span>
         MinusPod {target.version} is available
         {target.url ? (

@@ -1657,10 +1657,14 @@ class Storage:
 
 
     def delete_stream_files(self, slug: str, episode_id: str) -> int:
-        """Delete the stream preview, its manifest and every sidecar; returns bytes freed."""
+        """Delete the stream preview, its manifest, partial download and sidecars; returns bytes freed."""
         freed = 0
         directory = self._validated_episode_leaf(slug, episode_id, f'{episode_id}-stream.mp3').parent
-        for path in directory.glob(f'{episode_id}-stream[.-]*'):
+        candidates = list(directory.glob(f'{episode_id}-stream[.-]*'))
+        part = self._validated_episode_leaf(slug, episode_id, f'{episode_id}-original.part.mp3')
+        if part.exists():
+            candidates.append(part)
+        for path in candidates:
             try:
                 if path.is_file():
                     freed += path.stat().st_size
@@ -1673,13 +1677,14 @@ class Storage:
         """(slug, episode_id) of every episode with stream files on disk, mapped to its newest file mtime."""
         found: dict[tuple[str, str], float] = {}
         for episodes_dir in self.podcasts_dir.glob('*/episodes'):
-            for path in episodes_dir.glob('*-stream[.-]*'):
-                try:
-                    mtime = path.stat().st_mtime
-                except OSError:
-                    continue
-                key = (episodes_dir.parent.name, path.name.split('-stream', 1)[0])
-                found[key] = max(found.get(key, 0.0), mtime)
+            for pattern, sep in (('*-stream[.-]*', '-stream'), ('*-original.part.mp3', '-original.part.mp3')):
+                for path in episodes_dir.glob(pattern):
+                    try:
+                        mtime = path.stat().st_mtime
+                    except OSError:
+                        continue
+                    key = (episodes_dir.parent.name, path.name.split(sep, 1)[0])
+                    found[key] = max(found.get(key, 0.0), mtime)
         return found
 
     def cleanup_episode_files(self, slug: str, episode_id: str) -> int:

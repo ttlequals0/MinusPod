@@ -36,6 +36,7 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 
 **Publishing**
 - Re-cut RSS feeds per podcast, with loudness leveling and [Podcasting 2.0](https://minuspod.app/docs/podcasting-2.0/) tags.
+- Stream cut audio of an unprocessed episode to a podcast app as it becomes ready, instead of an error. Off by default. [Configuration](https://minuspod.app/docs/configuration/#streaming-jit)
 - OPML import and export, podcast search, and [local feeds](https://minuspod.app/docs/local-feeds/) from your own audio files.
 - Sync feeds to [gPodder](https://minuspod.app/docs/gpodder-sync/) servers and episodes to [Audiobookshelf](https://minuspod.app/docs/audiobookshelf-sync/).
 
@@ -47,6 +48,7 @@ https://github.com/user-attachments/assets/737f64e6-ab44-418c-8dce-014200d0b592
 **Web UI and administration**
 - Manage feeds, episodes, patterns, and stats in a web UI that installs as an app. [Web interface](https://minuspod.app/docs/web-interface/)
 - Back up on a schedule, get notifications, and script it with a REST API. [API and webhooks](https://minuspod.app/docs/api-and-webhooks/)
+- Share listening progress and an Up next list between playback apps through the API. [Listening progress](https://minuspod.app/docs/api-and-webhooks/#listening-progress)
 - Password auth, per-feed subscriber keys, and encrypted provider keys. [Security](https://minuspod.app/docs/security-and-storage/)
 
 ## How it works
@@ -110,6 +112,12 @@ On an Apple silicon Mac with macOS 14 or later, MinusPod runs as an ordinary app
 3. Set a password, save the encryption key, add your own LLM key or provider, and add a feed.
 
 Details are in [macOS app](https://minuspod.app/docs/installation/#macos-app).
+
+## Community apps
+
+Apps made by other people that work with a MinusPod server. They are not part of MinusPod.
+
+- [SubCast](https://github.com/GarmonBz/SubCast): a podcast client for Windows and Android that uses the MinusPod API. It plays and downloads episodes, starts processing, shows the queue and lets you review cuts.
 
 ## Documentation
 

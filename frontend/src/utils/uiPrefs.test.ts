@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import {
-  DEFAULT_UI_PREFS, applyServerUiPrefs, getUiPrefs, hasCachedUiPrefs, normalizeUiPrefs, readLegacyUiPrefs,
+  DEFAULT_UI_PREFS, applyServerUiPrefs, getUiPrefs, getUiPrefsWriteVersion, hasCachedUiPrefs,
+  isUiPrefsHydrated, normalizeUiPrefs, onUiPrefsPutSuccess, readLegacyUiPrefs,
   reloadUiPrefsFromStorage, setUiPref, uploadUiPrefs,
 } from './uiPrefs';
 
@@ -166,5 +167,33 @@ describe('server values', () => {
     await expect(uploadUiPrefs({ theme: 'dark' })).resolves.toBe(true);
     mockPut.mockRejectedValueOnce(new ApiError('Not found', 404));
     await expect(uploadUiPrefs({ theme: 'light' })).resolves.toBe(false);
+  });
+
+  it('preserves keys written after a GET started even when their PUT already finished', async () => {
+    const fetchedAt = getUiPrefsWriteVersion();
+    setUiPref('theme', 'dark');
+    await flush();
+    applyServerUiPrefs({ ...DEFAULT_UI_PREFS, theme: 'light', playbackRate: 1.5 }, fetchedAt);
+    expect(getUiPrefs()).toMatchObject({ theme: 'dark', playbackRate: 1.5 });
+  });
+
+  it('does not mark the cache server-synced on local writes before hydration', async () => {
+    expect(isUiPrefsHydrated()).toBe(false);
+    setUiPref('theme', 'dark');
+    await flush();
+    expect(hasCachedUiPrefs()).toBe(false);
+    expect(isUiPrefsHydrated()).toBe(false);
+    applyServerUiPrefs({ ...DEFAULT_UI_PREFS, theme: 'dark' });
+    expect(hasCachedUiPrefs()).toBe(true);
+    expect(isUiPrefsHydrated()).toBe(true);
+  });
+
+  it('notifies subscribers when a PUT succeeds', async () => {
+    const listener = vi.fn();
+    const unsub = onUiPrefsPutSuccess(listener);
+    setUiPref('theme', 'dark');
+    await flush();
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ theme: 'dark' }), { theme: 'dark' });
+    unsub();
   });
 });

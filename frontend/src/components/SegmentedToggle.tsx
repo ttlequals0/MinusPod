@@ -33,6 +33,8 @@ interface SegmentedToggleProps<T extends string | number> {
   // Below sm: the choices form a three-column grid filling the row, for six choices that cannot share one
   // 320 px line at a 44 px touch width each.
   gridOnPhone?: boolean;
+  // Below 560 px: stack segments vertically at full width.
+  stackBelow560?: boolean;
 }
 
 const VARIANTS = {
@@ -56,7 +58,7 @@ const gridDivider = (index: number) =>
 // group's overflow-hidden cannot clip it.
 function SegmentedToggle<T extends string | number>({
   options, value, onChange, ariaLabel, variant = 'settings', fill, tall, disabled: ownDisabled,
-  describedBy, mobileTouchTarget = false, fillOnPhone = false, gridOnPhone = false,
+  describedBy, mobileTouchTarget = false, fillOnPhone = false, gridOnPhone = false, stackBelow560 = false,
 }: SegmentedToggleProps<T>) {
   const groupDisabled = useGroupDisabled();
   const disabled = ownDisabled || groupDisabled;
@@ -64,7 +66,7 @@ function SegmentedToggle<T extends string | number>({
   const isRadio = variant === 'settings';
   const sizing = VARIANTS[variant];
   const selectedFill = isRadio
-    ? 'bg-primary/10 text-primary font-medium'
+    ? 'bg-primary/10 text-primary-on-tint font-medium'
     : 'bg-primary text-primary-foreground';
 
   const selectIndex = (index: number) => {
@@ -107,7 +109,7 @@ function SegmentedToggle<T extends string | number>({
       aria-label={ariaLabel}
       aria-describedby={describedBy}
       // Inset outline, not a border, so the group is exactly the segments' height.
-      className={`${sizing.group} outline outline-1 -outline-offset-1 outline-border overflow-hidden${fill ? ' w-full' : ''}${fillOnPhone ? ' max-sm:flex max-sm:w-full' : ''}${gridOnPhone ? ' max-sm:grid max-sm:grid-cols-3 max-sm:w-full' : ''}${tall ? ' h-11' : ''}`}
+      className={`${sizing.group} outline outline-1 -outline-offset-1 outline-border overflow-hidden${fill ? ' w-full' : ''}${fillOnPhone ? ' max-sm:flex max-sm:w-full' : ''}${gridOnPhone ? ' max-sm:grid max-sm:grid-cols-3 max-sm:w-full' : ''}${stackBelow560 ? ' max-[560px]:grid max-[560px]:grid-cols-1 max-[560px]:w-full w-fit' : ''}${tall ? ' h-11' : ''}`}
     >
       {options.map((option, i) => {
         const selected = option.value === value;
@@ -127,9 +129,9 @@ function SegmentedToggle<T extends string | number>({
             aria-disabled={disabled || undefined}
             onClick={() => { if (!disabled) onChange(option.value); }}
             onKeyDown={isRadio ? (e) => handleKeyDown(e, i) : undefined}
-            className={`${sizing.segment}${fill ? ' flex-1 min-w-11' : ''}${mobileTouchTarget ? ' max-sm:min-h-11' : ''}${fillOnPhone ? ' max-sm:flex-auto max-sm:px-1' : ''} transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed ${
+            className={`${sizing.segment}${fill ? ' flex-1 min-w-11' : ''}${mobileTouchTarget ? ' max-sm:min-h-11' : ''}${fillOnPhone ? ' max-sm:flex-auto max-sm:px-1' : ''}${stackBelow560 ? ' max-[560px]:w-full max-[560px]:min-h-11' : ''} transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed ${
               sizing.divided && i > 0 ? 'border-l border-border' : ''
-            }${gridOnPhone ? gridDivider(i) : ''} ${selected ? selectedFill : btnSecondary} ${focusRing} focus-visible:ring-inset`}
+            }${stackBelow560 && i > 0 ? ' max-[560px]:border-t max-[560px]:border-border min-[560px]:border-l min-[560px]:border-border' : ''}${gridOnPhone ? gridDivider(i) : ''} ${selected ? selectedFill : btnSecondary} ${focusRing} focus-visible:ring-inset`}
           >
             {option.label}
           </button>

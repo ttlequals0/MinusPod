@@ -188,7 +188,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
               <div role="status" aria-label="Checking this pattern" aria-busy="true"><Skeleton className="h-10" /></div>
             )}
             {check.isError && (
-              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive-on-tint">
                 <span>{getErrorMessage(check.error, 'Could not check this pattern.')}</span>
                 <button type="button" onClick={() => { void check.refetch(); }} className={`${btnBase} ${btnSecondary}`}>Check again</button>
               </div>
@@ -214,7 +214,7 @@ export function AdSieveSharePanel({ pattern, active, unsaved }: Props) {
               <section aria-label={finished ? 'What was sent' : 'What will be sent'} className="space-y-2">
                 <h3 className={subHeading}>{finished ? 'What was sent' : 'What will be sent'}</h3>
                 <p className="text-xs text-muted-foreground">{variantOf ? 'Variant of the original' : BAND_LABEL[band]}</p>
-                <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded bg-muted/40 p-2" tabIndex={0}>
+                <p className="text-xs whitespace-pre-wrap break-words max-h-32 overflow-y-auto rounded border border-border bg-muted/40 p-2" tabIndex={0}>
                   {submission.body.text_template}
                 </p>
                 <SendList body={submission.body} />

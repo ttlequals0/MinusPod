@@ -292,6 +292,10 @@ class TestBulkQueuePriority:
         {'items': [{'slug': SLUG, 'episodeId': 'a1b2c3d4e5f1'}], 'priority': 1, 'delta': 1},
         {'items': [{'slug': SLUG, 'episodeId': 'a1b2c3d4e5f1'}], 'priority': True},
         {'items': [{'slug': SLUG, 'episodeId': 'a1b2c3d4e5f1'}], 'priority': 'high'},
+        {'items': [{'slug': '', 'episodeId': 'a1b2c3d4e5f1'}], 'priority': 1},
+        {'items': [{'slug': SLUG, 'episodeId': ''}], 'priority': 1},
+        {'items': [{'slug': 'bad\ud800slug', 'episodeId': 'a1b2c3d4e5f1'}], 'priority': 1},
+        {'items': [{'slug': SLUG, 'episodeId': 'bad\udfffid'}], 'priority': 1},
     ])
     def test_bad_bodies_are_400(self, app_client, seeded, body):
         _authed(app_client)

@@ -241,11 +241,16 @@ function AuthenticatedFeedsSection() {
           confirmLabel="Regenerate key"
           busyLabel="Regenerating..."
           pending={regenerateKeyMutation.isPending}
-          onCancel={() => setConfirmRegenerate(false)}
-          onConfirm={() => { setConfirmRegenerate(false); regenerateKeyMutation.mutate(); }}
+          onCancel={() => { regenerateKeyMutation.reset(); setConfirmRegenerate(false); }}
+          onConfirm={() => regenerateKeyMutation.mutate(undefined, { onSuccess: () => setConfirmRegenerate(false) })}
         >
           <p>Every subscribed app immediately loses access until it is re-subscribed with the new key.</p>
           {gpodderOn && <p className="mt-2">{GPODDER_KEY_WARNING}</p>}
+          {regenerateKeyMutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {getErrorMessage(regenerateKeyMutation.error, 'Could not regenerate feed key.')}
+            </p>
+          )}
         </ConfirmModal>
       )}
       {confirmToggle !== null && (
@@ -254,10 +259,15 @@ function AuthenticatedFeedsSection() {
           confirmLabel={confirmToggle ? 'Require key' : 'Stop requiring key'}
           busyLabel="Saving..."
           pending={toggleMutation.isPending}
-          onCancel={() => setConfirmToggle(null)}
-          onConfirm={() => { toggleMutation.mutate(confirmToggle); setConfirmToggle(null); }}
+          onCancel={() => { toggleMutation.reset(); setConfirmToggle(null); }}
+          onConfirm={() => toggleMutation.mutate(confirmToggle, { onSuccess: () => setConfirmToggle(null) })}
         >
           <p>{GPODDER_KEY_WARNING}</p>
+          {toggleMutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {getErrorMessage(toggleMutation.error, 'Could not update setting.')}
+            </p>
+          )}
         </ConfirmModal>
       )}
     </CollapsibleSection>

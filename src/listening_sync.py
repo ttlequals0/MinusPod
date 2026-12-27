@@ -1,0 +1,341 @@
+"""Listening progress sync: request validation and the merge of one device's changes."""
+import json
+import math
+import re
+from functools import partial
+
+MAX_ITEMS = 500
+PAGE_SIZE = 500
+MAX_DEVICE_ID_CHARS = 64
+MAX_REF_CHARS = 255
+MAX_SHARED_ID_CHARS = 512
+MAX_VALUE_BYTES = 512 * 1024
+PAGE_VALUE_BYTES = 1024 * 1024
+MAX_VALUE_DEPTH = 64
+MAX_ITEM_ROWS = 50_000
+MAX_ITEM_TOTAL_ROWS = 200_000
+MAX_ITEM_BYTES = 64 * 1024 * 1024
+MAX_STATISTICS_ROWS = 1_000_000
+MAX_COUNTER = 2 ** 53
+MAX_SQLITE_INT = (1 << 63) - 1
+STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
+_DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
+_KIND = re.compile(r'[a-z0-9_-]{1,64}')
+
+
+class QuotaError(Exception):
+    """A sync would take a store past its total size limit."""
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _text(value, what: str, limit: int = MAX_REF_CHARS) -> str:
+    # JSON can carry half of a surrogate pair, which SQLite cannot store.
+    if not isinstance(value, str) or not 1 <= len(value) <= limit or any('\ud800' <= c <= '\udfff' for c in value):
+        raise ValueError(f'{what} must be a string of 1 to {limit} valid characters')
+    return value
+
+
+def _time(value, what: str) -> int:
+    if not _is_int(value) or not 0 <= value <= MAX_SQLITE_INT:
+        raise ValueError(f'{what} must be a whole number of milliseconds from 0 to {MAX_SQLITE_INT}')
+    return value
+
+
+def validate_device_id(value) -> str:
+    return _text(value, 'deviceId', MAX_DEVICE_ID_CHARS)
+
+
+def _episode_ref(item) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    return {'slug': _text(item.get('slug'), 'slug'), 'episodeId': _text(item.get('episodeId'), 'episodeId')}
+
+
+def _at(where: str, check, *args):
+    """Run a validator and name where it failed."""
+    try:
+        return check(*args)
+    except ValueError as exc:
+        raise ValueError(f'{where}: {exc}') from None
+
+
+def validate_progress_item(item) -> dict:
+    """Return the normalised entry with every field set; ValueError names the first bad one."""
+    ref = _episode_ref(item)
+    changed_at = _time(item.get('changedAt'), 'changedAt')
+    if item.get('deleted') is True:
+        return {**ref, 'changedAt': changed_at, 'deleted': True, 'positionSeconds': 0.0,
+                'durationSeconds': None, 'played': False, 'processedVersion': None}
+    if 'deleted' in item and not isinstance(item['deleted'], bool):
+        raise ValueError('deleted must be true or false')
+    position = item.get('positionSeconds')
+    if not _is_number(position) or position < 0:
+        raise ValueError('positionSeconds must be a number of at least 0')
+    duration = item.get('durationSeconds')
+    if duration is not None and (not _is_number(duration) or duration < 0):
+        raise ValueError('durationSeconds must be a number of at least 0')
+    if not isinstance(item.get('played'), bool):
+        raise ValueError('played must be true or false')
+    version = item.get('processedVersion')
+    if version is not None and (not _is_int(version) or not 0 <= version <= MAX_SQLITE_INT):
+        raise ValueError(f'processedVersion must be a whole number from 0 to {MAX_SQLITE_INT}')
+    return {**ref, 'changedAt': changed_at, 'deleted': False, 'positionSeconds': float(position),
+            'durationSeconds': None if duration is None else float(duration), 'played': item['played'],
+            'processedVersion': version}
+
+
+def validate_up_next(value) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError('must be an object')
+    items = value.get('items')
+    if not isinstance(items, list) or len(items) > MAX_ITEMS:
+        raise ValueError(f'items must be an array of at most {MAX_ITEMS} entries')
+    return {'changedAt': _time(value.get('changedAt'), 'changedAt'),
+            'items': [_at(f'items[{i}]', _episode_ref, item) for i, item in enumerate(items)]}
+
+
+def validate_stat_day(item) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    day = item.get('day')
+    if not isinstance(day, str) or not _DAY.fullmatch(day):
+        raise ValueError('day must be a date written YYYY-MM-DD')
+    out = {'deviceId': validate_device_id(item.get('deviceId')), 'day': day, 'slug': _text(item.get('slug'), 'slug')}
+    for name in STAT_COUNTERS:
+        value = item.get(name, 0)
+        if not _is_int(value) or not 0 <= value <= MAX_COUNTER:
+            raise ValueError(f'{name} must be a whole number of seconds from 0 to {MAX_COUNTER}')
+        out[name] = value
+    return out
+
+
+def _check_depth(value) -> None:
+    """Raise ValueError when containers nest deeper than MAX_VALUE_DEPTH; walks with a stack, not recursion."""
+    stack = [(value, 1)] if isinstance(value, (list, dict)) else []
+    while stack:
+        node, depth = stack.pop()
+        if depth > MAX_VALUE_DEPTH:
+            raise ValueError(f'value must nest at most {MAX_VALUE_DEPTH} levels deep')
+        children = node.values() if isinstance(node, dict) else node
+        stack.extend((child, depth + 1) for child in children if isinstance(child, (list, dict)))
+
+
+def validate_shared_item(item) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    kind = item.get('kind')
+    if not isinstance(kind, str) or not _KIND.fullmatch(kind):
+        raise ValueError('kind must be 1 to 64 characters of a-z, 0-9, _ and -')
+    item_id = _text(item.get('id'), 'id', MAX_SHARED_ID_CHARS)
+    if 'value' not in item:
+        raise ValueError('value is required; null deletes the item')
+    value = item['value']
+    _check_depth(value)
+    try:
+        text = None if value is None else json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        size = 0 if text is None else len(text.encode())
+    except (RecursionError, ValueError, TypeError):  # UnicodeEncodeError is a ValueError
+        raise ValueError('value cannot be encoded as JSON') from None
+    if size > MAX_VALUE_BYTES:
+        raise ValueError(f'value must encode to at most {MAX_VALUE_BYTES} bytes')
+    return {'kind': kind, 'id': item_id, 'value': text, 'changedAt': _time(item.get('changedAt'), 'changedAt')}
+
+
+def _validate_batch(value, list_key: str, check) -> dict | None:
+    """Validate a statistics or items block (a cursor and at most MAX_ITEMS entries); None stays None."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError('must be an object')
+    cursor = value.get('cursor')
+    if cursor is None:
+        cursor = 0
+    if not _is_int(cursor) or not 0 <= cursor <= MAX_SQLITE_INT:
+        raise ValueError(f'cursor must be a whole number from 0 to {MAX_SQLITE_INT}')
+    entries = value.get(list_key)
+    if entries is None:
+        entries = []
+    if not isinstance(entries, list) or len(entries) > MAX_ITEMS:
+        raise ValueError(f'{list_key} must be an array of at most {MAX_ITEMS} entries')
+    return {'cursor': cursor, list_key: [_at(f'{list_key}[{i}]', check, entry) for i, entry in enumerate(entries)]}
+
+
+def validate_request(body) -> dict:
+    """Return the normalised sync request; ValueError carries the message for a 400."""
+    if not isinstance(body, dict):
+        raise ValueError('Request body must be a JSON object')
+    since = body.get('since')
+    if since is None:
+        since = 0
+    if not _is_int(since) or not 0 <= since <= MAX_SQLITE_INT:
+        raise ValueError(f'since must be a whole number from 0 to {MAX_SQLITE_INT}')
+    progress = body.get('progress', [])
+    if not isinstance(progress, list) or len(progress) > MAX_ITEMS:
+        raise ValueError(f'progress must be an array of at most {MAX_ITEMS} entries')
+    pull = body.get('pull', True)
+    if not isinstance(pull, bool):
+        raise ValueError('pull must be true or false')
+    return {
+        'deviceId': validate_device_id(body.get('deviceId')),
+        'clientTime': _time(body.get('clientTime'), 'clientTime'),
+        'since': since,
+        'pull': pull,
+        'progress': [_at(f'progress[{i}]', validate_progress_item, item) for i, item in enumerate(progress)],
+        'upNext': _at('upNext', validate_up_next, body['upNext']) if body.get('upNext') is not None else None,
+        'statistics': _at('statistics', _validate_batch, body.get('statistics'), 'days', validate_stat_day),
+        'items': _at('items', _validate_batch, body.get('items'), 'items', validate_shared_item),
+    }
+
+
+def resolve_items(db, conn, items: list[dict], on_skip) -> list[tuple[dict, int, int | None]]:
+    """Return (item, podcast_id, processed_version) for items the server has; on_skip(index, item, reason) for the rest."""
+    found = db.listening_resolve_many(conn, [(item['slug'], item['episodeId']) for item in items])
+    missing = {item['slug'] for item in items if (item['slug'], item['episodeId']) not in found}
+    known = db.listening_known_slugs(conn, missing) if missing else set()
+    resolved = []
+    for index, item in enumerate(items):
+        ref = found.get((item['slug'], item['episodeId']))
+        if ref is None:
+            on_skip(index, item, 'unknown episode' if item['slug'] in known else 'unknown feed')
+        else:
+            resolved.append((item, *ref))
+    return resolved
+
+
+def up_next_entries(db, conn, items: list[dict], on_skip) -> list[tuple[int, str]]:
+    """Return (podcast_id, episode_id) for the Up next items the server has, in order."""
+    return [(podcast_id, item['episodeId']) for item, podcast_id, _ in resolve_items(db, conn, items, on_skip)]
+
+
+def progress_row(item: dict, podcast_id: int, *, device_id: str, changed_at: int, processed_version) -> dict:
+    return {'podcast_id': podcast_id, 'episode_id': item['episodeId'], 'device_id': device_id,
+            'changed_at': changed_at, 'deleted': item['deleted'], 'position': item['positionSeconds'],
+            'duration': item['durationSeconds'], 'played': item['played'], 'processed_version': processed_version}
+
+
+def correct_time(changed_at: int, offset: int, now_ms: int) -> int:
+    """Shift a device time by its clock offset and keep it between 0 and server time."""
+    return max(0, min(changed_at + offset, now_ms))
+
+
+def fit_items(db, conn, rows: list[dict]) -> tuple[list[dict], list[int]]:
+    """Check the writes that rows would make against the item quotas.
+
+    Returns the rows to write and the indexes of those refused. Rows that lose to a stored or newer row write
+    nothing and count for nothing. A write that adds no key and no bytes always fits.
+    """
+    if not rows:
+        return [], []
+    held_rows, held_bytes, held_total = db.listening_item_totals(conn)
+    position = {id(row): index for index, row in enumerate(rows)}
+    steps = []
+    for row, old in db.listening_plan_items(conn, rows):
+        new = None if row['value'] is None else len(row['value'].encode())
+        was = None if old is None else old[2]
+        steps.append((row, (new is not None) - (was is not None), (new or 0) - (was or 0), old is None))
+    after = (held_rows + sum(s[1] for s in steps), held_bytes + sum(s[2] for s in steps),
+             held_total + sum(s[3] for s in steps))
+    if not any(now > limit and now > before for now, limit, before in zip(
+            after, (MAX_ITEM_ROWS, MAX_ITEM_BYTES, MAX_ITEM_TOTAL_ROWS), (held_rows, held_bytes, held_total), strict=True)):
+        return [step[0] for step in steps], []
+    fit, rejected = [], []
+    rows_now, bytes_now, total_now = held_rows, held_bytes, held_total
+    for row, more_rows, more_bytes, new_key in sorted(steps, key=lambda s: not (s[1] < 0 or s[2] < 0)):  # entries that free space go first
+        if ((more_rows > 0 and rows_now + more_rows > MAX_ITEM_ROWS) or (more_bytes > 0 and bytes_now + more_bytes > MAX_ITEM_BYTES)
+                or (new_key and total_now + 1 > MAX_ITEM_TOTAL_ROWS)):
+            rejected.append(position[id(row)])
+            continue
+        rows_now, bytes_now, total_now = rows_now + more_rows, bytes_now + more_bytes, total_now + new_key
+        fit.append(row)
+    return fit, sorted(rejected)
+
+
+def fit_statistics(db, conn, days: list[dict]) -> tuple[list[dict], list[int]]:
+    """Split days into those that fit the statistics quota and the indexes of those that do not; updates always fit."""
+    if not days:
+        return [], []
+    rows = db.listening_statistics_count(conn)
+    known = db.listening_stored_statistics(conn, list(dict.fromkeys((d['deviceId'], d['day'], d['slug']) for d in days)))
+    fit, rejected = [], []
+    for index, day in enumerate(days):
+        key = (day['deviceId'], day['day'], day['slug'])
+        if key not in known:
+            if rows >= MAX_STATISTICS_ROWS:
+                rejected.append(index)
+                continue
+            rows += 1
+            known.add(key)
+        fit.append(day)
+    return fit, rejected
+
+
+def sync(db, req: dict, now_ms: int) -> dict:
+    """Apply one device's changes in a single transaction and return what it has not seen yet."""
+    offset = now_ms - req['clientTime']
+    device_id = req['deviceId']
+    skipped: list[dict] = []
+
+    corrected = partial(correct_time, offset=offset, now_ms=now_ms)
+
+    def skip(_index, item, reason):
+        skipped.append({'slug': item['slug'], 'episodeId': item['episodeId'], 'reason': reason})
+
+    with db.transaction(immediate=True) as conn:
+        library_id = db.listening_library_id(conn)
+        floor = db.listening_seq(conn)
+        stats, shared = req['statistics'], req['items']
+        if stats is not None and fit_statistics(db, conn, stats['days'])[1]:
+            raise QuotaError('The statistics store is full')
+        shared_fit: list[dict] = []
+        if shared is not None:
+            shared_rows = [{**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id}
+                           for entry in shared['items']]
+            shared_fit, shared_rejected = fit_items(db, conn, shared_rows)
+            if shared_rejected:
+                raise QuotaError('The shared item store is full')
+        rows = [progress_row(item, podcast_id, device_id=device_id, changed_at=corrected(item['changedAt']),
+                             processed_version=current if item['processedVersion'] is None else item['processedVersion'])
+                for item, podcast_id, current in resolve_items(db, conn, req['progress'], skip)]
+        db.listening_apply_many(conn, rows)
+        if req['upNext'] is not None:
+            entries = up_next_entries(db, conn, req['upNext']['items'], skip)
+            if entries or not req['upNext']['items']:  # nothing resolved: keep the stored list
+                db.listening_replace_up_next(conn, entries, device_id=device_id,
+                                             changed_at=corrected(req['upNext']['changedAt']))
+        if stats is not None:
+            db.listening_apply_statistics(conn, stats['days'])
+        if shared is not None:
+            db.listening_apply_items(conn, shared_fit, planned=True)
+        top = db.listening_seq(conn)
+        since = req['since'] if req['since'] <= top else 0
+        if not req['pull']:
+            return {'cursor': since, 'serverTime': now_ms, 'skipped': skipped, 'libraryId': library_id}
+        entries, last_seq, has_more = db.listening_changes(conn, since, device_id, floor, PAGE_SIZE)
+        cursor = last_seq if has_more else top
+        state = db.listening_up_next_state(conn)
+        response = {'cursor': cursor, 'serverTime': now_ms, 'hasMore': has_more, 'skipped': skipped,
+                    'progress': entries}
+        own_write = state['deviceId'] == device_id and state['seq'] > floor
+        if since < state['seq'] <= cursor and not own_write:
+            response['upNext'] = {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
+                                  'items': db.listening_up_next_items(conn)}
+        response['libraryId'] = library_id
+        if stats is not None:
+            response['statistics'] = db.listening_statistics_page(
+                conn, stats['cursor'], device_id, floor, PAGE_SIZE)
+        if shared is not None:
+            response['items'] = db.listening_items_page(
+                conn, shared['cursor'], device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES)
+    return response

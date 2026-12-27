@@ -31,8 +31,8 @@ export const edgeBtn =
 // Wider than the ghost icon buttons to fit the bracketed [play] glyphs.
 export const selectionBtn =
   'inline-flex items-center gap-px sm:gap-0.5 px-0.5 sm:px-2 py-1.5 rounded transition-colors ' +
-  'border border-warning/50 text-warning bg-warning/10 ' +
+  'border border-warning/50 text-warning-on-tint bg-warning/10 ' +
   'hover:bg-warning/20 hover:border-warning ' +
-  'dark:border-warning/60 dark:text-warning dark:hover:border-warning ' +
+  'dark:border-warning/60 dark:hover:border-warning ' +
   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-warning ' +
   'disabled:opacity-40 disabled:cursor-not-allowed';

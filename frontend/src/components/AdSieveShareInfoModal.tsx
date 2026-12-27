@@ -24,7 +24,7 @@ export function AdSieveShareInfoModal({ consent, onClose }: { consent: Community
       header={<h2 id={titleId} className="text-lg font-semibold text-foreground">Share to AdSieve</h2>}
       footer={(
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
-          <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Cancel</button>
+          <button type="button" onClick={onClose} className={`${dialogFooterBtn} ${btnOutline}`}>Close</button>
           <button type="button" onClick={() => navigate('/settings#adsieve')} className={`${dialogFooterBtn} ${btnPrimary}`}>
             Open AdSieve settings
           </button>

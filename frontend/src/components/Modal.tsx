@@ -4,7 +4,7 @@ import CloseButton from './CloseButton';
 import { focusRing } from './fieldStyles';
 
 // Shared modal recipes; everything else renders through <Modal>.
-export const modalBackdrop = 'modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4';
+export const modalBackdrop = 'modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-black/50';
 // Modal's own panel omits text-foreground (see panelClassName comment below);
 // the exported recipe keeps it for standalone use.
 const modalPanelBase = 'bg-card rounded-lg border border-border shadow-xl';
@@ -204,7 +204,7 @@ export function ConfirmModal({
     <Modal
       onClose={onCancel} closeOnEscape={!pending} closeDisabled={pending} ariaLabelledBy={titleId} panelClassName="max-w-md w-full"
       header={(
-        <h2 id={titleId} className="text-lg font-semibold text-foreground">{title}</h2>
+        <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">

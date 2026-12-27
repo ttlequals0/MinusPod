@@ -175,7 +175,7 @@ function TextSelectionPanel({
         if (cancelled) return;
         setFetchState({
           segments: null,
-          error: err?.message || 'Failed to load transcript',
+          error: err?.message || 'Could not load the transcript.',
         });
       });
     return () => {
@@ -394,7 +394,7 @@ function TextSelectionPanel({
   if (loadError) {
     return (
       <div className="px-6 py-4">
-        <p className="text-sm text-destructive">{loadError}</p>
+        <p role="alert" className="text-sm text-destructive">{loadError}</p>
       </div>
     );
   }
@@ -415,11 +415,12 @@ function TextSelectionPanel({
       {/* Search bar */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Search aria-hidden="true" className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
+            aria-label="Search the transcript"
             placeholder="Search the transcript"
             disabled={disabled}
             className={`w-full pl-8 ${inputBase}`}
@@ -439,7 +440,7 @@ function TextSelectionPanel({
               className={`p-1 rounded ${btnGhost} ${focusRing} ${touchTarget}`}
               aria-label="Previous match"
             >
-              <ChevronUp className="w-4 h-4" />
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -448,12 +449,12 @@ function TextSelectionPanel({
               className={`p-1 rounded ${btnGhost} ${focusRing} ${touchTarget}`}
               aria-label="Next match"
             >
-              <ChevronDown className="w-4 h-4" />
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
             </button>
           </>
         )}
         {searchTerm && matchIndices.length === 0 && (
-          <span className="text-xs text-muted-foreground">No matches</span>
+          <span className="text-xs text-muted-foreground">No matches.</span>
         )}
       </div>
 
@@ -465,7 +466,7 @@ function TextSelectionPanel({
         <span className="text-foreground tabular-nums">
           {hasSelection
             ? `Selection: ${formatTime(adStart)} - ${formatTime(adEnd)} (${selectionDuration.toFixed(1)}s)`
-            : 'No selection yet'}
+            : 'No selection yet.'}
         </span>
       </div>
 
@@ -548,7 +549,7 @@ function TextSelectionPanel({
           aria-label="Snap to selection start"
           title="Snap to selection start"
         >
-          <SkipBack className="w-4 h-4" />
+          <SkipBack className="w-4 h-4" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -557,7 +558,7 @@ function TextSelectionPanel({
           className={`p-1.5 rounded ${btnGhost} disabled:opacity-40 disabled:cursor-not-allowed ${focusRing} ${touchTarget}`}
           aria-label={isPlaying ? 'Pause' : 'Play selection'}
         >
-          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          {isPlaying ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4" aria-hidden="true" />}
         </button>
         <button
           type="button"
@@ -567,7 +568,7 @@ function TextSelectionPanel({
           aria-label="Snap to selection end"
           title="Snap to selection end"
         >
-          <SkipForward className="w-4 h-4" />
+          <SkipForward className="w-4 h-4" aria-hidden="true" />
         </button>
         <SpeedMenu playbackRate={playbackRate} onChange={setPlaybackRate} disabled={disabled} />
         <span className="text-xs text-muted-foreground">

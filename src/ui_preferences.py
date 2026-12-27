@@ -41,6 +41,10 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _has_surrogate(value: str) -> bool:
+    return any('\ud800' <= char <= '\udfff' for char in value)
+
+
 def validate_value(key: str, value):
     """Return the value to store for one key; ValueError (message names the key) when invalid."""
     pref = PREFERENCES.get(key)
@@ -51,20 +55,23 @@ def validate_value(key: str, value):
             return value
         raise ValueError(f'{key} must be one of: {", ".join(pref.allowed)}')
     if pref.kind == 'number_enum':
-        if _is_number(value) and value in pref.allowed:
-            return value
+        if _is_number(value):
+            for allowed in pref.allowed:
+                if value == allowed:
+                    return allowed
         raise ValueError(f'{key} must be one of: {", ".join(str(a) for a in pref.allowed)}')
     if pref.kind == 'bool':
         if isinstance(value, bool):
             return value
         raise ValueError(f'{key} must be true or false')
     if pref.kind == 'int_range':
-        if _is_number(value) and float(value).is_integer() and pref.low <= value <= pref.high:
+        if (_is_number(value) and pref.low <= value <= pref.high
+                and (isinstance(value, int) or value.is_integer())):
             return int(value)
         raise ValueError(f'{key} must be a whole number from {pref.low} to {pref.high}')
-    if isinstance(value, str) and pref.low <= len(value) <= pref.high:
+    if isinstance(value, str) and pref.low <= len(value) <= pref.high and not _has_surrogate(value):
         return value
-    raise ValueError(f'{key} must be a string of {pref.low} to {pref.high} characters')
+    raise ValueError(f'{key} must be a string of {pref.low} to {pref.high} valid characters')
 
 
 def validate_changes(changes) -> dict:

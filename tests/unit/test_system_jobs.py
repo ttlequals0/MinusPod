@@ -10,6 +10,7 @@ bootstrap('system_jobs_test_')
 import system_jobs
 from main_app import background
 from tools import reviewer_calibration as calib
+from youtube import download as yt_download, metadata as yt_metadata
 
 JOBS_URL = '/api/v1/system/jobs'
 LEAKY_KEY = 'sk-test-' + '1234567890abcdef'
@@ -390,3 +391,82 @@ def test_stream_maintenance_steps_are_registered_status_only():
     assert background._TICK_JOBS['stream_waiting_settle'] == 'stream_settle'
     for name in ('stream_settle', 'stream_file_sweep'):
         assert name in system_jobs.JOBS and not system_jobs.JOBS[name][1]
+
+
+def test_flush_keeps_newer_other_worker_run_and_restores_on_error(db, monkeypatch):
+    system_jobs.record_run('geo_lookup', True, 'first')
+    system_jobs.flush(db)
+    newer = {'geo_lookup': {'lastRunAt': '9999-01-01T00:00:00Z', 'lastOk': False, 'lastDetail': 'newer'}}
+    db.set_setting(system_jobs.STATE_SETTING, json.dumps(newer), is_default=False)
+    system_jobs.record_run('offline_queue', True)
+    system_jobs.flush(db)
+    state = system_jobs.read_state(db)
+    assert state['geo_lookup']['lastRunAt'] == '9999-01-01T00:00:00Z'
+    assert state['offline_queue']['lastOk'] is True
+
+    system_jobs.record_run('rate_limit_hold', True)
+    monkeypatch.setattr(db, 'merge_setting', lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError('locked')))
+    with pytest.raises(RuntimeError, match='locked'):
+        system_jobs.flush(db)
+    assert system_jobs._dirty is True and 'rate_limit_hold' in system_jobs._STATE
+
+
+def test_calibration_boolean_agreement_is_not_treated_as_ok(app_client, db):
+    job = _calibration_job(app_client, db, {'agreement': True, 'ran_at': '2026-01-02T03:04:05Z'})
+    assert job['lastOk'] is False
+
+
+def test_queue_status_redacts_errors_and_ignores_paging_without_state(app_client, db):
+    _failed_row(db, 'queue-redact-slug', 'a1b2c3d4e5ff', 1, 5)
+    conn = db.get_connection()
+    conn.execute("UPDATE auto_process_queue SET error_message = ? WHERE episode_id = ?",
+                 (f'fetch {LEAKY_URL} failed', 'a1b2c3d4e5ff'))
+    conn.commit()
+    try:
+        listed = app_client.get('/api/v1/system/queue?state=failed').get_json()
+        msg = next(i['errorMessage'] for i in listed['items'] if i['episodeId'] == 'a1b2c3d4e5ff')
+        _assert_clean(msg)
+        default = app_client.get('/api/v1/system/queue?offset=bogus&limit=bogus')
+        assert default.status_code == 200
+    finally:
+        db.delete_podcast('queue-redact-slug')
+
+
+def test_queue_normal_run_in_keeps_higher_priority_on_conflict(temp_db):
+    temp_db.create_podcast('prio-slug', 'https://example.com/prio.xml', 'Prio')
+    temp_db.upsert_episode('prio-slug', 'a1b2c3d4e501', original_url='https://example.com/e.mp3', title='Ep')
+    with temp_db.transaction(immediate=True) as conn:
+        temp_db.queue_normal_run_in(conn, 'prio-slug', 'a1b2c3d4e501', priority=5)
+        temp_db.queue_normal_run_in(conn, 'prio-slug', 'a1b2c3d4e501', priority=20)
+        temp_db.queue_normal_run_in(conn, 'prio-slug', 'a1b2c3d4e501', priority=1)
+    row = temp_db.get_connection().execute(
+        "SELECT priority FROM auto_process_queue WHERE episode_id = 'a1b2c3d4e501'").fetchone()
+    assert row['priority'] == 20
+
+
+def test_youtube_metadata_force_records_real_error_and_preserves_other_langs(db, monkeypatch):
+    rows = [
+        {'slug': 'de-feed', 'episode_id': 'e1', 'youtube_video_id': 'vid1', 'original_url': 'u',
+         'published_at': None, 'description': '', 'title': 'T1', 'language_override': 'de'},
+        {'slug': 'en-feed', 'episode_id': 'e2', 'youtube_video_id': 'vid2', 'original_url': 'u',
+         'published_at': None, 'description': '', 'title': 'T2', 'language_override': 'en'},
+    ]
+    stamps = []
+    monkeypatch.setattr(yt_metadata.yt_settings, 'enabled', lambda _db: True)
+    monkeypatch.setattr(db, 'get_youtube_episodes_missing_metadata', lambda _batch: rows)
+    monkeypatch.setattr(yt_metadata, '_stamp', lambda _db, row, **fields: stamps.append((row['episode_id'], fields)))
+    monkeypatch.setattr(yt_metadata, '_misses', {})
+    monkeypatch.setattr(yt_metadata, '_future', None)
+    monkeypatch.setattr(yt_metadata, '_next_run', None)
+
+    def fetch(ids, lang=None):
+        if lang == 'de':
+            return {'vid1': {'id': 'vid1', 'description': 'Hallo'}}
+        raise yt_download.DownloadError('network down')
+
+    monkeypatch.setattr(yt_metadata, 'fetch_info', fetch)
+    with pytest.raises(yt_download.DownloadError, match='network down'):
+        yt_metadata.backfill_tick(db, force=True)
+    assert stamps == [('e1', {'description': 'Hallo'})]
+    assert 'vid1' not in yt_metadata._misses and yt_metadata._misses.get('vid2') == 1
+    assert system_jobs._STATE['youtube_metadata_backfill']['lastOk'] is False

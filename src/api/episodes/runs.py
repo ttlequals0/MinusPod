@@ -47,11 +47,16 @@ _STREAM_REFUSALS = {
 
 
 def _check_streaming_preconditions(db, slug, episode_id, episode):
-    """409 unless streaming is on for this episode, processing runs and a stream slot is free."""
+    """409 unless streaming is on for this unpublished episode, none is in flight, processing runs and a stream slot is free."""
+    if (episode or {}).get('processed_file'):
+        return error_response(
+            'Streaming is only available for unpublished episodes; this episode already has processed audio.', 409)
     if not streaming_jit.stream_eligible(db, db.get_podcast_row(slug), episode, relay=False):
         return error_response(
             'Streaming is not available for this episode: it is off, has no stream slots, '
-            'or the feed is pass-through or YouTube.', 409)
+            'or the feed or mode does not support streaming.', 409)
+    if streaming_jit.stream_in_flight(db, slug, episode_id):
+        return error_response('A stream is already running for this episode. Wait for it to finish.', 409)
     block = streaming_jit.stream_admission_block(db)
     return error_response(_STREAM_REFUSALS[block], 409) if block else None
 
@@ -308,7 +313,7 @@ def reprocess_all_episodes(slug):
 # Terminal statuses a user can act on in bulk (reprocess/delete).
 # 'deferred' episodes (#482) are included so a stuck offline queue
 # can be force-retried or cleaned up by hand.
-REPROCESSABLE_STATUSES = ('processed', 'failed', 'permanently_failed', 'deferred')
+REPROCESSABLE_STATUSES = ('processed', 'streamed', 'failed', 'permanently_failed', 'deferred')
 
 @api.route('/feeds/<slug>/episodes/bulk', methods=['POST'])
 @limiter.limit("5 per minute")
@@ -929,29 +934,30 @@ def get_episode_progress(slug, episode_id):
             and all((q['slug'], q['episode_id']) != key for q in status.queued_episodes)):
         return json_response(out)
 
-    place = db.get_pending_queue_place(slug, episode_id)
-    if owned == 'processing' and not place:
-        # A registered or cancel-requested run with no published job yet.
-        out['state'] = 'processing'
-        return json_response(out)
-
-    pending_total = place['total'] if place else db.count_pending_queued_episodes()
     # Display-queue extras trail the DB backlog, as in get_processing_episodes.
     extras = [(q['slug'], q['episode_id'])
               for q in _waiting_extras(db, status, {(j.slug, j.episode_id) for j in status.jobs})]
 
     if job:
+        pending_total = db.count_pending_queued_episodes()
         out.update(
             state='processing', stage=job.stage, progress=job.progress,
             startedAt=epoch_to_iso(job.started_at),
             elapsed=max(0.0, time.time() - job.started_at), stageDetail=job.stage_detail,
             queueTotal=pending_total + len(extras))
-    elif place:
-        out.update(state='queued', priority=place['priority'], queuePosition=place['position'],
-                   queueTotal=pending_total + len(extras))
-    elif key in extras:
-        out.update(state='queued', queuePosition=pending_total + extras.index(key) + 1,
-                   queueTotal=pending_total + len(extras))
+    elif owned == 'processing':
+        # A registered or cancel-requested run with no published job yet.
+        pending_total = db.count_pending_queued_episodes()
+        out.update(state='processing', queueTotal=pending_total + len(extras))
+    else:
+        place = db.get_pending_queue_place(slug, episode_id)
+        pending_total = place['total'] if place else db.count_pending_queued_episodes()
+        if place:
+            out.update(state='queued', priority=place['priority'], queuePosition=place['position'],
+                       queueTotal=pending_total + len(extras))
+        elif key in extras:
+            out.update(state='queued', queuePosition=pending_total + extras.index(key) + 1,
+                       queueTotal=pending_total + len(extras))
     return json_response(out)
 
 
@@ -1100,11 +1106,13 @@ def set_queue_priority_bulk():
     items = data.get('items')
     if not isinstance(items, list) or not 1 <= len(items) <= _BULK_PRIORITY_MAX_ITEMS:
         return error_response(f'items must be a list of 1 to {_BULK_PRIORITY_MAX_ITEMS} objects', 400)
+    def _valid_id(value) -> bool:
+        return isinstance(value, str) and bool(value) and not any('\ud800' <= c <= '\udfff' for c in value)
+
     pairs: list[tuple[str, str]] = []
     for item in items:
-        if (not isinstance(item, dict) or not isinstance(item.get('slug'), str)
-                or not isinstance(item.get('episodeId'), str)):
-            return error_response('Each item needs a string slug and episodeId', 400)
+        if not isinstance(item, dict) or not _valid_id(item.get('slug')) or not _valid_id(item.get('episodeId')):
+            return error_response('Each item needs a non-empty valid string slug and episodeId', 400)
         pairs.append((item['slug'], item['episodeId']))
     pairs = list(dict.fromkeys(pairs))
     priority, delta, problem = _queue_priority_change(data)
@@ -1404,12 +1412,22 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
         if err is not None:
             return err
 
+    stream_created = False
     try:
+        if mode == 'streaming':
+            # Clear stale stream state and preview files so an explicit streaming request starts fresh.
+            db.delete_stream_runs(slug, [episode_id])
+            streaming_jit._drop_stream_files(get_storage(), slug, episode_id)
         # Mode, user-request mark, and the per-mode clear. The processed audio
         # stays until the new version is durable (orchestration-5).
         reset_episode_for_reprocess(db, slug, episode_id, mode)
         if is_youtube_feed(podcast):
             db.disarm_sponsorblock_watch(slug, episode_id)
+        if mode == 'streaming':
+            stream_created = db.request_stream_run(slug, episode_id)
+            streaming_jit.canonical_identity(
+                get_storage(), db, slug, episode_id,
+                duration_hint=episode.get('rss_duration'))
 
         # Get episode metadata for processing
         episode_url = episode.get('original_url')
@@ -1440,6 +1458,8 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
                                                EpisodeStatus.PROCESSING.value),
             }, 202)  # 202 Accepted
         else:
+            if mode == 'streaming' and reason != 'queue_only':
+                db.withdraw_stream_request(slug, episode_id, created=stream_created)
             priority = compute_queue_priority(
                 podcast.get('queue_priority'), episode_published_at, manual=True)
             # A stream queued by a follower worker is claimed by the leader's stream lane; a lost slot race queues a normal run.
@@ -1462,5 +1482,10 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
             }, 202)
 
     except Exception:
+        if mode == 'streaming' and stream_created:
+            try:
+                db.withdraw_stream_request(slug, episode_id, created=True)
+            except Exception:
+                pass
         logger.exception(f"[{slug}:{episode_id}] {mode} reprocess failed")
         return error_response('Reprocess failed', 500)

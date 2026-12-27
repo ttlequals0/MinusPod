@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useSyncExternalStore, ReactNode } from 'react';
 import { useUiPref } from '../utils/uiPrefs';
 import { DEFAULT_THEME_ID, getThemeById, applyThemeVariables, clearThemeVariables } from '../themes';
 
@@ -11,14 +11,26 @@ interface ThemeContextType {
   setThemeId: (id: string) => void;
 }
 
+const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
+const noopSubscribe = () => () => {};
+const getSystemDark = () => window.matchMedia(DARK_MEDIA_QUERY).matches;
+function subscribeSystemDark(onChange: () => void): () => void {
+  const mq = window.matchMedia(DARK_MEDIA_QUERY);
+  mq.addEventListener?.('change', onChange);
+  return () => mq.removeEventListener?.('change', onChange);
+}
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [themePref, setThemePref] = useUiPref('theme');
   const [themeId, setThemeId] = useUiPref('themeId');
-  const theme: Theme = themePref === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : themePref;
+  const systemDark = useSyncExternalStore(
+    themePref === 'system' ? subscribeSystemDark : noopSubscribe,
+    getSystemDark,
+    () => false,
+  );
+  const theme: Theme = themePref === 'system' ? (systemDark ? 'dark' : 'light') : themePref;
 
   useLayoutEffect(() => {
     const root = document.documentElement;

@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from './Modal';
+import QueryError from './QueryError';
 import { SkeletonRows } from './Skeleton';
 import { episodeRunLogDownloadUrl, getEpisodeRunLog } from '../api/feeds';
+import { getErrorMessage } from '../api/client';
 import type { RunLogLine } from '../api/types';
 import { usePagedList } from '../hooks/usePagedList';
-import { btnBase, btnPrimary, btnOutline } from './buttonStyles';
+import { btnBase, btnPrimary, btnOutline, touchTarget } from './buttonStyles';
 import { inputBase } from './fieldStyles';
 import { cardTitle } from './pageStyles';
 import { IS_DEMO } from '../demo/flag';
@@ -50,12 +52,13 @@ function formatBytes(bytes: number): string {
 }
 
 function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps) {
+  const titleId = useId();
   // No chips selected means no level filter; selecting chips keeps only
   // those levels. Matches how the pills read at a glance.
   const [selectedLevels, setSelectedLevels] = useState<ReadonlySet<Level>>(new Set());
   const [search, setSearch] = useState('');
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['runLog', slug, episodeId, runNumber],
     queryFn: () => getEpisodeRunLog(slug, episodeId, runNumber),
     enabled: !IS_DEMO,
@@ -86,9 +89,9 @@ function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps
   if (IS_DEMO) {
     return (
       <Modal
-        ariaLabel="Processing run log" onClose={onClose} panelClassName="w-full max-w-lg flex flex-col text-foreground"
+        ariaLabelledBy={titleId} onClose={onClose} panelClassName="w-full max-w-lg flex flex-col text-foreground"
         header={(
-          <h2 className={cardTitle}>Run {runNumber} log</h2>
+          <h2 id={titleId} className={cardTitle}>Run {runNumber} log</h2>
         )}
       >
         <div className="p-4">
@@ -100,49 +103,13 @@ function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps
 
   return (
     <Modal
-      ariaLabel="Processing run log" onClose={onClose} panelClassName="w-full max-w-5xl h-[90vh] flex flex-col text-foreground"
+      ariaLabelledBy={titleId} onClose={onClose} panelClassName="w-full max-w-5xl h-[90dvh] flex flex-col text-foreground"
       header={(
-        <div className="flex-1 min-w-0 space-y-3">
-          <div>
-            <h2 className={cardTitle}>Run {runNumber} log</h2>
-            <p className="text-sm text-muted-foreground">
-              {data ? `${lines.length} lines, ${formatBytes(data.bytes)}` : 'Pipeline log for this run'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by level">
-              {LEVELS.map((level) => (
-                <button
-                  key={level}
-                  aria-pressed={selectedLevels.has(level)}
-                  onClick={() => onFilterChange(() => setSelectedLevels((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(level)) next.delete(level); else next.add(level);
-                    return next;
-                  }))}
-                  className={`${btnBase} ${selectedLevels.has(level) ? btnPrimary : btnOutline}`}
-                >
-                  {LEVEL_LABEL[level]}
-                </button>
-              ))}
-            </div>
-            <input
-              type="search"
-              aria-label="Search this log"
-              placeholder="Search lines"
-              value={search}
-              onChange={(e) => onFilterChange(() => setSearch(e.target.value))}
-              className={`${inputBase} flex-1 min-w-40`}
-            />
-            <a
-              href={episodeRunLogDownloadUrl(slug, episodeId, runNumber)}
-              download
-              className={`${btnBase} ${btnOutline}`}
-            >
-              Download
-            </a>
-          </div>
+        <div className="min-w-0">
+          <h2 id={titleId} className={cardTitle}>Run {runNumber} log</h2>
+          <p className="text-sm text-muted-foreground">
+            {data ? `${lines.length} lines, ${formatBytes(data.bytes)}` : 'Pipeline log for this run'}
+          </p>
         </div>
       )}
       footer={(
@@ -154,16 +121,48 @@ function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps
         </div>
       )}
     >
-      <div className="h-full overflow-y-auto p-4" onScroll={onScroll}>
+      <div className="h-full overflow-y-auto p-4 space-y-3" onScroll={onScroll}>
+        <div className="flex flex-wrap items-center gap-3 pb-3 border-b border-border">
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by level">
+            {LEVELS.map((level) => (
+              <button
+                key={level}
+                type="button"
+                aria-pressed={selectedLevels.has(level)}
+                onClick={() => onFilterChange(() => setSelectedLevels((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(level)) next.delete(level); else next.add(level);
+                  return next;
+                }))}
+                className={`${btnBase} ${selectedLevels.has(level) ? btnPrimary : btnOutline}`}
+              >
+                {LEVEL_LABEL[level]}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            aria-label="Search this log"
+            placeholder="Search lines"
+            value={search}
+            onChange={(e) => onFilterChange(() => setSearch(e.target.value))}
+            className={`${inputBase} flex-1 min-w-40`}
+          />
+          <a
+            href={episodeRunLogDownloadUrl(slug, episodeId, runNumber)}
+            download
+            className={`${btnBase} ${btnOutline} ${touchTarget}`}
+          >
+            Download
+          </a>
+        </div>
         {isLoading && <SkeletonRows count={6} />}
         {error && (
-          <p className="text-sm text-destructive">
-            {error instanceof Error ? error.message : 'This log could not be loaded.'}
-          </p>
+          <QueryError title={getErrorMessage(error, 'Could not load the run log.')} onRetry={() => void refetch()} retrying={isFetching} />
         )}
         {!isLoading && !error && filtered.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No lines match the current filters.
+            {lines.length === 0 ? 'No log lines yet.' : 'No lines match these filters.'}
           </p>
         )}
         {visible.length > 0 && (

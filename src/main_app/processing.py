@@ -215,28 +215,28 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
     if queue.is_processing(slug, episode_id) or hard_timeout.has_live_orphan(slug, episode_id):
         return False, "already_processing"
 
+    def _rate_limit_blocked() -> bool:
+        required_providers = admission._required_providers_for_admission(slug, episode_id)
+        if required_providers is None:
+            return is_queue_paused(db)
+        # Manual RPM/RPD caps (#747): record a hold for any required account
+        # already at its limit, so the is_queue_paused check below refuses it.
+        for provider, slot in required_providers:
+            enforce_provider_rate_limit(db, provider, slot)
+        return any(is_queue_paused(db, provider, slot) for provider, slot in required_providers)
+
+    if lane == LANE_STREAM and _rate_limit_blocked():
+        return False, "rate_limit_paused"
+
     # Only the background leader runs episodes, so every per-run state and
     # every GPU model lives in one process. Callers enqueue on any refusal.
     if is_background_follower():
         return False, "queue_only"
 
     # Rate-limit hold (#696): the one choke point every start goes through, so a
-    # Play or Reprocess waits in the queue like the rest. Provider- and
-    # slot-scoped: checked against every (provider, credential_slot) this run's
-    # phases would use, so a run is refused only when it needs a held account
-    # (before spending a call it cannot finish). Mode-scoped too: a run that
-    # makes no LLM call is never refused.
-    required_providers = admission._required_providers_for_admission(slug, episode_id)
-    if required_providers is None:
-        if is_queue_paused(db):
-            return False, "rate_limit_paused"
-    else:
-        # Manual RPM/RPD caps (#747): record a hold for any required account
-        # already at its limit, so the is_queue_paused check below refuses it.
-        for provider, slot in required_providers:
-            enforce_provider_rate_limit(db, provider, slot)
-        if any(is_queue_paused(db, provider, slot) for provider, slot in required_providers):
-            return False, "rate_limit_paused"
+    # Play or Reprocess waits in the queue like the rest.
+    if lane != LANE_STREAM and _rate_limit_blocked():
+        return False, "rate_limit_paused"
 
     run_id = queue.acquire(slug, episode_id, lane=lane, main_limit=get_pool().max_episodes)
     if not run_id:
@@ -375,15 +375,40 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             sb_stage.release_recheck_markers(slug, episode_id)
         return recut_ok
 
-    # A stream-lane run with streaming since disabled drains through the classic pipeline instead.
-    if lane == LANE_STREAM and streaming_jit.streaming_enabled(db, db.get_podcast_row(slug)):
-        # Streaming JIT (#1235): chunked preview served to the held connection;
-        # the normal queue run that follows (unless the feed keeps the preview) publishes the real audio.
-        streaming_jit.run_streaming_episode(
-            db, storage, transcriber, ad_detector,
-            slug, episode_id, episode_url, episode_title, podcast_name,
-            episode_description, episode_artwork_url,
-            cancel_event=cancel_event)
+    # A stream-lane run whose feed or episode is no longer stream-eligible drains through the classic pipeline.
+    if lane == LANE_STREAM and streaming_jit.stream_eligible(
+            db, db.get_podcast_row(slug), episode_data, relay=False):
+        detection_provider = (
+            ((route_snapshot or {}).get('detection') or {}).get('provider_key')
+            or get_effective_provider()
+        )
+        grant = db.reserve_provider_spend(detection_provider, None, run_id=run_id)
+        if not grant['allowed']:
+            reason = f"Provider admission denied for {detection_provider}: {grant['reason']}"
+            audio_logger.warning(f"[{slug}:{episode_id}] {reason}")
+            out_path, _ = streaming_jit.stream_paths(storage, slug, episode_id)
+            streaming_jit._conclude_stream(db, slug, episode_id, out_path, 'error', error=reason, count_failure=False)
+            streaming_jit._drop_stream_files(storage, slug, episode_id)
+            streaming_jit._record_stream_history(
+                db, slug, episode_id, podcast_name, episode_title,
+                0.0, time.time() - start_time, 0.0, 0, 'failed', error_message=reason)
+            common._publish_status('complete_job', slug, episode_id)
+            return False
+        reservation_id = grant.get('reservation_id')
+        try:
+            # Streaming JIT (#1235): chunked preview served to the held connection;
+            # the normal queue run that follows (unless the feed keeps the preview) publishes the real audio.
+            streaming_jit.run_streaming_episode(
+                db, storage, transcriber, ad_detector,
+                slug, episode_id, episode_url, episode_title, podcast_name,
+                episode_description, cancel_event=cancel_event)
+        finally:
+            if reservation_id is not None:
+                if run_id is None or db.run_provider_spend_is_incomplete(run_id, detection_provider):
+                    db.reconcile_provider_spend(reservation_id, None)
+                else:
+                    db.reconcile_provider_spend(
+                        reservation_id, db.get_run_provider_spend(run_id, detection_provider))
         return
 
     podcast_settings = db.get_podcast_by_slug(slug)

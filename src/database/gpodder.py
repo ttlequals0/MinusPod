@@ -10,13 +10,8 @@ class GpodderMixin:
         own_conn = conn is None
         if own_conn:
             conn = self.get_connection()
-        now = utc_now_iso()
-        conn.execute(
-            "INSERT INTO settings (key, value, is_default, updated_at) "
-            "VALUES ('gpodder_change_seq', '1', 0, ?), ('gpodder_changed_at', ?, 0, ?) "
-            "ON CONFLICT(key) DO UPDATE SET is_default = 0, updated_at = excluded.updated_at, "
-            "value = CASE WHEN key = 'gpodder_change_seq' THEN CAST(CAST(value AS INTEGER) + 1 AS TEXT) "
-            "ELSE excluded.value END", (now, now, now))
+        self.add_setting_int(conn, 'gpodder_change_seq')
+        self._upsert_setting(conn, 'gpodder_changed_at', utc_now_iso(), is_default=False)
         if own_conn and not self.in_settings_transaction():
             conn.commit()
 

@@ -21,6 +21,8 @@ def client(app_client):
     _db().set_setting('youtube_enabled', 'true', is_default=False)
     _authed(app_client)
     yield app_client
+    from api import get_status_service
+    get_status_service().remove_feed_from_queue(SLUG)
     _db().delete_podcast(SLUG)
     limiter.reset()
 

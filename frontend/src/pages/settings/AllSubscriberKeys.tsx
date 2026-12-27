@@ -28,7 +28,7 @@ function StatusBadge({ revoked }: { revoked: boolean }) {
 
 function AllSubscriberKeys({ hasFeeds }: { hasFeeds: boolean }) {
   const [keyToDelete, setKeyToDelete] = useState<SubscriberKeyWithFeed | null>(null);
-  const { revokeMutation, deleteMutation, error } = useSubscriberKeyActions();
+  const { revokeMutation, deleteMutation, error, clearError } = useSubscriberKeyActions();
 
   const { data: keys = [], isError } = useQuery({
     queryKey: ALL_SUBSCRIBER_KEYS_QUERY_KEY,
@@ -55,7 +55,7 @@ function AllSubscriberKeys({ hasFeeds }: { hasFeeds: boolean }) {
   return (
     <div className="space-y-2">
       <h4 className={subHeading}>All subscriber feeds</h4>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && !keyToDelete && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {isError && (
         <p className="text-sm text-destructive">
           {keys.length > 0
@@ -120,7 +120,8 @@ function AllSubscriberKeys({ hasFeeds }: { hasFeeds: boolean }) {
       {keyToDelete && (
         <DeleteKeyRecordModal
           pending={deleteMutation.isPending}
-          onCancel={() => setKeyToDelete(null)}
+          error={error}
+          onCancel={() => { clearError(); setKeyToDelete(null); }}
           onConfirm={() => deleteMutation.mutate(toRef(keyToDelete), { onSuccess: () => setKeyToDelete(null) })}
         />
       )}

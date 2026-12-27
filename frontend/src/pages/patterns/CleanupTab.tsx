@@ -185,7 +185,7 @@ export default function CleanupTab() {
 
       {message && <div role="alert" className="text-destructive text-sm mb-3">{message}</div>}
       {audioNotice && (
-        <div role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+        <div role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint">
           {audioNotice}
         </div>
       )}

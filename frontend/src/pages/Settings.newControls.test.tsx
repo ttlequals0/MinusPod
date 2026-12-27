@@ -281,7 +281,7 @@ describe('Settings: 2.103 controls in the category layout', () => {
     renderSettings();
     await screen.findByRole('heading', { name: 'Global defaults' });
     await user.type(screen.getByRole('textbox', { name: 'Search settings' }), 'never-downloaded');
-    const input = await screen.findByLabelText('Keep never-downloaded episodes for:');
+    const input = await screen.findByLabelText('Keep never-downloaded episodes for');
     await waitFor(() => expect(input).toHaveProperty('disabled', false));
     await user.clear(input);
     await user.type(input, '21');

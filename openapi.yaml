@@ -57,6 +57,8 @@ tags:
     description: Processing queue management
   - name: Patterns
     description: Cross-episode ad pattern management
+  - name: Listening
+    description: Listening progress and the Up next list that playback clients sync.
   - name: Sponsors
     description: Sponsor name normalization
   - name: Settings
@@ -3040,6 +3042,9 @@ paths:
                         endedAt:
                           type: [string, 'null']
                           description: UTC time the run last stopped (done, waiting, paused or failed); null while running.
+                        followupQueued:
+                          type: boolean
+                          description: True when a normal processing run is expected to follow the streamed preview.
                         error:
                           type: [string, 'null']
                           description: Why the run failed or was cancelled; null otherwise.
@@ -3052,9 +3057,13 @@ paths:
       description: |
         Serves the episode's streamed cut file. While the run processes, the
         response grows with each finished chunk and stays open until the run
-        ends; a Range request resumes at that byte. Once the episode's normal
-        processing has published its audio, the published file is served
-        instead. Requires the Stream JIT setting.
+        ends. A request with no Range, or with `bytes=0-`, gets a 200 with no
+        Content-Length. A closed range `bytes=N-M` is served from byte N. An
+        open-ended `bytes=N-` with N above 0 gets a 206 against the run's
+        declared final size once one is stored, and a 200 from the first byte
+        before then. Once the episode's normal processing has published its
+        audio, the published file is served instead. Requires the Stream JIT
+        setting.
       operationId: streamingAudio
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -3076,6 +3085,8 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
+        '416':
+          description: The range starts at or past the declared final size. Content-Range carries that size, or `*` when none is stored
 
   /feeds/{slug}/episodes/{episode_id}/regenerate-chapters:
     post:
@@ -3779,8 +3790,9 @@ paths:
           application/json:
             schema:
               type: object
-              minProperties: 1
-              maxProperties: 1
+              oneOf:
+                - required: [priority]
+                - required: [delta]
               properties:
                 priority:
                   type: integer
@@ -3801,6 +3813,7 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [message, episodeId, slug, priority]
                 properties:
                   message:
                     type: string
@@ -4547,6 +4560,9 @@ paths:
             schema:
               type: object
               required: [items]
+              oneOf:
+                - required: [priority]
+                - required: [delta]
               properties:
                 items:
                   type: array
@@ -4583,6 +4599,7 @@ paths:
                     type: array
                     items:
                       type: object
+                      required: [slug, episodeId, priority]
                       properties:
                         slug:
                           type: string
@@ -4595,6 +4612,7 @@ paths:
                     type: array
                     items:
                       type: object
+                      required: [slug, episodeId]
                       properties:
                         slug:
                           type: string
@@ -9290,6 +9308,8 @@ paths:
                   status: { type: integer }
                   validation: { type: string, enum: [model_catalog] }
                   inferenceChecked: { type: boolean, description: 'False for native model-catalog checks' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /settings/providers/{provider}/test-connection:
     post:
       tags:
@@ -9344,8 +9364,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression)' }
         '404': { description: 'Provider without a testable endpoint' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /settings/providers/secondary/test-connection:
     post:
       tags:
@@ -9382,6 +9404,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
         '400': { description: 'Invalid input (non-string baseUrl, non-string provider, or provider not one of the supported types)' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /settings/providers/failover/test-connection:
     post:
       tags:
@@ -9418,6 +9442,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
         '400': { description: 'Invalid input (non-string baseUrl, non-string provider, or provider not one of the supported types)' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /settings/providers/failover-whisper/test-connection:
     post:
       tags:
@@ -9447,7 +9473,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /settings/podcast-index/test:
     post:
       tags:
@@ -12469,6 +12497,145 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /listening/sync:
+    post:
+      tags:
+        - Listening
+      summary: Sync listening progress and Up next
+      description: >-
+        Sends one device's progress changes and optionally its whole Up next list, and returns what
+        other devices changed since the cursor. For each episode the change with the newest corrected
+        changedAt wins, and a tie goes to the higher deviceId. A losing change is ignored without error.
+        The server stores and returns; it never acts on this data. Every changedAt is corrected by
+        the offset between server time and clientTime, and a corrected time in the future is clamped
+        to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
+        request is applied in one transaction. More than 500 due entries are returned in pages: call
+        again with the returned cursor while hasMore is true. With pull set to false the changes are
+        applied and only cursor, serverTime, skipped and libraryId come back. Optional statistics
+        and items blocks each carry their own cursor, independent of since, and are answered only
+        when the request included them. Statistics keep, per device, day and feed, the larger of each
+        stored and sent counter and never decrease. Items are a store the server does not interpret:
+        the newest corrected changedAt wins, a null value is a tombstone, and a tie goes to the
+        higher deviceId. libraryId changes when DELETE /listening clears the library or the
+        database is replaced, so a client can tell the server no longer has what it sent. An item
+        value nests at most 64 levels deep and cannot hold NaN or Infinity. The server stores at most
+        50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
+        statistics days. Tombstones are kept and count toward the row total, and DELETE /listening
+        without a slug empties both stores. A request that would go past one of these limits is refused
+        whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
+        still succeed. A single request body is limited to 10 MiB.
+      operationId: syncListening
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListeningSyncRequest' }
+            example:
+              deviceId: phone-1
+              clientTime: 1800000000000
+              since: 0
+              progress:
+                - slug: example-podcast
+                  episodeId: a1b2c3d4e5f6
+                  positionSeconds: 123.5
+                  durationSeconds: 1800
+                  played: false
+                  processedVersion: 1
+                  changedAt: 1799999990000
+      responses:
+        '200':
+          description: Changes made by other devices since the cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningSyncResponse' }
+        '400':
+          description: >-
+            The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
+            entries, a statistics day or counter is invalid, or an item has a bad kind or id, a value over 512 KiB (524288 bytes),
+            a value nested more than 64 levels deep, or a value holding NaN or Infinity
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: The shared item store or the statistics store is full, and nothing in the request was applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /feeds/{slug}/episodes/{episode_id}/listening:
+    get:
+      tags:
+        - Listening
+      summary: Stored listening progress for an episode
+      description: Returns the progress stored for the episode, in the same shape as a sync entry. 404 when none is stored or the episode does not exist.
+      operationId: getEpisodeListening
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - $ref: '#/components/parameters/episode_id'
+      responses:
+        '200':
+          description: Stored progress
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningProgress' }
+        '404':
+          description: No progress is stored for this episode
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /listening/up-next:
+    get:
+      tags:
+        - Listening
+      summary: The stored Up next list
+      description: The ordered list with episode and podcast titles resolved, and the time of the last change.
+      operationId: getListeningUpNext
+      responses:
+        '200':
+          description: The Up next list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningUpNext' }
+  /listening:
+    delete:
+      tags:
+        - Listening
+      summary: Clear stored listening progress
+      description: >-
+        Clears stored progress for one feed with slug, or for every feed and the Up next list without it.
+        Cleared entries become tombstones so other devices learn of it on their next sync. Without slug
+        it also deletes all statistics and shared items and replaces libraryId, because the server no
+        longer holds what clients sent. With slug, statistics and shared items stay.
+      operationId: clearListening
+      parameters:
+        - in: query
+          name: slug
+          required: false
+          schema: { type: string }
+          description: Clear only this feed's progress and leave Up next alone.
+      responses:
+        '200':
+          description: Number of progress entries cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared]
+                properties:
+                  cleared: { type: integer }
+        '400':
+          description: Empty slug query parameter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Unknown feed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /system/jobs:
     get:
       tags: [System]
@@ -12507,7 +12674,7 @@ paths:
       description: |
         Triggerable jobs: `stuck_processing_reset`, `failed_queue_retry`, `reviewer_calibration`,
         `youtube_metadata_backfill` and `community_outbox_drain`. All but `reviewer_calibration`
-        are handed to the background leader, which runs them within seconds; a second request
+        are handed to the background leader, which runs them on the next background tick; a second request
         while one is pending changes nothing. `failed_queue_retry` ignores the backoff and the
         retry window and keeps only the episode retry limit. Rate limited to 6 per minute.
       operationId: runSystemJob
@@ -13544,7 +13711,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UiPreferences'
+              $ref: '#/components/schemas/UiPreferencesUpdate'
             example:
               theme: dark
               playbackRate: 1.5
@@ -17998,6 +18165,24 @@ components:
       type: object
       additionalProperties: false
       properties:
+        theme: { type: string, enum: [light, dark, system], default: system }
+        themeId: { type: string, minLength: 1, maxLength: 40, default: ayu }
+        playbackRate: { type: number, enum: [0.8, 1, 1.25, 1.5, 1.75, 2], default: 1 }
+        transcriptView: { type: string, enum: [paragraphs, lines], default: paragraphs }
+        transcriptContext: { type: integer, enum: [0, 1, 3], default: 0 }
+        adInboxPlayWhileDragging: { type: boolean, default: false }
+        adEditorReviewMode: { type: string, enum: [processed, original], default: processed }
+        dashboardViewMode: { type: string, enum: [grid, list], default: grid }
+        dashboardView: { type: string, enum: [podcasts, episodes], default: podcasts }
+        dashboardEpisodesPerPodcast: { type: integer, minimum: 1, maximum: 10, default: 3 }
+        dashboardSortBy: { type: string, enum: [recent, title], default: recent }
+        updateBannerDismissedVersion: { type: string, maxLength: 40, default: '' }
+        whatsNewSeenVersion: { type: string, maxLength: 40, default: '' }
+        patternServerHoldDismissed: { type: string, maxLength: 64, default: '' }
+    UiPreferencesUpdate:
+      type: object
+      additionalProperties: false
+      properties:
         theme: { type: [string, 'null'], enum: [light, dark, system, null], default: system }
         themeId: { type: [string, 'null'], minLength: 1, maxLength: 40, default: ayu }
         playbackRate: { type: [number, 'null'], enum: [0.8, 1, 1.25, 1.5, 1.75, 2, null], default: 1 }
@@ -18012,6 +18197,177 @@ components:
         updateBannerDismissedVersion: { type: [string, 'null'], maxLength: 40, default: '' }
         whatsNewSeenVersion: { type: [string, 'null'], maxLength: 40, default: '' }
         patternServerHoldDismissed: { type: [string, 'null'], maxLength: 64, default: '' }
+    ListeningProgressChange:
+      type: object
+      required: [slug, episodeId, changedAt]
+      properties:
+        slug: { type: string, minLength: 1, maxLength: 255, example: example-podcast }
+        episodeId: { type: string, minLength: 1, maxLength: 255, example: a1b2c3d4e5f6 }
+        positionSeconds: { type: number, minimum: 0, description: Required unless deleted is true. }
+        durationSeconds: { type: [number, 'null'], minimum: 0 }
+        played: { type: boolean, description: Required unless deleted is true. }
+        processedVersion: { type: [integer, 'null'], minimum: 0, description: The episode's processed version when the position was recorded. Filled from the episode when omitted. }
+        changedAt: { type: integer, minimum: 0, description: Device time of the change in milliseconds since the epoch. }
+        deleted: { type: boolean, description: Remove the stored progress. }
+    ListeningEpisodeRef:
+      type: object
+      required: [slug, episodeId]
+      properties:
+        slug: { type: string, minLength: 1, maxLength: 255 }
+        episodeId: { type: string, minLength: 1, maxLength: 255 }
+    ListeningSyncRequest:
+      type: object
+      required: [deviceId, clientTime]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 64 }
+        clientTime: { type: integer, minimum: 0, description: Device time in milliseconds since the epoch, used to correct the device clock. }
+        since: { type: integer, minimum: 0, description: Cursor from the last response; omit or 0 on the first sync. }
+        pull: { type: boolean, default: true, description: When false, apply the changes and return only cursor, serverTime, skipped and libraryId. The cursor is the since that was sent. }
+        progress:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/ListeningProgressChange' }
+        upNext:
+          type: object
+          description: The whole Up next list; the newest whole-list change wins.
+          required: [changedAt, items]
+          properties:
+            changedAt: { type: integer, minimum: 0 }
+            items:
+              type: array
+              maxItems: 500
+              items: { $ref: '#/components/schemas/ListeningEpisodeRef' }
+        statistics:
+          type: object
+          description: Daily listening counters. Per counter the server keeps the larger of the stored and sent value. Times are not corrected.
+          properties:
+            cursor: { type: integer, minimum: 0, description: The statistics cursor from the last response; omit or 0 on the first call. }
+            days:
+              type: array
+              maxItems: 500
+              items: { $ref: '#/components/schemas/ListeningStatisticsDay' }
+        items:
+          type: object
+          description: Shared items the server stores without reading their value.
+          properties:
+            cursor: { type: integer, minimum: 0, description: The items cursor from the last response; omit or 0 on the first call. }
+            items:
+              type: array
+              maxItems: 500
+              items: { $ref: '#/components/schemas/ListeningSharedItemChange' }
+    ListeningStatisticsDay:
+      type: object
+      required: [deviceId, day, slug]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 64, example: 5be0 }
+        day: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', description: The device's local date; the server does not interpret it., example: '2026-12-25' }
+        slug: { type: string, minLength: 1, maxLength: 255, description: Stored as text; survives deleting the feed., example: example-podcast }
+        listened: { type: integer, minimum: 0, maximum: 9007199254740992, default: 0, description: Whole seconds. }
+        savedBySpeed: { type: integer, minimum: 0, maximum: 9007199254740992, default: 0, description: Whole seconds. }
+        savedByTrimming: { type: integer, minimum: 0, maximum: 9007199254740992, default: 0, description: Whole seconds. }
+        skipped: { type: integer, minimum: 0, maximum: 9007199254740992, default: 0, description: Whole seconds. }
+        savedByAdCuts: { type: integer, minimum: 0, maximum: 9007199254740992, default: 0, description: Whole seconds. }
+    ListeningSharedItemChange:
+      type: object
+      required: [kind, id, value, changedAt]
+      properties:
+        kind: { type: string, pattern: '^[a-z0-9_-]{1,64}$', example: star }
+        id: { type: string, minLength: 1, maxLength: 512, example: example-podcast/a1b2c3d4e5f6 }
+        value: { description: 'Any JSON value that encodes to at most 512 KiB (524288 bytes), nests at most 64 levels deep and holds no NaN or Infinity. null deletes the item and is kept as a tombstone.' }
+        changedAt: { type: integer, minimum: 0, description: Device time of the change in milliseconds since the epoch. }
+    ListeningSharedItem:
+      type: object
+      required: [kind, id, value, changedAt, deviceId]
+      properties:
+        kind: { type: string }
+        id: { type: string }
+        value: { description: 'The stored JSON value, or null for a tombstone.' }
+        changedAt: { type: integer, minimum: 0, description: Server-corrected time of the change in milliseconds. }
+        deviceId: { type: string }
+    ListeningProgress:
+      type: object
+      required: [slug, episodeId, positionSeconds, durationSeconds, played, processedVersion, currentProcessedVersion, stale, changedAt, deviceId, deleted]
+      properties:
+        slug: { type: string }
+        episodeId: { type: string }
+        positionSeconds: { type: number, minimum: 0 }
+        durationSeconds: { type: [number, 'null'], minimum: 0 }
+        played: { type: boolean }
+        processedVersion: { type: [integer, 'null'], minimum: 0 }
+        currentProcessedVersion: { type: [integer, 'null'], minimum: 0, description: The episode's processed version now. }
+        stale: { type: boolean, description: True when processedVersion differs from currentProcessedVersion, so a re-cut may have shifted the position. }
+        changedAt: { type: integer, minimum: 0, description: Server-corrected time of the change in milliseconds. }
+        deviceId: { type: string }
+        deleted: { type: boolean, description: True for a tombstone. }
+        title: { type: [string, 'null'], description: 'Episode title; null when the episode is gone. Present on sync responses only.' }
+        podcastTitle: { type: [string, 'null'], description: 'Feed title. Present on sync responses only.' }
+    ListeningUpNextItem:
+      type: object
+      required: [slug, episodeId, title, podcastTitle]
+      properties:
+        slug: { type: string }
+        episodeId: { type: string }
+        title: { type: [string, 'null'] }
+        podcastTitle: { type: [string, 'null'] }
+    ListeningUpNext:
+      type: object
+      required: [changedAt, items]
+      properties:
+        changedAt: { type: integer, minimum: 0, description: Server-corrected time of the last list change in milliseconds; 0 when never set. }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ListeningUpNextItem' }
+    ListeningSyncResponse:
+      type: object
+      required: [cursor, serverTime, skipped, libraryId]
+      properties:
+        libraryId: { type: string, description: Random id created once per database and replaced by DELETE /listening. A client that sees it change knows the server no longer has what it sent. }
+        statistics:
+          type: object
+          description: Present only when the request included statistics, and never when pull is false. Days of other devices, and this device's older rows, past the cursor.
+          required: [cursor, days, hasMore]
+          properties:
+            cursor: { type: integer, minimum: 0, description: Send as statistics.cursor on the next call. }
+            days:
+              type: array
+              items: { $ref: '#/components/schemas/ListeningStatisticsDay' }
+            hasMore: { type: boolean, description: A page holds at most 500 days; call again while true. }
+        items:
+          type: object
+          description: Present only when the request included items, and never when pull is false. A page stops at 500 items or about 1 MiB of encoded values.
+          required: [cursor, items, hasMore]
+          properties:
+            cursor: { type: integer, minimum: 0, description: Send as items.cursor on the next call. }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ListeningSharedItem' }
+            hasMore: { type: boolean }
+        cursor: { type: integer, minimum: 0, description: Send as since on the next call. }
+        serverTime: { type: integer, minimum: 0, description: Server time in milliseconds. }
+        hasMore: { type: boolean, description: More entries are due; call again with the cursor. Absent when pull is false. }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [slug, episodeId, reason]
+            properties:
+              slug: { type: string }
+              episodeId: { type: string }
+              reason: { type: string, enum: [unknown feed, unknown episode] }
+        progress:
+          type: array
+          description: Entries changed since the cursor, leaving out this device's own writes in this request. Absent when pull is false.
+          items: { $ref: '#/components/schemas/ListeningProgress' }
+        upNext:
+          description: Present only when the list changed since the cursor and this request did not write it.
+          type: object
+          required: [changedAt, deviceId, items]
+          properties:
+            changedAt: { type: integer, minimum: 0 }
+            deviceId: { type: string }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ListeningUpNextItem' }
     UiPreferencesResponse:
       type: object
       required: [preferences]
@@ -21253,6 +21609,11 @@ components:
                 upstream (the publisher's transcript) or youtube_captions (YouTube
                 captions used in place of transcribing); null when there is none.
                 Episodes saved before youtube_captions existed report whisper.
+            listening:
+              oneOf:
+                - $ref: '#/components/schemas/ListeningProgress'
+                - type: 'null'
+              description: The listening progress stored for this episode, or null when none is stored.
             chaptersRegenerating:
               type: boolean
               description: A chapter regeneration started by regenerate-chapters is still running

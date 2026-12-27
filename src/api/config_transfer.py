@@ -21,7 +21,7 @@ logger = logging.getLogger('podcast.api')
 def download_runtime_config():
     try:
         payload = export_config(get_database(), APP_VERSION)
-        body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        body = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
     except ConfigTransferError as exc:
         return error_response(str(exc), exc.status)
     except Exception:
@@ -39,18 +39,29 @@ def download_runtime_config():
 def _payload():
     if request.content_length and request.content_length > MAX_CONFIG_REQUEST_BYTES:
         raise ConfigTransferError('Configuration transfer exceeds the 10 MiB request limit', 413)
-    payload = request.get_json(silent=True)
+    if len(request.get_data()) > MAX_CONFIG_REQUEST_BYTES:
+        raise ConfigTransferError('Configuration transfer exceeds the 10 MiB request limit', 413)
+    try:
+        payload = request.get_json(silent=True)
+    except (RecursionError, ValueError):
+        raise ConfigTransferError('Request body must be valid JSON') from None
     if not isinstance(payload, dict):
         raise ConfigTransferError('Request body must be a JSON object')
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    if len(encoded) > MAX_CONFIG_REQUEST_BYTES:
-        raise ConfigTransferError('Configuration transfer exceeds the 10 MiB request limit', 413)
     document = payload.get('document')
     scope = payload.get('scope')
     selected = payload.get('selectedFeeds')
     if not isinstance(document, dict):
         raise ConfigTransferError('document must be an object')
-    return document, scope, selected
+    # Reject NaN/surrogates outside listening; bad listening entries are skipped per item.
+    strict = {**payload, 'document': {k: v for k, v in document.items() if k != 'listening'}}
+    try:
+        json.dumps(strict, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8', errors='surrogatepass')
+    except (RecursionError, UnicodeEncodeError, ValueError):
+        raise ConfigTransferError('Request body contains invalid JSON values') from None
+    if len(encoded) > MAX_CONFIG_REQUEST_BYTES:
+        raise ConfigTransferError('Configuration transfer exceeds the 10 MiB request limit', 413)
+    return document, scope, selected, payload
 
 
 @api.route('/system/config-import/preview', methods=['POST'])
@@ -58,7 +69,7 @@ def _payload():
 @log_request
 def preview_runtime_config_import():
     try:
-        document, scope, selected = _payload()
+        document, scope, selected, _ = _payload()
         return json_response(build_preview(get_database(), document, scope, selected))
     except ConfigTransferError as exc:
         return error_response(str(exc), exc.status)
@@ -72,8 +83,7 @@ def preview_runtime_config_import():
 @log_request
 def apply_runtime_config_import():
     try:
-        document, scope, selected = _payload()
-        body = request.get_json()
+        document, scope, selected, body = _payload()
         token = body.get('previewToken')
         if not isinstance(token, str):
             raise ConfigTransferError('previewToken is required')

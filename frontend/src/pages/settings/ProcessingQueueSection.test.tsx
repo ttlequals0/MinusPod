@@ -148,7 +148,7 @@ describe('ProcessingQueueSection', () => {
 
   it('shows the empty state when nothing is processing or queued', () => {
     renderSection([]);
-    expect(screen.getByText('No episodes processing or queued')).toBeTruthy();
+    expect(screen.getByText('No episodes processing or queued.')).toBeTruthy();
   });
 
   it('renders the active job with a human-readable stage', () => {

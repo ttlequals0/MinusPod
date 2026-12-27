@@ -58,6 +58,7 @@ const KEYS = Object.keys(SPEC) as UiPrefKey[];
 export const DEFAULT_UI_PREFS = Object.fromEntries(KEYS.map((k) => [k, SPEC[k].fallback])) as unknown as UiPrefs;
 
 const CACHE_KEY = 'minuspod.prefs';
+const UNSYNCED_KEY = 'minuspod.prefs.unsynced';
 
 // Coerces anything (a server payload, a cached blob) to valid prefs; invalid or missing values take the default.
 export function normalizeUiPrefs(raw: unknown): UiPrefs {
@@ -99,7 +100,7 @@ export function clearLegacyUiPrefs(): void {
 
 export function hasCachedUiPrefs(): boolean {
   try {
-    return localStorage.getItem(CACHE_KEY) !== null;
+    return localStorage.getItem(CACHE_KEY) !== null && localStorage.getItem(UNSYNCED_KEY) === null;
   } catch {
     return false;
   }
@@ -114,13 +115,38 @@ function load(): UiPrefs {
 let current: UiPrefs = load();
 // Last values the server is known to hold; a refused write falls back to these.
 let confirmed: UiPrefs = current;
+let serverSynced = hasCachedUiPrefs();
+let prefsHydrated = IS_DEMO || serverSynced;
+let localVersion = 0;
+const keyWriteVersion: Partial<Record<UiPrefKey, number>> = {};
 let pending: Partial<UiPrefs> = {};
 let inFlight: Partial<UiPrefs> = {};
 let draining: Promise<boolean> | null = null;
 const listeners = new Set<() => void>();
+type PutSuccessListener = (confirmedPrefs: UiPrefs, batch: Partial<UiPrefs>) => void;
+const putSuccessListeners = new Set<PutSuccessListener>();
 
 export function getUiPrefs(): UiPrefs {
   return current;
+}
+
+export function getUiPrefsWriteVersion(key?: UiPrefKey): number {
+  return key ? (keyWriteVersion[key] ?? 0) : localVersion;
+}
+
+export function isUiPrefsHydrated(): boolean {
+  return prefsHydrated;
+}
+
+export function markUiPrefsHydrated(): void {
+  if (prefsHydrated) return;
+  prefsHydrated = true;
+  emit();
+}
+
+export function onUiPrefsPutSuccess(listener: PutSuccessListener): () => void {
+  putSuccessListeners.add(listener);
+  return () => { putSuccessListeners.delete(listener); };
 }
 
 function emit(): void {
@@ -130,6 +156,11 @@ function emit(): void {
 function persist(): void {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(current));
+    if (serverSynced || IS_DEMO) {
+      localStorage.removeItem(UNSYNCED_KEY);
+    } else {
+      localStorage.setItem(UNSYNCED_KEY, '1');
+    }
   } catch {
     // Storage may be unavailable; the in-memory value still applies.
   }
@@ -153,6 +184,7 @@ function drain(): Promise<boolean> {
       try {
         await putUiPreferences(batch);
         confirmed = { ...confirmed, ...batch };
+        putSuccessListeners.forEach((l) => l(confirmed, batch));
       } catch (err) {
         ok = false;
         // Only a refusal rolls back; a missing route, no session or no network leaves the choice applied locally.
@@ -174,6 +206,8 @@ function drain(): Promise<boolean> {
 
 export function setUiPref<K extends UiPrefKey>(key: K, value: UiPrefs[K]): void {
   if (!SPEC[key].valid(value) || current[key] === value) return;
+  localVersion += 1;
+  keyWriteVersion[key] = localVersion;
   setCurrent({ [key]: value } as Partial<UiPrefs>);
   if (IS_DEMO) return;
   pending = { ...pending, [key]: value };
@@ -186,13 +220,26 @@ export function uploadUiPrefs(changes: Partial<UiPrefs>): Promise<boolean> {
   return drain();
 }
 
-// Takes the values the server holds. Keys with a write queued or in flight keep their local value.
-export function applyServerUiPrefs(server: UiPrefs): void {
-  confirmed = server;
+// Applies server prefs while preserving keys written locally after the fetch started.
+export function applyServerUiPrefs(server: UiPrefs, fetchedAtVersion?: number): void {
+  const nextConfirmed: Record<string, unknown> = { ...confirmed };
   const next: Record<string, unknown> = {};
-  for (const k of KEYS) if (!(k in pending) && !(k in inFlight)) next[k] = server[k];
+  for (const k of KEYS) {
+    const writtenAt = keyWriteVersion[k] ?? 0;
+    const writtenSinceFetch = fetchedAtVersion !== undefined && writtenAt > fetchedAtVersion;
+    if (!writtenSinceFetch) nextConfirmed[k] = server[k];
+    if (!(k in pending) && !(k in inFlight) && !writtenSinceFetch) next[k] = server[k];
+  }
+  confirmed = nextConfirmed as unknown as UiPrefs;
+  const wasSynced = serverSynced;
+  const wasHydrated = prefsHydrated;
+  serverSynced = true;
+  prefsHydrated = true;
   // An unchanged store still writes the cache once, so a first sync leaves one behind.
-  if (KEYS.every((k) => !(k in next) || next[k] === current[k]) && hasCachedUiPrefs()) return;
+  if (KEYS.every((k) => !(k in next) || next[k] === current[k]) && wasSynced && hasCachedUiPrefs()) {
+    if (!wasHydrated) emit();
+    return;
+  }
   setCurrent(next as Partial<UiPrefs>);
 }
 
@@ -207,10 +254,18 @@ export function useUiPref<K extends UiPrefKey>(key: K): [UiPrefs[K], (value: UiP
   return [value, set];
 }
 
+export function useUiPrefsHydrated(): boolean {
+  return useSyncExternalStore(subscribe, () => prefsHydrated, () => prefsHydrated);
+}
+
 // For tests: drop queued writes and reload the store from storage.
 export function reloadUiPrefsFromStorage(): void {
   pending = {};
   inFlight = {};
+  localVersion = 0;
+  for (const k of KEYS) delete keyWriteVersion[k];
+  serverSynced = hasCachedUiPrefs();
+  prefsHydrated = IS_DEMO || serverSynced;
   current = load();
   confirmed = current;
   emit();

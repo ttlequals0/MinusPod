@@ -223,6 +223,8 @@ export function formatElapsed(seconds: number): string {
   return `${s}s`;
 }
 
-export function plural(n: number, word: string, grouped = false): string {
-  return `${grouped ? n.toLocaleString() : n} ${word}${n === 1 ? '' : 's'}`;
+export function plural(n: number, word: string, pluralOrGrouped?: string | boolean, grouped = false): string {
+  const useGrouped = typeof pluralOrGrouped === 'boolean' ? pluralOrGrouped : grouped;
+  const pluralWord = typeof pluralOrGrouped === 'string' ? pluralOrGrouped : `${word}s`;
+  return `${useGrouped ? n.toLocaleString() : n} ${n === 1 ? word : pluralWord}`;
 }

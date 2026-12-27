@@ -1,18 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { getStreamingStreams } from '../../api/streaming';
-import type { StreamRun } from '../../api/streaming';
+import type { StreamRun, StreamState } from '../../api/streaming';
 import { Badge } from '../../components/Badge';
 import { tint } from '../../components/badgeStyles';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import QueryError from '../../components/QueryError';
 import { pageDescription } from '../../components/pageStyles';
-import { rowCard, tableBody, tableCard, tableHead, tableLink, tableRow, td, th } from '../../components/tableStyles';
-import { formatTimestamp, plural } from '../../utils/format';
+import { rowCard, tableBody, tableCard, tableHead, tableLink, tableRow, td, tdNum, th, thRight } from '../../components/tableStyles';
+import { formatDateTime, formatElapsed, formatTimestamp, plural } from '../../utils/format';
 
 type StateView = { label: string; tone: keyof typeof tint };
 
-const STATE_VIEWS: Record<string, StateView> = {
+const STATE_VIEWS: Record<StreamState, StateView> = {
   fetching: { label: 'Starting', tone: 'warning' },
   streaming: { label: 'Streaming', tone: 'warning' },
   waiting: { label: 'Waiting for listener', tone: 'purple' },
@@ -23,7 +23,16 @@ const STATE_VIEWS: Record<string, StateView> = {
   unknown: { label: 'Unknown', tone: 'neutral' },
 };
 
-const stateView = (state: string): StateView => STATE_VIEWS[state] ?? STATE_VIEWS.unknown;
+const ACTIVE_STATES: ReadonlySet<string> = new Set(['fetching', 'streaming', 'waiting']);
+
+function stateView(run: StreamRun): StateView {
+  const base = STATE_VIEWS[run.state as StreamState] ?? STATE_VIEWS.unknown;
+  if (run.followupQueued === false) {
+    if (run.state === 'done') return { ...base, label: 'Finished' };
+    if (run.state === 'paused') return { ...base, label: 'Stopped' };
+  }
+  return base;
+}
 
 function progressText(run: StreamRun): string {
   if (run.outputSeconds == null && run.duration == null) return '-';
@@ -31,7 +40,7 @@ function progressText(run: StreamRun): string {
   return run.duration == null ? done : `${done} of ${formatTimestamp(run.duration)}`;
 }
 
-const adsTime = (run: StreamRun) => (run.adsSeconds == null ? '' : ` (${formatTimestamp(run.adsSeconds)})`);
+const adsTime = (run: StreamRun) => (run.adsSeconds == null || run.adsSeconds <= 0 ? '' : ` (${formatElapsed(run.adsSeconds)})`);
 
 function adsText(run: StreamRun): string {
   return run.adsRemoved == null ? '-' : `${run.adsRemoved}${adsTime(run)}`;
@@ -45,10 +54,15 @@ function cardSummary(run: StreamRun): string {
 }
 
 function StateCell({ run }: { run: StreamRun }) {
-  const view = stateView(run.state);
+  const view = stateView(run);
   return (
     <>
-      <Badge tone={view.tone} wrap>{view.label}</Badge>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge tone={view.tone} wrap>{view.label}</Badge>
+        {run.endedAt && (
+          <span className="text-xs text-muted-foreground whitespace-nowrap">{formatDateTime(run.endedAt)}</span>
+        )}
+      </div>
       {run.error && <p className="mt-1 text-xs text-destructive break-words">{run.error}</p>}
     </>
   );
@@ -58,7 +72,10 @@ export default function StreamingTab() {
   const streams = useQuery({
     queryKey: ['streaming-streams'],
     queryFn: () => getStreamingStreams(),
-    refetchInterval: 3000,
+    refetchInterval: (query) => {
+      const hasActive = query.state.data?.streams.some((r) => ACTIVE_STATES.has(r.state));
+      return hasActive ? 3000 : 15000;
+    },
   });
 
   if (streams.isPending) return <LoadingSpinner size="sm" />;
@@ -69,8 +86,8 @@ export default function StreamingTab() {
   const runs = streams.data.streams;
   if (runs.length === 0) {
     return (
-      <div>
-        <p className={pageDescription}>No streams yet.</p>
+      <div className={`${rowCard} space-y-1 text-center py-8`}>
+        <p className="text-sm text-foreground">No streams yet.</p>
         <p className="text-sm text-muted-foreground">
           Play an unprocessed episode from its feed URL to start one.
         </p>
@@ -90,7 +107,7 @@ export default function StreamingTab() {
   return (
     <div className="space-y-3">
       <p className={pageDescription}>
-        Episodes streaming while they process. A normal run follows unless turned off in Settings.
+        Episodes streaming while they process, newest activity first. A normal run follows unless turned off in Settings.
       </p>
       <div className={`hidden md:block ${tableCard}`}>
         <table className="w-full">
@@ -99,8 +116,8 @@ export default function StreamingTab() {
               <th scope="col" className={th}>Episode</th>
               <th scope="col" className={th}>Feed</th>
               <th scope="col" className={th}>State</th>
-              <th scope="col" className={th}>Progress</th>
-              <th scope="col" className={th}>Ads removed</th>
+              <th scope="col" className={thRight}>Progress</th>
+              <th scope="col" className={thRight}>Ads removed</th>
             </tr>
           </thead>
           <tbody className={tableBody}>
@@ -109,14 +126,14 @@ export default function StreamingTab() {
                 <td className={td}>{episodeLink(run)}</td>
                 <td className={td}>{feedLink(run)}</td>
                 <td className={td}><StateCell run={run} /></td>
-                <td className={`${td} whitespace-nowrap tabular-nums`}>{progressText(run)}</td>
-                <td className={`${td} whitespace-nowrap tabular-nums`}>{adsText(run)}</td>
+                <td className={`${tdNum} whitespace-nowrap`}>{progressText(run)}</td>
+                <td className={`${tdNum} whitespace-nowrap`}>{adsText(run)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="space-y-2 md:hidden" data-testid="stream-cards">
+      <div className="space-y-3 md:hidden" data-testid="stream-cards">
         {runs.map((run) => (
           <div key={`${run.slug}:${run.episodeId}`} className={`${rowCard} space-y-2 text-sm`}>
             <div className="font-medium">{episodeLink(run)}</div>

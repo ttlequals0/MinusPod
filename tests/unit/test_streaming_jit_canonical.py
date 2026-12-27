@@ -8,6 +8,7 @@ import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
+from flask import Response
 from werkzeug.exceptions import RequestedRangeNotSatisfiable
 
 import pytest
@@ -172,12 +173,15 @@ def test_stream_player_initial_open_range_stays_a_full_200():
 
     assert initial.status_code == 200
     assert 'Content-Range' not in initial.headers
+    assert initial.headers.get('Accept-Ranges') == 'bytes'
     assert initial_data == b'0123456789'
     assert bounded.status_code == 206
-    assert bounded.headers['Content-Range'] == 'bytes 0-1/*'
+    assert bounded.headers['Content-Range'] == 'bytes 0-1/10'
+    assert bounded.headers['Content-Length'] == '2'
     assert bounded_data == b'01'
     assert resumed.status_code == 206
-    assert resumed.headers['Content-Range'] == 'bytes 5-*/*'
+    assert resumed.headers['Content-Range'] == 'bytes 5-9/10'
+    assert resumed.headers['Content-Length'] == '5'
     assert resumed_data == b'56789'
 
 
@@ -1240,3 +1244,258 @@ def test_a_waiting_stream_nobody_returns_to_ends_on_the_normal_queue_not_strande
         assert streaming_jit.settle_waiting_streams(db, storage) == 1
     assert _stream_state() == ('paused', 'streamed', None, False)
     assert db.has_open_queue_row(SLUG, EPISODE) and not db.has_open_queue_row(SLUG, EPISODE, lane='stream')
+
+
+def test_reprocess_streaming_rejects_published_episode_with_409_and_resets_stale_on_unprocessed():
+    _unprocessed()
+    created = db.create_api_token('reprocess-stream-test')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        # Episode with processed_file gets 409.
+        db.upsert_episode(SLUG, EPISODE, status='processed', processed_file=f'episodes/{EPISODE}-v1.mp3')
+        with app.test_client() as client:
+            rejected = client.post(
+                f'/api/v1/episodes/{SLUG}/{EPISODE}/reprocess',
+                json={'mode': 'streaming'}, headers=headers)
+        assert rejected.status_code == 409
+
+        # Unpublished episode with stale stream state clears it and creates a fresh stream_runs row on follower queue_only.
+        db.upsert_episode(SLUG, EPISODE, status='discovered', processed_file=None)
+        out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b'stale-preview')
+        seed_stream_run(db, SLUG, EPISODE, 'error', error='old failure')
+        with patch('main_app.processing.start_background_processing', return_value=(False, 'queue_only')):
+            with app.test_client() as client:
+                accepted = client.post(
+                    f'/api/v1/episodes/{SLUG}/{EPISODE}/reprocess',
+                    json={'mode': 'streaming'}, headers=headers)
+        assert accepted.status_code == 202
+        assert not out_path.exists()
+        run = db.get_stream_run(SLUG, EPISODE)
+        assert run is not None and run['state'] == 'fetching' and run['error'] is None
+        assert db.get_queue_row_lane(SLUG, EPISODE) == LANE_STREAM
+    finally:
+        db.revoke_api_token(created['id'])
+
+
+def test_reprocess_streaming_refuses_with_409_while_a_stream_is_in_flight_and_keeps_its_files():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'live-preview')
+    seed_stream_run(db, SLUG, EPISODE, 'waiting')
+    assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
+    created = db.create_api_token('reprocess-stream-inflight')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        with app.test_client() as client:
+            resp = client.post(
+                f'/api/v1/episodes/{SLUG}/{EPISODE}/reprocess',
+                json={'mode': 'streaming'}, headers=headers)
+        assert resp.status_code == 409
+        assert out_path.read_bytes() == b'live-preview'
+        assert db.get_stream_run(SLUG, EPISODE)['state'] == 'waiting'
+    finally:
+        db.revoke_api_token(created['id'])
+
+
+def test_bulk_reprocess_accepts_streamed_episodes():
+    _unprocessed()
+    db.upsert_episode(SLUG, EPISODE, status='streamed')
+    created = db.create_api_token('bulk-streamed-test')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        with app.test_client() as client:
+            resp = client.post(
+                f'/api/v1/feeds/{SLUG}/episodes/bulk',
+                json={'episodeIds': [EPISODE], 'action': 'reprocess'}, headers=headers)
+        assert resp.status_code == 200
+        assert resp.get_json()['queued'] == 1
+    finally:
+        db.revoke_api_token(created['id'])
+
+
+def test_streaming_audio_route_refuses_unfinished_states_and_returns_503_when_holds_full():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'0123456789')
+    created = db.create_api_token('stream-route-guards')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        for bad_state in ('error', 'cancelled'):
+            seed_stream_run(db, SLUG, EPISODE, bad_state)
+            with app.test_client() as client:
+                resp = client.get(f'/api/v1/streaming/{SLUG}/{EPISODE}/audio', headers=headers)
+            assert resp.status_code == 404
+
+        seed_stream_run(db, SLUG, EPISODE, 'done')
+        # Out-of-bounds open range on finished stream returns 416 with total size.
+        with app.test_client() as client:
+            oob = client.get(
+                f'/api/v1/streaming/{SLUG}/{EPISODE}/audio',
+                headers={**headers, 'Range': 'bytes=50-'})
+        assert oob.status_code == 416
+        assert oob.headers['Content-Range'] == 'bytes */10'
+
+        # Full hold cap returns 503 with Retry-After instead of 404.
+        db.set_setting('stream_holds_per_worker', '1')
+        assert streaming_jit.reserve_hold(1)
+        try:
+            with app.test_client() as client:
+                full = client.get(f'/api/v1/streaming/{SLUG}/{EPISODE}/audio', headers=headers)
+        finally:
+            streaming_jit.release_hold()
+        assert full.status_code == 503
+        assert full.headers['Retry-After'] == '5'
+    finally:
+        db.revoke_api_token(created['id'])
+
+
+def test_streaming_audio_route_head_answers_without_taking_a_hold():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'0123456789')
+    seed_stream_run(db, SLUG, EPISODE, 'done')
+    created = db.create_api_token('stream-route-head')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        with patch.object(streaming_jit, 'build_hold_response') as build, \
+                patch.object(streaming_jit, 'reserve_hold') as reserve, \
+                app.test_client() as client:
+            resp = client.head(f'/api/v1/streaming/{SLUG}/{EPISODE}/audio', headers=headers)
+    finally:
+        db.revoke_api_token(created['id'])
+    assert resp.status_code == 200
+    assert resp.headers['Accept-Ranges'] == 'bytes'
+    assert resp.headers['Content-Type'] == 'audio/mpeg'
+    build.assert_not_called()
+    reserve.assert_not_called()
+
+
+def _growing_stream_request(method, range_header, declared_size):
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'0123456789')
+    extra = {} if declared_size is None else {'declared_size': declared_size}
+    seed_stream_run(db, SLUG, EPISODE, 'streaming', **extra)
+    created = db.create_api_token('stream-route-growing')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    if range_header:
+        headers['Range'] = range_header
+    try:
+        with patch.object(streaming_jit, '_reader_can_wait', new=lambda *a, **kw: True), \
+                patch.object(streaming_jit, 'build_hold_response',
+                             return_value=Response(b'x', status=206)) as build, \
+                app.test_client() as client:
+            resp = getattr(client, method)(
+                f'/api/v1/streaming/{SLUG}/{EPISODE}/audio', headers=headers)
+    finally:
+        db.revoke_api_token(created['id'])
+    return resp, build
+
+
+def test_growing_stream_open_range_with_a_declared_size_is_a_206_from_that_byte():
+    resp, build = _growing_stream_request('get', 'bytes=40-', 100)
+    assert resp.status_code == 206
+    build.assert_called_once()
+    kwargs = build.call_args.kwargs
+    assert (kwargs['start'], kwargs['end'], kwargs['status']) == (40, 99, 206)
+    assert kwargs['headers']['Content-Range'] == 'bytes 40-99/100'
+    assert kwargs['headers']['Content-Length'] == '60'
+    assert kwargs['headers']['Accept-Ranges'] == 'bytes'
+
+
+@pytest.mark.parametrize('header', ['bytes=100-', 'bytes=500-'])
+def test_growing_stream_open_range_at_or_past_the_declared_size_is_416(header):
+    resp, build = _growing_stream_request('get', header, 100)
+    assert resp.status_code == 416
+    assert resp.headers['Content-Range'] == 'bytes */100'
+    build.assert_not_called()
+
+
+def test_growing_stream_open_range_without_a_declared_size_stays_a_200_from_zero():
+    resp, build = _growing_stream_request('get', 'bytes=40-', None)
+    kwargs = build.call_args.kwargs
+    assert (kwargs['start'], kwargs['end'], kwargs['status']) == (0, None, 200)
+    assert 'Content-Range' not in kwargs['headers']
+    assert kwargs['headers']['Accept-Ranges'] == 'bytes'
+    assert db.get_stream_run(SLUG, EPISODE).get('declared_size') is None
+
+
+@pytest.mark.parametrize('header', [None, 'bytes=0-'])
+def test_growing_stream_zero_open_range_and_no_range_stay_open_ended_200s(header):
+    resp, build = _growing_stream_request('get', header, 100)
+    kwargs = build.call_args.kwargs
+    assert (kwargs['start'], kwargs['end'], kwargs['status']) == (0, None, 200)
+    assert kwargs['headers'] == {'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store'}
+
+
+def test_growing_stream_head_with_an_open_range_returns_206_headers_without_a_hold():
+    resp, build = _growing_stream_request('head', 'bytes=40-', 100)
+    assert resp.status_code == 206
+    assert resp.headers['Content-Range'] == 'bytes 40-99/100'
+    assert resp.headers['Content-Length'] == '60'
+    build.assert_not_called()
+
+
+def test_stream_admission_block_counts_pending_stream_queue_rows():
+    _unprocessed(slots='1')
+    assert streaming_jit.stream_admission_block(db) is None
+    db.upsert_episode_for_processing(SLUG, OTHER, f'local://{OTHER}', 'Other', lane=LANE_STREAM)
+    assert streaming_jit.stream_admission_block(db) == 'no_slot'
+
+
+def test_local_feed_falls_back_to_original_on_503_and_records_download_on_first_byte():
+    canonical = _kept_paused_preview(produced=64)
+    original = storage.get_original_path(SLUG, EPISODE)
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(b'local-original-audio')
+    db.set_setting('stream_holds_per_worker', '1')
+    assert streaming_jit.reserve_hold(1)
+    try:
+        response, data, _ = _get()
+    finally:
+        streaming_jit.release_hold()
+    assert response.status_code == 200
+    assert data == b'local-original-audio'
+
+    # When hold succeeds, GET records a download once the first byte arrives.
+    set_stream_state(db, SLUG, EPISODE, 'done')
+    with patch('main_app.routes._record_download') as rec_dl:
+        ok, ok_data, _ = _get()
+    assert ok.status_code == 200 and ok_data == canonical
+    rec_dl.assert_called_once_with(SLUG, EPISODE)
+
+
+def test_local_feed_builder_emits_streaming_declared_size_for_eligible_local_feed():
+    from local_feed_builder import build_local_feed_xml
+    _unprocessed()
+    original = storage.get_original_path(SLUG, EPISODE)
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(b'x' * 5000)
+    podcast = db.get_podcast_by_slug(SLUG)
+    episode = db.get_episode(SLUG, EPISODE)
+    expected = streaming_jit.declared_size_from_hints(
+        episode.get('rss_duration'), 5000, streaming_jit.resolved_stream_bitrate(db))
+    xml = build_local_feed_xml(podcast, [episode], storage=storage, db=db)
+    assert f'length="{expected}"' in xml
+
+
+def test_patch_feed_stream_jit_override_triggers_rss_refresh():
+    _unprocessed()
+    created = db.create_api_token('feed-override-refresh')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        with patch('main_app.feeds.refresh_rss_feed') as refresh:
+            with app.test_client() as client:
+                resp = client.patch(
+                    f'/api/v1/feeds/{SLUG}',
+                    json={'streamJitOverride': True}, headers=headers)
+        assert resp.status_code == 200
+        refresh.assert_called_once()
+    finally:
+        db.revoke_api_token(created['id'])

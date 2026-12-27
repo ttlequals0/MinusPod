@@ -34,6 +34,7 @@ from config import (
     WHISPER_BACKEND_API, WHISPER_BACKEND_MLX, WHISPER_BACKEND_PARAKEET, is_keep_like, is_pending_review,
     resolve_whisper_device,
 )
+from database.error_text import redact_error
 from database.settings import registry_bool, registry_current_value, registry_default
 from podping_listener import (
     get_node_health_summary, DEGRADED_SETTING, DEGRADED_SINCE_SETTING,
@@ -480,14 +481,14 @@ def get_queue_status():
     state = request.args.get('state')
     if state is not None and state not in _QUEUE_STATES:
         return error_response(f"state must be one of {', '.join(_QUEUE_STATES)}", 400)
-    offset, err = _queue_int_arg('offset', 0, 0)
-    if err:
-        return error_response(err, 400)
-    limit, err = _queue_int_arg('limit', _QUEUE_LIST_DEFAULT_LIMIT, 1, _QUEUE_LIST_MAX_LIMIT)
-    if err:
-        return error_response(err, 400)
 
     if state:
+        offset, err = _queue_int_arg('offset', 0, 0)
+        if err:
+            return error_response(err, 400)
+        limit, err = _queue_int_arg('limit', _QUEUE_LIST_DEFAULT_LIMIT, 1, _QUEUE_LIST_MAX_LIMIT)
+        if err:
+            return error_response(err, 400)
         queue_stats = db.get_queue_counts()
         rows, items_total = db.list_queue_rows(state, offset=offset, limit=limit)
     else:
@@ -506,7 +507,9 @@ def get_queue_status():
             'lane': resolve_admission_lane(item['podcast_slug'], item['episode_id'], queue_row=item),
         }
         if state:
-            entry.update(attempts=item['attempts'], errorMessage=item['error_message'],
+            err_msg = item['error_message']
+            entry.update(attempts=item['attempts'],
+                         errorMessage=redact_error(err_msg) if err_msg is not None else None,
                          updatedAt=item['updated_at'])
         items.append(entry)
 

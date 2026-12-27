@@ -1,27 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getChangelog, getHealth, getSettings } from '../api/settings';
-import { useUiPref } from '../utils/uiPrefs';
+import { useUiPref, useUiPrefsHydrated } from '../utils/uiPrefs';
 
 /** Opens the changelog once per browser after the app version changes, or on its first load. */
 export function useWhatsNew(enabled: boolean) {
+  const hydrated = useUiPrefsHydrated();
+  const ready = enabled && hydrated;
   const [seen, setSeen] = useUiPref('whatsNewSeenVersion');
   const [closed, setClosed] = useState(false);
   const health = useQuery({
     queryKey: ['health'],
     queryFn: getHealth,
-    enabled,
+    enabled: ready,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
   const current = health.data?.version;
   const upgraded = !!current && seen !== current;
-  const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: enabled && upgraded });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: ready && upgraded });
   const optedIn = settings.data ? settings.data.whatsNewOnUpgrade?.value !== false : undefined;
   const changelog = useQuery({
     queryKey: ['changelog', seen],
     queryFn: () => getChangelog(seen ? { since: seen } : { limit: 1 }),
-    enabled: enabled && upgraded && optedIn === true,
+    enabled: ready && upgraded && optedIn === true,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
@@ -31,9 +33,9 @@ export function useWhatsNew(enabled: boolean) {
   const stale = !!changelog.data && !seen && sections?.[0]?.version !== current;
 
   useEffect(() => {
-    if (!enabled || !current) return;
+    if (!ready || !current) return;
     if (optedIn === false || nothingNew || stale) setSeen(current);
-  }, [enabled, current, optedIn, nothingNew, stale, setSeen]);
+  }, [ready, current, optedIn, nothingNew, stale, setSeen]);
 
   const close = useCallback(() => {
     if (current) setSeen(current);
@@ -41,7 +43,7 @@ export function useWhatsNew(enabled: boolean) {
   }, [current, setSeen]);
 
   return {
-    open: enabled && upgraded && optedIn === true && !closed && !stale && !nothingNew,
+    open: ready && upgraded && optedIn === true && !closed && !stale && !nothingNew,
     current: current ?? '',
     sections,
     close,
