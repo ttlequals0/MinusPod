@@ -10,6 +10,8 @@
 - [Saving and updates](#saving-and-updates)
 - [Install as an app](#install-as-an-app)
 - [Dashboard views](#dashboard-views)
+- [Streaming](#streaming)
+- [Preferences across browsers](#preferences-across-browsers)
 - [Episode rating](#episode-rating)
 - [Episode actions and job state](#episode-actions-and-job-state)
 - [Feed Display Title](#feed-display-title)
@@ -116,6 +118,7 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - <a id="culvert"></a>Culvert (feed relay) (Settings > Data and security; Beta; Default: off): the **Use Culvert** switch, the connection state, the relay server, and **Reset address** and **Rotate secret**. While it is on, each feed's copy button offers local and remote addresses. See [Culvert](culvert.md)
 - <a id="database-stats"></a>Database stats (Settings > Data and security): SQLite journal mode, busy timeout, database and WAL sizes, free pages, slow statements, long transactions and longest commit. The section also has a **Run passive checkpoint** button. Counters cover the responding worker process and reset when it restarts. See [Deployment > SQLite diagnostics](DEPLOYMENT.md#sqlite-diagnostics)
 - <a id="reset-all-episodes"></a>Reset all episodes (Settings > Data and security > Data management): the deleted files cannot be recovered. It applies to every processed, failed or permanently failed episode that has a processed file. It deletes the processed audio, the retained pre-cut original, waveform data, chapter images and the saved transcript, ad markers and chapters. The episode goes back to discovered with its ad counts zeroed. Episode rows, feeds, processing history, patterns, sponsors and settings are kept, and a podcast app request (where just-in-time processing is allowed) or Reprocess processes the episode again. Retention windows are ignored. Local feeds and feeds set to Archive are skipped. Limited to once per hour. The per-feed retention help calls it Clear all processed audio. API: `POST /api/v1/system/cleanup`
+- Clear listening progress (Settings > Data and security > Data management): clears all stored playback positions, Up next items, statistics and synced app data. Connected apps learn of this on their next sync. API: `DELETE /api/v1/listening`. See [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 - <a id="diagnostic-export"></a>Troubleshooting (Settings > Data and security > Troubleshooting): a Configuration export card (redacted settings and feed configuration as JSON). The section also has a Diagnostic export card covering the last 1, 6 or 24 hours. The diagnostic export holds event times and source locations plus, for warnings and errors, the message template and exception type; logged values are left out of those events. The events list only failed or slow API requests (with route template, method, status and duration), while a per-route summary counts all of them. It holds a system summary (version, operating system, runtime, transcription backend), a setup summary of on/off flags with no URLs or keys, and the processing runs in the window with status, timings and ad counts but no feed or episode names. It also lists episodes rated in the window (up to 500) with slug, episode id, title, rating, rating time, marker counts and any free-text notes you wrote. See [API and Webhooks](api-and-webhooks.md)
 - Offline queue (Queue > Queue Control): hold episodes while a self-hosted LLM or Whisper endpoint is down. See [Configuration > Offline Queue](configuration.md#offline-queue)
 - Whisper pool (Settings > Transcription): process several episodes at once on a remote Whisper backend. See [Configuration > Whisper Pool](configuration.md#whisper-pool)
@@ -223,6 +226,23 @@ A completed episode plays in a built-in player instead of the browser's native c
 - Below it: skip back 15 seconds, play and pause, skip forward 30 seconds, and a speed button that cycles 1x, 1.25x, 1.5x, 1.75x, 2x and 0.8x. The speed is remembered per browser.
 - With focus on the player, Space plays or pauses, Left Arrow skips back 15 seconds and Right Arrow skips forward 30 seconds.
 - The episode description and chapter notes sit under the player, collapsed with a Show more button when long.
+- Playback resumes from the position saved for the episode, which any device that uses [listening progress](api-and-webhooks.md#listening-progress) can have written. The player saves the position every 30 seconds while playing, on pause and on leaving the page, and marks the episode played at the end. An episode within 30 seconds of its end starts from the beginning.
+- A completed episode shows a **Played** badge.
+- When playback resumes from synced progress or an earlier cut, a notice gives the resume time and a **Start over** button that returns to the start.
+
+### Streaming
+
+With streaming on, a podcast app that requests an unprocessed episode gets cut audio as it becomes ready instead of an HTTP 503. The settings and limits are in [Configuration > Streaming JIT](configuration.md#streaming-jit).
+
+- Settings > Streaming has the **Stream unprocessed episodes** switch, **Full process after a stream**, **Concurrent streams**, **Listeners per worker**, **Stream bitrate**, **First chunk length** and **Chunk length**. Another switch, **Show the stream player on the episode page**, shows or hides the stream player there.
+- Feed Settings > **Streaming** overrides the switch for one feed (inherit, on or off). The **Full process after a stream** override in the same panel sets whether a normal run follows a finished stream for that feed.
+- A streamed episode has the status **Streamed** until a normal run finishes. Its page lists the ads found so far in a provisional **Detected ads** card, and corrections open after the full run.
+- The Queue page has a **Streaming** tab, and a **Stream** tag marks stream runs in the processing list.
+- History marks stream runs and leaves them out of the averages.
+
+### Preferences across browsers
+
+Theme, playback speed, transcript view, dashboard layout and dismissed notices are stored on the server, so they follow you to another browser. Choices already saved in a browser are uploaded once if the server has none. **Use full width beside a side cutout** stays on the device. API: `GET` and `PUT /api/v1/settings/preferences`. See [API & Webhooks](api-and-webhooks.md#api).
 
 ### Episode rating
 

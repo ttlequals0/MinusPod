@@ -15,6 +15,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 - [J](#j)
 - [K](#k)
 - [L](#l)
+- [M](#m)
 - [N](#n)
 - [O](#o)
 - [P](#p)
@@ -207,7 +208,11 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## L
 
+**Library ID** - The `libraryId` the listening sync route returns. It changes when all listening data is cleared with `DELETE /api/v1/listening`, so a client can tell the server no longer holds what it sent. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+
 **Light lane** - The admission lane for pass-through runs and standalone recuts, which need no transcription or AI call. It runs one job at a time and never waits behind, or holds up, a full job. [How It Works > Processing Queue](how-it-works.md#processing-queue)
+
+**Listening sync** - The API route that stores each playback app's position, played mark and Up next list per episode and hands other devices what changed. MinusPod only stores the data and never acts on it. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **LLM fallback** - On a YouTube feed, running the normal LLM pipeline when SponsorBlock has no marks after the last probe. On by default, with a per-feed override. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
@@ -415,6 +420,14 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Staging area** - The per-feed holding folder for a local feed's uploaded archive-import batch, `<data>/import-staging/<slug>/`. Unlike the import directory, MinusPod fully manages it: it is populated by the upload endpoint and cleared out as the import commits. [Local Feeds > Bulk import](local-feeds.md#bulk-import)
 
+**Stream follow-up** - The normal processing run queued after a stream ends, set by **Full process after a stream** (`streamFollowupEnabled`) with a per-feed override. Off keeps the streamed audio as the episode. [Configuration > Streaming JIT](configuration.md#streaming-jit)
+
+**Stream lane** - The admission lane for stream runs. It does not wait for normal processing or its schedule, but pausing processing blocks new streams. Processing and queue rows show it as `lane: stream`. [How It Works > Streaming JIT](how-it-works.md#streaming-jit)
+
+**Streamed** - The episode status after a stream ends, until a normal run finishes. Its page lists the ads found so far in a provisional Detected ads card. [How It Works > Streaming JIT](how-it-works.md#streaming-jit)
+
+**Streaming** - Also called Streaming JIT. With **Stream unprocessed episodes** on, a request for an unprocessed episode gets cut audio as it becomes ready instead of an HTTP 503. Off by default; each feed can override it with `streamJitOverride`. [Configuration > Streaming JIT](configuration.md#streaming-jit)
+
 **Subscriber feed / subscriber key** - A credential scoped to one podcast, labelled for a person or device and revocable on its own. It is a 16-character key ID, a dot and a 64-character secret. Download history labels each row with the key that fetched it, and revoking one leaves the global key and other subscribers working. [Security > Authenticated feeds](security-and-storage.md#authenticated-feeds-optional)
 
 **System One** - A structured question protocol used by the native TypeSafe and System One-compatible providers. It supports detection, verification and ad categorization; the reviewer needs an LLM provider as of 2.103.1. Profiles are independent for each credential slot and provider type. [System One](system-one.md)
@@ -433,6 +446,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Title blacklist** - A per-feed list of case-insensitive glob patterns (e.g. `Bonus Episode *`) that skip processing for matching episode titles. A per-feed choice serves a skipped episode unmodified or hides it from the feed. Manual reprocess overrides it. [Configuration > Title blacklist](configuration.md#title-blacklist)
 
+**Tombstone** - A deletion kept in the listening sync data with `deleted: true`, so other devices learn of it on their next sync. Clearing listening progress writes them. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+
 **Top sponsors matched (AdSieve)** - The Stats list of the five sponsors AdSieve patterns matched most, from the log of cut ads. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
 **Transcription fallback** - A YouTube setting that lets the configured transcription backend run for videos with no captions. Off by default, so such videos are cut from SponsorBlock marks only, or wait for marks. A global setting plus a per-feed override. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
@@ -446,6 +461,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Transcription helper** - The separate process, `python -m transcribe_helper`, that holds the local transcription model and decodes. It exits when the idle model unloads. [Transcription > The transcription helper process](transcription.md#the-transcription-helper-process)
 
 ## U
+
+**Up next** - The queue of episodes a playback app stores on the server through listening sync. The newest whole-list change wins. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **Upvote (AdSieve)** - The vote that says an AdSieve pattern works. Confirming an ad match that came from an AdSieve pattern sends one, and so does a thumbs up on an episode that confirms it. A duplicate submission counts as one. Needs Receive and contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
 
