@@ -2,6 +2,7 @@
 import logging
 import os
 import pkgutil
+import re
 import sys
 import tempfile
 import shutil
@@ -26,6 +27,31 @@ from tests.network_guard import (  # noqa: F401  (autouse fixtures and session h
     _no_real_network, _offline_ssrf_resolution, _unreachable_default_adsieve_url,
     pytest_sessionfinish, pytest_terminal_summary, pytest_testnodedown,
 )
+
+
+_REPO_TEXT_RE = re.compile(
+    r"docs/|\.md['\"]|README|CHANGELOG|openapi\.yaml|frontend/|design-guide|admin-dashboard"
+    r"|Dockerfile|\.github|entrypoint|\.dockerignore|static/ui|repo_text"
+)
+_repo_text_cache = {}
+
+
+def references_repo_text(source):
+    """True when the module source mentions repo files outside src that a docs or UI change can break."""
+    return bool(_REPO_TEXT_RE.search(source))
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        path = str(item.fspath)
+        if path not in _repo_text_cache:
+            try:
+                with open(path, encoding='utf-8') as f:
+                    _repo_text_cache[path] = references_repo_text(f.read())
+            except OSError:
+                _repo_text_cache[path] = True
+        if _repo_text_cache[path]:
+            item.add_marker(pytest.mark.repo_text)
 
 
 _GUNICORN_LOGGERS = ('gunicorn.error', 'gunicorn.access')

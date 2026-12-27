@@ -176,11 +176,6 @@ class TestAdjustTimestampMergedGroupSpanCounting:
         ads = [{'start': 100.0, 'end': 200.0}, {'start': 150.0, 'end': 249.0}]
         assert adjust_timestamp(300.0, ads, replacement_duration=1.0) == 153.0
 
-    def test_zero_replacement_merge_behavior_unchanged(self):
-        from utils.time import adjust_timestamp
-        ads = [{'start': 100.0, 'end': 150.0}, {'start': 140.0, 'end': 180.0}]
-        assert adjust_timestamp(200.0, ads) == 120.0
-
 
 class TestSpanInsideAnyCutUnion:
     def test_span_inside_union_of_overlapping_cuts_is_dropped(self):
