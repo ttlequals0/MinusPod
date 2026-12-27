@@ -900,3 +900,21 @@ def test_statistics_duplicates_of_a_new_day_count_once(db, monkeypatch):
     monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
     sync(db, statistics=stats(0, day(listened=1), day(listened=5)))
     assert plain_row_count(db, 'listening_statistics') == 1
+
+
+@pytest.mark.parametrize('body', [
+    {'deviceId': '\ud800'},
+    {'progress': [item(0, slug='\ud800')]},
+    {'progress': [item(0, episodeId='a\udfff')]},
+    {'upNext': {'changedAt': NOW, 'items': [{**ep(), 'slug': '\ud800'}]}},
+    {'statistics': {'days': [day(slug='\ud800')]}},
+    {'items': {'items': [shared(ident='\ud800')]}},
+])
+def test_text_that_cannot_be_stored_is_rejected(body):
+    with pytest.raises(ValueError, match='valid characters'):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, **body})
+
+
+def test_an_emoji_in_an_item_id_is_stored(db):
+    sync(db, 'device-a', items={'items': [shared(ident='mix \U0001F3A7', value=1)]})
+    assert sync(db, 'device-b', items={})['items']['items'][0]['id'] == 'mix \U0001F3A7'

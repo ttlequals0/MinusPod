@@ -34,9 +34,10 @@ def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _text(value, what: str) -> str:
-    if not isinstance(value, str) or not 1 <= len(value) <= MAX_REF_CHARS:
-        raise ValueError(f'{what} must be a string of 1 to {MAX_REF_CHARS} characters')
+def _text(value, what: str, limit: int = MAX_REF_CHARS) -> str:
+    # JSON can carry half of a surrogate pair, which SQLite cannot store.
+    if not isinstance(value, str) or not 1 <= len(value) <= limit or any('\ud800' <= c <= '\udfff' for c in value):
+        raise ValueError(f'{what} must be a string of 1 to {limit} valid characters')
     return value
 
 
@@ -47,9 +48,7 @@ def _time(value, what: str) -> int:
 
 
 def validate_device_id(value) -> str:
-    if not isinstance(value, str) or not 1 <= len(value) <= MAX_DEVICE_ID_CHARS:
-        raise ValueError(f'deviceId must be a string of 1 to {MAX_DEVICE_ID_CHARS} characters')
-    return value
+    return _text(value, 'deviceId', MAX_DEVICE_ID_CHARS)
 
 
 def _episode_ref(item) -> dict:
@@ -133,9 +132,7 @@ def validate_shared_item(item) -> dict:
     kind = item.get('kind')
     if not isinstance(kind, str) or not _KIND.fullmatch(kind):
         raise ValueError('kind must be 1 to 64 characters of a-z, 0-9, _ and -')
-    item_id = item.get('id')
-    if not isinstance(item_id, str) or not 1 <= len(item_id) <= MAX_SHARED_ID_CHARS:
-        raise ValueError(f'id must be a string of 1 to {MAX_SHARED_ID_CHARS} characters')
+    item_id = _text(item.get('id'), 'id', MAX_SHARED_ID_CHARS)
     if 'value' not in item:
         raise ValueError('value is required; null deletes the item')
     value = item['value']
