@@ -387,7 +387,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             reason = f"Provider admission denied for {detection_provider}: {grant['reason']}"
             audio_logger.warning(f"[{slug}:{episode_id}] {reason}")
             out_path, _ = streaming_jit.stream_paths(storage, slug, episode_id)
-            streaming_jit._conclude_stream(db, slug, episode_id, out_path, 'error', error=reason)
+            streaming_jit._conclude_stream(db, slug, episode_id, out_path, 'error', error=reason, count_failure=False)
             streaming_jit._drop_stream_files(storage, slug, episode_id)
             streaming_jit._record_stream_history(
                 db, slug, episode_id, podcast_name, episode_title,

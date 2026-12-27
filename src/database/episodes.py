@@ -2358,10 +2358,13 @@ class EpisodeMixin:
             f"DELETE FROM stream_runs WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params
         )
-        conn.execute(
-            f"DELETE FROM listening_progress WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
-            params
-        )
+        live = conn.execute(
+            "SELECT podcast_id, episode_id, changed_at FROM listening_progress "  # noqa: S608
+            f"WHERE deleted = 0 AND podcast_id = ? AND episode_id IN ({placeholders})", params).fetchall()
+        now = now_ms()
+        self.listening_apply_many(conn, [
+            {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
+             'changed_at': max(now, r['changed_at'] + 1), 'deleted': True} for r in live])
         removed_up_next = conn.execute(
             f"DELETE FROM listening_up_next WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params

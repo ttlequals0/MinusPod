@@ -1278,6 +1278,27 @@ def test_reprocess_streaming_rejects_published_episode_with_409_and_resets_stale
         db.revoke_api_token(created['id'])
 
 
+def test_reprocess_streaming_refuses_with_409_while_a_stream_is_in_flight_and_keeps_its_files():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'live-preview')
+    seed_stream_run(db, SLUG, EPISODE, 'waiting')
+    assert ProcessingQueue().acquire(SLUG, EPISODE, lane=LANE_STREAM)
+    created = db.create_api_token('reprocess-stream-inflight')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        with app.test_client() as client:
+            resp = client.post(
+                f'/api/v1/episodes/{SLUG}/{EPISODE}/reprocess',
+                json={'mode': 'streaming'}, headers=headers)
+        assert resp.status_code == 409
+        assert out_path.read_bytes() == b'live-preview'
+        assert db.get_stream_run(SLUG, EPISODE)['state'] == 'waiting'
+    finally:
+        db.revoke_api_token(created['id'])
+
+
 def test_bulk_reprocess_accepts_streamed_episodes():
     _unprocessed()
     db.upsert_episode(SLUG, EPISODE, status='streamed')
@@ -1329,6 +1350,28 @@ def test_streaming_audio_route_refuses_unfinished_states_and_returns_503_when_ho
         assert full.headers['Retry-After'] == '5'
     finally:
         db.revoke_api_token(created['id'])
+
+
+def test_streaming_audio_route_head_answers_without_taking_a_hold():
+    _unprocessed()
+    out_path, _ = streaming_jit.stream_paths(storage, SLUG, EPISODE)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b'0123456789')
+    seed_stream_run(db, SLUG, EPISODE, 'done')
+    created = db.create_api_token('stream-route-head')
+    headers = {'Authorization': f"Bearer {created['token']}"}
+    try:
+        with patch.object(streaming_jit, 'build_hold_response') as build, \
+                patch.object(streaming_jit, 'reserve_hold') as reserve, \
+                app.test_client() as client:
+            resp = client.head(f'/api/v1/streaming/{SLUG}/{EPISODE}/audio', headers=headers)
+    finally:
+        db.revoke_api_token(created['id'])
+    assert resp.status_code == 200
+    assert resp.headers['Accept-Ranges'] == 'bytes'
+    assert resp.headers['Content-Type'] == 'audio/mpeg'
+    build.assert_not_called()
+    reserve.assert_not_called()
 
 
 def test_stream_admission_block_counts_pending_stream_queue_rows():

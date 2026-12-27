@@ -169,4 +169,38 @@ describe('StreamingSettingsSection', () => {
     expect(onFieldIssue).toHaveBeenCalledWith('streamSlots', expect.any(Function));
     expect(onFieldIssue).toHaveBeenCalledWith('streamChunkSeconds', expect.any(Function));
   });
+
+  it('stops blocking on a disabled field once concurrent streams is 0', () => {
+    const onFieldIssue = vi.fn();
+    const { rerender } = renderCard({ streamSlots: 1, onFieldIssue });
+    fireEvent.change(screen.getByLabelText('First chunk length (seconds)'), { target: { value: '700' } });
+    const noop = () => {};
+    const withSlots = (streamSlots: number) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StreamingSettingsSection
+          streamJitEnabled
+          onStreamJitEnabledChange={noop}
+          streamFollowupEnabled
+          onStreamFollowupEnabledChange={noop}
+          streamFirstChunkSeconds={700}
+          onStreamFirstChunkSecondsChange={noop}
+          streamBitrate="auto"
+          onStreamBitrateChange={noop}
+          streamChunkSeconds={60}
+          onStreamChunkSecondsChange={noop}
+          streamSlots={streamSlots}
+          onStreamSlotsChange={noop}
+          streamHoldsPerWorker={4}
+          onStreamHoldsPerWorkerChange={noop}
+          episodeStreamPlayerEnabled={false}
+          onEpisodeStreamPlayerEnabledChange={noop}
+          onFieldIssue={onFieldIssue}
+        />
+      </QueryClientProvider>
+    );
+    rerender(withSlots(1));
+    expect(onFieldIssue).toHaveBeenLastCalledWith('streamFirstChunkSeconds', expect.any(Function));
+    rerender(withSlots(0));
+    expect(onFieldIssue).toHaveBeenLastCalledWith('streamFirstChunkSeconds', null);
+  });
 });

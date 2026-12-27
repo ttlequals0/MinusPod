@@ -300,6 +300,20 @@ describe('useListeningProgress', () => {
     expect(latest).toMatchObject({ resumedAt: 0, stale: false, played: true });
   });
 
+  it('leaves a scrubbed playhead alone when another device marks the episode played', async () => {
+    const audio = makeAudio();
+    let latest: ReturnType<typeof useListeningProgress> | null = null;
+    const { rerender } = render(<Harness audio={audio} stored={null} onState={(s) => { latest = s; }} />);
+    await flush();
+    time = 45;
+    rerender(
+      <Harness audio={audio} stored={entry({ positionSeconds: 600, played: true, changedAt: 20 })} onState={(s) => { latest = s; }} />,
+    );
+    await flush();
+    expect(time).toBe(45);
+    expect(latest).toMatchObject({ played: true });
+  });
+
   it('does not fire a redundant save on unmount after resetPosition', async () => {
     const audio = makeAudio();
     let latest: ReturnType<typeof useListeningProgress> | null = null;

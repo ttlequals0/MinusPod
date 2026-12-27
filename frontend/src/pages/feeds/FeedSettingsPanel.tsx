@@ -613,6 +613,8 @@ function FeedSettingsPanel({ feed, slug }: Props) {
   const isLocal = feed.feedType === 'local';
   const isOneOffs = isOneOffsFeed(feed);
   const isYouTube = feed.feedType === 'youtube';
+  // Mirrors the server's stream eligibility: only standard and keep_content feeds stream, and never with the LLM off.
+  const streamRowsVisible = !isYouTube && !llmDisabled && (processingMode === 'standard' || processingMode === 'keep_content');
 
   return (
     <div className="mb-6">
@@ -1552,7 +1554,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               >
                 Evens out quiet and loud passages. Intensity stays global.
               </GlobalOverrideRow>
-              {!isYouTube && processingMode !== 'passthrough' && (
+              {streamRowsVisible && (
                 <GlobalOverrideRow
                   label="Streaming"
                   ariaLabel="Streaming"
@@ -1569,7 +1571,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   )}
                 </GlobalOverrideRow>
               )}
-              {!isYouTube && processingMode !== 'passthrough' && (
+              {streamRowsVisible && (
                 <GlobalOverrideRow
                   label="Full process"
                   ariaLabel="Full process after a stream"

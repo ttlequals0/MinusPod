@@ -47,7 +47,7 @@ _STREAM_REFUSALS = {
 
 
 def _check_streaming_preconditions(db, slug, episode_id, episode):
-    """409 unless streaming is on for this unpublished episode, processing runs and a stream slot is free."""
+    """409 unless streaming is on for this unpublished episode, none is in flight, processing runs and a stream slot is free."""
     if (episode or {}).get('processed_file'):
         return error_response(
             'Streaming is only available for unpublished episodes; this episode already has processed audio.', 409)
@@ -55,6 +55,8 @@ def _check_streaming_preconditions(db, slug, episode_id, episode):
         return error_response(
             'Streaming is not available for this episode: it is off, has no stream slots, '
             'or the feed or mode does not support streaming.', 409)
+    if streaming_jit.stream_in_flight(db, slug, episode_id):
+        return error_response('A stream is already running for this episode. Wait for it to finish.', 409)
     block = streaming_jit.stream_admission_block(db)
     return error_response(_STREAM_REFUSALS[block], 409) if block else None
 

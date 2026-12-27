@@ -355,6 +355,33 @@ def test_conclude_stream_error_at_max_retries_marks_permanently_failed_without_n
     assert not db.has_open_queue_row(SLUG, EPISODE)
 
 
+def test_conclude_stream_error_without_count_failure_keeps_retries_and_status():
+    from config import MAX_EPISODE_RETRIES
+    db.upsert_episode(SLUG, EPISODE, retry_count=MAX_EPISODE_RETRIES - 1)
+    out_path = _running(produced=False)
+    streaming_jit._conclude_stream(db, SLUG, EPISODE, out_path, 'error', error='denied', count_failure=False)
+    ep = db.get_episode(SLUG, EPISODE)
+    assert ep['retry_count'] == MAX_EPISODE_RETRIES - 1
+    assert ep['status'] != 'permanently_failed'
+    assert db.get_stream_run(SLUG, EPISODE)['state'] == 'error'
+
+
+def test_provider_admission_denial_does_not_spend_an_episode_retry():
+    from config import MAX_EPISODE_RETRIES
+    from main_app import processing
+    db.set_setting('stream_jit_enabled', 'true')
+    db.upsert_episode(SLUG, EPISODE, retry_count=MAX_EPISODE_RETRIES - 1)
+    seed_stream_run(db, SLUG, EPISODE, 'fetching')
+    with patch.object(processing.db, 'reserve_provider_spend',
+                      return_value={'allowed': False, 'reason': 'daily cap exceeded', 'reservation_id': None}), \
+            patch.object(processing.admission, '_resolve_or_load_route_snapshot', return_value=None), \
+            patch.object(processing.admission, '_assert_route_snapshot_current'):
+        assert processing.process_episode(SLUG, EPISODE, f'local://{EPISODE}', lane=LANE_STREAM) is False
+    ep = db.get_episode(SLUG, EPISODE)
+    assert ep['retry_count'] == MAX_EPISODE_RETRIES - 1
+    assert ep['status'] != 'permanently_failed'
+
+
 @pytest.mark.parametrize('updates', [
     {'skip_ad_detection': 1},
     {'detection_mode': 'cue_only'},

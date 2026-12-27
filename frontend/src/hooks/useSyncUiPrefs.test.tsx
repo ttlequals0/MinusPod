@@ -150,4 +150,27 @@ describe('useSyncUiPrefs', () => {
       preferences: expect.objectContaining({ theme: 'dark' }),
     }));
   });
+
+  it('keeps a local write made during a refetch when the stale response arrives later', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    );
+    localStorage.setItem(CACHE, JSON.stringify(DEFAULT_UI_PREFS));
+    reloadUiPrefsFromStorage();
+    mockGet.mockResolvedValueOnce({ preferences: { ...DEFAULT_UI_PREFS } });
+    renderHook(() => useSyncUiPrefs(true), { wrapper: wrap });
+    await waitFor(() => expect(qc.getQueryData(['ui-preferences'])).toBeDefined());
+    let release!: (v: unknown) => void;
+    mockGet.mockReturnValueOnce(new Promise((r) => { release = r; }));
+    const refetch = qc.refetchQueries({ queryKey: ['ui-preferences'] });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    setUiPref('theme', 'dark');
+    await waitFor(() => expect(mockPut).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    release({ preferences: { ...DEFAULT_UI_PREFS, theme: 'light', playbackRate: 2 } });
+    await refetch;
+    await waitFor(() => expect(getUiPrefs().playbackRate).toBe(2));
+    expect(getUiPrefs().theme).toBe('dark');
+  });
 });

@@ -77,6 +77,7 @@ export function useListeningProgress(
   const storedRef = useRef(stored);
   const startedRef = useRef(false);
   const appliedAtRef = useRef<number | null>(null);
+  const appliedTimeRef = useRef<{ key: string; at: number } | null>(null);
   const lastSavedRef = useRef<{ position: number; played: boolean } | null>(null);
   const saveSeqRef = useRef(0);
   const key = slug && episodeId ? `${slug}/${episodeId}` : null;
@@ -101,11 +102,16 @@ export function useListeningProgress(
         const at = resumePosition(entry, Number.isFinite(audio.duration) ? audio.duration : 0);
         if (at > 0 && audio.currentTime <= MOVED_SECONDS) {
           audio.currentTime = at;
+          appliedTimeRef.current = { key, at };
           setState({ key, resumedAt: at, stale: Boolean(entry?.stale), played: false });
           return;
         }
-        if (entry?.played || at === 0) {
+        // A playhead this hook placed is not a user scrub.
+        const untouched = audio.currentTime <= MOVED_SECONDS
+          || (appliedTimeRef.current?.key === key && Math.abs(audio.currentTime - appliedTimeRef.current.at) < 0.5);
+        if ((entry?.played || at === 0) && untouched) {
           audio.currentTime = 0;
+          appliedTimeRef.current = null;
           setState({ key, resumedAt: 0, stale: false, played: Boolean(entry?.played) });
           return;
         }
@@ -141,6 +147,7 @@ export function useListeningProgress(
       const at = resumePosition(entry, Number.isFinite(audio.duration) ? audio.duration : 0);
       if (at > 0) {
         audio.currentTime = at;
+        appliedTimeRef.current = { key, at };
         setState({ key, resumedAt: at, stale: Boolean(entry?.stale), played: false });
       } else {
         setState({ key, resumedAt: 0, stale: false, played: Boolean(entry?.played) });

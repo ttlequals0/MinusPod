@@ -976,7 +976,7 @@ def test_identical_ties_do_not_burn_sequence_numbers(db):
     assert first['cursor'] == seq_after_first
 
 
-def test_delete_episode_rows_cleans_listening_progress_and_up_next(db):
+def test_delete_episode_rows_tombstones_listening_progress_and_clears_up_next(db):
     class _NoopStorage:
         def cleanup_episode_files(self, *_args):
             pass
@@ -989,6 +989,8 @@ def test_delete_episode_rows_cleans_listening_progress_and_up_next(db):
     before_state = db.listening_up_next_state(db.get_connection())
     db.delete_episode_rows(target['slug'], [target['episodeId']], _NoopStorage())
     assert db.get_listening_progress(target['slug'], target['episodeId']) is None
+    pulled = sync(db, device='device-b', since=0)['progress']
+    assert [(e['slug'], e['episodeId'], e['deleted']) for e in pulled] == [(target['slug'], target['episodeId'], True)]
     assert db.get_listening_up_next()['items'] == []
     after_state = db.listening_up_next_state(db.get_connection())
     assert after_state['changedAt'] > before_state['changedAt']

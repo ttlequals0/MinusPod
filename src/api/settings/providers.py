@@ -10,7 +10,7 @@ from api import (
 )
 from config import (
     OPENROUTER_ROUTER_ALIASES,
-    PROVIDER_OLLAMA, PROVIDER_OPENROUTER, PROVIDER_SYSTEMONE_COMPATIBLE,
+    PROVIDER_OLLAMA, PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OPENROUTER, PROVIDER_SYSTEMONE_COMPATIBLE,
     SYSTEMONE_PROVIDERS, PROVIDERS_NON_ANTHROPIC, DEFAULT_OPENAI_BASE_URL,
 )
 from ad_detector import AdDetector
@@ -359,8 +359,7 @@ def _failover_slot_base_url(provider: str) -> str | None:
 
 def _preview_client_kwargs(db, slot: str, provider_override: str) -> dict:
     """Block saved secrets when previewing another provider or an unconfigured default URL."""
-    needs_url = (provider_override in PROVIDERS_NON_ANTHROPIC
-                 or provider_override == PROVIDER_SYSTEMONE_COMPATIBLE)
+    needs_url = provider_override in (PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA, PROVIDER_SYSTEMONE_COMPATIBLE)
     if slot == SLOT_SECONDARY:
         saved_provider = db.get_setting('secondary_provider') or ''
         configured_url = db.get_customized_setting('secondary_provider_base_url') or ''
@@ -374,15 +373,15 @@ def _preview_client_kwargs(db, slot: str, provider_override: str) -> dict:
         if not allow_key and db.get_setting('failover_llm_api_key'):
             return {'api_key_override': ''}
         return {}
-    if provider_override in PROVIDERS_NON_ANTHROPIC:
+    if provider_override == PROVIDER_SYSTEMONE_COMPATIBLE:
+        configured_url = db.get_customized_setting('systemone_base_url') or os.environ.get('SYSTEMONE_BASE_URL', '')
+        if not configured_url and get_effective_systemone_api_key(provider_override):
+            return {'api_key_override': ''}
+    elif provider_override in (PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA):
         configured_url = db.get_customized_setting('openai_base_url') or os.environ.get('OPENAI_BASE_URL', '')
         has_key = (get_effective_ollama_api_key() if provider_override == PROVIDER_OLLAMA
                    else get_effective_openai_api_key())
         if not configured_url and has_key:
-            return {'api_key_override': ''}
-    elif provider_override == PROVIDER_SYSTEMONE_COMPATIBLE:
-        configured_url = db.get_customized_setting('systemone_base_url') or os.environ.get('SYSTEMONE_BASE_URL', '')
-        if not configured_url and get_effective_systemone_api_key(provider_override):
             return {'api_key_override': ''}
     return {}
 

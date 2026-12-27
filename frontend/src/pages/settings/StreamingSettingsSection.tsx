@@ -106,10 +106,11 @@ function StreamingSettingsSection({
   const holdsInvalid = isOutOfRange(streamHoldsPerWorker, 1, 64);
   const firstChunkInvalid = isOutOfRange(streamFirstChunkSeconds, 0, 600);
   const chunkInvalid = isOutOfRange(streamChunkSeconds, 60, 600);
+  // Fields disabled at 0 slots cannot be fixed, so they must not block Save.
   const slotsBlocked = Boolean(touched.streamSlots) && slotsInvalid;
   const holdsBlocked = Boolean(touched.streamHoldsPerWorker) && holdsInvalid;
-  const firstChunkBlocked = Boolean(touched.streamFirstChunkSeconds) && firstChunkInvalid;
-  const chunkBlocked = Boolean(touched.streamChunkSeconds) && chunkInvalid;
+  const firstChunkBlocked = Boolean(touched.streamFirstChunkSeconds) && firstChunkInvalid && streamingAvailable;
+  const chunkBlocked = Boolean(touched.streamChunkSeconds) && chunkInvalid && streamingAvailable;
   const anyBlocked = slotsBlocked || holdsBlocked || firstChunkBlocked || chunkBlocked;
 
   useEffect(() => {

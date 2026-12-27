@@ -62,7 +62,7 @@ from utils.cron import is_valid_expression
 from utils.safe_http import validate_feed_source_url
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
 from utils.url import SSRFError, ssrf_reject_text, URL_SPACE_OR_CONTROL_RE, reject_url_whitespace
-from utils.time import utc_now_iso
+from utils.time import now_ms, utc_now_iso
 from utils.validation import is_dangerous_slug, is_http_url, is_valid_slug
 from utils.community_tags import server_origin
 from utils.feed_guid import compute_feed_guid
@@ -753,7 +753,9 @@ def _resolve_listening(db, conn, listening):
     resolved = listening_sync.resolve_items(
         db, conn, [entry for _, entry in progress_indexed],
         lambda i, _item, _reason: skipped.append(f'listening.progress[{progress_indexed[i][0]}]'))
-    rows = [listening_sync.progress_row(item, podcast_id, device_id=item['deviceId'], changed_at=item['changedAt'],
+    now = now_ms()
+    clamp = partial(listening_sync.correct_time, offset=0, now_ms=now)  # a stamp past server time would overflow changed_at + 1
+    rows = [listening_sync.progress_row(item, podcast_id, device_id=item['deviceId'], changed_at=clamp(item['changedAt']),
                                         processed_version=item['processedVersion'])
             for item, podcast_id, _ in resolved]
     up_next = listening['upNext']
@@ -763,14 +765,16 @@ def _resolve_listening(db, conn, listening):
     stats_indexed = listening['statistics']
     days, days_rejected = listening_sync.fit_statistics(db, conn, [entry for _, entry in stats_indexed])
     items_indexed = listening['items']
-    items, items_rejected = listening_sync.fit_items(db, conn, [entry for _, entry in items_indexed])
+    items, items_rejected = listening_sync.fit_items(
+        db, conn, [{**entry, 'changedAt': clamp(entry['changedAt'])} for _, entry in items_indexed])
     skipped += ([f'listening.statistics[{stats_indexed[i][0]}]' for i in days_rejected]
                 + [f'listening.items[{items_indexed[i][0]}]' for i in items_rejected])
-    return rows, entries, skipped, days, items
+    up_next_at = None if up_next is None else clamp(up_next['changedAt'])
+    return rows, entries, skipped, days, items, up_next_at
 
 
 def _apply_listening(db, conn, listening):
-    rows, entries, _, days, items = _resolve_listening(db, conn, listening)
+    rows, entries, _, days, items, up_next_at = _resolve_listening(db, conn, listening)
     db.listening_apply_many(conn, rows)
     db.listening_apply_statistics(conn, days)
     db.listening_apply_items(conn, items, planned=True)
@@ -778,7 +782,7 @@ def _apply_listening(db, conn, listening):
         db.listening_set_library_id(conn, listening['libraryId'])
     if entries is not None and (entries or not listening['upNext']['items']):
         up_next = listening['upNext']
-        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next['changedAt'])
+        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next_at)
 
 
 def _translate_retired_settings(settings):

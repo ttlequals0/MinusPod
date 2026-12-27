@@ -1661,7 +1661,7 @@ class Storage:
         freed = 0
         directory = self._validated_episode_leaf(slug, episode_id, f'{episode_id}-stream.mp3').parent
         candidates = list(directory.glob(f'{episode_id}-stream[.-]*'))
-        part = directory / f'{episode_id}-original.part.mp3'
+        part = self._validated_episode_leaf(slug, episode_id, f'{episode_id}-original.part.mp3')
         if part.exists():
             candidates.append(part)
         for path in candidates:

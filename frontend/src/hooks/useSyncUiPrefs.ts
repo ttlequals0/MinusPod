@@ -53,6 +53,8 @@ export function useSyncUiPrefs(enabled = true): void {
     },
     enabled: active,
     retry: false,
+    // Sharing would swap the queryFn object, losing its WeakMap version entry.
+    structuralSharing: false,
   });
   const [hadCache] = useState(hasCachedUiPrefs);
   const migrationRef = useRef<'idle' | 'running' | 'done'>('idle');

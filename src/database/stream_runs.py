@@ -298,8 +298,9 @@ class StreamRunMixin:
 
     def conclude_stream_run(self, slug: str, episode_id: str, state: str, *, produced: bool,
                             priority: int, queue_normal: bool = True, error: str | None = None,
-                            no_resume: bool = False, ads_removed: int | None = None, ads_seconds: float | None = None) -> None:
-        """A stream ended: the episode becomes streamed (or is restored when nothing was served); its normal run is queued unless ``queue_normal`` is False, which closes its queue row."""
+                            no_resume: bool = False, ads_removed: int | None = None, ads_seconds: float | None = None,
+                            count_failure: bool = True) -> None:
+        """A stream ended: the episode becomes streamed (or is restored when nothing was served); its normal run is queued unless ``queue_normal`` is False, which closes its queue row. ``count_failure`` False keeps an error from counting as an episode retry."""
         with self.transaction(immediate=True) as conn:
             row = conn.execute(
                 "SELECT prior_status FROM stream_runs "  # noqa: S608
@@ -316,7 +317,7 @@ class StreamRunMixin:
                 f"WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?", [*values, slug, episode_id])
             failure = {}
             target_status = EpisodeStatus.STREAMED.value if produced else prior
-            if state == 'error':
+            if state == 'error' and count_failure:
                 self.bump_episode_retry_count_in(conn, slug, episode_id)
                 retry_row = conn.execute(
                     f"SELECT retry_count FROM episodes WHERE podcast_id = {_PODCAST_ID} AND episode_id = ?",  # noqa: S608

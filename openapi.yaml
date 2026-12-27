@@ -9358,7 +9358,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression)' }
         '404': { description: 'Provider without a testable endpoint' }
         '429':
           $ref: '#/components/responses/RateLimited'
@@ -9467,7 +9467,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression)' }
         '429':
           $ref: '#/components/responses/RateLimited'
   /settings/podcast-index/test:

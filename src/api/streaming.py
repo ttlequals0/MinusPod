@@ -80,6 +80,10 @@ def streaming_audio_route(slug: str, episode_id: str):
             return Response('', status=416, headers={'Content-Range': 'bytes */*'})
     headers['Accept-Ranges'] = 'bytes'
     headers['Cache-Control'] = 'no-store'
+    if request.method == 'HEAD':  # a probe must not take a hold slot or register a listener
+        head = Response(status=status, headers=headers, mimetype='audio/mpeg')
+        head.automatically_set_content_length = False
+        return head
     response = streaming_jit.build_hold_response(
         db, storage, slug, episode_id, start=start, end=end,
         status=status, headers=headers)

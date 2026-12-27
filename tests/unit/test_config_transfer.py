@@ -1667,6 +1667,7 @@ def _listening_db(temp_db):
 
 
 def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
+    monkeypatch.setattr(config_transfer, 'now_ms', lambda: 1_800_000_000_100)
     ref = _listening_db(temp_db)
     document = config_transfer.export_config(temp_db, '2.98.2')
     assert document['listening']['progress'][0]['positionSeconds'] == 33.0
@@ -1687,7 +1688,29 @@ def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
     assert temp_db.get_listening_up_next()['items'][0]['episodeId'] == 'a1b2c3d4e5f6'
 
 
+def test_listening_import_clamps_future_stamps_so_clear_still_works(temp_db, monkeypatch):
+    _listening_db(temp_db)
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    top = 9_223_372_036_854_775_807
+    document['listening']['progress'][0]['changedAt'] = top
+    document['listening']['upNext']['changedAt'] = top
+    document['listening']['items'] = [{'kind': 'star', 'id': 'a', 'value': {'n': 1}, 'changedAt': top, 'deviceId': 'phone'}]
+    now = 1_800_000_000_500
+    monkeypatch.setattr(config_transfer, 'now_ms', lambda: now)
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+
+    conn = temp_db.get_connection()
+    assert conn.execute('SELECT MAX(changed_at) FROM listening_progress').fetchone()[0] <= now
+    assert temp_db.listening_up_next_state(conn)['changedAt'] <= now
+    assert conn.execute('SELECT MAX(changed_at) FROM listening_items').fetchone()[0] <= now
+    assert temp_db.listening_clear(now) == 1
+
+
 def test_listening_statistics_items_and_library_id_round_trip(temp_db, monkeypatch):
+    monkeypatch.setattr(config_transfer, 'now_ms', lambda: 1_800_000_000_100)
     _listening_db(temp_db)
     request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000,
                'statistics': {'days': [{'deviceId': 'phone', 'day': '2026-12-25', 'slug': 'example-podcast',

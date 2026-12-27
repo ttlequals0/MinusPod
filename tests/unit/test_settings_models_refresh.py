@@ -121,6 +121,45 @@ class TestModelsPreviewKeyIsolation:
             db.clear_setting('secondary_provider_api_key')
             db.clear_setting('secondary_provider_base_url')
 
+    def test_typesafe_preview_keeps_its_key_without_a_custom_openai_url(self, client, db, monkeypatch):
+        monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
+        db.set_setting('openai_api_key', 'sk-oai-secret', is_default=False)
+        llm_client.clear_settings_cache()
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=typesafe')
+                assert r.status_code == 200
+                assert 'api_key_override' not in make.call_args.kwargs
+        finally:
+            db.clear_setting('openai_api_key')
+            llm_client.clear_settings_cache()
+
+    def test_systemone_compatible_preview_blanks_key_without_configured_url(self, client, db, monkeypatch):
+        monkeypatch.delenv('SYSTEMONE_BASE_URL', raising=False)
+        db.set_setting('systemone_api_key', 'sk-s1-secret', is_default=False)
+        db.clear_setting('systemone_base_url')
+        llm_client.clear_settings_cache()
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=systemone-compatible')
+                assert r.status_code == 200
+                assert make.call_args.kwargs.get('api_key_override') == ''
+        finally:
+            db.clear_setting('systemone_api_key')
+            llm_client.clear_settings_cache()
+
+    def test_secondary_typesafe_preview_keeps_its_key(self, client, db):
+        db.set_setting('secondary_provider', 'typesafe', is_default=False)
+        db.set_setting('secondary_provider_api_key', 'sk-secondary-secret', is_default=False)
+        db.clear_setting('secondary_provider_base_url')
+        try:
+            with patch('api.settings.providers.create_client_for_provider', return_value=None) as make:
+                r = client.get('/api/v1/settings/models?provider=typesafe&slot=secondary')
+                assert r.status_code == 200
+                assert 'api_key_override' not in make.call_args.kwargs
+        finally:
+            db.clear_setting('secondary_provider_api_key')
+
     def test_build_client_honors_empty_api_key_override_for_all_providers(self, db):
         db.set_setting('anthropic_api_key', 'sk-ant-primary', is_default=False)
         db.set_setting('openrouter_api_key', 'sk-or-primary', is_default=False)

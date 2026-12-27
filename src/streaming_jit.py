@@ -23,12 +23,13 @@ import episode_gate
 import llm_client
 import run_context
 from ad_detector.boundaries import effective_resolved_action
+from flask import Response, stream_with_context
 from cancel import STOP_EXCEPTIONS, ProcessingCancelled, _check_cancel
 from transcriber import common, open_audio_stream
 from transcriber.settings import _max_download_mb
 from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, FFPROBE_TIMEOUT, LANE_STREAM,
                     MIN_CUT_CONFIDENCE, PROCESSING_MODE_CUE_ONLY, PROCESSING_MODE_PASSTHROUGH,
-                    PROCESSING_MODE_SKIP_DETECTION, PROVIDER_NONE,
+                    PROCESSING_MODE_SKIP_DETECTION,
                     episode_matches_feed_filters, is_keep_like,
                     STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
                     resolve_ad_detection_exclude_start_seconds,
@@ -117,7 +118,7 @@ _OPEN_RANGE = re.compile(r'bytes=(\d+)-(\d*)$', re.I)
 
 def _llm_is_disabled(db) -> bool:
     stored = db.get_setting('llm_provider')
-    if stored is not None and str(stored).strip().lower() == PROVIDER_NONE:
+    if stored is not None and llm_client.llm_disabled(str(stored).strip().lower()):
         return True
     return llm_client.llm_disabled()
 
@@ -1071,7 +1072,7 @@ def _queue_unresumable_preview(db, storage, slug, episode_id, allowed):
 
 
 def _conclude_stream(db, slug, episode_id, out_path, state, *, error=None, no_resume=False,
-                     ads_removed=None, ads_seconds=None):
+                     ads_removed=None, ads_seconds=None, count_failure=True):
     """The stream ended: mark the episode streamed (or restore it when nothing was served) and queue a normal run.
 
     With the follow-up off, a finished or listener-abandoned stream that produced audio keeps its preview instead.
@@ -1085,7 +1086,8 @@ def _conclude_stream(db, slug, episode_id, out_path, state, *, error=None, no_re
                     and not stream_followup_enabled(db, podcast))
     db.conclude_stream_run(
         slug, episode_id, state, produced=produced, priority=priority, queue_normal=not keep_preview,
-        error=error, no_resume=no_resume, ads_removed=ads_removed, ads_seconds=ads_seconds)
+        error=error, no_resume=no_resume, ads_removed=ads_removed, ads_seconds=ads_seconds,
+        count_failure=count_failure)
     if keep_preview:
         logger.info(f"[{slug}:{episode_id}] Preview kept; no normal run queued")
         if state == 'done':
@@ -1872,8 +1874,6 @@ def build_hold_response(db, storage, slug, episode_id, *, start=0, end=None,
                         status=200, headers=None, relay=False, start_source=None,
                         may_start=None, on_first_byte=None, empty_response=None):
     """Admit a hold, pull the first chunk before committing headers, and close the generator on response close."""
-    from flask import Response, stream_with_context
-
     response_headers = dict(headers or {})
 
     def make_response(release):
