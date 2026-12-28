@@ -968,14 +968,16 @@ class PatternMixin:
             start, end = bounds.get('start'), bounds.get('end')
             if start is None or end is None:
                 continue
-            out.append({
+            item = {
                 'episode_id': row['episode_id'],
                 'podcast_id': row['podcast_id'],
                 'correction_type': row['correction_type'],
                 'start': start,
                 'end': end,
-                'audio_duration': row['audio_duration'],
-            })
+            }
+            if row['audio_duration'] is not None:
+                item['audio_duration'] = row['audio_duration']
+            out.append(item)
         return out
 
     def get_false_positive_corrections(self, podcast_id: int,
