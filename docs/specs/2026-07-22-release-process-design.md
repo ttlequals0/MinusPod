@@ -41,7 +41,7 @@ slowing the edge cadence.
 Per-release additions to the existing flow (scripted as
 `scripts/publish_release.sh <version>`):
 
-- Create annotated git tag `v<version>` on the merge commit and push it.
+- Create an annotated git tag `v<version>` on the merge commit and push it.
 - Create a GitHub Release for the tag, marked pre-release, body taken
   verbatim from that version's CHANGELOG.md section.
 
@@ -57,10 +57,10 @@ Promotion (manual, after soak):
     `docker buildx imagetools create -t ttlequals0/minuspod:stable
     ttlequals0/minuspod:<version>` and the same for `:stable-cpu` from
     `:<version>-cpu`. imagetools preserves the multi-arch manifest, so
-    `cpu-image.yml` needs no changes.
+    `cpu-image.yml` requires no changes.
 
 No backfill of tags between v2.1.9 and now, with one bootstrap
-exception: the current production version gets a retroactive tag and
+exception: the current production version receives a retroactive tag and
 pre-release so it can be promoted as the first stable. Every version
 after that is tagged at ship time.
 
@@ -78,8 +78,8 @@ after that is tagged at ship time.
   changes / Upgrade notes, internal detail dropped, fix-of-a-fix churn
   within the range merged or elided (a bug introduced and fixed inside
   the range disappears entirely).
-- Canonical home of curated notes is the GitHub Release body only. No
-  second checked-in file. The in-app changelog link points at the
+- The canonical home of curated notes is the GitHub Release body only. No
+  second checked-in file. The in-app changelog link points to the
   GitHub releases page.
 
 ## 3. Release-notes curation skill
@@ -88,7 +88,7 @@ Location: `~/.claude/commands/release-notes.md` (user-level, alongside
 the existing build-and-push command; `.claude/` in the repo is
 gitignored). Invoked as `/release-notes <version>` at promotion time.
 
-Steps the skill encodes:
+Steps that the skill encodes:
 
 1. Determine range: previous stable (newest non-prerelease GitHub
    Release) exclusive, to `<version>` inclusive.
@@ -124,7 +124,7 @@ New endpoint in `src/api/system.py`:
 ```
 
 - Proxies `api.github.com/repos/ttlequals0/MinusPod/releases` through
-  the existing safe_http utilities; result cached 6 hours in-process.
+  the existing safe_http utilities; the result is cached for 6 hours in-process.
 - `?refresh=true` bypasses the cache (used by the manual button) with
   its own rate limit so the button cannot hammer GitHub. The 60/hr
   unauthenticated GitHub limit is ample at this cadence.
@@ -136,7 +136,7 @@ New endpoint in `src/api/system.py`:
   version in the same releases feed; if absent, the field is omitted.
 - New persisted settings: `update_check_enabled` (default on),
   `update_channel` (`stable` | `edge`, default `stable`).
-- Daily background check reuses the existing background-loop pattern.
+- The daily background check reuses the existing background-loop pattern.
   On first sighting of a version newer than both the running version
   and a persisted `last_notified_version`, it fires notifications once
   and advances the marker.
@@ -154,23 +154,23 @@ New endpoint in `src/api/system.py`:
 
 ## 6. Frontend
 
-- Settings > System Status: release date next to the version, channel
+- Settings > System Status: release date alongside the version, channel
   dropdown (Stable / Edge), auto-check toggle, "Check for updates"
   button calling `?refresh=true` and showing the result inline, and a
   Changelog link to the GitHub releases page.
 - Banner: when `updateAvailable`, a dismissible banner under the top
   nav ("MinusPod X.Y.Z is available" with a link). Dismissal is stored
-  per-version in localStorage so the banner returns only for the next
+  per version in localStorage so the banner returns only for the next
   release.
 
 ## 7. Testing
 
 - Backend unit tests: updates endpoint with mocked GitHub responses
   (cache behavior, refresh path, prerelease filtering, version
-  comparison, missing-self date), notify-once logic, new webhook/email
+  comparison, missing-self date), notify-once logic, new webhook and email
   event formatting. Existing tests/app_bootstrap.py pattern.
-- Frontend tests: banner render/dismiss, settings controls, check
-  button states. Existing test patterns in frontend suite.
+- Frontend tests: banner render and dismiss, settings controls, check
+  button states. Existing test patterns in the frontend suite.
 - Lint and tsc gates as usual.
 
 ## 8. Rollout and scope split
@@ -179,8 +179,8 @@ Two sub-projects, delivered separately:
 
 1. Process and tooling (no app code): `scripts/publish_release.sh`,
    `scripts/promote_release.sh`, the release-notes skill, CHANGELOG
-   Breaking convention, README/docs section on channels (stable vs
-   latest, which to pick, compose examples with `:stable` /
+   Breaking convention, README and docs section on channels (stable vs
+   latest, which to select, compose examples with `:stable` /
    `:stable-cpu`), first tag, and first stable promotion.
 2. App feature (ships as a normal 2.73.x release): updates endpoint,
    settings, background check, notifications, frontend UX. Closes

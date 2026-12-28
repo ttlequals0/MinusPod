@@ -1,4 +1,4 @@
-# Detection tuning: actionable pass-2 misses, scoped rejections, label hygiene (2.76.0)
+# Detection tuning: Actionable pass-2 misses, scoped rejections, label hygiene (2.76.0)
 
 Date: 2026-07-23
 Status: implemented in 2.76.0
@@ -9,7 +9,7 @@ Evidence from the 2.75.0 investigation (2026-07-23):
 
 1. Pass-2 verification detects missed ads but discards them unless they
    overlap an accepted ad (a sponsor read at confidence 0.80: seen,
-   logged, dropped). The overlap path works (a 3963-4131s span
+   logged, dropped). The overlap path works (a 3963 to 4131s span
    was caught and cut); the standalone path does not exist.
 2. Rejecting a held differential span creates cross-episode
    false-positive texts that suppress future matching feed-wide (12
@@ -48,14 +48,14 @@ returned by verification_pass):
   HOLD_REASON_VERIFICATION_MISS = 'verification_miss' (config.py,
   alongside the other hold-reason constants; is_pending_review in
   src/config.py remains the single source of truth and must include
-  it). The marker carries sponsor, confidence, and bounds; it appears
+  it). The marker includes sponsor, confidence, and bounds; it appears
   in the existing Held for Review UI rows, where the waveform editor,
   one-tap confirm, and reject flows already work (2.72.0 machinery).
 - Else: log-only, as today.
 
 Learning thresholds LEARNING_MIN_CONFIDENCE (0.85) and
 LEARNING_MIN_CONFIDENCE_LONG (0.92) move from constants to DB-backed
-settings with those defaults (constants stay as the registry defaults).
+settings with those defaults (constants remain as the registry defaults).
 
 New settings (ad-detection settings payload, stage-tunable style):
 
@@ -105,12 +105,12 @@ corroboration rules.
 ### 4a. Dense probing and measured difference
 
 - Probe every silence-delimited block against the refetch (today: one
-  probe per group). Every region in the stored map carries a measured
+  probe per group). Every region in the stored map includes a measured
   peak correlation; the hard-coded corr 0.0 for unprobed gaps goes
   away. Cost: a few hundred FFT correlations per episode.
-- A region only becomes an ad candidate when its measured correlation
+- A region becomes an ad candidate only when its measured correlation
   is at or below differential_measured_corr_max (default 0.60,
-  tunable). Unmeasurable regions (probe window unusable) stay in the
+  tunable). Unmeasurable regions (probe window unusable) remain in the
   region map but never become candidates.
 - Drift re-probe: before declaring a block different, retry once with
   a widened search window, so cumulative timing drift after a
@@ -121,10 +121,10 @@ corroboration rules.
 Cue positions for the primary audio are already computed; add one
 template scan over the refetched audio for anchor matching.
 
-- Cue-corroborated candidates: an otherwise-uncorroborated
-  differential candidate whose start or end lands within the existing
+- Cue-corroborated candidates: an otherwise uncorroborated
+  differential candidate whose start or end falls within the existing
   cue snap tolerance of a detected cue counts as corroborated
-  (structural + acoustic evidence) and cuts instead of holding.
+  (structural + acoustic evidence) and cuts rather than holding.
 - Cue-pair-bounded candidates: a measured-different region bracketed
   by a break-start/break-end cue pair is a first-class high-confidence
   candidate even when text patterns and Claude are silent.
@@ -147,7 +147,7 @@ template scan over the refetched audio for anchor matching.
 
 Remaining known limit (documented, not fixed here): a single refetch
 cannot see DAI when both fetches receive identical ad fill; the
-second-refetch idea stays in future work.
+second-refetch idea remains in future work.
 
 ## 5. learn_from_detections parity
 
@@ -160,7 +160,7 @@ second-refetch idea stays in future work.
   1332.8s (delta -18.14s applied as adjust) but the final marker reads
   1350.9s. Determine whether reviewer adjusts are applied to the cut
   and the stored marker consistently. If a bug is found, fix within
-  this release; if behavior is correct (e.g. marker intentionally
+  this release; if behavior is correct (e.g., the marker intentionally
   stores pre-adjust detection bounds), document it in
   docs/how-it-works.md instead.
 
@@ -175,7 +175,7 @@ second-refetch idea stays in future work.
   existing Tailwind/CollapsibleSection conventions. Number inputs or
   sliders with the ranges above; autocut shows as an opt-in toggle
   plus threshold.
-- Held for Review rows: hold reason chip must render
+- Held for Review rows: the hold reason chip must render
   'verification_miss' with a human label ("Verification catch").
 - openapi.yaml updated for the settings payload additions.
 
@@ -184,14 +184,14 @@ second-refetch idea stays in future work.
 - docs/configuration.md: new tunables with defaults and guidance.
 - docs/how-it-works.md: pass-2 miss flow (hold / autocut / learn),
   scoped rejection behavior, and the reworked differential stage.
-- docs/audio-cues.md and docs/how-it-works.md both get an explicit
+- docs/audio-cues.md and docs/how-it-works.md both receive an explicit
   note: cross-fetch differential detection is significantly more
   accurate on feeds with cue templates configured (cues corroborate
   differential regions, bound DAI slots, and anchor the comparison
   timeline), so setting up cue templates is the recommended first
   step for feeds with heavy dynamic ad insertion.
 - docs/glossary.md: entries for verification miss, corroboration,
-  differential hold, false-positive text.
+  differential hold, and false-positive text.
 - CHANGELOG.md 2.76.0 entry; version.py and openapi info.version.
 
 ## Testing
@@ -205,12 +205,12 @@ second-refetch idea stays in future work.
   difference; drift re-probe recovers a shifted-identical block; cue
   corroboration flips a hold to a cut; cue-pair-bounded candidate is
   emitted; cue anchor correction absorbs a synthetic offset. Existing
-  suites stay green.
-- Frontend: settings controls render/save; hold-reason chip label.
+  suites remain green.
+- Frontend: settings controls render and save; hold-reason chip label.
 - Gates: pytest, ruff, tsc, eslint, full frontend suite.
 
 ## Out of scope (recorded for later)
 
-- Second refetch on suspiciously-identical comparisons (the
+- Second refetch on suspiciously identical comparisons (the
   sticky-ad-fill blind spot).
 - Automatic cue-template discovery for feeds without templates.

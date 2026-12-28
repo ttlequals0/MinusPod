@@ -1,4 +1,4 @@
-# Audio fingerprint matching, review and settings: design
+# Audio fingerprint matching, review and settings: Design
 
 Ships with the "Running without an LLM" work
 ([2026-11-10](2026-11-10-llm-optional-design.md)).
@@ -7,13 +7,13 @@ Ships with the "Running without an LLM" work
 
 MinusPod stores a Chromaprint fingerprint for some ad patterns and matches it
 against every new episode as the first detection stage. An operator cannot see
-any of it. No API route or screen lists a fingerprint, says whether a pattern
+any of it. No API route or screen lists a fingerprint, indicates whether a pattern
 has one, or shows what it matched. The only control is disabling or deleting
-the whole pattern, which also stops its text matching.
+the entire pattern, which also stops its text matching.
 
 The matcher has limits of its own:
 
-- It compares the first 10 seconds of a stored ad at 2 second steps. An ad that
+- It compares the first 10 seconds of a stored ad at 2-second steps. An ad that
   starts between steps scores lower, and the end of the match is assumed from
   the stored length, not measured.
 - It ignores pattern scope. Every active fingerprint is tried against every
@@ -29,13 +29,13 @@ detectors on a regular feed, so these limits matter more.
 
 An operator can see which patterns have audio, hear it, see what it matched and
 how well, correct its edges, turn it off or remove it, and tune matching from
-Settings. The matcher measures the whole ad, so the reported position and
+Settings. The matcher measures the entire ad, so the reported position and
 strength are real.
 
 ## Non-goals
 
 - Finding repeated audio across episodes with no known ad, the way Intro
-  Skipper does. Matching still needs a stored fingerprint.
+  Skipper does. Matching still requires a stored fingerprint.
 - Storing audio clips. Playback and rebuilds read a retained original.
 - Keeping an original past its retention period because a fingerprint points
   at it.
@@ -47,7 +47,7 @@ strength are real.
 - The cue template scans (recurrence, cross-episode, dismissals). They use
   Chromaprint but are a separate system and do not change.
 
-## Decision: matcher
+## Decision: Matcher
 
 The fixed-step scan in `src/audio_fingerprinter.py` is replaced and
 removed. There is one matcher and no switch between two.
@@ -56,8 +56,8 @@ For each stored fingerprint in scope, the matcher finds candidate alignments
 between the fingerprint and the episode fingerprint by offset, then walks each
 candidate and measures the run of matching points at that one alignment. A gap
 inside the run is bridged up to the gap tolerance. Where agreement stops for
-longer than the gap tolerance, the run is split and each piece must pass every
-gate on its own. An ad with a long damaged stretch is found as shorter
+longer than the gap tolerance, the run is split, and each piece must pass every
+gate individually. An ad with a long damaged stretch is found as shorter
 matches or missed. The best run per position wins. When the whole-file
 fingerprint cannot be produced, the episode gets no audio matches, a warning
 names it, and the rest of detection runs as usual.
@@ -68,7 +68,7 @@ A match reports:
 |---|---|
 | `start`, `end` | Measured edges of the run in original-audio time |
 | `similarity` | Mean bit similarity over the run, 0 to 1 |
-| `coverage` | Matching points divided by the stored fingerprint's points, 0 to 1. A point inside a stretch of identical values (silence, a tone) carries no information and never counts as matching |
+| `coverage` | Matching points divided by the stored fingerprint's points, 0 to 1. A point inside a stretch of identical values (silence, a tone) contains no information and never counts as matching |
 
 A run is a match when `similarity` is at least the strictness setting,
 `coverage` is at least the minimum coverage setting, and the run also passes
@@ -82,11 +82,11 @@ holds at least 20 seconds of novelty-weighted agreeing audio and passes the
 strictness and both evidence gates. Ads air in groups, so a stored fingerprint
 often spans two or three ads of one break, and another episode may air only
 one of them. The cut spans only the measured run, as for any match. Shared
-heads such as a 4 to 13 second tagline, disclaimer or bumper stay under 20
+heads such as a 4 to 13-second tagline, disclaimer, or bumper stay under 20
 seconds and are still rejected by coverage. When a full match of another
 pattern covers at least half of a partial match, the full match takes the
 overlap even when the partial one is longer. A partial composite then cannot
-displace a full match of the same ad. Otherwise the longer match wins as usual,
+displace a full match of the same ad. Otherwise, the longer match wins as usual,
 so a short pattern from the middle of an ad does not leave the rest uncut. The
 losing match keeps what is left if that is at least the minimum ad length. A
 partial match counts toward the pattern's matches but never promotes the
@@ -94,13 +94,13 @@ pattern's scope, because it found only one ad of the pattern.
 
 A fingerprint with too little distinctive audio, or with under 20 seconds of
 evidence and a share of non-constant points below the minimum coverage, could
-never pass these gates. It is refused when stored (reason `not_distinctive`)
+never pass these gates. It is rejected when stored (reason `not_distinctive`)
 instead of sitting unmatched. If the minimum coverage setting is raised later, a stored
 fingerprint that can no longer match shows `matchable: false` in its detail.
 
-The marker for a match spans the measured `start` to `end`. Today the end is
+The marker for a match spans the measured `start` to `end`. Today, the end is
 the start plus the stored length. `fingerprint_match_start` and
-`fingerprint_match_end` carry the same measured edges, so the code that treats
+`fingerprint_match_end` hold the same measured edges, so the code that treats
 only the first 10 seconds as measured (`utils/markers.py`, the reviewer prompt
 and its edge check) now sees the whole span as measured.
 
@@ -109,13 +109,13 @@ priority, the false-positive correction skip, the validator, the reviewer and
 its hold on a rejected fingerprint, the short-cut exemption and learning rules.
 
 The whole-file fingerprint timeout scales with episode duration and is never
-below today's 120 seconds. The 600 second scan limit stays.
+below today's 120 seconds. The 600-second scan limit stays.
 
-How candidates are indexed, batch sizes and other internals are left to the
-builder. The requirement is that a 3 hour episode against the fingerprints in
+How candidates are indexed, batch sizes, and other internals are left to the
+builder. The requirement is that a 3-hour episode against the fingerprints in
 scope is not slower than today, checked by the comparison run below.
 
-## Decision: scope
+## Decision: Scope
 
 Audio follows its pattern's scope, with the same rule the text matcher uses: a
 `podcast` pattern matches only that podcast, a `network` pattern only podcasts
@@ -124,31 +124,31 @@ call one shared scope rule (`pattern_passes_scope` in
 `src/utils/pattern_scope.py`), including community-pattern tag eligibility, so
 the two cannot drift. The podcast and the episode's effective network (the
 feed's network override, else its detected network) are passed down to both.
-Before this release the detector never passed a network to the text matcher, so
+Before this release, the detector never passed a network to the text matcher, so
 a `network` pattern never matched; that is fixed here for text and audio alike.
 Changing a pattern's scope to `network` records the network it applies to.
 
 An existing install may have fingerprints that have been matching outside their
 scope. A one-shot migration reads stored episode markers with stage
-`fingerprint`, records them as match history (below) and flags the ones that
+`fingerprint`, records them as match history (below), and flags the ones that
 fall outside the pattern's scope. The pattern's audio section then shows how
 many past matches were out of scope, so the operator can widen the pattern
-deliberately. The migration logs the affected pattern ids once. It deletes
+deliberately. The migration logs the affected pattern IDs once. It deletes
 nothing.
 
 The backfill is partial. It covers only markers still stored on
 episodes and skips markers whose pattern no longer exists. A row takes
 similarity and coverage from the stored marker when it recorded them and
-otherwise stores them empty, shown as "-" and left out of means. An old
+otherwise stores them empty, shown as "-" and excluded from means. An old
 row's span is the marker's own span, since the old matcher did not measure
 one. A
 held marker that was later rejected is written as a rejected row when a
 matching reject correction exists, so "Not this ad" history is kept. The rows
 and the migration mark are written in one transaction; a failed run writes
-nothing and retries on the next start. The log names affected pattern ids, up to
+nothing and retries on the next start. The log names affected pattern IDs, up to
 a cap, with a count of the rest.
 
-## Decision: when a fingerprint is created
+## Decision: When a fingerprint is created
 
 A fingerprint is created or rebuilt when a person or a trusted detector sets an
 ad's edges on an episode whose original is retained.
@@ -182,9 +182,9 @@ After "Delete audio" (below), the automatic rows do not create a fingerprint
 for that pattern again. Adjusting edges or "Add audio to pattern" are explicit
 and do.
 
-## Decision: source audio
+## Decision: Source audio
 
-A fingerprint cannot be played. Preview, edge editing and rebuilds need the
+A fingerprint cannot be played. Preview, edge editing, and rebuilds need the
 audio it came from, and they read a retained original. No clip is stored.
 
 Each fingerprint records the episode and span it was built from. Each match
@@ -192,13 +192,13 @@ records the episode and measured span. The source for preview or a rebuild is
 the newest of those whose original still exists: the latest match first, then
 the episode it was built from.
 
-When none is left, preview, edge editing and rebuild are unavailable with the
+When none is left, preview, edge editing, and rebuild are unavailable with the
 reason `original_not_retained`, the same reason recut and "Add ad" use. The
 fingerprint keeps matching. It becomes playable again the next time it matches
 an episode. Originals expire on the existing retention settings; nothing here
 changes them.
 
-## Decision: controls
+## Decision: Controls
 
 Audio is controlled on its own, inside the pattern it belongs to.
 
@@ -217,26 +217,26 @@ The on/off flag and the source episode and span are stored with the
 fingerprint. The "audio was deleted" marker is stored on the pattern, since the
 fingerprint row is gone by then.
 
-Existing pattern operations keep their behavior and carry the new data with
-them:
+Existing pattern operations keep their behavior and include the new
+data:
 
 | Operation | Audio |
 |---|---|
-| Merge | The keeper keeps its audio, history and deleted marker. Folded fingerprints and their history are deleted, as fingerprints are today |
-| Dedupe | A fingerprint moved to the keeper takes its history, flag and source with it |
+| Merge | The keeper keeps its audio, history, and deleted marker. Folded fingerprints and their history are deleted, as fingerprints are today |
+| Dedupe | A fingerprint moved to the keeper takes its history, flag, and source with it |
 | Split | Unchanged from today |
 | Delete pattern, delete feed | Fingerprint and history go with the pattern |
 
-## Decision: match history
+## Decision: Match history
 
 Each match is stored: pattern, episode, measured start and end, similarity,
 coverage, whether it was in scope, whether any other detector flagged the same
 span, and when. A match is stored when its ad is in the episode's final markers
-as cut, held for review or kept. A marker the validator rejects, or one left
+as cut, held for review, or kept. A marker the validator rejects, or one left
 uncut below the confidence gate, is not a match the pipeline kept and is not
 stored. Reprocessing an episode replaces that episode's rows, except rows
 marked "Not this ad", which stay.
-A rejected row does not count in a pattern's match count, mean similarity or
+A rejected row does not count in a pattern's match count, mean similarity, or
 last-matched time. Rows go
 when the pattern or its audio is deleted, and when its episode row is
 deleted, so counts and the last match reflect only existing episodes. An
@@ -253,8 +253,8 @@ the existing camelCase payloads.
 
 | Route | Purpose |
 |---|---|
-| `GET /patterns`, `GET /patterns/{id}` | Each pattern gains an `audio` summary: state (`active`, `off`, `none`), whether a source is available, match count and mean similarity |
-| `GET /patterns/{id}/audio` | Detail: state, whether it is matchable under the current settings, length, created time, the span it was built from. It also returns current source and whether it is available. For a pattern with no audio it returns the span of its own marker that audio could be built from (`addSource`). It also returns counts (matches, rejected, out of scope), mean similarity, last matched |
+| `GET /patterns`, `GET /patterns/{id}` | Each pattern gains an `audio` summary: state (`active`, `off`, `none`), whether a source is available, match count, and mean similarity |
+| `GET /patterns/{id}/audio` | Detail: state, whether it is matchable under the current settings, length, created time, the span it was built from. It also returns current source and whether it is available. For a pattern with no audio, it returns the span of its own marker that audio could be built from (`addSource`). It also returns counts (matches, rejected, out of scope), mean similarity, last matched |
 | `PUT /patterns/{id}/audio` | Turn audio on or off |
 | `DELETE /patterns/{id}/audio` | Delete audio |
 | `POST /patterns/{id}/audio/rebuild` | Rebuild from an episode and span. Used by edge editing and "Add audio to pattern" |
@@ -273,7 +273,7 @@ one aggregate query for the whole list. The Stats route takes the same
 period parameter as the other Stats routes, and "Not this ad" is counted from
 the corrections table by the time the correction was made.
 
-## Decision: settings
+## Decision: Settings
 
 The Settings page gains an "Audio fingerprinting" section. It is saved with
 the page like the audio cue section, stored in the settings registry with
@@ -287,12 +287,12 @@ defaults and reset, and included in config export and import.
 | Gap tolerance | Longest dropout bridged inside a match | 3.5 s; allowed 0 to 15 s |
 | Minimum ad length | Shortest span that gets a fingerprint | 5 s (today's value); allowed 3 to 30 s |
 
-Strictness cannot go below 65%: below that the setting had no measured effect
+Strictness cannot go below 65%: below that, the setting had no measured effect
 in the matcher.
 
 Starting values are placeholders. The comparison run sets the shipped defaults,
 and `docs/` records each with one line of reasoning. Changing a setting affects
-later runs and "Re-detect ads"; it never re-fingerprints stored ads.
+subsequent runs and "Re-detect ads"; it never re-fingerprints stored ads.
 
 The section stays enabled when the LLM provider is `none`.
 
@@ -305,7 +305,7 @@ Follows `design-guide/UI-CONTRACT.md`.
 - Pattern dialog: one scrolling dialog, as today, with an "Audio" section under
   the text. It holds the state and on/off control, a play control, the stats
   (matches, mean match, "Not this ad" count, last matched), the out-of-scope
-  note when it applies, "Edit edges" and "Delete audio". The footer stays
+  note when it applies, "Edit edges", and "Delete audio". The footer stays
   pinned.
 - Recent matches: under the Audio section. Episode, position, match, covered
   ("38s of 45s"), outcome, with "Play" and "Not this ad" per row. Paginated at
@@ -341,7 +341,7 @@ next matches.
 Before release:
 
 - A one-off comparison script runs the old and new matchers over episodes with
-  retained originals on a real instance and lists matches gained, lost and
+  retained originals on a real instance and lists matches gained, lost, and
   moved, the ones lost to scope, and wall time for both. Its output sets the
   defaults and is not committed.
 - `tests/prod_replay` is run, as far as its fixtures cover fingerprint matches.
@@ -354,8 +354,8 @@ made in scope, unless each is explained.
 - Matcher: planted fingerprints at known offsets, including off-step starts,
   truncated ads, a gap inside and beyond the tolerance, two ads back to back,
   and a pattern longer than the remaining audio. Measured start, end,
-  similarity and coverage are asserted.
-- Scope: podcast, network and global patterns against in-scope and
+  similarity, and coverage are asserted.
+- Scope: podcast, network, and global patterns against in-scope and
   out-of-scope episodes.
 - Creation: each source in the table, each skip reason, and no automatic
   re-creation after "Delete audio".
@@ -363,17 +363,17 @@ made in scope, unless each is explained.
 - Routes: every route above, including pagination, and OpenAPI conformance and
   registry tests.
 - Migration: an existing database keeps every fingerprint, gains history from
-  stored markers and flags out-of-scope rows. A second start changes nothing.
-- Settings: validation, defaults, reset, config export and import.
+  stored markers, and flags out-of-scope rows. A second start changes nothing.
+- Settings: validation, defaults, reset, and config export and import.
 - Frontend: vitest for the column, the dialog section, each empty and expired
-  state and the Stats section, plus Playwright screenshots at the UI-CONTRACT
+  state, and the Stats section, plus Playwright screenshots at the UI-CONTRACT
   widths.
 
 ## Docs
 
 `openapi.yaml`, `docs/api-and-webhooks.md`, `docs/how-it-works.md`,
 `docs/glossary.md`, `docs/workflows.md`, `docs/llm-providers.md` (the section
-on running without an LLM) and `CHANGELOG.md`.
+on running without an LLM), and `CHANGELOG.md`.
 
 ## Alternatives considered
 
@@ -381,8 +381,8 @@ on running without an LLM) and `CHANGELOG.md`.
   it adds a second copy of audio to manage and a rule that differs from recut
   and "Add ad".
 - Keeping originals that a fingerprint points at. Most episodes that produce a
-  pattern would be kept, which turns original retention off in practice.
-- Running the new matcher beside the old one for a release. That is two
+  pattern would be kept, which disables original retention in practice.
+- Running the new matcher alongside the old one for a release. That is two
   matchers in the pipeline and a second release to switch.
 - Holding partial matches for review. It changes what the review queue
   contains.

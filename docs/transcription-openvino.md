@@ -13,7 +13,7 @@
 - [4. Point MinusPod at it](#4-point-minuspod-at-it)
 - [5. Verify the GPU is doing the work](#5-verify-the-gpu-is-doing-the-work)
 
-This guide offloads Whisper transcription to an Intel GPU using [OpenVINO Model Server](https://docs.openvino.ai/2025/model-server/ovms_what_is_openvino_model_server.html) (OVMS) running alongside the MinusPod CPU image. MinusPod talks to it as a remote OpenAI-compatible Whisper backend, so transcription runs on the GPU instead of the CPU.
+This guide offloads Whisper transcription to an Intel GPU using [OpenVINO Model Server](https://docs.openvino.ai/2025/model-server/ovms_what_is_openvino_model_server.html) (OVMS) running alongside the MinusPod CPU image. MinusPod communicates with it as a remote OpenAI-compatible Whisper backend, so transcription runs on the GPU rather than the CPU.
 
 It applies to the **CPU image** on an Intel host with an integrated or discrete GPU (roughly 6th-gen / 2015 and newer; 11th-gen and newer perform best). It does not apply to the NVIDIA GPU image, which uses local CUDA. MinusPod has no local OpenVINO device path: OVMS runs as a separate container reached over HTTP.
 
@@ -23,12 +23,12 @@ This setup was contributed and tested on Intel hardware by @upmcplanetracker in 
 
 - A sidecar container runs `openvino/model_server:latest-gpu` with the host Intel GPU passed through.
 - OVMS serves Whisper at an OpenAI-compatible endpoint (`/v3/audio/transcriptions`).
-- MinusPod's Transcription backend points at that endpoint. MinusPod appends `/audio/transcriptions` to the configured base URL, so the base URL ends in `/v3`.
-- A custom MediaPipe graph turns on word-level timestamps, which MinusPod needs for precise ad boundary detection.
+- MinusPod's Transcription backend points to that endpoint. MinusPod appends `/audio/transcriptions` to the configured base URL, so the base URL ends in `/v3`.
+- A custom MediaPipe graph enables word-level timestamps, which MinusPod requires for precise ad-boundary detection.
 
 ## 1. Compose setup
 
-Add a transcriber service next to the `minuspod` service in [`docker-compose.cpu.yml`](../docker-compose.cpu.yml):
+Add a transcriber service alongside the `minuspod` service in [`docker-compose.cpu.yml`](../docker-compose.cpu.yml):
 
 ```yaml
   minuspod-transcriber:
@@ -52,7 +52,7 @@ Add a transcriber service next to the `minuspod` service in [`docker-compose.cpu
       - minuspod
 ```
 
-**Container name.** `network_mode: "container:minuspod"` resolves by container name, and the shipped `docker-compose.cpu.yml` sets none. Add `container_name: minuspod` to the `minuspod` service, or use one of the [other networking options](#other-networking-options) below.
+**Container name.** `network_mode: "container:minuspod"` resolves by container name, and the included `docker-compose.cpu.yml` sets none. Add `container_name: minuspod` to the `minuspod` service, or use one of the [other networking options](#other-networking-options) below.
 
 **GPU access.** The OVMS image has a built-in `ovms` user (UID and GID 5000). Running the sidecar as that user keeps root out of the container and still reaches the GPU (tested in issue #558). The model directory must be readable by UID 5000, so run the pull step below with the same `--user 5000:5000`. If the container cannot open `/dev/dri`, add the host's `render` group:
 
@@ -61,30 +61,30 @@ Add a transcriber service next to the `minuspod` service in [`docker-compose.cpu
       - "993"   # GID from: getent group render | cut -d: -f3
 ```
 
-If there is no `render` group, use the device's own group: `stat -c "%g" /dev/dri/render* | head -n1`. Root (`user: "0:0"`) works as a fallback (the original setup from issue #364) but gives the container more access than it needs.
+If there is no `render` group, use the device's group: `stat -c "%g" /dev/dri/render* | head -n1`. Root (`user: "0:0"`) works as a fallback (the original setup from issue #364) but gives the container more access than it requires.
 
 **Startup order.** The transcriber joins MinusPod's network namespace, so MinusPod must start first. `depends_on` sets the order, and `restart: on-failure` covers a transcriber that starts before MinusPod has bound its socket.
 
-**Podman.** Prefix image names with `docker.io/` (for example `docker.io/openvino/model_server:latest-gpu`). `user: "5000:5000"` works under rootless Podman too; if the UID remapping conflicts with the bind mount, use `user: "0:0"`.
+**Podman.** Prefix image names with `docker.io/` (for example, `docker.io/openvino/model_server:latest-gpu`). `user: "5000:5000"` works under rootless Podman as well; if the UID remapping conflicts with the bind mount, use `user: "0:0"`.
 
 ### Other networking options
 
-If a shared namespace does not fit your setup, drop `network_mode` and pick one:
+If a shared namespace does not fit your setup, drop `network_mode` and select one of the following:
 
 1. **Shared bridge network.** Put both containers on the same Docker network and reach the transcriber by name: `http://minuspod-transcriber:8001/v3`.
-2. **Published port.** Publish the transcriber's port (`ports: ["8001:8001"]`) and point MinusPod at the host's LAN address: `http://your-host-ip:8001/v3`. The transcriber can run on a separate machine from MinusPod this way.
+2. **Published port.** Publish the transcriber's port (`ports: ["8001:8001"]`) and point MinusPod to the host's LAN address: `http://your-host-ip:8001/v3`. The transcriber can run on a separate machine from MinusPod this way.
 
 ## 2. Port conflict
 
-MinusPod and OVMS both default to port 8000. In a shared network namespace OVMS fails to bind with `Address already in use`. The `--rest_port 8001` flag above moves OVMS off 8000. If 8001 is also taken, pick another free port and use it in the MinusPod settings later.
+MinusPod and OVMS both default to port 8000. In a shared network namespace, OVMS fails to bind with `Address already in use`. The `--rest_port 8001` flag above moves OVMS off 8000. If 8001 is also taken, select another free port and use it in the MinusPod settings later.
 
 ## 3. Pull the model and enable word timestamps
 
-OVMS can auto-download a model on startup, but that mode rewrites the config on every boot. To keep word timestamps on, pull the model once, then serve it through a fixed config and custom graph.
+OVMS can auto-download a model on startup, but that mode rewrites the config on every boot. To keep word timestamps enabled, pull the model once, then serve it via a fixed config and custom graph.
 
-### Step 1: pull the model once
+### Step 1: Pull the model once
 
-This downloads the pre-quantized `whisper-large-v3-turbo` weights (~1.6 GB) from Hugging Face into `./openvino/models`, builds the repository layout, and exits without starting the server.
+This downloads the pre-quantized `whisper-large-v3-turbo` weights (about 1.6 GB) from Hugging Face into `./openvino/models`, builds the repository layout, and exits without starting the server.
 
 ```bash
 docker run --rm -it \
@@ -100,9 +100,9 @@ docker run --rm -it \
   --overwrite_models
 ```
 
-### Step 2: write the server config
+### Step 2: Write the server config
 
-Create `./openvino/models/config.json`. The `name` is the friendly alias MinusPod will send as the model; `base_path` points at the custom graph directory:
+Create `./openvino/models/config.json`. The `name` is the friendly alias that MinusPod will send as the model; `base_path` points to the custom graph directory:
 
 ```json
 {
@@ -117,7 +117,7 @@ Create `./openvino/models/config.json`. The `name` is the friendly alias MinusPo
 }
 ```
 
-### Step 3: write the custom graph
+### Step 3: Write the custom graph
 
 Create the graph directory and file:
 
@@ -125,7 +125,7 @@ Create the graph directory and file:
 mkdir -p ./openvino/models/whisper-word-ts
 ```
 
-Put this in `./openvino/models/whisper-word-ts/graph.pbtxt`. The `enable_word_timestamps: true` line is the part that matters for MinusPod:
+Put the following in `./openvino/models/whisper-word-ts/graph.pbtxt`. The `enable_word_timestamps: true` line is the part that matters for MinusPod:
 
 ```protobuf
 # Custom graph - word timestamps on for MinusPod ad-boundary cutting
@@ -164,9 +164,9 @@ node {
 }
 ```
 
-`models_path` points at the weights downloaded in Step 1. The server runs with `--config_path`, so it reads this graph as written.
+`models_path` points to the weights downloaded in Step 1. The server runs with `--config_path`, so it reads this graph as written.
 
-### Step 4: start the transcriber
+### Step 4: Start the transcriber
 
 ```bash
 docker compose -f docker-compose.cpu.yml up -d
@@ -181,9 +181,9 @@ In the MinusPod web UI, open **Settings**, expand **Transcription**, and set:
 1. **Backend:** Remote API (OpenAI-compatible).
 2. **API Base URL:** `http://127.0.0.1:8001/v3` (for the shared-namespace setup above; use the bridge or host-IP address if you chose a different networking option).
 3. **Model Name:** `whisper-large-v3-turbo` (the alias from `config.json`).
-4. **Skip FLAC Compression:** ON. MinusPod compresses chunks to FLAC by default, but OVMS has no FLAC decoder and expects raw WAV, so transcription fails unless this is on.
+4. **Skip FLAC Compression:** ON. MinusPod compresses chunks to FLAC by default, but OVMS has no FLAC decoder and expects raw WAV, so transcription fails unless this is enabled.
 
-Before saving, click **Test connection** (see [Testing a remote endpoint](transcription.md#testing-a-remote-endpoint)). OVMS answers on every path, but only the versioned base (`/v3` here) accepts transcription requests. If Skip FLAC Compression is off, the test fails: turn it on and test again.
+Before saving, click **Test connection** (see [Testing a remote endpoint](transcription.md#testing-a-remote-endpoint)). OVMS responds on every path, but only the versioned base (`/v3` here) accepts transcription requests. If Skip FLAC Compression is disabled, the test fails: enable it and test again.
 
 Save. The same fields can be set on first boot with `WHISPER_BACKEND`, `WHISPER_API_BASE_URL`, `WHISPER_API_MODEL`, and `SKIP_FLAC_COMPRESSION`. After that, the UI is the source of truth.
 
@@ -199,7 +199,7 @@ sudo apt update && sudo apt install intel-gpu-tools
 sudo dnf install intel-gpu-tools
 ```
 
-Run `sudo intel_gpu_top`, then reprocess an episode from the MinusPod dashboard. A short `ffmpeg` CPU spike appears while the audio is sliced, then the `ovms` process drives the Render/3D engine toward 80-100%. That confirms the GPU is running the Whisper passes.
+Run `sudo intel_gpu_top`, then reprocess an episode from the MinusPod dashboard. A short `ffmpeg` CPU spike appears while the audio is sliced, and then the `ovms` process drives the Render/3D engine toward 80 to 100%. That confirms the GPU is running the Whisper passes.
 
 ---
 

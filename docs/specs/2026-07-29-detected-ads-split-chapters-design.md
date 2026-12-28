@@ -37,7 +37,7 @@ One caveat to verify during implementation: `was_cut=True` is stamped at
 confidence gating (`_gate_validation_by_confidence` in
 `src/main_app/processing.py:920`), and `_mark_kept_markers` later stamps
 `was_cut=False` for the `keep` action. The `beep` action's interaction with
-`was_cut` is not yet confirmed, so each row carries an `actionApplied`
+`was_cut` is not yet confirmed, so each row has an `actionApplied`
 badge. A beeped marker then reads as beeped rather than silently counting
 as a removal.
 
@@ -78,13 +78,13 @@ podcast selector have no effect on the header. The existing pre-filter
 - Targeted refactor: extract the detection row, mobile card, badges, and
   action cluster out of `AdReviewTab.tsx` (527 lines) into
   `frontend/src/pages/patterns/DetectionRows.tsx`, consumed by both tabs.
-  These components already carry non-obvious responsive layout comments;
+  These components already include non-obvious responsive layout comments;
   duplicating them would mean maintaining two copies of that reasoning.
 - Filters: podcast, category, free-text search, and sort by
-  date / confidence / podcast, reusing the existing query parameters.
+  date, confidence, or podcast, reusing the existing query parameters.
 - Stats header renders `cutSummary`: total detections, total duration,
-  per-category counts, distinct sponsors, distinct podcasts.
-- Row actions: play, open in the waveform editor, Not an ad, Split.
+  per-category counts, distinct sponsors, and distinct podcasts.
+- Row actions: play, open in the waveform editor, Not an ad, and Split.
   "Not an ad" files a reject correction and triggers a recut to restore
   the audio, matching the episode page's behavior. Confirm is omitted
   because these detections are already accepted.
@@ -92,9 +92,9 @@ podcast selector have no effect on the header. The existing pre-filter
 ## B. Category filter on Patterns and Ad Review
 
 - Patterns tab: client-side `categoryFilter` state over `pattern.category`,
-  with an Uncategorized option for null, placed beside the existing Scope,
+  with an Uncategorized option for null, placed alongside the existing Scope,
   Origin, and Source selects. The patterns list is already filtered
-  client-side, so this needs no API change.
+  client-side, so this requires no API change.
 - Ad Review tab: reuses the `category` query parameter added in A.
 
 ## C. Marker split, issue #563 option 1
@@ -129,7 +129,7 @@ it closes the issue.
    - Points strictly increasing after sorting, and no two within
      `BOUNDS_TOLERANCE_S`.
    - Every resulting piece at least `MIN_AD_DURATION` (7.0s, from
-     `src/config.py:35`), which is the validator's own floor for an ad.
+     `src/config.py:35`), which is the validator's floor for an ad.
    - The original marker must exist at the given bounds within tolerance.
 
    Effect: replaces the one marker in `ad_markers_json` with N markers that
@@ -137,7 +137,7 @@ it closes the issue.
    `action_applied` from the original; derives each piece's text with
    `extract_transcript_segment`; mints one pattern per piece through the
    existing `_create_patterns_from_segments` dedup path; returns every
-   resulting pattern id. The client then fires one recut, the same way the
+   resulting pattern ID. The client then fires one recut, the same way the
    confirm path does.
 
 3. No new value in the `correction_type` CHECK constraint
@@ -150,10 +150,10 @@ it closes the issue.
    equal) so trim protection does not treat the remainder as kept audio
    (#967). A one-shot startup migration repairs rows saved before that
    change. Every downstream consumer, including `marker_resolution`
-   in `src/detection_review.py` and pattern health, keeps working unchanged.
+   in `src/detection_review.py` and pattern health, continues to work unchanged.
 
-   Accepted cost: no correction row is labelled a split. The bounds and the
-   server log line carry that fact.
+   Accepted cost: no correction row is labeled a split. The bounds and the
+   server log line show that fact.
 
 ### Frontend
 
@@ -165,12 +165,12 @@ it closes the issue.
   precedent is `CueMarkModal.tsx` at 971 lines, built the same way.
 
   It reuses the `ad-editor/` primitives: `Pin`, `useWaveformWindow`,
-  `usePeaks`, `usePeakSlice`, `TransportBar`, `ZoomControl`, `SponsorInput`.
+  `usePeaks`, `usePeakSlice`, `TransportBar`, `ZoomControl`, and `SponsorInput`.
 
 - `ad-editor/Pin.tsx` gains a `divider` kind. The current `kind` is
   `'start' | 'end'` with a single `otherBoundary` clamp; a divider has
-  neighbours on both sides, so it needs `minBoundary` and `maxBoundary`.
-- The 7.0s per-piece floor is enforced client-side too, so the Save button
+  neighbors on both sides, so it requires `minBoundary` and `maxBoundary`.
+- The 7.0s per-piece floor is also enforced client-side, so the Save button
   disables with a reason rather than round-tripping to a 400.
 - Entry points: a Split button in `AdReviewModal`'s review mode, which
   covers the episode page, the Ad Review tab, and anywhere else the editor
@@ -225,12 +225,12 @@ because the absorption pass in `_enforce_min_duration` would otherwise
 silently undo any `chapter_target_seconds` below 180.
 
 `chapter_boundary_max_tokens` default rises from 300 to 1500. At 40
-boundary lines the old 300-token output cap becomes the binding
+boundary lines, the old 300-token output cap becomes the binding
 constraint. It is not binding at 6, which is why it has not surfaced.
 
 ### Backend registration
 
-A stage tunable is not one edit. Each key needs four registrations, and
+A stage tunable is not one edit. Each key requires four registrations, and
 `STAGE_TUNABLE_ENV_VARS` is the only one that comes free because it is
 derived (`{key: key.upper() for key in STAGE_TUNABLE_DEFAULTS}`).
 
@@ -241,7 +241,7 @@ derived (`{key: key.upper() for key in STAGE_TUNABLE_DEFAULTS}`).
 | `STAGE_TUNABLE_PAYLOAD_KEYS`, `src/config.py:1472` | `(camelCase, snake_case, 'int')` triple |
 | `STAGE_TUNABLE_ENV_VARS` | derived, nothing to do |
 
-`STAGE_TUNABLE_PAYLOAD_KEYS` is the one that carries the most weight: the
+`STAGE_TUNABLE_PAYLOAD_KEYS` is the one that matters most: the
 same tuple drives the GET response (`src/api/settings.py:583`) and the POST
 validation loop (`src/api/settings.py:1500`). A key absent from it is
 invisible to the API in both directions, whatever else is registered.
@@ -266,7 +266,7 @@ combination:
   Otherwise `_enforce_min_duration` absorbs every chapter the target asked
   for, and the target silently does nothing.
 - `chapterTargetSeconds` must be at most `chapterWindowSeconds`. A target
-  larger than the window means a window can never contain a whole chapter.
+  larger than the window means a window can never contain an entire chapter.
 
 `openapi.yaml` gains the four fields on both the settings response and the
 settings update request body.
@@ -287,23 +287,23 @@ fields are the working precedent for a standalone integer group in this
 section, rendered around `:416-449` with an env-override read, a
 reset-to-default button, a default fallback, and an `onChange`.
 
-Two registrations in that file are easy to miss and both fail quietly:
+Two registrations in that file are easy to miss, and both fail quietly:
 
 - `DRAFT_KEYS` (`:101`). A key missing here is skipped by `draftsEqual` and
   by the save payload, so the field renders, accepts input, and never
   saves.
 - `buildBaseline` (`:121`). A key missing here has an `undefined` baseline,
-  so the dirty check compares a number against `undefined` and the section
+  so the dirty check compares a number against `undefined`, and the section
   reads as permanently unsaved.
 
 A test asserting `DRAFT_KEYS` covers every key the section renders would
-catch both, and would keep catching them for whoever adds the next tunable.
+catch both and would continue to catch them for whoever adds the next tunable.
 
 ### Failure semantics
 
 With one call, a parsed-but-empty result was correctly treated as a
 failure. With windows, an empty window is legitimate: a 45-minute stretch
-on one topic has no boundary. So:
+on one topic has no boundary. Therefore:
 
 - Degraded is flagged when a call fails, meaning `call_llm` returns None or
   raises.
@@ -358,7 +358,7 @@ loss, not a hang.
 1. Wrap the batch in `db.transaction(immediate=True)` so the write lock is
    taken up front where `PRAGMA busy_timeout = 30000` applies.
 2. Stop swallowing lock errors per episode. A batch that cannot get its
-   lock raises, so the caller retries the feed instead of reporting success
+   lock raises, so the caller retries the feed rather than reporting success
    having discovered nothing. Per-episode `except` narrows to genuinely
    per-row faults, such as a malformed published date.
 3. Aggregate the per-episode warning into one line per batch reporting the
@@ -384,10 +384,10 @@ on the same feed:
 04:01:35 [rss_parser] RSS parse warning: source=<feed> bytes=1244349 err=<unknown>:14604:68: unclosed token
 ```
 
-These are not two problems, they are one event repeated. The gzip errors
+These are not two problems; they are one event repeated. The gzip errors
 ("invalid code lengths set", "too many length or distance symbols",
 "invalid distance code") are the signature of a gzip stream that ended
-early, and "no element found" / "unclosed token" at a byte offset is a
+early, and "no element found" or "unclosed token" at a byte offset is a
 truncated XML document. Body sizes vary between 306 KB and 1.2 MB for the
 same feed, which is consistent with truncation at varying points rather
 than a feed that is genuinely malformed.
@@ -405,7 +405,7 @@ complete. On a response without `Content-Length`, a connection truncated
 mid-body ends the iterator without raising, so a short read returns as a
 successful fetch. The caller then does
 `body.decode('utf-8', errors='replace')` and hands a partial document to a
-tolerant parser, so the feed parses to a shorter episode list and the
+tolerant parser, so the feed parses to a shorter episode list, and the
 circuit breaker records a success.
 
 Net effect: episodes silently vanish from that feed on every refresh where
@@ -420,7 +420,7 @@ this happens, and nothing in the pipeline treats it as a failure.
   specific to RSS.
 - `fetch_feed` and `fetch_feed_conditional` treat that error as a fetch
   failure: record a circuit-breaker failure and return None, which leaves
-  the previously stored feed state intact instead of overwriting it with a
+  the previously stored feed state intact rather than overwriting it with a
   truncated parse.
 - An XML parse warning on a feed body promotes to a fetch failure rather
   than proceeding with a partial episode list. A feed that parsed clean on
@@ -457,7 +457,7 @@ against the device.
 
 Persist the largest batch size that completed for the current device and
 clamp the duration-derived tier to it, so the first episode pays
-the OOM cost once and later episodes start at a size known to fit. Self-tunes
+the OOM cost once and subsequent episodes start at a size known to fit. This self-tunes
 for any GPU rather than hardcoding a second set of tiers.
 
 ## H. Backup secret-exposure warning fires on the wrong condition
@@ -491,8 +491,8 @@ But a passphrase being set is exactly the condition under which those
 secrets are already encrypted. `Database.set_secret`
 (`src/database/settings.py:759`) stores every key in `SECRET_SETTING_KEYS`
 as `encrypt(self, plaintext)`, and `secrets_crypto.is_available()` is true
-precisely when the passphrase is present. So with a passphrase configured,
-the eight provider-secret rows in the snapshot hold `enc:v1:` ciphertext,
+precisely when the passphrase is present. With a passphrase configured,
+the eight provider-secret rows in the snapshot therefore hold `enc:v1:` ciphertext,
 not API keys.
 
 The file is an unencrypted SQLite database, which is true, but the sentence
@@ -500,10 +500,10 @@ The file is an unencrypted SQLite database, which is true, but the sentence
 does travel with the snapshot is the KDF salt, and the salt without the
 passphrase does not recover a key.
 
-Meanwhile the genuinely risky case is silent. With no passphrase configured
+Meanwhile, the genuinely risky case is silent. With no passphrase configured,
 the secrets are plaintext in the live database and therefore plaintext in
 the backup, and that path logs at INFO and says nothing about it. The
-condition is backwards.
+condition is backward.
 
 ### Change
 
@@ -520,9 +520,9 @@ Fix the condition and the wording instead:
   remedy: setting `MINUSPOD_MASTER_PASSPHRASE` migrates existing plaintext
   secrets to ciphertext.
 - With a passphrase set, log at INFO and say what is true: provider secrets
-  in the snapshot are encrypted, the KDF salt travels with the file, so the
-  passphrase must be stored somewhere other than beside the backup.
-- Either way log at most once per process rather than once per backup, so a
+  in the snapshot are encrypted, and the KDF salt travels with the file, so the
+  passphrase must be stored somewhere other than alongside the backup.
+- Either way, log at most once per process rather than once per backup, so a
   nightly schedule does not reprint it forever.
 
 No new crypto, no format change, no migration, and the restore path is
@@ -539,20 +539,20 @@ The cooldown already exists: `_node_failure`
 on a 5s/15s/60s capped schedule. Failover works, pings are not lost, and no
 node is hammered.
 
-So the fix is log level, not a cooldown. A single node failing while failover
+The fix is therefore log level, not a cooldown. A single node failing while failover
 succeeds is not actionable, and at the 60s backoff cap it prints roughly once
 a minute per failing node, which is where the sustained volume comes from.
 
-- First failure for a given node stays at WARNING, so a newly broken node is
+- The first failure for a given node remains at WARNING, so a newly broken node is
   still visible.
 - Repeat failures for that same node while it remains in backoff drop to
   DEBUG.
 - Exhausting every node in the list, which is the actionable condition and is
-  the one that actually loses pings, logs at ERROR. Today that case is
+  the one that loses pings, logs at ERROR. Today that case is
   indistinguishable from one node blipping.
 
 `self._backoff_step` resets to 0 on success (`:256`) and is per-listener
-rather than per-node, so tracking "which node last failed" needs a small
+rather than per-node, so tracking "which node last failed" requires a small
 amount of new state rather than reusing the backoff counter.
 
 ## J. Log-level noise on routine external traffic
@@ -564,9 +564,9 @@ rather than problems with this install:
   `[upgrade] Feed not found (no refresh-on-miss)`.
 - `401 no auth key provided or is invalid` on cover-art requests from an
   external address, recurring, which is the expected response when feed auth
-  is on and a client does not carry the key.
+  is enabled and a client does not send the key.
 
-Both drop to INFO or DEBUG. A failed login attempt stays at WARNING, since
+Both drop to INFO or DEBUG. A failed login attempt remains at WARNING, since
 that one is worth seeing.
 
 Worth confirming separately, not a code change here: if a podcast directory
@@ -588,7 +588,7 @@ are the live pattern-quality problem C addresses:
 Seven such skips in the window, at 194s, 214s, 226s, 284s, 287s, 377s, and
 404s. The guard is doing its job, so no oversized pattern forms, but the
 consequence is that no pattern forms at all for those ads. Split turns each
-of them into usable single-sponsor patterns instead of a discard.
+of them into usable single-sponsor patterns rather than a discard.
 
 ## UI design
 
@@ -605,7 +605,7 @@ the app harder to learn.
 
 Two zones inside the existing stats-card container.
 
-Lead figure is **total time cut**, set larger than the rest. It is the one
+The lead figure is **total time cut**, set larger than the rest. It is the one
 number that answers what the product did for you; detection count is a
 means, not the outcome. Detections, distinct sponsors, and distinct podcasts
 follow as smaller supporting figures.
@@ -617,7 +617,7 @@ category in one indigo tint today; the app has no per-category palette. A
 stacked proportional bar would require inventing an 8-hue categorical
 palette that exists nowhere else, so a category would read indigo as a badge
 throughout the app and some other hue in this one bar. That is worse than
-having no chart. Sorted counts beside the real badge give the mix without a
+having no chart. Sorted counts alongside the real badge give the mix without a
 second color language.
 
 If a per-category palette is ever wanted, that is a deliberate cross-app
@@ -650,8 +650,8 @@ it is the only place the modal spends any novelty.
   `AdReviewModal` already uses for `boundaryError`, and Save disables with a
   message naming which piece is too short and by how much. Errors say what
   happened and what to do, in the interface's voice.
-- Copy keeps one verb through the flow. The button reads "Split into 3 ads"
-  and the result says "Split into 3 ads", never "Submit" or "Apply".
+- Copy keeps one verb through the flow. The button reads "Split into 3 ads",
+  and the result shows "Split into 3 ads", never "Submit" or "Apply".
 
 ### Accessibility
 
@@ -659,7 +659,7 @@ it is the only place the modal spends any novelty.
 `tabIndex` and no key handler, so it is announced as a slider and cannot be
 operated by keyboard. Extending it with the divider kind is the moment to
 fix that: add `tabIndex`, arrow-key nudging with a coarser step on
-Shift, and the missing `aria-valuemin` / `aria-valuemax`. This also repairs
+Shift, and the missing `aria-valuemin` and `aria-valuemax`. This also repairs
 the existing start and end pins.
 
 Both surfaces hold the usual floor: responsive to mobile, visible keyboard
@@ -700,13 +700,13 @@ applies to the strings written during implementation as well as this spec.
     that a truncated body leaves stored feed state untouched instead of
     replacing it with a short episode list.
   - Batch-size clamping: the persisted ceiling is respected on the next
-    call, a lower duration tier still wins over a higher ceiling, and a
+    call, a lower duration tier still takes precedence over a higher ceiling, and a
     first run with no stored value behaves as today.
   - Backup warning condition: warns when plaintext secrets exist, logs at
     INFO when a passphrase is set, and emits at most once per process across
     repeated backups.
   - Podping log levels: first failure per node at WARNING, repeats at DEBUG,
-    all-nodes-exhausted at ERROR.
+    and all-nodes-exhausted at ERROR.
 - Manual: reprocess one long episode to confirm chapter density, and split
   one merged multi-sponsor marker to confirm N markers and N
   single-sponsor patterns.
@@ -715,7 +715,7 @@ applies to the strings written during implementation as well as this spec.
 
 One log finding has no code change here. The log shipper tags INFO
 transcriber lines as `level=error` because the word "error" appears in
-transcript text, so podcast dialogue lands in error dashboards. The
+transcript text, so podcast dialogue appears in error dashboards. The
 collector config lives outside this repository. The application-side option
 would be structured JSON log output, which is a larger change than this PR
-should carry; raising it as its own issue is the right move.
+should include; raising it as its own issue is the right move.

@@ -7,7 +7,7 @@ Status: implemented in 2.77.0
 
 MinusPod optionally subscribes to Podping (the Podcasting 2.0 publish
 notification bus on the Hive blockchain) so that feeds whose hosts send
-podpings get picked up within seconds of publishing instead of waiting
+podpings are picked up within seconds of publishing rather than waiting
 for the next 15-minute RSS poll. Polling remains the completeness
 guarantee; podping is an accelerator only.
 
@@ -25,26 +25,26 @@ Decisions made during brainstorming (user-approved):
 
 ## Component: src/podping_listener.py
 
-A leader-only daemon thread started in `main_app/__init__.py` next to
+A leader-only daemon thread started in `main_app/__init__.py` alongside
 the RSS refresh and queue processor threads.
 
 Loop (every iteration):
 
 1. If `podping_enabled` is false, `shutdown_event.wait(30)` and
-   continue. Toggle takes effect without restart.
+   continue. The toggle takes effect without a restart.
 2. Poll `condenser_api.get_dynamic_global_properties` on the current
    node for `head_block_number`.
 3. Fetch each new block via `condenser_api.get_block`. If more than
    100 blocks behind (startup, node outage, long GC pause), jump to
    `head - 1` and log at INFO; polling covers the gap.
 4. For each transaction operation of type `custom_json` where the op
-   id is `podping` or starts with `pp_`:
+   ID is `podping` or starts with `pp_`:
    - Sender check: the op's `required_posting_auths` must intersect
      the allow-list (below). Otherwise skip.
    - Parse the JSON payload. Collect feed IRIs from `iris` (v1.x
      list), `urls` (v0.x list), or `url` (v0.x single). Ignore
      payloads that fail to parse.
-   - `reason` filtering: act only on `update`/`live` reasons and on
+   - `reason` filtering: act only on `update` or `live` reasons and on
      v0.x payloads with no reason field. Ignore other reasons.
 5. Match IRIs against the local feed map (below). On a match:
    - Stamp `podcasts.last_podping_at` (ISO UTC).
@@ -52,22 +52,22 @@ Loop (every iteration):
      skip (cooldown).
    - Otherwise call `refresh_single_feed(slug)` and log at INFO
      (`[slug] Podping received (reason=update), refreshing feed`).
-6. Sleep so the cadence is ~3s per iteration (Hive block time).
+6. Sleep so the cadence is about 3s per iteration (Hive block time).
 
 Node handling: `PODPING_NODES` constant vendored from the reference
 watcher's list at implementation time (verified so far:
 `https://api.hive.blog`, `https://api.openhive.network`,
 `https://hived.emre.sh`; the implementer copies the current full list
-from hive-watcher.py). On request failure or malformed
+from hive-watcher.py). On request failure or a malformed
 response: log WARNING, rotate to the next node, back off (5s, 15s,
 60s cap). The thread must never raise out of its loop; a top-level
 `except Exception` logs `logger.exception` and sleeps 60s.
 
 Allow-list: fetched at startup and refreshed hourly via
 `condenser_api.get_accounts [["podping"]]`, taking the posting
-`account_auths` names plus `podping` itself. On fetch failure keep the
+`account_auths` names plus `podping` itself. On fetch failure, keep the
 previous list; if never fetched, process no ops (fail closed) and
-retry next iteration.
+retry on the next iteration.
 
 Feed map: dict of normalized `source_url` to slug, rebuilt at most
 every 60s from the podcasts table. Normalization (applied to both
@@ -76,11 +76,11 @@ Everything else (path case, query) is preserved verbatim.
 
 ## Component: refresh_single_feed
 
-Small extraction from `refresh_all_feeds` in `main_app/feeds.py`: the
+A small extraction from `refresh_all_feeds` in `main_app/feeds.py`: the
 per-podcast body (fetch RSS, detect new episodes, enqueue
 auto-processing) becomes `refresh_single_feed(slug)`;
-`refresh_all_feeds` iterates over it. Behavior of the 15-minute loop
-is unchanged. The listener calls it directly on match.
+`refresh_all_feeds` iterates over it. The behavior of the 15-minute loop
+is unchanged. The listener calls it directly on a match.
 
 ## Settings
 
@@ -90,7 +90,7 @@ GET/PUT `/api/v1/settings` like every other SettingSpec:
 - `podping_enabled` (bool, default false). UI: toggle in the existing
   Podcasting 2.0 section (`Podcasting20Section.tsx`) with a short
   description and a note that only some hosts send podpings.
-- `rss_refresh_interval_minutes` (int, default 15, range 5-1440). The
+- `rss_refresh_interval_minutes` (int, default 15, range 5 to 1440). The
   refresh loop reads it at the top of each cycle, so a change applies
   after the current wait. UI: number row in the Processing Queue
   section (`ProcessingQueueSection.tsx`). This was not previously
@@ -99,7 +99,7 @@ GET/PUT `/api/v1/settings` like every other SettingSpec:
   everyone else.
 
 No other podping knobs. Cadence is protocol-fixed (3s blocks), the
-node list is code, the 300s cooldown and 100-block skip threshold are
+node list is code, and the 300s cooldown and 100-block skip threshold are
 constants.
 
 ## Database
@@ -124,12 +124,12 @@ loss, no backfill. Exposed in the feed API payload as
   (MinusPod is a proxy, not a publisher; served feeds change only when
   upstream changes, which players discover from the upstream schedule
   anyway). Explain opt-in, how it works (Hive block stream, no account
-  or keys needed, outbound HTTPS to public Hive nodes every ~3s),
+  or keys needed, outbound HTTPS to public Hive nodes about every 3s),
   which classes of hosts ping, and the `last_podping_at` diagnostic.
 - `docs/configuration.md`: entries for both settings.
 - `docs/glossary.md`: "Podping" entry.
 - `docs/how-it-works.md`: one paragraph in the feed refresh section
-  pointing at podcasting-2.0.md.
+  pointing to podcasting-2.0.md.
 - README feature list: one bullet.
 
 ## Testing
@@ -138,15 +138,15 @@ Unit tests (mocked HTTP; no live Hive calls in CI):
 
 - Payload parsing: v0.x `url` string, v0.x `urls` list, v1.0/1.1
   `iris`; malformed JSON ignored; reason filtering.
-- Op filtering: id regex (`podping`, `pp_*`), allow-list enforcement,
-  fail-closed when allow-list never fetched.
+- Op filtering: ID regex (`podping`, `pp_*`), allow-list enforcement,
+  fail closed when the allow-list is never fetched.
 - URL normalization and matching, including trailing slash and case.
 - Cooldown: second ping within 300s stamps `last_podping_at` but does
   not refresh.
 - Catch-up skip: more than 100 blocks behind jumps to head.
 - Node rotation on request failure.
 - `refresh_single_feed` extraction: `refresh_all_feeds` behavior
-  unchanged (existing tests keep passing), single-feed call refreshes
+  unchanged (existing tests continue to pass), single-feed call refreshes
   exactly one feed.
 - Settings: registry round-trip and validation ranges for both new
   settings; refresh loop honors `rss_refresh_interval_minutes`.
@@ -156,8 +156,8 @@ Unit tests (mocked HTTP; no live Hive calls in CI):
 - No automatic polling relaxation when podping is healthy (rejected in
   brainstorming; the manual interval setting covers it).
 - No emitting podpings for MinusPod's own served feeds.
-- No block catch-up/replay beyond the 100-block window.
-- No per-feed podping enable/disable.
+- No block catch-up or replay beyond the 100-block window.
+- No per-feed podping enable or disable.
 
 ## Version
 

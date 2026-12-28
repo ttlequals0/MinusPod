@@ -1,4 +1,4 @@
-# Session length settings and "Remember me": design
+# Session length settings and "Remember me": Design
 
 Issue #996, items 1 and 2.
 
@@ -22,18 +22,18 @@ two sessions different lifetimes as the code stands.
 
 The login page has a "Remember me on this device" checkbox that gives that
 device a longer session. Both lengths are settings an operator can change from
-the Security section or the API, with no restart.
+the Security section or the API, without a restart.
 
 ## Non-goals
 
 - Trusting an identity header from a reverse proxy (item 3 of the issue). It
-  needs its own design.
+  requires its own design.
 - A list of signed-in devices or signing out one device remotely. Changing the
   password still signs out every device.
-- Changing what a session is: it stays a signed cookie with no server-side
+- Changing what a session is: it remains a signed cookie without a server-side
   store.
 
-## Decision: two settings
+## Decision: Two settings
 
 | Setting | Env var that seeds it | Default | Range |
 |---|---|---|---|
@@ -43,16 +43,16 @@ the Security section or the API, with no restart.
 Both live in the settings registry as env-backed settings, the way
 `llm_provider` does (`ENV_BACKED_SETTINGS` and `get_env_backed_int` in
 `src/config.py`): the env var gives the value on first start, and a value
-saved through the API wins from then on. They are read through
-`GET /api/v1/settings` and saved through `PUT /api/v1/settings/ad-detection`,
+saved through the API takes precedence from then on. They are read via
+`GET /api/v1/settings` and saved via `PUT /api/v1/settings/ad-detection`,
 the route the Security section already uses for its blocked user agent list, with defaults,
-validation and reset. `src/config_transfer.py` includes them in config export
+validation, and reset. `src/config_transfer.py` includes them in config export
 and import.
 
 Both lengths are idle limits, as the session length is today: each use of the
-session starts the period again.
+session restarts the period.
 
-## Decision: per-session length
+## Decision: Per-session length
 
 `POST /api/v1/auth/login` accepts an optional `rememberMe` boolean, default
 false. A session records whether it is remembered and when it was last used.
@@ -62,7 +62,7 @@ time an API check or a signed-in cookie needs it. It also compares the time sinc
 session, the hours setting or the days setting, and treats a session past its
 limit as signed out. The last-used time is refreshed at most once a minute.
 
-Flask's own lifetime is set to the largest value the settings allow, 8760
+Flask's own lifetime is set to the maximum value that the settings allow, 8760
 hours, so the cookie signature never expires before the app's check does. The
 session cookie's expiry is set per session to match its limit. Flask computes
 that expiry from the global lifetime when it saves the session, after the
@@ -73,12 +73,12 @@ A changed setting applies to existing sessions on their next request.
 Shortening one signs out sessions already idle past the new limit.
 
 Setting or changing the password signs the caller back in, as today, and
-keeps that session's remembered state.
+retains that session's remembered state.
 
 Rate limits and the failed-login lockout are not touched. They run before the
 password is checked.
 
-## Decision: cookies
+## Decision: Cookies
 
 The change in 2.101.34 stands: a response to an anonymous request sets no
 cookie. The remembered state is applied inside the login request.
@@ -86,7 +86,7 @@ cookie. The remembered state is applied inside the login request.
 The CSRF cookie has no expiry and goes when the browser closes. A remembered
 session outlives it. The cookie is issued again on the next authenticated
 response, and the UI calls `/auth/status` when it loads, so the first change
-after a browser restart still carries the token.
+after a browser restart still sends the token.
 
 ## Decision: UI
 
@@ -99,9 +99,9 @@ Follows `design-guide/UI-CONTRACT.md`.
   route, the rate limit and the failed-login lockout, send `Retry-After` in
   seconds. The lockout sends its unlock time today.
 - Settings, Security section: "Session length" in hours and "Remember me
-  length" in days, each with a line of help. The help for the second says it
-  applies only to sign-ins that tick the checkbox. The section saves its own
-  values today, so the two fields get a Save button in that section and
+  length" in days, each with a line of help. The help for the second explains that it
+  applies only to sign-ins that select the checkbox. The section saves its own
+  values today, so the two fields receive a Save button in that section and
   register their draft with `useUnsavedChanges`.
 
 ## Decision: Compose and docs
@@ -109,8 +109,8 @@ Follows `design-guide/UI-CONTRACT.md`.
 - `docker-compose.yml` and `docker-compose.cpu.yml` pass both variables in the
   Security block, in the existing `${NAME:-default}` style.
 - `.env.example` lists both.
-- `docs/environment-variables.md` lists `SESSION_REMEMBER_DAYS` and says a
-  value saved in the UI takes over from either variable.
+- `docs/environment-variables.md` lists `SESSION_REMEMBER_DAYS` and explains that a
+  value saved in the UI takes precedence over either variable.
 - `docs/security-and-storage.md` explains both lengths and the trade-off of a
   long session on a shared device.
 - `openapi.yaml` and `docs/api-and-webhooks.md`: `rememberMe` on login, the
@@ -119,20 +119,20 @@ Follows `design-guide/UI-CONTRACT.md`.
 
 ## Tests
 
-- Settings: validation, defaults, reset, env seeding, a saved value winning
-  over the env var, config export and import.
+- Settings: validation, defaults, reset, env seeding, a saved value taking
+  precedence over the env var, config export and import.
 - Login: `rememberMe` true and false, omitted, and a non-boolean value.
 - Expiry: a normal session past the hours limit is signed out, a remembered
   one is not, a remembered one past the days limit is, and use inside the
   limit extends it.
 - A changed setting applies to an existing session without a restart.
-- Password change signs out other sessions and keeps the caller's remembered
+- Password change signs out other sessions and retains the caller's remembered
   state.
 - Cookies: the session cookie's expiry matches its limit, an anonymous
   response still sets no cookie, and the CSRF cookie is issued again after a
   browser restart on a remembered session.
 - OpenAPI conformance for the changed routes.
-- Frontend: vitest for the checkbox, the lockout message and the Security
+- Frontend: vitest for the checkbox, the lockout message, and the Security
   fields, plus Playwright screenshots at the UI-CONTRACT widths with a coarse
   pointer at phone widths.
 
@@ -140,7 +140,7 @@ Follows `design-guide/UI-CONTRACT.md`.
 
 - Raising the session length for everyone. It also applies to a one-off
   sign-in on a device the operator does not own.
-- Env vars only, as the issue proposed. A change would need a container
+- Env vars only, as the issue proposed. A change would require a container
   restart, and the setting would be invisible in the UI.
 - A server-side session store. It would allow per-device sign-out, and it is a
-  larger change than this needs.
+  larger change than this requires.
