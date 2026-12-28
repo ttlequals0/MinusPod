@@ -284,7 +284,7 @@ def d_arrive(t):
     c.card(860, 140, 300, 80)
     c.text(880, 172, "Pipeline", 14, weight=500)
     c.text(880, 194, "runs once, then served from disk", 12, fill=mut)
-    note(c, 480, 260, 680, ["Only the leader worker runs episodes. A play request that lands on",
+    note(c, 480, 260, 680, ["Only the leader worker runs episodes. A play request that reaches",
                             "another worker is queued and picked up within 30 s."],
          badge="ONE RUNNER")
     return c.render()
@@ -352,7 +352,7 @@ def d_pipeline(t):
         ("Check and publish", [
             ("09", "Verify pass", "Re-read the cut file for missed ads", "PAID, PER FEED", "warning"),
             ("10", "Transcript, chapters", "Rebuilt against the shorter timeline", "PAID", "warning"),
-            ("11", "Publish feed", "The rewritten RSS points at the processed file", "DONE", "success")]),
+            ("11", "Publish feed", "The rewritten RSS points to the processed file", "DONE", "success")]),
     ]
     heights = []
     for _, items in groups:
@@ -501,7 +501,7 @@ def d_modes(t):
         c.ribbon(580, y + 20, 560, segs, h=28)
         y += row + 12
     note(c, 20, y + 8, 560, ["Changing the mode does not change the published address.",
-                             "One episode can also be set to pass-through alone."],
+                             "A single episode can also be set to pass-through."],
          col=t["primary"], badge="PER FEED")
     note(c, 600, y + 8, 560, ["Marked content must cover 55% of runtime, no cut over",
                               "7 minutes or a quarter of the episode, else standard."],
@@ -565,7 +565,7 @@ def d_rerun(t):
     note(c, 410, y + 6, 370, ["Reprocess and full analysis transcribe again;",
                               "the saved transcript is replaced once done."],
          badge="FRESH TRANSCRIPT")
-    note(c, 800, y + 6, 360, ["Re-detect ads always needs one,",
+    note(c, 800, y + 6, 360, ["Re-detect ads always requires one,",
                               "so it skips episodes that have none."],
          badge="NEEDS A TRANSCRIPT")
     return c.render()
@@ -609,7 +609,7 @@ def d_learn(t):
         if i < 2:
             c.arrow(x + w, 248, x + w + 90, 248)
             label(c, x + w + 45, 240, "proves out")
-    note(c, 20, 300, 360, ["Every pattern carries its own",
+    note(c, 20, 300, 360, ["Every pattern has its own",
                            "confirmation and false-positive counts."], col=pri,
          badge="PER PATTERN")
     note(c, 410, 300, 360, ["Created or confirmed patterns cut by default.",
@@ -650,7 +650,7 @@ def d_fail(t):
     note(c, 20, y + 12, 560, ["Nothing fails silently. With no free evidence to fall back",
                               "on, or a bad API key, the run fails and waits on the episode page."],
          col=t["destructive"], badge="HARD FAILURE")
-    note(c, 600, y + 12, 560, ["The offline queue is off until you turn it on.",
+    note(c, 600, y + 12, 560, ["The offline queue is disabled until you enable it.",
                                "Without it, an unreachable endpoint retries, then gives up."],
          badge="OFFLINE QUEUE")
     return c.render()
@@ -752,7 +752,7 @@ def d_systemone(t):
 
 def d_youtube(t):
     """YouTube feed: discovery, SponsorBlock gate, then cut, transcript and serve."""
-    c = Canvas(t, 1180, 680, "The YouTube pipeline: discovery, SponsorBlock gate, cutting and serving")
+    c = Canvas(t, 1180, 680, "The YouTube pipeline: discovery, SponsorBlock gate, cutting, and serving")
     mut, pri, war, ok = t["mutedFg"], t["primary"], t["warning"], t["success"]
 
     # top row
@@ -761,7 +761,7 @@ def d_youtube(t):
     hdr(c, 940, 24, "Side pass")
     c.card(20, 34, 380, 100)
     c.text(36, 58, "Discovery", 15, weight=500)
-    c.text(36, 76, "playlist, channel or video, on the refresh schedule", 12, fill=mut)
+    c.text(36, 76, "playlist, channel, or video, on the refresh schedule", 12, fill=mut)
     bw = c.badge(36, 86, "DATA API KEY", pri, bw_("DATA API KEY"))
     c.badge(36 + bw + 8, 86, "YT-DLP", mut, bw_("YT-DLP"))
     c.text(36, 124, "private and deleted hidden", 12, fill=mut)
@@ -798,7 +798,7 @@ def d_youtube(t):
     c.text(476, gy + 59, "first probe that finds them", 11, fill=mut)
     c.card(460, gy + 110, 200, 48)
     c.text(476, gy + 131, "None after last probe", 13, weight=500)
-    c.text(476, gy + 148, "marks may arrive later", 11, fill=mut)
+    c.text(476, gy + 148, "marks may appear later", 11, fill=mut)
     c.curve(420, gy + 66, 460, gy + 45, color=ok)
     c.curve(420, gy + 84, 460, gy + 134)
 
@@ -844,7 +844,7 @@ def d_youtube(t):
 
 def d_adsieve_overview(t):
     """AdSieve: instances share patterns up and sync them down; local patterns stay put."""
-    c = Canvas(t, 1180, 480, "Instances share patterns to the AdSieve server and sync them back; local patterns stay on each instance")
+    c = Canvas(t, 1180, 480, "Instances share patterns with the AdSieve server and sync them back; local patterns remain on each instance")
     pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
     hdr(c, 20, 34, "MinusPod instances")
     hdr(c, 740, 34, "AdSieve server")
@@ -854,7 +854,7 @@ def d_adsieve_overview(t):
         c.text(36, y + 26, name, 14, weight=500)
         c.card(36, y + 40, 186, 44, fill=tint(ok, t["tintBase"], 0.12), stroke=ok, r=6)
         c.text(46, y + 58, "Local patterns", 12, fill=ok, weight=500)
-        c.text(46, y + 74, "stay on the instance", 11, fill=mut)
+        c.text(46, y + 74, "remain on the instance", 11, fill=mut)
         c.card(238, y + 40, 186, 44, fill=tint(pri, t["tintBase"], 0.12), stroke=pri, r=6)
         c.text(248, y + 58, "AdSieve patterns", 12, fill=pri, weight=500)
         c.text(248, y + 74, "synced copies", 11, fill=mut)
@@ -874,8 +874,8 @@ def d_adsieve_overview(t):
     label(c, 590, 260, "sync, as AdSieve patterns")
     c.badge(590 - bw_("NEEDS THE SYNC CLIENT") / 2, 284, "NEEDS THE SYNC CLIENT", mut,
             bw_("NEEDS THE SYNC CLIENT"))
-    note(c, 20, 384, 1140, ["Local patterns are never merged with AdSieve patterns and sync never edits them.",
-                            "Feed names, feed URLs and episode ids are never sent."],
+    note(c, 20, 384, 1140, ["Local patterns are never merged with AdSieve patterns; sync never edits them.",
+                            "Feed names, feed URLs, and episode IDs are never sent."],
          col=ok, badge="LOCAL STAYS LOCAL")
     return c.render()
 
@@ -941,7 +941,7 @@ def d_adsieve_sync(t):
     hdr(c, 20, 206, "Side path")
     c.card(480, 218, 320, 76, fill=tint(pri, t["tintBase"], 0.12), stroke=pri)
     c.text(500, 244, "Restore", 15, fill=pri, weight=600)
-    c.text(500, 264, "Put an earlier copy back, same ids", 12, fill=mut)
+    c.text(500, 264, "Put an earlier copy back, same IDs", 12, fill=mut)
     c.text(500, 282, "The next sync starts from it", 12, fill=mut)
     c.badge(760 - bw_("IN 2.104"), 230, "IN 2.104", ok, bw_("IN 2.104"))
     dline(c, 590, 168, 590, 218, col=pri)
@@ -951,7 +951,7 @@ def d_adsieve_sync(t):
     note(c, 20, 318, 560, ["Switch off Use AdSieve patterns to find ads and they stay,",
                            "keep syncing, and are not used for matching."], col=pri,
          badge="THE SWITCH")
-    note(c, 600, 318, 560, ["Patterns you protected from sync keep their text,",
+    note(c, 600, 318, 560, ["Patterns you protected from sync keep their text",
                             "and keep matching when the switch is off."], col=ok,
          badge="PROTECTED PATTERNS")
     return c.render()
@@ -963,7 +963,7 @@ def d_adsieve_tiers(t):
     pri, mut = t["primary"], t["mutedFg"]
     hdr(c, 20, 34, "Narrowest")
     hdr(c, 1160, 34, "Widest", anchor="end")
-    tiers = [("Show", ("Intros, outros, recaps,", "self promo, host reads"), "One show's feed"),
+    tiers = [("Show", ("Intros, outros, recaps,", "self-promo, host reads"), "One show's feed"),
              ("Network", ("Patterns for one", "publisher's shows"), "That network's feeds"),
              ("Ad platform", ("Patterns for one ad", "insertion service"), "Feeds on that platform"),
              ("All", ("Sponsor reads that air", "on any show"), "Every instance")]
@@ -982,14 +982,14 @@ def d_adsieve_tiers(t):
     note(c, 20, 216, 560, ["The readiness check lists every tier a pattern can use",
                            "and preselects the narrowest that fits."], col=pri,
          badge="NARROWEST FIRST")
-    note(c, 600, 216, 560, ["A feed with no source guid has no show tier.",
-                            "Intros and outros can only use the show tier."], badge="LIMITS")
+    note(c, 600, 216, 560, ["A feed with no source GUID has no show tier.",
+                            "Intros and outros can use only the show tier."], badge="LIMITS")
     return c.render()
 
 
 def d_culvert_flow(t):
     """Culvert: an app asks the relay, which passes the request down a connection MinusPod opened."""
-    c = Canvas(t, 1180, 370, "A podcast app requests a feed from the Culvert relay, which passes it down a connection MinusPod opened and returns the answer")
+    c = Canvas(t, 1180, 370, "A podcast app requests a feed from the Culvert relay, which passes it down a connection MinusPod opened and returns the response")
     pri, mut, ok = t["primary"], t["mutedFg"], t["success"]
     hdr(c, 20, 34, "Podcast app")
     hdr(c, 420, 34, "Culvert relay")
@@ -1000,7 +1000,7 @@ def d_culvert_flow(t):
     c.card(420, 46, 260, 212, fill=tint(pri, t["tintBase"], 0.06), stroke=pri)
     c.text(438, 78, "Relay server", 15, fill=pri, weight=600)
     c.text(438, 98, "culvert.minuspod.app", 12, fill=mut)
-    for i, (a, b) in enumerate((("Checks the address", "unknown addresses are refused"),
+    for i, (a, b) in enumerate((("Checks the address", "unknown addresses are rejected"),
                                 ("Passes it through", "keeps no copy of feeds or audio"))):
         y = 116 + i * 70
         c.card(436, y, 228, 56)
@@ -1024,9 +1024,9 @@ def d_culvert_flow(t):
     c.arrow(240, 146, 420, 146)
     label(c, 330, 134, "2. requests a feed or episode")
     c.arrow(420, 222, 240, 222)
-    label(c, 330, 210, "4. returns MinusPod's answer")
+    label(c, 330, 210, "4. returns MinusPod's response")
     note(c, 20, 274, 1140, ["Nothing connects in to your network. MinusPod makes the only connection, outward.",
-                            "While your server is off, the relay has nothing to serve."],
+                            "When your server is off, the relay has nothing to serve."],
          col=ok, badge="NO OPEN PORT")
     return c.render()
 

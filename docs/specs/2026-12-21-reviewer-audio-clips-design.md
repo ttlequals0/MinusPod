@@ -1,15 +1,15 @@
-# Reviewer audio clips: design
+# Reviewer audio clips: Design
 
 Issue #1255. Status: built. Builds on the Ad Reviewer stage
 (`src/ad_reviewer.py`).
 
 ## Intent
 
-The reviewer decides from text alone whether a candidate is an ad and where
+The reviewer determines from text alone whether a candidate is an ad and where
 its edges are. Some evidence exists only in the sound: a sung lyric
-mis-transcribed just before a promo, so the end of a theme song gets cut; an
+mis-transcribed just before a promo, so the end of a theme song is cut; an
 untranscribed trailer over a music bed that the reviewer sees as a 30 s gap
-next to a 3 s ident; a music-only section that pulls a cut into programme
+alongside a 3 s ident; a music-only section that pulls a cut into program
 audio. When the review model can take audio, MinusPod attaches a short clip of
 the candidate to the request.
 
@@ -28,17 +28,17 @@ the candidate to the request.
 ## Goals and non-goals
 
 - Goals: a clip per reviewed candidate, cut from the original audio; a probe
-  that proves the model hears it; bounded bytes, tokens and ffmpeg runs.
+  that proves the model hears it; bounded bytes, tokens, and ffmpeg runs.
 - Out of scope: audio for the detection stage, whole-episode audio, a native
-  Gemini client, music detection, any change to the verdict schema.
+  Gemini client, music detection, and any change to the verdict schema.
 
-## Current behaviour
+## Current behavior
 
 | Fact | Where |
 |---|---|
 | One LLM call per candidate; a thread pool sized by `ad_reviewer_parallel_ads` (1 to 32) | `_review_inner` `src/ad_reviewer.py:1595`, `_run_review_batch` `:1845`, `_review_single` `:1889` |
 | The prompt is text only: descriptions, cues, policy, transcript 60 s either side with gap lines, boundary word timings | `_build_user_prompt` `:2461` |
-| The call passes `prompt=` and a JSON schema through `call_llm_for_window` | `:1926`, `src/utils/llm_call.py:1155` |
+| The call passes `prompt=` and a JSON schema via `call_llm_for_window` | `:1926`, `src/utils/llm_call.py:1155` |
 | `call_llm` hard-codes one text message | `src/utils/llm_call.py:918` |
 | Token reservation counts `len(str(content)) // CHARS_PER_TOKEN` | `_reserved_tokens`, `src/utils/llm_call.py:234` |
 | `_log_messages` already accepts list content and logs only text parts | `src/llm_client.py:781` |
@@ -54,7 +54,7 @@ the candidate to the request.
 | Static allowlist of audio models | Rejected: goes stale, and endpoints behind one base URL differ |
 | Probe with a real request (chosen) | Detects what the configured route does today |
 | Always try audio, fall back on error | Rejected: a model that silently ignores the part would pass as "audio used" |
-| Send the whole episode | Rejected: size, cost and privacy |
+| Send the whole episode | Rejected: size, cost, and privacy |
 | Local audio analysis instead of a model | Out of scope (music detection) |
 
 ## Design
@@ -63,13 +63,13 @@ the candidate to the request.
 
 - Payload: a generated WAV (16 kHz mono, about 1.6 s) that is either pure
   silence or one 0.8 s 880 Hz sine tone between short silences. No
-  third-party audio ships. Prompt: "Is this audio clip SILENT or does it
+  third-party audio is included. Prompt: "Is this audio clip SILENT or does it
   contain a TONE? Answer with one word: SILENT or TONE." Each probe sends
-  three clips, chosen at random with at least one of each kind, and needs all
-  three answers right. A wrong answer starts one more round of three, and
-  deaf is stored only when both rounds have a wrong answer. A model that ignores the part, or gives the same word
-  every time, cannot pass. Answers are parsed leniently: case and punctuation
-  are ignored, and an answer holding exactly one of the two words counts. The
+  three clips, chosen at random with at least one of each kind, and requires all
+  three answers to be right. A wrong answer starts one more round of three, and
+  deaf is stored only when both rounds have a wrong answer. A model that ignores the part or gives the same word
+  every time cannot pass. Answers are parsed leniently: case and punctuation
+  are ignored, and an answer that contains exactly one of the two words counts. The
   probe allows 2048 output tokens so a thinking model can finish. Beep
   counting was dropped because models that transcribe speech word for word
   miscounted pure beeps.
@@ -84,37 +84,37 @@ the candidate to the request.
 
 - A provider with no audio encoder (see section 2) is `rejected` without a
   network call.
-- Runs on: enabling the setting, a change of reviewer provider, base URL or
+- Runs on: enabling the setting, a change of reviewer provider, base URL, or
   model, the Test action, and lazily before the first use after a restart.
   Never per episode.
-- Stored in the settings table as one JSON value, keyed by provider, base URL
-  and model, with `checkedAt` and a 7 day TTL (1 day for `deaf`), after which the next use
+- Stored in the settings table as one JSON value, keyed by provider, base URL,
+  and model, with `checkedAt` and a 7-day TTL (1 day for `deaf`), after which the next use
   re-probes. Cost: three clips of about 1.6 s each per round, at most two rounds, a few hundred input
   tokens, billed as normal input.
 - Runtime: a real call rejected with a 4xx naming the audio part is retried
-  once as text only, the key is marked `rejected`, and later candidates in the
+  once as text only, the key is marked `rejected`, and subsequent candidates in the
   run go text only. A 5xx or timeout goes through the existing retry path and
-  leaves the capability alone.
+  leaves the capability unchanged.
 
 ### 2. Message representation
 
 `call_llm` gains `audio: AudioClip | None` (bytes, format, start, end). The
-message builder at `llm_call.py:918` stays the single place content is built;
+message builder at `llm_call.py:918` remains the single place where content is built;
 the client turns `audio` into parts.
 
 | Provider | Encoding |
 |---|---|
 | openai-compatible, openrouter | Content list: text part plus `{"type": "input_audio", "input_audio": {"data": <base64>, "format": "mp3"}}` |
 | anthropic, ollama, typesafe, systemone-compatible, Claude Code wrapper | No encoder; the probe is skipped and reports `rejected` |
-| Native Gemini | Not built; reached through the two rows above |
+| Native Gemini | Not built; reached via the two rows above |
 
 Capability is looked up per call against the live route from
 `live_route_from`, so a failover to a route without audio sends text only.
 
 ### 3. Clip extraction
 
-- Source: the original audio, in original coordinates. Pass 1 gets the path
-  through the new `_run_ad_reviewer` argument; with no original (pass 2 after
+- Source: the original audio, in original coordinates. Pass 1 receives the path
+  via the new `_run_ad_reviewer` argument; with no original (pass 2 after
   it was discarded) the call is text only.
 - Window: span start minus padding to span end plus padding, default 30 s,
   clamped to the file.
@@ -134,9 +134,9 @@ Capability is looked up per call against the live route from
 ### 4. Prompt
 
 A short paragraph is appended when a clip is attached: the clip's range in
-episode seconds, that every timestamp in the answer stays in episode seconds,
+episode seconds, that every timestamp in the answer remains in episode seconds,
 and that audio outranks the transcript where they disagree about what is
-audible, while the transcript wins on wording. The verdict schema is
+audible, while the transcript takes precedence on wording. The verdict schema is
 unchanged. This is an LLM prompt literal: run `reviewer_calibration`
 (`src/tools/reviewer_calibration.py`) and the reviewer benchmark with and
 without the paragraph before release.
@@ -145,11 +145,11 @@ without the paragraph before release.
 
 - `_reserved_tokens` skips the audio part and adds `ceil(seconds * 32)`
   tokens as a duration estimate (assumption: 32 tokens per second, to be
-  checked against the first model tested).
-- Cost uses provider-reported cost when present; otherwise audio tokens bill
-  as plain input tokens, which can under- or over-state a model with a
+  verified against the first model tested).
+- Cost uses provider-reported cost when present; otherwise, audio tokens bill
+  as plain input tokens, which may under- or over-state a model with a
   separate audio rate. The Stats section notes this once.
-- Cap per episode: 1800 s of audio (constant, not a setting). Past it, later
+- Cap per episode: 1800 s of audio (constant, not a setting). Past it, subsequent
   candidates go text only, logged once.
 
 ### 6. Settings, API and UI
@@ -163,18 +163,18 @@ without the paragraph before release.
   as `reviewer_reasoning_level`: `.env.example`, `src/config.py`,
   `src/config_transfer.py`, `scripts/demo/export_allowlist.py`,
   `openapi.yaml`, `frontend/src/api/types.ts`, fixtures,
-  `docs/configuration.md`, `docs/environment-variables.md`.
-- `GET /api/v1/settings` carries a read-only `reviewerAudioProbe` object:
+  `docs/configuration.md`, and `docs/environment-variables.md`.
+- `GET /api/v1/settings` includes a read-only `reviewerAudioProbe` object:
   `state` (`heard`, `rejected`, `deaf`, `error`, `untested`), `checkedAt`,
-  `provider`, `model`, `message` (the provider's error text, redacted).
+  `provider`, `model`, and `message` (the provider's error text, redacted).
 - `POST /api/v1/settings/reviewer-audio/test` runs the probe and returns the
-  same object. Documented in `openapi.yaml` and `docs/api-and-webhooks.md`,
-  covered by the conformance and registry tests.
-- UI: in `AdReviewerSection.tsx`, a switch, a padding field and a "Test audio
+  same object. It is documented in `openapi.yaml` and `docs/api-and-webhooks.md`
+  and covered by the conformance and registry tests.
+- UI: in `AdReviewerSection.tsx`, a switch, a padding field, and a "Test audio
   support" button modeled on the Test connection control in
   `AudiobookshelfSyncSection.tsx`, using the existing `btnBase` recipes and
   `touchTarget` from `design-guide/UI-CONTRACT.md`. The state shows as text
-  with the provider message under it. The Test button is disabled while
+  with the provider message under it. The Test button is disabled when
   there are unsaved changes, as in that section. No new component.
 
 ### 7. Observability
@@ -184,13 +184,13 @@ or `audio=none reason=<disabled|unsupported|no_original|episode_cap|extract_fail
 One per-episode summary line: clips sent, seconds, bytes, text-only fallbacks.
 
 Failures are separate from expected text-only reviews. `disabled`,
-`unsupported`, `no_original` and `episode_cap` stay at INFO. `extract_failed`,
-`rejected_at_runtime` and any provider error on a call that carried audio are
-logged at ERROR with the episode, the segment bounds and the redacted
+`unsupported`, `no_original`, and `episode_cap` remain at INFO. `extract_failed`,
+`rejected_at_runtime`, and any provider error on a call that included audio are
+logged at ERROR with the episode, the segment bounds, and the redacted
 provider message. Every such failure is caught inside the review step: the
-call is repeated text only and the run continues.
+call is repeated text only, and the run continues.
 
-The marker stores the outcome as `audioReview` (`used`, `failed` or absent)
+The marker stores the outcome as `audioReview` (`used`, `failed`, or absent)
 with a short reason. The episode detail shows a note on a segment whose audio
 review failed. A segment reviewed without audio for an expected reason shows
 nothing.
@@ -217,12 +217,12 @@ settings help.
   TTL and key change.
 - Encoder tests per provider, including "no encoder, no network call".
 - Extraction on generated audio: clamping, the 150 s cap and two-clip split,
-  temp-file removal, semaphore bound, no original.
+  temp-file removal, semaphore bound, and no original.
 - Budget: reservation excludes the audio part; the episode cap.
 - Settings registry, stage tunables API, config transfer, OpenAPI
   conformance; vitest for the section; a Playwright contract at the widths in
   UI-CONTRACT.md with a coarse pointer.
-- By hand before release: a real audio-capable model through OpenRouter and
+- By hand before release: a real audio-capable model via OpenRouter and
   one openai-compatible endpoint, and one model known not to take audio, on an
   episode with a sung-lyric case.
 
@@ -232,8 +232,8 @@ settings help.
    duration estimate above, label cost approximate, and revisit once the
    first model is measured.
 2. The probe costs billable tokens on a paid route.
-   Recommended: accept; three tiny calls per round, at most two rounds, and a 7 day TTL (1 day for deaf).
+   Recommended: accept; three tiny calls per round, at most two rounds, and a 7-day TTL (1 day for deaf).
 3. Reviewer calibration may shift with the prompt paragraph. Recommended: gate
    the release on the calibration replay, not on feel.
-4. Per-episode cap of 1800 s may be too low for a very long episode.
-   Recommended: ship the constant, promote it to a setting only on request.
+4. The per-episode cap of 1800 s may be too low for a very long episode.
+   Recommended: ship the constant and promote it to a setting only on request.

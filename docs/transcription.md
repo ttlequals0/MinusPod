@@ -26,13 +26,13 @@
 - [Transcription language](#transcription-language)
 - [Processing timeouts](#processing-timeouts)
 
-MinusPod has four transcription backends. Pick one with `WHISPER_BACKEND` or in Settings > Transcription > Backend. The setting names still say "whisper" for all of them.
+MinusPod has four transcription backends. Select one with `WHISPER_BACKEND` or in Settings > Transcription > Backend. The setting names still say "whisper" for all of them.
 
 | Backend | `WHISPER_BACKEND` | Runs where | Good at | Settings that apply |
 |---|---|---|---|---|
 | faster-whisper (Default) | `local` | In the container: CUDA in the GPU image, CPU in the CPU image | Proper names, sponsor names, promo codes; several model sizes | `WHISPER_MODEL`, `WHISPER_COMPUTE_TYPE`, `WHISPER_DEVICE`, language |
-| Parakeet TDT 0.6B v3 (recommended) | `parakeet` | In the container through onnx-asr: CUDA in the GPU image, CPU in the CPU image | Speed on a GPU; fewer repetition loops | `WHISPER_DEVICE`, language |
-| MLX Whisper (Apple silicon Macs only) | `mlx-whisper` | In the native macOS app, on the Apple GPU through the mlx-whisper package | Whisper models at GPU speed on a Mac; faster-whisper has no Mac GPU path | `WHISPER_MODEL`, language |
+| Parakeet TDT 0.6B v3 (recommended) | `parakeet` | In the container via onnx-asr: CUDA in the GPU image, CPU in the CPU image | Speed on a GPU; fewer repetition loops | `WHISPER_DEVICE`, language |
+| MLX Whisper (Apple Silicon Macs only) | `mlx-whisper` | In the native macOS app, on the Apple GPU via the mlx-whisper package | Whisper models at GPU speed on a Mac; faster-whisper has no Mac GPU path | `WHISPER_MODEL`, language |
 | Remote API | `openai-api` | A separate server (whisper.cpp, Groq, OpenAI, OpenRouter, OpenVINO) | Hosts with no GPU; offloading to another machine | `WHISPER_API_BASE_URL`, `WHISPER_API_KEY`, `WHISPER_API_MODEL`, `whisperMaxAttempts` |
 
 Every backend runs without a GPU.
@@ -40,8 +40,8 @@ Every backend runs without a GPU.
 A local model, from either local backend, unloads after sitting idle for the time set in Settings > Transcription ("Unload idle model after", 10 to 3600 seconds, Default: 1800). A longer idle time means fewer reloads but holds GPU memory longer.
 
 - The timer does not wait for the queue to empty, so GPU memory is freed even while an episode is in detection or rendering.
-- The next transcription waits while the [helper process](#the-transcription-helper-process) starts and loads the model, which takes a few seconds. The web server keeps answering.
-- The dispatcher checks every 5 seconds while an episode is processing and every 30 seconds while the queue is empty. The unload can therefore come that much later than the configured time.
+- The next transcription waits while the [helper process](#the-transcription-helper-process) starts and loads the model, which takes a few seconds. The web server continues to respond.
+- The dispatcher checks every 5 seconds while an episode is processing and every 30 seconds while the queue is empty. The unload may therefore come that much later than the configured time.
 
 ## Choosing between Whisper and Parakeet
 
@@ -50,9 +50,9 @@ Measured on a Tesla T4 across three episodes:
 - Speed: Parakeet transcribed 1.8x to 2.5x faster than Whisper large-v3.
 - Ad detection: results matched. Every ad found with both transcripts started and ended within 3 seconds of each other.
 - Names: Parakeet is weaker on sponsor names and promo codes, so transcript normalization rules (Settings > AI and transcription > Transcript normalization) matter more with it.
-- Fillers: Parakeet keeps "uh" and "um" in the transcript.
+- Fillers: Parakeet retains "uh" and "um" in the transcript.
 
-Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) with faster transcription and matching detection results. `WHISPER_BACKEND` is still `local` (Default), so an existing install keeps its transcriber until you set `WHISPER_BACKEND=parakeet` or pick it in Settings > Transcription > Backend.
+Parakeet is the recommended local backend: a smaller model (0.6B parameters against 1.55B for Whisper large-v3) with faster transcription and matching detection results. `WHISPER_BACKEND` is still `local` (Default), so an existing install retains its transcriber until you set `WHISPER_BACKEND=parakeet` or select it in Settings > Transcription > Backend.
 
 - Stay on faster-whisper for shows where sponsor names and promo codes drive detection and normalization rules do not cover them.
 - Use the remote API backend when the host has no usable GPU.
@@ -61,31 +61,31 @@ Parakeet is the recommended local backend: a smaller model (0.6B parameters agai
 
 Both local backends run their model in a separate helper process, `python -m transcribe_helper`, not inside the web worker. A model load of about 6 to 7 seconds on a GPU host therefore does not freeze request threads.
 
-- **One per instance.** The helper starts on the first local transcription and stays while the model is loaded. `ps` and `docker top` show one extra `python -m transcribe_helper` process then. The remote API backend never starts it.
+- **One per instance.** The helper starts on the first local transcription and remains while the model is loaded. `ps` and `docker top` show one extra `python -m transcribe_helper` process then. The remote API backend never starts it.
 - **Memory.** The helper holds the model's RAM and GPU memory, not the web worker. Idle RAM with the libraries imported and no model loaded was measured at 83 MB on one CPU test machine. It has not been measured in the GPU image, on arm64, or with a model loaded, so plan for the model sizes in [Installation](installation.md#memory-requirements).
 - **Idle unload.** The helper exits and its GPU memory is freed. The next transcription starts a new helper and loads the model again.
-- **Reloads wait for running work.** An unload, reload, device change or model switch lets running transcriptions finish, then stops the helper. A new helper starts only after the old one is gone, so two models are never in memory at once.
-- **Cancel.** A cancel stops a Parakeet transcription between 30 second windows and a Whisper transcription between segments, so the stop comes after the current window or batch. If the helper does not stop within 5 seconds and nothing else is running on it, it is killed and the next transcription starts a new one. The run's own ffmpeg, ffprobe and yt-dlp processes are stopped at once, and a cancel made through another web worker is picked up within 15 seconds.
-- **Crash.** If the helper exits during a transcription, that chunk or episode fails with a message giving the exit code or signal. The helper's last log lines go to the app log. The next transcription starts a fresh helper. The episode is retried under the normal retry limit of 4 failed attempts, then stays failed. Nothing falls back to loading the model in the web worker.
+- **Reloads wait for running work.** An unload, reload, device change, or model switch lets running transcriptions finish, then stops the helper. A new helper starts only after the old one is gone, so two models are never in memory at once.
+- **Cancel.** A cancel stops a Parakeet transcription between 30-second windows and a Whisper transcription between segments, so the stop comes after the current window or batch. If the helper does not stop within 5 seconds and nothing else is running on it, it is killed, and the next transcription starts a new one. The run's own ffmpeg, ffprobe, and yt-dlp processes are stopped immediately, and a cancel made through another web worker is picked up within 15 seconds.
+- **Crash.** If the helper exits during a transcription, that chunk or episode fails with a message giving the exit code or signal. The helper's last log lines go to the app log. The next transcription starts a fresh helper. The episode is retried under the normal retry limit of 4 failed attempts, then remains failed. Nothing falls back to loading the model in the web worker.
 - **Unchanged.** Transcripts and settings are the same, with no new setting or environment variable. Parakeet model downloads and checks still run in the web worker before the helper loads the files.
-- **Shutdown.** Stopping the app ends the helper, and a helper that loses its parent exits on its own.
+- **Shutdown.** Stopping the app ends the helper, and a helper that loses its parent exits automatically.
 
 ## Whisper (faster-whisper)
 
-The local backend (Default). It runs faster-whisper on CTranslate2, with the model set by `WHISPER_MODEL` (Default: `small` on GPU, `tiny` in the CPU image). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to this backend only.
+This is the local backend (Default). It runs faster-whisper on CTranslate2, with the model set by `WHISPER_MODEL` (Default: `small` on GPU, `tiny` in the CPU image). `WHISPER_MODEL` and `WHISPER_COMPUTE_TYPE` apply to this backend only.
 
 ### CPU threads
 
-**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64 (Default: 0). `WHISPER_CPU_THREADS` seeds it. 0 keeps the engine default of 4. More threads can be faster on a machine with more cores, and slower when those cores are busy.
+**CPU threads** in Settings > Transcription sets how many threads faster-whisper uses on the CPU, from 0 to 64 (Default: 0). `WHISPER_CPU_THREADS` seeds it. 0 keeps the engine default of 4. More threads may be faster on a machine with more cores, and slower when those cores are busy.
 
-- It has no effect while the selected device is CUDA, or on Parakeet or a remote backend. If a CUDA load falls back to the CPU, the count applies to that load.
+- It has no effect when the selected device is CUDA, or on Parakeet or a remote backend. If a CUDA load falls back to the CPU, the count applies to that load.
 - Changing it reloads the model on the next transcription and does not interrupt one already running.
 
 ### GPU compute type
 
-CTranslate2 supports only certain compute types per GPU generation. Set `WHISPER_COMPUTE_TYPE` as an env var or in the dropdown in Settings > Transcription. `auto` (Default) picks `float16` on CUDA and `int8` on CPU. If `float16` fails at model init (common on Pascal GTX 10xx and Maxwell GTX 9xx), the server retries `int8_float16`, then `int8`, then `float32` and logs the final active type. Any other explicit choice that fails raises an error.
+CTranslate2 supports only certain compute types per GPU generation. Set `WHISPER_COMPUTE_TYPE` as an env var or in the dropdown in Settings > Transcription. `auto` (Default) selects `float16` on CUDA and `int8` on CPU. If `float16` fails at model init (common on Pascal GTX 10xx and Maxwell GTX 9xx), the server retries `int8_float16`, then `int8`, then `float32`, and logs the final active type. Any other explicit choice that fails raises an error.
 
-Pick a value that matches your GPU:
+Select a value that matches your GPU:
 
 | GPU generation | Cards | Recommended value |
 |---|---|---|
@@ -103,11 +103,11 @@ Sources:
 
 ## Parakeet
 
-NVIDIA Parakeet TDT 0.6B v3 is the recommended local transcription backend. It runs through ONNX Runtime inside the MinusPod container (CUDA in the GPU image, CPU in the CPU image), with no separate server.
+NVIDIA Parakeet TDT 0.6B v3 is the recommended local transcription backend. It runs via ONNX Runtime inside the MinusPod container (CUDA in the GPU image, CPU in the CPU image), with no separate server.
 
-Parakeet does not use compute types. It runs float32 on CUDA through ONNX Runtime and needs cuDNN, which the GPU image pins to the last release that still supports GTX 10-series and older cards (#988).
+Parakeet does not use compute types. It runs float32 on CUDA via ONNX Runtime and requires cuDNN, which the GPU image pins to the last release that still supports GTX 10-series and older cards (#988).
 
-Parakeet works on RTX 50-series cards (confirmed on an RTX 5070, #990). Expect the first chunk after the model loads to be slow, about a minute in that report, probably a one-time kernel compile. Later chunks ran in seconds.
+Parakeet works on RTX 50-series cards (confirmed on an RTX 5070, #990). Expect the first chunk after the model loads to be slow, about a minute in that report, probably a one-time kernel compile. Subsequent chunks ran in seconds.
 
 Select it in Settings > Transcription > Backend with "Local (Parakeet TDT 0.6B v3)", or set:
 
@@ -119,41 +119,41 @@ Use `WHISPER_DEVICE=cpu` with the CPU image or `WHISPER_DEVICE=cuda` with the NV
 
 Other Settings > Transcription controls for both local backends:
 
-- **Device** (seeded by `WHISPER_DEVICE`): `auto` uses a GPU when one is usable, and `cpu` and `cuda` pin it. `cuda` is refused when the container has no GPU. With `auto`, a GPU that is visible but fails to load the model falls back to CPU for that load with one warning. The process then keeps using CPU until the model is reloaded or the setting changes. A pinned `cuda` fails instead. Changing it reloads the local models on the next transcription and does not interrupt one already running.
+- **Device** (seeded by `WHISPER_DEVICE`): `auto` uses a GPU when one is usable, and `cpu` and `cuda` pin it. `cuda` is rejected when the container has no GPU. With `auto`, a GPU that is visible but fails to load the model falls back to CPU for that load with one warning. The process then continues to use CPU until the model is reloaded or the setting changes. A pinned `cuda` fails instead. Changing it reloads the local models on the next transcription and does not interrupt one already running.
 - **Concurrent GPU decodes** (1 to 8, Default: 1, seeded by `GPU_TRANSCRIBE_MAX_CONCURRENT`): how many local transcriptions decode on the GPU at once. Applies from the next transcription.
 - **Tail re-run minimum** and **Tail re-run maximum** (seconds, Default: 10 and 600): which untranscribed episode tails are transcribed again without voice-activity filtering. The second pass means a quiet ad break at the end still reaches ad detection.
 - **Verification pass by default** (run (Default) or skip): moved here from Global defaults. Feeds can still override it.
 
-The standby transcriber stays in the Failover section.
+The standby transcriber remains in the Failover section.
 
-The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. By default (`PARAKEET_QUANTIZATION=auto`), CPU uses int8 weights and CUDA uses the unquantized fp32 export. Set **Parakeet precision** in Settings > Transcription (`parakeetQuantization` / `PARAKEET_QUANTIZATION`) to `fp32` if int8 produces garbled or truncated output on older AVX2-only CPUs without VNNI (e.g., Intel Skylake), or `int8` to force quantized weights. Download sizes, RAM guidance, and the resource-measurement procedure are in [Installation > Parakeet sizing](installation.md#parakeet-sizing).
+The first use downloads weights into `$HF_HOME/parakeet/nemo-parakeet-tdt-0.6b-v3`, normally `/app/data/.cache/parakeet/nemo-parakeet-tdt-0.6b-v3`. By default (`PARAKEET_QUANTIZATION=auto`), CPU uses int8 weights and CUDA uses the unquantized fp32 export. Set **Parakeet precision** in Settings > Transcription (`parakeetQuantization` / `PARAKEET_QUANTIZATION`) to `fp32` if int8 produces garbled or truncated output on older AVX2-only CPUs without VNNI (e.g., Intel Skylake), or `int8` to force quantized weights. Download sizes, RAM guidance, and the resource-measurement procedure are covered in [Installation > Parakeet sizing](installation.md#parakeet-sizing).
 
-`python -m transcribe_helper --prefetch-parakeet [--quantization int8|fp32]` downloads the model ahead of time and prints one JSON progress event per line. If the directory holds a different revision, it also switches to the pinned one before it finishes. When the switch cannot run (offline, low disk space, no lock support), it logs a warning and still succeeds because a usable model is on disk.
+`python -m transcribe_helper --prefetch-parakeet [--quantization int8|fp32]` downloads the model ahead of time and prints one JSON progress event per line. If the directory contains a different revision, it also switches to the pinned one before it finishes. When the switch cannot run (offline, low disk space, no lock support), it logs a warning and still succeeds because a usable model is on disk.
 
-The model revision is pinned to Hugging Face commit `96a516af41686ac16739edcdf3f3292d8cab5789` (the `onnx-asr-v0.13` tag). Later revisions of the model repository ship an int8 export that produces garbled, truncated transcripts on some CPUs ([onnx-asr#193](https://github.com/istupakov/onnx-asr/issues/193)), so MinusPod never follows the repository's newest revision.
+The model revision is pinned to Hugging Face commit `96a516af41686ac16739edcdf3f3292d8cab5789` (the `onnx-asr-v0.13` tag). Subsequent revisions of the model repository include an int8 export that produces garbled, truncated transcripts on some CPUs ([onnx-asr#193](https://github.com/istupakov/onnx-asr/issues/193)), so MinusPod never follows the repository's latest revision.
 
-After the first download, normal loads read the local copy and skip the network. When the copy is already the pinned revision, nothing is ever checked or downloaded. A copy of another revision, or one downloaded before the revision was recorded, is switched on its first model load, before any transcription uses it. That first transcription waits for the download: about 670 MB for int8 and about 2.5 GB for full precision. The log says when the switch starts and how long it took.
+After the first download, normal loads read the local copy and skip the network. When the copy is already the pinned revision, nothing is ever checked or downloaded. A copy of another revision, or one downloaded before the revision was recorded, is switched on its first model load, before any transcription uses it. That first transcription waits for the download: about 670 MB for int8 and about 2.5 GB for full precision. The log shows when the switch starts and how long it took.
 
-- **Switch to the pinned revision.** The pinned files go into a staging directory next to the model directory and replace the local copy only once every file is present. A failed or partial download leaves the local copy untouched. If the directory also holds the other variant (int8 for CPU, full precision for CUDA), the switch keeps it: a variant already on the pinned revision is carried over by hard link or copy, and one that is not is downloaded again in the same step.
+- **Switch to the pinned revision.** The pinned files go into a staging directory alongside the model directory and replace the local copy only once every file is present. A failed or partial download leaves the local copy unchanged. If the directory also contains the other variant (int8 for CPU, full precision for CUDA), the switch preserves it: a variant already on the pinned revision is retained by hard link or copy, and one that is not is downloaded again in the same step.
 - **Two workers.** The first worker to start the switch does the download. The others wait for it, up to 60 minutes, then load the pinned files.
-- **Fallback.** If the switch cannot finish, MinusPod logs one warning that names the reason and keeps transcribing with the model files already on disk. That worker process waits an hour before it tries again. The reasons are an unreachable hub, a failed or stalled download, too little free disk space for a second copy, `HF_HUB_OFFLINE`, a model directory that is a mount point or a symlink, a volume without file locks, and a wait for another worker that runs out. Fix the cause and the next load after that hour switches, or delete the directory's contents so the next load runs the first download again.
-- **Leftovers.** An interrupted switch can leave a `.staging` or `.old` directory beside the model directory. The next load removes it.
+- **Fallback.** If the switch cannot finish, MinusPod logs a single warning that names the reason and continues to transcribe with the model files already on disk. That worker process waits an hour before it tries again. The reasons are an unreachable hub, a failed or stalled download, too little free disk space for a second copy, `HF_HUB_OFFLINE`, a model directory that is a mount point or a symlink, a volume without file locks, and a wait for another worker that runs out. Fix the cause, and the next load after that hour switches, or delete the directory's contents so the next load runs the first download again.
+- **Leftovers.** An interrupted switch can leave a `.staging` or `.old` directory alongside the model directory. The next load removes it.
 
 To force a full re-download, delete the model directory. Deleting only the `.minuspod-complete-*.json` file makes the next load compare the files on disk with Hugging Face and fetch the ones that differ.
 
-The decoder uses 30-second windows with 2-second overlap. Longer inputs and concurrent processing can increase total system RAM use.
+The decoder uses 30-second windows with a 2-second overlap. Longer inputs and concurrent processing can increase total system RAM use.
 
-For an offline installation, first complete a transcription on a connected instance using the same device mode. Preserve the entire model directory, including external weights and vocabulary. A complete local copy lets the loader continue when a later download attempt fails; an incomplete cache cannot. Keep the directory writable for normal model updates.
+For an offline installation, first complete a transcription on a connected instance using the same device mode. Preserve the entire model directory, including external weights and vocabulary. A complete local copy lets the loader continue when a subsequent download attempt fails; an incomplete cache cannot. Keep the directory writable for normal model updates.
 
-Parakeet v3 is multilingual and cannot be pinned to a language. With the transcription language set to `en`, words written in other scripts (Cyrillic, Greek, CJK, Arabic and so on) are dropped before the transcript is built. The count is logged at INFO. With `auto` or a non-English language, nothing is dropped.
+Parakeet v3 is multilingual and cannot be pinned to a language. With the transcription language set to `en`, words written in other scripts (Cyrillic, Greek, CJK, Arabic, and so on) are dropped before the transcript is built. The count is logged at INFO. With `auto` or a non-English language, nothing is dropped.
 
-On CPU, Parakeet decodes its 30-second windows one at a time. Raise **Parallel decode workers** in Settings > Transcription (`parakeetCpuWorkers`, 1 to 16, Default: 1) to decode several at once on the same model. The change applies from the next transcription without a restart.
+On CPU, Parakeet decodes its 30-second windows one at a time. Increase **Parallel decode workers** in Settings > Transcription (`parakeetCpuWorkers`, 1 to 16, Default: 1) to decode several at once on the same model. The change applies from the next transcription without a restart.
 
-- On one 6-core i5-9500T with the int8 weights, 4 windows decoded a 10-minute excerpt 1.3x faster than 1 (same transcript). In that test, peak RAM grew by about 0.4 GB per extra window. Measure on your own host and leave room under any container memory limit. The log states the estimated extra RAM when the count changes.
-- CUDA always decodes one window at a time, and the control says so when it has no effect.
+- On one 6-core i5-9500T with the int8 weights, 4 windows decoded a 10-minute excerpt 1.3x faster than 1 (same transcript). In that test, peak RAM increased by about 0.4 GB per extra window. Measure on your own host and leave room under any container memory limit. The log states the estimated extra RAM when the count changes.
+- CUDA always decodes one window at a time, and the control indicates this when it has no effect.
 - Docker Desktop on a Mac runs Parakeet on the CPU path, so the setting applies there. The gain on Apple Silicon has not been measured.
 
-The faster-whisper model, compute type and the API settings do not apply to this backend. Parakeet can also be the failover transcriber; see [Failover > Configuration reference](failover.md#configuration-reference).
+The faster-whisper model, compute type, and the API settings do not apply to this backend. Parakeet can also be the failover transcriber; see [Failover > Configuration reference](failover.md#configuration-reference).
 
 On narrative shows with music beds (issue #834), Parakeet also produced fewer repetition loops than the Whisper large models.
 
@@ -161,7 +161,7 @@ The CPU image supports Linux arm64, including Docker on Apple Silicon, using the
 
 ## MLX Whisper (Apple GPU)
 
-MLX Whisper runs OpenAI Whisper models on the Apple GPU through the `mlx-whisper` package. It needs an Apple silicon Mac; the package does not install anywhere else, so the option shows "not installed" in Settings > Transcription > Backend on other hosts. faster-whisper has no GPU path on a Mac, so this is the backend to pick for Whisper models there. Parakeet stays the first-run backend on a Mac (Default on a Mac).
+MLX Whisper runs OpenAI Whisper models on the Apple GPU via the `mlx-whisper` package. It requires an Apple Silicon Mac; the package does not install anywhere else, so the option shows "not installed" in Settings > Transcription > Backend on other hosts. faster-whisper has no GPU path on a Mac, so this is the backend to select for Whisper models there. Parakeet remains the first-run backend on a Mac (Default on a Mac).
 
 Select it in Settings > Transcription > Backend with "Local (MLX Whisper, Apple GPU)", or set:
 
@@ -170,11 +170,11 @@ WHISPER_BACKEND=mlx-whisper
 ```
 
 - **Models.** It reads the same `WHISPER_MODEL` setting as faster-whisper. Supported values: `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` (and `turbo`, the same model). Any other value fails the load with an error that lists these.
-- **Cache.** Weights come from the `mlx-community` repositories on Hugging Face and download on first use into `$HF_HOME/hub`, like faster-whisper. With `HF_HUB_OFFLINE=1` it only uses what is already cached. `python -m transcribe_helper --prefetch-mlx-whisper [--model NAME]` downloads the model ahead of time (default: `WHISPER_MODEL`) and prints one JSON progress event per line.
-- **Device.** `WHISPER_DEVICE` does not apply. MLX always uses the Apple GPU, and Settings hides the device, compute type and concurrent GPU decode controls for this backend.
-- **One decode at a time.** The helper runs one MLX decode at once, so two episodes share the GPU in turn.
+- **Cache.** Weights come from the `mlx-community` repositories on Hugging Face and download on first use into `$HF_HOME/hub`, like faster-whisper. With `HF_HUB_OFFLINE=1`, it uses only what is already cached. `python -m transcribe_helper --prefetch-mlx-whisper [--model NAME]` downloads the model ahead of time (default: `WHISPER_MODEL`) and prints one JSON progress event per line.
+- **Device.** `WHISPER_DEVICE` does not apply. MLX always uses the Apple GPU, and Settings hides the device, compute type, and concurrent GPU decode controls for this backend.
+- **One decode at a time.** The helper runs one MLX decode at a time, so two episodes share the GPU in turn.
 - **Cancel.** The `mlx-whisper` library cannot be interrupted partway through a chunk. A cancel takes effect when the chunk ends, or after the helper is killed if it does not stop within 5 seconds.
-- **Word timestamps.** Always on. The language setting is passed through; `auto` lets the model detect it.
+- **Word timestamps.** Always enabled. The language setting is passed through; `auto` lets the model detect it.
 
 MLX Whisper can also be the failover transcriber; see [Failover > Configuration reference](failover.md#configuration-reference).
 
@@ -212,7 +212,7 @@ WHISPER_DEVICE=cpu
 
 If MinusPod and whisper-server are on the same Docker network, use the container name (`whisper-server`). If they are on separate hosts, use the host IP and the exposed port (`http://your-server:8765/v1`).
 
-The `--dtw large.v3.turbo` flag enables word-level timestamps for precise ad boundary detection. `--no-flash-attn` is required alongside `--dtw` on every backend, CUDA and Apple Silicon (Metal) alike. Flash attention silently disables DTW (whisper.cpp logs `dtw_token_timestamps is not supported with flash_attn - disabling` at startup), so word-level timestamps are missing from the API response. On Metal it also produces zero-length and repeated segments, which show up as untranscribed holes MinusPod has to re-transcribe.
+The `--dtw large.v3.turbo` flag enables word-level timestamps for precise ad boundary detection. `--no-flash-attn` is required alongside `--dtw` on every backend, CUDA and Apple Silicon (Metal) alike. Flash attention silently disables DTW (whisper.cpp logs `dtw_token_timestamps is not supported with flash_attn - disabling` at startup), so word-level timestamps are missing from the API response. On Metal it also produces zero-length and repeated segments, which appear as untranscribed holes that MinusPod has to re-transcribe.
 
 `WHISPER_DEVICE=cpu` stops MinusPod from initializing a local CUDA GPU. MinusPod already preprocesses audio to 16kHz mono WAV, so the whisper.cpp `--convert` flag is not needed.
 
@@ -248,7 +248,7 @@ WHISPER_DEVICE=cpu
 
 > **Untested.** This setup was written from the server's documentation and source and has not been run on a Mac with MinusPod. Treat it as a starting point and report what you find.
 
-Docker Desktop cannot give a container the Mac GPU or Neural Engine, so Parakeet cannot be accelerated inside the container. Instead, run a Parakeet server natively on the Mac and let MinusPod call it as a remote backend. [macos-speech-server](https://github.com/dokterbob/macos-speech-server) runs Parakeet TDT 0.6B v3 through FluidAudio on the Neural Engine. The server also exposes `POST /v1/audio/transcriptions`. The step-by-step guide, with its compose file, is [MinusPod on Apple Silicon](apple-silicon.md).
+Docker Desktop cannot give a container the Mac GPU or Neural Engine, so Parakeet cannot be accelerated inside the container. Instead, run a Parakeet server natively on the Mac and let MinusPod call it as a remote backend. [macos-speech-server](https://github.com/dokterbob/macos-speech-server) runs Parakeet TDT 0.6B v3 via FluidAudio on the Neural Engine. The server also exposes `POST /v1/audio/transcriptions`. The step-by-step guide, with its compose file, is [MinusPod on Apple Silicon](apple-silicon.md).
 
 Other Mac Parakeet servers do not fit. The MLX-based `mlx-audio` server returns only `text` for Parakeet in `verbose_json`, and `parakeet-api` documents its word and segment timestamps as placeholders. `parakeet-ane-server` returns a single whole-clip segment with no words.
 
@@ -264,17 +264,17 @@ whisper.cpp's official images are CUDA-only. A community-contributed guide build
 
 ### Testing a remote endpoint
 
-Only one path on a server accepts transcription requests, so the base URL path is easy to get wrong. The **Test connection** button under the API Base URL field (Settings > Transcription, backend set to Remote API) uploads a one-second generated audio sample. The button uses the same request the real pipeline sends, so a pass means an actual episode upload will work. It uses the values in the form, saved or not.
+Only one path on a server accepts transcription requests, so the base URL path is easy to get wrong. The **Test connection** button under the API Base URL field (Settings > Transcription, backend set to Remote API) uploads a one-second generated audio sample. The button uses the same request that the real pipeline sends, so a pass means an actual episode upload will work. It uses the values in the form, saved or not.
 
 The result separates three situations:
 
-- Could not connect: nothing answered at that host and port. Check the address, the port, and that the server is running.
-- Reachable, but the request failed. Either no transcription endpoint exists at that path (HTTP 404; OVMS only answers under its versioned base such as `/v3`), or the endpoint refused the request. Refusal examples: wrong model name, missing API key. The message includes the server's response where it helps. If the connection succeeds but the server takes more than 30 seconds (common while a model cold-loads), the test says so rather than reporting the server as down.
+- Could not connect: nothing responded at that host and port. Check the address, the port, and that the server is running.
+- Reachable, but the request failed. Either no transcription endpoint exists at that path (HTTP 404; OVMS responds only under its versioned base, such as `/v3`), or the endpoint rejected the request. Rejection examples: incorrect model name, missing API key. The message includes the server's response where it helps. If the connection succeeds but the server takes more than 30 seconds (common while a model cold-loads), the test indicates this rather than reporting the server as down.
 - Connected: the endpoint accepted the sample and returned a transcription result.
 
-The sample is uploaded in the format a real episode uses: FLAC (Default), or WAV when Skip FLAC compression (Default: off) is on, so the test also catches a server that cannot decode FLAC.
+The sample is uploaded in the format that a real episode uses: FLAC (Default), or WAV when Skip FLAC compression (Default: off) is enabled, so the test also catches a server that cannot decode FLAC.
 
-A saved whisper API key is sent with the probe only when the tested URL points at the same server as the saved base URL. Save both the key and the base URL before testing a keyed endpoint.
+A saved whisper API key is sent with the probe only when the tested URL points to the same server as the saved base URL. Save both the key and the base URL before testing a keyed endpoint.
 
 ### Groq
 
@@ -300,9 +300,9 @@ WHISPER_API_MODEL=openai/whisper-large-v3-turbo
 WHISPER_DEVICE=cpu
 ```
 
-The transcription key is set separately from the LLM provider key, and the same OpenRouter key works for both. OpenRouter caps an upload at 25 MB, and MinusPod's 10-minute API chunks stay under that.
+The transcription key is set separately from the LLM provider key, and the same OpenRouter key works for both. OpenRouter caps an upload at 25 MB, and MinusPod's 10-minute API chunks remain below that.
 
-OpenRouter also lists `nvidia/parakeet-tdt-0.6b-v3`, the model the local Parakeet backend runs. It has not been tested with MinusPod. MinusPod asks for word timestamps, and which models return them varies by model and provider.
+OpenRouter also lists `nvidia/parakeet-tdt-0.6b-v3`, the model that the local Parakeet backend runs. It has not been tested with MinusPod. MinusPod requests word timestamps, and which models return them varies by model and provider.
 
 ### OpenAI Whisper API
 
@@ -318,9 +318,9 @@ All settings can also be configured via the Settings UI under the Transcription 
 
 ### Raw MP3 chunks
 
-On a weak CPU, the loudness filters and re-encode that prepare each chunk can take longer than the upload budget. With **Send raw MP3 chunks** on (Settings > Transcription; Default: off), each chunk of an MP3 episode sent to a remote API is stream-copied from the original instead. Stream-copying takes seconds.
+On a weak CPU, the loudness filters and re-encode that prepare each chunk can take longer than the upload budget. With **Send raw MP3 chunks** enabled (Settings > Transcription; Default: off), each chunk of an MP3 episode sent to a remote API is stream-copied from the original instead. Stream-copying takes seconds.
 
-- Hosted Whisper models normalise audio themselves, but a self-hosted server that relies on MinusPod's loudness filters may transcribe quieter audio less well.
+- Hosted Whisper models normalize audio themselves, but a self-hosted server that relies on MinusPod's loudness filters may transcribe quieter audio less well.
 - Chunk edges fall on MP3 frame boundaries, about 26 ms.
 - A copied chunk larger than 24 MB (a very high bitrate source) is re-encoded as usual so the API does not reject the upload.
 - Other source formats and the local backend are unchanged.
@@ -346,30 +346,30 @@ If transcription finishes without detecting speech anywhere in the episode, Minu
 
 ## Failover transcriber
 
-An optional standby transcriber takes over when the active backend is unreachable, times out, or an API backend rejects the request with 401, 402, 403, or 404. The standby transcriber is set under Settings > AI and transcription > Failover. On the API backend, `whisperMaxAttempts` (Settings > Transcription, 1-10, Default: 2) sets how many attempts a chunk gets before it counts as failed and the switch is considered. See [Failover](failover.md#what-happens-mid-run) for how a switch affects a chunk already in progress, and [Failover > Configuration reference](failover.md#configuration-reference) for every failover transcriber setting.
+An optional standby transcriber takes over when the active backend is unreachable, times out, or an API backend rejects the request with 401, 402, 403, or 404. The standby transcriber is set under Settings > AI and transcription > Failover. On the API backend, `whisperMaxAttempts` (Settings > Transcription, 1 to 10, Default: 2) sets how many attempts a chunk receives before it counts as failed and the switch is considered. See [Failover](failover.md#what-happens-mid-run) for how a switch affects a chunk already in progress, and [Failover > Configuration reference](failover.md#configuration-reference) for every failover transcriber setting.
 
 ## Transcription language
 
-faster-whisper and remote transcription requests use English (Default: `en`). Parakeet detects language itself; its `en` setting applies the script filter described [above](#parakeet). If you run a non-English show, pick the language in Settings > Transcription or set `WHISPER_LANGUAGE` on first boot. Use `auto` for multilingual feeds; the model detects the language per request. Full list: [supported languages](https://whisper-api.com/docs/languages/). A feed can override the global choice with the **Language** select in Feed Settings; **Global default** follows it.
+faster-whisper and remote transcription requests use English (Default: `en`). Parakeet detects language itself; its `en` setting applies the script filter described [above](#parakeet). If you run a non-English show, select the language in Settings > Transcription or set `WHISPER_LANGUAGE` on first boot. Use `auto` for multilingual feeds; the model detects the language per request. Full list: [supported languages](https://whisper-api.com/docs/languages/). A feed can override the global choice with the **Language** select in Feed Settings; **Global default** follows it.
 
 ## Processing timeouts
 
-Two timeouts for long-running jobs, both in Settings > Transcription:
+Two timeouts apply to long-running jobs, both in Settings > Transcription:
 
 - Soft timeout (Default: 60 minutes): a status entry older than this clears from the status display once SQLite confirms no live run owns it. Waiting entries older than the soft timeout drop from the status list. A live run whose heartbeat is that old is logged as a warning. It never stops a run.
-- Hard timeout (Default: 120 minutes): the longest a run may take. Must be greater than the soft timeout.
+- Hard timeout (Default: 120 minutes): the maximum time a run may take. It must be greater than the soft timeout.
 
 A run older than the hard timeout stops at its next check, checked every 15 seconds.
 
-- The episode is marked failed with `Processing stopped at the hard timeout of <N>s` and counts one retry. Partial output is removed and the slot is freed.
+- The episode is marked failed with `Processing stopped at the hard timeout of <N>s` and counts one retry. Partial output is removed, and the slot is freed.
 - A user cancel that arrives first still counts as a cancel.
-- If the processed audio was already published, the episode keeps it and is not marked failed.
-- The run's own ffmpeg, ffprobe and yt-dlp processes are stopped.
-- If the run has not ended 120 seconds later, MinusPod releases its slot anyway and logs an error with the stuck thread's stack. That episode cannot be restarted until the app restarts, and a start attempt answers `already_processing`.
+- If the processed audio was already published, the episode retains it and is not marked failed.
+- The run's own ffmpeg, ffprobe, and yt-dlp processes are stopped.
+- If the run has not ended 120 seconds later, MinusPod releases its slot anyway and logs an error with the stuck thread's stack. That episode cannot be restarted until the app restarts, and a start attempt returns `already_processing`.
 
-A cancelled run that never stops is released the same way, after the hard timeout plus 120 seconds. Its episode goes back to pending with no retry counted, and cannot be restarted until the app restarts either. A request to the transcription helper is also capped at the hard timeout, and the helper is stopped when it is exceeded.
+A canceled run that never stops is released the same way, after the hard timeout plus 120 seconds. Its episode returns to pending with no retry counted, and cannot be restarted until the app restarts either. A request to the transcription helper is also capped at the hard timeout, and the helper is stopped when it is exceeded.
 
-Long CPU runs can reach these limits, and the log names the setting to raise. Values live in the database and take effect immediately, including for running jobs. `PROCESSING_SOFT_TIMEOUT` and `PROCESSING_HARD_TIMEOUT` only seed fresh installs.
+Long CPU runs can reach these limits, and the log names the setting to increase. Values are stored in the database and take effect immediately, including for running jobs. `PROCESSING_SOFT_TIMEOUT` and `PROCESSING_HARD_TIMEOUT` seed only fresh installs.
 
 ---
 

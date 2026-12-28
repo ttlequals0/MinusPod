@@ -1,4 +1,4 @@
-# Design: split src/main_app/processing.py by pipeline stage
+# Design: Split src/main_app/processing.py by pipeline stage
 
 Date: 2026-10-12
 Status: implemented in 2.100.11. Behavior-neutral refactor.
@@ -17,7 +17,7 @@ Status: implemented in 2.100.11. Behavior-neutral refactor.
 
 ## Module map
 
-Functions moved by contiguous line range into stage modules under `src/main_app/pipeline/`.
+Functions were moved by contiguous line range into stage modules under `src/main_app/pipeline/`.
 The modules form a dependency DAG: each imports only modules earlier in this order.
 `processing.py` may import any of them.
 
@@ -37,12 +37,12 @@ The modules form a dependency DAG: each imports only modules earlier in this ord
 | 12 | `failure` | Processing failure handling, `_requeue_episode_after_hold` |
 | 13 | `recut` | Recut and pass-through modes from the retained original |
 
-`processing.py` keeps `process_episode`, `start_background_processing`,
-`_process_episode_background`, `_cleanup_cancelled_processing_output` and the real
+`processing.py` retains `process_episode`, `start_background_processing`,
+`_process_episode_background`, `_cleanup_cancelled_processing_output`, and the real
 `from main_app import (db, ...)` singleton binding.
 
 Four helpers moved to a module other than the one their line range implies:
-`_setting_float`, `_copy_retained_original_to_temp` and `_refresh_rss_for_slug` to
+`_setting_float`, `_copy_retained_original_to_temp`, and `_refresh_rss_for_slug` to
 `common` (several stages use them), and `_requeue_episode_after_hold` to `failure`
 (its only caller, and `recut` imports `failure`).
 
@@ -50,7 +50,7 @@ Four helpers moved to a module other than the one their line range implies:
 
 `patch('main_app.processing.status_service')` worked when `_publish_status` looked
 `status_service` up in the `main_app.processing` globals. Once the function lives in
-another module, patching the old name has no effect on it and the test either runs real
+another module, patching the old name has no effect on it, and the test either runs real
 code or passes vacuously. Two mechanisms keep the 81 test modules meaningful:
 
 1. Cross-module calls use `module.function(...)`. A call written `recut._recut_episode(...)`
@@ -59,16 +59,16 @@ code or passes vacuously. Two mechanisms keep the 81 test modules meaningful:
    function at import time and make patches on the defining module invisible to callers.
 2. App singletons (`db`, `storage`, `transcriber`, `ad_detector`, `audio_processor`,
    `audio_analyzer`, `sponsor_service`, `status_service`, `pattern_service`,
-   `shutdown_event`) are read through lazy proxies in `main_app.pipeline.shared`. Each
+   `shutdown_event`) are read via lazy proxies in `main_app.pipeline.shared`. Each
    proxy resolves `main_app.processing.<name>` on every access, so a test that rebinds
    `processing.db` reaches every stage, as it did when the stages were one module.
-   The proxies forward attribute reads, writes and truthiness; stage code calls methods
+   The proxies forward attribute reads, writes, and truthiness; stage code calls methods
    on them and never tests identity or type.
 
 Nothing is re-exported from `main_app.processing`. A stale
 `patch('main_app.processing.fetch_and_diff')` raises `AttributeError` at test time
-instead of silently doing nothing. A script rewrote the test references to the module
-that now owns each name. Names used by several stages (for example `clear_fallback`)
+rather than silently doing nothing. A script rewrote the test references to the module
+that now owns each name. Names used by several stages (for example, `clear_fallback`)
 are patched in each stage that calls them. `tests/unit/test_processing_references.py`
 fails on any `processing.X` reference whose `X` is not an attribute of the module.
 
@@ -76,9 +76,9 @@ fails on any `processing.X` reference whose `X` is not an attribute of the modul
 
 - Import cycles at boot: pinned by the stage order and
   `tests/unit/test_pipeline_import_order.py`.
-- A local variable that shares a name with a stage module (for example `admission`,
+- A local variable that shares a name with a stage module (for example, `admission`,
   `cuts`) hides the module inside that function. The two such locals in stage code were
-  renamed; tests keep a `_stage` alias import where a local still shares the name.
+  renamed; tests retain a `_stage` alias import where a local still shares the name.
 - `_embed_locks` module state moved with `_episode_embed_lock` to `publish`; nothing
   else touches it.
 - Diff size: about 6,000 moved lines. `git diff --color-moved=dimmed-zebra` dims moved

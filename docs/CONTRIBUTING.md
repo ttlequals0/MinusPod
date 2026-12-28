@@ -17,12 +17,12 @@ can be discussed before implementation.
   `unixepoch()`); see [SQLite version](#sqlite-version). The `sqlite3`
   command-line tool is optional, for inspecting a development database.
 - **Native tools:** `ffmpeg` and `ffprobe` for audio-related tests and
-  development. The `pyacoustid` dependency also needs Chromaprint on the system
+  development. The `pyacoustid` dependency also requires Chromaprint on the system
   (commonly a `chromaprint` or `libchromaprint` package).
 - **Git:** To check out the repository and prepare changes.
 
-Some audio or transcription workflows need model downloads or an LLM provider.
-The test suite runs locally and needs no live provider credentials.
+Some audio or transcription workflows require model downloads or an LLM provider.
+The test suite runs locally and requires no live provider credentials.
 
 ## Set up the Python environment
 
@@ -40,9 +40,9 @@ the equivalent `python -m pip install` commands inside it.
 
 ### SQLite version
 
-Python uses the SQLite library it was built against. Ubuntu 22.04 ships SQLite
+Python uses the SQLite library it was built against. Ubuntu 22.04 includes SQLite
 3.37.2, and `uv venv` reuses the system Python when the version matches, so
-tests fail with `sqlite3.OperationalError: no such function: unixepoch`. Check
+tests fail with `sqlite3.OperationalError: no such function: unixepoch`. Verify
 with:
 
 ```bash
@@ -131,15 +131,15 @@ npm run test:browser
 npm run build
 ```
 
-The browser tests need Playwright browsers. From `frontend/`, run
-`npx playwright install chromium webkit` if they are missing.
+The browser tests require Playwright browsers. If they are missing, run
+`npx playwright install chromium webkit` from `frontend/`.
 
 CI also checks documentation links, dependency security, frontend design-guide
 parity, and the backend's container import paths. Consult
 [`ci.yml`](../.github/workflows/ci.yml) for the current CI commands.
 
 The same Python tests run on macOS in
-[`macos-tests.yml`](../.github/workflows/macos-tests.yml): nightly, and on pull
+[`macos-tests.yml`](../.github/workflows/macos-tests.yml): nightly and on pull
 requests that change `packaging/macos`.
 
 ## Pull requests

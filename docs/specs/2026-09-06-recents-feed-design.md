@@ -1,6 +1,6 @@
 # Recents feed (#721)
 
-One opt-in combined feed that carries every episode processed on the instance
+One opt-in combined feed that includes every episode processed on the instance
 from the day the feed was created onward, so a subscriber adds it once and new
 podcasts appear without re-importing OPML.
 
@@ -24,7 +24,7 @@ An episode is in the feed when all of the following hold:
 - `published_at` is set and `published_at >= recents.created_at`.
 
 `processed_at` is never consulted, so a backlog episode processed after the
-feed exists stays out because its publish date is older. An episode with no
+feed exists remains excluded because its publish date is older. An episode without a
 publish date is excluded rather than falling back to discovery or processing
 time. Ordering is `published_at` descending, capped by the global
 `maxFeedEpisodes`.
@@ -40,7 +40,7 @@ time. Ordering is `published_at` descending, capped by the global
   podcast title.
 - The chapter list in descriptions follows the global `chaptersInNotes`
   setting (the recents row has no override).
-- Cached like other feeds. Rebuilt when any episode finishes processing (the
+- It is cached like other feeds. It is rebuilt when any episode finishes processing (the
   same seam that rebuilds the source feed), when the recents row is edited, and
   by the existing "Regenerate feeds" action.
 
@@ -57,8 +57,8 @@ time. Ordering is `published_at` descending, capped by the global
 
 ## UI
 
-- Add Feed offers a third type, Recents, only while none exists.
-- Dashboard shows it as a normal card with the logo; its episode counts come
+- Add Feed offers a third type, Recents, only when none exists.
+- The dashboard shows it as a normal card with the logo; its episode counts come
   from membership.
 - Feed page: episode rows link to the source feed's episode page (no episode
   actions on the recents page). The settings panel is replaced by title,

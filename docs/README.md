@@ -4,12 +4,12 @@ Start with the [project README](../README.md) for a quick install, then use thes
 
 ## Contents
 
-- [Installation](installation.md) - requirements, Whisper/Parakeet sizing, resource measurement, quick start, CPU-only image, Intel hybrid CPU tuning
+- [Installation](installation.md) - requirements, Whisper and Parakeet sizing, resource measurement, quick start, CPU-only image, Intel hybrid CPU tuning
 - [Docker Desktop on Windows and macOS](docker-desktop.md) - step-by-step setup with the CPU image, phone access, updates, optional NVIDIA GPU
 - [MinusPod on Apple Silicon](apple-silicon.md) - untested guide to the CPU image on a Mac with Parakeet transcription running natively on the Mac
 - [Environment Variables](environment-variables.md) - every env var, grouped by use
-- [LLM Providers](llm-providers.md) - Claude Code wrapper, Ollama (local/cloud), OpenRouter, recommended models, pricing, and [running without an LLM](llm-providers.md#running-without-an-llm)
-- [Model Benchmark](../benchmarks/llm/results/report.md) - per-model accuracy, JSON compliance, latency and cost on human-verified episodes
+- [LLM Providers](llm-providers.md) - Claude Code wrapper, Ollama (local or cloud), OpenRouter, recommended models, pricing, and [running without an LLM](llm-providers.md#running-without-an-llm)
+- [Model Benchmark](../benchmarks/llm/results/report.md) - per-model accuracy, JSON compliance, latency, and cost on human-verified episodes
 - [Transcription](transcription.md) - faster-whisper (default) and Parakeet (recommended local) backends, choosing between them, GPU compute types, remote APIs (whisper.cpp, Groq, OpenAI, OpenRouter), language, the transcription helper process, timeouts
 - [Finding Feeds & Usage](feeds-and-usage.md) - podcast search, finding RSS feeds, when episodes appear in the feed, Audiobookshelf
 - [Web Interface](web-interface.md) - the management UI, ad editor workflow, screenshots
@@ -20,7 +20,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Security, Storage & Custom Assets](security-and-storage.md) - local and remote access, login lockout, backups, custom ad markers
 - [Culvert (feed relay)](culvert.md) - a public feed address through a relay with no open port: what it does and does not do, privacy, requirements, remote addresses and OPML, connection states, reset and rotate, backups and restores, sync address choice, running your own relay, troubleshooting
 - [Audio Cue Detection](audio-cues.md) - per-feed cue templates, the find-audio-cues scan, cue types, settings, and tuning
-- [Pattern Cleanup](pattern-cleanup.md) - scheduled or manual LLM review and statistics checks: trims, splits, renames, retirements, false-positive or contamination flags, approve/reject/undo, API
+- [Pattern Cleanup](pattern-cleanup.md) - scheduled or manual LLM review and statistics checks: trims, splits, renames, retirements, false-positive or contamination flags, approve, reject, and undo, API
 - [AdSieve (Beta)](adsieve.md) - consent, syncing, voting and submitting patterns, the instance ID, sharing tiers, what is and is never sent, how the open-source server works
 - [gPodder Sync](gpodder-sync.md) - push your feed URLs to a gPodder server (oPodSync, gpodder.net, Podfetch) so podcast apps pick them up: setup, per-device servers, authenticated feeds, replacing the original feed, troubleshooting
 - [Audiobookshelf Sync](audiobookshelf-sync.md) - send new episodes to an Audiobookshelf podcast library as they finish processing: setup, requirements, per-feed exclusion, deleting feeds, troubleshooting

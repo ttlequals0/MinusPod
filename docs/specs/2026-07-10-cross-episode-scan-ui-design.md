@@ -1,8 +1,8 @@
-# Cross-episode scan UI: play buttons and per-episode match breakdown
+# Cross-episode scan UI: Play buttons and per-episode match breakdown
 
 Date: 2026-07-10
 Source: issue #350, user feedback on 2.39.0,
-plus maintainer follow-up: Held for Review rows need playback too.
+plus maintainer follow-up: Held for Review rows need playback as well.
 
 ## Problem
 
@@ -17,10 +17,10 @@ feedback asks for:
    collapsible list.
 3. (Follow-up ask) The "Held for Review" section on the episode page lists
    held ads with Approve & Recut / Dismiss actions, but no way to listen
-   to the held segment before deciding. It needs a play button like the
+   to the held segment before deciding. It requires a play button like the
    Cue Matches section has.
 
-Item 1 and 3 are frontend-only. Item 2 needs backend work: the scan
+Items 1 and 3 are frontend-only. Item 2 requires backend work: the scan
 pipeline (_find_shared_segments -> discover_cross_episode_body) returns
 only (start, end, sibling_match_count) per candidate. It does not record
 which episodes matched, where in each episode, or multiple occurrences per
@@ -40,8 +40,8 @@ episode's already-computed fingerprint array. No new endpoint, no new
 fpcalc runs, no DB schema change (the scan result is a cached JSON blob).
 
 Rejected alternative: a lazy per-candidate detail endpoint computed on
-expand. It would need to re-fingerprint up to 5 full episodes per expand
-(fpcalc is the slow part of the scan) or grow a fingerprint cache; far
+expand. It would require re-fingerprinting up to 5 full episodes per expand
+(fpcalc is the slow part of the scan) or growing a fingerprint cache; far
 more machinery for a worse UX.
 
 ## Design
@@ -57,9 +57,9 @@ discover_cross_episode_body gains an occurrence-enumeration pass:
   the probe stage:
   `_window_similarity(np.concatenate([target[lo:hi], ep_arr]), 0, win)[win:]`
   then `_greedy_hit_positions(sim, similarity, min_gap)`.
-- similarity: the same AUDIO_CUE_XEP_SIMILARITY the discovery pass used.
+- similarity: the same AUDIO_CUE_XEP_SIMILARITY that the discovery pass used.
 - min_gap: `max(1, round(AUDIO_CUE_FP_MIN_GAP_SECONDS * fps))`, the same
-  gap _count_window_matches uses, computed with each episode's own fps.
+  gap that _count_window_matches uses, computed with each episode's own fps.
 - Hit positions convert to seconds with each episode's own
   fps = len(ints) / duration. Each match is emitted as
   {start, end} where end = start + window duration in that episode's
@@ -70,7 +70,7 @@ discover_cross_episode_body gains an occurrence-enumeration pass:
   input order. Episodes with zero matches are included with
   matchCount 0 and empty matches, so the UI can show "not found".
 - Siblings whose fingerprint failed to decode are dropped from
-  enumeration but their original input index is preserved for the ones
+  enumeration, but their original input index is preserved for the ones
   that survive (track (orig_index, fp) pairs when building sib_fps), so
   the index -> episodeId mapping never shifts.
 - The target's own enumeration always finds at least the [lo, hi] run
@@ -85,7 +85,7 @@ payload's candidates gain:
     episodes: [{episodeId, matchCount, matches: [{start, end}]}]
 
 Same cached row (cue_cross_episode_scan), same claim/poll lifecycle.
-Old cached rows simply lack the field; no migration, no invalidation.
+Old cached rows lack the field; no migration, no invalidation.
 
 ### 3. Frontend types (frontend/src/api/cueTemplates.ts)
 
@@ -98,7 +98,7 @@ Old cached rows simply lack the field; no migration, no invalidation.
     // CrossEpisodeCandidate gains:
     episodes?: CrossEpisodeCandidateEpisode[];
 
-Optional because older servers / pre-upgrade cached scans omit it.
+Optional because older servers or pre-upgrade cached scans omit it.
 
 ### 3b. Shared audition hook (frontend/src/hooks/useAuditionPlayer.tsx)
 
@@ -135,28 +135,28 @@ Candidate row:
 Expanded breakdown, one line per episode in scan order:
 
 - Episode title, resolved from `selected` / picker metadata, falling
-  back to a getEpisode fetch for IDs the modal does not hold (the same
-  fallback pattern the modal already uses for targetEp). While loading,
-  show the episode id.
+  back to a getEpisode fetch for IDs that the modal does not hold (the same
+  fallback pattern that the modal already uses for targetEp). While loading,
+  show the episode ID.
 - "N matches" (or "not found" when matchCount is 0).
 - Each match rendered as a monospace `start - end` chip with its own
   small play button that plays that episode's original.mp3 over the
-  match window, through the same shared audio element.
+  match window, via the same shared audio element.
 
 ### 4b. Held for Review playback (frontend/src/pages/EpisodeDetail.tsx)
 
-Each held row (pendingReviewMarkers) gets a play/pause button before its
+Each held row (pendingReviewMarkers) receives a play/pause button before its
 timestamps, visually matching the Cue Matches row button, playing
-[segment.start, segment.end] of the episode's original.mp3 through
+[segment.start, segment.end] of the episode's original.mp3 via
 useAuditionPlayer (key `held-{start}-{end}`, preloadSrc = the episode's
 original URL). Held-ad marker times are in the original-audio timeline
 (held ads are never cut), so the original is the correct source. The
-button renders only when episode.hasOriginalAudio is true, without the
-retained original there is nothing to play (the section already handles
+button renders only when episode.hasOriginalAudio is true; without the
+retained original, there is nothing to play (the section already handles
 this state for Approve & Recut).
 
 Degradation: when c.episodes is absent (cached scan from a pre-upgrade
-server run), no chevron is rendered and a single hint line appears once
+server run), no chevron is rendered, and a single hint line appears once
 above the list: "Rescan to see per-episode matches." The existing
 Rescan button performs the upgrade.
 
@@ -164,7 +164,7 @@ The existing "in X of M eps" badge is unchanged.
 
 ### 5. Error handling
 
-- Audio element errors (e.g. an original aged out after the scan) stop
+- Audio element errors (e.g., an original aged out after the scan) stop
   playback silently and reset the button to its idle state, matching
   CueTemplatesPanel behavior.
 - Fingerprint-decode failures already degrade the scan to fewer
@@ -172,9 +172,9 @@ The existing "in X of M eps" badge is unchanged.
   preserved-index mapping only if they were enumerable; a sibling with
   no fingerprint is included with matchCount 0).
 - The enumeration pass is pure numpy over in-memory arrays; any
-  unexpected exception in it must not kill the scan, wrap it so the
+  unexpected exception in it must not kill the scan; wrap it so the
   candidate list still saves without `episodes` rather than erroring
-  the whole row.
+  the entire row.
 
 ### 6. Testing
 
@@ -195,7 +195,7 @@ The existing "in X of M eps" badge is unchanged.
 - Frontend: `cd frontend && npx tsc --noEmit`.
 - Full suite: `PYTHONPATH=src .venv/bin/python -m pytest tests/ -v`.
 - Real-data verification (issue #350 thread provides ground truth):
-  - The transition sting exported in the thread recurs ~5-7x per
+  - The transition sting exported in the thread recurs ~5 to 7x per
     episode per the reporter; a cross-episode scan over that show's
     episodes should surface it with per-episode matchCounts in that
     range, each with plausible timestamps.
