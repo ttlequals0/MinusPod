@@ -14156,7 +14156,7 @@ paths:
                   description: Keep checking SponsorBlock for an episode after it was cut, at the watch interval until the watch ceiling, and recut it from the retained original when a segment it has not seen appears. Turning it on arms the re-check for cut episodes still inside the watch window.
                 earlyPatternPass:
                   type: boolean
-                  description: Default true. At the first SponsorBlock check with no marks, process a new standard-mode YouTube episode at once with saved audio fingerprints and text patterns only (no LLM, no review, no second pass) and publish it, even when nothing matched. The SponsorBlock probes and watch continue unchanged. Marks found later recut the episode from them without the LLM; an LLM fallback run replaces the early version; a pass-through or deferred outcome keeps it. Global only. Off restores the previous wait with nothing processed.
+                  description: Default true. At the first SponsorBlock check with no marks, process a new standard-mode YouTube episode immediately with saved audio fingerprints and text patterns only (no LLM, no review, no second pass) and publish it, even when nothing matched. The SponsorBlock probes and watch continue unchanged. Marks found in a subsequent check recut the episode from them without the LLM. An LLM fallback run replaces the early version. A pass-through or deferred outcome retains it. Global only. When disabled, the previous wait is restored with nothing processed.
                 sbUserId:
                   type:
                     - string
@@ -21243,7 +21243,7 @@ components:
             - sponsorblock
             - patterns
             - null
-          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM. patterns marks a YouTube run that cut only from saved audio fingerprints and text patterns while SponsorBlock had no marks yet, with no LLM.
+          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM. patterns marks a YouTube run that cut only from saved audio fingerprints and text patterns while SponsorBlock had no marks yet, without the LLM.
         description:
           type:
             - string
@@ -21398,7 +21398,7 @@ components:
             - sponsorblock
             - patterns
             - null
-          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM. patterns marks a YouTube run that cut only from saved audio fingerprints and text patterns while SponsorBlock had no marks yet, with no LLM.
+          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM. patterns marks a YouTube run that cut only from saved audio fingerprints and text patterns while SponsorBlock had no marks yet, without the LLM.
         transcriptAvailable:
           type: boolean
           description: A saved Whisper transcript that Re-detect can reuse, same meaning as on the episode detail. False for a publisher transcript or none. Omitted on rows that do not compute it.
