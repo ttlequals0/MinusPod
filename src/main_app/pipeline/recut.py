@@ -663,6 +663,8 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         # had no part in setting: forward the pre-recut row's flag when this
         # call has no run_stats of its own to carry it.
         finalize_run_stats = dict(run_stats or {})
+        finalize_run_stats.setdefault('mode', 'recut')
+        finalize_run_stats['markers'] = stats
         if not run_stats and (episode_data or {}).get('detection_degraded'):
             finalize_run_stats['detection_degraded'] = episode_data['detection_degraded']
         if 'original_size_bytes' not in finalize_run_stats:
