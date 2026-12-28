@@ -177,9 +177,9 @@ def _run_pipeline(podcast_row, cue_template_counts=None, cue_templates=None,
             verify = p(verify_stage, '_run_verification_pass',
                        return_value=(0, [], [], [], '/tmp/cut.mp3', 0, True, 0))
         if 'assets' in real_stages:
-            p(publish, '_generate_assets', side_effect=publish._generate_assets)
+            assets = p(publish, '_generate_assets', side_effect=publish._generate_assets)
         else:
-            p(publish, '_generate_assets')
+            assets = p(publish, '_generate_assets')
         if 'finalize' in real_stages:
             finalize = p(finalize_stage, '_finalize_episode',
                          side_effect=finalize_stage._finalize_episode)
@@ -237,6 +237,7 @@ def _run_pipeline(podcast_row, cue_template_counts=None, cue_templates=None,
         audio_processor.get_audio_duration.return_value = 100.0
         local_ap = local_ap_cls.return_value
         local_ap.process_episode.return_value = ('/tmp/cut.mp3', [])
+        local_ap.compute_applied_cuts.return_value = []
         local_ap.get_audio_duration.return_value = 100.0
         storage.get_episode_path.return_value = '/tmp/final.mp3'
         ctx = run_context.begin('mode-feed', 'ep1') if standby_dispatch else None
@@ -254,7 +255,8 @@ def _run_pipeline(podcast_row, cue_template_counts=None, cue_templates=None,
     return {'result': result, 'detect': detect, 'verify': verify,
             'analyze': analyze, 'refine': refine, 'finalize': finalize,
             'dat': dat, 'diff_fetch': diff_fetch, 'db': db, 'reviewer': reviewer, 'recut': recut,
-            'probe_selector': probe_selector, 'ensure_probes': ensure_probes}
+            'probe_selector': probe_selector, 'ensure_probes': ensure_probes,
+            'audio_processor': local_ap, 'assets': assets}
 
 
 def _row(pt=None, skip=None, mode=None):

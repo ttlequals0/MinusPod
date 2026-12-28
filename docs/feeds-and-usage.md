@@ -60,6 +60,11 @@ publisher's original audio, disable those timed interactions until the player
 has a matching transcript or a time mapping. Do not use the cut transcript's
 timestamps to locate ads in the original audio.
 
+A player that skips ads itself can set the feed to **Detect only** (see
+[How It Works > Detect Only](how-it-works.md#detect-only)). Nothing is cut, so the
+served audio, the transcript, the chapters and the episode's `adMarkers` all use
+the original audio's timeline.
+
 This uses MinusPod's existing RSS and WebVTT interfaces; no server patch is
 required. See [Podcasting 2.0](podcasting-2.0.md#regenerated-for-the-processed-audio)
 for how transcripts are adjusted after cuts.

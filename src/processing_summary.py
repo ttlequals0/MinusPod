@@ -1,5 +1,6 @@
 """Processing summary block appended to served descriptions of processed episodes."""
-from config import PROCESSING_MODE_LABELS, PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION
+from config import (PROCESSING_MODE_DETECT_ONLY, PROCESSING_MODE_LABELS, PROCESSING_MODE_PASSTHROUGH,
+                    PROCESSING_MODE_SKIP_DETECTION)
 from utils.time import format_duration
 
 
@@ -16,9 +17,11 @@ def _cut_line(ads_removed, original_duration, new_duration) -> str:
 
 
 def format_processing_summary(ads_removed, original_duration, new_duration, processed_mode=None) -> str:
-    """`<p>` with a cut line and a mode line, empty when neither applies; runs that checked nothing get the mode line only."""
+    """`<p>` with a cut line and a mode line, empty when neither applies; runs that checked nothing get the mode line only.
+
+    Detect-only cuts nothing, so it gets the mode line only as well."""
     mode_label = PROCESSING_MODE_LABELS.get(processed_mode)
-    nothing_checked = processed_mode == PROCESSING_MODE_PASSTHROUGH or (
+    nothing_checked = processed_mode in (PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_DETECT_ONLY) or (
         processed_mode == PROCESSING_MODE_SKIP_DETECTION and not ads_removed)
     lines = []
     if not nothing_checked:

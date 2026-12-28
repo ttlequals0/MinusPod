@@ -228,7 +228,7 @@ describe('FeedSettingsPanel streaming override', () => {
     expect(screen.getByLabelText('Full process after a stream')).toBeDefined();
   });
 
-  it.each(['skip_detection', 'cue_only', 'passthrough'] as const)('is hidden for %s feeds', async (processingMode) => {
+  it.each(['skip_detection', 'cue_only', 'passthrough', 'detect_only'] as const)('is hidden for %s feeds', async (processingMode) => {
     renderPanel(makeFeed({ processingMode }));
     await screen.findByLabelText('Audio leveling');
     expect(screen.queryByLabelText('Streaming')).toBeNull();
@@ -252,11 +252,11 @@ describe('FeedSettingsPanel processing mode preset', () => {
     mockUpdateFeed.mockResolvedValue(makeFeed());
   });
 
-  it('renders one select with the five presets', () => {
+  it('renders one select with the six presets', () => {
     renderPanel(makeFeed({ processingMode: 'standard' }));
     const select = screen.getByLabelText(/processing mode/i);
     expect(select).toBeDefined();
-    for (const label of ['Standard', 'Keep content only', 'Skip ad detection', 'Pass-through', 'Cue-only']) {
+    for (const label of ['Standard', 'Detect only', 'Keep content only', 'Skip ad detection', 'Pass-through', 'Cue-only']) {
       expect(screen.getByRole('option', { name: new RegExp(label, 'i') })).toBeDefined();
     }
   });

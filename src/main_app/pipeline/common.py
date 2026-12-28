@@ -328,6 +328,17 @@ def _copy_retained_original_to_temp(original_path):
     return tmp_path
 
 
+def render_cuts(processor, input_path, audio_segments, duration, detect_only=False, **barriers):
+    """Cut audio_segments out of input_path: (output_path, applied_cuts), or None when ffmpeg fails.
+
+    Detect-only renders nothing: the output is a copy of the input, and applied_cuts are the cuts a render would
+    apply, so marker state and learning match standard mode."""
+    if not detect_only:
+        return processor.process_episode(input_path, audio_segments, **barriers)
+    return (_copy_retained_original_to_temp(input_path),
+            processor.compute_applied_cuts(audio_segments, duration, **barriers))
+
+
 def marker_stats(markers) -> dict:
     """Counts of cut, held and other uncut markers for run_stats."""
     cut = sum(1 for m in markers if m.get('was_cut'))

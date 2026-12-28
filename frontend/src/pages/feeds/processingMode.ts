@@ -33,6 +33,12 @@ export const PROCESSING_MODE_HINTS: Record<ProcessingMode, { text: string; warni
       + 'ad-break start template and one enabled ad-break end template.',
     warning: true,
   },
+  detect_only: {
+    text: 'Detects ads like Standard but cuts nothing: the feed serves the original audio, and '
+      + 'the transcript and chapters match it. The detected ads are listed on the episode page '
+      + 'and in the API, for players that skip them. No verification pass or audio leveling.',
+    warning: false,
+  },
 };
 
 export const PROCESSING_MODE_LABELS: Record<ProcessingMode, string> = {
@@ -41,9 +47,10 @@ export const PROCESSING_MODE_LABELS: Record<ProcessingMode, string> = {
   skip_detection: 'Skip ad detection (transcripts and chapters only)',
   passthrough: 'Pass-through (serve upstream audio untouched)',
   cue_only: 'Cue-only (cut from audio cue templates, no LLM) (experimental)',
+  detect_only: 'Detect only (serve the original audio, nothing cut)',
 };
 
-export const PROCESSING_MODE_ORDER: ProcessingMode[] = ['standard', 'keep_content', 'skip_detection', 'passthrough', 'cue_only'];
+export const PROCESSING_MODE_ORDER: ProcessingMode[] = ['standard', 'detect_only', 'keep_content', 'skip_detection', 'passthrough', 'cue_only'];
 
 // cue_only needs cue templates, which a feed only has after creation.
 export const CREATE_PROCESSING_MODES = PROCESSING_MODE_ORDER.filter((m) => m !== 'cue_only');

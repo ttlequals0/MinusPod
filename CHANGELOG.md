@@ -8,6 +8,16 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Added
+
+- A feed can be set to **Detect only** (`processingMode: detect_only`). Ads are detected as in standard mode, but nothing is cut: the feed serves the original audio, and the VTT transcript and chapters are on its timeline. `adMarkers` lists what standard mode would cut, at original-audio timestamps, for players that skip ads themselves, and corrections and recuts work as usual. The verification pass, audio leveling and streaming do not run on these feeds. A recut switches an already processed episode into or out of the mode without an ffmpeg pass.
+
+### Fixed
+
+- A configuration import no longer rejects a feed in cue-only mode.
+
 ## [2.107.1] - 2026-12-27
 
 ### Fixed

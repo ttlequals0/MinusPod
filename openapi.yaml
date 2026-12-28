@@ -740,7 +740,7 @@ paths:
                   description: Per-feed override. true hides non-processed episodes; false shows everything; null falls back to the global onlyExposeProcessedDefault setting.
                 processingMode:
                   type: string
-                  enum: [standard, keep_content, skip_detection, passthrough]
+                  enum: [standard, keep_content, skip_detection, passthrough, detect_only]
                   description: Processing mode applied before the first refresh. Subscribed and YouTube feeds only; local and recents feeds reject it with a 400. Omitted means standard. cue_only is rejected on create because it needs cue templates; set it from PATCH /feeds/{slug} afterwards.
                 requireManualApproval:
                   type:
@@ -1525,7 +1525,8 @@ paths:
                     - keep_content
                     - standard
                     - cue_only
-                  description: Writable processing-mode preset. Sets passthroughEnabled, skipAdDetection, and detectionMode together. Cannot be combined with those fields in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed; rejected with a 400 otherwise, since a boundary-only cue cannot pair safely without the LLM pass.
+                    - detect_only
+                  description: Writable processing-mode preset. Sets passthroughEnabled, skipAdDetection, and detectionMode together. Cannot be combined with those fields in one request. detect_only runs standard detection but cuts nothing; the served audio, transcript and chapters are the original's, and adMarkers lists what standard would cut. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed; rejected with a 400 otherwise, since a boundary-only cue cannot pair safely without the LLM pass.
                 passthroughEnabled:
                   type:
                     - boolean
@@ -20810,7 +20811,8 @@ components:
             - keep_content
             - standard
             - cue_only
-          description: Effective processing mode resolved from the per-feed flags, with precedence passthrough > skip_detection > keep_content > cue_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
+            - detect_only
+          description: Effective processing mode resolved from the per-feed flags, with precedence passthrough > skip_detection > keep_content > cue_only > detect_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
         cueTemplateScoreOverride:
           type:
             - number
@@ -21233,10 +21235,11 @@ components:
             - keep_content
             - skip_detection
             - cue_only
+            - detect_only
             - passthrough
             - sponsorblock
             - null
-          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
+          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value unless it moves the episode into or out of detect_only. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
         description:
           type:
             - string
@@ -21387,10 +21390,11 @@ components:
             - keep_content
             - skip_detection
             - cue_only
+            - detect_only
             - passthrough
             - sponsorblock
             - null
-          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
+          description: Mode the episode was last processed in, recorded when a run finishes. A standalone recut keeps the earlier value unless it moves the episode into or out of detect_only. Null for episodes processed before this was recorded or not processed yet. sponsorblock marks a YouTube run that cut from SponsorBlock marks without the LLM.
         transcriptAvailable:
           type: boolean
           description: A saved Whisper transcript that Re-detect can reuse, same meaning as on the episode detail. False for a publisher transcript or none. Omitted on rows that do not compute it.

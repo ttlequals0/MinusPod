@@ -3,6 +3,8 @@ badge and the pipeline's low-ad-yield response policy."""
 
 import math
 
+from config import PROCESSING_MODE_DETECT_ONLY
+
 # Flagged when the feed averages 2+ minutes of ads over 3+ recent episodes and this
 # one removed under 35% of that mean and of the feed's lower quartile (unfilled DAI
 # slots trip it, as would a real miss). The quartile test keeps a feed that mixes
@@ -38,7 +40,8 @@ def low_ad_yield(db, episode, runs):
     """
     latest = latest_completed_run(runs) if runs else None
     latest_stats = ((latest or {}).get('stats')) or {}
-    if _detection_suppressed(latest_stats):
+    # Detect-only removes nothing by design.
+    if _detection_suppressed(latest_stats) or episode.get('processed_mode') == PROCESSING_MODE_DETECT_ONLY:
         return None
     original = episode.get('original_duration')
     new = episode.get('new_duration')

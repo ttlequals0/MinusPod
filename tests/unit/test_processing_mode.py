@@ -25,6 +25,7 @@ from config import (
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_STANDARD,
     PROCESSING_MODE_CUE_ONLY,
+    PROCESSING_MODE_DETECT_ONLY,
     DETECTION_MODE_CUE_ONLY,
     CUE_ONLY_SAFETY_HOLD_NEW,
     CUE_ONLY_SAFETY_AUTO_CUT,
@@ -464,7 +465,7 @@ class TestNormalizeProcessingMode:
     @pytest.mark.parametrize('value', [
         PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION,
         PROCESSING_MODE_KEEP_CONTENT, PROCESSING_MODE_STANDARD,
-        PROCESSING_MODE_CUE_ONLY,
+        PROCESSING_MODE_CUE_ONLY, PROCESSING_MODE_DETECT_ONLY,
     ])
     def test_round_trip_through_resolver(self, value):
         updates, _ = _normalize_processing_mode(value)

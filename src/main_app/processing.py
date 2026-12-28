@@ -26,6 +26,7 @@ from config import (
     PROCESSING_MODE_SPONSORBLOCK,
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_CUE_ONLY,
+    PROCESSING_MODE_DETECT_ONLY,
     CUE_ONLY_SAFETY_HOLD_NEW,
     CUE_ONLY_PROVEN_EPISODES,
     REPEAT_STAGE,
@@ -449,6 +450,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     # Cue-only preset: skip the LLM and pass 2; skip transcription too if
     # the feed also opts into that.
     cue_only = processing_mode == PROCESSING_MODE_CUE_ONLY
+    # Detect-only: standard detection, the original audio is served (no cut, no leveling, no pass 2).
+    detect_only = processing_mode == PROCESSING_MODE_DETECT_ONLY
     skip_transcription_active = cue_only and resolve_skip_transcription(podcast_settings)
     # Per-episode skip on a chapter match; the match itself is known only after the download.
     chapter_trim_skip = (
@@ -1118,8 +1121,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # keep_ads barrier the render for the same reason as on the
             # pass-2 and manual recut paths.
             with common._measure_run_stage('cut'):
-                result = local_audio_processor.process_episode(
-                    audio_path, audio_segments,
+                result = common.render_cuts(
+                    local_audio_processor, audio_path, audio_segments, episode_duration, detect_only,
                     **verify._render_barriers([*pass1_hard, *pass1_reviewer_rejects],
                                        all_ads_with_validation, ads_to_remove))
             if not result:
@@ -1191,7 +1194,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # only to the final settled output so the cut path (filter_complex) and
             # the ad-detection analyzers see uncompressed dynamics.
             processed_path = common.apply_loudness_leveling(
-                slug, episode_id, local_audio_processor, normalize_enabled,
+                slug, episode_id, local_audio_processor, normalize_enabled and not detect_only,
                 processed_path, run_stats=run_stats, cancel_event=cancel_event)
 
             # Merge pass 2 ads into the combined UI list. v_ads_held (held and
@@ -1209,6 +1212,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 all_ads_with_validation.sort(key=lambda x: x['start'])
             # Stage 7 renders assets from these cuts, so marker state and counts use them too.
             all_cuts_for_assets = applied_cuts + v_cuts_for_assets
+            # Detect-only serves the original, so the assets and cut stats see no cuts.
+            served_cuts = [] if detect_only else all_cuts_for_assets
             cut_groups = cuts._finalize_cut_state(
                 all_ads_with_validation, [*ads_to_remove, *v_ads_for_ui],
                 all_cuts_for_assets, original_duration, tag=f"[{slug}:{episode_id}]")
@@ -1239,7 +1244,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 _reserve_provider()
                 provider_attempted = True
             with common._measure_run_stage('assets'):
-                publish._generate_assets(slug, episode_id, segments, all_cuts_for_assets,
+                publish._generate_assets(slug, episode_id, segments, served_cuts,
                                   episode_description, podcast_name, episode_title,
                                   audio_path=final_path, audio_duration=new_duration,
                                   podcast_row=podcast_settings,
@@ -1278,7 +1283,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # indistinguishable).
             if verification_ok:
                 run_stats['verification_ads_cut'] = verification_count
-            cuts._record_cut_seconds(run_stats, all_cuts_for_assets, original_duration,
+            cuts._record_cut_seconds(run_stats, served_cuts, original_duration,
                                 new_duration)
             run = run_context.current()
             usage = run.failover_usage() if run else None

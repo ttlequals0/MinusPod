@@ -20,7 +20,8 @@ from utils.correction_guard import correction_skip_reason, id_suffix, same_span
 from utils.time import overlap_seconds
 
 from config import (
-    DEFAULT_SEGMENT_OVERRIDE_ACTIONS, PROCESSING_MODE_PASSTHROUGH, count_not_cut,
+    DEFAULT_SEGMENT_OVERRIDE_ACTIONS, PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_DETECT_ONLY, count_not_cut,
+    resolve_processing_mode,
     resolve_segment_category_actions_map,
     resolve_transcript_differential,
     resolve_max_ad_duration_override,
@@ -536,6 +537,9 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         # Resolve podcast_id once from the episode row so _build_recut_ad_list's
         # per-feed override lookup uses it instead of the slug fallback.
         podcast_row = podcast_row or db.get_podcast_by_slug(slug)
+        # Detect-only re-resolves the markers and republishes the original; nothing is cut.
+        mode = resolve_processing_mode(podcast_row, episode_data)
+        detect_only = mode == PROCESSING_MODE_DETECT_ONLY
         recut_podcast_id = ((episode_data or {}).get('podcast_id')
                             or (podcast_row or {}).get('id'))
         # Resolved once and reused below so a category now resolving
@@ -586,8 +590,8 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         # end-of-episode extension cannot swallow kept audio (same
         # protection the pass-2 recut threads through).
         with common._measure_run_stage('cut'):
-            result = local_audio_processor.process_episode(
-                work_path, audio_segments,
+            result = common.render_cuts(
+                local_audio_processor, work_path, audio_segments, original_duration, detect_only,
                 **verify._render_barriers(
                     [*keep_ads, *trim_ranges, *corrections[0], *reject_spans],
                     all_ads_with_validation, ads_to_remove))
@@ -595,8 +599,9 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             raise Exception("FFMPEG processing failed during recut")
         processed_path, applied_cuts = result
         processed_path = common.apply_loudness_leveling(
-            slug, episode_id, local_audio_processor, normalize_enabled,
+            slug, episode_id, local_audio_processor, normalize_enabled and not detect_only,
             processed_path, run_stats=run_stats, cancel_event=cancel_event)
+        served_cuts = [] if detect_only else applied_cuts
 
         # Marker state and counts come from the render before anything is published.
         rendered_cuts = len(cuts._finalize_cut_state(
@@ -615,7 +620,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
                 # Capped here as well, or the run's stat and the history row report different pass-2 counts.
                 run_stats['verification_ads_cut'] = verification_count
             # Recomputed here: the caller's copy predates the approvals this recut cut.
-            cuts._record_cut_seconds(run_stats, applied_cuts, original_duration, new_duration)
+            cuts._record_cut_seconds(run_stats, served_cuts, original_duration, new_duration)
             if isinstance(run_stats.get('markers'), dict):
                 run_stats['markers'] = dict(run_stats['markers'], **stats)
 
@@ -642,7 +647,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         # applied_cuts_json existed) makes the remap a safe no-op.
         previous_cuts = storage.get_applied_cuts(slug, episode_id)
         with common._measure_run_stage('assets'):
-            publish._generate_assets(slug, episode_id, segments, applied_cuts,
+            publish._generate_assets(slug, episode_id, segments, served_cuts,
                               episode_description, podcast_name, episode_title,
                               regenerate_chapters=False,
                               audio_path=final_path, audio_duration=new_duration,
@@ -659,6 +664,9 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         finalize_run_stats = dict(run_stats or {})
         if not run_stats and (episode_data or {}).get('detection_degraded'):
             finalize_run_stats['detection_degraded'] = episode_data['detection_degraded']
+        if detect_only or (episode_data or {}).get('processed_mode') == PROCESSING_MODE_DETECT_ONLY:
+            # The served audio switches between cut and uncut here, so the stored mode must follow.
+            finalize_run_stats['processed_mode'] = mode
         if 'original_size_bytes' not in finalize_run_stats:
             common.record_file_size(finalize_run_stats, 'original_size_bytes', original_path)
         common.record_file_size(finalize_run_stats, 'processed_size_bytes', final_path)

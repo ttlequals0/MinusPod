@@ -22,7 +22,7 @@ export type EpisodeStatusKey = typeof EPISODE_STATUS_KEYS[number];
 
 export type EpisodeStatusCounts = Record<EpisodeStatusKey, number>;
 
-export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
+export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only' | 'detect_only';
 
 // Mode an episode was processed in; sponsorblock is recorded only, never a feed setting.
 export type ProcessedMode = ProcessingMode | 'sponsorblock';

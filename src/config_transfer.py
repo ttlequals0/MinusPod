@@ -26,7 +26,7 @@ from config import (
     PRICING_OVERRIDE_OPTIONAL, PRICING_OVERRIDE_REQUIRED,
     PODCAST_SEARCH_PROVIDERS, STAGE_TUNABLE_PAYLOAD_KEYS, SETTING_CONSTRAINTS,
     SYSTEMONE_TUNABLE_DEFAULTS, SYSTEMONE_TUNABLE_PROFILE_KEYS,
-    cue_only_missing_roles_for_feed,
+    DETECTION_MODE_CUE_ONLY, DETECTION_MODE_DETECT_ONLY, cue_only_missing_roles_for_feed,
     get_env_backed_int, get_stage_tunable, resolve_community_sync_categories,
     resolve_feed_processing_mode, resolve_jit_blocked_user_agents,
     skip_transcription_error,
@@ -1588,7 +1588,8 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
             value, error = normalizer(value)
             if error:
                 raise ConfigTransferError(error)
-        elif key == 'detection_mode':
+        elif key == 'detection_mode' and value not in (DETECTION_MODE_CUE_ONLY, DETECTION_MODE_DETECT_ONLY):
+            # Those two are processingMode presets stored in this column; detectionMode itself rejects them.
             value, error = feed_api._normalize_detection_mode(value)
             if error:
                 raise ConfigTransferError(error)

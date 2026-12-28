@@ -32,6 +32,7 @@ Processing occurs on demand when you play an episode, or automatically when new 
 | **Confidence Thresholds** | >= the minimum cut confidence (Default: 80%): cut; 30% up to that minimum: left in the audio; <30%: rejected | Automatic |
 | **Keep Content Only** | Inverted detection: the model marks show content and the rest is removed, guarded by safety gates | Feed page > Feed Settings > Processing mode |
 | **Skip Ad Detection** | Transcripts and chapters only; no detection LLM calls, no ads cut | Feed page > Feed Settings > Processing mode |
+| **Detect Only** | Ads are detected as in standard mode but not cut; the original audio is served | Feed page > Feed Settings > Processing mode |
 | **Skip verification pass** | First pass still detects and cuts; the post-cut second sweep does not run | Settings > AI and transcription > Transcription > Verification pass by default, or Feed page > Feed settings > Advanced > Verification |
 | **Transcript Diff** | Diffs the Whisper transcript against the publisher's ad-free transcript; gaps corroborate or hold, never auto-cut | Automatic, per-feed opt-out |
 | **Streaming JIT** | A request for an unprocessed episode holds the requesting HTTP session open and sends cut (processed, ad-free) audio as it becomes ready; off by default | `STREAM_JIT_ENABLED=true` |
@@ -447,6 +448,17 @@ Setting the per-feed **Processing mode** to Skip ad detection (Feed page > Feed 
 
 Pass-through, on the same select, skips transcription and ad removal. It still serves through MinusPod, and audio may be transcoded for serving (see [Configuration > Pass-through mode](configuration.md#pass-through-mode)). The transcript and chapters the publisher links on the RSS item are imported as they are; without them, the episode has none.
 
+### Detect Only
+
+Setting the per-feed **Processing mode** to Detect only runs the standard detection pipeline but cuts nothing. It is for players that skip ads themselves.
+
+- The served audio is the original. The served file is a copy of it, not a re-encode, and audio leveling does not run.
+- The markers mean what they mean in standard mode: `adMarkers` lists what standard mode would cut, at original-audio timestamps, and corrections work the same way. `adsRemoved` counts those would-be cuts; `timeSaved` is 0 and `newDuration` equals `originalDuration`.
+- The VTT transcript, the transcript text and the chapters are on the original timeline, the same one as the served audio and the markers.
+- The verification pass does not run, since it re-scans and re-cuts the cut audio. Ads the first pass missed are not listed.
+- A recut re-applies corrections and segment actions to the markers and serves the original again, with no ffmpeg pass. Recut episodes processed in another mode to switch them over, or back.
+- Streaming JIT does not stream these feeds, since a stream is cut audio.
+
 ### Cue-Only Mode
 
 Cue-only is experimental because it can cut audio that no language model has read. It cuts from cue pairs and previously learned ad patterns, with no LLM reading the transcript.
@@ -468,7 +480,7 @@ Skipping also changes two things:
 
 Runs that skipped the pass are labeled "(no verification)" in the episode's run list. They record no verification result rather than a zero, which would read as a clean second scan.
 
-The five processing modes (standard, keep content only, skip ad detection, pass-through, and cue-only) are selected from one **Processing mode** select; see [Episode Processing Workflows](workflows.md#processing-modes). When the REST API's underlying flags (`passthroughEnabled`, `skipAdDetection`, `detectionMode`) are set independently, they combine as follows. Pass-through beats skip ad detection, skip ad detection beats keep-content, and keep-content beats cue-only (a feed set to keep-content with skip on detects nothing).
+The six processing modes (standard, detect only, keep content only, skip ad detection, pass-through, and cue-only) are selected from one **Processing mode** select; see [Episode Processing Workflows](workflows.md#processing-modes). When the REST API's underlying flags (`passthroughEnabled`, `skipAdDetection`, `detectionMode`) are set independently, they combine as follows. Pass-through beats skip ad detection, skip ad detection beats keep-content, and keep-content beats cue-only and detect only (a feed set to keep-content with skip on detects nothing). Cue-only and detect only are stored in `detectionMode` but can only be set with `processingMode`.
 
 ---
 

@@ -323,19 +323,21 @@ class TestProcessEpisodeCallSiteUniformity:
 
     def test_every_call_site_passes_audio_segments(self):
         sources = [inspect.getsource(m) for m in (processing, verify, recut)]
+        # common.render_cuts(processor, input_path, audio_segments, ...) forwards to process_episode.
+        segments_arg = {'process_episode': 1, 'render_cuts': 2}
         calls = [
             node for source in sources for node in ast.walk(ast.parse(source))
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'process_episode'
+            and node.func.attr in segments_arg
         ]
         assert len(calls) >= 3, (
             f"expected at least the pass-1, pass-2-recut, and recut-mode "
             f"call sites, found {calls}")
         assert all(
-            len(call.args) >= 2
-            and isinstance(call.args[1], ast.Name)
-            and call.args[1].id == 'audio_segments'
+            len(call.args) > segments_arg[call.func.attr]
+            and isinstance(call.args[segments_arg[call.func.attr]], ast.Name)
+            and call.args[segments_arg[call.func.attr]].id == 'audio_segments'
             for call in calls
         ), calls
 

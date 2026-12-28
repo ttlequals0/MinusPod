@@ -1139,6 +1139,7 @@ KEEP_CONTENT_MAX_SINGLE_AD_SECONDS = 420.0  # absolute cap: one cut longer than 
 DETECTION_MODE_BLACKLIST = 'blacklist'
 DETECTION_MODE_KEEP_CONTENT = 'keep_content'
 DETECTION_MODE_CUE_ONLY = 'cue_only'
+DETECTION_MODE_DETECT_ONLY = 'detect_only'
 DETECTION_MODES = (DETECTION_MODE_BLACKLIST, DETECTION_MODE_KEEP_CONTENT)
 
 
@@ -1165,6 +1166,8 @@ PROCESSING_MODE_SKIP_DETECTION = 'skip_detection'
 PROCESSING_MODE_KEEP_CONTENT = 'keep_content'
 PROCESSING_MODE_STANDARD = 'standard'
 PROCESSING_MODE_CUE_ONLY = 'cue_only'
+# Standard detection, but nothing is cut: the served audio is the original and the markers say what would be cut.
+PROCESSING_MODE_DETECT_ONLY = 'detect_only'
 # Recorded only: a YouTube run that cut from SponsorBlock marks without the LLM; never a feed setting.
 PROCESSING_MODE_SPONSORBLOCK = 'sponsorblock'
 
@@ -1175,6 +1178,7 @@ PROCESSING_MODE_LABELS = {
     PROCESSING_MODE_SKIP_DETECTION: 'Transcript and chapters only',
     PROCESSING_MODE_PASSTHROUGH: 'Pass-through',
     PROCESSING_MODE_CUE_ONLY: 'Cue-only',
+    PROCESSING_MODE_DETECT_ONLY: 'Detect only',
     PROCESSING_MODE_SPONSORBLOCK: 'SponsorBlock',
 }
 
@@ -1182,7 +1186,7 @@ PROCESSING_MODE_LABELS = {
 def resolve_feed_processing_mode(podcast_row):
     """Effective processing mode from an already-fetched podcasts row.
 
-    Precedence: passthrough > skip_ad_detection > keep_content > cue_only > standard, the pipeline's historical
+    Precedence: passthrough > skip_ad_detection > keep_content > cue_only > detect_only > standard, the pipeline's historical
     branch order (passthrough returned before the skip check; a skipped detection stage never consulted
     detection_mode). Like resolve_detection_mode, only the exact 'keep_content' value opts in.
     """
@@ -1196,6 +1200,8 @@ def resolve_feed_processing_mode(podcast_row):
         return PROCESSING_MODE_KEEP_CONTENT
     if podcast_row.get('detection_mode') == DETECTION_MODE_CUE_ONLY:
         return PROCESSING_MODE_CUE_ONLY
+    if podcast_row.get('detection_mode') == DETECTION_MODE_DETECT_ONLY:
+        return PROCESSING_MODE_DETECT_ONLY
     return PROCESSING_MODE_STANDARD
 
 
@@ -1249,6 +1255,9 @@ PROCESSING_MODE_COLUMN_UPDATES = {
     PROCESSING_MODE_CUE_ONLY: {
         'passthrough_enabled': 0, 'skip_ad_detection': 0,
         'detection_mode': DETECTION_MODE_CUE_ONLY},
+    PROCESSING_MODE_DETECT_ONLY: {
+        'passthrough_enabled': 0, 'skip_ad_detection': 0,
+        'detection_mode': DETECTION_MODE_DETECT_ONLY},
 }
 
 
@@ -1365,7 +1374,11 @@ def resolve_episode_log_storage(db, podcast_row) -> bool:
 
 
 def resolve_skip_second_pass(podcast_row, db=None):
-    """Resolve the verification-pass opt-out, with a global fallback."""
+    """Resolve the verification-pass opt-out, with a global fallback.
+
+    Detect-only always skips it: pass 2 scans and re-cuts the rendered cut audio, which that mode never makes."""
+    if resolve_feed_processing_mode(podcast_row) == PROCESSING_MODE_DETECT_ONLY:
+        return True
     value = (podcast_row or {}).get('skip_second_pass')
     if value is not None:
         return bool(value)

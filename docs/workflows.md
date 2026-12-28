@@ -161,16 +161,18 @@ A request for a byte range, a second listener during the download, audio that is
   <img alt="Standard, keep content only, cue-only, skip ad detection and pass-through, each with the shape of audio it produces" src="images/wf-modes-light.svg">
 </picture>
 
-| Stage | Standard | Keep content | Cue-only | Skip detection | Pass-through |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Transcribe | yes | yes | optional | yes | no |
-| Second download | per feed | per feed | per feed | no | no |
-| Audio analysis | yes | yes | yes | no | no |
-| Model reads transcript | yes | inverted | no | no | no |
-| Learned patterns | match, learn | match only | match, learn | no | no |
-| Verify pass | per feed | per feed | no | no | no |
-| Audio edited | yes | yes | yes | trim rules only | no |
-| Transcript, chapters | yes | yes | optional | yes, or the publisher's | publisher's, if linked |
+| Stage | Standard | Detect only | Keep content | Cue-only | Skip detection | Pass-through |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Transcribe | yes | yes | yes | optional | yes | no |
+| Second download | per feed | per feed | per feed | per feed | no | no |
+| Audio analysis | yes | yes | yes | yes | no | no |
+| Model reads transcript | yes | yes | inverted | no | no | no |
+| Learned patterns | match, learn | match, learn | match only | match, learn | no | no |
+| Verify pass | per feed | no | per feed | no | no | no |
+| Audio edited | yes | no | yes | yes | trim rules only | no |
+| Transcript, chapters | yes | yes, original timeline | yes | optional | yes, or the publisher's | publisher's, if linked |
+
+**Detect only** finds ads as Standard does and lists them on the episode page and in the API, but serves the original audio, with the transcript and chapters on its timeline. Use it with a player that skips ads itself; see [How It Works > Detect Only](how-it-works.md#detect-only).
 
 **Keep content safety net.** The episode automatically falls back to standard detection
 unless all of the following conditions hold:

@@ -139,7 +139,7 @@ def test_patch_skip_second_pass_rejects_non_bool(app_client, seeded_feed):
 
 class TestProcessingModePatch:
     @pytest.mark.parametrize('mode', [
-        'passthrough', 'skip_detection', 'keep_content', 'standard'])
+        'passthrough', 'skip_detection', 'keep_content', 'standard', 'detect_only'])
     def test_patch_processing_mode_round_trips(self, app_client, seeded_feed, mode):
         slug = seeded_feed['slug']
         _authed(app_client)
