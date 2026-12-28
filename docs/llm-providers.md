@@ -13,6 +13,7 @@
 - [Using OpenRouter](#using-openrouter)
 - [Using MartLLM](#using-martllm)
 - [Using LLMTR](#using-llmtr)
+- [Using Sidehop](#using-sidehop)
 - [Using System One](#using-system-one)
 - [What is sent to the LLM provider](#what-is-sent-to-the-llm-provider)
 - [Running without an LLM](#running-without-an-llm)
@@ -406,6 +407,37 @@ MinusPod uses the chat completions API, so select a model whose `supported_endpo
 ### Pricing
 
 When `OPENAI_BASE_URL` points to `llmtr.com`, per-token input, output, and cache-read rates come from LLMTR's own `/v1/models` list (OpenRouter's format), with LiteLLM filling gaps. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still takes precedence; see [LLM Pricing](#llm-pricing).
+
+## Using Sidehop
+
+[Sidehop](https://sidehop.com) is a prepaid OpenAI-compatible API for open models such as DeepSeek, GLM, Kimi, and Qwen, including uncensored versions for podcasts whose language or topics make other models refuse. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
+
+### Setup
+
+1. Create an API key at [sidehop.com/dashboard/settings/keys](https://sidehop.com/dashboard/settings/keys/).
+2. Add these to your `.env`, then start with `docker-compose.yml` (GPU) or `docker-compose.cpu.yml` (no GPU):
+
+```bash
+LLM_PROVIDER=openai-compatible
+OPENAI_BASE_URL=https://api.sidehop.com/v1
+OPENAI_API_KEY=your-sidehop-key
+```
+
+Enter the same values under Settings > AI and transcription > LLM provider by choosing OpenAI Compatible.
+
+### Model Selection
+
+The model dropdown lists the models that Sidehop currently serves. IDs have no vendor prefix, for example:
+
+- `deepseek-v4.1-flash-1214`
+- `glm-5.3-flash`
+- `deepseek-v4.1-flash-1214-uncensored`
+
+The full list with prices is at [sidehop.com/models](https://sidehop.com/models/). Any ID can also be seeded with `OPENAI_MODEL`.
+
+### Pricing
+
+MinusPod has no built-in rates for Sidehop. Enter them from its price list as operator overrides; see [Custom model pricing](#custom-model-pricing).
 
 ## Using System One
 
