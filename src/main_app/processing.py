@@ -1260,7 +1260,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # matched chapter's trim marker rides the same single in-run recut.
             approvals_filed = verify._file_corroborated_hold_approvals(
                 slug, episode_id, all_ads_with_validation,
-                corrections=user_corrections)
+                corrections=(user_corrections[0], fresh_confirmed))
             in_run_recut = bool(approvals_filed
                                 or publish.pending_chapter_trim(all_ads_with_validation))
             # Pass 2 and the approvals read holds as barriers and evidence; an in-run recut closes its own.

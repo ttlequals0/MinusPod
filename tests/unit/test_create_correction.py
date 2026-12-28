@@ -338,3 +338,34 @@ def test_oversized_segment_is_skipped_with_warning(temp_db, caplog):
     only = temp_db.get_ad_pattern_by_id(body['patternIds'][0])
     assert only['sponsor'] == 'Widgetco'
     assert any('exceeds' in r.message for r in caplog.records)
+
+
+# --- Repeat add vs a confirm saved against other audio --------------------
+
+def _create_rows(temp_db, episode_id):
+    return temp_db.get_connection().execute(
+        "SELECT COUNT(*) AS c FROM pattern_corrections WHERE correction_type = 'create' AND episode_id = ?",
+        (episode_id,)).fetchone()['c']
+
+
+def _add_same_span(temp_db):
+    return _call(temp_db, {'start': 10.0, 'end': 70.0, 'sponsor': 'Acme',
+                           'text_template': 'Acme sponsor read, visit acme.com today and use the code for a discount.',
+                           'scope': 'podcast'})
+
+
+def test_repeat_add_of_a_confirmed_span_files_no_second_correction(temp_db):
+    slug, episode_id = _make_episode(temp_db)
+    assert _add_same_span(temp_db).status_code == 200
+    assert _add_same_span(temp_db).status_code == 200
+    assert _create_rows(temp_db, episode_id) == 1
+
+
+def test_add_after_the_audio_changed_is_not_a_repeat(temp_db):
+    slug, episode_id = _make_episode(temp_db)
+    assert _add_same_span(temp_db).status_code == 200
+    temp_db.get_connection().execute(
+        "UPDATE episodes SET original_duration = 330.0 WHERE episode_id = ?", (episode_id,))
+    temp_db.get_connection().commit()
+    assert _add_same_span(temp_db).status_code == 200
+    assert _create_rows(temp_db, episode_id) == 2

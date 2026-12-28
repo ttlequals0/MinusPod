@@ -20,7 +20,7 @@ from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
-    clip_merge_spans, find_marker_in_list, held_review_window, learned_pattern_source, learning_bounds,
+    clip_merge_spans, find_marker_in_list, fresh_confirms, held_review_window, learned_pattern_source, learning_bounds,
     parse_ad_markers,
     recorded_member_spans, restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
@@ -964,7 +964,7 @@ def _submit_correction_create(db, slug, episode_id, data):
     # A rejected add loses its confirm row, so only a still-confirmed span is a retry.
     repeat = bool(existing) and any(
         spans_match(c['start'], c['end'], start, end)
-        for c in db.get_confirmed_corrections(podcast_id, episode_id))
+        for c in fresh_confirms(db.get_confirmed_corrections(podcast_id, episode_id), duration))
 
     sponsor_id = get_or_create_known_sponsor(db, sponsor_text)
     if sponsor_id is None:
