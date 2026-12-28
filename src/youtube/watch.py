@@ -37,11 +37,17 @@ def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> 
     return db.schedule_sponsorblock_wait(slug, episode_id, due.isoformat(), user_requested=is_oneoffs_feed(podcast))
 
 
-def early_pass_allowed(resolved, podcast, row) -> bool:
-    """The early pattern pass runs for a standard-mode feed episode that nobody asked for by hand."""
-    return bool(resolved.early_pattern_pass and not is_oneoffs_feed(podcast)
+def early_pass_allowed(resolved, podcast, row, manual=False) -> bool:
+    """The early pattern pass: a standard-mode feed episode nobody asked for by hand, unpublished and still waiting."""
+    return bool(resolved.early_pattern_pass and not manual and not is_oneoffs_feed(podcast)
                 and resolve_processing_mode(podcast, row) == PROCESSING_MODE_STANDARD
-                and not row.get('reprocess_requested_at'))
+                and not row.get('reprocess_requested_at')
+                and row.get('sb_state') in OPEN_STATES and row.get('status') != 'processed')
+
+
+def _queue_early(out):
+    """Queue the early pattern pass; its check time must survive the queueing."""
+    out.update(queue=True, early=True, keep_schedule=True)
 
 
 def _anchor(row):
@@ -75,8 +81,7 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
     marks: None when the request failed, else whether any usable marker remains after filtering.
     A cut episode (done) only gets its next re-check time here; the re-check itself is _recheck_row.
     passthrough: no marks are needed, so any open row is released as exhausted.
-    queue with early: the run is the early pattern pass. keep_schedule: the check time written here must
-    survive the queueing, because the episode stays published and a failed run is retried from it.
+    early: the queued run is the early pattern pass; keep_schedule: its check time must survive the queueing.
     """
     state = row.get('sb_state') or 'waiting'
     attempts = int(row.get('sb_attempts') or 0)
@@ -112,13 +117,13 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
             out.update(sb_state='probing',
                        sb_next_check_at=(now + timedelta(minutes=resolved.probe_interval_minutes)).isoformat())
             if early:
-                out.update(queue=True, early=True, keep_schedule=True)
+                _queue_early(out)
         elif resolved.llm_fallback:
             out.update(sb_state='llm', queue=True)
         else:
             out.update(sb_state='watching', sb_next_check_at=watch_next)
             if early:
-                out.update(queue=True, early=True, keep_schedule=True)
+                _queue_early(out)
         return out
     if state == 'watching':
         if marks:
@@ -130,7 +135,7 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
         else:
             out['sb_next_check_at'] = watch_next
             if early:
-                out.update(queue=True, early=True, keep_schedule=True)
+                _queue_early(out)
     return out
 
 

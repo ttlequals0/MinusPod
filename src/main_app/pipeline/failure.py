@@ -39,7 +39,6 @@ from webhook_service import (
 
 from main_app.pipeline import common, finalize, admission
 from main_app.pipeline import sponsorblock as sb_stage
-from youtube import sponsorblock as youtube_sponsorblock
 from main_app.pipeline.shared import db, storage
 
 audio_logger = logging.getLogger('podcast.audio')
@@ -114,11 +113,8 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
     streaming_jit.retire_stream(db, slug, episode_id, published=False)
 
     # An early-published episode stays served whatever fails: the requeue, deferral and failed statuses below would pull it.
-    if youtube_sponsorblock.early_follow_up(episode_data) and not isinstance(error, sb_stage.SponsorBlockDeferred):
-        sb_stage.settle_failed_follow_up(slug, episode_id, episode_data)
-        audio_logger.warning(
-            f"[{slug}:{episode_id}] Run failed on an early-published episode; keeping the served version "
-            f"and retrying from the SponsorBlock schedule: {type(error).__name__}: {error_text}")
+    if sb_stage.keeps_early_version(error, episode_data):
+        sb_stage.settle_failed_follow_up(slug, episode_id, episode_data, error)
         try:
             finalize._record_history_row(
                 db, slug, episode_id, episode_title, podcast_name, status='failed',

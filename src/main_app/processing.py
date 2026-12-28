@@ -596,7 +596,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                       episode_data, reprocess_mode)
             run_stats['sponsorblock'] = {'mode': yt_run.mode, 'segments': len(yt_run.markers),
                                          'note': yt_run.note}
-            if yt_run.mode in ('sponsorblock', sb_stage.MODE_PATTERNS) and not yt_run.segments:
+            if yt_run.marks_only and not yt_run.segments:
                 if storage.get_transcript(slug, episode_id):
                     # Reuse the saved transcript; forcing would wipe one we cannot regenerate.
                     force_transcription = False
@@ -613,7 +613,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             if served:
                 sb_stage.after_success(slug, episode_id, yt_run, episode_data)
             return served
-        if yt_run is not None and yt_run.mode in ('sponsorblock', sb_stage.MODE_PATTERNS):
+        if yt_run is not None and yt_run.marks_only:
             detection_mode = 'sponsorblock'
             run_stats['verification_skipped'] = True
         sponsorblock_only = detection_mode == 'sponsorblock'
@@ -625,7 +625,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         # SponsorBlock-only marks are cut as given; nothing reads the signals.
         audio_analysis_skipped = sponsorblock_only and not cue_only
         if audio_analysis_skipped:
-            processed_mode = (PROCESSING_MODE_PATTERNS if yt_run.mode == sb_stage.MODE_PATTERNS
+            processed_mode = (PROCESSING_MODE_PATTERNS if yt_run.mode == PROCESSING_MODE_PATTERNS
                               else PROCESSING_MODE_SPONSORBLOCK)
         else:
             processed_mode = processing_mode
