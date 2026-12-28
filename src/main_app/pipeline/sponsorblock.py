@@ -388,7 +388,8 @@ def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
 
 def keeps_early_version(error, episode_data) -> bool:
     """A real run failure on an early-published episode the watcher queued: the served version must stay."""
-    return not isinstance(error, SponsorBlockDeferred) and sponsorblock.early_follow_up(episode_data)
+    return (bool(episode_data) and not isinstance(error, SponsorBlockDeferred)
+            and sponsorblock.early_follow_up(episode_data))
 
 
 def settle_failed_follow_up(slug, episode_id, episode_data, error):
