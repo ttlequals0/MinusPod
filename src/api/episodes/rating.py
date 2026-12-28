@@ -15,7 +15,7 @@ from config import (
 from pattern_audio import EpisodeAudio, store_pattern_audio
 from pattern_service import PatternService
 from youtube import sponsorblock_vote as sbv
-from utils.markers import parse_ad_markers, spans_match
+from utils.markers import fresh_confirms, parse_ad_markers, spans_match
 from utils.rating import parse_rating, stored_rating
 
 logger = logging.getLogger('podcast.api')
@@ -79,7 +79,9 @@ def _confirm_cut_markers(db, slug, episode_id) -> int:
     The ads' audio fingerprints are built afterwards in one background job."""
     episode = db.get_episode(slug, episode_id) or {}
     podcast = db.get_podcast_row(slug)
-    existing = db.get_confirmed_corrections(podcast['id'], episode_id)
+    existing = fresh_confirms(
+        db.get_confirmed_corrections(podcast['id'], episode_id),
+        episode.get('original_duration'))
     service = PatternService(db)
     confirmed = 0
     processed = 0

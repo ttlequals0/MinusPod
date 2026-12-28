@@ -775,6 +775,8 @@ export interface EpisodeCorrection {
   created_at: string;
   // Absent from builds before the origin column existed.
   origin?: 'user' | 'auto_pass2';
+  // Duration (seconds) of the episode audio when this correction was recorded.
+  audio_duration?: number | null;
 }
 
 export type ReviewerAudioProbeState = 'heard' | 'deaf' | 'rejected' | 'error' | 'untested';

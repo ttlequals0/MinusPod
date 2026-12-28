@@ -9,7 +9,8 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from itertools import accumulate, pairwise
 
-from config import (AD_CATEGORIES, CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE,
+from config import (AD_CATEGORIES, CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS,
+                    CORRECTION_MATCH_MIN_COVERAGE, CUE_MATCH_STAGE,
                     DESCRIPTION_CHAPTER_STAGE, EDGE_TOLERANCE,
                     HOLD_REASON_CUE_LOW_CONFIDENCE, HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_NO_CUE,
                     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
@@ -195,6 +196,20 @@ def auto_confirm_releases(corr: dict, hold_reason) -> bool:
 def user_confirms(confirmed: list[dict] | None) -> list[dict]:
     """The confirms and boundary adjustments a user filed, without pass-2 auto-filed ones."""
     return [c for c in confirmed or [] if not c.get('auto_filed')]
+
+
+def confirm_audio_changed(corr: dict, episode_duration: float | None) -> bool:
+    """True when a confirm's recorded download duration differs from the current audio beyond tolerance."""
+    saved_duration = finite_number(corr.get('audio_duration'))
+    current_duration = finite_number(episode_duration)
+    return (saved_duration is not None and saved_duration > 0
+            and current_duration is not None and current_duration > 0
+            and abs(saved_duration - current_duration) > CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS)
+
+
+def fresh_confirms(confirmed: list[dict] | None, episode_duration: float | None) -> list[dict]:
+    """Confirmed corrections whose recorded audio duration still matches (or is unknown)."""
+    return [c for c in confirmed or [] if not confirm_audio_changed(c, episode_duration)]
 
 
 def explicit_override(marker: dict, confirmed: list[dict]) -> bool:

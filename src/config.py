@@ -121,6 +121,7 @@ CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS = 1.0
 SNIPPET_EXCLUDED_HOLD_REASONS = frozenset({
     HOLD_REASON_DIFFERENTIAL_UNCORROBORATED, HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
     HOLD_REASON_TRANSCRIPT_LOOP, HOLD_REASON_HIGH_CUT_SHARE,
+    HOLD_REASON_CONFIRM_AUDIO_CHANGED,
 })
 # Stages whose markers count as those holds even after hold_reason was popped.
 SNIPPET_EXCLUDED_STAGE_REASONS = {
@@ -143,7 +144,10 @@ REVIEWER_HOLD_REASONS = frozenset({
     HOLD_REASON_REVIEWER_REJECT_CONFLICT,
 })
 # Holds recut validation cannot re-derive: the reviewer's, plus the cut-share guard's.
-RECUT_PRESERVED_HOLD_REASONS = REVIEWER_HOLD_REASONS | {HOLD_REASON_HIGH_CUT_SHARE}
+RECUT_PRESERVED_HOLD_REASONS = REVIEWER_HOLD_REASONS | {
+    HOLD_REASON_HIGH_CUT_SHARE,
+    HOLD_REASON_CONFIRM_AUDIO_CHANGED,
+}
 ALL_HOLD_REASONS = frozenset(v for k, v in globals().items() if k.startswith('HOLD_REASON_'))
 
 # Segment categories (issue #565): what kind of content a marker spans. A

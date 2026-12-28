@@ -12,7 +12,7 @@ from api import (
 from api.episodes.common import sponsorblock_block_reason
 from config import known_ad_evidence, normalize_segment_category
 from utils.json_fields import load_json_list
-from utils.markers import parse_ad_markers, spans_match
+from utils.markers import fresh_confirms, parse_ad_markers, spans_match
 from youtube import settings as yt_settings
 from youtube import sponsorblock_submit as sbs
 from youtube import sponsorblock_vote as sbv
@@ -22,9 +22,11 @@ logger = logging.getLogger('podcast.api')
 MAX_SUBMIT_SEGMENTS = 20
 
 
-def _confirmed_markers(db, podcast, episode_id, markers) -> list[dict]:
+def _confirmed_markers(db, podcast, episode_id, markers, episode_duration=None) -> list[dict]:
     """Copies of the markers with a stored confirm correction flagged as user confirmed."""
-    corrections = [c for c in db.get_confirmed_corrections(podcast['id'], episode_id)
+    corrections = [c for c in fresh_confirms(
+                       db.get_confirmed_corrections(podcast['id'], episode_id),
+                       episode_duration)
                    if c.get('correction_type') == 'confirm']
     out = []
     for marker in markers:
@@ -48,7 +50,8 @@ def _context(slug, episode_id):
     markers = parse_ad_markers(episode.get('ad_markers_json')) or []
     recorded = load_json_list(episode.get('sb_submissions'))
     candidates = [{**m, 'submission': sbs.find_submission(recorded, m)}
-                  for m in sbs.eligible_markers(_confirmed_markers(db, podcast, episode_id, markers))]
+                  for m in sbs.eligible_markers(
+                      _confirmed_markers(db, podcast, episode_id, markers, episode.get('original_duration')))]
     return db, podcast, episode, None, candidates
 
 

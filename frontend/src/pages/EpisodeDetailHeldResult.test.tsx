@@ -338,3 +338,74 @@ describe('Apply confirmed and recut', () => {
     expect(screen.queryByTestId('recut-now-0')).toBeNull();
   });
 });
+
+describe('Stale-duration confirm on a different-length download', () => {
+  const staleHold = {
+    start: 120,
+    end: 160,
+    confidence: 1.0,
+    reason: 'User-confirmed ad from an earlier download; audio has changed',
+    detection_stage: 'manual' as const,
+    held_for_review: true,
+    hold_reason: 'confirm_audio_changed' as const,
+  };
+  const staleConfirm = {
+    id: 42,
+    correction_type: 'confirm' as const,
+    original_bounds: { start: 120, end: 160 },
+    created_at: '2026-12-24T00:00:00Z',
+    audio_duration: 7320,
+  };
+
+  it('keeps confirm_audio_changed hold reviewable when only a stale-duration confirm matches', async () => {
+    renderDetail(makeEpisode({
+      originalDuration: 7560,
+      pendingReviewMarkers: [staleHold],
+      corrections: [staleConfirm],
+    }));
+    const section = within(await screen.findByTestId('held-for-review-section'));
+    expect(section.queryByText('Confirmed')).toBeNull();
+    expect(screen.queryByTestId('held-result-0')).toBeNull();
+    expect(screen.queryByTestId('apply-approved-recut')).toBeNull();
+    expect(screen.getByTestId('approve-recut-0')).toBeTruthy();
+    expect(screen.getByTestId('dismiss-0')).toBeTruthy();
+    expect(screen.getByTestId('open-editor-held-0')).toBeTruthy();
+  });
+
+  it('shows Confirmed and Apply recut once a fresh-duration confirm exists', async () => {
+    const freshConfirm = {
+      id: 43,
+      correction_type: 'confirm' as const,
+      original_bounds: { start: 120, end: 160 },
+      created_at: '2026-12-28T00:00:00Z',
+      audio_duration: 7560,
+    };
+    renderDetail(makeEpisode({
+      originalDuration: 7560,
+      pendingReviewMarkers: [staleHold],
+      corrections: [freshConfirm, staleConfirm],
+    }));
+    const section = within(await screen.findByTestId('held-for-review-section'));
+    expect(section.getByText('Confirmed')).toBeTruthy();
+    expect(section.getByTestId('apply-approved-recut').textContent).toBe('Apply 1 confirmed and recut');
+  });
+
+  it('does not show Confirmed badge on a cut ad matched only by a stale-duration confirm', async () => {
+    renderDetail(makeEpisode({
+      originalDuration: 7560,
+      pendingReviewMarkers: [],
+      adMarkers: [{
+        start: 120,
+        end: 160,
+        confidence: 0.95,
+        reason: 'Sponsor read',
+        sponsor: 'Acme',
+        category: 'sponsor',
+      }],
+      corrections: [staleConfirm],
+    }));
+    await screen.findByText('Acme');
+    const section = within(document.getElementById('detected-ads-section')!);
+    expect(section.queryByText('Confirmed')).toBeNull();
+  });
+});

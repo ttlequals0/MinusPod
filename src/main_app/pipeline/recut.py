@@ -10,8 +10,8 @@ from database.podcasts import is_youtube_feed
 from cancel import ProcessingCancelled, ProcessingHardTimeout, _check_cancel
 
 from utils.audio import get_audio_codec
-from utils.markers import (EDGE_TOLERANCE, clip_merge_spans, covering_confirm, finalize_holds,
-                           held_review_window, is_auto_closed,
+from utils.markers import (EDGE_TOLERANCE, clip_merge_spans, confirm_audio_changed, covering_confirm, finalize_holds,
+                           fresh_confirms, held_review_window, is_auto_closed,
                            parse_ad_markers, recut_hold_stands,
                            reject_barriers, reviewer_reject_stands,
                            spans_match, stored_hold_reason)
@@ -60,11 +60,15 @@ def _apply_boundary_adjustments(slug, episode_id, all_ads, episode=None,
     log_warning = audio_logger.debug if quiet else audio_logger.warning
     podcast = db.get_podcast_row(slug)
     corrections = db.get_episode_corrections(podcast['id'], episode_id) if podcast else []
+    ep_duration = (episode or {}).get('original_duration')
     widen_s = resolve_held_widen_seconds(db)
     cap = resolve_max_boundary_shift(db)
     adjusted = set()
     applied = 0
     for c in corrections:  # newest first (ORDER BY id DESC)
+        if (c.get('correction_type') in ('confirm', 'boundary_adjustment')
+                and confirm_audio_changed(c, ep_duration)):
+            continue
         if c.get('correction_type') == 'confirm':
             # A newer confirm fixed this span; an older adjustment must not move it back and split it.
             span = c.get('corrected_bounds') or c.get('original_bounds') or {}
@@ -173,6 +177,7 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
         return [], [], [], []
 
     false_positive_corrections, confirmed_corrections = corrections
+    fresh_confirmed = fresh_confirms(confirmed_corrections, episode_duration)
     _apply_boundary_adjustments(slug, episode_id, all_ads, episode=episode,
                                 false_positive_spans=false_positive_corrections)
 
@@ -201,11 +206,11 @@ def _build_recut_ad_list(slug, episode_id, segments, episode_duration,
     # A standing reviewer reject outranks the saved-cut stamp; only a user override lifts it.
     # A pending reviewer hold stays pending unless a user or its own pass-2 approval releases it.
     for a in all_ads:
-        if reviewer_reject_stands(a, confirmed_corrections):
+        if reviewer_reject_stands(a, fresh_confirmed):
             continue  # AdValidator derives and finalizes the reject
-        if recut_hold_stands(a, confirmed_corrections) or (
+        if recut_hold_stands(a, fresh_confirmed) or (
                 is_auto_closed(a) and covering_confirm(
-                    a['start'], a['end'], confirmed_corrections, prefer_confirmed_span=True) is None):
+                    a['start'], a['end'], fresh_confirmed, prefer_confirmed_span=True) is None):
             # A closed hold returns to its hold unless a person confirmed it; the end-of-recut close redoes it.
             a['_reviewer_held'] = stored_hold_reason(a)
         elif a.get('was_cut'):
@@ -554,7 +559,8 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             extra_markers=extra_markers,
         )
         # A user confirm cuts its own interval inside a reviewer reject.
-        reject_spans = reject_barriers(reviewer_rejects, corrections[1])
+        fresh_confirmed = fresh_confirms(corrections[1], original_duration)
+        reject_spans = reject_barriers(reviewer_rejects, fresh_confirmed)
         ads_to_remove, trim_ranges = keep_rules._restore_confirmed_spans(
             ads_to_remove, all_ads_with_validation, corrections, original_duration,
             resolve_ad_detection_exclude_start_seconds(db, recut_podcast_id))
@@ -602,7 +608,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
         rendered_cuts = len(cuts._finalize_cut_state(
             all_ads_with_validation, ads_to_remove, applied_cuts, original_duration,
             tag=f"[{slug}:{episode_id}]"))
-        finalize_holds(all_ads_with_validation, corrections, hold_for_review,
+        finalize_holds(all_ads_with_validation, (corrections[0], fresh_confirmed), hold_for_review,
                        tag=f"[{slug}:{episode_id}]")
         stats = common.marker_stats(all_ads_with_validation)
         held_count = stats['held']

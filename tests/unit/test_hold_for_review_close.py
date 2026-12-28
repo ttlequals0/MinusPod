@@ -516,3 +516,12 @@ class TestFailedInRunRecut:
     def test_holds_on_leaves_them_pending(self):
         storage, finalize_mock, _ = TestRunEnd._run(True, [_held(10.0, 40.0)], approvals=1, recut_ok=False)
         assert finalize_mock.call_args.kwargs['ads_held'] == 1
+
+
+class TestConfirmAudioChangedRecutHold:
+    def test_recut_hold_stands_until_fresh_confirm(self):
+        from config import HOLD_REASON_CONFIRM_AUDIO_CHANGED
+        marker = _held(120.0, 160.0, reason=HOLD_REASON_CONFIRM_AUDIO_CHANGED)
+        assert recut_hold_stands(marker, []) is True
+        fresh = {'start': 120.0, 'end': 160.0, 'correction_type': 'confirm'}
+        assert recut_hold_stands(marker, [fresh]) is False
