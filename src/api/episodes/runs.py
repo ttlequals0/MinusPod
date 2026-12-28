@@ -31,7 +31,7 @@ from reprocess_modes import (
     user_request_columns,
 )
 from utils.constants import EpisodeStatus
-from utils.markers import overlaps_any_span
+from utils.markers import fresh_confirms, overlaps_any_span
 from utils.text import parse_transcript_segments
 from utils.time import epoch_to_iso, utc_now_iso
 from api.episode_delete import finish_hard_delete
@@ -169,8 +169,9 @@ def _apply_needs_chapters_only(db, slug, episode_id, episode, markers) -> bool:
         episode.get('original_duration'),
         actions=actions,
         false_positives=false_positives,
-        confirmed=db.get_confirmed_corrections(
-            episode['podcast_id'], episode_id),
+        confirmed=fresh_confirms(
+            db.get_confirmed_corrections(episode['podcast_id'], episode_id),
+            episode.get('original_duration')),
         replacement_sound_enabled=db.resolve_audio_output(slug)['replacement_sound_enabled'],
         keep_override=lambda m, action: _resolve_keep_override(dict(m), action, actions, evidence))
 

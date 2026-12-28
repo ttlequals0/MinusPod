@@ -876,11 +876,25 @@ function EpisodeDetail() {
 
   // Find the correction for an ad marker. 'create' corrections have original_bounds=null (a net-new marker),
   // so guard the dereference to avoid crashing after a create save.
+  // Confirms/adjustments recorded against a different-length download (>1 s) no longer apply to this audio.
+  const CONFIRM_AUDIO_DURATION_TOLERANCE_S = 1.0;
+  const isStaleDurationConfirm = (c: EpisodeCorrection, originalDuration: number | null | undefined) => {
+    if (c.correction_type !== 'confirm' && c.correction_type !== 'boundary_adjustment') {
+      return false;
+    }
+    const saved = c.audio_duration;
+    return (
+      typeof saved === 'number' && Number.isFinite(saved) && saved > 0
+      && typeof originalDuration === 'number' && Number.isFinite(originalDuration) && originalDuration > 0
+      && Math.abs(saved - originalDuration) > CONFIRM_AUDIO_DURATION_TOLERANCE_S
+    );
+  };
   const getAdCorrection = (start: number, end: number) => {
     return episode?.corrections?.find(c =>
       c.original_bounds &&
       c.original_bounds.start === start &&
-      c.original_bounds.end === end
+      c.original_bounds.end === end &&
+      !isStaleDurationConfirm(c, episode?.originalDuration)
     );
   };
 
@@ -989,7 +1003,7 @@ function EpisodeDetail() {
       return found;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heldMarkers, episode?.corrections]);
+  }, [heldMarkers, episode?.corrections, episode?.originalDuration]);
 
   // Windowed playback for Held for Review and Detections Not Cut rows. These markers are never cut and their
   // times are in the original-audio timeline, so the retained original is the source. No preload when the

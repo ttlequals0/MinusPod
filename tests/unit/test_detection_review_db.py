@@ -85,3 +85,19 @@ class TestGetReviewCorrections:
             correction_type='confirm', pattern_id=None, episode_id='ep-x',
             original_bounds=None)
         assert temp_db.get_review_corrections() == []
+
+    def test_includes_audio_duration_when_recorded(self, temp_db, mock_podcast):
+        temp_db.upsert_episode(
+            mock_podcast['slug'], 'ep-dur',
+            original_url='https://example.com/ep-dur.mp3',
+            title='With duration', status='processed', original_duration=600.0)
+        temp_db.create_pattern_correction(
+            correction_type='confirm', pattern_id=None, episode_id='ep-dur',
+            original_bounds={'start': 10.0, 'end': 40.0},
+            podcast_id=mock_podcast['id'])
+        rows = temp_db.get_review_corrections()
+        assert rows == [{
+            'podcast_id': mock_podcast['id'], 'episode_id': 'ep-dur',
+            'correction_type': 'confirm', 'start': 10.0, 'end': 40.0,
+            'audio_duration': 600.0,
+        }]

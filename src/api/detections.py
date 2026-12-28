@@ -14,7 +14,7 @@ from detection_review import (
     UNSET_CATEGORY, filter_detections, flatten_detections, paginate,
     sort_detections, summarize_cut_detections, summarize_detections,
 )
-from utils.markers import close_holds, parse_ad_markers
+from utils.markers import close_holds, fresh_confirms, parse_ad_markers
 
 logger = logging.getLogger('podcast.api')
 
@@ -135,7 +135,8 @@ def close_pending_detections():
         markers = parse_ad_markers(row['ad_markers_json'])
         if not markers:
             continue
-        closed = close_holds(markers, by_episode.get((row['podcast_id'], row['episode_id']), ([], [])))
+        fps, confirmed = by_episode.get((row['podcast_id'], row['episode_id']), ([], []))
+        closed = close_holds(markers, (fps, fresh_confirms(confirmed, row.get('original_duration'))))
         if not closed:
             continue
         if not db.replace_markers_if_unchanged(row['slug'], row['episode_id'], row['ad_markers_json'],

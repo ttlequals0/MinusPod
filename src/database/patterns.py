@@ -929,7 +929,7 @@ class PatternMixin:
         conn = self.get_connection()
         cursor = conn.execute(
             """SELECT id, correction_type, original_bounds, corrected_bounds, created_at,
-                      origin
+                      origin, audio_duration
                FROM pattern_corrections
                WHERE episode_id = ? AND podcast_id = ?
                ORDER BY id DESC""",
@@ -951,7 +951,7 @@ class PatternMixin:
         the cross-episode ad review endpoint."""
         conn = self.get_connection()
         cursor = conn.execute('''
-            SELECT episode_id, podcast_id, correction_type, original_bounds
+            SELECT episode_id, podcast_id, correction_type, original_bounds, audio_duration
             FROM pattern_corrections
             WHERE correction_type IN ('confirm', 'false_positive',
                                       'boundary_adjustment')
@@ -968,13 +968,16 @@ class PatternMixin:
             start, end = bounds.get('start'), bounds.get('end')
             if start is None or end is None:
                 continue
-            out.append({
+            item = {
                 'episode_id': row['episode_id'],
                 'podcast_id': row['podcast_id'],
                 'correction_type': row['correction_type'],
                 'start': start,
                 'end': end,
-            })
+            }
+            if row['audio_duration'] is not None:
+                item['audio_duration'] = row['audio_duration']
+            out.append(item)
         return out
 
     def get_false_positive_corrections(self, podcast_id: int,

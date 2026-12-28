@@ -114,6 +114,23 @@ class TestFlatten:
         items = flatten_detections([_row(markers=[REJECTED])], corrections)
         assert items[0]['resolution'] == 'unresolved'
 
+    def test_stale_duration_confirm_leaves_hold_unresolved(self):
+        held = {**HELD, 'start': 120.0, 'end': 160.0, 'hold_reason': 'confirm_audio_changed'}
+        row = _row(markers=[held])
+        row['original_duration'] = 600.0
+        stale = {
+            'podcast_id': 1, 'episode_id': 'ep-1', 'correction_type': 'confirm',
+            'start': 120.0, 'end': 160.0, 'audio_duration': 650.0,
+        }
+        items = flatten_detections([row], [stale])
+        assert items[0]['resolution'] == 'unresolved'
+        assert summarize_detections(items)['needsReview'] == 1
+
+        fresh = {**stale, 'audio_duration': 600.0}
+        items_fresh = flatten_detections([row], [stale, fresh])
+        assert items_fresh[0]['resolution'] == 'confirmed'
+        assert summarize_detections(items_fresh)['needsReview'] == 0
+
     def test_output_field_mapping(self):
         items = flatten_detections([_row(markers=[ACCEPTED])], [])
         item = items[0]

@@ -7,7 +7,7 @@ from ad_detector.boundaries import effective_resolved_action
 from ad_validator import restore_uncovered_confirmed_spans, user_trimmed_keep_ranges
 from differential_fetcher import differential_region_overlapping
 
-from utils.markers import is_carved
+from utils.markers import fresh_confirms, is_carved
 from config import (
     is_pending_review, normalize_segment_category, is_keep_like,
     DEFAULT_SEGMENT_ACTION, overridden_keep_action,
@@ -208,7 +208,7 @@ def _restore_confirmed_spans(ads_to_remove, all_ads_with_validation, corrections
     """Cut uncovered confirmed spans and keep saved trims out; returns (cuts, trim ranges)."""
     fp_corrections, confirmed = corrections
     if trim_ranges is None:
-        trim_ranges = user_trimmed_keep_ranges(confirmed)
+        trim_ranges = user_trimmed_keep_ranges(fresh_confirms(confirmed, episode_duration))
     if restore:
         ads_to_remove = restore_uncovered_confirmed_spans(
             ads_to_remove, all_ads_with_validation, confirmed, fp_corrections,

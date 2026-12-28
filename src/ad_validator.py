@@ -23,7 +23,6 @@ from config import (
     HOLD_REASON_DIFFERENTIAL_UNCORROBORATED,
     HOLD_REASON_TRANSCRIPT_DIFFERENTIAL,
     HOLD_REASON_ESTIMATED_PATTERN, HOLD_REASON_CONFIRM_AUDIO_CHANGED,
-    CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS,
     SPLICE_CORROBORATION_WINDOW_SECONDS,
     CORRECTION_MATCH_MIN_COVERAGE,
     is_cue_backed, is_template_cue, AUDIO_CUE_ROLE_NON_AD,
@@ -43,6 +42,8 @@ from utils.markers import (
     clip_merge_spans,
     COVERAGE_GAP_TOLERANCE,
     covering_confirm,
+    confirm_audio_changed,
+    fresh_confirms,
     user_confirms,
     EDGE_TOLERANCE,
     dai_core_bounds,
@@ -217,8 +218,7 @@ def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_p
                for start, end in fp_spans):
             continue
         saved_duration = finite_number(corr.get('audio_duration'))
-        audio_changed = (saved_duration is not None and saved_duration > 0 and episode_duration > 0
-                         and abs(saved_duration - episode_duration) > CONFIRM_AUDIO_DURATION_TOLERANCE_SECONDS)
+        audio_changed = confirm_audio_changed(corr, episode_duration)
         for lo, hi in subtract_spans([(span_start, span_end)], claimed + barriers):
             # The per-feed opening exclusion clips a saved confirm.
             lo = max(lo, exclude_start_seconds)
@@ -486,7 +486,7 @@ class AdValidator:
         self.episode_description = episode_description or ""
         self._description_sponsor_re = description_sponsor_re(self.episode_description)
         self.false_positive_corrections = false_positive_corrections or []
-        self.confirmed_corrections = confirmed_corrections or []
+        self.confirmed_corrections = fresh_confirms(confirmed_corrections, episode_duration)
         self.min_cut_confidence = min_cut_confidence
         self.positional_prior = positional_prior
         self.max_ad_duration_override = max_ad_duration_override

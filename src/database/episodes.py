@@ -1393,7 +1393,7 @@ class EpisodeMixin:
     def get_held_episodes(self, slug: str | None = None) -> list[dict]:
         """Processed episodes with pending holds (slug, episode_id, podcast_id, ad_markers_json), optionally one feed."""
         rows = self.get_connection().execute(
-            "SELECT p.slug, e.episode_id, e.podcast_id, d.ad_markers_json "
+            "SELECT p.slug, e.episode_id, e.podcast_id, e.original_duration, d.ad_markers_json "
             "FROM episodes e JOIN podcasts p ON p.id = e.podcast_id "
             "LEFT JOIN episode_details d ON d.episode_id = e.id "
             "WHERE e.pending_review_count > 0 AND e.status = ? AND (? IS NULL OR p.slug = ?) "

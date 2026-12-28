@@ -15,7 +15,7 @@ from utils.audio import ffmpeg_energy_reader
 from utils.markers import (EDGE_TOLERANCE, carve_fragment,
                            ensure_hold_id,
                            carve_partly_cut, is_carved,
-                           clip_merge_spans, dai_core_bounds, invalidate_tail_provenance,
+                           clip_merge_spans, dai_core_bounds, fresh_confirms, invalidate_tail_provenance,
                            merge_runs, precise_edge, reviewer_edge_locked, subtract_spans, user_confirms)
 
 from utils.short_asks import floor_for
@@ -580,7 +580,7 @@ def _finalize_user_confirmed_bounds(
         corrections = db.get_confirmed_corrections(podcast['id'], episode_id) if podcast else []
     else:
         corrections = confirmed_corrections
-    corrections = user_confirms(corrections)
+    corrections = fresh_confirms(user_confirms(corrections), episode_duration)
     def matching_correction(marker):
         for corr in corrections or []:
             ratio = overlap_ratio(

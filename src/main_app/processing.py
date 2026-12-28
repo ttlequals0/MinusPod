@@ -17,7 +17,7 @@ from cancel import (
 
 from processing_queue import ProcessingQueue, is_processing_paused
 from processing_schedule import is_schedule_closed
-from utils.markers import finalize_holds, reject_barriers
+from utils.markers import finalize_holds, fresh_confirms, reject_barriers
 from utils.pattern_catalog import pattern_catalog_scope
 from whisper_pool import get_pool, is_background_follower
 from config import (
@@ -990,7 +990,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             all_ads_with_validation = detect._exclude_opening_ads(all_ads_with_validation, opening_exclusion_seconds)
 
             # Kept, user-rejected and user-trimmed audio: uncrossable for the reviewer and the render.
-            user_trim_ranges = user_trimmed_keep_ranges(user_corrections[1] or [])
+            fresh_confirmed = fresh_confirms(user_corrections[1], episode_duration)
+            user_trim_ranges = user_trimmed_keep_ranges(fresh_confirmed)
             pass1_user_rejects = review._pass1_user_rejects(user_corrections[0], user_trim_ranges)
             pass1_hard = [*keep_ads, *pass1_user_rejects]
             if detection_mode == 'normal' and not llm_off:
@@ -1012,7 +1013,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                     )
             _check_cancel(cancel_event, slug, episode_id)
             # Standing reviewer rejects bar the render and restore, as on recut, except where the user confirmed.
-            pass1_reviewer_rejects = reject_barriers(all_ads_with_validation, user_corrections[1])
+            pass1_reviewer_rejects = reject_barriers(all_ads_with_validation, fresh_confirmed)
 
             # Once per episode, after every add-back and merge: holds weakly evidenced cuts that remove too much.
             ads_to_remove = cuts._hold_high_cut_share(
@@ -1264,7 +1265,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                 or publish.pending_chapter_trim(all_ads_with_validation))
             # Pass 2 and the approvals read holds as barriers and evidence; an in-run recut closes its own.
             if not in_run_recut:
-                finalize_holds(all_ads_with_validation, user_corrections, hold_for_review,
+                finalize_holds(all_ads_with_validation, (user_corrections[0], fresh_confirmed), hold_for_review,
                                tag=f"[{slug}:{episode_id}]")
             storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
 
@@ -1325,14 +1326,16 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                 )
 
             # The in-run recut that would have closed the holds did not run; close them here.
-            if in_run_recut and finalize_holds(
-                    all_ads_with_validation,
-                    detect._load_user_corrections(slug, episode_id, db), hold_for_review,
-                    tag=f"[{slug}:{episode_id}]"):
-                storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
-                run_stats['markers'] = common.marker_stats(all_ads_with_validation)
-                held_count = run_stats['markers']['held']
-                not_cut_count = count_not_cut(all_ads_with_validation)
+            if in_run_recut:
+                latest_fps, latest_confirmed = detect._load_user_corrections(slug, episode_id, db)
+                if finalize_holds(
+                        all_ads_with_validation,
+                        (latest_fps, fresh_confirms(latest_confirmed, episode_duration)), hold_for_review,
+                        tag=f"[{slug}:{episode_id}]"):
+                    storage.save_combined_ads(slug, episode_id, all_ads_with_validation)
+                    run_stats['markers'] = common.marker_stats(all_ads_with_validation)
+                    held_count = run_stats['markers']['held']
+                    not_cut_count = count_not_cut(all_ads_with_validation)
 
             if yt_run:
                 sb_stage.cache_thumbnail(slug, episode_id, (episode_data or {}).get('artwork_url'))

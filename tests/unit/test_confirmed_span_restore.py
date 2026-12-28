@@ -362,3 +362,46 @@ def test_changed_audio_confirm_does_not_hold_what_a_surviving_cut_covers():
     markers = [cut]
     assert _restore([cut], markers, [_confirm_at(DURATION + 50.0)]) == [cut]
     assert markers == [cut]
+
+
+def test_validator_ignores_stale_duration_confirm():
+    stale = _confirm_at(DURATION + 50.0)
+    candidate = _candidate(110.0, 170.0, confidence=0.2)
+    validator = AdValidator(DURATION, SEGMENTS, confirmed_corrections=[stale], min_cut_confidence=0.8)
+    result = validator.validate([candidate])
+    assert len(result.ads) == 1
+    ad = result.ads[0]
+    assert ad['validation']['decision'] != 'ACCEPT'
+    assert not ad['validation'].get('user_confirmed')
+    assert (ad['start'], ad['end']) == (110.0, 170.0)
+
+
+def test_recut_keeps_confirm_audio_changed_hold_until_fresh_confirm(tmp_path):
+    held = {
+        'start': 120.0, 'end': 160.0, 'detection_stage': 'manual', 'confidence': 1.0,
+        'reason': 'User-confirmed ad from an earlier download; audio has changed',
+        'was_cut': False, 'held_for_review': True, 'hold_reason': 'confirm_audio_changed',
+        'validation': {'decision': 'REVIEW', 'adjusted_confidence': 1.0, 'flags': []},
+    }
+    stale = _confirm_at(DURATION + 50.0)
+    stale_call = _recut_render_call(tmp_path, [dict(held)], [stale])
+    assert stale_call.args[1] == []
+
+    fresh = _confirm_at(DURATION)
+    fresh_call = _recut_render_call(tmp_path, [dict(held)], [stale, fresh])
+    assert [(c['start'], c['end']) for c in fresh_call.args[1]] == [(120.0, 160.0)]
+
+
+def test_chapters_only_decisions_ignores_stale_confirm_on_confirm_audio_changed_hold():
+    from api.episodes.runs import _marker_wants_cut
+    from utils.markers import fresh_confirms
+
+    held = {
+        'start': 120.0, 'end': 160.0, 'was_cut': False, 'held_for_review': True,
+        'hold_reason': 'confirm_audio_changed',
+        'validation': {'decision': 'REVIEW', 'adjusted_confidence': 1.0, 'flags': []},
+    }
+    stale = _confirm_at(DURATION + 50.0)
+    assert _marker_wants_cut(held, 'remove', [], fresh_confirms([stale], DURATION)) is False
+    fresh = _confirm_at(DURATION)
+    assert _marker_wants_cut(held, 'remove', [], fresh_confirms([stale, fresh], DURATION)) is True

@@ -7,7 +7,7 @@ confirm and boundary_adjustment (an Edit that kept the ad) confirm.
 import math
 
 from config import SEGMENT_CATEGORIES, is_keep_like, is_pending_review, refreshed_keep_like_action
-from utils.markers import is_auto_closed, parse_ad_markers, spans_match
+from utils.markers import confirm_audio_changed, is_auto_closed, parse_ad_markers, spans_match
 
 # Filter value and summary key for markers no stage classified. Not a member of
 # SEGMENT_CATEGORIES: unset is the absence of a category, not a category.
@@ -59,7 +59,12 @@ def flatten_detections(rows: list[dict], corrections: list[dict],
         markers = parse_ad_markers(row['ad_markers_json'])
         if markers is None:
             continue
-        episode_corrections = by_episode.get((row.get('podcast_id'), row['episode_id']), [])
+        ep_duration = row.get('original_duration')
+        episode_corrections = [
+            c for c in by_episode.get((row.get('podcast_id'), row['episode_id']), [])
+            if c.get('correction_type') == 'false_positive'
+            or not confirm_audio_changed(c, ep_duration)
+        ]
         feed_actions = (actions_by_feed or {}).get(row['feed_slug'])
         for marker in markers:
             if not isinstance(marker, dict):
