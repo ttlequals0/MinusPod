@@ -205,6 +205,9 @@ def test_early_pass_allowed_only_for_standard_feeds_nobody_asked_for():
         assert watch.early_pass_allowed(s, dict(PODCAST, **{column: value}), _row('waiting')) is False
 
 
+def test_early_pass_allowed_treats_a_missing_state_as_waiting():
+    assert watch.early_pass_allowed(_settings(), PODCAST, _row(None)) is True
+
 # ---- acquire: the run mode ----
 
 class _Stop(Exception):

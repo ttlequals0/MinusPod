@@ -42,7 +42,7 @@ def early_pass_allowed(resolved, podcast, row, manual=False) -> bool:
     return bool(resolved.early_pattern_pass and not manual and not is_oneoffs_feed(podcast)
                 and resolve_processing_mode(podcast, row) == PROCESSING_MODE_STANDARD
                 and not row.get('reprocess_requested_at')
-                and row.get('sb_state') in OPEN_STATES and row.get('status') != 'processed')
+                and (row.get('sb_state') or 'waiting') in OPEN_STATES and row.get('status') != 'processed')
 
 
 def _queue_early(out):
