@@ -130,6 +130,7 @@ A YouTube episode waits before processing so the SponsorBlock community has time
 
 1. **Delay.** The episode waits **Processing delay (minutes)** (Default: 60, range 0 to 1440) minutes from the video's publish time; 0 means as soon as discovered. A video older than the delay is checked on the next watcher pass. Without a Data API key, a listing may include only the upload date, and the delay then counts from midnight UTC on that date.
 2. **Probe loop.** MinusPod asks SponsorBlock for marks up to **SponsorBlock probe attempts** times (Default: 6, range 0 to 48), **Probe interval (minutes)** apart (Default: 30, range 5 to 1440). The first attempt that finds marks queues the episode.
+   - With **Cut known ads while waiting for SponsorBlock** enabled (Default: on), the first check that finds no marks also processes the episode at once with saved patterns only (see Early pattern pass).
 3. **No marks after the last probe.** If **Fall back to the LLM pipeline when no marks appear** is enabled (Default: on), the episode is queued for the normal LLM pipeline. If it is disabled, the episode enters the watch window and continues to wait.
 4. **Watch window.** Every **Watch interval (hours)** (Default: 6, range 1 to 48), MinusPod checks again and queues the episode when marks appear. If none appear by the **Watch ceiling (days)** (Default: 7, range 1 to 60), measured from the publish date, the episode runs through the LLM pipeline. With **Run the LLM pipeline when the watch ceiling passes** disabled (Default: on, per-feed override available), it is served as published with no cuts.
    - A duration mismatch counts as no marks.
@@ -138,6 +139,16 @@ A YouTube episode waits before processing so the SponsorBlock community has time
 5. **Pass 1 detection.** A per-feed switch (Default: off). When enabled, the LLM detector runs alongside SponsorBlock even when marks exist, and both sets of segments are cut.
 
 A failed SponsorBlock lookup is retried at the state's normal interval, capped at 24 hours. If a queued episode reaches the pipeline and no usable marks remain, or the lookup fails, the run steps aside rather than failing. The episode returns to waiting, and the watcher checks again.
+
+**Early pattern pass.** Without it, nothing is downloaded or processed during the SponsorBlock wait, even when saved ad patterns could already cut a repeating sponsor read. With **Cut known ads while waiting for SponsorBlock** enabled (Default: on, global only), the first check after the processing delay that finds no marks processes the episode at once and publishes it.
+
+- The run uses learned audio fingerprints and text patterns only. It does not run the LLM, the reviewer, or the second pass, and it learns no new patterns. The episode is published even when nothing matched.
+- The episode's mode shows as Known ads only, and the state line keeps reading as waiting for SponsorBlock. It never presents the early cut as a SponsorBlock result.
+- The probes, intervals, watch window, and watch ceiling continue unchanged.
+- When a later probe finds marks, the episode is processed again from the saved transcript and retained original with those marks, without the LLM, and the new version replaces the early one. With no retained original, the audio is downloaded again.
+- When the probes run out and **Fall back to the LLM pipeline when no marks appear** is enabled, the LLM run replaces the early version. When no LLM run would happen, or the outcome would be serving the episode as published, the early version stays.
+- A deferred or failed later run leaves the early version published and retries from the watch schedule. An early-published episode is never reset to discovered or replaced by an uncut copy.
+- The early pass applies to standard-mode feeds only. Pass-through, cue-only, skip-detection, and keep-content feeds, one-offs, play requests, and manual reprocess behave as before. With the setting off, the wait is unchanged.
 
 **Re-check after the cut.** SponsorBlock may receive a second segment after the first cut. When **Re-check SponsorBlock after the first cut** is enabled (Default: on), MinusPod looks up a cut episode again every **Watch interval (hours)**. It does so until the **Watch ceiling (days)**, counted from the publish date.
 

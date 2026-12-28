@@ -413,6 +413,20 @@ function YouTubeSection() {
             <div className="space-y-1">
               <label className="flex items-center gap-3 cursor-pointer">
                 <ToggleSwitch
+                  checked={data.earlyPatternPass}
+                  onChange={(earlyPatternPass) => saveSettings.mutate({ earlyPatternPass })}
+                  disabled={settingsBusy}
+                  ariaLabel="Cut known ads while waiting for SponsorBlock"
+                />
+                <span className="text-sm text-foreground">Cut known ads while waiting for SponsorBlock</span>
+              </label>
+              <p className={`text-sm text-muted-foreground ${underToggle}`}>
+                New episodes are cut from saved ad patterns at the first check with no marks, while the wait for SponsorBlock continues.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <ToggleSwitch
                   checked={data.sbRecheckEnabled}
                   onChange={(sbRecheckEnabled) => saveSettings.mutate({ sbRecheckEnabled })}
                   disabled={settingsBusy}

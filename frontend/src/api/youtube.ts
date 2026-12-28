@@ -17,6 +17,7 @@ export interface YouTubeSettings {
   sbSubmitEnabled: boolean;
   sbVoteEnabled: boolean;
   sbRecheckEnabled: boolean;
+  earlyPatternPass: boolean;
   sbUserIdConfigured: boolean;
   sbUserIdGenerated: boolean;
   processDelayMinutes: number;
@@ -49,7 +50,7 @@ export interface YouTubeSettings {
 
 export type YouTubeSettingsUpdate = Partial<Pick<YouTubeSettings,
   'enabled' | 'processDelayMinutes' | 'sbProbeAttempts' | 'sbProbeIntervalMinutes'
-  | 'sbWatchIntervalHours' | 'sbWatchMaxDays' | 'llmFallback' | 'ceilingLlmFallback' | 'sbRecheckEnabled' | 'captionsAsTranscript' | 'hidePrivate' | 'transcribeFallback' | 'ytdlpExtraArgs' | 'proxyUrl'>>
+  | 'sbWatchIntervalHours' | 'sbWatchMaxDays' | 'llmFallback' | 'ceilingLlmFallback' | 'sbRecheckEnabled' | 'earlyPatternPass' | 'captionsAsTranscript' | 'hidePrivate' | 'transcribeFallback' | 'ytdlpExtraArgs' | 'proxyUrl'>>
   & { apiKey?: string | null; ytdlpAutoUpdate?: boolean; sbSubmitEnabled?: boolean; sbVoteEnabled?: boolean; sbUserId?: string | null };
 
 export interface YouTubePreview {

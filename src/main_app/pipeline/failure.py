@@ -39,6 +39,7 @@ from webhook_service import (
 
 from main_app.pipeline import common, finalize, admission
 from main_app.pipeline import sponsorblock as sb_stage
+from youtube import sponsorblock as youtube_sponsorblock
 from main_app.pipeline.shared import db, storage
 
 audio_logger = logging.getLogger('podcast.audio')
@@ -111,6 +112,21 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
 
     common._publish_status('fail_job', slug, episode_id)
     streaming_jit.retire_stream(db, slug, episode_id, published=False)
+
+    # An early-published episode stays served whatever fails: the requeue, deferral and failed statuses below would pull it.
+    if youtube_sponsorblock.early_follow_up(episode_data) and not isinstance(error, sb_stage.SponsorBlockDeferred):
+        sb_stage.settle_failed_follow_up(slug, episode_id, episode_data)
+        audio_logger.warning(
+            f"[{slug}:{episode_id}] Run failed on an early-published episode; keeping the served version "
+            f"and retrying from the SponsorBlock schedule: {type(error).__name__}: {error_text}")
+        try:
+            finalize._record_history_row(
+                db, slug, episode_id, episode_title, podcast_name, status='failed',
+                processing_time=processing_time, ads_detected=0,
+                token_totals=get_episode_token_totals(), error_message=error_text, run_stats=run_stats)
+        except Exception as hist_err:
+            audio_logger.warning(f"[{slug}:{episode_id}] Failed to record history: {hist_err}")
+        return
 
     # Provider account change: this run's routes were frozen against a replaced
     # account, so its endpoint and the slot's current key no longer match.
@@ -200,6 +216,10 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
         prior_state = (episode_data or {}).get('sb_state')
         state = 'exhausted' if prior_state == 'exhausted' else (
             'probing' if prior_state in ('waiting', 'probing') else 'watching')
+        if error.keep_state:
+            db.update_episode_sponsorblock(slug, episode_id, sb_next_check_at=None, sb_last_error=None)
+            audio_logger.info(f"[{slug}:{episode_id}] SponsorBlock: {error_text}; the early version stays")
+            return
         db.update_episode_sponsorblock(
             slug, episode_id, sb_state=state,
             sb_next_check_at=error.next_check_at, sb_last_error=error_text)

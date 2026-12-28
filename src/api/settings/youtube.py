@@ -29,6 +29,7 @@ _BOOL_KEYS = {
     'sbSubmitEnabled': 'youtube_sb_submit_enabled',
     'sbVoteEnabled': 'youtube_sb_vote_enabled',
     'sbRecheckEnabled': 'youtube_sb_recheck_enabled',
+    'earlyPatternPass': 'youtube_early_pattern_pass',
 }
 
 
@@ -41,6 +42,7 @@ def youtube_status_payload(db) -> dict:
         'sbSubmitEnabled': s.sb_submit_enabled,
         'sbVoteEnabled': s.sb_vote_enabled,
         'sbRecheckEnabled': s.sb_recheck_enabled,
+        'earlyPatternPass': s.early_pattern_pass,
         'sbUserIdConfigured': bool(yt_settings.sb_user_id(db)),
         'sbUserIdGenerated': bool(db.get_secret(_SB_GENERATED_KEY)),
         'processDelayMinutes': s.process_delay_minutes,

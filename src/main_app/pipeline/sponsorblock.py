@@ -9,8 +9,10 @@ from datetime import timedelta
 
 from main_app.pipeline import common, keep_rules
 from main_app.pipeline.shared import audio_processor, db, sponsor_service, storage
+from config import MAX_EPISODE_RETRIES
 from storage import PathContainmentError
 from reprocess_modes import FORCE_TRANSCRIBE_MODES, transcribes_audio_on_request
+from utils.constants import EpisodeStatus
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError
 from utils.json_fields import load_json_list
 from utils.language import get_feed_language_override, get_pattern_language
@@ -25,12 +27,22 @@ audio_logger = logging.getLogger('podcast.audio')
 MARK_COVER_RATIO = 0.5
 
 
-class SponsorBlockDeferred(Exception):
-    """No usable SponsorBlock marks yet: the run steps aside and the watcher retries."""
+# Run mode of the early pattern pass: saved patterns only, no SponsorBlock marks, no LLM.
+MODE_PATTERNS = 'patterns'
+# Backoff before a failed run on an early-published episode is tried again; the last gap repeats.
+FOLLOW_UP_RETRY_GAPS = (timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=30))
 
-    def __init__(self, reason, next_check_at):
+
+class SponsorBlockDeferred(Exception):
+    """No usable SponsorBlock marks yet: the run steps aside and the watcher retries.
+
+    keep_state: the run settled nothing new, so the failure handler leaves the watch state and error alone.
+    """
+
+    def __init__(self, reason, next_check_at, keep_state=False):
         super().__init__(reason)
         self.next_check_at = next_check_at
+        self.keep_state = keep_state
 
 
 @dataclass
@@ -234,6 +246,12 @@ def _add_note(note, tag) -> str:
     return f'{note},{tag}' if note else tag
 
 
+def _keep_early_version(episode_data, manual, reason):
+    """Raise when the run would replace an early-published episode with an uncut copy; the early version stays."""
+    if sponsorblock.early_published(episode_data or {}) and not manual:
+        raise SponsorBlockDeferred(reason, None, keep_state=True)
+
+
 def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode) -> YouTubeRun:
     """Get the audio, captions and SponsorBlock marks, and pick the run mode."""
     resolved = yt_settings.resolve_feed(db, podcast)
@@ -247,6 +265,10 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
     manual = bool(reprocess_mode) or (episode_data or {}).get('reprocess_source') is not None
     exhausted = (episode_data or {}).get('sb_state') == 'exhausted'
     forced = manual or exhausted
+    # The early pattern pass: still waiting on SponsorBlock and never published, so cut known ads now.
+    early_pass = (watch.early_pass_allowed(resolved, podcast, episode_data or {}) and not forced
+                  and (episode_data or {}).get('sb_state') in watch.OPEN_STATES
+                  and (episode_data or {}).get('status') != 'processed')
     if not forced and sponsorblock.is_unreachable(db):
         gap = timedelta(minutes=resolved.probe_interval_minutes)
         raise SponsorBlockDeferred('SponsorBlock is unreachable', (utc_now() + gap).isoformat())
@@ -270,7 +292,10 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
             if has_marks:
                 mode = 'sponsorblock'
             elif forced:
+                _keep_early_version(episode_data, manual, 'No captions and transcription is off')
                 mode = 'passthrough'
+            elif early_pass and marks is not None:
+                mode = MODE_PATTERNS
             else:
                 raise SponsorBlockDeferred('No captions and transcription is off', _retry_at(episode_data, resolved))
             note = _add_note(note, 'no_captions')
@@ -278,10 +303,16 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
             mode = 'sponsorblock'
         elif exhausted and not manual and not has_marks and not resolved.llm_at_ceiling:
             # Serve as published; a deferral would strand the terminal exhausted row (the watcher skips it).
+            _keep_early_version(episode_data, manual, 'No SponsorBlock marks and no LLM run at the ceiling')
             mode = 'passthrough'
             note = _add_note(note, 'lookup_failed' if marks is None else 'no_marks')
         elif has_marks or forced:
             mode = 'llm'
+        elif early_pass and marks is not None:
+            mode = MODE_PATTERNS
+        elif sponsorblock.early_published(episode_data or {}) and (episode_data or {}).get('sb_state') in watch.OPEN_STATES:
+            # The marks the watcher saw are gone; the early version stays and the watch goes on.
+            raise SponsorBlockDeferred('No SponsorBlock marks yet', _retry_at(episode_data, resolved))
         elif note == 'duration_mismatch' and not resolved.llm_fallback:
             # Persist the duration so the watcher sees the same mismatch and counts it as no marks.
             db.upsert_episode(slug, episode_id, original_duration=duration)
@@ -296,6 +327,8 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
         if os.path.exists(audio_path):
             os.unlink(audio_path)
         raise
+    if mode == MODE_PATTERNS:
+        note = _add_note(note, sponsorblock.EARLY_NOTE)
     audio_logger.info(f"[{slug}:{episode_id}] SponsorBlock: {len(markers)} segment(s), mode={mode}, "
                       f"captions={'yes' if segments else 'no'}")
     seen = sorted({seg['UUID'] for seg in marks or [] if seg.get('UUID')})
@@ -328,6 +361,13 @@ def merge_marks(yt_run, ads_to_remove, all_ads_with_validation, keep_ads, segmen
 def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
     """Persist the SponsorBlock watch state once the episode is published; never raises."""
     try:
+        if run.mode == MODE_PATTERNS:
+            # The watch continues: state, attempts and the next check stay as the watcher set them.
+            db.update_episode_sponsorblock(
+                slug, episode_id, sb_last_error=None, sb_note=run.note, sb_segment_uuids=json.dumps([]),
+                sb_seen_uuids=json.dumps(sorted(
+                    set(load_json_list((episode_data or {}).get('sb_seen_uuids'))) | set(run.seen_uuids))))
+            return
         prior = (episode_data or {}).get('sb_state')
         if run.markers:
             state = 'done'
@@ -348,6 +388,18 @@ def after_success(slug, episode_id, run: YouTubeRun, episode_data=None):
     except Exception as exc:
         # The episode is already served; a failed settle must not mark it failed.
         audio_logger.warning(f"[{slug}:{episode_id}] Could not save SponsorBlock watch state: {exc}")
+
+
+def settle_failed_follow_up(slug, episode_id, episode_data):
+    """A failed run on an early-published episode leaves the served version as it was and retries from the watch schedule."""
+    retries = int((episode_data or {}).get('retry_count') or 0) + 1
+    gave_up = retries >= MAX_EPISODE_RETRIES
+    gap = FOLLOW_UP_RETRY_GAPS[min(retries, len(FOLLOW_UP_RETRY_GAPS)) - 1]
+    db.upsert_episode(slug, episode_id, status=EpisodeStatus.PROCESSED.value, retry_count=retries,
+                      error_message=None, rate_limited_since=None, deferred_at=None, deferred_service=None)
+    db.update_episode_sponsorblock(
+        slug, episode_id, sb_next_check_at=None if gave_up else (utc_now() + gap).isoformat(),
+        sb_last_error='Run failed, early version kept')
 
 
 def settle_passthrough(slug, episode_id, episode_data=None):

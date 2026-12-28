@@ -1171,6 +1171,8 @@ PROCESSING_MODE_STANDARD = 'standard'
 PROCESSING_MODE_CUE_ONLY = 'cue_only'
 # Recorded only: a YouTube run that cut from SponsorBlock marks without the LLM; never a feed setting.
 PROCESSING_MODE_SPONSORBLOCK = 'sponsorblock'
+# Recorded only: a YouTube run that cut from saved patterns while SponsorBlock had no marks yet; never a feed setting.
+PROCESSING_MODE_PATTERNS = 'patterns'
 
 # Mode line labels for the served processing summary.
 PROCESSING_MODE_LABELS = {
@@ -1180,6 +1182,7 @@ PROCESSING_MODE_LABELS = {
     PROCESSING_MODE_PASSTHROUGH: 'Pass-through',
     PROCESSING_MODE_CUE_ONLY: 'Cue-only',
     PROCESSING_MODE_SPONSORBLOCK: 'SponsorBlock',
+    PROCESSING_MODE_PATTERNS: 'Known ads only',
 }
 
 

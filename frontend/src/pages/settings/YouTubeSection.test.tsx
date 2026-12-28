@@ -32,7 +32,7 @@ vi.mock('../../api/youtube', () => ({
 }));
 
 const base: YouTubeSettings = {
-  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbVoteEnabled: false, sbRecheckEnabled: true, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
+  enabled: false, apiKeyConfigured: false, sbSubmitEnabled: false, sbVoteEnabled: false, sbRecheckEnabled: true, earlyPatternPass: true, sbUserIdConfigured: false, sbUserIdGenerated: false, processDelayMinutes: 60, sbProbeAttempts: 6,
   sbProbeIntervalMinutes: 30, sbWatchIntervalHours: 6, sbWatchMaxDays: 7, llmFallback: true, ceilingLlmFallback: true, ceilingLlmFallbackApplies: false,
   captionsAsTranscript: true, hidePrivate: true, transcribeFallback: false, ytdlpExtraArgs: '', proxyUrl: '',
   ytdlp: { autoUpdate: true, version: '2026.10.26', lastUpdateAt: null, lastCheckAt: null, lastError: null,
@@ -159,6 +159,15 @@ describe('YouTubeSection', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await userEvent.click(toggle);
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ sbRecheckEnabled: false }));
+  });
+
+  it('saves the early pattern pass toggle', async () => {
+    mockUpdate.mockResolvedValue({ ...base, earlyPatternPass: false });
+    renderSection();
+    const toggle = await screen.findByRole('switch', { name: 'Cut known ads while waiting for SponsorBlock' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ earlyPatternPass: false }));
   });
 
   it('saves and clears the SponsorBlock user ID', async () => {

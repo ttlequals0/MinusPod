@@ -262,6 +262,25 @@ def test_sb_recheck_defaults_on_and_toggles_arming(app_client):
         db.set_setting('youtube_sb_recheck_enabled', 'true', is_default=False)
 
 
+def test_early_pattern_pass_defaults_on_and_round_trips(app_client):
+    from api import get_database
+    from youtube.settings import load_global
+    db = get_database()
+    _authed(app_client)
+    assert app_client.get('/api/v1/settings/youtube').get_json()['earlyPatternPass'] is True
+    try:
+        resp = app_client.put('/api/v1/settings/youtube', json={'earlyPatternPass': False},
+                              headers=_csrf_headers(app_client))
+        assert resp.get_json()['earlyPatternPass'] is False and load_global(db).early_pattern_pass is False
+        assert app_client.put('/api/v1/settings/youtube', json={'earlyPatternPass': 'yes'},
+                              headers=_csrf_headers(app_client)).status_code == 400
+        resp = app_client.put('/api/v1/settings/youtube', json={'earlyPatternPass': True},
+                              headers=_csrf_headers(app_client))
+        assert resp.get_json()['earlyPatternPass'] is True and load_global(db).early_pattern_pass is True
+    finally:
+        db.set_setting('youtube_early_pattern_pass', 'true', is_default=False)
+
+
 def test_put_sb_flag_and_user_id_round_trip(app_client, monkeypatch):
     import secrets_crypto
     monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-youtube')
