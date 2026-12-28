@@ -18,7 +18,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.108.8",
     "@types/pulltorefreshjs": "^0.1.7",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "pulltorefreshjs": "^0.1.22",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
