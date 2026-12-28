@@ -324,7 +324,11 @@ def _copy_retained_original_to_temp(original_path):
     the temp path."""
     fd, tmp_path = tempfile.mkstemp(suffix='.mp3')
     os.close(fd)
-    shutil.copyfile(original_path, tmp_path)
+    try:
+        shutil.copyfile(original_path, tmp_path)
+    except BaseException:
+        os.unlink(tmp_path)
+        raise
     return tmp_path
 
 

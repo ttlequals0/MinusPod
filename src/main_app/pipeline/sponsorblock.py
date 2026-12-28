@@ -9,12 +9,14 @@ from datetime import timedelta
 
 from main_app.pipeline import common, keep_rules
 from main_app.pipeline.shared import audio_processor, db, sponsor_service, storage
+from storage import PathContainmentError
 from reprocess_modes import FORCE_TRANSCRIBE_MODES, transcribes_audio_on_request
 from utils.errors import YouTubeAccessBlockedError, YouTubeVideoUnavailableError
 from utils.json_fields import load_json_list
-from utils.language import get_pattern_language
+from utils.language import get_feed_language_override, get_pattern_language
 from utils.markers import parse_ad_markers
 from utils.time import overlap_ratio, utc_now, utc_now_iso
+from utils.youtube_fields import MIDNIGHT_ONLY, PLACEHOLDER_TITLES
 from youtube import captions, download, metadata, sponsorblock, watch, ytdlp
 from youtube import settings as yt_settings
 from youtube.settings import YouTubeSettings, llm_on_top
@@ -105,17 +107,92 @@ def _download_failure(exc: download.DownloadError) -> Exception:
     return Exception(str(exc))
 
 
+def _copy_sibling_original(slug, episode_id, video_id):
+    """(temp copy, sibling row) of another feed's finished original of this video, else (None, None)."""
+    for sibling in db.find_youtube_siblings(video_id, slug):
+        try:
+            path = storage.get_original_path(sibling['slug'], sibling['episode_id'])
+            if not path.exists():
+                continue
+            audio_path = common._copy_retained_original_to_temp(path)
+        except (PathContainmentError, OSError) as exc:
+            audio_logger.warning(f"[{slug}:{episode_id}] Could not reuse the original from feed "
+                                 f"{sibling['slug']}, trying the next source: {exc}")
+            continue
+        audio_logger.info(f"[{slug}:{episode_id}] Reusing original audio from feed {sibling['slug']} "
+                          f"(skipped download)")
+        return audio_path, sibling
+    return None, None
+
+
+def _fill_from_sibling(slug, episode_id, episode_data, sibling):
+    """Copy the description, title and publish time a download would have filled, where this row lacks them."""
+    row = episode_data or {}
+    fields = {}
+    if sibling.get('description') and not row.get('description'):
+        fields['description'] = sibling['description']
+    if sibling.get('title') and row.get('title') in PLACEHOLDER_TITLES.values() \
+            and sibling['title'] not in PLACEHOLDER_TITLES.values():
+        fields['title'] = sibling['title']
+    published = row.get('published_at')
+    if sibling.get('published_at') and not MIDNIGHT_ONLY.match(str(sibling['published_at'])) \
+            and (not published or MIDNIGHT_ONLY.match(str(published))):
+        fields['published_at'] = sibling['published_at']
+    if fields:
+        db.upsert_episode(slug, episode_id, yt_metadata_at=utc_now_iso(), **fields)
+
+
+def _language_key(slug):
+    """What decides a transcript's language for a feed: its override and the resolved fallback language."""
+    override = (get_feed_language_override(db, slug) or '').strip().lower() or None
+    return override, get_pattern_language(db, slug)
+
+
+def _reuse_sibling_transcript(slug, episode_id, sibling, want_captions):
+    """Copy the sibling's transcript when this feed would have made the same one; its segments, else None."""
+    sibling_slug, sibling_id = sibling['slug'], sibling['episode_id']
+    source = 'youtube_captions' if want_captions else None
+    if ((db.get_episode(sibling_slug, sibling_id) or {}).get('transcript_source') or None) != source:
+        return None
+    if _language_key(slug) != _language_key(sibling_slug):
+        return None
+    text = db.get_original_transcript(sibling_slug, sibling_id)
+    segments = db.get_original_segments(sibling_slug, sibling_id)
+    if not text or not segments:
+        return None
+    storage.save_transcript(slug, episode_id, text)
+    storage.save_original_transcript(slug, episode_id, text)
+    storage.save_original_segments(slug, episode_id, segments)
+    db.save_processing_assets(slug, episode_id, {'transcript_source': source})
+    audio_logger.info(f"[{slug}:{episode_id}] Reusing {len(segments)} "
+                      f"{'caption' if want_captions else 'transcribed'} segments from feed {sibling_slug}")
+    return segments
+
+
 def acquire_audio(slug, episode_id, video_id, episode_data, want_captions, language, metadata_lang=None,
-                  fallback_language=None):
-    """Working mp3 and caption segments: the retained original if present, else a yt-dlp download."""
+                  fallback_language=None, fresh=False, reuse_transcript=False):
+    """Working mp3 and caption segments: this feed's retained original, another feed's, else a yt-dlp download.
+
+    `fresh` skips another feed's original (a full reprocess); `reuse_transcript` also takes that feed's transcript.
+    """
     original = storage.get_original_path(slug, episode_id)
     segments = []
+    audio_path = None
     if original and os.path.exists(original):
         audio_logger.info(f"[{slug}:{episode_id}] Reusing retained original audio (skipped download)")
         audio_path = common._copy_retained_original_to_temp(original)
         if want_captions:
             segments = _fetch_retained_captions(slug, episode_id, video_id, language, fallback_language)
-    else:
+    elif not fresh:
+        audio_path, sibling = _copy_sibling_original(slug, episode_id, video_id)
+        if audio_path:
+            _fill_from_sibling(slug, episode_id, episode_data, sibling)
+            reused = _reuse_sibling_transcript(slug, episode_id, sibling, want_captions) if reuse_transcript else None
+            if reused is not None:
+                segments = reused if want_captions else []
+            elif want_captions:
+                segments = _fetch_retained_captions(slug, episode_id, video_id, language, fallback_language)
+    if audio_path is None:
         common._publish_status('update_job_stage', slug, episode_id, 'downloading', 5)
         with common._measure_run_stage('download'):
             try:
@@ -148,7 +225,8 @@ def acquire_passthrough_audio(slug, episode_id, episode_url, podcast, episode_da
     video_id = _record_video_id(slug, episode_id, episode_url, episode_data)
     language = (podcast or {}).get('language_override')
     audio_path, _ = acquire_audio(slug, episode_id, video_id, episode_data, False, language,
-                                  ytdlp.feed_lang(db, language))
+                                  ytdlp.feed_lang(db, language),
+                                  fresh=(episode_data or {}).get('reprocess_mode') == 'full')
     return audio_path
 
 
@@ -174,9 +252,12 @@ def acquire(slug, episode_id, episode_url, podcast, episode_data, reprocess_mode
         raise SponsorBlockDeferred('SponsorBlock is unreachable', (utc_now() + gap).isoformat())
 
     # The last argument is the caption language used only when the feed has no override and the video names none.
+    reuse_transcript = (not transcribe_audio and reprocess_mode not in FORCE_TRANSCRIBE_MODES
+                        and not storage.get_transcript(slug, episode_id))
     audio_path, segments = acquire_audio(slug, episode_id, video_id, episode_data, want_captions, language,
                                          ytdlp.feed_lang(db, language),
-                                         get_pattern_language(db, slug))
+                                         get_pattern_language(db, slug),
+                                         fresh=reprocess_mode == 'full', reuse_transcript=reuse_transcript)
     try:
         duration = audio_processor.get_audio_duration(audio_path)
         with common._measure_run_stage('sponsorblock'):
