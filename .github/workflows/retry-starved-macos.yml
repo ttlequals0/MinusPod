@@ -3,7 +3,7 @@ name: Retry starved macOS runs
 # A job the hosted macOS pool never picks up is cancelled after 15 minutes and fails the run.
 on:
   workflow_run:
-    workflows: ["CodeQL (Swift)", "macOS tests"]
+    workflows: ["CodeQL (Swift)", "macOS tests", "macOS app"]
     types: [completed]
 
 permissions:
