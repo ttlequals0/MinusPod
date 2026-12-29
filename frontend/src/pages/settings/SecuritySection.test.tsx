@@ -4,19 +4,21 @@
  * set: none.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SecuritySection from './SecuritySection';
 import type { Settings } from '../../api/types';
 import { ApiError } from '../../api/client';
+import { hasUnsavedChanges } from '../../hooks/useUnsavedChanges';
 
 const mockSetPassword = vi.fn();
+const mockRemovePassword = vi.fn();
 const mockListApiTokens = vi.fn();
 
 vi.mock('../../api/auth', () => ({
   setPassword: (...args: unknown[]) => mockSetPassword(...args),
-  removePassword: vi.fn(),
+  removePassword: (...args: unknown[]) => mockRemovePassword(...args),
 }));
 
 vi.mock('../../api/apiTokens', () => ({
@@ -82,6 +84,7 @@ beforeEach(() => {
   mockUpdateSettings.mockResolvedValue({ message: 'ok' });
   mockListApiTokens.mockResolvedValue([]);
   mockSetPassword.mockResolvedValue({ message: 'ok', passwordSet: true, apiTokensRevoked: 0 });
+  mockRemovePassword.mockResolvedValue({ message: 'ok', passwordSet: false, apiTokensRevoked: 0 });
   mockGetSetupState.mockResolvedValue({
     complete: true, baseUrl: { value: 'http://x', source: 'default' },
     encryptionKey: { source: 'none', backupAcknowledged: false }, llmConfigured: true,
@@ -183,26 +186,73 @@ describe('SecuritySection password form', () => {
     expect(username!.closest('form')).toBe(
       container.querySelector('#newPassword')!.closest('form'));
   });
+
+  it('does not mark the page dirty for Current password alone, only once New password is typed', async () => {
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    const user = userEvent.setup();
+    expect(hasUnsavedChanges()).toBe(false);
+
+    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
+    expect(hasUnsavedChanges()).toBe(false);
+
+    await user.type(document.getElementById('newPassword')!, 'a');
+    await waitFor(() => expect(hasUnsavedChanges()).toBe(true));
+  });
+
+  it('requires confirmation before removing the password and cancels cleanly', async () => {
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    const user = userEvent.setup();
+
+    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
+    await user.click(screen.getByRole('button', { name: 'Remove password' }));
+
+    expect(await screen.findByRole('dialog')).toBeDefined();
+    expect(screen.getByText('Remove password?')).toBeDefined();
+    expect(mockRemovePassword).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockRemovePassword).not.toHaveBeenCalled();
+  });
+
+  it('removes the password after confirming in the modal', async () => {
+    renderSection({ isPasswordSet: true, cryptoReady: true });
+    const user = userEvent.setup();
+
+    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
+    await user.click(screen.getByRole('button', { name: 'Remove password' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const confirmBtn = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Remove password')!;
+    await user.click(confirmBtn);
+
+    await waitFor(() => expect(mockRemovePassword).toHaveBeenCalledWith('old-password-123'));
+    expect(await screen.findByText('Password protection removed.')).toBeDefined();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
 
 describe('SecuritySection revoke API tokens option', () => {
   const token = { id: 1, name: 'ci', prefix: 'a1b2c3d4', createdAt: '2026-01-01T00:00:00Z', lastUsedAt: null };
 
-  async function submitChange(user: ReturnType<typeof userEvent.setup>) {
-    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
-    await user.type(document.getElementById('newPassword')!, 'new-password-1234');
-    await user.type(document.getElementById('confirmPassword')!, 'new-password-1234');
-    await user.click(screen.getByRole('button', { name: 'Change password' }));
-  }
-
   it('is checked by default and sends revokeApiTokens true', async () => {
     mockListApiTokens.mockResolvedValue([token]);
     renderSection({ isPasswordSet: true });
-    const box = await screen.findByRole('checkbox', { name: 'Also revoke API tokens' });
-    expect((box as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText('Uncheck to keep scripts and integrations working after the change.')).toBeDefined();
+    const box = await screen.findByRole('checkbox', { name: 'Also revoke API tokens' }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(true);
+    expect(screen.getByText('Removing the password always revokes API tokens.')).toBeDefined();
     const user = userEvent.setup();
-    await submitChange(user);
+    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
+    await user.type(document.getElementById('newPassword')!, 'new-password-1234');
+    await user.type(document.getElementById('confirmPassword')!, 'new-password-1234');
+    expect(box.disabled).toBe(false);
+    expect(screen.getByText('Uncheck to keep scripts and integrations working after the change.')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Change password?')).toBeDefined();
+    expect(within(dialog).getByText('Existing API tokens will be revoked.')).toBeDefined();
+    await user.click(within(dialog).getByRole('button', { name: 'Change password' }));
     expect(mockSetPassword).toHaveBeenCalledWith('new-password-1234', 'old-password-123', true, undefined);
   });
 
@@ -210,9 +260,31 @@ describe('SecuritySection revoke API tokens option', () => {
     mockListApiTokens.mockResolvedValue([token]);
     renderSection({ isPasswordSet: true });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('checkbox', { name: 'Also revoke API tokens' }));
-    await submitChange(user);
+    const box = await screen.findByRole('checkbox', { name: 'Also revoke API tokens' });
+    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
+    await user.type(document.getElementById('newPassword')!, 'new-password-1234');
+    await user.type(document.getElementById('confirmPassword')!, 'new-password-1234');
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Change password?')).toBeDefined();
+    expect(within(dialog).getByText('Existing API tokens will stay active.')).toBeDefined();
+    await user.click(within(dialog).getByRole('button', { name: 'Change password' }));
     expect(mockSetPassword).toHaveBeenCalledWith('new-password-1234', 'old-password-123', false, undefined);
+  });
+
+  it('closes the change password dialog on cancel without calling setPassword', async () => {
+    mockListApiTokens.mockResolvedValue([token]);
+    renderSection({ isPasswordSet: true });
+    const user = userEvent.setup();
+    await user.type(document.getElementById('currentPassword')!, 'old-password-123');
+    await user.type(document.getElementById('newPassword')!, 'new-password-1234');
+    await user.type(document.getElementById('confirmPassword')!, 'new-password-1234');
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockSetPassword).not.toHaveBeenCalled();
   });
 
   it('is hidden when no password is set or the loaded list is empty', async () => {
@@ -323,6 +395,8 @@ describe('SecuritySection first password from a remote device', () => {
     await user.type(screen.getByLabelText('Set password'), PW);
     await user.type(screen.getByLabelText('Confirm password'), PW);
     await user.click(screen.getByRole('button', { name: 'Set password' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Set password' }));
     await waitFor(() => expect(mockSetPassword).toHaveBeenCalledWith(PW, '', undefined, 'tok'));
   });
 
@@ -341,6 +415,8 @@ describe('SecuritySection first password from a remote device', () => {
     await user.type(screen.getByLabelText('Set password'), PW);
     await user.type(screen.getByLabelText('Confirm password'), PW);
     await user.click(screen.getByRole('button', { name: 'Set password' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Set password' }));
     expect((await screen.findByText('That setup token is not correct.')).getAttribute('role')).toBe('alert');
   });
 

@@ -7,6 +7,7 @@ import { useTransientState } from '../../hooks/useTransientState';
 import { StatusDotBadge, type StatusDotTone } from '../../components/StatusDotBadge';
 import { btnBase, btnPrimary, btnOutline } from '../../components/buttonStyles';
 import { inputBase } from '../../components/fieldStyles';
+import SecretInput from '../../components/SecretInput';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { useIsMacApp } from '../../hooks/useIsMacApp';
 
@@ -118,11 +119,9 @@ function ProviderKeyField({
         <label htmlFor={`key-${provider}`} className="text-sm font-medium text-foreground">{label}</label>
         <StatusChip source={status.source} />
       </div>
-      <input
+      <SecretInput
         id={`key-${provider}`}
         aria-describedby={[helper ? `key-${provider}-help` : "", error ? `key-${provider}-error` : ""].filter(Boolean).join(" ") || undefined}
-        type="password"
-        autoComplete="off"
         value={draft}
         disabled={busy !== null}
         onChange={(e) => setDraft(e.target.value)}

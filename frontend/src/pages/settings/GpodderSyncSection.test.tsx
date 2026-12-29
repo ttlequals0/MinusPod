@@ -59,7 +59,13 @@ describe('GpodderSyncSection', () => {
   it('renders the saved values and never echoes the password', async () => {
     renderSection();
     expect(((await screen.findByLabelText('Server URL')) as HTMLInputElement).value).toBe('https://sync.example.com');
-    expect((screen.getByLabelText('Username') as HTMLInputElement).value).toBe('alice');
+    const username = screen.getByLabelText('Username') as HTMLInputElement;
+    expect(username.value).toBe('alice');
+    expect(username.getAttribute('data-1p-ignore')).toBe('');
+    expect(username.getAttribute('data-bwignore')).toBe('true');
+    expect(username.getAttribute('data-lpignore')).toBe('true');
+    expect(username.getAttribute('data-form-type')).toBe('other');
+    expect(username.getAttribute('data-protonpass-ignore')).toBe('true');
     const password = screen.getByLabelText('Password') as HTMLInputElement;
     expect(password.value).toBe('');
     expect(password.placeholder).toBe('Saved');

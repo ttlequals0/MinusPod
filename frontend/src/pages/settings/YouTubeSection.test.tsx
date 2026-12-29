@@ -174,7 +174,7 @@ describe('YouTubeSection', () => {
     mockUpdate.mockResolvedValue({ ...base, sbUserIdConfigured: true, sbUserIdGenerated: false });
     renderSection();
     const input = await screen.findByLabelText('SponsorBlock private user ID') as HTMLInputElement;
-    expect(input.type).toBe('password');
+    expect(input.type === 'password' || input.classList.contains('secret-masked')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Clear user ID' })).toBeNull();
     await userEvent.type(input, 'secret-id');
     expect(hasUnsavedChanges()).toBe(true);

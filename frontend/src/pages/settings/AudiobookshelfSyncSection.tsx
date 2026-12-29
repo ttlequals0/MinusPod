@@ -162,7 +162,6 @@ function AudiobookshelfForm({ data, save }: { data: AudiobookshelfSettings; save
           id="audiobookshelf-api-key"
           label="API key"
           type="password"
-          autoComplete="new-password"
           className="max-w-md"
           placeholder={data.apiKeyConfigured && !clearKey ? 'Saved' : ''}
           value={apiKey}

@@ -3,6 +3,7 @@ import ConnectionTestButton from './ConnectionTestButton';
 import type { ConnectionTestResult } from '../../api/providers';
 import { StatusDotBadge } from '../../components/StatusDotBadge';
 import { focusRing, inputBase, selectBase, labelBase } from '../../components/fieldStyles';
+import SecretInput from '../../components/SecretInput';
 
 interface PodcastIndexSectionProps {
   searchProvider: string;
@@ -72,10 +73,8 @@ function PodcastIndexSection({
                 <label htmlFor="podcastIndexApiKey" className={labelBase}>
                   API Key
                 </label>
-                <input
-                  type="password"
+                <SecretInput
                   id="podcastIndexApiKey"
-                  autoComplete="off"
                   value={podcastIndexApiKey}
                   onChange={(e) => onApiKeyChange(e.target.value)}
                   placeholder={podcastIndexApiKeyConfigured ? '(configured - enter new to change)' : 'Your PodcastIndex API key'}
@@ -87,10 +86,8 @@ function PodcastIndexSection({
                 <label htmlFor="podcastIndexApiSecret" className={labelBase}>
                   API Secret
                 </label>
-                <input
-                  type="password"
+                <SecretInput
                   id="podcastIndexApiSecret"
-                  autoComplete="off"
                   value={podcastIndexApiSecret}
                   onChange={(e) => onApiSecretChange(e.target.value)}
                   placeholder={podcastIndexApiKeyConfigured ? '(configured - enter new to change)' : 'Your PodcastIndex API secret'}
