@@ -357,10 +357,10 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     if reprocess_mode == 'recut':
         # A SponsorBlock re-check recut adds the new marks and, on failure, leaves the served episode as it was.
         sb_markers = sb_stage.take_recheck_markers(episode_data)
-        own_failure = (episode_data or {}).get('reprocess_source') != REPROCESS_SOURCE_SB_RECHECK
-        # A machine-started recut must not publish an episode still waiting for approval.
-        hold_for_approval = ((episode_data or {}).get('reprocess_source') in AUTOMATIC_RECUT_SOURCES
-                             and bool((episode_data or {}).get('approval_pending_at')))
+        recut_row = episode_data or {}
+        own_failure = recut_row.get('reprocess_source') != REPROCESS_SOURCE_SB_RECHECK
+        hold_for_approval = (recut_row.get('reprocess_source') in AUTOMATIC_RECUT_SOURCES
+                             and bool(recut_row.get('approval_pending_at')))
         recut_ok = recut._recut_episode(slug, episode_id, episode_title, podcast_name,
                               episode_description, start_time, cancel_event,
                               owns_failure=own_failure, extra_markers=sb_markers,

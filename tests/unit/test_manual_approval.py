@@ -331,9 +331,7 @@ def _fake_recut(calls):
     """Stands in for the render: records the hold flag and persists through the real stamp."""
     def run(slug, episode_id, *args, hold_for_approval=False, **kwargs):
         calls.append(hold_for_approval)
-        finalize._persist_episode_state(
-            slug, episode_id, 1, 0, 1, 100.0, 90.0, 1,
-            approval=finalize._approval_stamp(slug, episode_id, hold_for_approval))
+        _persist(slug, episode_id, hold_for_approval)
         return True
     return run
 
@@ -357,7 +355,7 @@ def _queue(episode_id, *, bulk, started=True):
     ep = db.get_episode(SLUG, episode_id)
     podcast = db.get_podcast_row(SLUG)
     with patch.object(processing, 'start_background_processing',
-                      return_value=(started, None if started else 'queue_only')), \
+                      return_value=(started, None)), \
             patch.object(runs, 'get_status_service'):
         runs._queue_recut(db, SLUG, episode_id, ep, podcast, bulk=bulk)
 
