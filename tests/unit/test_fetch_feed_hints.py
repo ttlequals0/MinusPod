@@ -171,89 +171,80 @@ def test_a_corrupt_gzip_body_read_via_read1_is_handled_not_raised(url):
         assert RSSParser().fetch_feed(url) is None
 
 
-def _fetch_with_breaker(url, response):
+RELAY_URL = 'https://relay.example.com/example-podcast'
+FETCHERS = [
+    pytest.param('fetch_feed_conditional', 'Conditional fetch failed from ', id='conditional'),
+    pytest.param('fetch_feed', 'Failed to fetch RSS feed from ', id='unconditional'),
+]
+
+
+def _fetch_relay(method, response):
     breaker = MagicMock()
     breaker.check.return_value = 7
     meta = {}
+    kwargs = {'meta': meta} if method == 'fetch_feed_conditional' else {}
     with patch('rss_parser.safe_get', return_value=response), \
             patch('rss_parser._get_rss_circuit_breaker', return_value=breaker):
-        RSSParser().fetch_feed_conditional('https://relay.example.com/example-podcast', meta=meta)
+        getattr(RSSParser(), method)(RELAY_URL, **kwargs)
     return breaker, meta
 
 
-def test_relay_offline_logs_info_and_spares_the_breaker(caplog):
+def _parser_records(caplog):
+    # Skip the unconditional fetch's start line
+    return [r for r in caplog.records
+            if r.name == 'rss_parser' and not r.getMessage().startswith('Fetching RSS feed')]
+
+
+@pytest.mark.parametrize('method,prefix', FETCHERS)
+def test_relay_offline_logs_info_and_spares_the_breaker(caplog, method, prefix):
     resp = _response(503, {'X-Culvert': 'offline', 'Retry-After': '300'})
     with caplog.at_level('INFO', logger='rss_parser'):
-        breaker, meta = _fetch_with_breaker('', resp)
-    assert meta['relay'] == 'offline'
-    assert meta['retry_after'] == '300'
-    assert meta['kind'] == kind_for_status(503)
-    assert meta['detail'] == 'The source instance is offline'
+        breaker, _ = _fetch_relay(method, resp)
     breaker.record_failure.assert_not_called()
     breaker.release_probe.assert_called_once_with(7)
-    records = [r for r in caplog.records if r.name == 'rss_parser']
+    records = [r for r in _parser_records(caplog) if 'relay' in r.getMessage()]
     assert [r.levelname for r in records] == ['INFO']
     assert 'offline behind the relay at' in records[0].getMessage()
     assert 'retry after 300s' in records[0].getMessage()
+    assert not [r for r in _parser_records(caplog) if r.levelname == 'WARNING']
 
 
-def test_relay_offline_without_retry_after_omits_it(caplog):
+@pytest.mark.parametrize('method,prefix', FETCHERS)
+def test_relay_offline_without_retry_after_omits_it(caplog, method, prefix):
     with caplog.at_level('INFO', logger='rss_parser'):
-        _fetch_with_breaker('', _response(503, {'X-Culvert': 'offline'}))
-    assert 'retry after' not in caplog.text
+        _fetch_relay(method, _response(503, {'X-Culvert': 'offline'}))
+    assert not [r for r in _parser_records(caplog) if 'retry after' in r.getMessage()]
 
 
-def test_other_relay_marker_warns_with_marker_and_spares_the_breaker(caplog):
+@pytest.mark.parametrize('method,prefix', FETCHERS)
+def test_other_relay_marker_warns_with_marker_and_spares_the_breaker(caplog, method, prefix):
     with caplog.at_level('INFO', logger='rss_parser'):
-        breaker, meta = _fetch_with_breaker('', _response(504, {'X-Culvert': 'timeout'}))
-    assert meta['relay'] == 'timeout'
+        breaker, _ = _fetch_relay(method, _response(504, {'X-Culvert': 'timeout'}))
     breaker.record_failure.assert_not_called()
-    records = [r for r in caplog.records if r.name == 'rss_parser']
+    records = _parser_records(caplog)
     assert [r.levelname for r in records] == ['WARNING']
     assert 'answered 504 (timeout)' in records[0].getMessage()
 
 
-def test_503_without_marker_keeps_warning_and_breaker_failure(caplog):
+@pytest.mark.parametrize('method,prefix', FETCHERS)
+def test_503_without_marker_keeps_warning_and_breaker_failure(caplog, method, prefix):
     with caplog.at_level('INFO', logger='rss_parser'):
-        breaker, meta = _fetch_with_breaker('', _response(503, {'Retry-After': '300'}))
+        breaker, _ = _fetch_relay(method, _response(503, {'Retry-After': '300'}))
+    breaker.record_failure.assert_called_once()
+    records = _parser_records(caplog)
+    assert [r.levelname for r in records] == ['WARNING']
+    assert records[0].getMessage().startswith(prefix)
+
+
+def test_conditional_meta_records_the_relay_marker_and_offline_detail():
+    _, meta = _fetch_relay('fetch_feed_conditional', _response(503, {'X-Culvert': 'offline', 'Retry-After': '300'}))
+    assert meta['relay'] == 'offline'
+    assert meta['retry_after'] == '300'
+    assert meta['kind'] == kind_for_status(503)
+    assert meta['detail'] == 'The source instance is offline'
+
+
+def test_conditional_meta_without_marker_has_no_relay():
+    _, meta = _fetch_relay('fetch_feed_conditional', _response(503, {'Retry-After': '300'}))
     assert 'relay' not in meta
     assert meta['detail'] == 'HTTP 503'
-    breaker.record_failure.assert_called_once()
-    records = [r for r in caplog.records if r.name == 'rss_parser']
-    assert [r.levelname for r in records] == ['WARNING']
-    assert 'Conditional fetch failed' in records[0].getMessage()
-
-
-def _fetch_unconditional(response):
-    breaker = MagicMock()
-    breaker.check.return_value = 7
-    with patch('rss_parser.safe_get', return_value=response), \
-            patch('rss_parser._get_rss_circuit_breaker', return_value=breaker):
-        result = RSSParser().fetch_feed('https://relay.example.com/example-podcast')
-    return result, breaker
-
-
-def test_fetch_feed_relay_offline_logs_info_and_spares_the_breaker(caplog):
-    with caplog.at_level('INFO', logger='rss_parser'):
-        result, breaker = _fetch_unconditional(_response(503, {'X-Culvert': 'offline', 'Retry-After': '300'}))
-    assert result is None
-    breaker.record_failure.assert_not_called()
-    breaker.release_probe.assert_called_once_with(7)
-    assert [r.levelname for r in caplog.records if 'offline' in r.getMessage()] == ['INFO']
-    assert 'retry after 300s' in caplog.text
-    assert not [r for r in caplog.records if r.name == 'rss_parser' and r.levelname == 'WARNING']
-
-
-def test_fetch_feed_other_relay_marker_warns_with_marker(caplog):
-    with caplog.at_level('INFO', logger='rss_parser'):
-        _, breaker = _fetch_unconditional(_response(502, {'X-Culvert': 'origin_error'}))
-    breaker.record_failure.assert_not_called()
-    assert 'answered 502 (origin_error)' in caplog.text
-
-
-def test_fetch_feed_503_without_marker_is_unchanged(caplog):
-    with caplog.at_level('INFO', logger='rss_parser'):
-        _, breaker = _fetch_unconditional(_response(503))
-    breaker.record_failure.assert_called_once()
-    warnings = [r.getMessage() for r in caplog.records if r.name == 'rss_parser' and r.levelname == 'WARNING']
-    assert len(warnings) == 1 and warnings[0].startswith('Failed to fetch RSS feed from ')

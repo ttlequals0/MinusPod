@@ -37,6 +37,14 @@ def test_classify_exception(exc, kind):
     assert fp.classify_exception(exc)[0] == kind
 
 
+def test_offline_relay_marker_gets_a_plain_detail():
+    exc = _http_error(503)
+    exc.response.headers['X-Culvert'] = 'offline'
+    assert fp.classify_exception(exc) == ('rate_limited', 'The source instance is offline')
+    exc.response.headers['X-Culvert'] = 'timeout'
+    assert fp.classify_exception(exc) == ('rate_limited', 'HTTP 503')
+
+
 def test_exception_detail_never_carries_a_url():
     detail = fp.classify_exception(_http_error(503))[1]
     assert 'example.com' not in detail and '?t=1' not in detail
