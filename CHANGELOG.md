@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.3] - 2026-12-29
+
+### Fixed
+
+- The macOS app for 2.107.2 could not be built, so that release has no DMG. An updated `anthropic` package requires `truststore` 0.10.5 or later on macOS, and the pinned version was 0.10.4. The pin is now 0.10.5.
+
 ## [2.107.2] - 2026-12-28
 
 ### Added
