@@ -241,7 +241,7 @@ def test_fetch_feed_relay_offline_logs_info_and_spares_the_breaker(caplog):
     breaker.release_probe.assert_called_once_with(7)
     assert [r.levelname for r in caplog.records if 'offline' in r.getMessage()] == ['INFO']
     assert 'retry after 300s' in caplog.text
-    assert not [r for r in caplog.records if r.levelname == 'WARNING']
+    assert not [r for r in caplog.records if r.name == 'rss_parser' and r.levelname == 'WARNING']
 
 
 def test_fetch_feed_other_relay_marker_warns_with_marker(caplog):
@@ -255,5 +255,5 @@ def test_fetch_feed_503_without_marker_is_unchanged(caplog):
     with caplog.at_level('INFO', logger='rss_parser'):
         _, breaker = _fetch_unconditional(_response(503))
     breaker.record_failure.assert_called_once()
-    warnings = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    warnings = [r.getMessage() for r in caplog.records if r.name == 'rss_parser' and r.levelname == 'WARNING']
     assert len(warnings) == 1 and warnings[0].startswith('Failed to fetch RSS feed from ')

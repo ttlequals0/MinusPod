@@ -453,7 +453,7 @@ def _log_fetch_failure(label, url, exc, meta, breaker, probe_token, suffix=''):
     if marker == feed_problems.RELAY_OFFLINE:
         wait = feed_schedule.retry_after_seconds(meta.get('retry_after'))
         logger.info("Feed source is offline behind the relay at %s%s",
-                    safe_url_for_log(url), f"; retry after {round(wait)}s" if wait else "")
+                    safe_url_for_log(url), f"; retry after {wait}s" if wait else "")
     else:
         logger.warning("Relay at %s answered %s (%s)", safe_url_for_log(url), meta.get('status'), marker)
 
