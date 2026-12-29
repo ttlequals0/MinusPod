@@ -245,7 +245,7 @@ If a provider rejects temperature, reasoning, or thinking settings, the in-fligh
 
 #### Retry when reasoning uses the whole output budget
 
-When a detection window runs out of output tokens while the model is still reasoning, the window is retried with less reasoning. By default, the retry lowers one level at a time: first to low effort, then, if that also runs out, to reasoning disabled.
+When a detection window runs out of output tokens while the model is still reasoning, the window is retried with less reasoning. By default, the retry lowers one level at a time: first to low effort, then, if that also runs out, to reasoning disabled. If an empty response stopped at the output limit, it is retried the same way, whether or not the provider reports reasoning. Some OpenAI-compatible endpoints, such as Google's endpoint for Gemini, omit the reasoning counts.
 
 - A window already at `none` has nothing to lower.
 - Adaptive-only Anthropic models stop at low effort and never go to disabled.
