@@ -353,3 +353,55 @@ describe('TranscriptViewer search context and navigation', () => {
     expect(scroll).toHaveBeenCalledWith({ block: 'center' });
   });
 });
+
+describe('TranscriptViewer ad badge labels', () => {
+  const LABEL_SEGS = [
+    { start: 0, end: 10, text: 'Named sponsor segment.' },
+    { start: 12, end: 22, text: 'Unnamed sponsor segment.' },
+    { start: 24, end: 34, text: 'Opening theme segment.' },
+    { start: 36, end: 46, text: 'Closing credits segment.' },
+    { start: 48, end: 58, text: 'Patreon mention segment.' },
+    { start: 60, end: 70, text: 'Blank sponsor recap segment.' },
+    { start: 72, end: 82, text: 'Uncategorized legacy segment.' },
+  ];
+  const labelEpisode = {
+    ...episode,
+    adMarkers: [
+      { start: 0, end: 10, confidence: 0.9, sponsor: 'Acme', category: 'sponsor' },
+      { start: 12, end: 22, confidence: 0.9, category: 'sponsor' },
+      { start: 24, end: 34, confidence: 0.9, category: 'intro' },
+      { start: 36, end: 46, confidence: 0.9, category: 'outro' },
+      { start: 48, end: 58, confidence: 0.9, category: 'self_promo' },
+      { start: 60, end: 70, confidence: 0.9, sponsor: '   ', category: 'recap' },
+      { start: 72, end: 82, confidence: 0.9 },
+    ],
+  } as unknown as EpisodeDetail;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    reloadUiPrefsFromStorage();
+    mockOriginal.mockResolvedValue({ episodeId: 'a1b2c3d4e5f6', segments: LABEL_SEGS });
+  });
+
+  it.each(['lines', 'paragraphs'] as const)(
+    'shows sponsor, else non-ad category label, else Ad in %s view',
+    async (view) => {
+      setUiPref('transcriptView', view);
+      renderViewer(labelEpisode);
+      await waitFor(() => screen.getByText('Named sponsor segment.'));
+      await userEvent.click(screen.getByLabelText('Highlight ads'));
+
+      const badgeFor = (text: string) =>
+        screen.getByText(text).closest('li')?.querySelector('span.bg-destructive\\/20')?.textContent;
+
+      expect(badgeFor('Named sponsor segment.')).toBe('Acme');
+      expect(badgeFor('Unnamed sponsor segment.')).toBe('Ad');
+      expect(badgeFor('Opening theme segment.')).toBe('Intro');
+      expect(badgeFor('Closing credits segment.')).toBe('Outro');
+      expect(badgeFor('Patreon mention segment.')).toBe('Self-promo');
+      expect(badgeFor('Blank sponsor recap segment.')).toBe('Recap');
+      expect(badgeFor('Uncategorized legacy segment.')).toBe('Ad');
+    },
+  );
+});

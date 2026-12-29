@@ -16,6 +16,7 @@ import { groupParagraphs } from '../utils/transcriptParagraphs';
 import { btnBase, btnGhost, touchTarget } from './buttonStyles';
 import { focusRing, inputBase, invalidField, selectBase, filterLabel, filterControl } from './fieldStyles';
 import { badgeBase, tint } from './badgeStyles';
+import { segmentCategoryLabel } from '../utils/segmentCategory';
 
 type Source = 'original' | 'processed';
 
@@ -46,6 +47,13 @@ interface Props {
 
 function adFor(seg: OriginalSegment, markers: AdSegment[]): AdSegment | undefined {
   return markers.find((m) => seg.end > m.start && seg.start < m.end);
+}
+
+function adBadgeLabel(ad: AdSegment): string {
+  const sponsor = ad.sponsor?.trim();
+  if (sponsor) return sponsor;
+  if (ad.category && ad.category !== 'sponsor') return segmentCategoryLabel(ad.category);
+  return 'Ad';
 }
 
 function escapeRegExp(s: string): string {
@@ -126,7 +134,7 @@ const ParagraphRow = memo(function ParagraphRow({
       </span>
       {firstAd && (
         <span className={`${badgeBase} ${tint.destructive} shrink-0 self-start`}>
-          {firstAd.sponsor || 'Ad'}
+          {adBadgeLabel(firstAd)}
         </span>
       )}
       {hit && onJump && <JumpButton seg={hit} onJump={onJump} className="max-sm:ml-[4.75rem] max-sm:basis-[calc(100%-4.75rem)]" />}
@@ -153,7 +161,7 @@ const LineRow = memo(function LineRow({
       </span>
       {ad && (
         <span className={`${badgeBase} ${tint.destructive} shrink-0 self-start`}>
-          {ad.sponsor || 'Ad'}
+          {adBadgeLabel(ad)}
         </span>
       )}
       {onJump && matchSet.has(seg) && <JumpButton seg={seg} onJump={onJump} className="max-sm:basis-full" />}
