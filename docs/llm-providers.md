@@ -423,7 +423,7 @@ OPENAI_BASE_URL=https://api.sidehop.com/v1
 OPENAI_API_KEY=your-sidehop-key
 ```
 
-Enter the same values under Settings > AI and transcription > LLM provider by choosing OpenAI Compatible.
+Or enter the same values under Settings > AI and transcription > LLM provider by choosing OpenAI Compatible. Saved settings win over `.env`, so if you already saved a base URL or an API key there, replace both. Otherwise a key saved for another provider can be sent to Sidehop.
 
 ### Model Selection
 
