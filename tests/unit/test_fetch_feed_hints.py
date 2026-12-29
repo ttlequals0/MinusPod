@@ -222,3 +222,38 @@ def test_503_without_marker_keeps_warning_and_breaker_failure(caplog):
     records = [r for r in caplog.records if r.name == 'rss_parser']
     assert [r.levelname for r in records] == ['WARNING']
     assert 'Conditional fetch failed' in records[0].getMessage()
+
+
+def _fetch_unconditional(response):
+    breaker = MagicMock()
+    breaker.check.return_value = 7
+    with patch('rss_parser.safe_get', return_value=response), \
+            patch('rss_parser._get_rss_circuit_breaker', return_value=breaker):
+        result = RSSParser().fetch_feed('https://relay.example.com/example-podcast')
+    return result, breaker
+
+
+def test_fetch_feed_relay_offline_logs_info_and_spares_the_breaker(caplog):
+    with caplog.at_level('INFO', logger='rss_parser'):
+        result, breaker = _fetch_unconditional(_response(503, {'X-Culvert': 'offline', 'Retry-After': '300'}))
+    assert result is None
+    breaker.record_failure.assert_not_called()
+    breaker.release_probe.assert_called_once_with(7)
+    assert [r.levelname for r in caplog.records if 'offline' in r.getMessage()] == ['INFO']
+    assert 'retry after 300s' in caplog.text
+    assert not [r for r in caplog.records if r.levelname == 'WARNING']
+
+
+def test_fetch_feed_other_relay_marker_warns_with_marker(caplog):
+    with caplog.at_level('INFO', logger='rss_parser'):
+        _, breaker = _fetch_unconditional(_response(502, {'X-Culvert': 'origin_error'}))
+    breaker.record_failure.assert_not_called()
+    assert 'answered 502 (origin_error)' in caplog.text
+
+
+def test_fetch_feed_503_without_marker_is_unchanged(caplog):
+    with caplog.at_level('INFO', logger='rss_parser'):
+        _, breaker = _fetch_unconditional(_response(503))
+    breaker.record_failure.assert_called_once()
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == 'WARNING']
+    assert len(warnings) == 1 and warnings[0].startswith('Failed to fetch RSS feed from ')

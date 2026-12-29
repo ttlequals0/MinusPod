@@ -441,11 +441,11 @@ def _note_exception_meta(exc, meta):
                 meta['detail'] = 'The source instance is offline'
 
 
-def _log_conditional_failure(url, exc, meta, breaker, probe_token, suffix=''):
-    """Log a failed conditional fetch; a relay-marked answer is the relay speaking, not a host failure."""
+def _log_fetch_failure(label, url, exc, meta, breaker, probe_token, suffix=''):
+    """Log a failed feed fetch; a relay-marked answer is the relay speaking, not a host failure."""
     marker = meta.get('relay')
     if not marker:
-        logger.warning(f"Conditional fetch failed from {safe_url_for_log(url)}{suffix}: {redact_exc_urls(exc)}")
+        logger.warning(f"{label} from {safe_url_for_log(url)}{suffix}: {redact_exc_urls(exc)}")
         breaker.record_failure(token=probe_token)
         return
     # Released, not recorded as success: the relay answered but the host's other feeds may still be failing
@@ -559,16 +559,17 @@ class RSSParser:
                 self._skip_for_capacity(url, retry_e, breaker, probe_token)
                 return None
             except (requests.RequestException, ResponseDeadlineError, SSRFError) as retry_e:
-                logger.warning(
-                    f"Failed to fetch RSS feed from {safe_url_for_log(url)} (retry): {redact_exc_urls(retry_e)}")
-                breaker.record_failure(token=probe_token)
+                meta = {}
+                _note_exception_meta(retry_e, meta)
+                _log_fetch_failure('Failed to fetch RSS feed', url, retry_e, meta, breaker, probe_token, ' (retry)')
                 return None
         except StallBudgetExceeded as e:
             self._skip_for_capacity(url, e, breaker, probe_token)
             return None
         except (requests.RequestException, ResponseDeadlineError) as e:
-            logger.warning(f"Failed to fetch RSS feed from {safe_url_for_log(url)}: {redact_exc_urls(e)}")
-            breaker.record_failure(token=probe_token)
+            meta = {}
+            _note_exception_meta(e, meta)
+            _log_fetch_failure('Failed to fetch RSS feed', url, e, meta, breaker, probe_token)
             return None
 
     def fetch_feed_conditional(self, url: str, etag: str = None,
@@ -695,7 +696,7 @@ class RSSParser:
                 return None, None, None
             except (SSRFError, requests.RequestException, ResponseDeadlineError) as retry_e:
                 _note_exception_meta(retry_e, meta)
-                _log_conditional_failure(url, retry_e, meta, breaker, probe_token, ' (retry)')
+                _log_fetch_failure('Conditional fetch failed', url, retry_e, meta, breaker, probe_token, ' (retry)')
                 return None, None, None
 
         except StallBudgetExceeded as e:
@@ -703,7 +704,7 @@ class RSSParser:
             return None, None, None
         except (requests.RequestException, ResponseDeadlineError) as e:
             _note_exception_meta(e, meta)
-            _log_conditional_failure(url, e, meta, breaker, probe_token)
+            _log_fetch_failure('Conditional fetch failed', url, e, meta, breaker, probe_token)
             return None, None, None
 
     def parse_feed(self, feed_content: str, source: str = None) -> dict:
