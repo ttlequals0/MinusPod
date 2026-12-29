@@ -23,7 +23,7 @@ from whisper_pool import get_pool, is_background_follower
 from config import (
     LANE_STREAM,
     PROCESSING_MODE_PASSTHROUGH,
-    PROCESSING_MODE_SPONSORBLOCK,
+    PROCESSING_MODE_PATTERNS, PROCESSING_MODE_SPONSORBLOCK,
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_CUE_ONLY,
     CUE_ONLY_SAFETY_HOLD_NEW,
@@ -596,7 +596,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                       episode_data, reprocess_mode)
             run_stats['sponsorblock'] = {'mode': yt_run.mode, 'segments': len(yt_run.markers),
                                          'note': yt_run.note}
-            if yt_run.mode == 'sponsorblock' and not yt_run.segments:
+            if yt_run.marks_only and not yt_run.segments:
                 if storage.get_transcript(slug, episode_id):
                     # Reuse the saved transcript; forcing would wipe one we cannot regenerate.
                     force_transcription = False
@@ -613,7 +613,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             if served:
                 sb_stage.after_success(slug, episode_id, yt_run, episode_data)
             return served
-        if yt_run is not None and yt_run.mode == 'sponsorblock':
+        if yt_run is not None and yt_run.marks_only:
             detection_mode = 'sponsorblock'
             run_stats['verification_skipped'] = True
         sponsorblock_only = detection_mode == 'sponsorblock'
@@ -624,7 +624,11 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
         detection_off = detection_mode == 'skip'
         # SponsorBlock-only marks are cut as given; nothing reads the signals.
         audio_analysis_skipped = sponsorblock_only and not cue_only
-        processed_mode = PROCESSING_MODE_SPONSORBLOCK if audio_analysis_skipped else processing_mode
+        if audio_analysis_skipped:
+            processed_mode = (PROCESSING_MODE_PATTERNS if yt_run.mode == PROCESSING_MODE_PATTERNS
+                              else PROCESSING_MODE_SPONSORBLOCK)
+        else:
+            processed_mode = processing_mode
         run_stats['audio_analysis_skipped'] = audio_analysis_skipped
         run_stats['processed_mode'] = processed_mode
         try:
@@ -1260,7 +1264,7 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             # matched chapter's trim marker rides the same single in-run recut.
             approvals_filed = verify._file_corroborated_hold_approvals(
                 slug, episode_id, all_ads_with_validation,
-                corrections=user_corrections)
+                corrections=(user_corrections[0], fresh_confirmed))
             in_run_recut = bool(approvals_filed
                                 or publish.pending_chapter_trim(all_ads_with_validation))
             # Pass 2 and the approvals read holds as barriers and evidence; an in-run recut closes its own.

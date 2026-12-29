@@ -54,6 +54,7 @@ export function sponsorBlockLabel(
       break;
     case 'exhausted':
       if (flags.includes('passthrough')) return null;
+      if (flags.includes('early_patterns')) return 'No SponsorBlock marks, served with known ads cut';
       if (flags.includes('no_captions')) return 'No marks and no captions, served unmodified';
       if (flags.includes('no_marks')) return 'No SponsorBlock marks, served unmodified';
       if (flags.includes('lookup_failed')) return 'SponsorBlock lookup failed at the watch ceiling, served unmodified';
@@ -65,6 +66,7 @@ export function sponsorBlockLabel(
     default:
       return null;
   }
+  if (flags.includes('early_patterns')) label += ', known ads already cut';
   if (flags.includes('full')) label += ', marked whole video as sponsored';
   if (flags.includes('no_captions')) label += ', no captions (transcription off)';
   if (sb.lastError) label += ', last check failed';

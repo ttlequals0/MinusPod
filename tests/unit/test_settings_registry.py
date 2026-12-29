@@ -248,6 +248,7 @@ SEED_SNAPSHOT = {    '_review_prompt_migrated': 'true',
     'youtube_sb_submit_enabled': 'false',
     'youtube_sb_vote_enabled': 'false',
     'youtube_sb_recheck_enabled': 'true',
+    'youtube_early_pattern_pass': 'true',
 }
 
 # The pre-registry bulk reset endpoint reset exactly these keys (62 hand-enumerated + 23 stage tunables via

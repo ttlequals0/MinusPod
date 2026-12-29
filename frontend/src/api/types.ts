@@ -24,8 +24,8 @@ export type EpisodeStatusCounts = Record<EpisodeStatusKey, number>;
 
 export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
 
-// Mode an episode was processed in; sponsorblock is recorded only, never a feed setting.
-export type ProcessedMode = ProcessingMode | 'sponsorblock';
+// Mode an episode was processed in; sponsorblock and patterns are recorded only, never a feed setting.
+export type ProcessedMode = ProcessingMode | 'sponsorblock' | 'patterns';
 
 export interface FeedRefreshState {
   lastRefreshAttemptAt: string | null;

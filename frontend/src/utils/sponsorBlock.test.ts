@@ -25,6 +25,13 @@ describe('sponsorBlockLabel', () => {
     expect(sponsorBlockLabel(null, 6, now)).toBeNull();
   });
 
+  it('says known ads were already cut for an early-published episode, never a SponsorBlock result', () => {
+    expect(sponsorBlockLabel({ ...base, state: 'probing', attempts: 1, nextCheckAt: '2026-10-29T12:25:00Z', note: 'early_patterns' }, 6, now))
+      .toBe('Waiting for SponsorBlock, attempt 1 of 6, next check in 25 min, known ads already cut');
+    expect(sponsorBlockLabel({ ...base, state: 'exhausted', attempts: 6, note: 'early_patterns' }, 6, now))
+      .toBe('No SponsorBlock marks, served with known ads cut');
+  });
+
   it('omits the maximum without probeAttempts and formats relative times', () => {
     expect(sponsorBlockLabel({ ...base, state: 'waiting', attempts: 1, nextCheckAt: '2026-10-29T11:00:00Z' }, undefined, now))
       .toBe('Waiting for SponsorBlock, attempt 1, next check now');

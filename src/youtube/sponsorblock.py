@@ -29,9 +29,22 @@ DURATION_TOLERANCE_S = 2.0
 TIMEOUT_S = 15
 RETRY_SOON = timedelta(minutes=5)
 PASSTHROUGH_NOTE = 'passthrough'
+# Stamped by the early pattern pass: the episode is published from saved patterns while SponsorBlock is still open.
+EARLY_NOTE = 'early_patterns'
 # A verdict older than this is unknown, not a hold (3 x RETRY_SOON).
 VERDICT_MAX_AGE = 3 * RETRY_SOON
 _HEADERS = {'X-CLIENT-NAME': app_user_agent(), 'User-Agent': app_user_agent()}
+
+
+def early_published(row) -> bool:
+    """An episode served from the early pattern pass whose SponsorBlock outcome is still open."""
+    return (row.get('status') == 'processed' and row.get('sb_state') != 'done'
+            and EARLY_NOTE in (row.get('sb_note') or '').split(','))
+
+
+def early_follow_up(row) -> bool:
+    """An early-published episode whose current run was queued by the watcher, not asked for by a person or a policy."""
+    return early_published(row) and not row.get('reprocess_requested_at') and not row.get('reprocess_mode')
 
 
 def hash_prefix(video_id: str) -> str:

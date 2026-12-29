@@ -1171,6 +1171,8 @@ PROCESSING_MODE_STANDARD = 'standard'
 PROCESSING_MODE_CUE_ONLY = 'cue_only'
 # Recorded only: a YouTube run that cut from SponsorBlock marks without the LLM; never a feed setting.
 PROCESSING_MODE_SPONSORBLOCK = 'sponsorblock'
+# Recorded only: a YouTube run that cut from saved patterns while SponsorBlock had no marks yet; never a feed setting.
+PROCESSING_MODE_PATTERNS = 'patterns'
 
 # Mode line labels for the served processing summary.
 PROCESSING_MODE_LABELS = {
@@ -1180,6 +1182,7 @@ PROCESSING_MODE_LABELS = {
     PROCESSING_MODE_PASSTHROUGH: 'Pass-through',
     PROCESSING_MODE_CUE_ONLY: 'Cue-only',
     PROCESSING_MODE_SPONSORBLOCK: 'SponsorBlock',
+    PROCESSING_MODE_PATTERNS: 'Known ads only',
 }
 
 
@@ -2305,7 +2308,6 @@ PROVIDER_PRICING_SLUGS = {
 # per-token pricing (pricing.prompt, pricing.completion, pricing.input_cache_read).
 # Fetched with the OpenRouter parser from the given URL.
 OPENROUTER_FORMAT_PRICING_URLS = {
-    'api.martllm.com': 'https://api.martllm.com/v1/models',
     'llmtr.com': 'https://llmtr.com/v1/models',
 }
 

@@ -1,10 +1,12 @@
 """SponsorBlock gate: schedule YouTube episodes before they enter the queue."""
 import json
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from config import (
-    DEFER_SERVICE_SPONSORBLOCK, PROCESSING_MODE_PASSTHROUGH, resolve_feed_processing_mode, resolve_processing_mode,
+    DEFER_SERVICE_SPONSORBLOCK, PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_STANDARD,
+    resolve_feed_processing_mode, resolve_processing_mode,
 )
 from database.podcasts import is_oneoffs_feed
 from database.queue import compute_queue_priority
@@ -20,6 +22,8 @@ BATCH = 50
 MAX_BACKOFF = timedelta(hours=24)
 # Terminal, but a cut episode keeps being re-checked until the watch ceiling.
 TERMINAL = ('llm', 'exhausted', 'done')
+# States that still wait on SponsorBlock marks.
+OPEN_STATES = ('waiting', 'probing', 'watching')
 IN_FLIGHT = ('pending', 'processing')
 RETRY_SOON = sponsorblock.RETRY_SOON
 # An existing marker covering this share of a new segment already decides that span.
@@ -31,6 +35,19 @@ def schedule_new_episode(db, slug, episode_id, resolved, published, podcast) -> 
     delay = 0 if resolve_feed_processing_mode(podcast) == PROCESSING_MODE_PASSTHROUGH else resolved.process_delay_minutes
     due = max(utc_now(), published + timedelta(minutes=delay))
     return db.schedule_sponsorblock_wait(slug, episode_id, due.isoformat(), user_requested=is_oneoffs_feed(podcast))
+
+
+def early_pass_allowed(resolved, podcast, row, manual=False) -> bool:
+    """The early pattern pass: a standard-mode feed episode nobody asked for by hand, unpublished and still waiting."""
+    return bool(resolved.early_pattern_pass and not manual and not is_oneoffs_feed(podcast)
+                and resolve_processing_mode(podcast, row) == PROCESSING_MODE_STANDARD
+                and not row.get('reprocess_requested_at')
+                and (row.get('sb_state') or 'waiting') in OPEN_STATES and row.get('status') != 'processed')
+
+
+def _queue_early(out):
+    """Queue the early pattern pass; its check time must survive the queueing."""
+    out.update(queue=True, early=True, keep_schedule=True)
 
 
 def _anchor(row):
@@ -64,16 +81,22 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
     marks: None when the request failed, else whether any usable marker remains after filtering.
     A cut episode (done) only gets its next re-check time here; the re-check itself is _recheck_row.
     passthrough: no marks are needed, so any open row is released as exhausted.
+    early: the queued run is the early pattern pass; keep_schedule: its check time must survive the queueing.
     """
     state = row.get('sb_state') or 'waiting'
     attempts = int(row.get('sb_attempts') or 0)
     watch_next = (now + timedelta(hours=resolved.watch_interval_hours)).isoformat()
     out = {'sb_state': state, 'sb_attempts': attempts, 'sb_next_check_at': None,
            'sb_last_error': None, 'queue': False}
+    published = sponsorblock.early_published(row)
+    early = resolved.early_pattern_pass and row.get('status') == 'discovered'
     if state == 'done':
         out['sb_next_check_at'] = None if passthrough else recheck_at(row, resolved, now)
         return out
     if state in TERMINAL:
+        # A due terminal row that is already published is a follow-up run that failed: retry it.
+        if published and row.get('sb_next_check_at') and not passthrough:
+            out.update(queue=True, keep_schedule=True)
         return out
     if passthrough:
         out.update(sb_state='exhausted', queue=True, sb_note=sponsorblock.PASSTHROUGH_NOTE)
@@ -82,6 +105,8 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
         out['sb_next_check_at'] = _error_retry(state, resolved, now).isoformat()
         out['sb_last_error'] = 'SponsorBlock request failed'
         return out
+    if published:
+        out['keep_schedule'] = True
     if state in ('waiting', 'probing'):
         if marks:
             out.update(sb_state='probing', queue=True)
@@ -91,18 +116,26 @@ def transition(row, resolved, marks, now, passthrough=False) -> dict:
         if attempts < resolved.probe_attempts:
             out.update(sb_state='probing',
                        sb_next_check_at=(now + timedelta(minutes=resolved.probe_interval_minutes)).isoformat())
+            if early:
+                _queue_early(out)
         elif resolved.llm_fallback:
             out.update(sb_state='llm', queue=True)
         else:
             out.update(sb_state='watching', sb_next_check_at=watch_next)
+            if early:
+                _queue_early(out)
         return out
     if state == 'watching':
         if marks:
             out['queue'] = True
         elif _ceiling_passed(row, resolved, now):
-            out.update(sb_state='exhausted', queue=True)
+            out['sb_state'] = 'exhausted'
+            # Nothing would run at the ceiling, so the early version stays as the final one.
+            out['queue'] = not (published and not resolved.llm_at_ceiling)
         else:
             out['sb_next_check_at'] = watch_next
+            if early:
+                _queue_early(out)
     return out
 
 
@@ -219,6 +252,8 @@ def _process_row(db, row, podcast, now, base, passthrough) -> bool:
     resolved = yt_settings.resolve_feed(db, podcast, base=base)
     if rechecking:
         return _recheck_row(db, row, podcast, resolved, now)
+    if resolved.early_pattern_pass and not early_pass_allowed(resolved, podcast, row):
+        resolved = replace(resolved, early_pattern_pass=False)
     marks, marks_present = [], False
     if not passthrough:
         marks = sponsorblock.fetch_segments(row['youtube_video_id']) if row.get('youtube_video_id') else []
@@ -239,9 +274,10 @@ def _process_row(db, row, podcast, now, base, passthrough) -> bool:
                 restore['sb_note'] = row.get('sb_note')
             db.update_episode_sponsorblock_by_pk(row['id'], **restore)
             raise
-        db.update_episode_sponsorblock_by_pk(row['id'], sb_next_check_at=None)
+        if not out.get('keep_schedule'):
+            db.update_episode_sponsorblock_by_pk(row['id'], sb_next_check_at=None)
         logger.info(f"[{slug}:{episode_id}] SponsorBlock gate: {row.get('sb_state')} -> "
-                    f"{out['sb_state']}, queued")
+                    f"{out['sb_state']}, queued{' for the early pattern pass' if out.get('early') else ''}")
     return marks is None
 
 

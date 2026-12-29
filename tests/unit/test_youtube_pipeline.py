@@ -36,7 +36,8 @@ ACTIONS = {'sponsor': 'remove', 'self_promo': 'remove', 'intro': 'keep', 'outro'
 def _settings(**over):
     base = dict(enabled=True, process_delay_minutes=0, probe_attempts=6, probe_interval_minutes=30,
                 watch_interval_hours=6, watch_max_days=7, llm_fallback=True, captions_as_transcript=True,
-                hide_private=True, transcribe_fallback=True, ytdlp_auto_update=True, ytdlp_extra_args='')
+                hide_private=True, transcribe_fallback=True, ytdlp_auto_update=True, ytdlp_extra_args='',
+                early_pattern_pass=False)
     base.update(over)
     return YouTubeSettings(**base)
 
@@ -48,7 +49,7 @@ def _pass_through_ads(slug, episode_id, ads_to_remove, *a, **k):
 def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, episode_row=None, captions=True,
          saved_transcript=False, download_error=None, fetch_result=..., info=None, transcribe_fallback=True,
          retained=False, caption_file=None, reprocess_mode=None, pattern_hits=(), reprocess_source=None,
-         forced_done=False):
+         forced_done=False, early_pass=False):
     """Drive process_episode for a YouTube feed; extra mocks land in _run.extras."""
     podcast = dict(PODCAST, yt_llm_on_top_override=1 if llm_on_top else None)
     work_dir = tempfile.mkdtemp(prefix='minuspod-yt-test-')
@@ -90,7 +91,8 @@ def _run(markers, *, llm_on_top=False, llm_fallback=True, ceiling_llm=True, epis
             p(common, 'get_min_cut_confidence', return_value=0.8)
             p(sb_stage.yt_settings, 'resolve_feed', return_value=_settings(llm_fallback=llm_fallback,
                                                                            ceiling_llm_fallback=ceiling_llm,
-                                                                           transcribe_fallback=transcribe_fallback))
+                                                                           transcribe_fallback=transcribe_fallback,
+                                                                           early_pattern_pass=early_pass))
             dl = MagicMock(audio_path=audio, info=info or {'id': 'vid000000001'},
                            captions_path='/tmp/c.json3' if captions else None, captions_error=None)
             download_call = p(sb_stage.download, 'download', return_value=dl, side_effect=download_error)
@@ -378,6 +380,39 @@ def test_sponsorblock_only_skips_boundary_sweeps_but_llm_path_runs_them():
     assert all(not sweep.called for sweep in _run.extras['sweeps'])
     _run([])
     assert all(sweep.called for sweep in _run.extras['sweeps'])
+
+
+def test_early_pattern_pass_runs_patterns_only_and_is_labelled_as_such():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run([], early_pass=True, pattern_hits=[PATTERN_HIT])
+    assert ok is True
+    whisper.assert_not_called()
+    detect.assert_called_once()
+    assert detect.call_args.kwargs['skip_llm'] is True
+    assert verification.call_args.kwargs['skip_verification'] is True
+    _run.extras['reviewer'].assert_not_called()
+    _run.extras['audio_analysis'].assert_not_called()
+    cut = ap.return_value.process_episode.call_args.args[1]
+    assert [(c['start'], c.get('sb_uuid')) for c in cut] == [(50.0, None)]
+    run = after.call_args.args[2]
+    assert run.mode == 'patterns' and run.markers == [] and run.note == 'early_patterns'
+    stats = fin.call_args.kwargs['run_stats']
+    assert stats['processed_mode'] == 'patterns'
+    assert stats['sponsorblock'] == {'mode': 'patterns', 'segments': 0, 'note': 'early_patterns'}
+
+
+def test_early_pattern_pass_publishes_even_when_nothing_matched():
+    ok, whisper, detect, verification, ap, fin, after, diff = _run([], early_pass=True)
+    assert ok is True
+    assert ap.return_value.process_episode.call_args.args[1] == []
+    fin.assert_called_once()
+    assert after.call_args.args[2].mode == 'patterns'
+
+
+def test_early_pattern_pass_stores_the_captions_so_later_runs_reuse_them():
+    ok, whisper, *_ = _run([], early_pass=True)
+    assert ok is True
+    whisper.assert_not_called()
+    _run.extras['storage'].save_original_transcript.assert_called_once()
 
 
 def test_sponsorblock_only_skips_audio_analysis_but_llm_path_runs_it():

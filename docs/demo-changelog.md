@@ -20,6 +20,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 - The demo export allowlist excludes the `reviewer_audio_enabled` and `reviewer_audio_padding_seconds` settings, so the demo starts with reviewer audio disabled at the registry defaults.
 - The demo responds to `/stats/adsieve` with the not-chosen state, so the Stats page AdSieve section renders its explanation.
 - The demo export allowlist excludes the two daily limit reset timezone settings, alongside the other provider rate limit settings.
+- The demo export allowlist excludes the `youtube_early_pattern_pass` setting, alongside `youtube_sb_recheck_enabled`.
 
 ### Changed
 

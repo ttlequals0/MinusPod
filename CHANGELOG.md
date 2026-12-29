@@ -8,6 +8,23 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.2] - 2026-12-28
+
+### Added
+
+- A new YouTube episode is cut from saved ad patterns while it waits for SponsorBlock. **Cut known ads while waiting for SponsorBlock** (`earlyPatternPass` in the settings API) is on by default. At the first SponsorBlock check that finds no marks, the episode is processed with saved audio fingerprints and text patterns only, without the LLM. It is published even if nothing matched. The SponsorBlock checks continue as before. When marks appear, the episode is cut again from them. When the checks run out and the LLM fallback is on, the LLM run replaces the early version. The summary in the served episode description reads "Mode: Known ads only". An app that downloads new episodes automatically may keep the early version until it fetches the episode again. Turn the setting off to process nothing until marks appear.
+- A YouTube video that appears in more than one feed is downloaded and transcribed once. A feed copies another feed's retained original audio, and copies the transcript if it is the same type and language. Detection, review, and cuts still run separately for each feed. Suggested by kousha789123 (#1303).
+
+### Fixed
+
+- A confirmed ad saved against an earlier download of an episode is no longer treated as a live confirm once the publisher serves a file of a different length. The lengths must differ by more than 1 second. A recut no longer cuts its old timestamps, and "Not an ad" no longer saves unrelated speech as a false-positive snippet. The span stays held as "confirmed audio changed" until it is confirmed again, and it shows Confirm, Not an ad, and Edit instead of a Confirmed badge. Contributed by mrfootoyou (#1306, #1305).
+- Second-pass approval and the repeat-add check also ignore those outdated confirms. Episode corrections in the API include `audio_duration`, the length in seconds of the download each correction was saved against.
+- A recut run records the same cut, held, and kept marker counts as a full run. Previously, the episode's Processing section showed merged-cut totals for recut runs.
+
+### Changed
+
+- Dependency updates: anthropic 2.25.0, ctranslate2 4.9.5, rapidfuzz 4.0.1, soupsieve 4.1.6, urllib3 2.8.1, lucide-react 1.96.0, @tanstack/react-query 5.108.9, msw 3.0.13, @testing-library/user-event 14.6.15, and @types/react 19.3.4.
+
 ## [2.107.1] - 2026-12-27
 
 ### Fixed
@@ -1215,7 +1232,6 @@ All four apply from the next transcription without a restart.
 
 ### Added
 
-- MartLLM pricing for the OpenAI-compatible provider. With `OPENAI_BASE_URL` set to `https://api.martllm.com/v1`, the pricing refresh reads input, output and cache-read rates from MartLLM's own `/v1/models` list, which uses OpenRouter's pricing format. LiteLLM fills the gaps. Before, calls through that endpoint were priced only when LiteLLM happened to know the model. The LLM providers guide gains a MartLLM setup section.
 - **Hold uncertain detections for review** setting, in Settings under Ad detection and per feed. It is off on new installs, so a detection the pipeline is unsure about no longer waits in Ad review. It is left in the audio and listed under Not cut with the reason it would have been held, and **Confirm** still cuts it. An upgraded install keeps holding until you turn the setting off. Holds you already acted on stay open either way. So do holds on a feed with cue-gated approval, cue-only safety or its own max ad duration cap. The API field is `holdForReview` on the settings and feed endpoints.
 - With holding off, an ad over the length limit is cut when the LLM detected it with confidence above 0.95. The ad must also be within the confirmed cap, 900 seconds by default. Before, such an ad was held unless its adjusted confidence reached 0.90.
 - **Close all needing review** on the Ad review tab closes the holds already waiting, for one feed or all feeds, without changing any audio (`POST /api/v1/detections/close-pending`). An episode whose markers change during the close is skipped and counted.

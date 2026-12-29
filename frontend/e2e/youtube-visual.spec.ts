@@ -56,6 +56,7 @@ const youtubeSettings = {
   llmFallback: true,
   ceilingLlmFallback: true,
   sbRecheckEnabled: true,
+  earlyPatternPass: true,
   sbSubmitEnabled: false,
   sbVoteEnabled: false,
   captionsAsTranscript: false,

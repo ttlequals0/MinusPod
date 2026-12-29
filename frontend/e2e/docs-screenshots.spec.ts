@@ -185,7 +185,7 @@ async function mockPages(page: Page) {
     const p = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
     let body: unknown = sharedStub(p);
     if (p === '/settings') body = { ...settings, llmEnabled: true };
-    else if (p === '/settings/youtube') body = { ...youtubeSettings, enabled: true, sbVoteEnabled: true, sbRecheckEnabled: true };
+    else if (p === '/settings/youtube') body = { ...youtubeSettings, enabled: true, sbVoteEnabled: true, sbRecheckEnabled: true, earlyPatternPass: true };
     else if (p === '/system/status') {
       body = {
         status: 'ok', version: '2.0.0', uptime: 86_400, feeds: { total: 1 }, episodes: { total: 1, byStatus: { processed: 1 } },

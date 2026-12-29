@@ -40,6 +40,19 @@ def arm_done_rechecks(conn, now, interval_hours: int, max_days: int) -> int:
 
 
 class YouTubeMixin:
+    def find_youtube_siblings(self, video_id: str, exclude_slug: str, limit: int = 5) -> list[dict]:
+        """Finished episodes of the same video in other feeds that retain an original, most recently processed first."""
+        rows = self.get_connection().execute(
+            """SELECT p.slug, e.episode_id, e.title, e.description, e.published_at, ed.transcript_source
+               FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
+               LEFT JOIN episode_details ed ON ed.episode_id = e.id
+               WHERE e.youtube_video_id = ? AND p.slug != ? AND e.status = 'processed'
+                     AND e.original_file IS NOT NULL AND e.reprocess_mode IS NULL
+                     AND e.pending_recut_at IS NULL AND e.deletion_requested_at IS NULL
+               ORDER BY e.processed_at DESC, e.id DESC LIMIT ?""",
+            (video_id, exclude_slug, limit)).fetchall()
+        return [dict(row) for row in rows]
+
     def arm_sponsorblock_rechecks(self, now, interval_hours: int, max_days: int) -> int:
         return arm_done_rechecks(self.get_connection(), now, interval_hours, max_days)
 
@@ -179,7 +192,7 @@ class YouTubeMixin:
             """SELECT e.id, e.episode_id, e.title, e.original_url, e.published_at, e.description,
                       e.status, e.youtube_video_id, e.sb_state, e.sb_attempts,
                       e.sb_next_check_at, e.sb_seen_uuids, e.reprocess_mode, e.pending_recut_at, e.podcast_id,
-                      e.original_duration, e.created_at, e.passthrough_enabled, e.sb_note, p.slug
+                      e.original_duration, e.created_at, e.passthrough_enabled, e.sb_note, e.reprocess_requested_at, p.slug
                FROM episodes e JOIN podcasts p ON p.id = e.podcast_id
                WHERE p.feed_type = 'youtube' AND e.sb_next_check_at IS NOT NULL
                      AND e.deletion_requested_at IS NULL

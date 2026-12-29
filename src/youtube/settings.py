@@ -37,6 +37,7 @@ DEFAULTS = {
     'youtube_sb_submit_enabled': False,
     'youtube_sb_vote_enabled': False,
     'youtube_sb_recheck_enabled': True,
+    'youtube_early_pattern_pass': True,
 }
 
 
@@ -74,6 +75,7 @@ class YouTubeSettings:
     sb_vote_enabled: bool = False
     ceiling_llm_fallback: bool = True
     sb_recheck_enabled: bool = True
+    early_pattern_pass: bool = True
 
     @property
     def ceiling_applies(self) -> bool:
@@ -110,6 +112,7 @@ def load_global(db) -> YouTubeSettings:
         ceiling_llm_fallback=db.get_setting_bool(
             'youtube_ceiling_llm_fallback', d['youtube_ceiling_llm_fallback']),
         sb_recheck_enabled=db.get_setting_bool('youtube_sb_recheck_enabled', d['youtube_sb_recheck_enabled']),
+        early_pattern_pass=db.get_setting_bool('youtube_early_pattern_pass', d['youtube_early_pattern_pass']),
     )
 
 

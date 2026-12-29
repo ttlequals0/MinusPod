@@ -673,6 +673,7 @@ Settings > YouTube configures [YouTube feeds](youtube-feeds.md). The feature is 
 | Update yt-dlp daily (`ytdlpAutoUpdate`) | on | on or off | Daily self-update of the data-volume copy |
 | Allow SponsorBlock votes (`sbVoteEnabled`) | off | on or off | Lets you vote on SponsorBlock segments, and upvotes them when you thumbs-up an episode or confirm a segment. Votes are sent to the SponsorBlock server with your SponsorBlock user ID. See [YouTube Feeds](youtube-feeds.md) |
 | Re-check SponsorBlock after the first cut (`sbRecheckEnabled`) | on | on or off | Looks up a cut episode again at the watch interval until the watch ceiling, and recuts it from the retained original when SponsorBlock lists a segment it has not seen |
+| Cut known ads while waiting for SponsorBlock (`earlyPatternPass`) | on | on or off | At the first SponsorBlock check with no marks, cuts a new episode with saved audio fingerprints and text patterns only and publishes it, then continues to wait for marks. Global only; when disabled, nothing is processed until marks appear or the LLM fallback runs |
 | Proxy URL (`proxyUrl`) | empty | up to 500 characters, http, https, socks4, socks5, or socks5h | Routes yt-dlp and YouTube Data API requests through a proxy |
 | Extra yt-dlp arguments (`ytdlpExtraArgs`) | empty | up to 1000 characters | Added before MinusPod's options on every yt-dlp call; unsafe options are rejected |
 

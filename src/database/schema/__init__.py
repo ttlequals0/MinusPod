@@ -1033,6 +1033,8 @@ class SchemaMixin(DeferredUpgradeMixin):
                          "ON episodes(sb_state) WHERE sb_state IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_sb_waiting "
                          "ON episodes(sb_state) WHERE sb_state IN ('waiting','probing')")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_youtube_video_id "
+                         "ON episodes(youtube_video_id) WHERE youtube_video_id IS NOT NULL")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_pending_recut "
                          "ON episodes(pending_recut_at) WHERE pending_recut_at IS NOT NULL")
             if 'approval_pending_at' in self._get_table_columns(conn, 'episodes'):

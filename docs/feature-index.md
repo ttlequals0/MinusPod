@@ -186,7 +186,6 @@
 | Ollama | Local models need no key or API cost; Ollama Cloud requires a key | [Ollama](llm-providers.md#using-ollama-local-or-cloud) |
 | Ollama on a CPU | Starting values for context, windows, and parallelism on a host without a GPU | [Running Ollama on a CPU](llm-providers.md#running-ollama-on-a-cpu) |
 | OpenRouter | One OpenRouter key reaches 200+ hosted models, including Claude and GPT | [OpenRouter](llm-providers.md#using-openrouter) |
-| MartLLM | OpenAI Compatible API reaching many models with one key | [MartLLM](llm-providers.md#using-martllm) |
 | LLMTR | Prepaid OpenAI Compatible API for many models with one key | [LLMTR](llm-providers.md#using-llmtr) |
 | System One | Uses TypeSafe and compatible providers for detection | [System One](system-one.md#providers-and-credentials) |
 | Per-stage providers | Assigns a provider to each pipeline stage | [Per-stage providers](llm-providers.md#per-stage-providers) |
