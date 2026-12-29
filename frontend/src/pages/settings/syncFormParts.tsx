@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
 import NumberInput, { parseInteger } from '../../components/NumberInput';
 import { inputBase, labelBase } from '../../components/fieldStyles';
+import SecretInput, { PASSWORD_MANAGER_IGNORE } from '../../components/SecretInput';
 
 export const callout = 'rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint';
 
@@ -29,27 +30,46 @@ interface TextFieldProps {
   onChange: (v: string) => void;
   type?: string;
   autoComplete?: string;
+  ignorePasswordManagers?: boolean;
   placeholder?: string;
   className?: string;
   error?: string | null;
   children?: ReactNode;
 }
 
-export function TextField({ id, label, value, onChange, type = 'text', autoComplete = 'off', placeholder, className = '', error, children }: TextFieldProps) {
+export function TextField({ id, label, value, onChange, type = 'text', autoComplete = 'off', ignorePasswordManagers = false, placeholder, className = '', error, children }: TextFieldProps) {
   return (
     <div>
       <label htmlFor={id} className={labelBase}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        className={`${inputBase} w-full ${className}`}
-        value={value}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {type === 'password' ? (
+        <SecretInput
+          id={id}
+          placeholder={placeholder}
+          className={`${inputBase} w-full ${className}`}
+          value={value}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <input
+          id={id}
+          type={type}
+          autoComplete={autoComplete}
+          {...(ignorePasswordManagers ? {
+            spellCheck: false,
+            autoCorrect: 'off',
+            autoCapitalize: 'off',
+            ...PASSWORD_MANAGER_IGNORE,
+          } : {})}
+          placeholder={placeholder}
+          className={`${inputBase} w-full ${className}`}
+          value={value}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
       {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
       {children}
     </div>

@@ -154,12 +154,11 @@ function GpodderForm({ data, save }: { data: GpodderSettings; save: SaveMutation
           )}
         </TextField>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 max-w-md">
-          <TextField id="gpodder-username" label="Username" value={draft.username} onChange={(v) => set('username', v)} error={usernameError} />
+          <TextField id="gpodder-username" label="Username" ignorePasswordManagers value={draft.username} onChange={(v) => set('username', v)} error={usernameError} />
           <TextField
             id="gpodder-password"
             label="Password"
             type="password"
-            autoComplete="new-password"
             placeholder={data.passwordConfigured && !clearPassword ? 'Saved' : ''}
             value={password}
             onChange={(v) => { setPassword(v); setClearPassword(false); }}

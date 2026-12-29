@@ -43,6 +43,9 @@ async function fillAndSubmit(page: Page, token?: string, passwordLabel = 'New pa
   await page.getByLabel(passwordLabel, { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Set password' }).click();
+  if (passwordLabel === 'Set password') {
+    await page.getByRole('dialog').getByRole('button', { name: 'Set password' }).click();
+  }
 }
 
 // No sideways scroll, controls inside the viewport, 44 px tall on coarse pointers; scoped to `scope` when given.

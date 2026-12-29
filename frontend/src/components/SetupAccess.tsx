@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ApiError, formatLockoutWait, getErrorMessage, lockoutSeconds } from '../api/client';
 import { inputBase, labelBase } from './fieldStyles';
+import SecretInput from './SecretInput';
 import { tableLink } from './tableStyles';
 import { REPO_URL } from '../utils/repo';
 import type { SetupLogLocation, SetupTokenSource } from '../api/auth';
@@ -42,10 +43,8 @@ export function SetupTokenField({ value, onChange, disabled, autoFocus, source, 
   return (
     <div>
       <label htmlFor="setupToken" className={labelBase}>Setup token</label>
-      <input
-        type="password"
+      <SecretInput
         id="setupToken"
-        autoComplete="off"
         autoFocus={autoFocus}
         required
         disabled={disabled}

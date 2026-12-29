@@ -15,6 +15,7 @@ import { EVENT_OPTIONS } from './notificationEvents';
 import Checkbox from '../../components/Checkbox';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnGhost, btnDestructive } from '../../components/buttonStyles';
 import { inputBase, textareaBase, labelBase } from '../../components/fieldStyles';
+import SecretInput from '../../components/SecretInput';
 import { badgeBase, tint } from '../../components/badgeStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 import { DemoDisabled } from '../../components/DemoDisabled';
@@ -384,13 +385,12 @@ function WebhooksBlock() {
               Secret {editingId && <span className="text-muted-foreground font-normal">(leave empty to keep current)</span>}
             </label>
             <div className="relative">
-              <input
+              <SecretInput
                 id="webhook-secret"
-                type={showSecret ? 'text' : 'password'}
+                revealed={showSecret}
                 value={form.secret}
                 onChange={(e) => setForm((prev) => ({ ...prev, secret: e.target.value }))}
                 placeholder="Optional signing secret"
-                autoComplete="off"
                 className={`${inputBase} w-full pr-16`}
               />
               <button
