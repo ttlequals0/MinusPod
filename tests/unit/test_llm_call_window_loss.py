@@ -15,8 +15,10 @@ from utils.llm_call import (
     LOSS_OUTPUT_TRUNCATED,
     LOSS_REASONING_EXHAUSTED,
     LOSS_SERVER_ERROR,
+    EmptyCompletionError,
     OutputTruncatedError,
     ReasoningExhaustedError,
+    _call_once,
     call_llm,
     call_llm_for_window,
     window_loss_class,
@@ -421,6 +423,59 @@ class TestExhaustedOutputBudget:
 
         assert isinstance(error, ReasoningExhaustedError)
         assert client.calls == 2
+
+
+class TestEmptyAnswerAtBudgetWithoutReportedReasoning:
+    """A thinking model on an endpoint that omits reasoning metadata (#1313)."""
+
+    @staticmethod
+    def _hidden_reasoning(**overrides):
+        fields = dict(content='', model='m', finish_reason='length',
+                      usage={'input_tokens': 900, 'output_tokens': 0},
+                      reasoning_present=False)
+        fields.update(overrides)
+        return LLMResponse(**fields)
+
+    def test_empty_length_stop_is_reasoning_exhausted(self):
+        client = _FakeLLMClient([self._hidden_reasoning()])
+        with pytest.raises(ReasoningExhaustedError):
+            _call_once(client, {'max_tokens': 4096}, 'm')
+
+    def test_empty_at_the_token_cap_without_finish_reason_is_reasoning_exhausted(self):
+        client = _FakeLLMClient([self._hidden_reasoning(
+            finish_reason=None, usage={'input_tokens': 900, 'output_tokens': 4096})])
+        with pytest.raises(ReasoningExhaustedError):
+            _call_once(client, {'max_tokens': 4096}, 'm')
+
+    def test_a_cut_off_answer_without_reasoning_is_still_returned_or_truncated(self):
+        cut = LLMResponse(content='[{"start": 1', model='m', finish_reason='length')
+        assert _call_once(_FakeLLMClient([cut]), {'max_tokens': 4096}, 'm') is cut
+        blank = LLMResponse(content='{}', model='m', finish_reason='length')
+        with pytest.raises(OutputTruncatedError):
+            _call_once(_FakeLLMClient([blank]), {'max_tokens': 4096}, 'm',
+                       blank_json_is_failure=True)
+
+    def test_empty_clean_stop_is_a_plain_empty_completion(self):
+        client = _FakeLLMClient([self._hidden_reasoning(
+            finish_reason='stop', usage={'input_tokens': 900, 'output_tokens': 0})])
+        with pytest.raises(EmptyCompletionError) as caught:
+            _call_once(client, {'max_tokens': 4096}, 'm')
+        assert type(caught.value) is EmptyCompletionError
+
+    def test_the_retry_lowers_reasoning_and_returns_the_answer(self, run_ctx, monkeypatch):
+        monkeypatch.setattr('utils.llm_call.time.sleep', lambda s: None)
+        client = _FakeLLMClient([
+            self._hidden_reasoning(),
+            LLMResponse(content='[{"start": 1, "end": 2}]', model='m', finish_reason='stop'),
+        ])
+
+        response, error = _window_call(
+            client, max_retries=2, provider='openai-compatible', reasoning_effort=None)
+
+        assert error is None
+        assert response.content == '[{"start": 1, "end": 2}]'
+        assert client.calls == 2
+        assert client.kwargs[1]['reasoning_effort'] == 'low'
 
 
 def _recovered_window(idx):

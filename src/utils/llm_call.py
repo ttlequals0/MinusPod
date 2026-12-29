@@ -172,15 +172,10 @@ def _call_once(llm_client, llm_kwargs, model, *, blank_json_is_failure=False,
     response = llm_client.messages_create(**llm_kwargs)
     budget_spent = _output_budget_spent(response, llm_kwargs.get('max_tokens'))
     if _completion_is_empty(response):
-        if _reasoning_present(response) and (
-                getattr(response, 'reasoning_exhausted', False) or budget_spent):
+        # Nothing visible at the budget means hidden reasoning spent it, reported or not.
+        if budget_spent or getattr(response, 'reasoning_exhausted', False):
             raise ReasoningExhaustedError(
                 f"empty completion from {model} after reasoning exhausted the output budget",
-                response=response,
-            )
-        if budget_spent:
-            raise OutputTruncatedError(
-                f"empty completion from {model} cut off at its output budget",
                 response=response,
             )
         raise EmptyCompletionError(
