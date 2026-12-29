@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.4] - 2026-12-29
+
+### Fixed
+
+- An episode waiting for approval is no longer published by a recut that MinusPod starts. A SponsorBlock re-check that found a new segment and **Re-render episodes** in the feed settings both recut the episode and marked it approved. Its audio was then served, and `Episode Processed` fired. Both now apply the new cut and leave the episode waiting. A recut that you start still approves the episode. Reported by Punkamonk (#1311).
+
 ## [2.107.3] - 2026-12-29
 
 ### Fixed

@@ -51,7 +51,7 @@ New feeds use each global choice. A feed set to Inherit follows the global choic
 
 - A finished episode remains out of the served RSS feed, the Recents feed, and the audio URL until you approve it. The audio URL returns 503 with `Retry-After: 1800`.
 - An `Episode Awaiting Approval` event replaces `Episode Processed`. An `Episode Pending Review` event fires alongside either one when the episode has detections held for review.
-- Approve from the episode page, the Queue page's Episode review tab, or `POST /api/v1/feeds/{slug}/episodes/{id}/approve`. A recut also approves the episode.
+- Approve from the episode page, the Queue page's Episode review tab, or `POST /api/v1/feeds/{slug}/episodes/{id}/approve`. A recut that you start also approves the episode. A recut from a SponsorBlock re-check or from **Re-render episodes** does not approve a waiting episode.
 - An approved episode remains approved through subsequent reprocesses.
 
 **Widen held ads by (seconds)** (Default: 0). 0 to 120, set in Settings > Global defaults. It applies to all feeds; there is no per-feed control. API: `heldWidenSeconds` on `PUT /api/v1/settings/ad-detection`; a value outside 0 to 120 or a non-number returns a 400.
