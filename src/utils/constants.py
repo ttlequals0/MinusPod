@@ -1352,6 +1352,9 @@ REPROCESS_SOURCE_JIT = 'jit'
 REPROCESS_SOURCE_DEGRADED = 'degraded'
 REPROCESS_SOURCE_POLICY = 'policy'
 REPROCESS_SOURCE_SB_RECHECK = 'sb_recheck'
+REPROCESS_SOURCE_RERENDER = 'rerender'
+# Recuts the pipeline starts itself; they must not approve a waiting episode.
+AUTOMATIC_RECUT_SOURCES = (REPROCESS_SOURCE_SB_RECHECK, REPROCESS_SOURCE_RERENDER)
 # Sources the pipeline wrote for itself; a NULL source means a person.
 PIPELINE_REPROCESS_SOURCES = (REPROCESS_SOURCE_JIT, REPROCESS_SOURCE_DEGRADED)
 

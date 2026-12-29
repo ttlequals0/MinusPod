@@ -30,7 +30,7 @@ from reprocess_modes import (
     REPROCESS_MODE_NEEDS_TRANSCRIPT, batch_clear_episodes_for_mode, clear_episode_for_mode, reset_episode_for_reprocess,
     user_request_columns,
 )
-from utils.constants import EpisodeStatus
+from utils.constants import EpisodeStatus, REPROCESS_SOURCE_RERENDER
 from utils.markers import fresh_confirms, overlaps_any_span
 from utils.text import parse_transcript_segments
 from utils.time import epoch_to_iso, utc_now_iso
@@ -1280,6 +1280,7 @@ def _queue_recut(db, slug, episode_id, episode, podcast, *, bulk):
         status=EpisodeStatus.PENDING.value,
         reprocess_mode='recut',
         reprocess_requested_at=utc_now_iso(),
+        **({'reprocess_source': REPROCESS_SOURCE_RERENDER} if bulk else {}),
         **EPISODE_FRESH_START,
     )
     started, _reason = start_background_processing(
