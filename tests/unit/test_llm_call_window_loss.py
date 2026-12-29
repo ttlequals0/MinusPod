@@ -475,6 +475,7 @@ class TestEmptyAnswerAtBudgetWithoutReportedReasoning:
         assert error is None
         assert response.content == '[{"start": 1, "end": 2}]'
         assert client.calls == 2
+        assert client.kwargs[0].get('reasoning_effort') is None
         assert client.kwargs[1]['reasoning_effort'] == 'low'
 
 
