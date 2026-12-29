@@ -8,6 +8,13 @@ export const PASSWORD_MANAGER_IGNORE = {
   'data-protonpass-ignore': 'true',
 } as const;
 
+export const NO_AUTOFILL_PROPS = {
+  spellCheck: false,
+  autoCorrect: 'off',
+  autoCapitalize: 'off',
+  ...PASSWORD_MANAGER_IGNORE,
+} as const;
+
 export function supportsTextSecurity(): boolean {
   return (
     typeof CSS !== 'undefined' &&
@@ -20,11 +27,7 @@ export type SecretInputProps = Omit<ComponentPropsWithRef<'input'>, 'type' | 'au
   revealed?: boolean;
 };
 
-/**
- * Secret/API-key input that uses CSS `-webkit-text-security: disc` on a `type="text"` field
- * in Chromium/Edge/Safari so password managers do not autofill or offer password updates.
- * Falls back to `type="password" autoComplete="new-password"` where unsupported (Firefox).
- */
+/** Masked secret input that password managers skip; falls back to type="password" without CSS text-security. */
 function SecretInput({ revealed = false, className, ...rest }: SecretInputProps) {
   const useTextSecurity = supportsTextSecurity();
   const masked = !revealed;
@@ -37,10 +40,7 @@ function SecretInput({ revealed = false, className, ...rest }: SecretInputProps)
       {...rest}
       type={type}
       autoComplete={autoComplete}
-      spellCheck={false}
-      autoCorrect="off"
-      autoCapitalize="off"
-      {...PASSWORD_MANAGER_IGNORE}
+      {...NO_AUTOFILL_PROPS}
       className={classes}
     />
   );

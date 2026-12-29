@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
 import NumberInput, { parseInteger } from '../../components/NumberInput';
 import { inputBase, labelBase } from '../../components/fieldStyles';
-import SecretInput, { PASSWORD_MANAGER_IGNORE } from '../../components/SecretInput';
+import SecretInput, { NO_AUTOFILL_PROPS } from '../../components/SecretInput';
 
 export const callout = 'rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-on-tint';
 
@@ -29,7 +29,6 @@ interface TextFieldProps {
   value: string;
   onChange: (v: string) => void;
   type?: string;
-  autoComplete?: string;
   ignorePasswordManagers?: boolean;
   placeholder?: string;
   className?: string;
@@ -37,7 +36,7 @@ interface TextFieldProps {
   children?: ReactNode;
 }
 
-export function TextField({ id, label, value, onChange, type = 'text', autoComplete = 'off', ignorePasswordManagers = false, placeholder, className = '', error, children }: TextFieldProps) {
+export function TextField({ id, label, value, onChange, type = 'text', ignorePasswordManagers = false, placeholder, className = '', error, children }: TextFieldProps) {
   return (
     <div>
       <label htmlFor={id} className={labelBase}>{label}</label>
@@ -55,13 +54,8 @@ export function TextField({ id, label, value, onChange, type = 'text', autoCompl
         <input
           id={id}
           type={type}
-          autoComplete={autoComplete}
-          {...(ignorePasswordManagers ? {
-            spellCheck: false,
-            autoCorrect: 'off',
-            autoCapitalize: 'off',
-            ...PASSWORD_MANAGER_IGNORE,
-          } : {})}
+          autoComplete="off"
+          {...(ignorePasswordManagers ? NO_AUTOFILL_PROPS : {})}
           placeholder={placeholder}
           className={`${inputBase} w-full ${className}`}
           value={value}

@@ -12,7 +12,7 @@ import Checkbox from '../../components/Checkbox';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnGhost } from '../../components/buttonStyles';
 import { inputBase, selectBase, labelBase } from '../../components/fieldStyles';
-import SecretInput, { PASSWORD_MANAGER_IGNORE } from '../../components/SecretInput';
+import SecretInput, { NO_AUTOFILL_PROPS } from '../../components/SecretInput';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { subCard } from '../../components/pageStyles';
 
@@ -195,10 +195,7 @@ function EmailSettingsForm() {
             value={draft.smtpUsername}
             onChange={(e) => set('smtpUsername', e.target.value)}
             autoComplete="off"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            {...PASSWORD_MANAGER_IGNORE}
+            {...NO_AUTOFILL_PROPS}
             className={`${inputBase} w-full`}
           />
         </div>

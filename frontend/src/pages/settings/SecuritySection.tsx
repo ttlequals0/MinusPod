@@ -207,7 +207,7 @@ function SecuritySection({
   const [passwordSuccess, setPasswordSuccess] = useState<ReactNode>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [revokeTokens, setRevokeTokens] = useState(true);
-  const [pendingAction, setPendingAction] = useState<'set' | 'change' | 'remove' | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [setupToken, setSetupToken] = useState('');
   const needsToken = !isPasswordSet && setupAccess === 'token';
   const showRevokeTokens = isPasswordSet && !(tokensLoaded && apiTokens?.length === 0);
@@ -219,14 +219,12 @@ function SecuritySection({
     window.location.href = uiUrl('/login');
   };
 
-  const handleConfirmPasswordAction = async () => {
-    if (!pendingAction) return;
-    const action = pendingAction;
+  const submitPassword = async () => {
     setPasswordError(null);
     setPasswordSuccess(null);
     setIsChangingPassword(true);
     try {
-      if (action === 'remove') {
+      if (removingPassword) {
         await removePassword(currentPassword);
         setPasswordSuccess('Password protection removed.');
       } else {
@@ -237,7 +235,7 @@ function SecuritySection({
           needsToken ? setupToken.trim() : undefined,
         );
         setPasswordSuccess(
-          action === 'change'
+          isPasswordSet
             ? 'Password changed.'
             : needsToken && setupTokenSource !== 'generated'
             ? <>Password set. <SetupTokenCleanup logLocation={setupLogLocation} /></>
@@ -251,18 +249,17 @@ function SecuritySection({
       setNewPassword('');
       setConfirmPassword('');
       setSetupToken('');
-      setPendingAction(null);
     } catch (error) {
       setPasswordError(
-        action === 'remove'
+        removingPassword
           ? getErrorMessage(error, 'Could not remove password.')
           : needsToken
           ? setupErrorMessage(error)
           : getErrorMessage(error, 'Could not update password.'),
       );
-      setPendingAction(null);
     } finally {
       setIsChangingPassword(false);
+      setConfirmingRemove(false);
     }
   };
 
@@ -277,7 +274,8 @@ function SecuritySection({
       return;
     }
 
-    setPendingAction(isPasswordSet ? (newPassword ? 'change' : 'remove') : 'set');
+    if (removingPassword) setConfirmingRemove(true);
+    else void submitPassword();
   };
 
   return (
@@ -599,47 +597,21 @@ function SecuritySection({
         )}
       </div>
 
-      {pendingAction !== null && (
+      {confirmingRemove && (
         <ConfirmModal
-          title={
-            pendingAction === 'remove'
-              ? 'Remove password?'
-              : pendingAction === 'change'
-              ? 'Change password?'
-              : 'Set password?'
-          }
-          confirmLabel={
-            pendingAction === 'remove'
-              ? 'Remove password'
-              : pendingAction === 'change'
-              ? 'Change password'
-              : 'Set password'
-          }
-          busyLabel={pendingAction === 'remove' ? 'Removing...' : 'Saving...'}
-          destructive={pendingAction === 'remove'}
+          title="Remove password?"
+          confirmLabel="Remove password"
+          busyLabel="Removing..."
           pending={isChangingPassword}
-          onCancel={() => setPendingAction(null)}
-          onConfirm={handleConfirmPasswordAction}
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={submitPassword}
         >
-          {pendingAction === 'remove' ? (
-            <>
-              <p>Anyone with network access will have full control of MinusPod, including settings, feeds and database backups.</p>
-              <p>
-                {showRevokeTokens
-                  ? 'Active sessions will be signed out and any API tokens will be revoked.'
-                  : 'Active sessions will be signed out.'}
-              </p>
-            </>
-          ) : pendingAction === 'change' ? (
-            <>
-              <p>Other active sessions will be signed out.</p>
-              {showRevokeTokens && (
-                <p>{revokeTokens ? 'Existing API tokens will be revoked.' : 'Existing API tokens will stay active.'}</p>
-              )}
-            </>
-          ) : (
-            <p>Signing in with this password will be required to access MinusPod.</p>
-          )}
+          <p>Anyone with network access will have full control of MinusPod, including settings, feeds, and database backups.</p>
+          <p>
+            {showRevokeTokens
+              ? 'Active sessions will be signed out, and any API tokens will be revoked.'
+              : 'Active sessions will be signed out.'}
+          </p>
         </ConfirmModal>
       )}
     </CollapsibleSection>
