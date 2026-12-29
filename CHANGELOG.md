@@ -14,6 +14,7 @@ release notes.
 
 - An episode waiting for approval is no longer published by a recut that MinusPod starts. A SponsorBlock re-check that found a new segment and **Re-render episodes** in the feed settings both recut the episode and marked it approved. Its audio was then served, and `Episode Processed` fired. Both now apply the new cut and leave the episode waiting. A recut that you start still approves the episode. Reported by Punkamonk (#1311).
 - An LLM call that returns nothing at the output limit is now retried with less reasoning, even if the provider reports no reasoning. Some OpenAI-compatible endpoints, including Google's endpoint for Gemini, omit the reasoning counts. The call was then treated as a truncated answer and failed without a retry. A review that failed this way left the detected ad uncut with `Review unavailable: LLM call failed`. Reported by LegoChicken (#1313).
+- Browser and extension password managers no longer fill the saved MinusPod password into API key, secret, and token fields in Settings. They also no longer offer it for the SMTP and gPodder usernames. An autofilled field marked Settings as changed and could overwrite a stored secret on the next save. Removing the password now prompts for confirmation, and an autofilled `Current password` no longer marks Settings as changed. Contributed by mrfootoyou (#1314, #1315).
 
 ## [2.107.3] - 2026-12-29
 
