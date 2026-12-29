@@ -29,6 +29,7 @@ _DNS_MARKERS = ('name or service not known', 'getaddrinfo', 'nameresolutionerror
                 'nodename nor servname', 'temporary failure in name resolution')
 _URL_RE = re.compile(r'https?://[^\s\'")>\]]+', re.IGNORECASE)
 DETAIL_LIMIT = 300
+RELAY_OFFLINE = 'offline'  # X-Culvert marker for a registered source with no live connection
 
 
 def kind_for_status(status) -> str:

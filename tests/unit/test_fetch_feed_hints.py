@@ -169,3 +169,56 @@ def test_a_corrupt_gzip_body_read_via_read1_is_handled_not_raised(url):
     resp.raw.read1.side_effect = DecodeError('bad gzip')
     with patch('rss_parser.safe_get', return_value=resp):
         assert RSSParser().fetch_feed(url) is None
+
+
+def _fetch_with_breaker(url, response):
+    breaker = MagicMock()
+    breaker.check.return_value = 7
+    meta = {}
+    with patch('rss_parser.safe_get', return_value=response), \
+            patch('rss_parser._get_rss_circuit_breaker', return_value=breaker):
+        RSSParser().fetch_feed_conditional('https://relay.example.com/example-podcast', meta=meta)
+    return breaker, meta
+
+
+def test_relay_offline_logs_info_and_spares_the_breaker(caplog):
+    resp = _response(503, {'X-Culvert': 'offline', 'Retry-After': '300'})
+    with caplog.at_level('INFO', logger='rss_parser'):
+        breaker, meta = _fetch_with_breaker('', resp)
+    assert meta['relay'] == 'offline'
+    assert meta['retry_after'] == '300'
+    assert meta['kind'] == kind_for_status(503)
+    assert meta['detail'] == 'The source instance is offline'
+    breaker.record_failure.assert_not_called()
+    breaker.release_probe.assert_called_once_with(7)
+    records = [r for r in caplog.records if r.name == 'rss_parser']
+    assert [r.levelname for r in records] == ['INFO']
+    assert 'offline behind the relay at' in records[0].getMessage()
+    assert 'retry after 300s' in records[0].getMessage()
+
+
+def test_relay_offline_without_retry_after_omits_it(caplog):
+    with caplog.at_level('INFO', logger='rss_parser'):
+        _fetch_with_breaker('', _response(503, {'X-Culvert': 'offline'}))
+    assert 'retry after' not in caplog.text
+
+
+def test_other_relay_marker_warns_with_marker_and_spares_the_breaker(caplog):
+    with caplog.at_level('INFO', logger='rss_parser'):
+        breaker, meta = _fetch_with_breaker('', _response(504, {'X-Culvert': 'timeout'}))
+    assert meta['relay'] == 'timeout'
+    breaker.record_failure.assert_not_called()
+    records = [r for r in caplog.records if r.name == 'rss_parser']
+    assert [r.levelname for r in records] == ['WARNING']
+    assert 'answered 504 (timeout)' in records[0].getMessage()
+
+
+def test_503_without_marker_keeps_warning_and_breaker_failure(caplog):
+    with caplog.at_level('INFO', logger='rss_parser'):
+        breaker, meta = _fetch_with_breaker('', _response(503, {'Retry-After': '300'}))
+    assert 'relay' not in meta
+    assert meta['detail'] == 'HTTP 503'
+    breaker.record_failure.assert_called_once()
+    records = [r for r in caplog.records if r.name == 'rss_parser']
+    assert [r.levelname for r in records] == ['WARNING']
+    assert 'Conditional fetch failed' in records[0].getMessage()

@@ -434,6 +434,28 @@ def _note_exception_meta(exc, meta):
     response = getattr(exc, 'response', None)
     if response is not None:
         meta.update(status=response.status_code, retry_after=response.headers.get('Retry-After'))
+        marker = response.headers.get('X-Culvert')
+        if marker:
+            meta['relay'] = marker
+            if marker == feed_problems.RELAY_OFFLINE:
+                meta['detail'] = 'The source instance is offline'
+
+
+def _log_conditional_failure(url, exc, meta, breaker, probe_token, suffix=''):
+    """Log a failed conditional fetch; a relay-marked answer is the relay speaking, not a host failure."""
+    marker = meta.get('relay')
+    if not marker:
+        logger.warning(f"Conditional fetch failed from {safe_url_for_log(url)}{suffix}: {redact_exc_urls(exc)}")
+        breaker.record_failure(token=probe_token)
+        return
+    # Released, not recorded as success: the relay answered but the host's other feeds may still be failing
+    breaker.release_probe(probe_token)
+    if marker == feed_problems.RELAY_OFFLINE:
+        wait = feed_schedule.retry_after_seconds(meta.get('retry_after'))
+        logger.info("Feed source is offline behind the relay at %s%s",
+                    safe_url_for_log(url), f"; retry after {round(wait)}s" if wait else "")
+    else:
+        logger.warning("Relay at %s answered %s (%s)", safe_url_for_log(url), meta.get('status'), marker)
 
 
 class RSSParser:
@@ -673,9 +695,7 @@ class RSSParser:
                 return None, None, None
             except (SSRFError, requests.RequestException, ResponseDeadlineError) as retry_e:
                 _note_exception_meta(retry_e, meta)
-                logger.warning(
-                    f"Conditional fetch failed from {safe_url_for_log(url)} (retry): {redact_exc_urls(retry_e)}")
-                breaker.record_failure(token=probe_token)
+                _log_conditional_failure(url, retry_e, meta, breaker, probe_token, ' (retry)')
                 return None, None, None
 
         except StallBudgetExceeded as e:
@@ -683,8 +703,7 @@ class RSSParser:
             return None, None, None
         except (requests.RequestException, ResponseDeadlineError) as e:
             _note_exception_meta(e, meta)
-            logger.warning(f"Conditional fetch failed from {safe_url_for_log(url)}: {redact_exc_urls(e)}")
-            breaker.record_failure(token=probe_token)
+            _log_conditional_failure(url, e, meta, breaker, probe_token)
             return None, None, None
 
     def parse_feed(self, feed_content: str, source: str = None) -> dict:

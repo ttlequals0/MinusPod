@@ -683,7 +683,10 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
             return RefreshOutcome(False, 'failed', error='Skipped while the feed host is stalled')
 
         if not feed_content:
-            refresh_logger.info(f"[{slug}] Feed refresh failed; will retry next refresh")
+            if meta.get('relay') == feed_problems.RELAY_OFFLINE:
+                refresh_logger.info(f"[{slug}] Feed source is offline; will retry next refresh")
+            else:
+                refresh_logger.info(f"[{slug}] Feed refresh failed; will retry next refresh")
             fetch_error = feed_problems.fetch_failure_detail(meta)
             if record_failure:
                 _record_refresh_failure(slug, fetch_error, podcast=podcast)
