@@ -11,7 +11,6 @@
 - [Using Claude Code Wrapper (Max Subscription)](#using-claude-code-wrapper-max-subscription)
 - [Using Ollama (Local or Cloud)](#using-ollama-local-or-cloud)
 - [Using OpenRouter](#using-openrouter)
-- [Using MartLLM](#using-martllm)
 - [Using LLMTR](#using-llmtr)
 - [Using System One](#using-system-one)
 - [What is sent to the LLM provider](#what-is-sent-to-the-llm-provider)
@@ -348,38 +347,6 @@ MinusPod adds the `openrouter/free` and `openrouter/auto` aliases to the dropdow
 
 Models can be changed from the Settings UI without a container restart.
 
-## Using MartLLM
-
-[MartLLM](https://martllm.com) is an OpenAI-compatible API that reaches Gemini, DeepSeek, Qwen, Kimi, GLM, and other models with a single API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
-
-### Setup
-
-1. Create an API key at [martllm.com](https://martllm.com).
-2. Add these to your `.env`, then start with `docker-compose.yml` (GPU) or `docker-compose.cpu.yml` (no GPU):
-
-```bash
-LLM_PROVIDER=openai-compatible
-OPENAI_BASE_URL=https://api.martllm.com/v1
-OPENAI_API_KEY=your-martllm-key
-```
-
-Enter the same values under Settings > AI and transcription > LLM provider by choosing OpenAI Compatible. **Test connection** works against `https://api.martllm.com/v1/models`, which requires no key.
-
-### Model Selection
-
-The model dropdown lists the models that MartLLM currently serves. IDs use the `vendor/model` form, for example:
-
-- `google/gemini-3.7-flash`
-- `google/gemini-3-flash`
-- `deepseek/deepseek-v4-flash`
-- `deepseek/deepseek-v4-pro`
-
-The full list with prices is at [martllm.com/models](https://martllm.com/models). Any ID can also be seeded with `OPENAI_MODEL`.
-
-### Pricing
-
-When `OPENAI_BASE_URL` points to `api.martllm.com`, per-token input, output, and cache-read rates come from MartLLM's own `/v1/models` list (OpenRouter's format), with LiteLLM filling gaps. If the list cannot be fetched, LiteLLM pricing is used alone. An operator override still takes precedence; see [LLM Pricing](#llm-pricing).
-
 ## Using LLMTR
 
 [LLMTR](https://llmtr.com) is a prepaid OpenAI-compatible API that reaches Claude, GPT, Gemini, DeepSeek, Qwen, and other models with a single API key. It runs through the `openai-compatible` provider. Configure transcription separately (see [Transcription](transcription.md)).
@@ -552,7 +519,6 @@ Pricing is fetched automatically for the configured provider:
 |----------|--------|--------|
 | Anthropic | [pricepertoken.com](https://pricepertoken.com) | HTML scrape |
 | OpenRouter | OpenRouter API (`/api/v1/models`) | JSON API |
-| MartLLM (`api.martllm.com`) | MartLLM API (`/v1/models`) | JSON API |
 | LLMTR (`llmtr.com`) | LLMTR API (`/v1/models`) | JSON API |
 | OpenAI, Groq, Mistral, DeepSeek, xAI, Together, Fireworks, Perplexity, Google | [pricepertoken.com](https://pricepertoken.com) | HTML scrape |
 | Ollama / localhost | N/A | Always $0 |

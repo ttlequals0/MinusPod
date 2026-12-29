@@ -271,12 +271,6 @@ class TestGetPricingSources:
         chain = get_pricing_sources('openai-compatible', 'https://api.openai.com/v1')
         assert [s['type'] for s in chain] == ['pricepertoken', 'litellm']
 
-    def test_martllm_domain_chain_uses_its_model_list_then_litellm(self):
-        from config import get_pricing_sources
-        chain = get_pricing_sources('openai-compatible', 'https://api.martllm.com/v1')
-        assert [s['type'] for s in chain] == ['openrouter_api', 'litellm']
-        assert chain[0]['url'] == 'https://api.martllm.com/v1/models'
-
     def test_llmtr_domain_chain_uses_its_model_list_then_litellm(self):
         from config import get_pricing_sources
         chain = get_pricing_sources('openai-compatible', 'https://llmtr.com/v1')
@@ -412,17 +406,6 @@ class TestFetchPricingChain:
                 {'type': 'litellm'},
             ])
         assert {m['match_key'] for m in merged} == {'b'}
-
-    def test_failing_martllm_list_fetch_still_yields_litellm_rows(self):
-        from config import get_pricing_sources
-        from pricing_fetcher import fetch_pricing_chain
-        chain = get_pricing_sources('openai-compatible', 'https://api.martllm.com/v1')
-        with patch('pricing_fetcher.safe_get', side_effect=OSError('connection refused')) as get, \
-             patch('pricing_fetcher.fetch_litellm_pricing',
-                   return_value=[self._row('b', 2.0, 2.0)]):
-            merged = fetch_pricing_chain(chain)
-        assert get.call_args.args[0] == 'https://api.martllm.com/v1/models'
-        assert [(m['match_key'], m['_source']) for m in merged] == [('b', 'litellm')]
 
 
 class TestPricePerTokenScraper:
@@ -610,9 +593,9 @@ class TestOpenRouterFetcher:
             mock_get.return_value = mock_resp
 
             results = _fetch_single_source(
-                {'type': 'openrouter_api', 'url': 'https://api.martllm.com/v1/models'})
+                {'type': 'openrouter_api', 'url': 'https://llmtr.com/v1/models'})
 
-        assert mock_get.call_args.args[0] == 'https://api.martllm.com/v1/models'
+        assert mock_get.call_args.args[0] == 'https://llmtr.com/v1/models'
         assert len(results) == 1
         assert results[0]['raw_model_id'] == 'deepseek/deepseek-v4-flash'
         assert results[0]['input_cost_per_mtok'] == 0.1

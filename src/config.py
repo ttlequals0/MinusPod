@@ -2308,7 +2308,6 @@ PROVIDER_PRICING_SLUGS = {
 # per-token pricing (pricing.prompt, pricing.completion, pricing.input_cache_read).
 # Fetched with the OpenRouter parser from the given URL.
 OPENROUTER_FORMAT_PRICING_URLS = {
-    'api.martllm.com': 'https://api.martllm.com/v1/models',
     'llmtr.com': 'https://llmtr.com/v1/models',
 }
 
