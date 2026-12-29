@@ -220,27 +220,16 @@ function SecuritySection({
   };
 
   const submitPassword = async () => {
-    setPasswordError(null);
-    setPasswordSuccess(null);
     setIsChangingPassword(true);
     try {
       if (removingPassword) {
         await removePassword(currentPassword);
         setPasswordSuccess('Password protection removed.');
       } else {
-        await setPassword(
-          newPassword,
-          currentPassword,
-          isPasswordSet ? revokeTokens : undefined,
-          needsToken ? setupToken.trim() : undefined,
-        );
-        setPasswordSuccess(
-          isPasswordSet
-            ? 'Password changed.'
-            : needsToken && setupTokenSource !== 'generated'
-            ? <>Password set. <SetupTokenCleanup logLocation={setupLogLocation} /></>
-            : 'Password set.',
-        );
+        await setPassword(newPassword, currentPassword, isPasswordSet ? revokeTokens : undefined, needsToken ? setupToken.trim() : undefined);
+        setPasswordSuccess(isPasswordSet ? 'Password changed.'
+          : needsToken && setupTokenSource !== 'generated' ? <>Password set. <SetupTokenCleanup logLocation={setupLogLocation} /></>
+          : 'Password set.');
       }
       await refreshStatus();
       queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY });
@@ -250,13 +239,11 @@ function SecuritySection({
       setConfirmPassword('');
       setSetupToken('');
     } catch (error) {
-      setPasswordError(
-        removingPassword
-          ? getErrorMessage(error, 'Could not remove password.')
-          : needsToken
-          ? setupErrorMessage(error)
-          : getErrorMessage(error, 'Could not update password.'),
-      );
+      let message: string;
+      if (removingPassword) message = getErrorMessage(error, 'Could not remove password.');
+      else if (needsToken) message = setupErrorMessage(error);
+      else message = getErrorMessage(error, 'Could not update password.');
+      setPasswordError(message);
     } finally {
       setIsChangingPassword(false);
       setConfirmingRemove(false);
@@ -348,7 +335,7 @@ function SecuritySection({
           {showRevokeTokens && (
             <div>
               <Checkbox
-                checked={removingPassword ? true : revokeTokens}
+                checked={removingPassword || revokeTokens}
                 onChange={setRevokeTokens}
                 disabled={isChangingPassword || removingPassword}
                 label="Also revoke API tokens"

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 import { ApiError, getErrorMessage } from '../../api/client';
 import NumberInput, { parseInteger } from '../../components/NumberInput';
 import { inputBase, labelBase } from '../../components/fieldStyles';
@@ -37,32 +37,22 @@ interface TextFieldProps {
 }
 
 export function TextField({ id, label, value, onChange, type = 'text', ignorePasswordManagers = false, placeholder, className = '', error, children }: TextFieldProps) {
+  const shared = {
+    id,
+    placeholder,
+    className: `${inputBase} w-full ${className}`,
+    value,
+    'aria-invalid': !!error,
+    'aria-describedby': error ? `${id}-error` : undefined,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value),
+  };
   return (
     <div>
       <label htmlFor={id} className={labelBase}>{label}</label>
       {type === 'password' ? (
-        <SecretInput
-          id={id}
-          placeholder={placeholder}
-          className={`${inputBase} w-full ${className}`}
-          value={value}
-          aria-invalid={!!error}
-          aria-describedby={error ? `${id}-error` : undefined}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <SecretInput {...shared} />
       ) : (
-        <input
-          id={id}
-          type={type}
-          autoComplete="off"
-          {...(ignorePasswordManagers ? NO_AUTOFILL_PROPS : {})}
-          placeholder={placeholder}
-          className={`${inputBase} w-full ${className}`}
-          value={value}
-          aria-invalid={!!error}
-          aria-describedby={error ? `${id}-error` : undefined}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <input {...shared} type={type} autoComplete="off" {...(ignorePasswordManagers ? NO_AUTOFILL_PROPS : {})} />
       )}
       {error && <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
       {children}

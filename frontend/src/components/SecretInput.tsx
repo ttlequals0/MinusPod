@@ -1,6 +1,9 @@
 import type { ComponentPropsWithRef } from 'react';
 
-export const PASSWORD_MANAGER_IGNORE = {
+export const NO_AUTOFILL_PROPS = {
+  spellCheck: false,
+  autoCorrect: 'off',
+  autoCapitalize: 'off',
   'data-1p-ignore': '',
   'data-bwignore': 'true',
   'data-lpignore': 'true',
@@ -8,14 +11,7 @@ export const PASSWORD_MANAGER_IGNORE = {
   'data-protonpass-ignore': 'true',
 } as const;
 
-export const NO_AUTOFILL_PROPS = {
-  spellCheck: false,
-  autoCorrect: 'off',
-  autoCapitalize: 'off',
-  ...PASSWORD_MANAGER_IGNORE,
-} as const;
-
-export function supportsTextSecurity(): boolean {
+function supportsTextSecurity(): boolean {
   return (
     typeof CSS !== 'undefined' &&
     typeof CSS.supports === 'function' &&
