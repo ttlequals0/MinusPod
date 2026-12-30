@@ -19,16 +19,16 @@ function supportsTextSecurity(): boolean {
   );
 }
 
-export type SecretInputProps = Omit<ComponentPropsWithRef<'input'>, 'type' | 'autoComplete'> & {
+export type SecretInputProps = Omit<ComponentPropsWithRef<'input'>, 'type'> & {
   revealed?: boolean;
 };
 
 /** Masked secret input that password managers skip; falls back to type="password" without CSS text-security. */
-function SecretInput({ revealed = false, className, ...rest }: SecretInputProps) {
+function SecretInput({ revealed = false, className, autoComplete: given, ...rest }: SecretInputProps) {
   const useTextSecurity = supportsTextSecurity();
   const masked = !revealed;
   const type = masked && !useTextSecurity ? 'password' : 'text';
-  const autoComplete = type === 'password' ? 'new-password' : 'off';
+  const autoComplete = given ?? (type === 'password' ? 'new-password' : 'off');
   const classes = [masked && useTextSecurity ? 'secret-masked' : '', className].filter(Boolean).join(' ') || undefined;
 
   return (

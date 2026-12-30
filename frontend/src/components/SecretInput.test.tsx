@@ -37,4 +37,13 @@ describe('SecretInput', () => {
     expect(input.getAttribute('data-form-type')).toBe('other');
     expect(input.getAttribute('data-protonpass-ignore')).toBe('true');
   });
+
+  it.each([
+    { name: 'text', css: supported },
+    { name: 'password fallback', css: unsupported },
+  ])('uses a given autoComplete ($name)', ({ css }) => {
+    vi.stubGlobal('CSS', css);
+    render(<SecretInput aria-label="Code" autoComplete="one-time-code" />);
+    expect(screen.getByLabelText('Code').getAttribute('autocomplete')).toBe('one-time-code');
+  });
 });

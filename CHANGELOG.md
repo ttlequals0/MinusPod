@@ -22,6 +22,7 @@ release notes.
 ### Fixed
 
 - A remote transcription server that returns word timestamps without segments now works. MinusPod builds the segments from the words and splits them at sentence ends, pauses, and a length limit. Suggested by satchafunkilus (#1320).
+- On the first-run setup page, browsers no longer save the setup token as the username, so Chrome fills the sign-in page from a saved password. The dialog that removes the password now says that an install that requires a password remains locked until a new one is set. Reported by Punkamonk (#1325).
 
 ## [2.107.4] - 2026-12-29
 

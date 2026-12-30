@@ -209,6 +209,7 @@ describe('SecuritySection password form', () => {
     expect(await screen.findByRole('dialog')).toBeDefined();
     expect(screen.getByText('Remove password?')).toBeDefined();
     expect(screen.getByText('Active sessions will be signed out.')).toBeDefined();
+    expect(screen.getByText('If this install requires a password, MinusPod remains locked until a new one is set.')).toBeDefined();
     expect(mockRemovePassword).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
