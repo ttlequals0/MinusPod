@@ -43,17 +43,18 @@ function capRow(cap, relay) {
 function problems(day) {
   const p = day.problems;
   const items = [
-    [p.workerExceptions, 'exceptions'], [p.workerResourceLimitErrors, 'resource-limit errors'],
-    [p.cpuLimitErrors, 'CPU-limit errors'], [p.memoryLimitErrors, 'memory-limit errors'],
+    [p.workerExceptions, 'exception', 'exceptions'], [p.workerResourceLimitErrors, 'resource-limit error', 'resource-limit errors'],
+    [p.cpuLimitErrors, 'CPU-limit error', 'CPU-limit errors'], [p.memoryLimitErrors, 'memory-limit error', 'memory-limit errors'],
   ].filter(([count]) => count > 0);
   if (!items.length) return h('span', { class: 'muted', text: 'None' });
-  return h('span', { class: 'badge-row' }, items.map(([count, text]) => badge(`${num(count)} ${text}`, 'danger')));
+  return h('span', { class: 'badge-row' }, items.map(([count, one, many]) => badge(`${num(count)} ${count === 1 ? one : many}`, 'danger')));
 }
 
 // "18,000 (18%)": the percent turns into a warning or danger badge at the warn level and at the cap.
 function capCell(text, pct) {
   const tone = level(pct);
-  return h('span', { class: 'cap-cell' }, `${text} (`, tone === 'ok' ? percent(pct) : badge(percent(pct), tone === 'high' ? 'danger' : 'warning'), ')');
+  if (tone === 'ok') return h('span', { class: 'cap-cell' }, `${text} (${percent(pct)})`);
+  return h('span', { class: 'cap-cell' }, `${text} `, badge(percent(pct), tone === 'high' ? 'danger' : 'warning'));
 }
 
 function memoryCell(day, limit) {

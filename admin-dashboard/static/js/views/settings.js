@@ -238,7 +238,7 @@ function cloudflareCard(state, reload, registerDirty) {
     results.replaceChildren(h('p', { class: 'muted small', role: 'status', text: 'Testing connection...' }));
     try {
       const r = await whileBusy(busyControls(), () => testSettings('cloudflare'));
-      results.replaceChildren(testRow('Cloudflare check', r, r.ok ? 'Connected' : describeProbeError(r.error)));
+      results.replaceChildren(testRow('Cloudflare check', r, r.ok ? 'Connected' : r.error === 'no_token' ? 'No API token saved' : describeProbeError(r.error)));
     } catch (err) {
       results.replaceChildren(errorPanel(err, 'the connection test', runTest));
     }
