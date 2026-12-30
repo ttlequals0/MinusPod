@@ -22,7 +22,7 @@ const PROBE_ERRORS = {
   cloudflare_auth: 'Cloudflare refused the token. It needs the Account Analytics: Read permission.',
   cloudflare_account: 'Cloudflare returned no data for this account. Check the account ID.',
   cloudflare_rate_limited: 'Cloudflare is limiting requests. Try again in a minute.',
-  cloudflare_error: 'Cloudflare could not run the test query',
+  cloudflare_error: 'Cloudflare could not run the test query.',
 };
 
 function describeProbeError(code) {
@@ -246,7 +246,7 @@ function cloudflareCard(state, reload, registerDirty) {
 
   const stateLine = (label, set, fromEnv, envVar) => (fromEnv
     ? h('p', { class: 'hint', text: `${label} set by the environment (${envVar}). Change it in the deployment.` })
-    : h('p', { class: 'row-line' }, badge(set ? `${label} saved` : `No ${label.toLowerCase()}`, set ? 'success' : 'warning')));
+    : h('p', { class: 'row-line' }, badge(set ? `${label} saved` : `No ${label}`, set ? 'success' : 'warning')));
 
   return h('form', { class: 'card', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
@@ -278,7 +278,7 @@ function cloudflareCard(state, reload, registerDirty) {
     }
   } },
   brandTitle(name, 'h2', { class: 'card-title' }),
-  h('p', { class: 'muted small', text: 'Shows Workers, Durable Object and D1 use on the Culvert page. The token needs the Account Analytics: Read permission only.' }),
+  h('p', { class: 'muted small', text: 'Shows Workers, Durable Object, and D1 usage on the Culvert page. The token needs only the Account Analytics: Read permission.' }),
   stateLine('Account ID', state.accountIdSet, state.accountIdFromEnv, 'CLOUDFLARE_ACCOUNT_ID'),
   field('cloudflare-account', 'Account ID', account),
   stateLine('API token', state.tokenSet, state.tokenFromEnv, 'CLOUDFLARE_API_TOKEN'),

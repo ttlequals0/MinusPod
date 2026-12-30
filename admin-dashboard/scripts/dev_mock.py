@@ -104,7 +104,7 @@ SCOPES = {
 
 
 def metrics():
-    caps = [("worker_requests", 42100, 100000, 42.1), ("durable_object_requests", 71300, 100000, 71.3), ("durable_object_duration", 11200, 13000, 86.2), ("d1_writes", 93500, 100000, 93.5)]
+    caps = [("worker_requests", 42100, 100000, 42.1), ("durable_object_requests", 71300, 100000, 71.3), ("durable_object_duration", 3100, 13000, 23.8), ("d1_writes", 93500, 100000, 93.5)]
     return {"day": "2026-12-20", "requests": 42100, "bytes": 53 * 1024**3 + 400 * 1024**2, "activeSeconds": 640000, "estimated": True, "lagSeconds": 300,
             "caps": [{"cap": c, "used": u, "limit": limit, "percent": p} for c, u, limit, p in caps], "instances": INSTANCES}
 
@@ -115,18 +115,19 @@ def cloudflare_usage():
     dates = server.cloudflare_window(today)
     p, i, w, d = [], [], [], []
     for n, date in enumerate(dates):
-        # Day 3 passes 60 percent of the duration cap; day 5 has CPU-limit errors.
+        # Day 3 passes 60 percent of the duration cap; day 5 has CPU-limit errors, day 3 resource-limit errors, day 2 passes 128 MB.
         active_s = [3200, 4100, 5200, 9000, 4800, 5100, 3900][n] * 8 + n * 111
         for script, ns in MOCK_NAMESPACES.items():
             share = 0.8 if script == "example-worker" else 0.2
             row = {"dimensions": {"date": date, "namespaceId": ns},
-                   "sum": {"activeTime": int(active_s * share * 1e6), "cpuTime": 80_000_000, "exceededCpuErrors": 3 if n == 5 and share == 0.8 else 0, "exceededMemoryErrors": 0},
-                   "max": {"memoryUsageBytes": (70 + n * 4) * 1024 * 1024}}
+                   "sum": {"activeTime": int(active_s * share * 1e6), "exceededCpuErrors": 3 if n == 5 and share == 0.8 else 0, "exceededMemoryErrors": 1 if n == 2 and share == 0.8 else 0},
+                   "max": {"memoryUsageBytes": {2: 140, 5: 118}.get(n, 70 + n * 4) * 1024 * 1024}}
             p.append(row)
             for kind, count in (("http", 3000 + n * 400), ("alarm", 40 + n), ("hibernation", 900 + n * 70)):
-                i.append({"dimensions": {"date": date, "namespaceId": ns, "scriptName": script, "type": kind, "status": "success"}, "sum": {"requests": int(count * share), "errors": 0}})
-            w.append({"dimensions": {"date": date, "scriptName": script, "status": "success"}, "sum": {"requests": int((9000 + n * 1500) * share), "errors": 0}})
-        w.append({"dimensions": {"date": date, "scriptName": "example-worker", "status": "scriptThrewException"}, "sum": {"requests": 2 if n == 5 else 0, "errors": 0}})
+                i.append({"dimensions": {"date": date, "namespaceId": ns, "scriptName": script, "type": kind}, "sum": {"requests": int(count * share)}})
+            w.append({"dimensions": {"date": date, "scriptName": script, "status": "success"}, "sum": {"requests": int((9000 + n * 1500) * share)}})
+        w.append({"dimensions": {"date": date, "scriptName": "example-worker", "status": "scriptThrewException"}, "sum": {"requests": 2 if n == 5 else 0}})
+        w.append({"dimensions": {"date": date, "scriptName": "example-worker", "status": "exceededResources"}, "sum": {"requests": 4 if n == 3 else 0}})
         d.append({"dimensions": {"date": date}, "sum": {"rowsRead": 1_200_000 + n * 250_000, "rowsWritten": 20_000 + n * 3_000}})
     result = server.normalize_usage({"p": p, "i": i, "w": w, "d": d}, today)
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -240,19 +241,9 @@ def emptied(service, path, data):
 
 
 def update_cloudflare(body):
-    """Mirror SettingsStore.cloudflare_update: same validation and error codes."""
-    if not isinstance(body, dict) or not body or set(body) - {"accountId", "token"}:
-        raise server.DashboardError(422, "invalid_body", "Send a JSON object with accountId or token.")
-    for key in body:
-        if CLOUDFLARE[f"{key}FromEnv"]:
-            raise server.DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
-    for key, check, code in (("accountId", server.validate_account_id, "invalid_account_id"), ("token", server.validate_token, "invalid_token")):
-        if body.get(key) is not None:
-            try:
-                check(body[key])
-            except ValueError as exc:
-                raise server.DashboardError(422, code, str(exc)) from None
-    for key in body:
+    """Mirror SettingsStore.cloudflare_update through the shared validator."""
+    env = [key for key in ("accountId", "token") if CLOUDFLARE[f"{key}FromEnv"]]
+    for key in server.cloudflare_changes(body, env):
         CLOUDFLARE[f"{key}Set"] = body[key] is not None
 
 

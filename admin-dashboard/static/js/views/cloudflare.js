@@ -4,26 +4,33 @@ import {
 } from '../ui.js';
 
 export const WARN_PERCENT = 60;
-export const FULL_PERCENT = 100;
+const FULL_PERCENT = 100;
+const MEMORY_WARN_SHARE = 0.9;
 
 const level = (pct) => (pct >= FULL_PERCENT ? 'high' : pct >= WARN_PERCENT ? 'warn' : 'ok');
 const decimal = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
 const dayLabel = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
+// The warning or danger badge for a cap percent; null below the warn level.
+export function capBadge(pct) {
+  const tone = level(pct);
+  if (tone === 'ok') return null;
+  return tone === 'high' ? badge('Cap reached', 'danger') : badge(`Over ${WARN_PERCENT}%`, 'warning');
+}
+
 function highestLine(cap) {
   const { highest } = cap;
-  if (!highest.date) return h('p', { class: 'muted small', text: 'No use in the last 7 days.' });
-  const tone = level(highest.percent);
+  if (!highest.date) return h('p', { class: 'muted small', text: 'No usage in the last 7 days.' });
   return h('p', { class: 'row-line small tabular' },
     h('span', { class: 'muted', text: `Highest of the last 7 days: ${percent(highest.percent)} on ${dayLabel(highest.date)} (UTC)` }),
-    tone === 'ok' ? null : badge(tone === 'high' ? 'At or over the cap' : 'Over 60%', tone === 'high' ? 'danger' : 'warning'));
+    capBadge(highest.percent));
 }
 
 function capRow(cap, relay) {
   const [label, unit] = capInfo(cap.cap);
   const id = `cf-cap-${cap.cap}`;
   const estimate = cap.cap === 'durable_object_duration' && relay
-    ? h('p', { class: 'muted small tabular', text: `The relay's own estimate for today, from stream time: ${num(relay.used)} GB-seconds (${percent(relay.percent)}).` })
+    ? h('p', { class: 'muted small tabular', text: `Relay estimate for today, from stream time: ${num(relay.used)} GB-seconds (${percent(relay.percent)}).` })
     : null;
   return h('div', { class: 'cap' },
     h('div', { class: 'cap-head' }, h('label', { for: id, text: label }), h('strong', { class: 'tabular', text: percent(cap.today.percent) })),
@@ -34,25 +41,39 @@ function capRow(cap, relay) {
 }
 
 function problems(day) {
-  const { workerExceptions, cpuLimitErrors, memoryLimitErrors } = day.problems;
+  const p = day.problems;
   const items = [
-    [workerExceptions, 'exceptions'], [cpuLimitErrors, 'CPU-limit errors'], [memoryLimitErrors, 'memory-limit errors'],
+    [p.workerExceptions, 'exceptions'], [p.workerResourceLimitErrors, 'resource-limit errors'],
+    [p.cpuLimitErrors, 'CPU-limit errors'], [p.memoryLimitErrors, 'memory-limit errors'],
   ].filter(([count]) => count > 0);
   if (!items.length) return h('span', { class: 'muted', text: 'None' });
   return h('span', { class: 'badge-row' }, items.map(([count, text]) => badge(`${num(count)} ${text}`, 'danger')));
 }
 
+// "18,000 (18%)": the percent turns into a warning or danger badge at the warn level and at the cap.
+function capCell(text, pct) {
+  const tone = level(pct);
+  return h('span', { class: 'cap-cell' }, `${text} (`, tone === 'ok' ? percent(pct) : badge(percent(pct), tone === 'high' ? 'danger' : 'warning'), ')');
+}
+
+function memoryCell(day, limit) {
+  const text = `${decimal(day.peakMemoryMb)} of ${limit} MB`;
+  if (!day.peakMemoryMb) return '-';
+  if (day.peakMemoryMb >= limit) return badge(text, 'danger');
+  return day.peakMemoryMb >= limit * MEMORY_WARN_SHARE ? badge(text, 'warning') : text;
+}
+
 function daysTable(data) {
   const rows = [...data.days].reverse();
   return dataTable([
-    { label: 'Day (UTC)', primary: true, cell: (d) => h('span', { class: 'row-line' }, d.date, d.partial ? badge('Today, partial', 'muted') : null) },
-    { label: 'Durable Object duration', num: true, cell: (d) => `${decimal(d.durableObjects.gbSeconds)} GB-s (${percent(d.percents.durable_object_duration)})` },
-    { label: 'Durable Object requests', num: true, cell: (d) => num(d.durableObjects.requests) },
-    { label: 'Worker requests', num: true, cell: (d) => num(d.workerRequests) },
-    { label: 'D1 rows written', num: true, cell: (d) => num(d.d1.rowsWritten) },
-    { label: 'D1 rows read', num: true, cell: (d) => num(d.d1.rowsRead) },
-    { label: 'Problems', cell: problems },
-    { label: 'Peak memory', num: true, cell: (d) => (d.peakMemoryMb ? `${decimal(d.peakMemoryMb)} / ${data.memoryLimitMb} MB` : '-') },
+    { label: 'Day (UTC)', primary: true, cell: (d) => h('span', { class: 'row-line' }, d.date, d.partial ? badge('Today so far', 'muted') : null) },
+    { label: 'Durable Object duration', num: true, cell: (d) => capCell(`${decimal(d.durableObjects.gbSeconds)} GB-s`, d.percents.durable_object_duration) },
+    { label: 'Durable Object requests', num: true, cell: (d) => capCell(num(d.durableObjects.requests), d.percents.durable_object_requests) },
+    { label: 'Worker requests', num: true, cell: (d) => capCell(num(d.workerRequests), d.percents.worker_requests) },
+    { label: 'D1 rows written', num: true, cell: (d) => capCell(num(d.d1.rowsWritten), d.percents.d1_rows_written) },
+    { label: 'D1 rows read', num: true, cell: (d) => capCell(num(d.d1.rowsRead), d.percents.d1_rows_read) },
+    { label: 'Errors', cell: problems },
+    { label: 'Peak memory', num: true, cell: (d) => memoryCell(d, data.memoryLimitMb) },
   ], rows, { caption: 'Cloudflare usage by day', wrapHead: true });
 }
 
@@ -61,13 +82,13 @@ function scriptsTable(data) {
     { label: 'Worker', primary: true, cell: (s) => s.name },
     { label: 'Worker requests', num: true, cell: (s) => num(s.workerRequests) },
     { label: 'Durable Object duration', num: true, cell: (s) => `${decimal(s.durableObjectGbSeconds)} GB-s` },
-  ], data.scripts, { caption: 'Cloudflare usage by Worker' }) : emptyState('No Worker use in the last 7 days.');
+  ], data.scripts, { caption: 'Cloudflare usage by Worker' }) : emptyState('No Worker usage in the last 7 days.');
 }
 
 export function cloudflareUsage(body) {
   const holder = h('div', { class: 'stack' });
-  const refresh = button('Refresh', { onclick: () => { force = true; run(); } });
   let force = false;
+  const refresh = button('Refresh', { onclick: () => { force = true; run(); } });
   body.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title', text: 'Cloudflare usage' }), refresh), holder);
   const run = loader(holder, 'Cloudflare usage', (signal) => whileBusy(refresh, async () => {
     const fresh = force;
@@ -82,8 +103,8 @@ export function cloudflareUsage(body) {
     const relay = metrics?.caps?.find((c) => c.cap === 'durable_object_duration');
     holder.append(
       h('p', { class: 'muted small', text: `Fetched at ${clock(new Date(usage.fetchedAt))}. Cloudflare figures are cached for up to 5 minutes.` }),
-      callout('Figures are for the whole Cloudflare account, not only this relay. Caps are the Workers Free plan daily limits. Days are UTC.'),
-      card('Daily caps', h('div', { class: 'caps' }, usage.caps.map((cap) => capRow(cap, relay)))),
+      callout('Figures are for the entire Cloudflare account, not only this relay. Caps are the Workers Free plan daily limits. Days are UTC.'),
+      card('Daily caps', h('div', { class: 'caps' }, [...usage.caps].sort((a, b) => b.highest.percent - a.highest.percent).map((cap) => capRow(cap, relay)))),
       card('Last 7 days', daysTable(usage)),
       card('By Worker, last 7 days', scriptsTable(usage)));
   }, { rows: 5 });

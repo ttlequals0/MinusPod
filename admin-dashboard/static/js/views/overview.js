@@ -1,5 +1,5 @@
 import { adsieve, culvert, describeErrorText, getCloudflareUsage } from '../api.js';
-import { FULL_PERCENT, WARN_PERCENT } from './cloudflare.js';
+import { capBadge } from './cloudflare.js';
 import { badge, brandTitle, bytes, button, callout, capInfo, clock, duration, h, icon, loader, num, pageHead, percent, stat, statGrid, SVG_NS } from '../ui.js';
 
 const REFRESH_MS = 60000;
@@ -153,7 +153,7 @@ function adsieveCard(onState) {
 
 // Hidden until Cloudflare is set up, so an operator without it sees no extra card.
 function cloudflareCard(onState) {
-  const { root, body } = serviceCard('Cloudflare', 'Workers Free plan daily caps, whole account');
+  const { root, body } = serviceCard('Cloudflare', 'Workers Free plan daily caps, entire account');
   root.hidden = true;
   let cardState = 'unconfigured';
   const reload = loader(body, 'Cloudflare usage', async (signal) => {
@@ -176,7 +176,7 @@ function cloudflareCard(onState) {
       const top = (pick) => caps.reduce((a, b) => (pick(b) > pick(a) ? b : a));
       const today = top((c) => c.today.percent);
       const week = top((c) => c.highest.percent);
-      const hint = (cap, pct) => h('span', {}, `${capInfo(cap.cap)[0]} `, pct >= FULL_PERCENT ? badge('At the cap', 'danger') : pct >= WARN_PERCENT ? badge('Over 60%', 'warning') : null);
+      const hint = (cap, pct) => h('span', {}, `${capInfo(cap.cap)[0]} `, capBadge(pct));
       lines.push(statGrid([
         stat('Highest cap today', percent(today.today.percent), hint(today, today.today.percent)),
         stat('Highest cap, last 7 days', percent(week.highest.percent), hint(week, week.highest.percent)),

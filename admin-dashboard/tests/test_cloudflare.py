@@ -57,15 +57,15 @@ class FakeOpener:
 def sample_account():
     def p(date, ns, active, cpu=0, mem=0, peak=0):
         return {"dimensions": {"date": date, "namespaceId": ns},
-                "sum": {"activeTime": active, "cpuTime": 1, "exceededCpuErrors": cpu, "exceededMemoryErrors": mem},
+                "sum": {"activeTime": active, "exceededCpuErrors": cpu, "exceededMemoryErrors": mem},
                 "max": {"memoryUsageBytes": peak}}
 
     def i(date, ns, kind, requests, script="example-worker"):
-        return {"dimensions": {"date": date, "namespaceId": ns, "scriptName": script, "type": kind, "status": "success"},
-                "sum": {"requests": requests, "errors": 0}}
+        return {"dimensions": {"date": date, "namespaceId": ns, "scriptName": script, "type": kind},
+                "sum": {"requests": requests}}
 
     def w(date, status, requests, script="example-worker"):
-        return {"dimensions": {"date": date, "scriptName": script, "status": status}, "sum": {"requests": requests, "errors": 0}}
+        return {"dimensions": {"date": date, "scriptName": script, "status": status}, "sum": {"requests": requests}}
 
     return {
         "p": [
@@ -255,7 +255,7 @@ def test_usage_normalization(cf, opener):
     assert r.status == 200
     out = r.json
     assert out["window"] == {"from": "2026-12-23", "to": "2026-12-29"}
-    assert out["today"] == "2026-12-29" and out["fetchedAt"] == "2026-12-29T15:00:00Z"
+    assert out["fetchedAt"] == "2026-12-29T15:00:00Z" and "today" not in out
     assert [d["date"] for d in out["days"]] == DAYS
     assert [d["partial"] for d in out["days"]] == [False] * 6 + [True]
     today = out["days"][-1]
@@ -264,7 +264,7 @@ def test_usage_normalization(cf, opener):
     assert today["durableObjects"]["requestParts"] == {"http": 4094, "alarm": 6, "websocketMessages": 41, "websocketBilled": 3}
     assert today["workerRequests"] == 5015
     assert today["d1"] == {"rowsWritten": 235, "rowsRead": 2_024_584}
-    assert today["problems"] == {"workerExceptions": 5, "cpuLimitErrors": 2, "memoryLimitErrors": 1}
+    assert today["problems"] == {"workerExceptions": 3, "workerResourceLimitErrors": 2, "cpuLimitErrors": 2, "memoryLimitErrors": 1}
     assert today["peakMemoryMb"] == 100.0 and out["memoryLimitMb"] == 128
     assert today["percents"]["d1_rows_read"] == 40.49
     by_name = {s["name"]: s for s in today["scripts"]}
@@ -284,7 +284,7 @@ def test_missing_days_are_zero_filled(cf):
     quiet = usage(cf).json["days"][0]
     assert quiet["date"] == "2026-12-23"
     assert quiet["workerRequests"] == 0 and quiet["scripts"] == [] and quiet["peakMemoryMb"] == 0
-    assert quiet["durableObjects"]["gbSeconds"] == 0 and quiet["problems"] == {"workerExceptions": 0, "cpuLimitErrors": 0, "memoryLimitErrors": 0}
+    assert quiet["durableObjects"]["gbSeconds"] == 0 and quiet["problems"] == {"workerExceptions": 0, "workerResourceLimitErrors": 0, "cpuLimitErrors": 0, "memoryLimitErrors": 0}
     assert set(quiet["percents"]) == {key for key, _ in server.CLOUDFLARE_CAPS}
 
 
@@ -369,7 +369,7 @@ def test_changing_settings_clears_the_cache(make_dashboard, opener, clock):
     assert len(opener.requests) == 2 and opener.requests[1].get_header("Authorization") == "Bearer " + "N" * 40
 
 
-@pytest.mark.parametrize("query", ["?refresh=2", "?refresh=", "?x=1", "?refresh=1&refresh=1", "?refresh=1&x=1"])
+@pytest.mark.parametrize("query", ["?refresh=2", "?refresh=", "?x=1", "?refresh=1&refresh=1", "?refresh=1&x=1", "?refresh=01", "?refresh=true"])
 def test_unexpected_query_is_refused(cf, opener, query):
     assert cf.call("GET", "/api/cloudflare/usage" + query).status == 403
     assert opener.requests == []

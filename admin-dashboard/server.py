@@ -228,6 +228,24 @@ def validate_account_id(value):
     return value
 
 
+def cloudflare_changes(body, env_keys=()):
+    """Validate a Cloudflare settings body; return {key: value or None}. Raises DashboardError."""
+    if not isinstance(body, dict) or not body or set(body) - {"accountId", "token"}:
+        raise DashboardError(422, "invalid_body", "Send a JSON object with accountId or token.")
+    for key in body:
+        if key in env_keys:
+            raise DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
+    changes = {}
+    for key, check, code in (("accountId", validate_account_id, "invalid_account_id"), ("token", validate_token, "invalid_token")):
+        if key not in body:
+            continue
+        try:
+            changes[key] = check(body[key]) if body[key] is not None else None
+        except ValueError as exc:
+            raise DashboardError(422, code, str(exc)) from None
+    return changes
+
+
 @dataclass
 class Config:
     password: str | None
@@ -440,20 +458,7 @@ class SettingsStore:
             raise DashboardError(
                 500, "storage_error", "The settings file is unreadable or corrupt. Fix or remove it, then restart."
             )
-        if not isinstance(body, dict) or not body or set(body) - {"accountId", "token"}:
-            raise DashboardError(422, "invalid_body", "Send a JSON object with accountId or token.")
-        env = self.config.env_cloudflare
-        for key in body:
-            if key in env:
-                raise DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
-        changes = {}
-        for key, check, code in (("accountId", validate_account_id, "invalid_account_id"), ("token", validate_token, "invalid_token")):
-            if key not in body:
-                continue
-            try:
-                changes[key] = check(body[key]) if body[key] is not None else None
-            except ValueError as exc:
-                raise DashboardError(422, code, str(exc)) from None
+        changes = cloudflare_changes(body, self.config.env_cloudflare)
         with self.lock:
             entry = dict(self.data.get("cloudflare") or {})
             for key, value in changes.items():
@@ -740,15 +745,14 @@ def _probe(base_url, token, path, query, timeout, want_version=False, with_token
 
 
 CLOUDFLARE_USAGE_QUERY = """query($a:String!){viewer{accounts(filter:{accountTag:$a}){
- p:durableObjectsPeriodicGroups(limit:1000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date namespaceId} sum{activeTime cpuTime exceededCpuErrors exceededMemoryErrors} max{memoryUsageBytes}}
- i:durableObjectsInvocationsAdaptiveGroups(limit:5000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date scriptName namespaceId type status} sum{requests errors}}
- w:workersInvocationsAdaptive(limit:5000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date scriptName status} sum{requests errors}}
+ p:durableObjectsPeriodicGroups(limit:1000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date namespaceId} sum{activeTime exceededCpuErrors exceededMemoryErrors} max{memoryUsageBytes}}
+ i:durableObjectsInvocationsAdaptiveGroups(limit:5000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date scriptName namespaceId type} sum{requests}}
+ w:workersInvocationsAdaptive(limit:5000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date scriptName status} sum{requests}}
  d:d1AnalyticsAdaptiveGroups(limit:1000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date} sum{rowsRead rowsWritten}}
 }}}"""
 CLOUDFLARE_PING_QUERY = "query($a:String!){viewer{accounts(filter:{accountTag:$a}){accountTag}}}"
 CLOUDFLARE_AUTH_HINTS = ("authentication", "authoriz", "authz", "permission", "does not have access", "not have access")
 OTHER_SCRIPT = "other"
-WORKER_PROBLEM_STATUSES = ("scriptThrewException", "exceededResources")
 
 
 def _count(value):
@@ -780,12 +784,16 @@ def _percent(value, limit):
     return round(value / limit * 100, 2)
 
 
+def _gb(us):
+    return us / 1e6 * DO_BILLED_GB
+
+
 def normalize_usage(account, today):
     """Turn one account's GraphQL answer into per-day figures, per-script breakdowns and cap percents."""
     dates = cloudflare_window(today)
     days = {
-        d: {"us": 0, "http": 0, "alarm": 0, "ws": 0, "worker": 0, "read": 0, "written": 0, "exc": 0, "cpu": 0, "mem": 0, "peak": 0,
-            "scripts": {}}
+        d: {"us": 0, "http": 0, "alarm": 0, "ws": 0, "worker": 0, "read": 0, "written": 0, "exc": 0, "res": 0, "cpu": 0, "mem": 0,
+            "peak": 0, "scripts": {}}
         for d in dates
     }
 
@@ -828,8 +836,10 @@ def normalize_usage(account, today):
         requests = _count(total.get("requests"))
         day["worker"] += requests
         script_row(day, dims.get("scriptName"))["workerRequests"] += requests
-        if dims.get("status") in WORKER_PROBLEM_STATUSES:
+        if dims.get("status") == "scriptThrewException":
             day["exc"] += requests
+        elif dims.get("status") == "exceededResources":
+            day["res"] += requests
     for row in _rows(account, "d"):
         dims, total, _ = _row(row)
         day = days.get(dims.get("date"))
@@ -837,23 +847,22 @@ def normalize_usage(account, today):
             day["read"] += _count(total.get("rowsRead"))
             day["written"] += _count(total.get("rowsWritten"))
 
-    out_days, window_scripts = [], {}
+    out_days, window_scripts, values_by_date = [], {}, {}
     for date in dates:
         day = days[date]
-        gb = day["us"] / 1e6 * DO_BILLED_GB
+        gb = _gb(day["us"])
         ws_billed = math.ceil(day["ws"] / DO_WEBSOCKET_RATIO)
         do_requests = day["http"] + day["alarm"] + ws_billed
-        values = {
+        values_by_date[date] = values = {
             "worker_requests": day["worker"], "durable_object_requests": do_requests, "durable_object_duration": gb,
             "d1_rows_written": day["written"], "d1_rows_read": day["read"],
         }
         scripts = []
         for name, item in sorted(day["scripts"].items()):
-            script_gb = item["us"] / 1e6 * DO_BILLED_GB
-            scripts.append({"name": name, "workerRequests": item["workerRequests"], "durableObjectGbSeconds": round(script_gb, 3)})
-            acc = window_scripts.setdefault(name, {"workerRequests": 0, "gb": 0.0})
+            scripts.append({"name": name, "workerRequests": item["workerRequests"], "durableObjectGbSeconds": round(_gb(item["us"]), 3)})
+            acc = window_scripts.setdefault(name, {"workerRequests": 0, "us": 0})
             acc["workerRequests"] += item["workerRequests"]
-            acc["gb"] += script_gb
+            acc["us"] += item["us"]
         out_days.append({
             "date": date,
             "partial": date == today.isoformat(),
@@ -864,24 +873,26 @@ def normalize_usage(account, today):
                 "requestParts": {"http": day["http"], "alarm": day["alarm"], "websocketMessages": day["ws"], "websocketBilled": ws_billed},
             },
             "d1": {"rowsWritten": day["written"], "rowsRead": day["read"]},
-            "problems": {"workerExceptions": day["exc"], "cpuLimitErrors": day["cpu"], "memoryLimitErrors": day["mem"]},
+            "problems": {
+                "workerExceptions": day["exc"], "workerResourceLimitErrors": day["res"],
+                "cpuLimitErrors": day["cpu"], "memoryLimitErrors": day["mem"],
+            },
             "peakMemoryMb": round(day["peak"] / (1024 * 1024), 1),
             "percents": {key: _percent(values[key], limit) for key, limit in CLOUDFLARE_CAPS},
             "scripts": scripts,
         })
-        day["values"] = values
     caps = []
     for key, limit in CLOUDFLARE_CAPS:
-        best = max(dates, key=lambda d: (days[d]["values"][key], d))
-        top = days[best]["values"][key]
-        today_value = days[today.isoformat()]["values"][key]
+        best = max(dates, key=lambda d: (values_by_date[d][key], d))
+        top = values_by_date[best][key]
+        today_value = values_by_date[today.isoformat()][key]
         caps.append({
             "cap": key, "limit": limit,
             "today": {"used": round(today_value, 3), "percent": _percent(today_value, limit)},
             "highest": {"date": best if top > 0 else None, "used": round(top, 3), "percent": _percent(top, limit)},
         })
     scripts = [
-        {"name": name, "workerRequests": acc["workerRequests"], "durableObjectGbSeconds": round(acc["gb"], 3)}
+        {"name": name, "workerRequests": acc["workerRequests"], "durableObjectGbSeconds": round(_gb(acc["us"]), 3)}
         for name, acc in sorted(window_scripts.items(), key=lambda kv: (-kv[1]["workerRequests"], kv[0]))
     ]
     return {"window": {"from": dates[0], "to": dates[-1]}, "memoryLimitMb": DO_MEMORY_LIMIT_MB, "caps": caps, "days": out_days, "scripts": scripts}
@@ -904,13 +915,13 @@ def cloudflare_graphql(token, query, account_id, timeout):
     if status == 429:
         raise DashboardError(502, "cloudflare_rate_limited", "Cloudflare is limiting requests. Try again in a minute.")
     if not 200 <= status < 300:
-        raise DashboardError(502, "cloudflare_error", f"Cloudflare answered with HTTP {status}.")
+        raise DashboardError(502, "cloudflare_error", f"Cloudflare returned HTTP {status}.")
     try:
         payload = json.loads(data)
     except ValueError:
         payload = None
     if not isinstance(payload, dict):
-        raise DashboardError(502, "bad_upstream_response", "Cloudflare did not answer with JSON.")
+        raise DashboardError(502, "bad_upstream_response", "Cloudflare did not return JSON.")
     errors = payload.get("errors")
     if errors:
         text = " ".join(str(e.get("message", "")) if isinstance(e, dict) else str(e) for e in errors).lower()
@@ -946,11 +957,11 @@ class CloudflareUsage:
             hit = self.cache.get(account_id)
         if hit and not refresh and now - hit[0] < CLOUDFLARE_CACHE_SECONDS:
             return hit[1]
-        today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
+        moment = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+        today = moment.date()
         query = cloudflare_usage_query(cloudflare_window(today))
         result = normalize_usage(cloudflare_graphql(token, query, account_id, timeout), today)
-        result["fetchedAt"] = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        result["today"] = today.isoformat()
+        result["fetchedAt"] = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
         with self.lock:
             self.cache[account_id] = (now, result)
         return result
@@ -1313,7 +1324,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _cloudflare_usage(self, raw_query):
         pairs = urllib.parse.parse_qsl(clean_query(raw_query, ("refresh",)))
-        if any(v != "1" for _, v in pairs):
+        if pairs not in ([], [("refresh", "1")]):
             raise DashboardError(403, "not_allowed", "That query parameter is not allowed.")
         account_id, token = self.server.settings.cloudflare_effective()
         if not account_id or not token:
