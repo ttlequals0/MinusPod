@@ -641,7 +641,7 @@ def get_episode_run_log(slug, episode_id, run_number):
         try:
             history_id = int(history_id_arg)
         except (ValueError, TypeError):
-            history_id = -1  # invalid value; see below
+            return error_response('history_id must be a positive integer', 400)
         if history_id <= 0:
             return error_response('history_id must be a positive integer', 400)
 
