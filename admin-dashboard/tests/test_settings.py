@@ -8,7 +8,8 @@ from conftest import TOKEN
 
 def test_defaults_and_round_trip(dash):
     empty = {"url": None, "tokenSet": False, "urlFromEnv": False, "tokenFromEnv": False}
-    assert dash.call("GET", "/api/settings").json == {"services": {"culvert": empty, "adsieve": empty}}
+    cf_empty = {"accountIdSet": False, "tokenSet": False, "accountIdFromEnv": False, "tokenFromEnv": False}
+    assert dash.call("GET", "/api/settings").json == {"services": {"culvert": empty, "adsieve": empty}, "cloudflare": cf_empty}
     r = dash.call("PUT", "/api/settings/adsieve", {"url": "https://sieve.example.com/", "token": TOKEN})
     assert r.json == {**empty, "url": "https://sieve.example.com", "tokenSet": True, "tokenCleared": False}
     assert dash.call("GET", "/api/settings").json["services"]["adsieve"]["url"] == "https://sieve.example.com"

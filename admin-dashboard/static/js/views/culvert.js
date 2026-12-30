@@ -1,4 +1,5 @@
 import { culvert } from '../api.js';
+import { cloudflareUsage } from './cloudflare.js';
 import { currentState, navigate, replaceState } from '../router.js';
 import {
   badge, button, bytes, callout, capInfo, card, clear, clearFieldError, confirmDialog, dataTable, duration, emptyState, errorLine, facts, field,
@@ -6,14 +7,14 @@ import {
 } from '../ui.js';
 
 const TABS = [
-  ['/culvert/usage', 'Usage'], ['/culvert/health', 'Health'], ['/culvert/instance', 'Instance'],
+  ['/culvert/usage', 'Usage'], ['/culvert/cloudflare', 'Cloudflare usage'], ['/culvert/health', 'Health'], ['/culvert/instance', 'Instance'],
   ['/culvert/bans', 'Bans'], ['/culvert/limits', 'Limits'],
 ];
 
 export function mountCulvert(root, ctx) {
   tabbedPage(root, {
     title: 'Culvert', label: 'Culvert sections', items: TABS,
-    views: { '/culvert/usage': usage, '/culvert/health': health, '/culvert/instance': instance, '/culvert/bans': bans, '/culvert/limits': limits },
+    views: { '/culvert/usage': usage, '/culvert/cloudflare': cloudflareUsage, '/culvert/health': health, '/culvert/instance': instance, '/culvert/bans': bans, '/culvert/limits': limits },
   }, ctx);
 }
 

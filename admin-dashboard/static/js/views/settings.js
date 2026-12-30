@@ -18,6 +18,11 @@ const PROBE_ERRORS = {
   upstream_timeout: 'Timed out waiting for the server',
   response_too_large: 'Response was too large',
   bad_upstream_response: 'Server returned an invalid response',
+  no_account_id: 'No account ID saved',
+  cloudflare_auth: 'Cloudflare refused the token. It needs the Account Analytics: Read permission.',
+  cloudflare_account: 'Cloudflare returned no data for this account. Check the account ID.',
+  cloudflare_rate_limited: 'Cloudflare is limiting requests. Try again in a minute.',
+  cloudflare_error: 'Cloudflare could not run the test query',
 };
 
 function describeProbeError(code) {
@@ -61,7 +66,19 @@ export function mountSettings(root) {
         if (el.isConnected) reload();
       }
     };
-    services.append(...SERVICES.map((s) => build(s, data)));
+    const buildCloudflare = (fresh) => {
+      const el = cloudflareCard(fresh.cloudflare, () => refreshCloudflare(el), (fn) => dirtyChecks.set('cloudflare', fn));
+      return el;
+    };
+    const refreshCloudflare = async (el) => {
+      try {
+        const fresh = await getSettings();
+        if (el.isConnected) el.replaceWith(buildCloudflare(fresh));
+      } catch {
+        if (el.isConnected) reload();
+      }
+    };
+    services.append(...SERVICES.map((s) => build(s, data)), buildCloudflare(data));
   }, { rows: 4 });
   return () => {
     removeEventListener('beforeunload', onBeforeUnload);
@@ -193,6 +210,81 @@ function serviceCard([id, name, placeholder, urlVar, tokenVar], state, reload, r
   tokenState,
   formError,
   h('div', { class: 'button-row' }, state.urlFromEnv && state.tokenFromEnv ? null : save, test),
+  results);
+}
+
+function cloudflareCard(state, reload, registerDirty) {
+  const name = 'Cloudflare';
+  const account = input({ type: 'text', placeholder: state.accountIdSet ? 'Saved. Enter a new ID to replace it' : '32 lowercase hexadecimal characters', readOnly: state.accountIdFromEnv });
+  const token = input({ type: 'password', autocomplete: 'new-password', placeholder: state.tokenSet ? 'Saved. Paste a new token to replace it' : 'Paste the API token', readOnly: state.tokenFromEnv });
+  const results = h('div', { class: 'stack', 'aria-live': 'polite' });
+  const formError = errorLine();
+  const clearErrors = () => { clearFieldError(account, formError); clearFieldError(token, formError); };
+  account.addEventListener('input', clearErrors);
+  token.addEventListener('input', clearErrors);
+  registerDirty(() => account.value.trim() !== '' || token.value !== '');
+
+  const save = button('Save', { variant: 'primary', type: 'submit' });
+  const test = button('Test connection', { onclick: () => runTest() });
+  const removable = [state.accountIdSet && !state.accountIdFromEnv ? 'accountId' : null, state.tokenSet && !state.tokenFromEnv ? 'token' : null].filter(Boolean);
+  const remove = removable.length ? button('Remove', { variant: 'destructive-outline', onclick: () => confirmDialog({
+    title: 'Remove the Cloudflare settings?', lead: 'The dashboard stops reading Cloudflare usage until you add the account ID and token again.',
+    target: `${name} account ID and API token`, confirmLabel: 'Remove', busyLabel: 'Removing...', tone: 'danger', success: 'Cloudflare settings removed.',
+    run: async () => { await putSettings('cloudflare', Object.fromEntries(removable.map((key) => [key, null]))); reload(); },
+  }) }) : null;
+  const busyControls = () => [account, token, remove, test, state.accountIdFromEnv && state.tokenFromEnv ? null : save].filter(Boolean);
+
+  async function runTest() {
+    results.replaceChildren(h('p', { class: 'muted small', role: 'status', text: 'Testing connection...' }));
+    try {
+      const r = await whileBusy(busyControls(), () => testSettings('cloudflare'));
+      results.replaceChildren(testRow('Cloudflare check', r, r.ok ? 'Connected' : describeProbeError(r.error)));
+    } catch (err) {
+      results.replaceChildren(errorPanel(err, 'the connection test', runTest));
+    }
+  }
+
+  const stateLine = (label, set, fromEnv, envVar) => (fromEnv
+    ? h('p', { class: 'hint', text: `${label} set by the environment (${envVar}). Change it in the deployment.` })
+    : h('p', { class: 'row-line' }, badge(set ? `${label} saved` : `No ${label.toLowerCase()}`, set ? 'success' : 'warning')));
+
+  return h('form', { class: 'card', novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    clearErrors();
+    const change = {};
+    if (!state.accountIdFromEnv && account.value.trim()) change.accountId = account.value.trim();
+    if (!state.tokenFromEnv && token.value) change.token = token.value;
+    if (!Object.keys(change).length) {
+      const target = state.accountIdFromEnv ? token : account;
+      setFieldError(target, formError, 'Nothing to save yet.');
+      target.focus();
+      return;
+    }
+    try {
+      await whileBusy(busyControls(), () => putSettings('cloudflare', change));
+      toast('Cloudflare settings saved.');
+      reload();
+    } catch (err) {
+      if (err.code === 'invalid_account_id') {
+        setFieldError(account, formError, 'Could not save the account ID. Enter exactly 32 lowercase hexadecimal characters.');
+        account.focus();
+      } else if (err.code === 'invalid_token') {
+        setFieldError(token, formError, 'Could not save the token. Paste the full API token, with no spaces.');
+        token.focus();
+      } else {
+        formError.textContent = err.code === 'set_by_environment' ? 'Could not save Cloudflare settings. They are set by the environment.' : err.message || 'Could not save Cloudflare settings.';
+        formError.hidden = false;
+      }
+    }
+  } },
+  brandTitle(name, 'h2', { class: 'card-title' }),
+  h('p', { class: 'muted small', text: 'Shows Workers, Durable Object and D1 use on the Culvert page. The token needs the Account Analytics: Read permission only.' }),
+  stateLine('Account ID', state.accountIdSet, state.accountIdFromEnv, 'CLOUDFLARE_ACCOUNT_ID'),
+  field('cloudflare-account', 'Account ID', account),
+  stateLine('API token', state.tokenSet, state.tokenFromEnv, 'CLOUDFLARE_API_TOKEN'),
+  field('cloudflare-token', 'API token', token),
+  formError,
+  h('div', { class: 'button-row' }, state.accountIdFromEnv && state.tokenFromEnv ? null : save, test, remove),
   results);
 }
 

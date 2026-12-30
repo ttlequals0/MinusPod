@@ -73,6 +73,7 @@ export const getHealth = () => call('GET', '/healthz');
 export const getSettings = () => call('GET', '/api/settings');
 export const putSettings = (service, change) => call('PUT', `/api/settings/${service}`, change);
 export const testSettings = (service) => call('POST', `/api/settings/${service}/test`);
+export const getCloudflareUsage = (refresh, signal) => call('GET', `/api/cloudflare/usage${refresh ? '?refresh=1' : ''}`, undefined, 'cloudflare', signal);
 
 function client(service) {
   const url = (path) => `/api/proxy/${service}${path}`;

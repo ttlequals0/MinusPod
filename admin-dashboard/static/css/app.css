@@ -269,6 +269,7 @@ table.data td.actions .btn { width: 100%; }
   table.data td, table.data th { display: table-cell; padding: 0.75rem 1rem; text-align: left; vertical-align: middle; }
   table.data th { font-size: 0.75rem; line-height: 1rem; font-weight: 500; color: hsl(var(--muted-foreground)); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
   table.data td::before { content: none; }
+  table.data.wrap-head th { white-space: normal; }
   table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
   table.data td.actions { text-align: right; }
   table.data td { white-space: nowrap; }

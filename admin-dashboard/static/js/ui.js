@@ -124,6 +124,8 @@ const CAPS = {
   durable_object_requests: ['Durable Object requests', 'requests'],
   durable_object_duration: ['Durable Object duration', 'GB-seconds'],
   d1_writes: ['D1 writes', 'writes'],
+  d1_rows_written: ['D1 rows written', 'rows'],
+  d1_rows_read: ['D1 rows read', 'rows'],
 };
 // Label and unit for a relay cap key; an unknown key reads as plain words.
 export const capInfo = (key) => CAPS[key] || [sentence(key), 'units'];
@@ -325,8 +327,10 @@ export function emptyState(text, action) {
   return h('div', { class: 'empty' }, h('p', { text }), action || null);
 }
 
+const SERVICE_NAMES = { culvert: 'Culvert', adsieve: 'AdSieve', cloudflare: 'Cloudflare' };
+
 function notConfigured(service) {
-  const name = service === 'culvert' ? 'Culvert' : 'AdSieve';
+  const name = SERVICE_NAMES[service] || 'This service';
   return h('div', { class: 'empty' },
     h('p', { text: `${name} is not set up yet.` }),
     h('a', { class: 'btn btn-primary', href: '#/settings', text: `Set up ${name}` }));
@@ -387,10 +391,10 @@ const tableWatch = new ResizeObserver((entries) => {
   }
 });
 
-export function dataTable(columns, rows, { caption } = {}) {
+export function dataTable(columns, rows, { caption, wrapHead = false } = {}) {
   const head = h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : null, text: c.actions ? '' : c.label })));
   const wrap = h('div', { class: 'table-wrap' },
-    h('table', { class: 'data' }, caption ? h('caption', { class: 'sr-only', text: caption }) : null,
+    h('table', { class: wrapHead ? 'data wrap-head' : 'data' }, caption ? h('caption', { class: 'sr-only', text: caption }) : null,
       h('thead', {}, head), h('tbody', {}, rows.map((row) => dataRow(columns, row)))));
   wrap.dataset.label = caption || 'Table';
   tableWatch.observe(wrap);

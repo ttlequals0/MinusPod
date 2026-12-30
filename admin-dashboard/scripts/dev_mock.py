@@ -6,6 +6,7 @@ Set MOCK_AUTH=1 to require the password "demo".
 Host check, CSRF, settings validation and the route allowlist come from server.py so the mock cannot drift.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import mimetypes
@@ -29,6 +30,8 @@ SETTINGS = {
     "culvert": {"url": "https://relay.example.com", "tokenSet": True, "urlFromEnv": False, "tokenFromEnv": False},
     "adsieve": {"url": "https://adsieve.example.com", "tokenSet": True, "urlFromEnv": True, "tokenFromEnv": True},
 }
+CLOUDFLARE = {"accountIdSet": True, "tokenSet": True, "accountIdFromEnv": False, "tokenFromEnv": False}
+MOCK_NAMESPACES = {"example-worker": "0123456789abcdef0123456789abcdef", "example-relay": "fedcba9876543210fedcba9876543210"}
 
 
 def digest(label):
@@ -104,6 +107,30 @@ def metrics():
     caps = [("worker_requests", 42100, 100000, 42.1), ("durable_object_requests", 71300, 100000, 71.3), ("durable_object_duration", 11200, 13000, 86.2), ("d1_writes", 93500, 100000, 93.5)]
     return {"day": "2026-12-20", "requests": 42100, "bytes": 53 * 1024**3 + 400 * 1024**2, "activeSeconds": 640000, "estimated": True, "lagSeconds": 300,
             "caps": [{"cap": c, "used": u, "limit": limit, "percent": p} for c, u, limit, p in caps], "instances": INSTANCES}
+
+
+def cloudflare_usage():
+    """Build a plausible account answer for the last 7 UTC days and run it through the real normalizer."""
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    dates = server.cloudflare_window(today)
+    p, i, w, d = [], [], [], []
+    for n, date in enumerate(dates):
+        # Day 3 passes 60 percent of the duration cap; day 5 has CPU-limit errors.
+        active_s = [3200, 4100, 5200, 9000, 4800, 5100, 3900][n] * 8 + n * 111
+        for script, ns in MOCK_NAMESPACES.items():
+            share = 0.8 if script == "example-worker" else 0.2
+            row = {"dimensions": {"date": date, "namespaceId": ns},
+                   "sum": {"activeTime": int(active_s * share * 1e6), "cpuTime": 80_000_000, "exceededCpuErrors": 3 if n == 5 and share == 0.8 else 0, "exceededMemoryErrors": 0},
+                   "max": {"memoryUsageBytes": (70 + n * 4) * 1024 * 1024}}
+            p.append(row)
+            for kind, count in (("http", 3000 + n * 400), ("alarm", 40 + n), ("hibernation", 900 + n * 70)):
+                i.append({"dimensions": {"date": date, "namespaceId": ns, "scriptName": script, "type": kind, "status": "success"}, "sum": {"requests": int(count * share), "errors": 0}})
+            w.append({"dimensions": {"date": date, "scriptName": script, "status": "success"}, "sum": {"requests": int((9000 + n * 1500) * share), "errors": 0}})
+        w.append({"dimensions": {"date": date, "scriptName": "example-worker", "status": "scriptThrewException"}, "sum": {"requests": 2 if n == 5 else 0, "errors": 0}})
+        d.append({"dimensions": {"date": date}, "sum": {"rowsRead": 1_200_000 + n * 250_000, "rowsWritten": 20_000 + n * 3_000}})
+    result = server.normalize_usage({"p": p, "i": i, "w": w, "d": d}, today)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return {**result, "today": today.isoformat(), "fetchedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 def respond_culvert(method, path, body):
@@ -212,6 +239,23 @@ def emptied(service, path, data):
     return data
 
 
+def update_cloudflare(body):
+    """Mirror SettingsStore.cloudflare_update: same validation and error codes."""
+    if not isinstance(body, dict) or not body or set(body) - {"accountId", "token"}:
+        raise server.DashboardError(422, "invalid_body", "Send a JSON object with accountId or token.")
+    for key in body:
+        if CLOUDFLARE[f"{key}FromEnv"]:
+            raise server.DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
+    for key, check, code in (("accountId", server.validate_account_id, "invalid_account_id"), ("token", server.validate_token, "invalid_token")):
+        if body.get(key) is not None:
+            try:
+                check(body[key])
+            except ValueError as exc:
+                raise server.DashboardError(422, code, str(exc)) from None
+    for key in body:
+        CLOUDFLARE[f"{key}Set"] = body[key] is not None
+
+
 def update_settings(cur, body):
     """Mirror SettingsStore.update: same validation and error codes; return True when a stored token was cleared."""
     if not isinstance(body, dict) or not body or set(body) - {"url", "token"}:
@@ -318,8 +362,17 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authed():
             raise server.DashboardError(401, "unauthenticated", "Sign in to continue.")
         if path == "/api/settings" and method == "GET":
-            return self.send_json(200, {"services": SETTINGS})
+            return self.send_json(200, {"services": SETTINGS, "cloudflare": CLOUDFLARE})
+        if path == "/api/cloudflare/usage" and method == "GET":
+            return self.cloudflare_usage(self.raw_query())
         m = re.fullmatch(r"/api/settings/([a-z]+)(/test)?", path)
+        if m and m.group(1) == "cloudflare":
+            if m.group(2) and method == "POST":
+                return self.send_json(200, self.cloudflare_test())
+            if not m.group(2) and method == "PUT":
+                update_cloudflare(self.body())
+                return self.send_json(200, CLOUDFLARE)
+            raise server.DashboardError(405, "method_not_allowed", "That method is not supported here.")
         if m and m.group(1) in server.SERVICES:
             service = m.group(1)
             if m.group(2) and method == "POST":
@@ -346,6 +399,26 @@ class Handler(BaseHTTPRequestHandler):
         if password == "wait":
             raise server.DashboardError(429, "too_many_attempts", "Too many sign-in attempts. Try again later.", {"Retry-After": "30"})
         raise server.DashboardError(401, "invalid_password", "The password is not correct.")
+
+    def cloudflare_configured(self):
+        return CLOUDFLARE["accountIdSet"] and CLOUDFLARE["tokenSet"] and STATE["mode"] != "unconfigured"
+
+    def cloudflare_usage(self, raw_query):
+        server.clean_query(raw_query, ("refresh",))
+        if not self.cloudflare_configured():
+            raise server.DashboardError(409, "not_configured", "Cloudflare is not configured.")
+        if STATE["mode"] == "error":
+            raise server.DashboardError(502, "cloudflare_auth", "Cloudflare refused the token. Check that it is valid and has the Account Analytics: Read permission.")
+        data = cloudflare_usage()
+        if STATE["mode"] == "empty":
+            data = {**data, "scripts": [], "days": [{**day, "scripts": [], "workerRequests": 0} for day in data["days"]]}
+        self.send_json(200, data)
+
+    def cloudflare_test(self):
+        if not CLOUDFLARE["accountIdSet"] or not CLOUDFLARE["tokenSet"]:
+            return {"ok": False, "status": None, "error": "no_account_id" if not CLOUDFLARE["accountIdSet"] else "no_token"}
+        bad = STATE["mode"] == "error"
+        return {"ok": not bad, "status": None if bad else 200, "error": "cloudflare_auth" if bad else None}
 
     def test(self, service):
         cur = SETTINGS[service]

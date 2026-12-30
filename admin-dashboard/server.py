@@ -4,12 +4,14 @@ Standard library only. Upstream admin tokens stay server-side and never reach th
 """
 
 import collections
+import datetime
 import hashlib
 import hmac
 import http.client
 import http.cookies
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -66,6 +68,22 @@ MAX_LOGIN_DERIVATIONS = 4
 SCRYPT_PARAMS = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 COOKIE_SECURE_MODES = ("auto", "always", "never")
 SERVICES = ("culvert", "adsieve")
+CLOUDFLARE_GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql"
+CLOUDFLARE_CACHE_SECONDS = 300
+CLOUDFLARE_WINDOW_DAYS = 7
+# Durable Object duration is billed at a flat 128 MB.
+DO_BILLED_GB = 0.125
+DO_MEMORY_LIMIT_MB = 128
+# Incoming WebSocket messages bill at 20 to 1 as Durable Object requests.
+DO_WEBSOCKET_RATIO = 20
+# Workers Free plan daily limits: (key, limit)
+CLOUDFLARE_CAPS = (
+    ("worker_requests", 100_000),
+    ("durable_object_requests", 100_000),
+    ("durable_object_duration", 13_000),
+    ("d1_rows_written", 100_000),
+    ("d1_rows_read", 5_000_000),
+)
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 CSP = (
@@ -100,6 +118,8 @@ RETRY_AFTER_OK = re.compile(r"[A-Za-z0-9 ,:+-]{1,64}")
 HOST_ENTRY = re.compile(r"(\[[0-9a-f:]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:[0-9]{1,5})?")
 TOKEN_OK = re.compile(r"[\x21-\x7e]{32,512}")
 SETTINGS_PATH = re.compile(r"/api/settings/([a-z]+)(/test)?")
+ACCOUNT_ID_OK = re.compile(r"[0-9a-f]{32}")
+DATE_OK = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 PROXY_PATH = re.compile(r"/api/proxy/([a-z]+)(/.*)")
 VERSION_OK = re.compile(r"[\x20-\x7e]{1,64}")
 BUSY_MESSAGE = "The dashboard is handling too many connections. Try again shortly."
@@ -202,6 +222,12 @@ def validate_token(value):
     return value
 
 
+def validate_account_id(value):
+    if not isinstance(value, str) or not ACCOUNT_ID_OK.fullmatch(value):
+        raise ValueError("The account ID must be exactly 32 lowercase hexadecimal characters.")
+    return value
+
+
 @dataclass
 class Config:
     password: str | None
@@ -213,6 +239,7 @@ class Config:
     allow_http_upstream: bool = False
     upstream_timeout: float = UPSTREAM_TIMEOUT
     env_settings: dict = field(default_factory=dict)  # {service: {"url": str, "token": str}}
+    env_cloudflare: dict = field(default_factory=dict)  # {"accountId": str, "token": str}
     allowed_hosts: frozenset = frozenset()
     request_timeout: float = REQUEST_TIMEOUT
     request_deadline: float = REQUEST_DEADLINE
@@ -248,6 +275,14 @@ class Config:
             if "token" in entry and "url" not in entry:
                 raise ConfigError(f"{prefix}_ADMIN_TOKEN requires {prefix}_URL to be set in the environment too.")
             env_settings[svc] = entry
+        env_cloudflare = {}
+        try:
+            if env.get("CLOUDFLARE_ACCOUNT_ID"):
+                env_cloudflare["accountId"] = validate_account_id(env["CLOUDFLARE_ACCOUNT_ID"])
+            if env.get("CLOUDFLARE_API_TOKEN"):
+                env_cloudflare["token"] = validate_token(env["CLOUDFLARE_API_TOKEN"])
+        except ValueError as exc:
+            raise ConfigError(f"CLOUDFLARE environment setting is invalid: {exc}") from None
         hosts = set()
         for item in (env.get("DASHBOARD_ALLOWED_HOSTS") or "").split(","):
             item = item.strip().lower()
@@ -264,6 +299,7 @@ class Config:
             cookie_secure=cookie_secure,
             allow_http_upstream=allow_http,
             env_settings=env_settings,
+            env_cloudflare=env_cloudflare,
             allowed_hosts=frozenset(hosts),
         )
 
@@ -382,6 +418,55 @@ class SettingsStore:
                 raise DashboardError(500, "storage_error", "The settings file could not be written.") from None
             self.data = new_data
             return cleared
+
+    def cloudflare_effective(self):
+        """Return (account_id, token), each None when unset; the environment wins over the file."""
+        env = self.config.env_cloudflare
+        with self.lock:
+            return tuple(env.get(k) or self._file_value("cloudflare", k) for k in ("accountId", "token"))
+
+    def cloudflare_view(self):
+        env = self.config.env_cloudflare
+        account_id, token = self.cloudflare_effective()
+        return {
+            "accountIdSet": account_id is not None,
+            "tokenSet": token is not None,
+            "accountIdFromEnv": "accountId" in env,
+            "tokenFromEnv": "token" in env,
+        }
+
+    def cloudflare_update(self, body):
+        if self.read_only:
+            raise DashboardError(
+                500, "storage_error", "The settings file is unreadable or corrupt. Fix or remove it, then restart."
+            )
+        if not isinstance(body, dict) or not body or set(body) - {"accountId", "token"}:
+            raise DashboardError(422, "invalid_body", "Send a JSON object with accountId or token.")
+        env = self.config.env_cloudflare
+        for key in body:
+            if key in env:
+                raise DashboardError(409, "set_by_environment", f"The {key} is set by an environment variable.")
+        changes = {}
+        for key, check, code in (("accountId", validate_account_id, "invalid_account_id"), ("token", validate_token, "invalid_token")):
+            if key not in body:
+                continue
+            try:
+                changes[key] = check(body[key]) if body[key] is not None else None
+            except ValueError as exc:
+                raise DashboardError(422, code, str(exc)) from None
+        with self.lock:
+            entry = dict(self.data.get("cloudflare") or {})
+            for key, value in changes.items():
+                if value is None:
+                    entry.pop(key, None)
+                else:
+                    entry[key] = value
+            new_data = {**self.data, "cloudflare": entry}
+            try:
+                self._write(new_data)
+            except OSError:
+                raise DashboardError(500, "storage_error", "The settings file could not be written.") from None
+            self.data = new_data
 
     def _write(self, data):
         directory = self.path.parent
@@ -524,15 +609,8 @@ def _read_capped(resp, deadline):
         chunks.append(chunk)
 
 
-def upstream_call(base_url, token, method, path, query, body, timeout=UPSTREAM_TIMEOUT):
-    """Send one request upstream; return (status, body bytes, retry_after or None)."""
-    url = base_url + path + (f"?{query}" if query else "")
-    headers = {"Accept": "application/json", "User-Agent": "minuspod-admin-dashboard"}
-    if body:
-        headers["Content-Type"] = "application/json"
-    if token and path.startswith("/admin"):
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, data=body or None, headers=headers, method=method)
+def _fetch(req, timeout):
+    """Send one prepared request; return (status, body bytes, retry_after or None), capped and without redirects."""
     deadline = time.monotonic() + timeout
     try:
         try:
@@ -558,6 +636,19 @@ def upstream_call(base_url, token, method, path, query, body, timeout=UPSTREAM_T
         raise _unreachable_error() from None
     except (OSError, http.client.HTTPException):
         raise _unreachable_error() from None
+    return status, data, retry
+
+
+def upstream_call(base_url, token, method, path, query, body, timeout=UPSTREAM_TIMEOUT):
+    """Send one request upstream; return (status, body bytes, retry_after or None)."""
+    url = base_url + path + (f"?{query}" if query else "")
+    headers = {"Accept": "application/json", "User-Agent": "minuspod-admin-dashboard"}
+    if body:
+        headers["Content-Type"] = "application/json"
+    if token and path.startswith("/admin"):
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=body or None, headers=headers, method=method)
+    status, data, retry = _fetch(req, timeout)
     if data.strip():
         try:
             json.loads(data)
@@ -648,6 +739,237 @@ def _probe(base_url, token, path, query, timeout, want_version=False, with_token
     return out
 
 
+CLOUDFLARE_USAGE_QUERY = """query($a:String!){viewer{accounts(filter:{accountTag:$a}){
+ p:durableObjectsPeriodicGroups(limit:1000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date namespaceId} sum{activeTime cpuTime exceededCpuErrors exceededMemoryErrors} max{memoryUsageBytes}}
+ i:durableObjectsInvocationsAdaptiveGroups(limit:5000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date scriptName namespaceId type status} sum{requests errors}}
+ w:workersInvocationsAdaptive(limit:5000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date scriptName status} sum{requests errors}}
+ d:d1AnalyticsAdaptiveGroups(limit:1000,filter:{date_geq:"FROM",date_leq:"TO"},orderBy:[date_ASC]){dimensions{date} sum{rowsRead rowsWritten}}
+}}}"""
+CLOUDFLARE_PING_QUERY = "query($a:String!){viewer{accounts(filter:{accountTag:$a}){accountTag}}}"
+CLOUDFLARE_AUTH_HINTS = ("authentication", "authoriz", "authz", "permission", "does not have access", "not have access")
+OTHER_SCRIPT = "other"
+WORKER_PROBLEM_STATUSES = ("scriptThrewException", "exceededResources")
+
+
+def _count(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def _rows(account, key):
+    rows = account.get(key)
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def _row(row):
+    dims, total, peak = row.get("dimensions"), row.get("sum"), row.get("max")
+    return (dims if isinstance(dims, dict) else {}), (total if isinstance(total, dict) else {}), (peak if isinstance(peak, dict) else {})
+
+
+def cloudflare_window(today):
+    """The last CLOUDFLARE_WINDOW_DAYS UTC dates, oldest first, as YYYY-MM-DD strings."""
+    return [(today - datetime.timedelta(days=n)).isoformat() for n in range(CLOUDFLARE_WINDOW_DAYS - 1, -1, -1)]
+
+
+def cloudflare_usage_query(dates):
+    if not all(DATE_OK.fullmatch(d) for d in (dates[0], dates[-1])):
+        raise ValueError("bad date")
+    return CLOUDFLARE_USAGE_QUERY.replace("FROM", dates[0]).replace("TO", dates[-1])
+
+
+def _percent(value, limit):
+    return round(value / limit * 100, 2)
+
+
+def normalize_usage(account, today):
+    """Turn one account's GraphQL answer into per-day figures, per-script breakdowns and cap percents."""
+    dates = cloudflare_window(today)
+    days = {
+        d: {"us": 0, "http": 0, "alarm": 0, "ws": 0, "worker": 0, "read": 0, "written": 0, "exc": 0, "cpu": 0, "mem": 0, "peak": 0,
+            "scripts": {}}
+        for d in dates
+    }
+
+    def script_row(day, name):
+        return day["scripts"].setdefault(name or OTHER_SCRIPT, {"workerRequests": 0, "us": 0})
+
+    # A namespace belongs to the script that invoked it most; namespace IDs stay on the server.
+    by_namespace = {}
+    for row in _rows(account, "i"):
+        dims, total, _ = _row(row)
+        if dims.get("namespaceId") and dims.get("scriptName"):
+            key = (dims["namespaceId"], dims["scriptName"])
+            by_namespace[key] = by_namespace.get(key, 0) + _count(total.get("requests"))
+    owner = {}
+    for (namespace, script), requests in sorted(by_namespace.items(), key=lambda kv: (-kv[1], kv[0][1])):
+        owner.setdefault(namespace, script)
+
+    for row in _rows(account, "p"):
+        dims, total, peak = _row(row)
+        day = days.get(dims.get("date"))
+        if day is None:
+            continue
+        us = _count(total.get("activeTime"))
+        day["us"] += us
+        script_row(day, owner.get(dims.get("namespaceId")))["us"] += us
+        day["cpu"] += _count(total.get("exceededCpuErrors"))
+        day["mem"] += _count(total.get("exceededMemoryErrors"))
+        day["peak"] = max(day["peak"], _count(peak.get("memoryUsageBytes")))
+    for row in _rows(account, "i"):
+        dims, total, _ = _row(row)
+        day = days.get(dims.get("date"))
+        kind = {"http": "http", "alarm": "alarm", "hibernation": "ws"}.get(dims.get("type"))
+        if day is not None and kind:
+            day[kind] += _count(total.get("requests"))
+    for row in _rows(account, "w"):
+        dims, total, _ = _row(row)
+        day = days.get(dims.get("date"))
+        if day is None:
+            continue
+        requests = _count(total.get("requests"))
+        day["worker"] += requests
+        script_row(day, dims.get("scriptName"))["workerRequests"] += requests
+        if dims.get("status") in WORKER_PROBLEM_STATUSES:
+            day["exc"] += requests
+    for row in _rows(account, "d"):
+        dims, total, _ = _row(row)
+        day = days.get(dims.get("date"))
+        if day is not None:
+            day["read"] += _count(total.get("rowsRead"))
+            day["written"] += _count(total.get("rowsWritten"))
+
+    out_days, window_scripts = [], {}
+    for date in dates:
+        day = days[date]
+        gb = day["us"] / 1e6 * DO_BILLED_GB
+        ws_billed = math.ceil(day["ws"] / DO_WEBSOCKET_RATIO)
+        do_requests = day["http"] + day["alarm"] + ws_billed
+        values = {
+            "worker_requests": day["worker"], "durable_object_requests": do_requests, "durable_object_duration": gb,
+            "d1_rows_written": day["written"], "d1_rows_read": day["read"],
+        }
+        scripts = []
+        for name, item in sorted(day["scripts"].items()):
+            script_gb = item["us"] / 1e6 * DO_BILLED_GB
+            scripts.append({"name": name, "workerRequests": item["workerRequests"], "durableObjectGbSeconds": round(script_gb, 3)})
+            acc = window_scripts.setdefault(name, {"workerRequests": 0, "gb": 0.0})
+            acc["workerRequests"] += item["workerRequests"]
+            acc["gb"] += script_gb
+        out_days.append({
+            "date": date,
+            "partial": date == today.isoformat(),
+            "workerRequests": day["worker"],
+            "durableObjects": {
+                "gbSeconds": round(gb, 3),
+                "requests": do_requests,
+                "requestParts": {"http": day["http"], "alarm": day["alarm"], "websocketMessages": day["ws"], "websocketBilled": ws_billed},
+            },
+            "d1": {"rowsWritten": day["written"], "rowsRead": day["read"]},
+            "problems": {"workerExceptions": day["exc"], "cpuLimitErrors": day["cpu"], "memoryLimitErrors": day["mem"]},
+            "peakMemoryMb": round(day["peak"] / (1024 * 1024), 1),
+            "percents": {key: _percent(values[key], limit) for key, limit in CLOUDFLARE_CAPS},
+            "scripts": scripts,
+        })
+        day["values"] = values
+    caps = []
+    for key, limit in CLOUDFLARE_CAPS:
+        best = max(dates, key=lambda d: (days[d]["values"][key], d))
+        top = days[best]["values"][key]
+        today_value = days[today.isoformat()]["values"][key]
+        caps.append({
+            "cap": key, "limit": limit,
+            "today": {"used": round(today_value, 3), "percent": _percent(today_value, limit)},
+            "highest": {"date": best if top > 0 else None, "used": round(top, 3), "percent": _percent(top, limit)},
+        })
+    scripts = [
+        {"name": name, "workerRequests": acc["workerRequests"], "durableObjectGbSeconds": round(acc["gb"], 3)}
+        for name, acc in sorted(window_scripts.items(), key=lambda kv: (-kv[1]["workerRequests"], kv[0]))
+    ]
+    return {"window": {"from": dates[0], "to": dates[-1]}, "memoryLimitMb": DO_MEMORY_LIMIT_MB, "caps": caps, "days": out_days, "scripts": scripts}
+
+
+def cloudflare_graphql(token, query, account_id, timeout):
+    """POST one query to the fixed Cloudflare GraphQL endpoint; return the account's data dict."""
+    body = json.dumps({"query": query, "variables": {"a": account_id}}).encode()
+    headers = {
+        "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "minuspod-admin-dashboard",
+        "Authorization": f"Bearer {token}",
+    }
+    req = urllib.request.Request(CLOUDFLARE_GRAPHQL_URL, data=body, headers=headers, method="POST")
+    status, data, _ = _fetch(req, timeout)
+    auth = DashboardError(
+        502, "cloudflare_auth", "Cloudflare refused the token. Check that it is valid and has the Account Analytics: Read permission."
+    )
+    if status in (401, 403):
+        raise auth
+    if status == 429:
+        raise DashboardError(502, "cloudflare_rate_limited", "Cloudflare is limiting requests. Try again in a minute.")
+    if not 200 <= status < 300:
+        raise DashboardError(502, "cloudflare_error", f"Cloudflare answered with HTTP {status}.")
+    try:
+        payload = json.loads(data)
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise DashboardError(502, "bad_upstream_response", "Cloudflare did not answer with JSON.")
+    errors = payload.get("errors")
+    if errors:
+        text = " ".join(str(e.get("message", "")) if isinstance(e, dict) else str(e) for e in errors).lower()
+        if any(hint in text for hint in CLOUDFLARE_AUTH_HINTS):
+            raise auth
+        raise DashboardError(502, "cloudflare_error", "Cloudflare could not run the usage query.")
+    try:
+        accounts = payload["data"]["viewer"]["accounts"]
+    except (KeyError, TypeError):
+        accounts = None
+    if not isinstance(accounts, list) or not accounts or not isinstance(accounts[0], dict):
+        raise DashboardError(
+            502, "cloudflare_account", "Cloudflare returned no data for this account. Check the account ID and that the token can read it."
+        )
+    return accounts[0]
+
+
+class CloudflareUsage:
+    """Normalized usage answers cached in memory per account."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.cache = {}
+
+    def clear(self):
+        with self.lock:
+            self.cache.clear()
+
+    def get(self, account_id, token, timeout, refresh=False):
+        now = self.clock()
+        with self.lock:
+            hit = self.cache.get(account_id)
+        if hit and not refresh and now - hit[0] < CLOUDFLARE_CACHE_SECONDS:
+            return hit[1]
+        today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
+        query = cloudflare_usage_query(cloudflare_window(today))
+        result = normalize_usage(cloudflare_graphql(token, query, account_id, timeout), today)
+        result["fetchedAt"] = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        result["today"] = today.isoformat()
+        with self.lock:
+            self.cache[account_id] = (now, result)
+        return result
+
+
+def cloudflare_probe(account_id, token, timeout):
+    out = {"ok": False, "status": None, "error": None}
+    if not account_id or not token:
+        out["error"] = "no_account_id" if not account_id else "no_token"
+        return out
+    try:
+        cloudflare_graphql(token, CLOUDFLARE_PING_QUERY, account_id, timeout)
+    except DashboardError as exc:
+        out["error"] = exc.code
+        return out
+    out.update(ok=True, status=200)
+    return out
+
+
 def build_allowed_hosts(port, extra):
     names = ("localhost", "127.0.0.1", "[::1]")
     hosts = {f"{n}:{port}" for n in names} | set(extra)
@@ -665,6 +987,7 @@ class DashboardServer(ThreadingHTTPServer):
         self.config = config
         self.settings = SettingsStore(config)
         self.sessions = Sessions(clock)
+        self.cloudflare = CloudflareUsage(clock)
         self.salt = os.urandom(16)
         self.password_digest = self._derive(config.password) if config.password else None
         self.derivations = threading.BoundedSemaphore(MAX_LOGIN_DERIVATIONS)
@@ -916,6 +1239,8 @@ class Handler(BaseHTTPRequestHandler):
             self._template = "/api/{unmatched}"
             raise DashboardError(401, "unauthenticated", "Sign in to continue.")
         match = SETTINGS_PATH.fullmatch(path)
+        if match and match.group(1) == "cloudflare":
+            return self._cloudflare_settings(bool(match.group(2)))
         if match and match.group(1) in SERVICES:
             service, is_test = match.group(1), bool(match.group(2))
             self._template = "/api/settings/{service}" + ("/test" if is_test else "")
@@ -928,7 +1253,13 @@ class Handler(BaseHTTPRequestHandler):
             raise DashboardError(405, "method_not_allowed", "That method is not supported here.")
         if path == "/api/settings" and self.command == "GET":
             self._template = "/api/settings"
-            return self._send_json(200, {"services": {s: self.server.settings.view(s) for s in SERVICES}})
+            return self._send_json(
+                200,
+                {"services": {s: self.server.settings.view(s) for s in SERVICES}, "cloudflare": self.server.settings.cloudflare_view()},
+            )
+        if path == "/api/cloudflare/usage" and self.command == "GET":
+            self._template = "/api/cloudflare/usage"
+            return self._cloudflare_usage(query)
         match = PROXY_PATH.fullmatch(path)
         if match and match.group(1) in SERVICES:
             return self._proxy(match.group(1), match.group(2), query)
@@ -966,6 +1297,29 @@ class Handler(BaseHTTPRequestHandler):
         return DashboardError(
             429, "too_many_attempts", "Too many sign-in attempts. Try again later.", {"Retry-After": str(wait)}
         )
+
+    def _cloudflare_settings(self, is_test):
+        self._template = "/api/settings/{service}" + ("/test" if is_test else "")
+        settings = self.server.settings
+        if is_test and self.command == "POST":
+            account_id, token = settings.cloudflare_effective()
+            return self._send_json(200, cloudflare_probe(account_id, token, self.server.config.upstream_timeout))
+        if not is_test and self.command == "PUT":
+            body, _ = self._read_json(MAX_REQUEST_BODY)
+            settings.cloudflare_update(body)
+            self.server.cloudflare.clear()
+            return self._send_json(200, settings.cloudflare_view())
+        raise DashboardError(405, "method_not_allowed", "That method is not supported here.")
+
+    def _cloudflare_usage(self, raw_query):
+        pairs = urllib.parse.parse_qsl(clean_query(raw_query, ("refresh",)))
+        if any(v != "1" for _, v in pairs):
+            raise DashboardError(403, "not_allowed", "That query parameter is not allowed.")
+        account_id, token = self.server.settings.cloudflare_effective()
+        if not account_id or not token:
+            raise DashboardError(409, "not_configured", "Cloudflare is not configured.")
+        result = self.server.cloudflare.get(account_id, token, self.server.config.upstream_timeout, bool(pairs))
+        self._send_json(200, result)
 
     def _test(self, service):
         url, token = self.server.settings.effective(service)
