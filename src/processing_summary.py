@@ -1,17 +1,34 @@
 """Processing summary block appended to served descriptions of processed episodes."""
 from config import PROCESSING_MODE_LABELS, PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION
-from utils.time import format_duration
+
+
+def _format_cut_duration(seconds: int) -> str:
+    """Compact unit-letter duration without colons (`45s`, `4m 12s`, `1h 1m 2s`).
+
+    Avoids `M:SS` / `H:MM:SS` so podcast apps do not parse the saved duration
+    as a show-notes chapter timestamp.
+    """
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    parts = []
+    if hours:
+        parts.append(f'{hours}h')
+    if minutes:
+        parts.append(f'{minutes}m')
+    if secs or not parts:
+        parts.append(f'{secs}s')
+    return ' '.join(parts)
 
 
 def _cut_line(ads_removed, original_duration, new_duration) -> str:
-    """`3 ads removed (4:12)`; empty without both durations. Callers pass a coerced count."""
+    """`3 ads removed (4m 12s)`; empty without both durations. Callers pass a coerced count."""
     if original_duration is None or new_duration is None:
         return ''
     if ads_removed <= 0:
         return 'No ads removed'
     noun = 'ad' if ads_removed == 1 else 'ads'
     seconds = round(max(0, original_duration - new_duration))
-    suffix = f' ({format_duration(seconds)})' if seconds else ''
+    suffix = f' ({_format_cut_duration(seconds)})' if seconds else ''
     return f'{ads_removed} {noun} removed{suffix}'
 
 

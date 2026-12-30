@@ -61,7 +61,7 @@ def test_no_summary_by_default(seeded):
 def test_global_toggle_adds_summary_to_processed_episodes(seeded):
     seeded.set_setting('processing_summary_in_notes', 'true', is_default=False)
     xml = _served(seeded)
-    assert '<p>Cut</p>\n\n<p>2 ads removed (1:59)</p>' in xml
+    assert '<p>Cut</p>\n\n<p>2 ads removed (1m 59s)</p>' in xml
     assert '<p>Clean</p>\n\n<p>No ads removed</p>' in xml
     assert '<p>Pending</p>]]>' in xml
     assert 'Held' not in xml
@@ -83,7 +83,7 @@ def test_feed_override_off_wins_over_global_on(seeded):
 
 def test_feed_override_on_wins_over_global_off(seeded):
     seeded.update_podcast(SLUG, processing_summary_in_notes='on')
-    assert '2 ads removed (1:59)' in _served(seeded)
+    assert '2 ads removed (1m 59s)' in _served(seeded)
 
 
 def test_mode_line_follows_the_recorded_mode(seeded):
@@ -91,6 +91,6 @@ def test_mode_line_follows_the_recorded_mode(seeded):
     seeded.upsert_episode(slug=SLUG, episode_id=_eid(2), processed_mode='passthrough')
     seeded.set_setting('processing_summary_in_notes', 'true', is_default=False)
     xml = _served(seeded)
-    assert '<p>Cut</p>\n\n<p>2 ads removed (1:59)<br>Mode: Standard</p>' in xml
+    assert '<p>Cut</p>\n\n<p>2 ads removed (1m 59s)<br>Mode: Standard</p>' in xml
     assert '<p>Clean</p>\n\n<p>Mode: Pass-through</p>' in xml
     assert 'No ads removed' not in xml

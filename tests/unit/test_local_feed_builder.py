@@ -548,7 +548,7 @@ def test_processing_summary_follows_the_feed_override_and_skips_unprocessed():
     mf.db.update_podcast(slug, processing_summary_in_notes='on')
     podcast = mf.db.get_podcast_by_slug(slug)
     xml = build_local_feed_xml(podcast, episodes, storage=mf.storage, db=mf.db)
-    assert 'Second episode\n\n<p>2 ads removed (0:50)</p>' in xml
+    assert 'Second episode\n\n<p>2 ads removed (50s)</p>' in xml
     assert xml.count('removed (') == 1
 
 
@@ -572,5 +572,5 @@ def test_processing_summary_sits_after_chapters_and_review_links(feed_type):
     xml = _summary_order_xml(f'archive-order-{feed_type}', feed_type)
     chapters = xml.index('<p>Chapters</p>')
     links = xml.index('Review in MinusPod')
-    summary = xml.index('<p>2 ads removed (0:50)<br>Mode: Standard</p>')
+    summary = xml.index('<p>2 ads removed (50s)<br>Mode: Standard</p>')
     assert xml.index('Second episode') < chapters < links < summary

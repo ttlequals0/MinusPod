@@ -183,12 +183,12 @@ processing summary to episode descriptions** under Settings > Output > Transcrip
 chapters (`processingSummaryInNotes`, Default: off). The description of each
 processed episode then ends with a summary of up to two lines:
 
-- The cut line: `3 ads removed (4:12)`, `1 ad removed (0:45)` for a single cut, or `No ads removed` when nothing was cut.
+- The cut line: `3 ads removed (4m 12s)`, `1 ad removed (45s)` for a single cut, or `No ads removed` when nothing was cut.
 - The mode line: `Mode: Standard`, `Mode: Keep content only`, `Mode: Transcript and chapters only`, `Mode: Pass-through`, `Mode: Cue-only`, or `Mode: SponsorBlock`.
 
 Behavior:
 
-- The cut line follows the episode's processed result, the same `adsRemoved` and `timeSaved` that the episode page shows. The time is `m:ss`, or `h:mm:ss` past an hour.
+- The cut line follows the episode's processed result, the same `adsRemoved` and `timeSaved` that the episode page shows. The time uses compact units such as `45s`, `4m 12s`, or `1h 1m 2s` (without colons, so podcast apps do not treat it as a chapter timestamp).
 - The mode line shows the mode that the episode was processed in (`processedMode`). Episodes processed before the mode was recorded receive only the cut line.
 - A pass-through episode receives only the mode line because nothing was checked. So does a Transcript and chapters only episode with no cuts.
 - The order is the original description, the chapter list, the review links, then the summary.
