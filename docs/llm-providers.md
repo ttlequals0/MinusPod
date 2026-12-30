@@ -165,6 +165,8 @@ These come from the [offline LLM benchmark](../benchmarks/llm/) in this repo. Th
 
 Ranking is by F0.5, which weights precision twice as heavily as recall, because cutting real content is worse than missing an ad. F1 is shown alongside it.
 
+![F0.5 score per model, December 2026 run](../benchmarks/llm/results/report_assets/adbench.webp)
+
 | Use case | Model | F0.5 | F1 | Cost / episode | Why |
 |---|---|---:|---:|---:|---|
 | Best accuracy overall | `claude-opus-5-6` (Anthropic direct) | 0.920 | 0.929 | $0.49 | Tops the table with perfect JSON compliance, a clean pass on both no-ad controls, and a p50 latency of 1.0s. The top tier also includes `anthropic/claude-sonnet-5.6`, `claude-fable-5-2`, and three models that require a higher token limit (see below). Fable costs $1.06 per episode and scores lower, so there is no reason to select it for this job. |
