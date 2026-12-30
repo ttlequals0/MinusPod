@@ -3,11 +3,7 @@ from config import PROCESSING_MODE_LABELS, PROCESSING_MODE_PASSTHROUGH, PROCESSI
 
 
 def _format_cut_duration(seconds: int) -> str:
-    """Compact unit-letter duration without colons (`45s`, `4m 12s`, `1h 1m 2s`).
-
-    Avoids `M:SS` / `H:MM:SS` so podcast apps do not parse the saved duration
-    as a show-notes chapter timestamp.
-    """
+    """`45s`, `4m 12s`, `1h 1m 2s`: no colons, so podcast apps do not read it as a chapter time."""
     hours, remainder = divmod(seconds, 3600)
     minutes, secs = divmod(remainder, 60)
     parts = []
