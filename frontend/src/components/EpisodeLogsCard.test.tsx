@@ -5,9 +5,9 @@ import EpisodeLogsCard from './EpisodeLogsCard';
 import type { EpisodeProcessingRun } from '../api/types';
 
 vi.mock('./RunLogViewer', () => ({
-  default: ({ runNumber, onClose }: { runNumber: number; onClose: () => void }) => (
+  default: ({ runNumber, historyId, onClose }: { runNumber: number; historyId?: number; onClose: () => void }) => (
     <div data-testid="run-log-viewer">
-      Viewing run {runNumber}
+      Viewing run {runNumber} (history {historyId ?? 'none'})
       <button onClick={onClose}>Close</button>
     </div>
   ),
@@ -62,6 +62,16 @@ describe('EpisodeLogsCard', () => {
     renderCard([makeRun(), makeRun({ runNumber: 2 })]);
     await userEvent.click(screen.getByRole('button', { name: 'View log for run 2' }));
     expect(screen.getByTestId('run-log-viewer').textContent).toContain('Viewing run 2');
+  });
+
+  it('opens the viewer for the matching historyId when two runs share a runNumber', async () => {
+    renderCard([
+      makeRun({ runNumber: 1, historyId: 10, processedAt: '2026-08-19T12:00:00Z' }),
+      makeRun({ runNumber: 1, historyId: 20, processedAt: '2026-08-19T12:05:00Z' }),
+    ]);
+    const buttons = screen.getAllByRole('button', { name: 'View log for run 1' });
+    await userEvent.click(buttons[1]);
+    expect(screen.getByTestId('run-log-viewer').textContent).toContain('Viewing run 1 (history 20)');
   });
 
   it('closes the viewer again', async () => {

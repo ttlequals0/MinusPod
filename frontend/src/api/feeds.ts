@@ -40,16 +40,18 @@ export function episodeTextDownloadHref(
 // Direct URL for a run's raw JSONL log; the browser downloads it with the
 // session cookie (GET needs no CSRF).
 export function episodeRunLogDownloadUrl(
-  slug: string, episodeId: string, runNumber: number,
+  slug: string, episodeId: string, runNumber: number, historyId?: number,
 ): string {
-  return apiUrl(`/feeds/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(episodeId)}/runs/${runNumber}/log?format=raw`);
+  const qs = historyId != null ? `?format=raw&history_id=${historyId}` : '?format=raw';
+  return apiUrl(`/feeds/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(episodeId)}/runs/${runNumber}/log${qs}`);
 }
 
 export async function getEpisodeRunLog(
-  slug: string, episodeId: string, runNumber: number,
+  slug: string, episodeId: string, runNumber: number, historyId?: number,
 ): Promise<RunLogResponse> {
+  const qs = historyId != null ? `?history_id=${historyId}` : '';
   return apiRequest<RunLogResponse>(
-    `/feeds/${slug}/episodes/${episodeId}/runs/${runNumber}/log`,
+    `/feeds/${slug}/episodes/${episodeId}/runs/${runNumber}/log${qs}`,
   );
 }
 

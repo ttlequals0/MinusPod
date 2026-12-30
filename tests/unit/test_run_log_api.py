@@ -43,11 +43,12 @@ def seeded(app_client):
                       original_url='https://example.com/ep.mp3',
                       title='Run Log API Episode', status='processed')
 
-    def add_run(with_log=True, prune=False, body=None):
+    def add_run(with_log=True, prune=False, body=None, is_stream=False):
         history_id = db.record_processing_history(
             podcast_id=podcast['id'], podcast_slug=SLUG,
             podcast_title='Run Log API Test', episode_id=EPISODE_ID,
-            episode_title='Run Log API Episode', status='completed')
+            episode_title='Run Log API Episode', status='completed',
+            is_stream=is_stream)
         if not with_log:
             return history_id
         text = body if body is not None else ''.join(
@@ -271,11 +272,84 @@ class TestFeedDeletion:
 
 class TestHasLogFlag:
     def test_episode_response_flags_runs_with_logs(self, app_client, seeded):
-        seeded['add_run']()
-        seeded['add_run'](with_log=False)
+        first_id = seeded['add_run']()
+        second_id = seeded['add_run'](with_log=False)
         _authed(app_client)
 
         runs = app_client.get(
             f'/api/v1/feeds/{SLUG}/episodes/{EPISODE_ID}').get_json()['processingRuns']
 
         assert [run['hasLog'] for run in runs] == [True, False]
+        assert [run['historyId'] for run in runs] == [first_id, second_id]
+
+    def test_history_response_flags_rows_with_logs(self, app_client, seeded):
+        with_log_id = seeded['add_run'](with_log=True)
+        without_log_id = seeded['add_run'](with_log=False)
+        _authed(app_client)
+
+        entries = app_client.get(
+            f'/api/v1/history?podcast_slug={SLUG}').get_json()['history']
+        by_id = {entry['id']: entry for entry in entries}
+
+        assert by_id[with_log_id]['hasLog'] is True
+        assert by_id[without_log_id]['hasLog'] is False
+
+
+class TestHistoryIdDisambiguation:
+    def test_stream_and_normal_runs_sharing_run_number_are_distinguished(self, app_client, seeded):
+        stream_line = {'ts': '2026-08-20T00:00:00.000Z', 'level': 'INFO',
+                       'logger': 'podcast.stream', 'msg': 'stream run log'}
+        normal_line = {'ts': '2026-08-20T00:01:00.000Z', 'level': 'INFO',
+                       'logger': 'podcast.audio', 'msg': 'normal run log'}
+        stream_id = seeded['add_run'](
+            is_stream=True, body=json.dumps(stream_line) + '\n')
+        normal_id = seeded['add_run'](
+            is_stream=False, body=json.dumps(normal_line) + '\n')
+        _authed(app_client)
+
+        stream_resp = _get(app_client, 1, f'?history_id={stream_id}')
+        normal_resp = _get(app_client, 1, f'?history_id={normal_id}')
+        raw_resp = _get(app_client, 1, f'?format=raw&history_id={normal_id}')
+
+        assert stream_resp.status_code == 200
+        assert stream_resp.get_json()['lines'] == [stream_line]
+        assert normal_resp.status_code == 200
+        assert normal_resp.get_json()['lines'] == [normal_line]
+        assert raw_resp.status_code == 200
+        assert raw_resp.data.decode() == json.dumps(normal_line) + '\n'
+
+    def test_mismatched_history_id_is_404(self, app_client, seeded):
+        first_id = seeded['add_run']()
+        seeded['add_run']()
+        _authed(app_client)
+
+        assert _get(app_client, 2, f'?history_id={first_id}').status_code == 404
+        assert _get(app_client, 1, '?history_id=999999').status_code == 404
+
+    @pytest.mark.parametrize('value', ['abc', '0', '-1'])
+    def test_invalid_history_id_is_400(self, app_client, seeded, value):
+        seeded['add_run']()
+        _authed(app_client)
+
+        resp = _get(app_client, 1, f'?history_id={value}')
+
+        assert resp.status_code == 400
+        assert 'history_id' in resp.get_json()['error']
+
+
+class TestHardDeletedEpisode:
+    def test_log_remains_accessible_after_episode_row_is_deleted(self, app_client, seeded):
+        history_id = seeded['add_run']()
+        deleted = seeded['db'].delete_episode_rows(
+            SLUG, [EPISODE_ID], seeded['storage'])
+        assert deleted == 1
+        _authed(app_client)
+
+        resp = _get(app_client, 1, f'?history_id={history_id}')
+        raw_resp = _get(app_client, 1, f'?format=raw&history_id={history_id}')
+
+        assert resp.status_code == 200
+        assert resp.get_json()['lines'] == LINES
+        assert raw_resp.status_code == 200
+        assert raw_resp.data.decode() == ''.join(
+            json.dumps(line) + '\n' for line in LINES)

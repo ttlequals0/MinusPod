@@ -142,6 +142,7 @@ def _row_to_json_entry(entry: dict) -> dict:
         'mode': entry.get('mode'),
         'streamSpeed': entry.get('stream_speed'),
         'streamOutcome': entry.get('stream_outcome'),
+        'hasLog': bool(entry.get('log_file')),
     }
 
 

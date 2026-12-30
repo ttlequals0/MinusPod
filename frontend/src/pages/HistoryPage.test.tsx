@@ -24,6 +24,21 @@ vi.mock('../api/feeds', () => ({
     queryKey: ['feeds'],
     queryFn: () => Promise.resolve({ feeds: [], lastRefreshCompletedAt: null }),
   },
+  getEpisodeRunLog: vi.fn(),
+  episodeRunLogDownloadUrl: vi.fn(),
+}));
+
+const mockRunLogViewer = vi.fn();
+vi.mock('../components/RunLogViewer', () => ({
+  default: (props: { slug: string; episodeId: string; runNumber: number; historyId?: number; onClose: () => void }) => {
+    mockRunLogViewer(props);
+    return (
+      <div data-testid="run-log-viewer">
+        Log {props.slug}/{props.episodeId} run {props.runNumber} history {props.historyId}
+        <button onClick={props.onClose}>Close log</button>
+      </div>
+    );
+  },
 }));
 
 function makeEntry(overrides: Partial<ProcessingHistoryEntry> = {}): ProcessingHistoryEntry {
@@ -226,5 +241,32 @@ describe('HistoryPage: stream rows', () => {
   it('reads plain Stream without an outcome or speed', async () => {
     renderPage([makeEntry({ mode: 'stream', streamOutcome: null, streamSpeed: null })]);
     expect((await screen.findAllByText('Stream')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('HistoryPage: processing log link', () => {
+  it('opens RunLogViewer from the Processed timestamp when hasLog is true', async () => {
+    const user = userEvent.setup();
+    renderPage([makeEntry({ id: 42, reprocessNumber: 2, hasLog: true })]);
+    const buttons = await screen.findAllByRole('button', { name: /View processing log for Episode One/ });
+    expect(buttons).toHaveLength(2);
+
+    await user.click(buttons[0]);
+    expect(await screen.findByTestId('run-log-viewer')).toBeTruthy();
+    expect(mockRunLogViewer).toHaveBeenCalledWith(expect.objectContaining({
+      slug: 'test-feed',
+      episodeId: 'ep1',
+      runNumber: 2,
+      historyId: 42,
+    }));
+
+    await user.click(screen.getByRole('button', { name: 'Close log' }));
+    expect(screen.queryByTestId('run-log-viewer')).toBeNull();
+  });
+
+  it('renders plain text when hasLog is false or omitted', async () => {
+    renderPage([makeEntry({ hasLog: false })]);
+    await screen.findAllByText('Episode One');
+    expect(screen.queryByRole('button', { name: /View processing log/ })).toBeNull();
   });
 });

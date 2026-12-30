@@ -166,6 +166,7 @@ def processing_runs(db, episode, run_totals=None):
             cache_read = cache_write = 0
             llm_cost = round(row.get('llm_cost') or 0.0, 6)
         runs.append({
+            'historyId': row.get('id'),
             'runNumber': row.get('reprocess_number'),
             'runId': run_id,
             'processedAt': row.get('processed_at'),

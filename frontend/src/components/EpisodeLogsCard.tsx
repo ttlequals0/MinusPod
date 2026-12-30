@@ -11,7 +11,7 @@ interface EpisodeLogsCardProps {
 }
 
 function EpisodeLogsCard({ slug, episodeId, runs }: EpisodeLogsCardProps) {
-  const [openRun, setOpenRun] = useState<number | null>(null);
+  const [openRun, setOpenRun] = useState<{ runNumber: number; historyId?: number } | null>(null);
   const anyStored = runs.some((run) => run.hasLog);
 
   return (
@@ -25,7 +25,7 @@ function EpisodeLogsCard({ slug, episodeId, runs }: EpisodeLogsCardProps) {
       <ul className="text-sm">
         {runs.map((run) => (
           <li
-            key={`${run.runNumber}-${run.processedAt}`}
+            key={run.historyId ?? `${run.runNumber}-${run.processedAt}`}
             className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-b border-border/50 last:border-b-0"
           >
             <span className="font-medium">Run {run.runNumber}</span>
@@ -38,7 +38,7 @@ function EpisodeLogsCard({ slug, episodeId, runs }: EpisodeLogsCardProps) {
               {run.hasLog ? (
                 <button
                   type="button"
-                  onClick={() => setOpenRun(run.runNumber)}
+                  onClick={() => setOpenRun({ runNumber: run.runNumber, historyId: run.historyId })}
                   aria-label={`View log for run ${run.runNumber}`}
                   className={`${btnBase} ${btnOutline}`}
                 >
@@ -56,7 +56,8 @@ function EpisodeLogsCard({ slug, episodeId, runs }: EpisodeLogsCardProps) {
         <RunLogViewer
           slug={slug}
           episodeId={episodeId}
-          runNumber={openRun}
+          runNumber={openRun.runNumber}
+          historyId={openRun.historyId}
           onClose={() => setOpenRun(null)}
         />
       )}
