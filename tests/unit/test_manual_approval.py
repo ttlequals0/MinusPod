@@ -7,14 +7,15 @@ from tests.app_bootstrap import bootstrap
 
 bootstrap('manual_approval_test_')
 
-from main_app import app, db  # noqa: E402
+from main_app import app, db, processing  # noqa: E402
 import config_transfer  # noqa: E402
 import email_service  # noqa: E402
 import webhook_service  # noqa: E402
 from api import limiter  # noqa: E402
 from local_feed_builder import _fetch_local_feed_episodes  # noqa: E402
 from main_app.feeds import _without_episodes  # noqa: E402
-from main_app.pipeline import finalize  # noqa: E402
+from api.episodes import runs  # noqa: E402
+from main_app.pipeline import finalize, recut  # noqa: E402
 from rss_parser import RSSParser  # noqa: E402
 
 SLUG, OTHER = 'approval-feed', 'approval-other'
@@ -324,6 +325,88 @@ class TestPendingReviewFinalize:
                                        0.0, processed_version=1, ads_held=held)
         assert [c.kwargs['event'] for c in fired.call_args_list] == events
         assert fired.call_args.kwargs['ads_held'] == held
+
+
+def _fake_recut(calls):
+    """Stands in for the render: records the hold flag and persists through the real stamp."""
+    def run(slug, episode_id, *args, hold_for_approval=False, **kwargs):
+        calls.append(hold_for_approval)
+        _persist(slug, episode_id, hold_for_approval)
+        return True
+    return run
+
+
+def _recut_row(episode_id):
+    row = db.get_episode(SLUG, episode_id)
+    return {k: row[k] for k in ('approval_pending_at', 'approved_at', 'reprocess_mode',
+                                'reprocess_source')}
+
+
+def _run_queued_recut(episode_id):
+    """Run process_episode as the queue would, with the render faked; returns the hold flags passed."""
+    calls = []
+    with patch.object(recut, '_recut_episode', _fake_recut(calls)), \
+            patch.object(processing, 'status_service'):
+        processing.process_episode(SLUG, episode_id, 'https://example.com/h.mp3')
+    return calls
+
+
+def _queue(episode_id, *, bulk, started=True):
+    ep = db.get_episode(SLUG, episode_id)
+    podcast = db.get_podcast_row(SLUG)
+    with patch.object(processing, 'start_background_processing',
+                      return_value=(started, None)), \
+            patch.object(runs, 'get_status_service'):
+        runs._queue_recut(db, SLUG, episode_id, ep, podcast, bulk=bulk)
+
+
+class TestAutomaticRecutKeepsApprovalGate:
+    @pytest.fixture(autouse=True)
+    def _gated_feed(self):
+        db.update_podcast(SLUG, require_manual_approval=1)
+
+    def test_rerender_keeps_a_waiting_episode_waiting(self):
+        _queue(HELD, bulk=True)
+        assert _recut_row(HELD)['reprocess_source'] == 'rerender'
+        assert _run_queued_recut(HELD) == [True]
+        row = _recut_row(HELD)
+        assert row['approval_pending_at'] and not row['approved_at']
+        assert row['reprocess_mode'] is None and row['reprocess_source'] is None
+
+    def test_rerender_source_survives_the_queue_fallback(self):
+        _queue(HELD, bulk=True, started=False)
+        assert _recut_row(HELD)['reprocess_source'] == 'rerender'
+        assert _run_queued_recut(HELD) == [True]
+        assert _recut_row(HELD)['approval_pending_at']
+
+    def test_rerender_keeps_a_published_episode_published(self):
+        db.upsert_episode(SLUG, OPEN, approved_at='2026-10-03T00:00:00Z')
+        _queue(OPEN, bulk=True)
+        assert _run_queued_recut(OPEN) == [False]
+        row = _recut_row(OPEN)
+        assert row['approval_pending_at'] is None and row['approved_at']
+
+    def test_rerender_does_not_move_a_never_gated_episode_to_waiting(self):
+        _queue(OPEN, bulk=True)
+        assert _run_queued_recut(OPEN) == [False]
+        assert _recut_row(OPEN)['approval_pending_at'] is None
+
+    def test_sponsorblock_recheck_keeps_a_waiting_episode_waiting(self):
+        db_id = db.get_episode(SLUG, HELD)['id']
+        assert db.settle_sponsorblock_recheck(
+            db_id, None, sb_recut_markers='[{"start": 1.0, "end": 2.0}]')
+        assert _recut_row(HELD)['reprocess_source'] == 'sb_recheck'
+        assert _run_queued_recut(HELD) == [True]
+        row = _recut_row(HELD)
+        assert row['approval_pending_at'] and not row['approved_at']
+        assert row['reprocess_source'] is None
+
+    def test_a_persons_recut_still_approves_a_waiting_episode(self):
+        _queue(HELD, bulk=False)
+        assert _recut_row(HELD)['reprocess_source'] is None
+        assert _run_queued_recut(HELD) == [False]
+        row = _recut_row(HELD)
+        assert row['approval_pending_at'] is None and row['approved_at']
 
 
 def test_feed_field_survives_config_transfer_round_trip(temp_db, monkeypatch):

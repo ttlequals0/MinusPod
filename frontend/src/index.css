@@ -146,6 +146,14 @@
   .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 }
 
+/* Mask secret text inputs in Chromium/Edge/Safari without triggering password-manager autofill. */
+.secret-masked {
+  -webkit-text-security: disc;
+}
+.secret-masked::placeholder {
+  -webkit-text-security: none;
+}
+
 /* Hide default disclosure triangle on <summary> across browsers */
 summary.list-none::-webkit-details-marker { display: none; }
 

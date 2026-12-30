@@ -85,6 +85,25 @@ def test_refresh_failure_is_one_warning_with_cause_and_one_info(caplog):
                for r in caplog.records)
 
 
+def _relay_error(status, marker):
+    resp = requests.Response()
+    resp.status_code = status
+    resp.headers['X-Culvert'] = marker
+    return requests.HTTPError(f'{status} Server Error for url: {URL}', response=resp)
+
+
+@pytest.mark.parametrize('status,marker,line', [
+    (503, 'offline', '[example-podcast] Feed source is offline; will retry next refresh'),
+    (504, 'timeout', '[example-podcast] Feed refresh failed; will retry next refresh'),
+])
+def test_refresh_failure_line_names_an_offline_relay_source(caplog, status, marker, line):
+    caplog.set_level(logging.INFO)
+    outcome = _refresh(side_effect=_relay_error(status, marker))
+    assert outcome.status == 'fetch_failed'
+    infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO and 'will retry' in r.getMessage()]
+    assert infos == [line]
+
+
 METHODS = ['fetch_feed', 'fetch_feed_conditional']
 
 

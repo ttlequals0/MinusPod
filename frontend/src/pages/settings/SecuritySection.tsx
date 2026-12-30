@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import Checkbox from '../../components/Checkbox';
+import { ConfirmModal } from '../../components/Modal';
 import { setPassword, removePassword, AuthStatus, SetupAccess, SetupLogLocation, SetupTokenSource } from '../../api/auth';
 import { API_TOKENS_QUERY_KEY, listApiTokens } from '../../api/apiTokens';
 import { getSettings, updateSettings } from '../../api/settings';
@@ -206,16 +207,50 @@ function SecuritySection({
   const [passwordSuccess, setPasswordSuccess] = useState<ReactNode>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [revokeTokens, setRevokeTokens] = useState(true);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [setupToken, setSetupToken] = useState('');
   const needsToken = !isPasswordSet && setupAccess === 'token';
-  useUnsavedChanges(!!(agentInput || currentPassword || newPassword || confirmPassword || setupToken) || sessionDirty);
+  const showRevokeTokens = isPasswordSet && !(tokensLoaded && apiTokens?.length === 0);
+  const removingPassword = isPasswordSet && !newPassword;
+  useUnsavedChanges(!!(agentInput || newPassword || confirmPassword || setupToken) || sessionDirty);
 
   const handleLogout = async () => {
     await logout();
     window.location.href = uiUrl('/login');
   };
 
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
+  const submitPassword = async () => {
+    setIsChangingPassword(true);
+    try {
+      if (removingPassword) {
+        await removePassword(currentPassword);
+        setPasswordSuccess('Password protection removed.');
+      } else {
+        await setPassword(newPassword, currentPassword, isPasswordSet ? revokeTokens : undefined, needsToken ? setupToken.trim() : undefined);
+        setPasswordSuccess(isPasswordSet ? 'Password changed.'
+          : needsToken && setupTokenSource !== 'generated' ? <>Password set. <SetupTokenCleanup logLocation={setupLogLocation} /></>
+          : 'Password set.');
+      }
+      await refreshStatus();
+      queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY });
+      setRevokeTokens(true);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setSetupToken('');
+    } catch (error) {
+      let message: string;
+      if (removingPassword) message = getErrorMessage(error, 'Could not remove password.');
+      else if (needsToken) message = setupErrorMessage(error);
+      else message = getErrorMessage(error, 'Could not update password.');
+      setPasswordError(message);
+    } finally {
+      setIsChangingPassword(false);
+      setConfirmingRemove(false);
+    }
+  };
+
+  const handlePasswordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError(null);
     setPasswordSuccess(null);
@@ -226,29 +261,8 @@ function SecuritySection({
       return;
     }
 
-    setIsChangingPassword(true);
-    try {
-      if (newPassword) {
-        await setPassword(newPassword, currentPassword, isPasswordSet ? revokeTokens : undefined, needsToken ? setupToken.trim() : undefined);
-        setPasswordSuccess(isPasswordSet ? 'Password changed.'
-          : needsToken && setupTokenSource !== 'generated' ? <>Password set. <SetupTokenCleanup logLocation={setupLogLocation} /></>
-          : 'Password set.');
-      } else {
-        await removePassword(currentPassword);
-        setPasswordSuccess('Password protection removed.');
-      }
-      await refreshStatus();
-      queryClient.invalidateQueries({ queryKey: API_TOKENS_QUERY_KEY });
-      setRevokeTokens(true);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setSetupToken('');
-    } catch (error) {
-      setPasswordError(needsToken ? setupErrorMessage(error) : (error as Error).message);
-    } finally {
-      setIsChangingPassword(false);
-    }
+    if (removingPassword) setConfirmingRemove(true);
+    else void submitPassword();
   };
 
   return (
@@ -318,17 +332,19 @@ function SecuritySection({
             errorId="password-error"
           />
 
-          {isPasswordSet && !(tokensLoaded && apiTokens?.length === 0) && (
+          {showRevokeTokens && (
             <div>
               <Checkbox
-                checked={revokeTokens}
+                checked={removingPassword || revokeTokens}
                 onChange={setRevokeTokens}
-                disabled={isChangingPassword}
+                disabled={isChangingPassword || removingPassword}
                 label="Also revoke API tokens"
                 ariaDescribedBy="revoke-tokens-help"
               />
               <p id="revoke-tokens-help" className="text-xs text-muted-foreground">
-                Uncheck to keep scripts and integrations working after the change.
+                {removingPassword
+                  ? 'Removing the password always revokes API tokens.'
+                  : 'Uncheck to keep scripts and integrations working after the change.'}
               </p>
             </div>
           )}
@@ -567,6 +583,24 @@ function SecuritySection({
           <p id="blocked-agent-error" role="alert" className="mt-2 text-sm text-destructive">{agentError}</p>
         )}
       </div>
+
+      {confirmingRemove && (
+        <ConfirmModal
+          title="Remove password?"
+          confirmLabel="Remove password"
+          busyLabel="Removing..."
+          pending={isChangingPassword}
+          onCancel={() => setConfirmingRemove(false)}
+          onConfirm={submitPassword}
+        >
+          <p>Anyone with network access will have full control of MinusPod, including settings, feeds, and database backups.</p>
+          <p>
+            {showRevokeTokens
+              ? 'Active sessions will be signed out, and any API tokens will be revoked.'
+              : 'Active sessions will be signed out.'}
+          </p>
+        </ConfirmModal>
+      )}
     </CollapsibleSection>
   );
 }

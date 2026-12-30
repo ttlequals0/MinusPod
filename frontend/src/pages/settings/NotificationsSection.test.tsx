@@ -113,6 +113,9 @@ describe('NotificationsSection', () => {
     });
     expect((screen.getByLabelText('From address') as HTMLInputElement).value).toBe('minuspod@example.com');
     expect((screen.getByLabelText('Recipients') as HTMLInputElement).value).toBe('op@example.com');
+    const smtpUsername = document.getElementById('email-smtp-username') as HTMLInputElement;
+    expect(smtpUsername.getAttribute('data-1p-ignore')).toBe('');
+    expect(smtpUsername.getAttribute('data-form-type')).toBe('other');
     expect(screen.getByRole('heading', { name: 'Notifications' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Email' })).toBeDefined();
     expect(screen.getByRole('heading', { name: 'Webhooks' })).toBeDefined();

@@ -12,6 +12,7 @@ import Checkbox from '../../components/Checkbox';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnGhost } from '../../components/buttonStyles';
 import { inputBase, selectBase, labelBase } from '../../components/fieldStyles';
+import SecretInput, { NO_AUTOFILL_PROPS } from '../../components/SecretInput';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { subCard } from '../../components/pageStyles';
 
@@ -194,6 +195,7 @@ function EmailSettingsForm() {
             value={draft.smtpUsername}
             onChange={(e) => set('smtpUsername', e.target.value)}
             autoComplete="off"
+            {...NO_AUTOFILL_PROPS}
             className={`${inputBase} w-full`}
           />
         </div>
@@ -202,15 +204,14 @@ function EmailSettingsForm() {
             Password <span className="text-muted-foreground font-normal">(optional)</span>
           </label>
           <div className="relative">
-            <input
+            <SecretInput
               id="email-smtp-password"
-              type={showPassword ? 'text' : 'password'}
+              revealed={showPassword}
               value={draft.smtpPassword}
               onChange={(e) => set('smtpPassword', e.target.value)}
               placeholder={settings?.smtpPasswordConfigured
                 ? '(stored - enter new value to change)'
                 : ''}
-              autoComplete="off"
               className={`${inputBase} w-full pr-16`}
             />
             <button

@@ -29,6 +29,8 @@ _DNS_MARKERS = ('name or service not known', 'getaddrinfo', 'nameresolutionerror
                 'nodename nor servname', 'temporary failure in name resolution')
 _URL_RE = re.compile(r'https?://[^\s\'")>\]]+', re.IGNORECASE)
 DETAIL_LIMIT = 300
+RELAY_HEADER = 'X-Culvert'
+RELAY_OFFLINE = 'offline'  # X-Culvert marker for a registered source with no live connection
 
 
 def kind_for_status(status) -> str:
@@ -48,6 +50,8 @@ def classify_exception(exc) -> tuple[str, str]:
     response = getattr(exc, 'response', None)
     status = getattr(response, 'status_code', None)
     if isinstance(exc, requests.exceptions.HTTPError) and status:
+        if response.headers.get(RELAY_HEADER) == RELAY_OFFLINE:
+            return kind_for_status(status), 'The source instance is offline'
         return kind_for_status(status), f'HTTP {status}'
     if isinstance(exc, requests.exceptions.SSLError):
         return 'tls', 'TLS certificate error'

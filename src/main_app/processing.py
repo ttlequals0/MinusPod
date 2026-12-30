@@ -62,7 +62,7 @@ from reprocess_modes import (
 )
 
 from utils.constants import (
-    EpisodeStatus, REPROCESS_SOURCE_POLICY, REPROCESS_SOURCE_SB_RECHECK,
+    AUTOMATIC_RECUT_SOURCES, EpisodeStatus, REPROCESS_SOURCE_POLICY, REPROCESS_SOURCE_SB_RECHECK,
 )
 
 from utils.gpu import get_available_memory_gb
@@ -357,13 +357,17 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
     if reprocess_mode == 'recut':
         # A SponsorBlock re-check recut adds the new marks and, on failure, leaves the served episode as it was.
         sb_markers = sb_stage.take_recheck_markers(episode_data)
-        own_failure = (episode_data or {}).get('reprocess_source') != REPROCESS_SOURCE_SB_RECHECK
+        recut_row = episode_data or {}
+        own_failure = recut_row.get('reprocess_source') != REPROCESS_SOURCE_SB_RECHECK
+        hold_for_approval = (recut_row.get('reprocess_source') in AUTOMATIC_RECUT_SOURCES
+                             and bool(recut_row.get('approval_pending_at')))
         recut_ok = recut._recut_episode(slug, episode_id, episode_title, podcast_name,
                               episode_description, start_time, cancel_event,
                               owns_failure=own_failure, extra_markers=sb_markers,
                               precise_cut_edges=precise_cut_edges,
                               cut_edge_pause_drop_db=cut_edge_pause_drop_db,
-                              edge_crossfade_s=edge_crossfade_s)
+                              edge_crossfade_s=edge_crossfade_s,
+                              hold_for_approval=hold_for_approval)
         if recut_ok:
             sb_stage.stamp_recut(slug, episode_id)
         if recut_ok:

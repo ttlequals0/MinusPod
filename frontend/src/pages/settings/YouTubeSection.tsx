@@ -21,6 +21,7 @@ import {
 } from '../../api/youtube';
 import { btnBase, btnGhost, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { inputBase, labelBase, textareaBase, underToggle } from '../../components/fieldStyles';
+import SecretInput from '../../components/SecretInput';
 import { subCard, subHeading } from '../../components/pageStyles';
 import { formatDateTime } from '../../utils/format';
 import { useDisplayPrefs } from '../../utils/displayPrefs';
@@ -195,10 +196,8 @@ function YouTubeSection() {
 
           <div className="pt-3 border-t border-border space-y-2">
             <label htmlFor="yt-api-key" className={labelBase}>YouTube Data API key (optional)</label>
-            <input
+            <SecretInput
               id="yt-api-key"
-              type="password"
-              autoComplete="off"
               className={`${inputBase} w-full max-w-md`}
               placeholder={data.apiKeyConfigured ? 'Stored' : ''}
               value={keyDraft}
@@ -280,10 +279,8 @@ function YouTubeSection() {
             <label htmlFor={generated ? undefined : 'yt-sb-user-id'} className={labelBase}>SponsorBlock private user ID</label>
             {!generated && (
               <>
-                <input
+                <SecretInput
                   id="yt-sb-user-id"
-                  type="password"
-                  autoComplete="off"
                   className={`${inputBase} w-full max-w-md`}
                   placeholder={data.sbUserIdConfigured ? 'Stored' : ''}
                   value={idDraft}

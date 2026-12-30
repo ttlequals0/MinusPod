@@ -9,6 +9,7 @@ import {
 } from '../../api/community';
 import { btnBase, btnSecondary, touchTarget } from '../../components/buttonStyles';
 import { inputBase, labelBase } from '../../components/fieldStyles';
+import SecretInput from '../../components/SecretInput';
 import { subCard, subHeading } from '../../components/pageStyles';
 import SavedBadge from './SavedBadge';
 
@@ -97,10 +98,8 @@ function AdSieveIdentity({ settings }: { settings: CommunitySyncSettings }) {
       <div className="space-y-2">
         <label htmlFor={pasteId} className={labelBase}>Use an existing ID</label>
         <div className="flex items-center gap-2">
-          <input
+          <SecretInput
             id={pasteId}
-            type="password"
-            autoComplete="off"
             className={`${inputBase} min-w-0 flex-1 max-w-md font-mono`}
             placeholder="64 hex digits"
             value={draft}
