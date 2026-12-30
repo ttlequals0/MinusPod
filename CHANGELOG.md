@@ -13,6 +13,15 @@ release notes.
 ### Added
 
 - The admin dashboard has a **Cloudflare usage** tab on the Culvert page. It shows the Cloudflare account's usage for the last 7 days against the Workers Free plan daily limits: Worker requests, Durable Object requests and duration, and D1 rows read and written, with errors and peak memory for each day. It requires a Cloudflare API token with the Account Analytics: Read permission, set on the **Settings** page or with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+- On the History page, a run's Processed time opens that run's stored log. The run-log endpoint accepts an optional `history_id`, so two runs that share a run number can be told apart. A log remains readable after its episode is deleted from a local or one-off feed. Contributed by mrfootoyou (#1322).
+
+### Changed
+
+- The processing summary in episode descriptions now writes the time saved with units, such as `4m 12s`, rather than `4:12`. Some podcast apps read a time written with a colon in show notes as a chapter. Served feeds re-render once after the update. Contributed by mrfootoyou (#1323).
+
+### Fixed
+
+- A remote transcription server that returns word timestamps without segments now works. MinusPod builds the segments from the words and splits them at sentence ends, pauses, and a length limit. Suggested by satchafunkilus (#1320).
 
 ## [2.107.4] - 2026-12-29
 
