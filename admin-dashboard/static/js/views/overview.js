@@ -1,4 +1,5 @@
-import { adsieve, culvert, describeErrorText } from '../api.js';
+import { adsieve, culvert, describeErrorText, getCloudflareUsage } from '../api.js';
+import { capBadge } from './cloudflare.js';
 import { badge, brandTitle, bytes, button, callout, capInfo, clock, duration, h, icon, loader, num, pageHead, percent, stat, statGrid, SVG_NS } from '../ui.js';
 
 const REFRESH_MS = 60000;
@@ -150,9 +151,45 @@ function adsieveCard(onState) {
   return { root, reload, state: () => cardState };
 }
 
+// Hidden until Cloudflare is set up, so an operator without it sees no extra card.
+function cloudflareCard(onState) {
+  const { root, body } = serviceCard('Cloudflare', 'Workers Free plan daily caps, entire account');
+  root.hidden = true;
+  let cardState = 'unconfigured';
+  const reload = loader(body, 'Cloudflare usage', async (signal) => {
+    try {
+      return await settleCard([getCloudflareUsage(false, signal)], (s) => { cardState = s; onState(); });
+    } catch (err) {
+      if (err?.code !== 'not_configured') throw err;
+      root.hidden = true;
+      return null;
+    }
+  }, (results, retry) => {
+    if (!results) return;
+    root.hidden = false;
+    const [usage] = results;
+    const lines = [];
+    if (failed(usage)) {
+      lines.push(callout(formatCardError(usage.reason, 'Cloudflare usage'), 'error'));
+    } else {
+      const caps = usage.value.caps;
+      const top = (pick) => caps.reduce((a, b) => (pick(b) > pick(a) ? b : a));
+      const today = top((c) => c.today.percent);
+      const week = top((c) => c.highest.percent);
+      const hint = (cap, pct) => h('span', {}, `${capInfo(cap.cap)[0]} `, capBadge(pct));
+      lines.push(statGrid([
+        stat('Highest cap today', percent(today.today.percent), hint(today, today.today.percent)),
+        stat('Highest cap, last 7 days', percent(week.highest.percent), hint(week, week.highest.percent)),
+      ]));
+    }
+    body.append(...lines, cardFooter(results, retry, '#/culvert/cloudflare', 'Open Cloudflare usage'));
+  }, { rows: 2 });
+  return { root, reload, state: () => cardState };
+}
+
 export function mountOverview(root) {
   const stamp = h('span', { class: 'muted small', role: 'status', text: 'Loading...' });
-  const cards = [culvertCard(paintStamp), adsieveCard(paintStamp)];
+  const cards = [culvertCard(paintStamp), adsieveCard(paintStamp), cloudflareCard(paintStamp)];
   let updatedAt = 0;
   let busy = true;
   const refreshButton = button([icon('refresh'), 'Refresh'], { variant: 'secondary', onclick: refresh, disabled: true });

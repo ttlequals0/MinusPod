@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.5] - 2026-12-29
+
+### Added
+
+- The admin dashboard has a **Cloudflare usage** tab on the Culvert page. It shows the Cloudflare account's usage for the last 7 days against the Workers Free plan daily limits: Worker requests, Durable Object requests and duration, and D1 rows read and written, with errors and peak memory for each day. It requires a Cloudflare API token with the Account Analytics: Read permission, set on the **Settings** page or with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+
 ## [2.107.4] - 2026-12-29
 
 ### Fixed

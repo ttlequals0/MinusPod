@@ -14,6 +14,7 @@ A small web page for people who run an AdSieve server or a Culvert server. It sh
 | --- | --- |
 | Overview | See whether each server is up, its version, and the numbers to check first. It refreshes every 60 seconds. |
 | Culvert usage | See how many instances are registered, today's requests, data and daily caps, and the 20 busiest instances. |
+| Cloudflare usage | See the Cloudflare account's usage for the last 7 days against the Workers Free plan daily limits: Worker requests, Durable Object requests and duration, and D1 rows read and written, with errors and peak memory for each day. This requires a Cloudflare API token. |
 | Culvert health | See instances registered, seen and with traffic, and today's error classes with counts and shares. |
 | Culvert instance | Look up one instance by token hash, set its limit overrides, ban or unban its token, ban its network. |
 | Culvert bans | List the newest 200 bans, lift a ban, ban from a pasted feed address. |
@@ -32,7 +33,8 @@ Every change asks for confirmation and names its target. Hashes are shortened, w
 These limits come from the servers' admin APIs.
 
 - Culvert has no route that lists instances. You can open the 20 busiest from the Usage tab, or paste a token hash. There is no search.
-- Culvert metrics cover today only. They are estimates and lag behind the relay. Use the Cloudflare dashboard for exact figures.
+- Culvert's metrics cover today only. They are estimates and lag behind the relay. The Cloudflare usage tab shows the billed figures if a Cloudflare token is set.
+- Cloudflare usage covers the entire account, so other Workers on the account are included. The daily limits shown are those of the Workers Free plan.
 - Culvert webhook settings and daily caps are not exposed. They stay in the relay's deployment.
 - A kill switch set by the deploy variable cannot be cleared here.
 - A Culvert network ban can be lifted only from the Bans tab, where its hash is listed.
@@ -66,6 +68,8 @@ The compose file publishes the dashboard on `127.0.0.1:8090`, so only your own m
 | `DASHBOARD_PASSWORD` | Yes | The password for the dashboard. |
 | `CULVERT_URL` | No | Base address of the relay, such as `https://relay.example.com`. |
 | `CULVERT_ADMIN_TOKEN` | No | The relay's admin token. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | The Cloudflare account ID, 32 hexadecimal characters. |
+| `CLOUDFLARE_API_TOKEN` | No | A Cloudflare API token with the Account Analytics: Read permission. |
 | `ADSIEVE_URL` | No | Base address of the AdSieve server, such as `https://adsieve.example.com`. |
 | `ADSIEVE_ADMIN_TOKEN` | No | The AdSieve admin token. |
 | `DASHBOARD_NO_AUTH` | No | Turns the password off. Works only on a loopback address. |
@@ -80,6 +84,10 @@ The compose file publishes the dashboard on `127.0.0.1:8090`, so only your own m
 A value set by an environment variable shows as read-only in Settings. Change it in your deployment. A token from the environment needs its address from the environment too.
 
 A saved token is tied to the address it was saved for. If you change the scheme, host or port in Settings, the saved token is cleared and you enter it again in the same form.
+
+## Cloudflare usage
+
+Create an API token in Cloudflare with a single permission, Account Analytics: Read, for the account that runs the relay. On the Settings page, enter the account ID and the token, then select Test connection. The dashboard requests the figures from Cloudflare's analytics API and caches them for 5 minutes.
 
 ## Where tokens are stored
 
