@@ -19,6 +19,7 @@ import { streamRunNote } from '../utils/streamHistory';
 import { ProcessingHistoryEntry } from '../api/types';
 import { SkeletonRows } from '../components/Skeleton';
 import { Pagination } from '../components/Pagination';
+import RunLogViewer from '../components/RunLogViewer';
 import { SortHeader } from '../components/SortHeader';
 import StatTile from '../components/StatTile';
 import StatusBadge from '../components/StatusBadge';
@@ -47,7 +48,36 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
   const { sortBy: sortField, sortDirection, onSort: handleSort } = useUrlSort(SORT_FIELDS, 'processedAt', 'desc');
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
   const [exportError, setExportError] = useState('');
+  const [logTarget, setLogTarget] = useState<{
+    slug: string;
+    episodeId: string;
+    runNumber: number;
+    historyId: number;
+  } | null>(null);
   const limit = 20;
+
+  const renderProcessedAt = (entry: ProcessingHistoryEntry) => {
+    const label = formatDateTime(entry.processedAt);
+    if (!entry.hasLog) {
+      return <span>{label}</span>;
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => setLogTarget({
+          slug: entry.podcastSlug,
+          episodeId: entry.episodeId,
+          runNumber: entry.reprocessNumber ?? 1,
+          historyId: entry.id,
+        })}
+        title="View processing log"
+        aria-label={`View processing log for ${entry.episodeTitle} (${label})`}
+        className={`${tableLink} whitespace-nowrap text-left`}
+      >
+        {label}
+      </button>
+    );
+  };
 
   // Build query params
   const queryParams: HistoryQueryParams = {
@@ -252,7 +282,7 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <span>{formatDateTime(entry.processedAt)}</span>
+                {renderProcessedAt(entry)}
                 <span>{elapsedOrDash(entry.processingDurationSeconds)}</span>
                 {entry.downloadedDuration != null && (
                   <span title="Length of the downloaded copy this run processed">
@@ -343,7 +373,7 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
                       )}
                     </td>
                     <td className={`${tdMuted} whitespace-nowrap`}>
-                      {formatDateTime(entry.processedAt)}
+                      {renderProcessedAt(entry)}
                     </td>
                     <td className={`${tdNum}`}>
                       {elapsedOrDash(entry.processingDurationSeconds)}
@@ -385,6 +415,16 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
       {/* Pagination - outside desktop/mobile divs for visibility on all screens */}
       <Pagination page={page} totalPages={totalPages} total={historyData?.total || 0} onPage={setPage} />
       </div>
+
+      {logTarget && (
+        <RunLogViewer
+          slug={logTarget.slug}
+          episodeId={logTarget.episodeId}
+          runNumber={logTarget.runNumber}
+          historyId={logTarget.historyId}
+          onClose={() => setLogTarget(null)}
+        />
+      )}
     </div>
   );
 }

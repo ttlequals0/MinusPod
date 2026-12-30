@@ -2653,6 +2653,10 @@ paths:
           schema: { type: integer }
           description: Run number, matching processingRuns[].runNumber
         - in: query
+          name: history_id
+          schema: { type: integer, minimum: 1 }
+          description: Optional processing_history row ID to disambiguate runs that share a run_number (for example, a stream preview followed by a normal run).
+        - in: query
           name: format
           schema:
             type: string
@@ -22238,6 +22242,9 @@ components:
       type: object
       description: One processing run of an episode, with its pipeline stats.
       properties:
+        historyId:
+          type: integer
+          description: Unique processing_history row ID for this run.
         runNumber:
           type: integer
         runId:
@@ -27354,6 +27361,9 @@ components:
             - 'null'
           enum: [completed, abandoned, failed, waiting, null]
           description: How a stream run ended. Null for runs that are not streams.
+        hasLog:
+          type: boolean
+          description: True when this run stored a pipeline log the run-log endpoint can serve.
 
     Sponsor:
       type: object

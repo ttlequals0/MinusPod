@@ -7,8 +7,8 @@ import RunLogViewer from './RunLogViewer';
 const mockGetEpisodeRunLog = vi.fn();
 vi.mock('../api/feeds', () => ({
   getEpisodeRunLog: (...args: unknown[]) => mockGetEpisodeRunLog(...args),
-  episodeRunLogDownloadUrl: (slug: string, episodeId: string, runNumber: number) =>
-    `/api/v1/feeds/${slug}/episodes/${episodeId}/runs/${runNumber}/log?format=raw`,
+  episodeRunLogDownloadUrl: (slug: string, episodeId: string, runNumber: number, historyId?: number) =>
+    `/api/v1/feeds/${slug}/episodes/${episodeId}/runs/${runNumber}/log?format=raw${historyId != null ? `&history_id=${historyId}` : ''}`,
 }));
 
 const LINES = [
@@ -24,10 +24,10 @@ function makeClient() {
   });
 }
 
-function renderViewer(onClose = vi.fn()) {
+function renderViewer(onClose = vi.fn(), historyId?: number) {
   return render(
     <QueryClientProvider client={makeClient()}>
-      <RunLogViewer slug="test-feed" episodeId="abc123def456" runNumber={2} onClose={onClose} />
+      <RunLogViewer slug="test-feed" episodeId="abc123def456" runNumber={2} historyId={historyId} onClose={onClose} />
     </QueryClientProvider>,
   );
 }
@@ -125,6 +125,14 @@ describe('RunLogViewer', () => {
     const link = await screen.findByRole('link', { name: 'Download' });
     expect(link.getAttribute('href')).toBe(
       '/api/v1/feeds/test-feed/episodes/abc123def456/runs/2/log?format=raw');
+  });
+
+  it('forwards historyId to the log query and download link', async () => {
+    renderViewer(vi.fn(), 42);
+    const link = await screen.findByRole('link', { name: 'Download' });
+    expect(mockGetEpisodeRunLog).toHaveBeenCalledWith('test-feed', 'abc123def456', 2, 42);
+    expect(link.getAttribute('href')).toBe(
+      '/api/v1/feeds/test-feed/episodes/abc123def456/runs/2/log?format=raw&history_id=42');
   });
 
   it('flags a log that hit the size cap', async () => {

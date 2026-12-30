@@ -17,6 +17,7 @@ interface RunLogViewerProps {
   slug: string;
   episodeId: string;
   runNumber: number;
+  historyId?: number;
   onClose: () => void;
 }
 
@@ -51,7 +52,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps) {
+function RunLogViewer({ slug, episodeId, runNumber, historyId, onClose }: RunLogViewerProps) {
   const titleId = useId();
   // No chips selected means no level filter; selecting chips keeps only
   // those levels. Matches how the pills read at a glance.
@@ -59,8 +60,8 @@ function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps
   const [search, setSearch] = useState('');
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['runLog', slug, episodeId, runNumber],
-    queryFn: () => getEpisodeRunLog(slug, episodeId, runNumber),
+    queryKey: ['runLog', slug, episodeId, runNumber, historyId ?? null],
+    queryFn: () => getEpisodeRunLog(slug, episodeId, runNumber, historyId),
     enabled: !IS_DEMO,
   });
 
@@ -149,7 +150,7 @@ function RunLogViewer({ slug, episodeId, runNumber, onClose }: RunLogViewerProps
             className={`${inputBase} flex-1 min-w-40`}
           />
           <a
-            href={episodeRunLogDownloadUrl(slug, episodeId, runNumber)}
+            href={episodeRunLogDownloadUrl(slug, episodeId, runNumber, historyId)}
             download
             className={`${btnBase} ${btnOutline} ${touchTarget}`}
           >

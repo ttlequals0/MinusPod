@@ -697,6 +697,7 @@ interface ThinkingCompatibilityNotice {
 }
 
 export interface EpisodeProcessingRun {
+  historyId?: number;
   runNumber: number;
   processedAt: string;
   // MinusPod version that made the run; null for runs recorded before 2.78.4.
@@ -2047,6 +2048,8 @@ export interface ProcessingHistoryEntry {
   // MinusPod version that produced this run; null for runs recorded
   // before 2.78.4.
   appVersion?: string | null;
+  // True when this run stored a pipeline log the run-log endpoint can serve.
+  hasLog?: boolean;
 }
 
 export interface ProcessingHistoryResponse {

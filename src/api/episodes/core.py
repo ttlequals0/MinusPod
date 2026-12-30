@@ -591,15 +591,29 @@ RUN_LOG_LEVELS = {name.lower(): value
 UNKNOWN_RUN_LOG_LEVEL = 100
 
 
-def _run_log_row(db, slug, episode_id, run_number):
+def _run_log_row(db, slug, episode_id, run_number, history_id=None):
     """The history row for this run, or (None, error_response)."""
     episode = db.get_episode(slug, episode_id)
-    if not episode:
+    if episode:
+        podcast_id = episode['podcast_id']
+        resolved_episode_id = episode['episode_id']
+    else:
+        podcast = db.get_podcast_by_slug(slug)
+        if not podcast:
+            return None, error_response('Episode not found', 404)
+        podcast_id = podcast['id']
+        resolved_episode_id = episode_id
+
+    runs = db.get_episode_processing_runs(podcast_id, resolved_episode_id)
+    if not runs and not episode:
         return None, error_response('Episode not found', 404)
-    for row in db.get_episode_processing_runs(episode['podcast_id'],
-                                              episode['episode_id']):
-        if row.get('reprocess_number') == run_number:
-            return row, None
+
+    for row in runs:
+        if row.get('reprocess_number') != run_number:
+            continue
+        if history_id is not None and row.get('id') != history_id:
+            continue
+        return row, None
     return None, error_response('Processing run not found', 404)
 
 
@@ -614,14 +628,25 @@ def _missing_log_response(code, message):
 def get_episode_run_log(slug, episode_id, run_number):
     """Return one processing run's pipeline log (#660).
 
-    Query: format (json|raw, default json; raw downloads the JSONL file) and level
-    (debug|info|warning|error, minimum level, json only).
+    Query: format (json|raw, default json; raw downloads the JSONL file), level
+    (debug|info|warning|error, minimum level, json only), and history_id (optional
+    processing_history row ID to disambiguate runs sharing a run_number).
     """
     from run_log import TRUNCATION_MARKER, resolve_stored_log_path
     from storage import PathContainmentError
 
+    history_id = None
+    history_id_arg = request.args.get('history_id')
+    if history_id_arg is not None and history_id_arg != '':
+        try:
+            history_id = int(history_id_arg)
+        except (ValueError, TypeError):
+            history_id = -1  # invalid value; see below
+        if history_id <= 0:
+            return error_response('history_id must be a positive integer', 400)
+
     db = get_database()
-    row, err = _run_log_row(db, slug, episode_id, run_number)
+    row, err = _run_log_row(db, slug, episode_id, run_number, history_id=history_id)
     if err is not None:
         return err
     if not row.get('log_file'):
