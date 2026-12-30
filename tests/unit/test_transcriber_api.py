@@ -32,6 +32,8 @@ from config import (
     HTTP_TIMEOUT_WHISPER,
     WHISPER_API_TIMEOUT_MIN,
     WHISPER_API_TIMEOUT_MAX,
+    PARAKEET_SEGMENT_MAX_S,
+    PARAKEET_SEGMENT_PAUSE_S,
 )
 
 
@@ -193,6 +195,78 @@ class TestTranscribeViaApi:
         with patch('transcriber.remote.safe_post', return_value=response):
             assert Transcriber()._transcribe_via_api(
                 str(audio), self._make_settings(), preprocessed=True) is None
+
+    def _run_words_only(self, body, tmp_path):
+        audio = tmp_path / 'audio.flac'
+        audio.write_bytes(b'fake audio data' * 200)
+        response = MagicMock(status_code=200)
+        response.json.return_value = body
+        with patch('transcriber.remote.safe_post', return_value=response):
+            return Transcriber()._transcribe_via_api(
+                str(audio), self._make_settings(), preprocessed=True)
+
+    @pytest.mark.parametrize('extra', [
+        {'segments': []}, {}, {'segments': None},
+        {'segments': [{'start': 0, 'end': 1, 'text': '  '}]},
+    ])
+    def test_words_without_segments_build_segments(self, extra, tmp_path, caplog):
+        words = [{'word': ' Hello', 'start': 0.0, 'end': 0.4},
+                 {'word': ' world.', 'start': 0.4, 'end': 0.9}]
+        with caplog.at_level(logging.INFO):
+            result = self._run_words_only({'text': 'Hello world.', 'words': words, **extra}, tmp_path)
+        assert result == [{
+            'start': 0.0, 'end': 0.9, 'text': 'Hello world.',
+            'words': words,
+        }]
+        assert any('built 1 segments from 2 words' in r.getMessage() for r in caplog.records)
+
+    def test_words_only_splits_on_sentence_end_and_pause(self, tmp_path):
+        after_pause = 1.5 + PARAKEET_SEGMENT_PAUSE_S + 0.5
+        words = [
+            {'word': 'one', 'start': 0.0, 'end': 0.5},
+            {'word': 'two.', 'start': 0.5, 'end': 1.0},
+            {'word': 'three', 'start': 1.0, 'end': 1.5},
+            {'word': 'four', 'start': after_pause, 'end': after_pause + 0.5},
+        ]
+        result = self._run_words_only({'words': words}, tmp_path)
+        assert [s['text'] for s in result] == ['one two.', 'three', 'four']
+
+    def test_words_only_splits_at_the_length_limit(self, tmp_path):
+        count = int(PARAKEET_SEGMENT_MAX_S) + 5
+        words = [{'word': 'w', 'start': float(i), 'end': i + 1.0} for i in range(count)]
+        result = self._run_words_only({'words': words}, tmp_path)
+        assert [len(s['words']) for s in result] == [int(PARAKEET_SEGMENT_MAX_S), 5]
+
+    def test_words_only_joins_subword_tokens(self, tmp_path):
+        words = [{'word': ' AT', 'start': 0.0, 'end': 0.3},
+                 {'word': '&T', 'start': 0.3, 'end': 0.6},
+                 {'word': ' works.', 'start': 0.6, 'end': 1.0}]
+        result = self._run_words_only({'words': words}, tmp_path)
+        assert [s['text'] for s in result] == ['AT&T works.']
+
+    def test_words_only_drops_malformed_and_sorts(self, tmp_path):
+        words = [
+            {'word': 'b.', 'start': 1.0, 'end': 1.5},
+            {'word': 'a', 'start': 0.0, 'end': 1.0},
+            {'word': 'x', 'end': 2.0},  # no start
+            {'word': 'y', 'start': 0.0, 'end': 'z'},  # non-numeric end
+            {'word': '  ', 'start': 0.0, 'end': 1.0},  # blank
+            {'word': 'z', 'start': 3.0, 'end': 2.0},  # end before start
+            {'word': 'q', 'start': 0.0, 'end': float('inf')},  # not finite
+        ]
+        result = self._run_words_only({'words': words}, tmp_path)
+        assert [s['text'] for s in result] == ['a b.']
+
+    @pytest.mark.parametrize('body', [
+        {'text': 'Hi'},
+        {'text': 'Hi', 'segments': []},
+        {'segments': [], 'words': [{'word': 'x'}]},
+        {'words': [{'word': 'x', 'start': 0}]},
+        {'segments': {}, 'words': [{'word': 'x', 'start': 0, 'end': 1}]},
+        {'error': 'bad', 'words': [{'word': 'x', 'start': 0, 'end': 1}]},
+    ])
+    def test_words_only_unusable_stays_error(self, body, tmp_path):
+        assert self._run_words_only(body, tmp_path) is None
 
     def test_sends_no_prompt_field(self):
         with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as f:
