@@ -296,7 +296,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Processing queue** - The Queue page displays active jobs and the full waiting list, with controls for queue behavior and priority. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 
-**Processing summary** - An optional paragraph that ends a served episode description, with a cut line such as `3 ads removed (4:12)` and a mode line such as `Mode: Standard`. Off by default, with a per-feed override. [Podcasting 2.0 > Processing summary in episode descriptions](podcasting-2.0.md#processing-summary-in-episode-descriptions)
+**Processing summary** - An optional paragraph that ends a served episode description, with a cut line such as `3 ads removed (4m 12s)` and a mode line such as `Mode: Standard`. Off by default, with a per-feed override. [Podcasting 2.0 > Processing summary in episode descriptions](podcasting-2.0.md#processing-summary-in-episode-descriptions)
 
 **Processing schedule** - An opt-in weekly window, set in Queue > Queue Control, that limits when new runs start. Outside this window, episodes wait in the queue, and the idle local transcription model is unloaded; runs already started finish. [Configuration > Processing Schedule](configuration.md#processing-schedule)
 

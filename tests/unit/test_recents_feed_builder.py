@@ -164,7 +164,7 @@ def test_processing_summary_follows_the_global_setting_and_source_override(recen
     assert 'removed' not in xml
     mf.db.set_setting('processing_summary_in_notes', 'true', is_default=False)
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
-    assert '<p>1 ad removed (1:01)</p>' in xml
+    assert '<p>1 ad removed (1m 1s)</p>' in xml
     assert '<p>No ads removed</p>' in xml
     mf.db.update_podcast('alpha', processing_summary_in_notes='off')
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
@@ -181,7 +181,7 @@ def test_processing_summary_sits_after_chapters_and_review_links_with_the_mode_l
     for key in ('chapters_in_notes', 'review_links_in_notes', 'processing_summary_in_notes'):
         mf.db.set_setting(key, 'true', is_default=False)
     xml = build_recents_feed_xml(recents, _rows(recents), storage=mf.storage, db=mf.db)
-    summary = '<p>1 ad removed (1:01)<br>Mode: Keep content only</p>'
+    summary = '<p>1 ad removed (1m 1s)<br>Mode: Keep content only</p>'
     assert xml.index('<p>Chapters</p>') < xml.index('/ui/feeds/alpha/episodes/aaaaaaaaaaa2">Review') < xml.index(summary)
     assert '<p>Mode: Pass-through</p>' in xml
     for key in ('chapters_in_notes', 'review_links_in_notes', 'processing_summary_in_notes'):
