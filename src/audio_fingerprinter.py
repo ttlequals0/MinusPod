@@ -119,6 +119,12 @@ FINGERPRINT_LOOKAHEAD_POINTS = 26
 # A clip whose decoded duration falls short of the requested length by more than this ran into the file end
 FPCALC_END_OF_FILE_TOLERANCE_S = 0.1
 # A full-file fingerprint short of the audio by more than max(this, FRACTION of the audio) is partial
+# After a non-zero exit the fallback is worth a WAV decode for a shortfall this small: a complete
+# fingerprint ends about 2.7 s before the audio does, whatever the length. The 30 s / 2 % rule below
+# decides whether a fingerprint is worth reporting as partial; it is far too coarse for deciding
+# whether the rest of the file is worth decoding (#1326).
+FALLBACK_SHORTFALL_S = 6.0
+
 PARTIAL_FINGERPRINT_MIN_SHORTFALL_S = 30.0
 PARTIAL_FINGERPRINT_SHORTFALL_FRACTION = 0.02
 # Fewest points kept for a span too short to hold more, the same floor discovery windows use
@@ -1382,8 +1388,8 @@ class AudioFingerprinter:
                 audio_s = data.get('duration') if data is not None else None
                 known = (isinstance(audio_s, (int, float)) and not isinstance(audio_s, bool)
                          and math.isfinite(audio_s) and audio_s > 0)
-                if raw_ints is None or not known or _is_partial_fingerprint(
-                        len(raw_ints) / FINGERPRINT_NOMINAL_FPS, audio_s):
+                if raw_ints is None or not known or (
+                        audio_s - len(raw_ints) / FINGERPRINT_NOMINAL_FPS > FALLBACK_SHORTFALL_S):
                     longer = self._decode_wav_fingerprint(audio_path, deadline)
                     before = len(raw_ints) if raw_ints is not None else 0
                     if longer is not None and len(longer) > before:

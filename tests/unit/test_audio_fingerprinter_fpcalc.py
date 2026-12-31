@@ -166,6 +166,27 @@ class TestFullFingerprintWavFallback:
         assert not ffmpeg
         assert [r.levelname for r in caplog.records if 'exit 3' in r.getMessage()] == ['WARNING']
 
+    def test_exit3_fall_near_the_end_runs_fallback(self, fp):
+        # 60 s missing from a 100-minute episode is 1 %, under the 2 % / 30 s rule that decides
+        # whether a fingerprint is partial, but far more than a complete one ever loses (#1326).
+        n = int(5940 * FINGERPRINT_NOMINAL_FPS)
+        runs = [_result(3, _fp_stdout(n, '6000.0'), b'glitch'), _result(0), _result(0, _fp_stdout(n + 1000))]
+        with patch('audio_fingerprinter.tracked_run', side_effect=runs) as run:
+            raw, _ = fp._run_full_fingerprint('/tmp/x.mp3')
+        assert len(raw) == n + 1000
+        ffmpeg, _ = _wav_calls(run)
+        assert len(ffmpeg) == 1
+
+    def test_exit3_complete_long_file_skips_fallback(self, fp):
+        # A complete fingerprint ends about 2.7 s early, which is inside the 6 s margin.
+        n = int(5997 * FINGERPRINT_NOMINAL_FPS)
+        with patch('audio_fingerprinter.tracked_run',
+                   return_value=_result(3, _fp_stdout(n, '6000.0'), b'glitch')) as run:
+            raw, _ = fp._run_full_fingerprint('/tmp/x.mp3')
+        assert len(raw) == n
+        ffmpeg, _ = _wav_calls(run)
+        assert not ffmpeg
+
     def test_missing_duration_runs_fallback(self, fp):
         runs = [_result(3, _fp_stdout(4, None)), _result(0), _result(0, _fp_stdout(9))]
         with patch('audio_fingerprinter.tracked_run', side_effect=runs):
