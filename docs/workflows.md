@@ -196,12 +196,11 @@ Reprocess and full analysis transcribe the audio again and replace the saved
 transcript once the new one exists. Re-detect ads reuses the saved transcript,
 so it skips episodes that have none.
 
-Whether those three modes clear prior per-episode corrections (confirmations,
-trims, rejections, and manual ads) is controlled by **Episode corrections on
-reprocess** in Settings > General > Global defaults (**Keep prior confirmations
-and rejections** (default), **Discard prior confirmations and rejections**, or
-**Discard if original audio exists, else keep**). Recut always keeps episode
-corrections, and learned patterns are never deleted.
+**Episode corrections on reprocess** in Settings > General > Global defaults
+determines whether those three modes discard the episode's saved corrections
+(confirmations, trims, rejections, and manual ads). Only a rerun that you start
+discards them; automatic reruns and Recut audio always keep them. See
+[Episode corrections on reprocess](web-interface.md#reprocess-corrections-policy).
 
 ---
 

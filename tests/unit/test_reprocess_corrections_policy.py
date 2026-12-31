@@ -15,7 +15,11 @@ from config_transfer import ConfigTransferError  # noqa: E402
 from database.settings import AD_RESET_SETTING_KEYS, SETTINGS_REGISTRY  # noqa: E402
 from main_app import app, processing  # noqa: E402
 from main_app.pipeline import common, cuts, detect, finalize as finalize_stage, publish, recut, review, signals, transcribe, verify  # noqa: E402
-from reprocess_modes import reprocess_corrections_decision, should_delete_episode_corrections  # noqa: E402
+from reprocess_modes import reprocess_corrections_decision  # noqa: E402
+from utils.constants import (  # noqa: E402
+    REPROCESS_SOURCE_DEGRADED, REPROCESS_SOURCE_JIT, REPROCESS_SOURCE_POLICY,
+    REPROCESS_SOURCE_RERENDER, REPROCESS_SOURCE_SB_RECHECK,
+)
 
 BASE = '/api/v1/settings'
 SEGMENTS = [{'start': 0.0, 'end': 30.0, 'text': 'hello world'}]
@@ -113,29 +117,6 @@ def test_delete_episode_corrections_scopes_types_and_episode(temp_db):
     assert temp_db.get_ad_pattern_by_id(pattern_id) is not None
 
 
-@pytest.mark.parametrize('policy,has_original,mode,expected', [
-    ('auto', True, 'reprocess', True),
-    ('auto', False, 'reprocess', False),
-    ('auto', True, 'full', True),
-    ('auto', False, 'full', False),
-    ('auto', True, 'llm', True),
-    ('auto', False, 'llm', False),
-    ('delete', False, 'llm', True),
-    ('delete', True, 'reprocess', True),
-    ('keep', True, 'llm', False),
-    ('keep', False, 'full', False),
-    ('delete', True, None, False),
-    ('delete', True, 'recut', False),
-    ('delete', True, 'streaming', False),
-])
-def test_should_delete_episode_corrections(policy, has_original, mode, expected):
-    db = MagicMock()
-    db.get_setting.return_value = policy
-    storage = MagicMock()
-    storage.get_original_path.return_value.exists.return_value = has_original
-    assert should_delete_episode_corrections(db, storage, 'feed-a', 'ep1', mode) is expected
-
-
 @pytest.mark.parametrize('policy,has_original,mode,expected_delete,expected_reason', [
     ('auto', True, 'llm', True, 'reprocess_corrections_policy=auto, original audio available'),
     ('auto', False, 'llm', False, 'reprocess_corrections_policy=auto, original audio unavailable'),
@@ -150,12 +131,26 @@ def test_reprocess_corrections_decision(policy, has_original, mode, expected_del
     db.get_setting.return_value = policy
     storage = MagicMock()
     storage.get_original_path.return_value.exists.return_value = has_original
-    assert reprocess_corrections_decision(db, storage, 'feed-a', 'ep1', mode) == (
+    assert reprocess_corrections_decision(db, storage, 'feed-a', 'ep1', mode, None) == (
         expected_delete, expected_reason,
     )
 
 
-def _run_process_episode(reprocess_mode, policy, has_original, *, deleted_count=2, user_corrections=None):
+@pytest.mark.parametrize('policy', ['delete', 'auto'])
+@pytest.mark.parametrize('source', [
+    REPROCESS_SOURCE_DEGRADED, REPROCESS_SOURCE_POLICY, REPROCESS_SOURCE_JIT,
+    REPROCESS_SOURCE_SB_RECHECK, REPROCESS_SOURCE_RERENDER,
+])
+def test_automatic_rerun_source_keeps_corrections(policy, source):
+    db = MagicMock()
+    db.get_setting.return_value = policy
+    storage = MagicMock()
+    storage.get_original_path.return_value.exists.return_value = True
+    assert reprocess_corrections_decision(db, storage, 'feed-a', 'ep1', 'llm', source) == (False, '')
+
+
+def _run_process_episode(reprocess_mode, policy, has_original, *, deleted_count=2, user_corrections=None,
+                         source=None):
     podcast_row = {'id': 42, 'slug': 'wiring-feed', 'title': 'Wiring Feed',
                    'detection_mode': 'normal', 'passthrough_enabled': 0}
     with ExitStack() as stack:
@@ -192,7 +187,8 @@ def _run_process_episode(reprocess_mode, policy, has_original, *, deleted_count=
         p(processing.os.path, 'exists', return_value=False)
 
         db.get_episode.return_value = {'reprocess_mode': reprocess_mode,
-                                       'reprocess_requested_at': '2026-01-01T00:00:00Z'}
+                                       'reprocess_requested_at': '2026-01-01T00:00:00Z',
+                                       'reprocess_source': source}
         db.get_podcast_by_slug.return_value = podcast_row
         db.get_podcast_row.return_value = podcast_row
         db.get_setting.side_effect = (
@@ -278,11 +274,13 @@ def test_process_episode_deletes_before_loading_corrections(mode):
     assert order == [('delete', 42, 'ep1'), ('load',)]
 
 
-def test_process_episode_keeps_when_policy_keep_or_original_missing():
+def test_process_episode_keeps_when_policy_keep():
     db, _ = _run_process_episode('llm', 'keep', True)
     db.delete_episode_corrections.assert_not_called()
 
-    db, _ = _run_process_episode('llm', 'auto', False)
+
+def test_process_episode_keeps_corrections_on_automatic_rerun():
+    db, _ = _run_process_episode('llm', 'delete', True, source=REPROCESS_SOURCE_DEGRADED)
     db.delete_episode_corrections.assert_not_called()
 
 
@@ -326,3 +324,12 @@ def test_process_episode_logs_why_corrections_deleted_or_kept(caplog):
         _run_process_episode('llm', 'auto', True, deleted_count=0)
         _run_process_episode('llm', 'keep', True, user_corrections=([], [auto_confirm]))
         assert not any('prior episode correction(s)' in m for m in caplog.messages)
+
+
+def test_auto_policy_treats_unsafe_path_as_no_original():
+    db = MagicMock()
+    db.get_setting.return_value = 'auto'
+    storage = MagicMock()
+    storage.get_original_path.side_effect = ValueError('unsafe id')
+    assert reprocess_corrections_decision(db, storage, 'feed', '../x', 'llm', None) == (
+        False, 'reprocess_corrections_policy=auto, original audio unavailable')

@@ -3185,16 +3185,14 @@ REPROCESS_CORRECTIONS_POLICIES = (
 )
 
 
-def resolve_reprocess_corrections_policy(db=None) -> str:
-    """Resolve the global policy for prior episode corrections on detection reruns."""
-    if not db:
-        return REPROCESS_CORRECTIONS_KEEP
+def resolve_reprocess_corrections_policy(db) -> str:
+    """Global policy for prior episode corrections on detection reruns."""
     try:
-        raw = db.get_setting(REPROCESS_CORRECTIONS_POLICY_SETTING)
+        value = db.get_setting(REPROCESS_CORRECTIONS_POLICY_SETTING)
     except Exception:
         return REPROCESS_CORRECTIONS_KEEP
-    val = str(raw or '').strip().lower()
-    return val if val in REPROCESS_CORRECTIONS_POLICIES else REPROCESS_CORRECTIONS_KEEP
+    return value if value in REPROCESS_CORRECTIONS_POLICIES else REPROCESS_CORRECTIONS_KEEP
+
 
 SESSION_LIFETIME_HOURS_MIN, SESSION_LIFETIME_HOURS_MAX = 1, 8760
 SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX = 1, 365

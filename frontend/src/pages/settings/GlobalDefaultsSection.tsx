@@ -42,8 +42,8 @@ interface GlobalDefaultsSectionProps {
   onHeldWidenSecondsChange: (value: number) => void;
   lowAdYieldAction: LowAdYieldAction;
   onLowAdYieldActionChange: (action: LowAdYieldAction) => void;
-  reprocessCorrectionsPolicy?: ReprocessCorrectionsPolicy;
-  onReprocessCorrectionsPolicyChange?: (policy: ReprocessCorrectionsPolicy) => void;
+  reprocessCorrectionsPolicy: ReprocessCorrectionsPolicy;
+  onReprocessCorrectionsPolicyChange: (policy: ReprocessCorrectionsPolicy) => void;
   episodeLogRetentionDays: number;
   onEpisodeLogRetentionDaysChange: (days: number) => void;
   episodeLogLevel: EpisodeLogLevel;
@@ -89,8 +89,8 @@ function GlobalDefaultsSection({
   onHeldWidenSecondsChange,
   lowAdYieldAction,
   onLowAdYieldActionChange,
-  reprocessCorrectionsPolicy = 'keep',
-  onReprocessCorrectionsPolicyChange = () => {},
+  reprocessCorrectionsPolicy,
+  onReprocessCorrectionsPolicyChange,
   episodeLogRetentionDays,
   onEpisodeLogRetentionDaysChange,
   episodeLogLevel,
@@ -343,12 +343,12 @@ function GlobalDefaultsSection({
             className={`w-full ${selectBase}`}
             aria-describedby="reprocessCorrectionsPolicy-help"
           >
-            <option value="keep">Keep prior confirmations and rejections</option>
-            <option value="delete">Discard prior confirmations and rejections</option>
-            <option value="auto">Discard if original audio exists, else keep</option>
+            <option value="keep">Keep corrections</option>
+            <option value="delete">Discard corrections</option>
+            <option value="auto">Discard if original is kept</option>
           </select>
           <p id="reprocessCorrectionsPolicy-help" className="mt-2 text-sm text-muted-foreground">
-            Controls whether Reprocess, Full reprocess, and Re-detect ads clear prior episode confirmations, trims, rejections, and manual ads. Recut always keeps them, and learned patterns are never deleted.
+            This applies when you start Reprocess, Full reprocess, or Re-detect ads on an episode. Discarding removes the episode&apos;s confirmations, trims, rejections, and manual ads before detection runs. The third choice discards corrections only if the original audio is retained. Discarded rejections no longer suppress similar text in the feed&apos;s other episodes. Automatic reruns and Recut audio always keep corrections, and patterns are not deleted.
           </p>
         </div>
 

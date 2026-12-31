@@ -43,6 +43,8 @@ function Harness({ onCommit, overrides }: {
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -101,6 +103,8 @@ function PodpingHarness({ onCommit }: { onCommit: (payload: PodpingState) => voi
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -288,6 +292,8 @@ function LowAdYieldHarness({ onCommit }: { onCommit: (payload: LowAdYieldState) 
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -373,6 +379,8 @@ function EpisodeLogHarness({ onCommit }: { onCommit: (payload: EpisodeLogState) 
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -461,6 +469,8 @@ function TextRecurrenceHintsHarness({ onCommit }: { onCommit: (payload: TextRecu
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -676,9 +686,9 @@ describe('GlobalDefaultsSection: episode corrections on reprocess', () => {
     );
     const select = screen.getByLabelText('Episode corrections on reprocess') as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
-      ['keep', 'Keep prior confirmations and rejections'],
-      ['delete', 'Discard prior confirmations and rejections'],
-      ['auto', 'Discard if original audio exists, else keep'],
+      ['keep', 'Keep corrections'],
+      ['delete', 'Discard corrections'],
+      ['auto', 'Discard if original is kept'],
     ]);
     expect(select.value).toBe('keep');
     await userEvent.setup().selectOptions(select, 'delete');

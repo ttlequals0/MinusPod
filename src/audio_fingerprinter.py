@@ -118,13 +118,9 @@ FPCALC_MIN_CLIP_S = 3.0
 FINGERPRINT_LOOKAHEAD_POINTS = 26
 # A clip whose decoded duration falls short of the requested length by more than this ran into the file end
 FPCALC_END_OF_FILE_TOLERANCE_S = 0.1
-# A full-file fingerprint short of the audio by more than max(this, FRACTION of the audio) is partial
-# After a non-zero exit the fallback is worth a WAV decode for a shortfall this small: a complete
-# fingerprint ends about 2.7 s before the audio does, whatever the length. The 30 s / 2 % rule below
-# decides whether a fingerprint is worth reporting as partial; it is far too coarse for deciding
-# whether the rest of the file is worth decoding (#1326).
+# After a non-zero fpcalc exit, a shortfall above this runs the WAV fallback; a complete fingerprint ends about 2.7 s early
 FALLBACK_SHORTFALL_S = 6.0
-
+# A full-file fingerprint short of the audio by more than max(this, FRACTION of the audio) is partial
 PARTIAL_FINGERPRINT_MIN_SHORTFALL_S = 30.0
 PARTIAL_FINGERPRINT_SHORTFALL_FRACTION = 0.02
 # Fewest points kept for a span too short to hold more, the same floor discovery windows use

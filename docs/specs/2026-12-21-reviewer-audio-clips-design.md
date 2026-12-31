@@ -61,15 +61,18 @@ the candidate to the request.
 
 ### 1. Probe
 
-- Payload: a generated WAV (16 kHz mono, about 1.6 s) that is either pure
-  silence or one 0.8 s 880 Hz sine tone between short silences. No
-  third-party audio is included. Prompt: "Is this audio clip SILENT or does it
-  contain a TONE? Answer with one word: SILENT or TONE." Each probe sends
-  three clips, chosen at random with at least one of each kind, and requires all
-  three answers to be right. A wrong answer starts one more round of three, and
-  deaf is stored only when both rounds have a wrong answer. A model that ignores the part or gives the same word
-  every time cannot pass. Answers are parsed leniently: case and punctuation
-  are ignored, and an answer that contains exactly one of the two words counts. The
+- Payload: four synthesized clips of one spoken word each (APPLE, RIVER,
+  WINDOW, GARDEN), mono 32 kbps MP3 of about 1.5 s, made with a speech
+  synthesizer so no third-party audio is included. Prompt: "Which word is
+  spoken in this audio clip: APPLE, RIVER, WINDOW or GARDEN? Answer with that
+  one word." Each probe sends three clips with three different words, chosen at
+  random, and requires all three answers to be right. A wrong answer starts one
+  more round of three, and deaf is stored only when both rounds have a wrong
+  answer. A model that ignores the part or gives the same word every time cannot
+  pass. The first probe asked for SILENT or TONE, but audio models reported sound
+  in silent clips, so models that hear were stored as deaf. Results stored by that
+  probe are discarded. Answers are parsed leniently: case and punctuation are
+  ignored, and an answer that contains exactly one of the four words counts. The
   probe allows 2048 output tokens so a thinking model can finish. Beep
   counting was dropped because models that transcribe speech word for word
   miscounted pure beeps.
@@ -80,7 +83,7 @@ the candidate to the request.
 | `heard` | Accepted and all three answers right | Yes |
 | `deaf` | Accepted, and a wrong answer in both of two rounds | Yes, treated as unsupported |
 | `rejected` | 4xx naming the audio or content part | Yes |
-| `error` | Timeout, 5xx, 429, network, auth, or an answer that is not SILENT or TONE | No, shown as unknown, retried next trigger |
+| `error` | Timeout, 5xx, 429, network, auth, or an answer that names none or several of the test words | No, shown as unknown, retried next trigger |
 
 - A provider with no audio encoder (see section 2) is `rejected` without a
   network call.
@@ -89,7 +92,7 @@ the candidate to the request.
   Never per episode.
 - Stored in the settings table as one JSON value, keyed by provider, base URL,
   and model, with `checkedAt` and a 7-day TTL (1 day for `deaf`), after which the next use
-  re-probes. Cost: three clips of about 1.6 s each per round, at most two rounds, a few hundred input
+  re-probes. Cost: three clips of about 1.5 s each per round, at most two rounds, a few hundred input
   tokens, billed as normal input.
 - Runtime: a real call rejected with a 4xx naming the audio part is retried
   once as text only, the key is marked `rejected`, and subsequent candidates in the

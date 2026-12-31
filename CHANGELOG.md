@@ -8,6 +8,19 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.6] - 2026-12-31
+
+### Added
+
+- On the episode page, a saved correction can now be removed from its row with **Remove correction**. The button appears on a corrected row under Detections not cut. It also appears on a cut ad that was marked not an ad or had its boundaries adjusted. Patterns and audio remain unchanged until the next re-detect or recut. Under Detections not cut, a row marked not an ad keeps its editor and Confirm buttons, and a confirmed row has a Recut now button. Contributed by mrfootoyou (#1330).
+- **Episode corrections on reprocess** is a new setting in Settings > General > Global defaults. It determines whether Reprocess, Full reprocess, and Re-detect ads keep an episode's saved corrections (Default) or discard them before detection runs. A third choice discards them only if the original audio is retained. Only a rerun that you start discards corrections; automatic reruns and Recut audio keep them. Discarded rejections no longer suppress similar text in the feed's other episodes. API: `reprocessCorrectionsPolicy` (`keep`, `delete`, or `auto`) on `PUT /api/v1/settings/ad-detection`. Contributed by mrfootoyou (#1332).
+
+### Fixed
+
+- **Test audio support** for the ad reviewer no longer marks a model that hears audio as unable to hear. The test now plays short spoken words and asks the model to name each one. The earlier test asked the model to tell silence from a tone, and audio models often reported sound in the silent clip. Results stored by the earlier test are discarded, so the next test or review checks the model again. Each test clip and the answer the model gave are now written to the log. Reported by seannymurrs (#1328).
+- A damaged MP3 can stop the fingerprinter near the end of an episode. The rest of the file is now fingerprinted through the fallback decode, so an ad in the last minutes can match a stored pattern. Before, a stop that left less than 30 seconds or 2% of the episode unread, whichever is larger, was ignored. Contributed by Mohith-Kumar28 (#1327). Reported by Punkamonk (#1326).
+- An HTTP 429 from the transcription API no longer uses up an episode's retries. The episode is retried without counting the attempt and is given up only after 48 hours of rate limiting, as it is after a 429 from the LLM provider. Before, four such failures marked the episode permanently failed. Contributed by karan (#1331).
+
 ## [2.107.5] - 2026-12-30
 
 ### Added
