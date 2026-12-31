@@ -43,6 +43,8 @@ function Harness({ onCommit, overrides }: {
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -101,6 +103,8 @@ function PodpingHarness({ onCommit }: { onCommit: (payload: PodpingState) => voi
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -288,6 +292,8 @@ function LowAdYieldHarness({ onCommit }: { onCommit: (payload: LowAdYieldState) 
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -373,6 +379,8 @@ function EpisodeLogHarness({ onCommit }: { onCommit: (payload: EpisodeLogState) 
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}
@@ -461,6 +469,8 @@ function TextRecurrenceHintsHarness({ onCommit }: { onCommit: (payload: TextRecu
   return (
     <>
       <GlobalDefaultsSection
+        reprocessCorrectionsPolicy="keep"
+        onReprocessCorrectionsPolicyChange={vi.fn()}
         autoProcessEnabled={false}
         onAutoProcessEnabledChange={() => {}}
         autoProcessMaxAgeHours={48}

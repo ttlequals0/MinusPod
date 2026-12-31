@@ -58,7 +58,7 @@ def user_request_columns(mode):
 def reprocess_corrections_decision(
     db, storage, slug: str, episode_id: str, mode: str | None, source: str | None,
 ) -> tuple[bool, str]:
-    """Return ``(should_delete, reason)`` for saved corrections; only a user-requested rerun (NULL source) may delete."""
+    """Return (should_delete, reason); only a user-requested rerun (NULL source) may delete."""
     if mode not in DETECTION_REPROCESS_MODES or source is not None:
         return False, ''
     policy = resolve_reprocess_corrections_policy(db)
@@ -66,12 +66,7 @@ def reprocess_corrections_decision(
         return True, 'reprocess_corrections_policy=delete'
     if policy == REPROCESS_CORRECTIONS_KEEP:
         return False, 'reprocess_corrections_policy=keep'
-    try:
-        has_original = bool(
-            storage is not None and storage.get_original_path(slug, episode_id).exists()
-        )
-    except Exception:
-        has_original = False
+    has_original = storage.get_original_path(slug, episode_id).exists()
     if has_original:
         return True, 'reprocess_corrections_policy=auto, original audio available'
     return False, 'reprocess_corrections_policy=auto, original audio unavailable'

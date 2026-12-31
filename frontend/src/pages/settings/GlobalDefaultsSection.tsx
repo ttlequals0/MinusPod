@@ -42,8 +42,8 @@ interface GlobalDefaultsSectionProps {
   onHeldWidenSecondsChange: (value: number) => void;
   lowAdYieldAction: LowAdYieldAction;
   onLowAdYieldActionChange: (action: LowAdYieldAction) => void;
-  reprocessCorrectionsPolicy?: ReprocessCorrectionsPolicy;
-  onReprocessCorrectionsPolicyChange?: (policy: ReprocessCorrectionsPolicy) => void;
+  reprocessCorrectionsPolicy: ReprocessCorrectionsPolicy;
+  onReprocessCorrectionsPolicyChange: (policy: ReprocessCorrectionsPolicy) => void;
   episodeLogRetentionDays: number;
   onEpisodeLogRetentionDaysChange: (days: number) => void;
   episodeLogLevel: EpisodeLogLevel;
@@ -89,8 +89,8 @@ function GlobalDefaultsSection({
   onHeldWidenSecondsChange,
   lowAdYieldAction,
   onLowAdYieldActionChange,
-  reprocessCorrectionsPolicy = 'keep',
-  onReprocessCorrectionsPolicyChange = () => {},
+  reprocessCorrectionsPolicy,
+  onReprocessCorrectionsPolicyChange,
   episodeLogRetentionDays,
   onEpisodeLogRetentionDaysChange,
   episodeLogLevel,

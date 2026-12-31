@@ -2574,6 +2574,19 @@ function EpisodeDetail() {
                   const keptByPick = isKeptByCategory(segment.category, segment.actionApplied, segmentActions);
                   const categoryLeftIn = keptByPick
                     || (verdictRefused && resolveCategoryAction(segment.category, segmentActions) === null);
+                  const confirmButton = (
+                    <DemoDisabled>
+                      <button
+                        type="button"
+                        onClick={() => handleCorrection({ type: 'confirm', originalAd })}
+                        disabled={correctionBusy || reprocessBlocked}
+                        title={reprocessBlockedReason ?? undefined}
+                        className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
+                      >
+                        {btnLabel(confirmStatus, confirmLabel(segment.category))}
+                      </button>
+                    </DemoDisabled>
+                  );
                   return (
                     <>
                       <div className="flex items-start gap-2 max-sm:flex-wrap max-sm:items-center">
@@ -2657,17 +2670,7 @@ function EpisodeDetail() {
                       )}
                       {!correction && !keptByPick && !verdictRefused && (
                         <div className="flex flex-col sm:flex-row gap-2 mt-3">
-                          <DemoDisabled>
-                            <button
-                              type="button"
-                              onClick={() => handleCorrection({ type: 'confirm', originalAd })}
-                              disabled={correctionBusy || reprocessBlocked}
-                              title={reprocessBlockedReason ?? undefined}
-                              className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
-                            >
-                              {btnLabel(confirmStatus, confirmLabel(segment.category))}
-                            </button>
-                          </DemoDisabled>
+                          {confirmButton}
                           <DemoDisabled>
                             <button
                               type="button"
@@ -2684,17 +2687,7 @@ function EpisodeDetail() {
                       {correction && (
                         <div className="flex flex-col sm:flex-row gap-2 mt-3">
                           {correction.correction_type === 'false_positive' && !keptByPick && !verdictRefused && (
-                            <DemoDisabled>
-                              <button
-                                type="button"
-                                onClick={() => handleCorrection({ type: 'confirm', originalAd })}
-                                disabled={correctionBusy || reprocessBlocked}
-                                title={reprocessBlockedReason ?? undefined}
-                                className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
-                              >
-                                {btnLabel(confirmStatus, confirmLabel(segment.category))}
-                              </button>
-                            </DemoDisabled>
+                            confirmButton
                           )}
                           {correction.correction_type === 'confirm' && episode.hasOriginalAudio && (
                             <DemoDisabled>

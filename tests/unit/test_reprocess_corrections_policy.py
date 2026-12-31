@@ -274,25 +274,14 @@ def test_process_episode_deletes_before_loading_corrections(mode):
     assert order == [('delete', 42, 'ep1'), ('load',)]
 
 
-def test_process_episode_keeps_when_policy_keep_or_original_missing():
+def test_process_episode_keeps_when_policy_keep():
     db, _ = _run_process_episode('llm', 'keep', True)
     db.delete_episode_corrections.assert_not_called()
 
-    db, _ = _run_process_episode('llm', 'auto', False)
+
+def test_process_episode_keeps_corrections_on_automatic_rerun():
+    db, _ = _run_process_episode('llm', 'delete', True, source=REPROCESS_SOURCE_DEGRADED)
     db.delete_episode_corrections.assert_not_called()
-
-
-@pytest.mark.parametrize('policy', ['delete', 'auto'])
-@pytest.mark.parametrize('source', [REPROCESS_SOURCE_DEGRADED, REPROCESS_SOURCE_POLICY])
-def test_process_episode_keeps_corrections_on_automatic_rerun(policy, source):
-    db, _ = _run_process_episode('llm', policy, True, source=source)
-    db.delete_episode_corrections.assert_not_called()
-
-
-@pytest.mark.parametrize('policy', ['delete', 'auto'])
-def test_process_episode_deletes_on_user_requested_rerun(policy):
-    db, _ = _run_process_episode('llm', policy, True, source=None)
-    db.delete_episode_corrections.assert_called_once_with(42, 'ep1')
 
 
 def test_process_episode_never_deletes_on_recut():

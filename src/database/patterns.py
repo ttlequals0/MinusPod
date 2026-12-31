@@ -875,7 +875,7 @@ class PatternMixin:
             return cursor.rowcount == 1
 
     def delete_episode_corrections(self, podcast_id: int, episode_id: str) -> int:
-        """Delete an episode's confirm/boundary/false_positive/create correction rows; returns rows deleted."""
+        """Delete an episode's user correction rows, keeping promotion rows; returns rows deleted."""
         with self.transaction(immediate=True) as conn:
             cursor = conn.execute(
                 "DELETE FROM pattern_corrections "
