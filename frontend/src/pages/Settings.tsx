@@ -13,7 +13,7 @@ import { getReviewerSettings, updateReviewerSettings } from '../api/community';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SkeletonRows } from '../components/Skeleton';
-import type { AffectedRunsAction, BadgePosition, EpisodeLogLevel, LowAdYieldAction, LlmProvider, ModelPricingOverride, ProviderSlot, SystemStatus, WhisperBackend, WhisperApiConfig, UpdateSettingsPayload, Settings as SettingsShape } from '../api/types';
+import type { AffectedRunsAction, BadgePosition, EpisodeLogLevel, LowAdYieldAction, LlmProvider, ModelPricingOverride, ProviderSlot, ReprocessCorrectionsPolicy, SystemStatus, WhisperBackend, WhisperApiConfig, UpdateSettingsPayload, Settings as SettingsShape } from '../api/types';
 import { AUTO_PROCESS_WINDOW, FEED_ADD_BACKFILL, LLM_PROVIDERS, LLM_PROVIDER_LABELS, SAME_AS_PASS, SLOT_PRIMARY, SLOT_SECONDARY } from '../api/types';
 
 import SystemStatusSection from './settings/SystemStatusSection';
@@ -1647,6 +1647,8 @@ function Settings() {
         onHeldWidenSecondsChange={setHeldWidenSeconds}
         lowAdYieldAction={lowAdYieldAction}
         onLowAdYieldActionChange={setLowAdYieldAction}
+        reprocessCorrectionsPolicy={(settings?.reprocessCorrectionsPolicy?.value ?? settings?.defaults?.reprocessCorrectionsPolicy ?? 'keep') as ReprocessCorrectionsPolicy}
+        onReprocessCorrectionsPolicyChange={(v) => tunableMutation.mutate({ reprocessCorrectionsPolicy: v })}
         episodeLogRetentionDays={episodeLogRetentionDays}
         onEpisodeLogRetentionDaysChange={setEpisodeLogRetentionDays}
         episodeLogLevel={episodeLogLevel}

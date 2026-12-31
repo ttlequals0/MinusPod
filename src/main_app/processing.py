@@ -58,7 +58,8 @@ from transcriber.segments import find_loop_runs
 import failover
 import run_context
 from reprocess_modes import (
-    FORCE_TRANSCRIBE_MODES, clear_episode_for_mode, transcribes_audio_on_request,
+    FORCE_TRANSCRIBE_MODES, clear_episode_for_mode, reprocess_corrections_decision,
+    transcribes_audio_on_request,
 )
 
 from utils.constants import (
@@ -439,6 +440,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                      podcast=podcast_settings,
                                      hold_for_approval=True)
 
+    delete_corrections, corrections_policy_reason = reprocess_corrections_decision(
+        db, storage, slug, episode_id, reprocess_mode)
+
     # Skip ad detection (#538): episodes still get transcription, chapters,
     # and a transcript, but the detection stages and the cut are skipped.
     detection_mode = 'skip' if processing_mode == PROCESSING_MODE_SKIP_DETECTION else 'normal'
@@ -798,9 +802,25 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
             podcast_id = ctx.podcast_id
             opening_exclusion_seconds = resolve_ad_detection_exclude_start_seconds(
                 db, podcast_id)
+            if delete_corrections and podcast_id is not None:
+                deleted = db.delete_episode_corrections(podcast_id, episode_id)
+                if deleted:
+                    audio_logger.info(
+                        f"[{slug}:{episode_id}] Deleted {deleted} prior episode correction(s) "
+                        f"before {reprocess_mode} detection ({corrections_policy_reason}; "
+                        f"configure under Settings > General > Global defaults)"
+                    )
             # Snapshot for this run: a correction saved mid-run applies on the next run.
             user_corrections = detect._load_user_corrections(slug, episode_id, db)
             detection_corrections = detect._without_auto_filed(user_corrections)
+            if not delete_corrections and corrections_policy_reason:
+                kept = len(detection_corrections[0]) + len(detection_corrections[1])
+                if kept:
+                    audio_logger.info(
+                        f"[{slug}:{episode_id}] Keeping {kept} prior episode correction(s) "
+                        f"for {reprocess_mode} detection ({corrections_policy_reason}; "
+                        f"configure under Settings > General > Global defaults)"
+                    )
             if detection_off:
                 # 'skip' mode: stages 3-4 never run, and stage 4 would still add roll and VAD-gap
                 # cuts on the empty list. Detection stats are not recorded.

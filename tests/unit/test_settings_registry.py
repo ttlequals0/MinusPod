@@ -82,6 +82,7 @@ SEED_SNAPSHOT = {    '_review_prompt_migrated': 'true',
     'jit_blocked_user_agents': '[]',
     'process_new_episodes_first': '1',
     'queue_order': 'queued',
+    'reprocess_corrections_policy': 'keep',
     'splice_veto_enabled': 'true',
     'audio_analysis_enabled': 'true',
     'splice_evidence_enabled': 'true',
@@ -257,6 +258,7 @@ EXPECTED_AD_RESET_KEYS = {
     'system_prompt', 'verification_prompt', 'claude_model',
     'verification_model', 'whisper_model', 'vtt_transcripts_enabled',
     'chapters_enabled', 'chapters_mode', 'chapters_in_notes', 'queue_order',
+    'reprocess_corrections_policy',
     'review_links_in_notes', 'processing_summary_in_notes', 'use_publisher_assets', 'chapters_model',
     'skip_second_pass', 'differential_fetch_mode',
     'transcript_differential_enabled',
@@ -615,7 +617,7 @@ class TestGetDefaults:
             spec.payload_key for spec in SETTINGS_REGISTRY.values()
             if spec.payload_key
         }
-        assert len(payload_keys) == 234
+        assert len(payload_keys) == 235
         assert 'systemoneBaseUrl' in payload_keys
         assert 'failoverWhisperMaxAttempts' in payload_keys
         assert 'audioCuePairOrientWindowSeconds' not in payload_keys

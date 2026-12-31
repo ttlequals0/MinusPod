@@ -200,7 +200,7 @@ _ALLOW_GENERAL = (
     'rss_refresh_interval_minutes', 'adaptive_refresh_enabled', 'adaptive_refresh_max_minutes',
     'dormant_feed_days', 'unfetched_retention_days',
     'fetched_retention_grace_days', 'queue_manual_boost', 'queue_fresh_boost',
-    'queue_bulk_boost', 'queue_order', 'session_lifetime_hours', 'session_remember_days',
+    'queue_bulk_boost', 'queue_order', 'reprocess_corrections_policy', 'session_lifetime_hours', 'session_remember_days',
     'podping_enabled', 'only_expose_processed_default',
     'stream_jit_enabled', 'stream_chunk_seconds', 'stream_first_chunk_seconds', 'stream_slots',
     'stream_holds_per_worker', 'stream_followup_enabled',

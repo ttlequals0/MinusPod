@@ -1,6 +1,6 @@
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { LOW_AD_YIELD_ACTION_LABELS } from '../../utils/lowAdYield';
-import type { EpisodeLogLevel, LowAdYieldAction } from '../../api/types';
+import type { EpisodeLogLevel, LowAdYieldAction, ReprocessCorrectionsPolicy } from '../../api/types';
 import { AUTO_PROCESS_WINDOW, FEED_ADD_BACKFILL } from '../../api/types';
 import NumberInput, { parseInteger } from '../../components/NumberInput';
 import ToggleSwitch from '../../components/ToggleSwitch';
@@ -42,6 +42,8 @@ interface GlobalDefaultsSectionProps {
   onHeldWidenSecondsChange: (value: number) => void;
   lowAdYieldAction: LowAdYieldAction;
   onLowAdYieldActionChange: (action: LowAdYieldAction) => void;
+  reprocessCorrectionsPolicy?: ReprocessCorrectionsPolicy;
+  onReprocessCorrectionsPolicyChange?: (policy: ReprocessCorrectionsPolicy) => void;
   episodeLogRetentionDays: number;
   onEpisodeLogRetentionDaysChange: (days: number) => void;
   episodeLogLevel: EpisodeLogLevel;
@@ -87,6 +89,8 @@ function GlobalDefaultsSection({
   onHeldWidenSecondsChange,
   lowAdYieldAction,
   onLowAdYieldActionChange,
+  reprocessCorrectionsPolicy = 'keep',
+  onReprocessCorrectionsPolicyChange = () => {},
   episodeLogRetentionDays,
   onEpisodeLogRetentionDaysChange,
   episodeLogLevel,
@@ -324,6 +328,27 @@ function GlobalDefaultsSection({
           </select>
           <p id="lowAdYieldAction-help" className="mt-2 text-sm text-muted-foreground">
             When an episode finishes with far less ad time removed than its feed usually yields, runs this action once per episode.
+          </p>
+        </div>
+
+        {/* Episode corrections on reprocess */}
+        <div className="pt-4 border-t border-border">
+          <label htmlFor="reprocessCorrectionsPolicy" className={labelBase}>
+            Episode corrections on reprocess
+          </label>
+          <select
+            id="reprocessCorrectionsPolicy"
+            value={reprocessCorrectionsPolicy}
+            onChange={(e) => onReprocessCorrectionsPolicyChange(e.target.value as ReprocessCorrectionsPolicy)}
+            className={`w-full ${selectBase}`}
+            aria-describedby="reprocessCorrectionsPolicy-help"
+          >
+            <option value="keep">Keep prior confirmations and rejections</option>
+            <option value="delete">Discard prior confirmations and rejections</option>
+            <option value="auto">Discard if original audio exists, else keep</option>
+          </select>
+          <p id="reprocessCorrectionsPolicy-help" className="mt-2 text-sm text-muted-foreground">
+            Controls whether Reprocess, Full reprocess, and Re-detect ads clear prior episode confirmations, trims, rejections, and manual ads. Recut always keeps them, and learned patterns are never deleted.
           </p>
         </div>
 
