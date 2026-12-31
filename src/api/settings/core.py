@@ -134,6 +134,9 @@ def _build_settings_payload():
         settings, 'chapters_mode', registry_default('chapters_mode'))
     queue_order = common._setting_value(
         settings, 'queue_order', registry_default('queue_order'))
+    reprocess_corrections_policy = common._setting_value(
+        settings, 'reprocess_corrections_policy',
+        registry_default('reprocess_corrections_policy'))
     skip_second_pass = coerce_bool_setting(common._setting_value(
         settings, 'skip_second_pass', registry_default('skip_second_pass')))
     transcript_differential_enabled = coerce_bool_setting(common._setting_value(
@@ -700,6 +703,8 @@ def _build_settings_payload():
         'queueManualBoost': _sv('queue_manual_boost', queue_manual_boost),
         'queueFreshBoost': _sv('queue_fresh_boost', queue_fresh_boost),
         'queueOrder': _sv('queue_order', queue_order),
+        'reprocessCorrectionsPolicy': _sv(
+            'reprocess_corrections_policy', reprocess_corrections_policy),
         'queueBulkBoost': _sv('queue_bulk_boost', queue_bulk_boost),
         'podpingEnabled': _sv('podping_enabled', podping_enabled),
         'segmentCategoryActions': _sv(

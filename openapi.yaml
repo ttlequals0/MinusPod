@@ -10312,6 +10312,10 @@ paths:
                   type: string
                   enum: ['queued', 'oldest_first', 'newest_first']
                   description: Default order of a feed's queued episodes within one priority. 'queued' keeps the order they were queued in; the other two follow the publish date. A feed's own queueOrder overrides it. Default queued.
+                reprocessCorrectionsPolicy:
+                  type: string
+                  enum: ['keep', 'delete', 'auto']
+                  description: Whether detection reruns (reprocess, full, llm) delete prior per-episode corrections. 'keep' preserves them; 'delete' removes them; 'auto' deletes when original audio is available and keeps otherwise. Recut always keeps corrections. Default keep.
                 skipSecondPass:
                   type: boolean
                   description: When true, feeds that inherit this setting skip the pass-2 verification scan.
@@ -24984,6 +24988,20 @@ components:
               items:
                 type: string
               description: Accepted values.
+        reprocessCorrectionsPolicy:
+          type: object
+          description: Whether detection reruns (reprocess, full, llm) delete prior per-episode corrections.
+          properties:
+            value:
+              type: string
+              enum: ['keep', 'delete', 'auto']
+            isDefault:
+              type: boolean
+            options:
+              type: array
+              items:
+                type: string
+              description: Accepted values.
         skipSecondPass:
           type: object
           description: Skip the pass-2 verification scan by default for feeds that inherit this setting.
@@ -25768,6 +25786,9 @@ components:
             queueOrder:
               type: string
               enum: [queued, oldest_first, newest_first]
+            reprocessCorrectionsPolicy:
+              type: string
+              enum: [keep, delete, auto]
             queueFreshBoost:
               type: integer
             queueManualBoost:

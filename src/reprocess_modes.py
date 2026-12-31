@@ -1,6 +1,11 @@
 """Per-mode reprocess clearing rules, shared by the reprocess API and the
 pipeline's automatic reruns."""
-from config import REPROCESS_MODE_RECUT
+from config import (
+    REPROCESS_CORRECTIONS_DELETE,
+    REPROCESS_CORRECTIONS_KEEP,
+    REPROCESS_MODE_RECUT,
+    resolve_reprocess_corrections_policy,
+)
 from database.episodes import EPISODE_FRESH_START
 from utils.constants import EpisodeStatus
 from utils.time import utc_now_iso
@@ -48,6 +53,33 @@ def user_request_columns(mode):
     if mode in DETECTION_REPROCESS_MODES:
         return {'passthrough_enabled': 0}
     return {}
+
+
+def reprocess_corrections_decision(
+    db, storage, slug: str, episode_id: str, mode: str | None,
+) -> tuple[bool, str]:
+    """Return ``(should_delete, reason)`` for saved per-episode corrections on a rerun."""
+    if mode not in DETECTION_REPROCESS_MODES:
+        return False, ''
+    policy = resolve_reprocess_corrections_policy(db)
+    if policy == REPROCESS_CORRECTIONS_DELETE:
+        return True, 'reprocess_corrections_policy=delete'
+    if policy == REPROCESS_CORRECTIONS_KEEP:
+        return False, 'reprocess_corrections_policy=keep'
+    try:
+        has_original = bool(
+            storage is not None and storage.get_original_path(slug, episode_id).exists()
+        )
+    except Exception:
+        has_original = False
+    if has_original:
+        return True, 'reprocess_corrections_policy=auto, original audio available'
+    return False, 'reprocess_corrections_policy=auto, original audio unavailable'
+
+
+def should_delete_episode_corrections(db, storage, slug: str, episode_id: str, mode: str | None) -> bool:
+    """Whether a rerun in ``mode`` should delete saved per-episode corrections."""
+    return reprocess_corrections_decision(db, storage, slug, episode_id, mode)[0]
 
 
 def batch_clear_episodes_for_mode(db, slug, episode_ids, mode):

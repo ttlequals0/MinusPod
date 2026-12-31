@@ -874,6 +874,20 @@ class PatternMixin:
             )
             return cursor.rowcount == 1
 
+    def delete_episode_corrections(self, podcast_id: int, episode_id: str) -> int:
+        """Delete all episode-level correction rows for an episode; returns rows deleted.
+
+        Preserves learned ad_patterns and cross-episode promotion rows.
+        """
+        with self.transaction(immediate=True) as conn:
+            cursor = conn.execute(
+                "DELETE FROM pattern_corrections "
+                "WHERE podcast_id = ? AND episode_id = ? "
+                "AND correction_type IN ('confirm', 'boundary_adjustment', 'false_positive', 'create')",
+                (podcast_id, episode_id),
+            )
+            return cursor.rowcount
+
     def bulk_assign_unresolved_corrections(self, correction_ids: list[int], slug: str) -> str:
         """Assign unresolved corrections only when one feed proves every episode."""
         placeholders = ','.join('?' for _ in correction_ids)

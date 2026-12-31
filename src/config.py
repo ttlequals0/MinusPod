@@ -3174,6 +3174,28 @@ def _validate_positive_int(value: str) -> bool:
 
 QUEUE_ORDERS = ('queued', 'oldest_first', 'newest_first')
 
+REPROCESS_CORRECTIONS_POLICY_SETTING = 'reprocess_corrections_policy'
+REPROCESS_CORRECTIONS_KEEP = 'keep'
+REPROCESS_CORRECTIONS_DELETE = 'delete'
+REPROCESS_CORRECTIONS_AUTO = 'auto'
+REPROCESS_CORRECTIONS_POLICIES = (
+    REPROCESS_CORRECTIONS_KEEP,
+    REPROCESS_CORRECTIONS_DELETE,
+    REPROCESS_CORRECTIONS_AUTO,
+)
+
+
+def resolve_reprocess_corrections_policy(db=None) -> str:
+    """Resolve the global policy for prior episode corrections on detection reruns."""
+    if not db:
+        return REPROCESS_CORRECTIONS_KEEP
+    try:
+        raw = db.get_setting(REPROCESS_CORRECTIONS_POLICY_SETTING)
+    except Exception:
+        return REPROCESS_CORRECTIONS_KEEP
+    val = str(raw or '').strip().lower()
+    return val if val in REPROCESS_CORRECTIONS_POLICIES else REPROCESS_CORRECTIONS_KEEP
+
 SESSION_LIFETIME_HOURS_MIN, SESSION_LIFETIME_HOURS_MAX = 1, 8760
 SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX = 1, 365
 
@@ -3292,6 +3314,7 @@ SETTING_CONSTRAINTS = {
     'session_remember_days': SettingConstraint(
         'int', SESSION_REMEMBER_DAYS_MIN, SESSION_REMEMBER_DAYS_MAX, null_resets=True),
     'queue_order': SettingConstraint('choice', options=QUEUE_ORDERS),
+    'reprocess_corrections_policy': SettingConstraint('choice', options=REPROCESS_CORRECTIONS_POLICIES),
     'parakeet_cpu_workers': SettingConstraint('int', 1, 16),
     'community_snapshots_keep': SettingConstraint(
         'int', COMMUNITY_SNAPSHOTS_KEEP_MIN, COMMUNITY_SNAPSHOTS_KEEP_MAX),
