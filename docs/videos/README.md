@@ -126,7 +126,7 @@ Prerequisites: Node with Playwright and Chromium (in `recordings/` or `frontend/
    the `output` field of the beats file. Pass beat indexes after the mode to
    rebuild only those segments while tuning a crop or a caption.
 
-A beat may export a `mock(page, T)` hook that registers `page.route` handlers before navigation. The YouTube, AdSieve, review queue, patterns, and local feed beats use it to answer write calls in the page and abort any other non-GET request, so the live instance is unchanged and no external calls or AI detection runs are triggered. The AdSieve share beat lets the read-only readiness check through with a placeholder Show ID.
+A beat may export a `mock(page, T)` hook that registers `page.route` handlers before navigation. The YouTube, AdSieve, review queue, patterns, and local feed beats use it to answer write calls in the page and abort any other non-GET request. The live instance is unchanged, and no external calls or AI detection runs are triggered. The AdSieve share beat lets the read-only readiness check through with a placeholder Show ID.
 
 The UI tour beats live in `beats/demo.mjs` and are read-only: they navigate, scroll, and open dialogs, and never save, confirm, rate, submit, or generate anything.
 

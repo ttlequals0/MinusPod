@@ -1162,7 +1162,7 @@ def d_systemone(t):
         "Servers without prompt-cache",
         "reuse prefill the entire window",
         "for every batch.",
-    ], tone="warning", badge="Cache caveat")
+    ], tone="warning", badge="No prompt cache")
 
     for by, bname in ((b2y + 140, "batch 1"), (b2y + 258, "batch 2")):
         c.arrow(590, by + 52, 642, by + 52, tone="muted")
