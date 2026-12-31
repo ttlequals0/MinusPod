@@ -1,6 +1,6 @@
 # UI behavior and review contract
 
-Reviewed: 2026-12-26. Applies to desktop, phone, and tablet interfaces.
+Reviewed: 2026-12-31. Applies to desktop, phone, and tablet interfaces.
 
 The HTML guide contains visual examples. Production components own behavior. Change a shared component when a rule applies across screens; do not patch each caller with a different recipe.
 
@@ -253,6 +253,15 @@ The standalone admin dashboard (`admin-dashboard/static/`) is vanilla HTML, CSS 
 - **Mac-hosted copy gating (`baseUrlSource === 'app'`)**: When MinusPod runs inside the Mac app (`useIsMacApp()`), never display Docker, Compose, `container`, `image ships`, `host.docker.internal`, `MINUSPOD_MASTER_PASSPHRASE`, or x86 AVX2/VNNI/Skylake instructions. Use plain Mac phrasing (`Open Data Folder`, `Show Log`, Apple GPU / MLX Whisper vs Mac CPU).
 - **Native launcher parity**: Mirror essential status-bar actions (`Add to My Phone...`, `Allow Other Devices on My Network`, `Open at Login`, `Keep Mac Awake for Culvert`, `Show Log`, `Open Data Folder`, and `Update Available`) into the main application menu bar so they stay reachable on notched MacBooks. Re-launching while already running activates the existing instance instead of silently exiting. Actions that restart the server (`Restart Server`, `Allow Other Devices on My Network`) check active processing jobs and confirm just like Quit. `Add to My Phone...` with loopback-only and Culvert on opens the logged-in in-app window rather than an unauthenticated browser tab. Native QR images and pairing links carry VoiceOver accessibility labels, and `PairingWindowController` offers a `Copy Link` action.
 - **Phone pairing page (`src/main_app/pair_page/`)**: Keep `pair.js` link rules in step with `culvertLinks.ts`. Controls and fallback copy inputs meet the 44 px height floor. Clipboard failures always surface a single reusable fallback input plus readable guidance, copy confirmations announce politely via `role="status"`, load errors switch to `role="alert"`, and expired `/pair/<token>` links under the Mac app return HTTP 404 with the styled pairing page so users see the expiry message instead of a raw server 404.
+
+## Documentation diagrams (`scripts/generate_workflow_diagrams.py`)
+
+Generated SVG diagrams under `docs/images/` (`wf-*`, `adsieve-*`, and `culvert-*`) follow the same visual tokens and contrast floors as the web interface:
+
+- **Token parity**: Parse `:root` and `.dark` HSL variables directly from `frontend/src/index.css` rather than duplicating hardcoded hex values. Assert at generation time that primary and card foreground text clears 9.5:1, muted text clears 7.0:1, and neutral badges (`muted` with `secondary-foreground`) clear 4.5:1. Pair every tinted semantic surface with its `--*-on-tint` foreground token at 4.5:1 or higher, and never dilute active text with `opacity`.
+- **Semantic hue alignment**: Reuse the app's status hues and never introduce hues outside `index.css`. Use `--c-purple` for queued, waiting, offline-queued, and streamed preview states; `--c-blue` for beeped segments; `--c-teal` for early pattern passes; `--warning` for paid LLM calls, experimental modes, and `Needs review`; `--success` for free evidence, completed states, and local protection; and `--destructive` for ad cuts and hard failures.
+- **Grid, type, and geometry**: Author on a 960 px canvas width with a 12 px minimum font size across every text node and the Roboto font stack only. Use flat cards (`rx="8"`, no resting shadows), `subCard` nesting for inner panels and informational callouts, and accent stripes clipped to each card's rounded clip path. Format badges in sentence case (`badgeBase`: 12 px, weight 500, `rx="4"`, 22 px height, proportional padding), route multi-branch junctions through orthogonal rails rather than piled arrowheads, and match arrowhead fills to their connector hue.
+- **Verification**: Render both light and dark SVGs in Chromium after changes. Confirm zero text overlaps, zero clipped nodes, zero badge or card overflows, and passing Markdown link checks (`scripts/check_markdown_links.py`).
 
 ## Review evidence
 
