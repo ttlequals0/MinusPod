@@ -811,6 +811,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                         f"before {reprocess_mode} detection ({corrections_policy_reason}; "
                         f"configure under Settings > General > Global defaults)"
                     )
+            elif delete_corrections:
+                audio_logger.info(f"[{slug}:{episode_id}] Prior episode corrections kept: feed row not found")
             # Snapshot for this run: a correction saved mid-run applies on the next run.
             user_corrections = detect._load_user_corrections(slug, episode_id, db)
             detection_corrections = detect._without_auto_filed(user_corrections)

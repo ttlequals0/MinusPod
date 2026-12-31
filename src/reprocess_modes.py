@@ -66,7 +66,10 @@ def reprocess_corrections_decision(
         return True, 'reprocess_corrections_policy=delete'
     if policy == REPROCESS_CORRECTIONS_KEEP:
         return False, 'reprocess_corrections_policy=keep'
-    has_original = storage.get_original_path(slug, episode_id).exists()
+    try:
+        has_original = storage.get_original_path(slug, episode_id).exists()
+    except (ValueError, OSError):  # unsafe id (PathContainmentError) or unreadable path
+        has_original = False
     if has_original:
         return True, 'reprocess_corrections_policy=auto, original audio available'
     return False, 'reprocess_corrections_policy=auto, original audio unavailable'

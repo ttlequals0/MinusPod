@@ -324,3 +324,12 @@ def test_process_episode_logs_why_corrections_deleted_or_kept(caplog):
         _run_process_episode('llm', 'auto', True, deleted_count=0)
         _run_process_episode('llm', 'keep', True, user_corrections=([], [auto_confirm]))
         assert not any('prior episode correction(s)' in m for m in caplog.messages)
+
+
+def test_auto_policy_treats_unsafe_path_as_no_original():
+    db = MagicMock()
+    db.get_setting.return_value = 'auto'
+    storage = MagicMock()
+    storage.get_original_path.side_effect = ValueError('unsafe id')
+    assert reprocess_corrections_decision(db, storage, 'feed', '../x', 'llm', None) == (
+        False, 'reprocess_corrections_policy=auto, original audio unavailable')
