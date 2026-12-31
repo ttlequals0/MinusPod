@@ -134,6 +134,7 @@ vi.mock('../api/feeds', () => ({
 
 vi.mock('../api/patterns', () => ({
   submitCorrection: (...args: unknown[]) => mockSubmitCorrection(...args),
+  deleteEpisodeCorrection: vi.fn(),
 }));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

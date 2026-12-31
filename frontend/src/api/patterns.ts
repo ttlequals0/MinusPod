@@ -281,6 +281,16 @@ export async function submitCorrection(
   return result ?? {};
 }
 
+export async function deleteEpisodeCorrection(
+  slug: string,
+  episodeId: string,
+  correctionId: number,
+): Promise<void> {
+  await apiRequest(`/episodes/${slug}/${episodeId}/corrections/${correctionId}`, {
+    method: 'DELETE',
+  });
+}
+
 interface UnresolvedCorrectionCandidate {
   slug: string;
   podcast_title: string | null;
