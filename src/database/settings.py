@@ -694,8 +694,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'queue_order': SettingSpec(
         default='queued', seeded=True, in_ad_reset=True,
         payload_key='queueOrder', constraint=SETTING_CONSTRAINTS['queue_order']),
-    # Whether detection reruns (reprocess/full/llm) delete prior episode corrections.
-    # 'keep' (default) preserves them; 'delete' removes them; 'auto' deletes only when original audio is available.
+    # Whether user-requested detection reruns delete prior episode corrections: keep, delete, or auto (original audio present).
     'reprocess_corrections_policy': SettingSpec(
         default='keep', seeded=True, in_ad_reset=True,
         payload_key='reprocessCorrectionsPolicy',

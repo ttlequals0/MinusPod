@@ -56,10 +56,10 @@ def user_request_columns(mode):
 
 
 def reprocess_corrections_decision(
-    db, storage, slug: str, episode_id: str, mode: str | None,
+    db, storage, slug: str, episode_id: str, mode: str | None, source: str | None,
 ) -> tuple[bool, str]:
-    """Return ``(should_delete, reason)`` for saved per-episode corrections on a rerun."""
-    if mode not in DETECTION_REPROCESS_MODES:
+    """Return ``(should_delete, reason)`` for saved corrections; only a user-requested rerun (NULL source) may delete."""
+    if mode not in DETECTION_REPROCESS_MODES or source is not None:
         return False, ''
     policy = resolve_reprocess_corrections_policy(db)
     if policy == REPROCESS_CORRECTIONS_DELETE:
@@ -75,11 +75,6 @@ def reprocess_corrections_decision(
     if has_original:
         return True, 'reprocess_corrections_policy=auto, original audio available'
     return False, 'reprocess_corrections_policy=auto, original audio unavailable'
-
-
-def should_delete_episode_corrections(db, storage, slug: str, episode_id: str, mode: str | None) -> bool:
-    """Whether a rerun in ``mode`` should delete saved per-episode corrections."""
-    return reprocess_corrections_decision(db, storage, slug, episode_id, mode)[0]
 
 
 def batch_clear_episodes_for_mode(db, slug, episode_ids, mode):

@@ -13,6 +13,7 @@ release notes.
 ### Added
 
 - On the episode page, a saved correction can now be removed from its row with **Remove correction**. The button appears on a corrected row under Detections not cut. It also appears on a cut ad that was marked not an ad or had its boundaries adjusted. Patterns and audio remain unchanged until the next re-detect or recut. Under Detections not cut, a row marked not an ad keeps its editor and Confirm buttons, and a confirmed row has a Recut now button. Contributed by mrfootoyou (#1330).
+- **Episode corrections on reprocess** is a new setting in Settings > General > Global defaults. It determines whether Reprocess, Full reprocess, and Re-detect ads keep an episode's saved corrections (Default) or discard them before detection runs. A third choice discards them only if the original audio is retained. Only a rerun that you start discards corrections; automatic reruns and Recut audio keep them. Discarded rejections no longer suppress similar text in the feed's other episodes. API: `reprocessCorrectionsPolicy` (`keep`, `delete`, or `auto`) on `PUT /api/v1/settings/ad-detection`. Contributed by mrfootoyou (#1332).
 
 ### Fixed
 

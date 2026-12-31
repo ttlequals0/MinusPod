@@ -10315,7 +10315,7 @@ paths:
                 reprocessCorrectionsPolicy:
                   type: string
                   enum: ['keep', 'delete', 'auto']
-                  description: Whether detection reruns (reprocess, full, llm) delete prior per-episode corrections. 'keep' preserves them; 'delete' removes them; 'auto' deletes when original audio is available and keeps otherwise. Recut always keeps corrections. Default keep.
+                  description: Whether a detection rerun (reprocess, full, llm) that a user requests deletes the episode's saved corrections. 'keep' preserves them; 'delete' removes them; 'auto' deletes them if the original audio is retained and keeps them otherwise. Automatic reruns and recut always keep corrections. Default keep.
                 skipSecondPass:
                   type: boolean
                   description: When true, feeds that inherit this setting skip the pass-2 verification scan.
@@ -24990,7 +24990,7 @@ components:
               description: Accepted values.
         reprocessCorrectionsPolicy:
           type: object
-          description: Whether detection reruns (reprocess, full, llm) delete prior per-episode corrections.
+          description: Whether a detection rerun (reprocess, full, llm) that a user requests deletes the episode's saved corrections.
           properties:
             value:
               type: string

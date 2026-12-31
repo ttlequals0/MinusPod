@@ -441,7 +441,8 @@ def process_episode(slug: str, episode_id: str, episode_url: str,
                                      hold_for_approval=True)
 
     delete_corrections, corrections_policy_reason = reprocess_corrections_decision(
-        db, storage, slug, episode_id, reprocess_mode)
+        db, storage, slug, episode_id, reprocess_mode,
+        (episode_data or {}).get('reprocess_source'))
 
     # Skip ad detection (#538): episodes still get transcription, chapters,
     # and a transcript, but the detection stages and the cut are skipped.
