@@ -10349,7 +10349,7 @@ paths:
                   example: false
                 processingSummaryInNotes:
                   type: boolean
-                  description: Append a processing summary to the served description of processed episodes, with what was removed (such as "3 ads removed (4:12)") and the processing mode. Feeds can override per feed.
+                  description: Append a processing summary to the served description of processed episodes, with what was removed (such as "3 ads removed (4m 12s)") and the processing mode. Feeds can override per feed.
                   example: false
                 usePublisherAssets:
                   type: boolean

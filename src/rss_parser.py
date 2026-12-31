@@ -309,7 +309,7 @@ def _best_upstream_transcript_tag(tags):
 
 
 _ENCLOSURE_PREFIX_RE = re.compile(r'<enclosure url="([^"]+)/episodes/')
-RSS_RENDER_VERSION = 7
+RSS_RENDER_VERSION = 8
 
 _EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
 

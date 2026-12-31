@@ -599,6 +599,7 @@ function SecuritySection({
               ? 'Active sessions will be signed out, and any API tokens will be revoked.'
               : 'Active sessions will be signed out.'}
           </p>
+          <p>If this install requires a password, MinusPod remains locked until a new one is set.</p>
         </ConfirmModal>
       )}
     </CollapsibleSection>

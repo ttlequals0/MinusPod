@@ -183,7 +183,7 @@ def test_db_appended_item_content_encoded_shifts_for_cuts():
 
 # Processing summary
 
-SUMMARY = '<p>2 ads removed (1:58)</p>'
+SUMMARY = '<p>2 ads removed (1m 58s)</p>'
 
 
 def _summary_feed(extra, processing_summaries=None, **kwargs):

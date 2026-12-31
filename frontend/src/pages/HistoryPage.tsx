@@ -72,7 +72,7 @@ function ProcessingTab({ tabs }: { tabs: ReactNode }) {
         })}
         title="View processing log"
         aria-label={`View processing log for ${entry.episodeTitle} (${label})`}
-        className={`${tableLink} whitespace-nowrap text-left`}
+        className={`${tableLink} whitespace-nowrap text-left pointer-coarse:-my-3.5`}
       >
         {label}
       </button>

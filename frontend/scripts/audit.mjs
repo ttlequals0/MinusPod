@@ -8,12 +8,7 @@ import { readFileSync } from 'node:fs';
 
 // An exception is for an advisory with no patched release to move to. Remove
 // the entry once one exists, and clear the advisory with a bump or an override.
-const EXCEPTIONS = {
-  // ReDoS on crafted extglobs in picomatch <= 4.0.7, the latest release as of
-  // 2026-11-18. It reaches the tree only through build, lint and test tooling,
-  // which matches globs written in this repository.
-  'GHSA-fc5q-39xc-vjpf': 'picomatch has no patched release',
-};
+const EXCEPTIONS = {};
 const BLOCKING = new Set(['high', 'critical']);
 
 function readReport(file) {

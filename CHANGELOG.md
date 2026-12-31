@@ -8,11 +8,20 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [2.107.5] - 2026-12-29
+## [2.107.5] - 2026-12-30
 
 ### Added
 
-- The admin dashboard has a **Cloudflare usage** tab on the Culvert page. It shows the Cloudflare account's usage for the last 7 days against the Workers Free plan daily limits: Worker requests, Durable Object requests and duration, and D1 rows read and written, with errors and peak memory for each day. It requires a Cloudflare API token with the Account Analytics: Read permission, set on the **Settings** page or with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+- On the History page, a run's Processed time opens that run's stored log. The run-log endpoint accepts an optional `history_id`, so two runs that share a run number can be told apart. A log remains readable after its episode is deleted from a local or one-off feed. Contributed by mrfootoyou (#1322).
+
+### Changed
+
+- The processing summary in episode descriptions now writes the time saved with units, such as `4m 12s`, rather than `4:12`. Some podcast apps read a time written with a colon in show notes as a chapter. Served feeds re-render once after the update. Contributed by mrfootoyou (#1323).
+
+### Fixed
+
+- A remote transcription server that returns word timestamps without segments now works. MinusPod builds the segments from the words and splits them at sentence ends, pauses, and a length limit. Suggested by satchafunkilus (#1320).
+- On the first-run setup page, browsers no longer save the setup token as the username, so Chrome fills the sign-in page from a saved password. The dialog that removes the password now says that an install that requires a password remains locked until a new one is set. Reported by Punkamonk (#1325).
 
 ## [2.107.4] - 2026-12-29
 
@@ -115,7 +124,6 @@ release notes.
 
 - Saving a provider API key now tests it straight away and shows the result under the field. The standby transcription key is the exception: its test sends audio, so it runs only from **Test**.
 - The diagnostics download adds a system summary, a setup summary of on/off flags, processing runs with status, timings and ad counts, and request counts and timings per route. `GET /api/v1/system/diagnostic-export` returns them as `system`, `setup`, `runs` and `requests`.
-- The admin dashboard shows how many AdSieve users and contributors there are, on the Overview and above the tabs on the AdSieve page. It also shows how many instances are registered with Culvert, on the Overview and on the Culvert **Usage** and **Health** tabs, once the relay reports that number.
 
 ### Changed
 
@@ -132,10 +140,6 @@ release notes.
 - With the offline queue on, an episode stopped by a rejected API key was deferred as if the provider were unreachable. It now fails as a rejected key.
 
 ## [2.106.1] - 2026-12-24
-
-### Added
-
-- The admin dashboard's **Settings** page ends with the dashboard version, which links to its source on GitHub, and a **Documentation** link.
 
 ### Changed
 
@@ -169,7 +173,6 @@ release notes.
 - Notification timezone settings now use the searchable timezone picker. Both pickers open on the current choice, support Home and End, and close on outside taps.
 - First-time setup stacks the encryption key copy button on phones, keeps blocked-option warnings readable, adds a Culvert retry button, and shows busy labels while finishing.
 - In the Mac app, setup and settings drop Docker and container terms. The menu bar explains when **Add to My Phone** needs network sharing or Culvert, and the pairing page shows a styled expired-link page.
-- The admin dashboard shows plain connection-test errors, warns on unsaved Settings edits, raises modal toasts above backdrops, and fixes narrow-screen layouts and keyboard navigation.
 
 ### Fixed
 

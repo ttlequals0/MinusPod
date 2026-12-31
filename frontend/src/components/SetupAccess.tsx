@@ -45,6 +45,7 @@ export function SetupTokenField({ value, onChange, disabled, autoFocus, source, 
       <label htmlFor="setupToken" className={labelBase}>Setup token</label>
       <SecretInput
         id="setupToken"
+        autoComplete="one-time-code"
         autoFocus={autoFocus}
         required
         disabled={disabled}

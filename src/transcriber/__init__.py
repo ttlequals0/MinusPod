@@ -23,7 +23,7 @@ from utils.errors import (
     AudioExtractionTimeout, HelperCrashedError, ModelLoadError, mentions_memory_failure,
     TranscriptionRejectedError,
 )
-from utils.segments import normalize_segments
+from utils.segments import join_word_segments, normalize_segments
 from utils.text import sparse_segment_holes, transcript_gaps
 from utils.language import LANGUAGE_CODE_RE, primary_language_subtag
 from utils.time import format_vtt_timestamp
@@ -42,7 +42,7 @@ from whisper_pool import get_pool
 import mlx_whisper_transcriber
 import parakeet_transcriber
 from mlx_whisper_transcriber import MlxWhisperModelSingleton
-from parakeet_transcriber import ParakeetModelSingleton
+from parakeet_transcriber import ParakeetModelSingleton, group_segments
 from transcriber import common, settings, local, remote, chunking, segments
 from config import (
     WHISPER_BACKEND_API,
@@ -375,7 +375,8 @@ class Transcriber:
             # Parse verbose_json response
             resp_json = response.json()
             api_segments = resp_json.get('segments') if isinstance(resp_json, dict) else None
-            if not isinstance(api_segments, list) or resp_json.get('error'):
+            valid = isinstance(resp_json, dict) and isinstance(api_segments, (list, type(None)))
+            if not valid or resp_json.get('error'):
                 logger.error("Whisper API returned an invalid transcription response")
                 return None
             result = []
@@ -385,7 +386,7 @@ class Transcriber:
                 if LANGUAGE_CODE_RE.match(code):
                     detection['language'] = code
 
-            for seg in api_segments:
+            for seg in api_segments or []:
                 words = []
                 for w in seg.get('words', []):
                     words.append({
@@ -404,6 +405,20 @@ class Transcriber:
                     'text': text,
                     'words': words,
                 })
+
+            if not result:
+                top_words = chunking.usable_top_level_words(resp_json.get('words'))
+                if top_words:
+                    result = group_segments(top_words)
+                    # Word text stays verbatim, so a leading space still marks a new word.
+                    for seg in result:
+                        seg['text'] = join_word_segments(seg['words'])
+                    logger.info(
+                        "Whisper API returned words without segments; built %d segments from %d words",
+                        len(result), len(top_words))
+                elif api_segments is None:
+                    logger.error("Whisper API returned an invalid transcription response")
+                    return None
 
             # Spec-compliant servers return words in a top-level array, not
             # nested per segment; fold them in so boundary refinement sees them.

@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import utils.audio
-from utils.segments import words_spell_text
+from utils.segments import is_word_segment, words_spell_text
 from utils.errors import AudioExtractionTimeout
 from utils.gpu import get_available_memory_gb
 from utils.http import safe_url_for_log
@@ -247,6 +247,18 @@ def _ffmpeg_error_tail(stderr, limit: int = 500) -> str:
                                 ln, re.IGNORECASE)]
     picked = '\n'.join(error_lines[-5:]) if error_lines else text
     return picked[-limit:]
+
+
+def usable_top_level_words(words) -> list[dict]:
+    """Return well-formed top-level words (non-blank text, finite start <= end), sorted by time."""
+    if not isinstance(words, list):
+        return []
+    clean = []
+    for w in words:
+        if (is_word_segment(w) and w['word'].strip()
+                and math.isfinite(w['start']) and math.isfinite(w['end']) and w['end'] >= w['start']):
+            clean.append({'word': w['word'], 'start': w['start'], 'end': w['end']})
+    return sorted(clean, key=lambda w: (w['start'], w['end']))
 
 
 def _attach_top_level_words(segments, words) -> None:

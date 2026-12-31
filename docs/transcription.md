@@ -180,7 +180,7 @@ MLX Whisper can also be the failover transcriber; see [Failover > Configuration 
 
 ## Remote Whisper APIs
 
-The `openai-api` backend sends audio to any OpenAI-compatible transcription endpoint. The sections below cover common servers.
+The `openai-api` backend sends audio to any OpenAI-compatible transcription endpoint. A server may return a top-level `words` array without `segments`; MinusPod then splits the words into segments at sentence ends, pauses, and a length limit. The sections below cover common servers.
 
 ### whisper.cpp with Docker (NVIDIA GPU)
 

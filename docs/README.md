@@ -45,6 +45,7 @@ Start with the [project README](../README.md) for a quick install, then use thes
 - [Glossary](glossary.md) - terms the app uses, each linked to the docs that cover it
 - [Design Specs](specs/README.md) - design documents behind larger features, cited by tests that pin a design decision
 - [Demo changelog](demo-changelog.md) - changes to the hosted demo and its tooling
+- [Admin dashboard changelog](admin-dashboard-changelog.md) - changes to the admin dashboard, a separate image from the app
 - [Contributing](CONTRIBUTING.md) - development prerequisites, setup, builds, tests, and pull requests
 
 [< Project README](../README.md)
