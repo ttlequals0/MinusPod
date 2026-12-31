@@ -14,7 +14,7 @@
    "start": 0.6,
    "dur": 13.0,
    "head": "Create a local feed.",
-   "sub": "A title, a slug and cover art. MinusPod serves it like any subscribed show."
+   "sub": "A title, a slug, and cover art. MinusPod serves it like any subscribed show."
   },
   {
    "clip": "feedpage",
@@ -28,13 +28,13 @@
     1500
    ],
    "head": "Your own show page.",
-   "sub": "Cover art, description and a feed URL to copy into any podcast app, with the Local badge to tell it apart."
+   "sub": "Cover art, description, and a feed URL to copy into any podcast app, with the Local badge to tell it apart."
   },
   {
    "clip": "upload",
    "dev": "laptop",
    "start": 0.8,
-   "dur": 9.8,
+   "dur": 9.4,
    "crop": [
     48,
     60,
@@ -56,7 +56,7 @@
     1200
    ],
    "head": "Run it through the same pipeline.",
-   "sub": "Transcribe, detect, cut. Same pipeline as a subscribed feed, minus the stages that need an upstream."
+   "sub": "Transcribe, detect, and cut. Same pipeline as a subscribed feed, minus the stages that require an upstream."
   },
   {
    "clip": "queue",
@@ -64,7 +64,7 @@
    "start": 0.5,
    "dur": 6.0,
    "head": "Watch it in the queue.",
-   "sub": "Until it finishes, the feed serves the original file so the archive is listenable right away."
+   "sub": "Until it completes, the feed serves the original file so the archive is listenable immediately."
   },
   {
    "clip": "result",
@@ -78,14 +78,14 @@
     1700
    ],
    "head": "Ads found and cut.",
-   "sub": "Markers, chapters and transcript, exactly like a subscribed feed."
+   "sub": "Markers, chapters, and transcript, identical to a subscribed feed."
   },
   {
    "clip": "dashboard",
    "dev": "phone",
    "start": 0.5,
    "dur": 6.0,
-   "head": "It sits beside your subscriptions.",
+   "head": "It sits alongside your subscriptions.",
    "sub": "Exempt from retention cleanup, in the same podcast apps."
   },
   {

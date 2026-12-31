@@ -15,20 +15,20 @@
    "start": 0.5,
    "dur": 6,
    "head": "Every feed in one place.",
-   "sub": "Subscriptions, new episodes and processing status."
+   "sub": "Subscriptions, new episodes, and processing status."
   },
   {
    "clip": "whatsnew",
-   "dev": "laptop",
+   "dev": "desktop",
    "start": 0.5,
    "dur": 6.5,
    "head": "See what changed after an upgrade.",
    "sub": "The What's new dialog lists the releases since you last looked.",
    "crop": [
-    48,
-    100,
-    1904,
-    1700
+    310,
+    0,
+    2260,
+    1800
    ]
   },
   {
@@ -37,7 +37,7 @@
    "start": 0.5,
    "dur": 5.5,
    "head": "Watch the queue.",
-   "sub": "Active and waiting jobs, stage by stage."
+   "sub": "Active, streaming, and waiting jobs, stage by stage."
   },
   {
    "clip": "ads",
@@ -51,7 +51,7 @@
     1700
    ],
    "head": "Every detected ad, listed.",
-   "sub": "Start, end, confidence and where each one came from."
+   "sub": "Start, end, confidence, and where each one came from."
   },
   {
    "clip": "editor",
@@ -78,7 +78,7 @@
     1792,
     1660
    ],
-   "head": "Unsure cases wait for review.",
+   "head": "Uncertain cases wait for review.",
    "sub": "Hear a held detection before anything is cut."
   },
   {
@@ -98,10 +98,10 @@
   {
    "clip": "search",
    "dev": "phone",
-   "start": 2.4,
+   "start": 3.1,
    "dur": 4.6,
    "head": "Search everything.",
-   "sub": "Titles, transcripts and patterns."
+   "sub": "Titles, transcripts, and patterns."
   },
   {
    "clip": "stats",
@@ -115,7 +115,7 @@
     1700
    ],
    "head": "Stats and spend.",
-   "sub": "Ads removed, time saved, cost per call."
+   "sub": "Ads removed, time saved, and cost per call."
   },
   {
    "clip": "settings",
@@ -129,7 +129,7 @@
     1420
    ],
    "head": "Settings for every stage.",
-   "sub": "Models, providers, audio and output."
+   "sub": "Models, providers, audio, and output."
   },
   {
    "clip": "themes",
@@ -137,7 +137,7 @@
    "start": 1.0,
    "dur": 9.8,
    "head": "Thirty-two themes, light and dark.",
-   "sub": "Pick one in Settings. It applies at once.",
+   "sub": "Select one in Settings. It applies immediately.",
    "crop": [
     48,
     60,
@@ -151,7 +151,7 @@
    "start": 0.5,
    "dur": 8.3,
    "head": "Choose how a feed is processed when you add it.",
-   "sub": "Standard, keep content, skip detection or pass through."
+   "sub": "Standard, keep content only, skip ad detection, or pass-through."
   },
   {
    "clip": "ytadd",
@@ -159,7 +159,7 @@
    "start": 2.5,
    "dur": 11.0,
    "head": "Add a YouTube show by name.",
-   "sub": "Podcast results are flagged. Look up before you add."
+   "sub": "Podcast results are flagged. Look up a show before adding it."
   },
   {
    "clip": "ytfeed",
@@ -167,9 +167,9 @@
    "start": 0.3,
    "dur": 9.5,
    "crop": [
-    48,
-    100,
-    1904,
+    0,
+    72,
+    2000,
     1700
    ],
    "head": "A playlist or channel becomes a feed.",
@@ -187,7 +187,7 @@
     1700
    ],
    "head": "SponsorBlock marks are cut as given.",
-   "sub": "The episode page shows the marks. Rate the cut while you are there."
+   "sub": "The episode page displays the marks. Rate the cut while you are there."
   },
   {
    "clip": "ytsettings",
@@ -201,7 +201,7 @@
     1420
    ],
    "head": "Off by default.",
-   "sub": "Turn on YouTube feeds and submissions in Settings. The user ID stays masked."
+   "sub": "Enable YouTube feeds and submissions in Settings. The user ID remains masked."
   },
   {
    "card": true,

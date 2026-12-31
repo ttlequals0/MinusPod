@@ -9,8 +9,20 @@ const BOX = { top: 520, bottom: 1700 };                      // portrait y range
 const LS = { capX: 72, capW: 760, scale: (OUT_H - 80) / (BOX.bottom - BOX.top) };
 LS.x = OUT_W - 72 - W * LS.scale;
 const C = {
-  bg: '#0D1017', fg: '#C5C3BD', muted: '#9CA4B5', dim: '#5D6475', border: '#1B1F29', card: '#141821', card2: '#1B1F29',
-  primary: '#E6B450', primaryFg: '#0F1115', ad: '#EF5F5D', ok: '#05DF73', warn: '#FFB900', teal: '#00C9A7', purple: '#C084FC',
+  bg: '#0D1017', fg: '#C5C3BD', secFg: '#BFBDB6', muted: '#9CA4B5', dim: '#7B8498',
+  border: '#1B1F29', borderHi: '#262C3A', card: '#141821', card2: '#1B1F29',
+  primary: '#E6B450', primaryFg: '#101116', primaryOn: '#F8E5C8',
+  ad: '#D95757', adOn: '#F4CDCD',
+  ok: '#05DF73', okOn: '#CBFEE4',
+  warn: '#FFB900', warnOn: '#FFF5DB',
+  blue: '#60A5FA', blueOn: '#D2E6FE',
+  teal: '#2DD4BF', tealOn: '#DDF8F5',
+  purple: '#C084FC', purpleOn: '#EDDCFE',
+};
+const TINT_ON = {
+  [C.primary]: C.primaryOn, [C.ad]: C.adOn, [C.ok]: C.okOn, [C.warn]: C.warnOn,
+  [C.blue]: C.blueOn, [C.teal]: C.tealOn, [C.purple]: C.purpleOn,
+  [C.muted]: C.secFg, [C.dim]: C.muted,
 };
 // One content column shared by the tape, cards and gate; colX maps an episode fraction into it.
 const COL_W = 880, COL_X = (W - COL_W) / 2, colX = (f) => COL_X + f * COL_W;
@@ -45,14 +57,44 @@ function text(s, x, y, f, color, align = 'left', alpha = 1) {
 }
 // Centered footnote, wrapped to the caption width.
 function note(str, y, alpha, color = C.muted, size = 28) { reveal(alpha, () => wrap(str, font(400, size), W - 144).forEach((l, i) => text(l, W / 2, y + i * (size + 10), font(400, size), color, 'center'))); }
-function pillWidth(label, size = 26, weight = 500) { ctx.font = font(weight, size); return ctx.measureText(label).width + 36; }
+function pillWidth(label, size = 26, weight = 500) { ctx.font = font(weight, size); return ctx.measureText(label).width + 34; }
 function pill(label, x, y, color, { weight = 500, size = 26, align = 'left', filled = false } = {}) {
-  const pw = pillWidth(label, size, weight), ph = size + 22;
+  const pw = pillWidth(label, size, weight), ph = size + 22, r = Math.round(ph * 0.22);
   const px = align === 'center' ? x - pw / 2 : align === 'right' ? x - pw : x;
-  ctx.save(); ctx.globalAlpha *= filled ? 1 : 0.18; fillRR(px, y, pw, ph, ph / 2, color); ctx.restore();
-  strokeRR(px, y, pw, ph, ph / 2, color, 1.5);
-  text(label, px + pw / 2, y + ph / 2 + size * 0.36, font(weight, size), filled ? C.primaryFg : color, 'center');
+  const neutral = !filled && (color === C.dim || color === C.muted);
+  if (filled) {
+    fillRR(px, y, pw, ph, r, color);
+  } else if (neutral) {
+    fillRR(px, y, pw, ph, r, C.card2);
+    strokeRR(px, y, pw, ph, r, C.borderHi, 1.5);
+  } else {
+    ctx.save(); ctx.globalAlpha *= 0.20; fillRR(px, y, pw, ph, r, color); ctx.restore();
+    ctx.save(); ctx.globalAlpha *= 0.42; strokeRR(px, y, pw, ph, r, color, 1.25); ctx.restore();
+  }
+  const fg = filled ? C.primaryFg : (TINT_ON[color] || color);
+  text(label, px + pw / 2, y + ph / 2 + size * 0.36, font(weight, size), fg, 'center');
   return pw;
+}
+// Ayu Dark waveform track bed with subtle baseline bars and optional live motion.
+function tapeBed(x, y, cw, h, wave = 0, t = 0) {
+  ctx.fillStyle = C.card; ctx.fillRect(x, y, cw, h);
+  ctx.fillStyle = 'rgba(230,180,80,0.06)'; ctx.fillRect(x, y, cw, h);
+  ctx.fillStyle = 'rgba(156,164,181,0.16)'; ctx.fillRect(x, y + h / 2 - 0.75, cw, 1.5);
+  const step = h < 30 ? 6 : 8, bw = h < 30 ? 2 : 3;
+  ctx.fillStyle = wave > 0 ? `rgba(230,180,80,${0.26 + 0.36 * wave})` : 'rgba(156,164,181,0.30)';
+  for (let i = 6; i < cw - 6; i += step) {
+    const s0 = Math.abs(Math.sin(i * 0.083 + 0.7) * Math.cos(i * 0.029 + 1.9));
+    const s1 = wave > 0 ? Math.abs(Math.sin(i * 0.11 + t * 5) * Math.sin(i * 0.037 + 1.3)) : s0;
+    const amp = h * (0.14 + 0.28 * lerp(s0, s1, wave));
+    ctx.fillRect(x + i, y + h / 2 - amp, bw, amp * 2);
+  }
+}
+function hatchRect(x, y, w, h, color) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = color; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(13,16,23,0.24)'; ctx.lineWidth = 4; ctx.beginPath();
+  for (let d = -h; d < w + h; d += 16) { ctx.moveTo(x + d, y + h); ctx.lineTo(x + d + h, y); }
+  ctx.stroke(); ctx.restore();
 }
 // Centered row of pills; items are [label, color, alpha].
 function pillRow(items, y, gap = 24, size = 26) {
@@ -66,13 +108,13 @@ function arrow(x1, y1, x2, y2, color, p = 1, lw = 4) {
   if (p > 0.95) { const a = Math.atan2(y2 - y1, x2 - x1), s = 16; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - s * Math.cos(a - 0.5), ey - s * Math.sin(a - 0.5)); ctx.lineTo(ex - s * Math.cos(a + 0.5), ey - s * Math.sin(a + 0.5)); ctx.closePath(); ctx.fill(); }
   ctx.restore();
 }
-function card(x, y, w, h, title, sub, accent, alpha = 1, r = 22) {
+function card(x, y, w, h, title, sub, accent, alpha = 1, r = 16) {
   reveal(alpha, () => {
-    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10; fillRR(x, y, w, h, r, C.card); ctx.shadowColor = 'transparent';
-    strokeRR(x, y, w, h, r, C.border, 1.5);
-    if (accent) { ctx.save(); rr(x, y, w, h, r); ctx.clip(); ctx.fillStyle = accent; ctx.fillRect(x, y, 8, h); ctx.restore(); }
-    if (title) text(title, x + 34, y + (sub ? 56 : h / 2 + 11), font(700, 32), C.fg);
-    if (sub) for (const [i, l] of wrap(sub, font(400, 26), w - 60).entries()) text(l, x + 34, y + 98 + i * 34, font(400, 26), C.muted);
+    fillRR(x, y, w, h, r, C.card);
+    strokeRR(x, y, w, h, r, C.borderHi, 1.5);
+    if (accent) { ctx.save(); rr(x, y, w, h, r); ctx.clip(); ctx.fillStyle = accent; ctx.fillRect(x, y, 6, h); ctx.restore(); }
+    if (title) text(title, x + 32, y + (sub ? 54 : h / 2 + 11), font(700, 32), C.fg);
+    if (sub) for (const [i, l] of wrap(sub, font(400, 26), w - 58).entries()) text(l, x + 32, y + 96 + i * 35, font(400, 26), C.muted);
   });
 }
 // Numbered checklist; done(i) returns 0..1 progress of item i.
@@ -83,7 +125,7 @@ function checklist(x, y, items, done, rowH = 86) {
     if (p >= 1) { ctx.fillStyle = C.ok; ctx.beginPath(); ctx.arc(x + 22, yy, 12, 0, Math.PI * 2); ctx.fill(); }
     else if (p > 0) { ctx.fillStyle = C.primary; ctx.beginPath(); ctx.moveTo(x + 22, yy); ctx.arc(x + 22, yy, 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); ctx.closePath(); ctx.fill(); }
     ctx.restore();
-    text(label, x + 64, yy + 10, font(p > 0 ? 700 : 500, 30), p > 0 ? C.fg : C.dim);
+    text(label, x + 64, yy + 10, font(p > 0 ? 700 : 500, 30), p > 0 ? C.fg : C.muted);
   });
 }
 // Logo card for the opening and closing scenes; draw() adds the lines under the logo.
@@ -98,7 +140,8 @@ function splash(lt, d, draw) {
 function caption(head, sub, p) {
   const [x, maxw, hs, ss] = LANDSCAPE ? [LS.capX, LS.capW, 56, 34] : [72, W - 144, 62, 38];
   reveal(p, () => {
-    let y = LANDSCAPE ? 150 : 170;
+    let y = LANDSCAPE ? 160 : 176;
+    fillRR(x, y - 62, 48, 4, 2, C.primary);
     for (const l of wrap(head, font(700, hs), maxw)) { text(l, x, y, font(700, hs), C.fg); y += hs * 1.2; }
     if (sub) { y += 8; for (const l of wrap(sub, font(400, ss), maxw)) { text(l, x, y, font(400, ss), C.muted); y += ss * 1.27; } }
   }, 18);
@@ -119,7 +162,11 @@ function finish(drawRail) {
     const sc = scenes[idx], lt = Math.min(t - acc, sc.dur), last = idx === scenes.length - 1;
     const fade = last ? seg(lt, 0, 0.35) : envelope(lt, sc.dur, 0, 0.35, 0.35);
     reveal(fade, () => { if (LANDSCAPE && sc.head) { ctx.translate(LS.x, 40); ctx.scale(LS.scale, LS.scale); ctx.translate(0, -BOX.top); } sc.draw(lt, sc.dur); });
-    if (sc.head) caption(sc.head, sc.sub, envelope(lt, sc.dur, 0.15, 0.45, 0.35));
+    if (sc.head) {
+      caption(sc.head, sc.sub, envelope(lt, sc.dur, 0.15, 0.45, 0.35));
+      fillRR(0, OUT_H - 4, OUT_W, 4, 0, C.border);
+      fillRR(0, OUT_H - 4, OUT_W * clamp01(t / window.total), 4, 0, C.primary);
+    }
     if (sc.rail) drawRail(sc, fade);
   };
 }

@@ -20,7 +20,7 @@
     1400
    ],
    "head": "Chapters that match the new timeline.",
-   "sub": "Publisher chapters remapped to the cut timeline, or generated from the transcript and description timestamps. Marked segments get a skippable chapter."
+   "sub": "Publisher chapters remapped to the cut timeline, or generated from the transcript and description timestamps. Marked segments receive a skippable chapter."
   },
   {
    "clip": "transcript",
@@ -47,8 +47,8 @@
     1904,
     1720
    ],
-   "head": "The served feed carries it all.",
-   "sub": "Transcript and chapter tags point at MinusPod. An ai-content tag discloses the edit. Other Podcasting 2.0 tags from the original feed pass through untouched."
+   "head": "The served feed includes it all.",
+   "sub": "Transcript and chapter tags point to MinusPod. An ai-content tag discloses the edit. Other Podcasting 2.0 tags from the original feed pass through unchanged."
   },
   {
    "clip": "p20settings",
@@ -56,13 +56,13 @@
    "start": 0.5,
    "dur": 7.0,
    "head": "Chapters your way.",
-   "sub": "Chapter mode per feed, chapters for segments waiting on review, your own titles."
+   "sub": "Chapter mode per feed, chapters for segments waiting for review, and your own titles."
   },
   {
    "card": true,
    "dur": 4.2,
    "head": "Podcasting 2.0",
-   "sub": "Transcripts, chapters, disclosure. Optional Podping listening refreshes a feed when its host announces an update.",
+   "sub": "Transcripts, chapters, and disclosure. Optional Podping listening refreshes a feed when its host announces an update.",
    "small": "https://minuspod.app/",
    "logo": "logo-dark.png"
   }

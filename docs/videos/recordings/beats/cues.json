@@ -34,7 +34,7 @@
     1420
    ],
    "head": "Templates live on the feed.",
-   "sub": "Intro, outro and ad-break cues, with a last-match date and health stats across processed episodes."
+   "sub": "Intro, outro, and ad-break cues, with a last-match date and health stats across processed episodes."
   },
   {
    "clip": "crossscan",
@@ -47,8 +47,8 @@
     1400,
     1760
    ],
-   "head": "Or scan several episodes at once.",
-   "sub": "Candidates that recur across the episodes you pick, with a count of how many share each."
+   "head": "Scan several episodes at once.",
+   "sub": "Candidates that recur across the episodes you select, with a count of how many share each."
   },
   {
    "clip": "snapped",
@@ -62,7 +62,7 @@
     1700
    ],
    "head": "Cuts snap to the cue.",
-   "sub": "Ads show a Cue snapped badge where a cue sharpened an edge. Confirm or reject each cue match to tune the feed."
+   "sub": "Ads display a Cue snapped badge where a cue sharpened an edge. Confirm or reject each cue match to tune the feed."
   },
   {
    "clip": "cuesettings",
@@ -70,7 +70,7 @@
    "start": 0.4,
    "dur": 6.5,
    "head": "Tune it globally or per feed.",
-   "sub": "Global detection knobs, per-feed threshold and snap overrides. Cue-only mode skips the detection model on shows that always chime."
+   "sub": "Global detection knobs, per-feed threshold, and snap overrides. Cue-only mode skips the detection model on shows that always chime."
   },
   {
    "card": true,

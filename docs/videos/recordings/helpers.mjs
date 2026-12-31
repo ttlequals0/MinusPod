@@ -21,19 +21,30 @@ export function sessionCookie() {
   if (!value) throw new Error('set MINUSPOD_SESSION to the session cookie value, or MINUSPOD_COOKIES to a cookies.txt path');
   return value;
 }
-// A logged-in browser context, Ayu dark unless localStorage already names a theme, sized for one device; `scale` 1 gives CSS pixels for headless screenshots.
+// A logged-in browser context pinned to Ayu dark, sized for one device; `scale` 1 gives CSS pixels for headless screenshots.
 // `anonymous` skips the session cookie, for a beats file that walks first-run setup on a fresh instance.
 export async function openContext(browser, T, device, { scale = DEVICES[device].DSF, anonymous = false } = {}) {
   const DEV = DEVICES[device];
   const ctx = await browser.newContext({ viewport: { width: DEV.W / DEV.DSF, height: DEV.H / DEV.DSF }, deviceScaleFactor: scale, isMobile: device === 'phone', hasTouch: device === 'phone', colorScheme: 'dark' });
   if (!anonymous) await ctx.addCookies([{ name: 'session', value: sessionCookie(), domain: T.cookieDomain, path: '/', httpOnly: true, secure: true }]);
-  // The What's new dialog opens once per browser after an upgrade, so a fresh context marks the running version as seen.
   const health = await fetch(T.baseUrl.replace(/\/ui\/?$/, '') + '/api/v1/health', { signal: AbortSignal.timeout(5000) });
   if (!health.ok) throw new Error(`health check failed: HTTP ${health.status}`);
   const { version } = await health.json();
+  const origin = new URL(T.baseUrl).origin;
+  // Keep Ayu dark and prevent theme/dialog preference writes from mutating the live instance.
+  const prefs = { theme: 'dark', themeId: 'ayu', whatsNewSeenVersion: version };
+  await ctx.route((u) => u.origin === origin && u.pathname === '/api/v1/settings/preferences', (route) => {
+    const m = route.request().method();
+    if (m === 'PUT' || m === 'PATCH') {
+      try { Object.assign(prefs, route.request().postDataJSON() || {}); } catch {}
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ preferences: { ...prefs } }) });
+  });
   await ctx.addInitScript((v) => {
-    localStorage.setItem('theme', 'dark'); if (!localStorage.getItem('themeId')) localStorage.setItem('themeId', 'ayu');
-    if (!localStorage.getItem('whatsNewSeenVersion')) localStorage.setItem('whatsNewSeenVersion', JSON.stringify(v));
+    localStorage.setItem('theme', 'dark');
+    localStorage.setItem('themeId', 'ayu');
+    localStorage.setItem('whatsNewSeenVersion', JSON.stringify(v));
+    localStorage.setItem('minuspod.prefs', JSON.stringify({ theme: 'dark', themeId: 'ayu', whatsNewSeenVersion: v }));
   }, version);
   if (T.excludeShows?.length) await dropExcludedShows(ctx, T);
   return ctx;

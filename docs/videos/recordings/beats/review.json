@@ -5,7 +5,7 @@
    "card": true,
    "dur": 3.6,
    "head": "",
-   "sub": "When MinusPod isn't sure, it asks you.",
+   "sub": "When MinusPod is unsure, it asks you.",
    "logo": "logo-dark.png"
   },
   {
@@ -14,7 +14,7 @@
    "start": 0.5,
    "dur": 6.5,
    "head": "Held detections, one queue.",
-   "sub": "Filter by podcast, hold reason, category or whether the reviewer moved an edge."
+   "sub": "Filter by podcast, hold reason, category, or whether the reviewer moved an edge."
   },
   {
    "clip": "held",
@@ -27,14 +27,14 @@
     1904,
     1570
    ],
-   "head": "Each hold says why.",
-   "sub": "A known pattern, unverified bounds, 99% confidence. Nothing is cut until you decide."
+   "head": "Each hold explains why.",
+   "sub": "Category, detection stage, hold reason, and confidence score. Nothing is cut until you decide."
   },
   {
    "clip": "modal",
    "dev": "laptop",
-   "start": 4.9,
-   "dur": 9.2,
+   "start": 3.2,
+   "dur": 9.0,
    "crop": [
     104,
     72,
@@ -69,14 +69,14 @@
     1904,
     1600
    ],
-   "head": "Five segments now, and your call is on the record.",
-   "sub": "Confirmed and rejected detections stay visible for auditing."
+   "head": "Confirmed and recut, with your call on the record.",
+   "sub": "Confirmed and rejected detections remain visible for auditing."
   },
   {
    "card": true,
    "dur": 4.2,
    "head": "Review queue",
-   "sub": "Borderline calls wait for you. The rest ships on its own.",
+   "sub": "Borderline calls wait for you. The rest publishes automatically.",
    "small": "https://minuspod.app/",
    "logo": "logo-dark.png"
   }

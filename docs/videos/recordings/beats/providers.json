@@ -5,7 +5,7 @@
    "card": true,
    "dur": 3.8,
    "head": "",
-   "sub": "Bring your own model. Anthropic, OpenRouter, Ollama, System One or any OpenAI-compatible endpoint, switchable at runtime.",
+   "sub": "Bring your own model. Anthropic, OpenRouter, Ollama, System One, or any OpenAI-compatible endpoint, switchable at runtime.",
    "logo": "logo-dark.png"
   },
   {
@@ -33,8 +33,8 @@
     1904,
     1500
    ],
-   "head": "Pick a model per stage.",
-   "sub": "Detection, verification and chapters can each use a different provider and model."
+   "head": "Select a model per stage.",
+   "sub": "Detection, verification, and chapters can each use a different provider and model."
   },
   {
    "clip": "failover",
@@ -69,7 +69,7 @@
    "dev": "phone",
    "start": 0.4,
    "dur": 7.0,
-   "head": "Tokens, latency and cost.",
+   "head": "Tokens, latency, and cost.",
    "sub": "Per phase, from detection to chapters."
   },
   {
