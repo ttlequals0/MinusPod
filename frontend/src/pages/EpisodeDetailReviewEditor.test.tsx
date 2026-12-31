@@ -138,6 +138,7 @@ vi.mock('../utils/confidence', () => ({
 // Mutable mutation stubs; reassigned per test.
 const mockSubmitCorrection = vi.fn();
 const mockReprocessEpisode = vi.fn();
+const mockDeleteEpisodeCorrection = vi.fn();
 
 vi.mock('../api/feeds', () => ({
   getEpisode: vi.fn(),
@@ -153,6 +154,7 @@ vi.mock('../api/feeds', () => ({
 
 vi.mock('../api/patterns', () => ({
   submitCorrection: (...args: unknown[]) => mockSubmitCorrection(...args),
+  deleteEpisodeCorrection: (...args: unknown[]) => mockDeleteEpisodeCorrection(...args),
 }));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -214,8 +216,10 @@ function renderDetail(ep: EpisodeDetailType) {
 beforeEach(() => {
   mockSubmitCorrection.mockReset();
   mockReprocessEpisode.mockReset();
+  mockDeleteEpisodeCorrection.mockReset();
   mockSubmitCorrection.mockResolvedValue({});
   mockReprocessEpisode.mockResolvedValue({});
+  mockDeleteEpisodeCorrection.mockResolvedValue(undefined);
   adjustBounds.start = 0;
   adjustBounds.end = 0;
 });
@@ -583,13 +587,13 @@ describe('Open in editor: no original audio', () => {
 });
 
 describe('Open in editor: decided rows', () => {
-  it('hides the button on an approved held row and a corrected rejected row', async () => {
+  it('hides the button on an approved held row and a confirmed rejected row', async () => {
     renderDetail(makeEpisode({
       pendingReviewMarkers: [{ ...heldMarker, approved: true }],
       rejectedAdMarkers: [rejectedMarker],
       corrections: [{
         id: 1,
-        correction_type: 'false_positive' as const,
+        correction_type: 'confirm' as const,
         original_bounds: { start: rejectedMarker.start, end: rejectedMarker.end },
         created_at: '2026-01-02T00:00:00Z',
       }],
@@ -598,6 +602,70 @@ describe('Open in editor: decided rows', () => {
     await screen.findByTestId('held-for-review-section');
     expect(screen.queryByTestId('open-editor-held-0')).toBeNull();
     expect(screen.queryByTestId('open-editor-rejected-0')).toBeNull();
+  });
+
+  it('allows reopening, confirming, and removing a false_positive correction on a rejected row', async () => {
+    const user = userEvent.setup();
+    renderDetail(makeEpisode({
+      pendingReviewMarkers: [],
+      rejectedAdMarkers: [rejectedMarker],
+      corrections: [{
+        id: 7,
+        correction_type: 'false_positive' as const,
+        original_bounds: { start: rejectedMarker.start, end: rejectedMarker.end },
+        created_at: '2026-01-02T00:00:00Z',
+      }],
+    }));
+
+    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Not ad' })).toBeNull();
+
+    await user.click(screen.getByTestId('open-editor-rejected-0'));
+    await user.click(screen.getByTestId('modal-confirm'));
+    await waitFor(() => expect(mockSubmitCorrection).toHaveBeenCalledTimes(1));
+    expect((mockSubmitCorrection.mock.calls[0] as [string, string, { type: string }])[2].type).toBe('confirm');
+
+    await user.click(screen.getByTestId('remove-correction-rejected-0'));
+    await waitFor(() => expect(mockDeleteEpisodeCorrection).toHaveBeenCalledWith('test-feed', 'ep-1', 7));
+  });
+
+  it('offers Recut now and Remove correction on a confirmed rejected row', async () => {
+    const user = userEvent.setup();
+    renderDetail(makeEpisode({
+      pendingReviewMarkers: [],
+      rejectedAdMarkers: [rejectedMarker],
+      corrections: [{
+        id: 9,
+        correction_type: 'confirm' as const,
+        original_bounds: { start: rejectedMarker.start, end: rejectedMarker.end },
+        created_at: '2026-01-02T00:00:00Z',
+      }],
+    }));
+
+    await user.click(await screen.findByRole('button', { name: 'Recut now' }));
+    await waitFor(() => expect(mockReprocessEpisode).toHaveBeenCalledWith('test-feed', 'ep-1', 'recut'));
+
+    await user.click(screen.getByTestId('remove-correction-rejected-0'));
+    await waitFor(() => expect(mockDeleteEpisodeCorrection).toHaveBeenCalledWith('test-feed', 'ep-1', 9));
+  });
+
+  it('shows an error alert when deleting a correction fails', async () => {
+    const user = userEvent.setup();
+    mockDeleteEpisodeCorrection.mockRejectedValueOnce(new Error('Server refused delete'));
+    renderDetail(makeEpisode({
+      pendingReviewMarkers: [],
+      rejectedAdMarkers: [rejectedMarker],
+      corrections: [{
+        id: 11,
+        correction_type: 'false_positive' as const,
+        original_bounds: { start: rejectedMarker.start, end: rejectedMarker.end },
+        created_at: '2026-01-02T00:00:00Z',
+      }],
+    }));
+
+    await user.click(await screen.findByTestId('remove-correction-rejected-0'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Server refused delete');
   });
 
   it('keeps the pencil on an approved held row only when the server allows a wider window', async () => {

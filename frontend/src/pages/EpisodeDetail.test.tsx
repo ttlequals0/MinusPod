@@ -117,6 +117,7 @@ const mockGetPatterns = vi.fn();
 const mockRebuildPatternAudio = vi.fn();
 vi.mock('../api/patterns', () => ({
   submitCorrection: (...args: unknown[]) => mockSubmitCorrection(...args),
+  deleteEpisodeCorrection: vi.fn(),
   getPatterns: (...args: unknown[]) => mockGetPatterns(...args),
   rebuildPatternAudio: (...args: unknown[]) => mockRebuildPatternAudio(...args),
   describeFingerprintSkip: (reason: string) => `skipped: ${reason}`,
