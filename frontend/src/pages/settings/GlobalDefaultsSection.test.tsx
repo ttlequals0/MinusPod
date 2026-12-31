@@ -662,3 +662,28 @@ describe('GlobalDefaultsSection: adaptive refresh', () => {
     expect(onChange).toHaveBeenLastCalledWith(120);
   });
 });
+describe('GlobalDefaultsSection: episode corrections on reprocess', () => {
+  it('renders keep/delete/auto options and reports changes', async () => {
+    const onChange = vi.fn();
+    render(
+      <Harness
+        onCommit={() => {}}
+        overrides={{
+          reprocessCorrectionsPolicy: 'keep',
+          onReprocessCorrectionsPolicyChange: onChange,
+        }}
+      />,
+    );
+    const select = screen.getByLabelText('Episode corrections on reprocess') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
+      ['keep', 'Keep prior confirmations and rejections'],
+      ['delete', 'Discard prior confirmations and rejections'],
+      ['auto', 'Discard if original audio exists, else keep'],
+    ]);
+    expect(select.value).toBe('keep');
+    await userEvent.setup().selectOptions(select, 'delete');
+    expect(onChange).toHaveBeenCalledWith('delete');
+    await userEvent.setup().selectOptions(select, 'auto');
+    expect(onChange).toHaveBeenCalledWith('auto');
+  });
+});

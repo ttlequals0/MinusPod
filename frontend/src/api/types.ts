@@ -893,6 +893,7 @@ export interface AdSegment {
 }
 
 export type QueueOrder = 'queued' | 'oldest_first' | 'newest_first';
+export type ReprocessCorrectionsPolicy = 'keep' | 'delete' | 'auto';
 
 export interface SettingValue {
   value: string;
@@ -1109,6 +1110,7 @@ export interface Settings {
   queueFreshBoost: SettingValueNumber;
   queueBulkBoost: SettingValueNumber;
   queueOrder?: { value: QueueOrder; isDefault: boolean; options?: QueueOrder[] };
+  reprocessCorrectionsPolicy?: { value: ReprocessCorrectionsPolicy; isDefault: boolean; options?: ReprocessCorrectionsPolicy[] };
   segmentCategoryActions: { value: Record<SegmentCategory, SegmentAction>; isDefault: boolean };
   segmentOverrideActions?: { value: Record<SegmentOverrideKey, SegmentOverrideAction>; isDefault: boolean };
   onlyExposeProcessedDefault: SettingValueBoolean;
@@ -1388,6 +1390,7 @@ export interface Settings {
     allowPublicProcessing: boolean;
     artworkBadgePosition: string;
     lowAdYieldAction: string;
+    reprocessCorrectionsPolicy?: string;
     feedAuthEnabled: boolean;
     vttTranscriptsEnabled: boolean;
     chaptersEnabled: boolean;
@@ -1568,6 +1571,7 @@ export interface UpdateSettingsPayload {
   queueFreshBoost?: number;
   queueBulkBoost?: number;
   queueOrder?: QueueOrder;
+  reprocessCorrectionsPolicy?: ReprocessCorrectionsPolicy;
   // Partial map: only the categories being changed need to be present. The
   // backend merges this over the stored global map (unlike the per-feed
   // PATCH, which replaces the stored map outright).
