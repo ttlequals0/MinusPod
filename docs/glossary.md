@@ -116,7 +116,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Deno** - The JavaScript runtime that yt-dlp uses to solve YouTube's player challenges. Both images install a pinned, checksum-verified copy. [YouTube Feeds > Troubleshooting](youtube-feeds.md#troubleshooting)
 
-**Detections Not Cut** - The episode page section listing regions the detector flagged but left in the audio: rejected by validation, below the confidence threshold, or vetoed by the reviewer. [How It Works > Post-Detection Validation](how-it-works.md#post-detection-validation)
+**Detections Not Cut** - The episode page section listing regions the detector flagged but left in the audio: rejected by validation, below the confidence threshold, or vetoed by the reviewer. A row with a saved correction includes a Remove correction button. [How It Works > Post-Detection Validation](how-it-works.md#post-detection-validation)
 
 **Deferred** - An episode parked because the LLM or transcription endpoint was unreachable. It retries automatically when the endpoint comes back, so the outage does not use up its retry budget. [Configuration > Offline Queue](configuration.md#offline-queue)
 

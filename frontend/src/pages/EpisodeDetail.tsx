@@ -2659,8 +2659,10 @@ function EpisodeDetail() {
                         <div className="flex flex-col sm:flex-row gap-2 mt-3">
                           <DemoDisabled>
                             <button
+                              type="button"
                               onClick={() => handleCorrection({ type: 'confirm', originalAd })}
                               disabled={correctionBusy || reprocessBlocked}
+                              title={reprocessBlockedReason ?? undefined}
                               className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
                             >
                               {btnLabel(confirmStatus, confirmLabel(segment.category))}
@@ -2668,8 +2670,10 @@ function EpisodeDetail() {
                           </DemoDisabled>
                           <DemoDisabled>
                             <button
+                              type="button"
                               onClick={() => handleCorrection({ type: 'reject', originalAd })}
                               disabled={correctionBusy || reprocessBlocked}
+                              title={reprocessBlockedReason ?? undefined}
                               className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(rejectStatus, `${btnDestructive} active:bg-destructive/80`)} ${focusRing}`}
                             >
                               {btnLabel(rejectStatus, rejectLabel(segment.category))}
@@ -2685,6 +2689,7 @@ function EpisodeDetail() {
                                 type="button"
                                 onClick={() => handleCorrection({ type: 'confirm', originalAd })}
                                 disabled={correctionBusy || reprocessBlocked}
+                                title={reprocessBlockedReason ?? undefined}
                                 className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
                               >
                                 {btnLabel(confirmStatus, confirmLabel(segment.category))}
