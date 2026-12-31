@@ -1,13 +1,11 @@
 """Audio clips for the ad reviewer: capability probe, clip planning and extraction, per-run limits."""
-import io
+import base64
 import json
 import logging
-import math
 import os
 import random
 import re
 import threading
-import wave
 from dataclasses import dataclass, field
 
 import llm_route
@@ -16,6 +14,7 @@ from config import reviewer_audio_enabled, reviewer_audio_padding_seconds
 from database.error_text import redact_error
 from llm_audio import MP3_BYTES_PER_SECOND, AudioClip, is_audio_rejection, provider_encodes_audio, user_content
 from llm_client import get_llm_timeout
+from reviewer_audio_probe_clips import PROBE_CLIPS_B64
 from utils.audio import get_audio_duration
 from utils.audio_slice import slice_to_mp3
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
@@ -27,15 +26,12 @@ PROBE_TTL_SECONDS = 7 * 24 * 3600
 PROBE_DEAF_TTL_SECONDS = 24 * 3600
 PROBE_MAX_ENTRIES = 16
 PROBE_TIMEOUT_SECONDS = 60.0
-PROBE_PROMPT = 'Is this audio clip SILENT or does it contain a TONE? Answer with one word: SILENT or TONE.'
+PROBE_VERSION = 2
+PROBE_WORDS = ('APPLE', 'RIVER', 'WINDOW', 'GARDEN')
+PROBE_PROMPT = 'Which word is spoken in this audio clip: APPLE, RIVER, WINDOW or GARDEN? Answer with that one word.'
 PROBE_TRIALS = 3
 PROBE_ROUNDS = 2
 PROBE_MAX_TOKENS = 2048
-PROBE_SILENT, PROBE_TONE = 'SILENT', 'TONE'
-PROBE_KINDS = (PROBE_SILENT, PROBE_TONE)
-PROBE_CLIP_SECONDS = 1.6
-PROBE_TONE_SECONDS = 0.8
-PROBE_PAD_SECONDS = (PROBE_CLIP_SECONDS - PROBE_TONE_SECONDS) / 2
 
 STATE_HEARD = 'heard'
 STATE_REJECTED = 'rejected'
@@ -64,7 +60,8 @@ REASON_UNSUPPORTED = 'unsupported'
 _ffmpeg_slots = threading.BoundedSemaphore(MAX_FFMPEG_RUNS)
 _probe_lock = threading.Lock()
 _WORD_RE = re.compile(r"[a-z']+", re.IGNORECASE)
-_PROBE_WORDS = {'silent': PROBE_SILENT, 'silence': PROBE_SILENT, 'tone': PROBE_TONE, 'tones': PROBE_TONE}
+_PROBE_WORD_BY_LOWER = {w.lower(): w for w in PROBE_WORDS}
+_PROBE_CLIPS = {w: base64.b64decode(b) for w, b in PROBE_CLIPS_B64.items()}
 _NEGATORS = frozenset({'no', 'not', 'without', "isn't", 'isnt', 'never'})
 
 
@@ -100,6 +97,8 @@ def _fresh(entry) -> bool:
         age = (utc_now() - parse_iso_utc(entry['checkedAt'])).total_seconds()
     except (KeyError, TypeError, ValueError):
         return False
+    if entry.get('v') != PROBE_VERSION:
+        return False
     ttl = PROBE_DEAF_TTL_SECONDS if entry.get('state') == STATE_DEAF else PROBE_TTL_SECONDS
     return entry.get('state') in CACHED_STATES and age < ttl
 
@@ -112,8 +111,8 @@ def cached_probe(db, provider, base_url, model) -> dict | None:
 
 def _store(db, key, entry) -> None:
     with _probe_lock:
-        entries = _read_entries(db)
-        entries[key] = entry
+        entries = {k: e for k, e in _read_entries(db).items() if isinstance(e, dict) and e.get('v') == PROBE_VERSION}
+        entries[key] = {**entry, 'v': PROBE_VERSION}
         newest = sorted(entries.items(), key=lambda kv: str(kv[1].get('checkedAt')), reverse=True)
         db.set_setting(PROBE_SETTING, json.dumps(dict(newest[:PROBE_MAX_ENTRIES])), is_default=False)
 
@@ -150,44 +149,24 @@ def probe_payload(db, route=None) -> dict:
     return _entry_view(entry, provider, model)
 
 
-def _probe_wav(kind: str) -> bytes:
-    """16 kHz mono 16-bit WAV: silence, or a centered 880 Hz tone between silent pads."""
-    rate = 16000
-    if kind == PROBE_TONE:
-        tone = b''.join(int(12000 * math.sin(2 * math.pi * 880 * n / rate)).to_bytes(2, 'little', signed=True)
-                        for n in range(int(PROBE_TONE_SECONDS * rate)))
-        pad = bytes(2 * int(PROBE_PAD_SECONDS * rate))
-        samples = pad + tone + pad
-    else:
-        samples = bytes(2 * int(PROBE_CLIP_SECONDS * rate))
-    out = io.BytesIO()
-    with wave.open(out, 'wb') as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(samples)
-    return out.getvalue()
-
-
-def _probe_kinds(rng=random) -> list:
-    """Clip kinds for one probe run: at least one of each, so a constant answer cannot pass."""
-    kinds = list(PROBE_KINDS) + [rng.choice(PROBE_KINDS) for _ in range(PROBE_TRIALS - len(PROBE_KINDS))]
-    rng.shuffle(kinds)
-    return kinds
+def _probe_words(rng=None) -> list:
+    """Distinct probe words for one round, so a constant answer cannot pass."""
+    return (rng or random).sample(PROBE_WORDS, PROBE_TRIALS)
 
 
 def _parse_probe_answer(text: str):
-    """SILENT or TONE when the answer names exactly one kind and no negator, else None."""
+    """The probe word when the answer names exactly one and no negator, else None."""
     words = [w.lower() for w in _WORD_RE.findall(text or '')]
-    found = {_PROBE_WORDS[w] for w in words if w in _PROBE_WORDS}
+    found = {_PROBE_WORD_BY_LOWER[w] for w in words if w in _PROBE_WORD_BY_LOWER}
     if len(found) != 1 or _NEGATORS.intersection(words):
         return None
     return found.pop()
 
 
-def _ask_probe(client, model, provider, kind, timeout):
+def _ask_probe(client, model, provider, word, timeout):
     """(text, finish_reason) the model gave for one probe clip."""
-    clip = AudioClip(_probe_wav(kind), 'wav', 0.0, PROBE_CLIP_SECONDS)
+    data = _PROBE_CLIPS[word]
+    clip = AudioClip(data, 'mp3', 0.0, len(data) / MP3_BYTES_PER_SECOND)
     response = client.messages_create(
         model=model, max_tokens=PROBE_MAX_TOKENS, system='', temperature=0.0, timeout=timeout,
         messages=[{'role': 'user', 'content': user_content(PROBE_PROMPT, [clip], provider)}])
@@ -196,22 +175,24 @@ def _ask_probe(client, model, provider, kind, timeout):
 
 def _probe_round(client, model, provider, timeout):
     """(heard, error): heard is False at the first wrong answer; error is set for an unusable answer."""
-    for kind in _probe_kinds():
-        answer, finish_reason = _ask_probe(client, model, provider, kind, timeout)
+    for word in _probe_words():
+        answer, finish_reason = _ask_probe(client, model, provider, word, timeout)
         parsed = _parse_probe_answer(answer)
+        logger.info('Reviewer audio probe: provider=%s model=%s clip=%s answer=%s',
+                    provider, model, word, parsed or 'unusable')
         if parsed is None:
             if finish_reason in ('length', 'max_tokens'):
                 return False, 'The model ran out of output tokens before answering'
             if not answer.strip():
                 return False, 'The model returned an empty answer'
-            return False, "The model's answer was not SILENT or TONE"
-        if parsed != kind:
+            return False, "The model's answer was not one of the test words"
+        if parsed != word:
             return False, None
     return True, None
 
 
 def run_probe(db, route=None, client=None) -> dict:
-    """Send silent or tone clips to the review route's model; store a heard, rejected or deaf result.
+    """Send spoken-word clips to the review route's model; store a heard, rejected or deaf result.
 
     A wrong answer gets one more round before deaf is stored. An error (timeout, 5xx, 429, network, auth,
     empty answer) is returned but never stored.
@@ -241,7 +222,7 @@ def run_probe(db, route=None, client=None) -> dict:
             if round_no < PROBE_ROUNDS:
                 logger.info('Reviewer audio probe: provider=%s model=%s mismatch in round %d, retrying',
                             provider, model, round_no)
-        return finish(STATE_DEAF, 'The model answered but did not tell silence from a tone')
+        return finish(STATE_DEAF, 'The model answered but did not name the spoken word in the test clips')
     except STOP_EXCEPTIONS:
         raise
     except Exception as e:

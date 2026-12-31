@@ -167,8 +167,7 @@ class TestFullFingerprintWavFallback:
         assert [r.levelname for r in caplog.records if 'exit 3' in r.getMessage()] == ['WARNING']
 
     def test_exit3_fall_near_the_end_runs_fallback(self, fp):
-        # 60 s missing from a 100-minute episode is 1 %, under the 2 % / 30 s rule that decides
-        # whether a fingerprint is partial, but far more than a complete one ever loses (#1326).
+        # 60 s missing from a 100-minute episode is under the partial rule but far above a complete fingerprint (#1326).
         n = int(5940 * FINGERPRINT_NOMINAL_FPS)
         runs = [_result(3, _fp_stdout(n, '6000.0'), b'glitch'), _result(0), _result(0, _fp_stdout(n + 1000))]
         with patch('audio_fingerprinter.tracked_run', side_effect=runs) as run:

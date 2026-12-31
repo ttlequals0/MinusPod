@@ -44,7 +44,7 @@
     "terser": ">=5.51.3",
     "es-toolkit": ">=1.53.1",
     "workbox-build": {
-      "glob": ">=14.0.2"
+      "glob": ">=15.0.14"
     }
   },
   "devDependencies": {

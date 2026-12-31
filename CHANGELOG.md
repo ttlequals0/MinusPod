@@ -8,6 +8,13 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [2.107.6] - 2026-12-31
+
+### Fixed
+
+- **Test audio support** for the ad reviewer no longer marks a model that hears audio as unable to hear. The test now plays short spoken words and asks the model to name each one. The earlier test asked the model to tell silence from a tone, and audio models often reported sound in the silent clip. Results stored by the earlier test are discarded, so the next test or review checks the model again. Each test clip and the answer the model gave are now written to the log. Reported by seannymurrs (#1328).
+- A damaged MP3 can stop the fingerprinter near the end of an episode. The rest of the file is now fingerprinted through the fallback decode, so an ad in the last minutes can match a stored pattern. Before, a stop that left less than 30 seconds or 2% of the episode unread, whichever is larger, was ignored. Contributed by Mohith-Kumar28 (#1327). Reported by Punkamonk (#1326).
+
 ## [2.107.5] - 2026-12-30
 
 ### Added

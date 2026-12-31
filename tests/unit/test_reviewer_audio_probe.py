@@ -1,9 +1,7 @@
 """The reviewer audio probe: states, caching, TTL, key change, no network without an encoder."""
 import base64
-import io
 import json
 import random
-import wave
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -18,6 +16,7 @@ import reviewer_audio
 from config import PROVIDER_ANTHROPIC, PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OPENROUTER
 from database import Database
 from llm_route import Route
+from reviewer_audio_probe_clips import PROBE_CLIPS_B64
 from utils.time import utc_now
 
 
@@ -26,12 +25,10 @@ def _route(provider=PROVIDER_OPENROUTER, model='audio-model', base_url='https://
                  slot='primary', credential_slot='primary', account_id=None)
 
 
-def clip_kind(wav_b64):
-    """'tone' when the base64 wav has loud samples, else 'silent', like a model that hears."""
-    with wave.open(io.BytesIO(base64.b64decode(wav_b64))) as w:
-        frames = w.readframes(w.getnframes())
-    peak = max(abs(int.from_bytes(frames[i:i + 2], 'little', signed=True)) for i in range(0, len(frames), 2))
-    return 'tone' if peak > 2000 else 'silent'
+def clip_word(mp3_b64):
+    """The probe word whose clip this base64 mp3 is, like a model that hears."""
+    data = base64.b64decode(mp3_b64)
+    return next(w for w, b64 in PROBE_CLIPS_B64.items() if base64.b64decode(b64) == data)
 
 
 def _audio_data(kwargs):
@@ -47,8 +44,8 @@ class HearingClient:
 
     def messages_create(self, **kwargs):
         self.calls.append(kwargs)
-        kind = clip_kind(_audio_data(kwargs))
-        content = self.answer if self.answer is not None else kind.upper()
+        word = clip_word(_audio_data(kwargs))
+        content = self.answer if self.answer is not None else word
         return MagicMock(content=content, finish_reason=self.finish_reason)
 
 
@@ -60,23 +57,15 @@ def db(preserve_setting):
     return database
 
 
-def test_generated_clips_are_silent_or_one_tone():
-    for kind in ('silent', 'tone'):
-        wav = reviewer_audio._probe_wav(kind.upper())
-        assert clip_kind(base64.b64encode(wav)) == kind
-        with wave.open(io.BytesIO(wav)) as w:
-            assert (w.getframerate(), w.getnchannels()) == (16000, 1)
-            assert 1.5 <= w.getnframes() / 16000 <= 1.8
-
-
 @pytest.mark.parametrize('seed', range(200))
-def test_the_trial_set_always_holds_both_kinds(seed):
-    kinds = reviewer_audio._probe_kinds(random.Random(seed))
-    assert len(kinds) == 3 and set(kinds) == {'SILENT', 'TONE'}
+def test_the_trial_set_holds_distinct_words(seed):
+    words = reviewer_audio._probe_words(random.Random(seed))
+    assert len(words) == reviewer_audio.PROBE_TRIALS and len(set(words)) == len(words)
+    assert set(words) <= set(reviewer_audio.PROBE_WORDS)
 
 
 def test_the_trial_set_varies_between_runs():
-    assert len({tuple(reviewer_audio._probe_kinds(random.Random(s))) for s in range(50)}) > 1
+    assert len({tuple(reviewer_audio._probe_words(random.Random(s))) for s in range(50)}) > 1
 
 
 def test_a_model_that_hears_is_heard_and_stored(db):
@@ -85,8 +74,8 @@ def test_a_model_that_hears_is_heard_and_stored(db):
     assert view['state'] == 'heard' and view['provider'] == PROVIDER_OPENROUTER
     assert view['model'] == 'audio-model' and view['checkedAt']
     assert len(client.calls) == 3
-    kinds = {clip_kind(_audio_data(c)) for c in client.calls}
-    assert kinds == {'silent', 'tone'}
+    assert len({clip_word(_audio_data(c)) for c in client.calls}) == 3
+    assert all(c['messages'][0]['content'][1]['input_audio']['format'] == 'mp3' for c in client.calls)
     assert all(c['messages'][0]['content'][0]['text'] == reviewer_audio.PROBE_PROMPT for c in client.calls)
     assert all(c['max_tokens'] == 2048 for c in client.calls)
     assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')['state'] == 'heard'
@@ -102,7 +91,7 @@ class WrongOn(HearingClient):
     def messages_create(self, **kwargs):
         response = super().messages_create(**kwargs)
         if len(self.calls) in self.wrong_calls:
-            response.content = 'TONE' if response.content == 'SILENT' else 'SILENT'
+            response.content = 'APPLE' if response.content != 'APPLE' else 'RIVER'
         return response
 
 
@@ -149,8 +138,8 @@ def test_an_unparseable_answer_in_round_two_is_an_error_and_not_stored(db):
     assert _cached(db) is None
 
 
-def _entry(state, age_seconds):
-    return {'state': state, 'checkedAt': (utc_now() - timedelta(seconds=age_seconds)).isoformat()}
+def _entry(state, age_seconds, v=reviewer_audio.PROBE_VERSION):
+    return {'state': state, 'checkedAt': (utc_now() - timedelta(seconds=age_seconds)).isoformat(), 'v': v}
 
 
 def test_a_deaf_result_expires_after_a_day_but_a_heard_one_does_not():
@@ -164,36 +153,66 @@ def test_a_deaf_result_under_a_day_old_is_fresh():
     assert reviewer_audio._fresh(_entry('deaf', reviewer_audio.PROBE_DEAF_TTL_SECONDS - 60))
 
 
-@pytest.mark.parametrize('word', ['SILENT', 'TONE'])
+@pytest.mark.parametrize('word', reviewer_audio.PROBE_WORDS)
 def test_a_model_that_always_gives_one_answer_is_deaf(db, word):
     for seed in range(20):
         with patch('reviewer_audio.random', random.Random(seed)):
             view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer=word))
         assert view['state'] == 'deaf'
+        assert view['message'] == 'The model answered but did not name the spoken word in the test clips'
 
 
 @pytest.mark.parametrize('answer,right', [
-    ('tone', 'TONE'), ('  Silent. ', 'SILENT'), ('**TONE**', 'TONE'),
-    ('The clip contains a tone.', 'TONE'), ('"silent"', 'SILENT'),
-    ('Silence.', 'SILENT'), ('silence', 'SILENT'), ('Tones', 'TONE'), ('TONE\n', 'TONE'),
-    ('It is silent', 'SILENT'),
+    ('apple', 'APPLE'), ('  River. ', 'RIVER'), ('**WINDOW**', 'WINDOW'),
+    ('The word is garden.', 'GARDEN'), ('"garden"', 'GARDEN'), ('APPLE\n', 'APPLE'),
 ])
 def test_the_answer_is_parsed_leniently(answer, right):
     assert reviewer_audio._parse_probe_answer(answer) == right
 
 
 @pytest.mark.parametrize('answer', [
-    'no idea', 'SILENT or TONE', 'tone and silent', '', '   ', 'toned',
-    'No tone', 'not silent', 'silent tone', 'I cannot hear audio', "It isn't silent", 'never a tone',
+    'no idea', 'APPLE or RIVER', 'apple and window', '', '   ', 'apples',
+    'not apple', 'No river', "It isn't a garden", 'never window', 'I cannot hear audio',
 ])
 def test_an_unparseable_answer_is_no_answer(answer):
     assert reviewer_audio._parse_probe_answer(answer) is None
 
 
+def test_each_clip_is_logged_without_the_raw_answer(db, caplog):
+    with caplog.at_level('INFO', logger='reviewer_audio'):
+        reviewer_audio.run_probe(db, _route(), client=HearingClient(answer=None))
+    lines = [r.getMessage() for r in caplog.records if ' clip=' in r.getMessage()]
+    assert len(lines) == reviewer_audio.PROBE_TRIALS
+    assert all('answer=' in line and 'model=audio-model' in line for line in lines)
+
+
+def test_the_logged_answer_is_not_the_raw_text(db, caplog):
+    with caplog.at_level('INFO', logger='reviewer_audio'):
+        reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='secret reasoning, no idea'))
+    lines = [r.getMessage() for r in caplog.records if ' clip=' in r.getMessage()]
+    assert lines and all('answer=unusable' in line for line in lines)
+    assert not any('secret' in r.getMessage() for r in caplog.records)
+
+
+def test_an_entry_stored_by_the_old_probe_reads_as_untested_and_is_overwritten(db):
+    key = reviewer_audio.route_key(PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model')
+    old = _entry('deaf', 60, v=None)
+    del old['v']
+    db.set_setting(reviewer_audio.PROBE_SETTING, json.dumps({key: old, 'other-route': old}), is_default=False)
+    assert _cached(db) is None
+    with patch('reviewer_audio.current_review_route', return_value=_route()):
+        assert reviewer_audio.probe_payload(db)['state'] == 'untested'
+    client = HearingClient()
+    assert reviewer_audio.ensure_probe(db, _route(), client=client)['state'] == 'heard'
+    assert len(client.calls) == reviewer_audio.PROBE_TRIALS
+    assert _cached(db)['v'] == reviewer_audio.PROBE_VERSION
+    assert list(reviewer_audio._read_entries(db)) == [key]
+
+
 def test_an_unparseable_answer_is_an_error_and_not_stored(db):
     view = reviewer_audio.run_probe(db, _route(), client=HearingClient(answer='no idea'))
     assert view['state'] == 'error'
-    assert view['message'] == "The model's answer was not SILENT or TONE"
+    assert view['message'] == "The model's answer was not one of the test words"
     assert reviewer_audio.cached_probe(db, PROVIDER_OPENROUTER, 'https://example.com/v1', 'audio-model') is None
 
 

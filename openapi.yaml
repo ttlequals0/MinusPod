@@ -11110,10 +11110,9 @@ paths:
         - Settings
       summary: Test whether the review model hears audio
       description: >-
-        Sends three tiny generated clips to the model the reviewer would use now, each silent or
-        one short tone, and checks that it names each one correctly. Every run includes at least
-        one silent and one tone clip; a wrong answer starts a second round. A heard or rejected result is stored for 7 days and a deaf result for 1 day, keyed
-        by provider, base URL and model; an error result (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) is
+        Sends three short synthesized one-word clips to the model the reviewer would use now, each a
+        different word, and checks that it names each one correctly. A wrong answer starts a second round. A heard or rejected result is stored for 7 days and a deaf result for 1 day, keyed
+        by provider, base URL, and model; an error result (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that names none or several of the test words) is
         returned but not stored. A provider type with no audio encoder is rejected without a
         network call. The call is billed as normal input on a paid route. Limited to 10 per hour.
       operationId: testReviewerAudio
@@ -22774,9 +22773,9 @@ components:
       readOnly: true
       description: >-
         Whether the model the reviewer would use now hears audio. `heard` means it named all
-        three probe clips correctly as silent or a tone; `deaf` means an answer was wrong in both of two rounds; `rejected` means
+        three spoken-word probe clips correctly; `deaf` means an answer was wrong in both of two rounds; `rejected` means
         the provider refused the audio part, or the provider type has no audio encoder; `error`
-        means the probe could not finish (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that is not SILENT or TONE) and is not stored;
+        means the probe could not finish (timeout, 5xx, 429, network, auth, no answer before the output token limit, or an answer that names none or several of the test words) and is not stored;
         `untested` means no fresh result exists for the current provider, base URL and model.
         Audio leaves the instance only when the switch is on and the state is `heard`.
       required: [state, checkedAt, provider, model, message]
