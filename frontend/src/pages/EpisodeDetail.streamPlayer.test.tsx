@@ -42,6 +42,7 @@ vi.mock('../api/streaming', () => ({
 }));
 vi.mock('../api/patterns', () => ({
   submitCorrection: vi.fn(),
+  deleteEpisodeCorrection: vi.fn(),
   getPatterns: vi.fn(),
   rebuildPatternAudio: vi.fn(),
   describeFingerprintSkip: (reason: string) => reason,

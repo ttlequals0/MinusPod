@@ -9,7 +9,11 @@ import React from 'react';
 
 vi.mock('../api/patterns', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../api/patterns')>();
-  return { ...mod, submitCorrection: vi.fn().mockResolvedValue({}) };
+  return {
+    ...mod,
+    submitCorrection: vi.fn().mockResolvedValue({}),
+    deleteEpisodeCorrection: vi.fn().mockResolvedValue(undefined),
+  };
 });
 vi.mock('../api/feeds', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../api/feeds')>();
@@ -46,6 +50,7 @@ vi.mock('react-router', async (importOriginal) => {
 
 import EpisodeDetail from './EpisodeDetail';
 import { getEpisode, reprocessEpisode } from '../api/feeds';
+import { deleteEpisodeCorrection } from '../api/patterns';
 
 function renderWith(adMarker: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   (getEpisode as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -104,11 +109,29 @@ describe('result line after confirm or reject on a cut row', () => {
     });
     expect(await screen.findByTestId('ad-result-0')).toHaveProperty('textContent', 'Confirmed');
     expect(screen.queryByRole('button', { name: 'Recut now' })).toBeNull();
+    expect(screen.queryByTestId('remove-correction-ad-0')).toBeNull();
   });
 
   it('shows no result line on a row nobody touched', async () => {
     renderWith(marker);
     await screen.findByText('0:10 - 0:40');
     expect(screen.queryByTestId('ad-result-0')).toBeNull();
+    expect(screen.queryByTestId('remove-correction-ad-0')).toBeNull();
+  });
+
+  it('calls deleteEpisodeCorrection when Remove correction is clicked on a corrected cut row', async () => {
+    renderWith(marker, {
+      corrections: [{ id: 1, correction_type: 'false_positive', original_bounds: { start: 10, end: 40 }, created_at: '2026-01-01' }],
+    });
+    fireEvent.click(await screen.findByTestId('remove-correction-ad-0'));
+    await waitFor(() => expect(deleteEpisodeCorrection).toHaveBeenCalledWith('test-feed', 'ep-1', 1));
+  });
+
+  it('offers Remove correction on a boundary_adjustment cut row', async () => {
+    renderWith(marker, {
+      corrections: [{ id: 2, correction_type: 'boundary_adjustment', original_bounds: { start: 10, end: 40 }, corrected_bounds: { start: 12, end: 38 }, created_at: '2026-01-01' }],
+    });
+    fireEvent.click(await screen.findByTestId('remove-correction-ad-0'));
+    await waitFor(() => expect(deleteEpisodeCorrection).toHaveBeenCalledWith('test-feed', 'ep-1', 2));
   });
 });

@@ -13,7 +13,7 @@ import {
   episodeTextDownloadHref,
 } from '../api/feeds';
 import type { LocalEpisodePatch } from '../api/feeds';
-import { submitCorrection } from '../api/patterns';
+import { deleteEpisodeCorrection, submitCorrection } from '../api/patterns';
 import { getStreamingStreams } from '../api/streaming';
 import { apiUrl } from '../urlPrefix';
 import { invalidatePatternLists } from '../api/patternQueries';
@@ -149,6 +149,8 @@ function correctionBadgeLabel(correction: EpisodeCorrection): string {
 
 const CONFIRMED_TEXT = 'Confirmed';
 const NOT_AD_TEXT = 'Marked not an ad: the audio comes back at the next recut';
+const REMOVE_CORRECTION_TITLE =
+  'Remove this saved correction. Patterns and audio stay as they are until the next re-detect or recut.';
 
 // Plain-language outcome for a correction on a cut row; null when nothing was decided.
 function correctionResultText(correction?: EpisodeCorrection): string | null {
@@ -778,6 +780,25 @@ function EpisodeDetail() {
     },
   });
 
+  const deleteCorrectionMutation = useMutation({
+    mutationFn: (correctionId: number) => deleteEpisodeCorrection(slug!, episodeId!, correctionId),
+    onMutate: () => {
+      setCorrectionError(null);
+      markerAudition.stop();
+    },
+    onSuccess: () => {
+      invalidatePatternLists(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['episode', slug, episodeId] });
+    },
+    onError: (error) => {
+      console.error('Failed to delete correction:', error);
+      setCorrectionError(getErrorMessage(error, 'Could not remove the correction.'));
+    },
+  });
+  const isDeletingCorrection = (id: number) =>
+    deleteCorrectionMutation.isPending && deleteCorrectionMutation.variables === id;
+  const correctionBusy = correctionMutation.isPending || deleteCorrectionMutation.isPending;
+
   // Handle ad corrections from AdEditor
   const handleCorrection = (correction: AdCorrection) => {
     correctionMutation.mutate(correction);
@@ -1062,6 +1083,7 @@ function EpisodeDetail() {
     const correction = getAdCorrection(segment.start, segment.end);
     const result = correctionResultText(correction);
     const recutPending = correction?.correction_type === 'false_positive';
+    const removableCorrection = correction && correction.correction_type !== 'confirm' ? correction : null;
     const sbVoteButtons = segment.source === 'sponsorblock' && segment.sb_uuid && !segment.sbOwn && slug && sbVoteBlock !== 'disabled' ? (
       <SponsorBlockVoteButtons
         slug={slug}
@@ -1193,10 +1215,12 @@ function EpisodeDetail() {
           {formatConfidence(segment)}
         </span>
       </div>
-      {result && (
+      {(result || removableCorrection) && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-          <span data-testid={`ad-result-${index}`} className={recutPending ? 'text-warning' : 'text-success'}>{result}</span>
-          {recutPending && episode.hasOriginalAudio && (
+          {result && (
+            <span data-testid={`ad-result-${index}`} className={recutPending ? 'text-warning' : 'text-success'}>{result}</span>
+          )}
+          {result && recutPending && episode.hasOriginalAudio && (
             <button
               type="button"
               onClick={() => handleReprocess('recut')}
@@ -1206,6 +1230,20 @@ function EpisodeDetail() {
             >
               Recut now
             </button>
+          )}
+          {removableCorrection && (
+            <DemoDisabled>
+              <button
+                type="button"
+                onClick={() => deleteCorrectionMutation.mutate(removableCorrection.id)}
+                disabled={correctionBusy || reprocessBlocked}
+                title={reprocessBlockedReason ?? REMOVE_CORRECTION_TITLE}
+                data-testid={`remove-correction-ad-${index}`}
+                className={`${rowActionBtn} ${btnSecondary} ${focusRing}`}
+              >
+                {isDeletingCorrection(removableCorrection.id) ? 'Removing...' : 'Remove correction'}
+              </button>
+            </DemoDisabled>
           )}
         </div>
       )}
@@ -2551,7 +2589,7 @@ function EpisodeDetail() {
                                   onClick={() => markerAudition.toggle(rejectedKey, markerAudioUrl, segment.start, segment.end)}
                                 />
                               )}
-                              {episode.hasOriginalAudio && !correction && (
+                              {episode.hasOriginalAudio && (!correction || correction.correction_type === 'false_positive') && (
                                 <OpenEditorButton
                                   onClick={() => setReviewMarker({ segment, key: rejectedKey, fromHeld: false })}
                                   testId={`open-editor-rejected-${index}`}
@@ -2622,7 +2660,7 @@ function EpisodeDetail() {
                           <DemoDisabled>
                             <button
                               onClick={() => handleCorrection({ type: 'confirm', originalAd })}
-                              disabled={correctionMutation.isPending}
+                              disabled={correctionBusy || reprocessBlocked}
                               className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
                             >
                               {btnLabel(confirmStatus, confirmLabel(segment.category))}
@@ -2631,10 +2669,51 @@ function EpisodeDetail() {
                           <DemoDisabled>
                             <button
                               onClick={() => handleCorrection({ type: 'reject', originalAd })}
-                              disabled={correctionMutation.isPending}
+                              disabled={correctionBusy || reprocessBlocked}
                               className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(rejectStatus, `${btnDestructive} active:bg-destructive/80`)} ${focusRing}`}
                             >
                               {btnLabel(rejectStatus, rejectLabel(segment.category))}
+                            </button>
+                          </DemoDisabled>
+                        </div>
+                      )}
+                      {correction && (
+                        <div className="flex flex-col sm:flex-row gap-2 mt-3">
+                          {correction.correction_type === 'false_positive' && !keptByPick && !verdictRefused && (
+                            <DemoDisabled>
+                              <button
+                                type="button"
+                                onClick={() => handleCorrection({ type: 'confirm', originalAd })}
+                                disabled={correctionBusy || reprocessBlocked}
+                                className={`flex-1 sm:flex-none ${rowActionBtn} ${btnClass(confirmStatus, btnPrimary)} ${focusRing}`}
+                              >
+                                {btnLabel(confirmStatus, confirmLabel(segment.category))}
+                              </button>
+                            </DemoDisabled>
+                          )}
+                          {correction.correction_type === 'confirm' && episode.hasOriginalAudio && (
+                            <DemoDisabled>
+                              <button
+                                type="button"
+                                onClick={() => handleReprocess('recut')}
+                                disabled={correctionBusy || reprocessBlocked}
+                                title={reprocessBlockedReason ?? 'Recut the audio now so this segment is cut'}
+                                className={`flex-1 sm:flex-none ${rowActionBtn} ${btnPrimary} ${focusRing}`}
+                              >
+                                Recut now
+                              </button>
+                            </DemoDisabled>
+                          )}
+                          <DemoDisabled>
+                            <button
+                              type="button"
+                              onClick={() => deleteCorrectionMutation.mutate(correction.id)}
+                              disabled={correctionBusy || reprocessBlocked}
+                              title={reprocessBlockedReason ?? REMOVE_CORRECTION_TITLE}
+                              data-testid={`remove-correction-rejected-${index}`}
+                              className={`flex-1 sm:flex-none ${rowActionBtn} ${btnSecondary} ${focusRing}`}
+                            >
+                              {isDeletingCorrection(correction.id) ? 'Removing...' : 'Remove correction'}
                             </button>
                           </DemoDisabled>
                         </div>
