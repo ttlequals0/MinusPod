@@ -124,7 +124,6 @@ release notes.
 
 - Saving a provider API key now tests it straight away and shows the result under the field. The standby transcription key is the exception: its test sends audio, so it runs only from **Test**.
 - The diagnostics download adds a system summary, a setup summary of on/off flags, processing runs with status, timings and ad counts, and request counts and timings per route. `GET /api/v1/system/diagnostic-export` returns them as `system`, `setup`, `runs` and `requests`.
-- The admin dashboard shows how many AdSieve users and contributors there are, on the Overview and above the tabs on the AdSieve page. It also shows how many instances are registered with Culvert, on the Overview and on the Culvert **Usage** and **Health** tabs, once the relay reports that number.
 
 ### Changed
 
@@ -141,10 +140,6 @@ release notes.
 - With the offline queue on, an episode stopped by a rejected API key was deferred as if the provider were unreachable. It now fails as a rejected key.
 
 ## [2.106.1] - 2026-12-24
-
-### Added
-
-- The admin dashboard's **Settings** page ends with the dashboard version, which links to its source on GitHub, and a **Documentation** link.
 
 ### Changed
 
@@ -178,7 +173,6 @@ release notes.
 - Notification timezone settings now use the searchable timezone picker. Both pickers open on the current choice, support Home and End, and close on outside taps.
 - First-time setup stacks the encryption key copy button on phones, keeps blocked-option warnings readable, adds a Culvert retry button, and shows busy labels while finishing.
 - In the Mac app, setup and settings drop Docker and container terms. The menu bar explains when **Add to My Phone** needs network sharing or Culvert, and the pairing page shows a styled expired-link page.
-- The admin dashboard shows plain connection-test errors, warns on unsaved Settings edits, raises modal toasts above backdrops, and fixes narrow-screen layouts and keyboard navigation.
 
 ### Fixed
 
