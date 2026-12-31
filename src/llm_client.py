@@ -36,6 +36,7 @@ from utils.rate_limit import (
     parse_google_retry_delay, parse_google_daily_quota,
 )
 from utils.app_version import app_user_agent
+from utils.errors import TranscriptionRejectedError
 from utils.http import safe_url_for_log
 from utils.log_format import log_chunked
 from utils.safe_http import URLTrust, safe_get
@@ -2875,6 +2876,11 @@ def is_rate_limit_error(error: Exception) -> bool:
     # Held 429s (#696) are rate limits by construction; no string matching.
     if isinstance(error, ProviderRateLimitedError):
         return True
+
+    # Whisper transcription 429s are typed rejections whose message does not
+    # contain the word "rate", so the string fallback below misses them.
+    if isinstance(error, TranscriptionRejectedError):
+        return error.status == 429
 
     # Check Anthropic RateLimitError
     a = _anthropic_exc()

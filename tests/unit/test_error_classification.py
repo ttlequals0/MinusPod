@@ -1,4 +1,4 @@
-"""Tests for is_transient_error: download 404s must be retryable."""
+"""Tests for transient and rate-limit error classification."""
 
 import pytest
 import requests
@@ -6,6 +6,7 @@ import requests
 from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('error_class_test_')
+from llm_client import is_rate_limit_error
 from main_app.pipeline.common import is_transient_error
 from transcriber import TranscriptionRejectedError
 
@@ -42,3 +43,13 @@ from transcriber import TranscriptionRejectedError
 ])
 def test_is_transient_error_classification(error, transient):
     assert is_transient_error(error) is transient
+
+
+@pytest.mark.parametrize("error, rate_limit", [
+    (TranscriptionRejectedError(429), True),
+    (TranscriptionRejectedError(429, 'retry deadline exceeded'), True),
+    (TranscriptionRejectedError(401), False),
+    (TranscriptionRejectedError(403), False),
+])
+def test_whisper_429_is_rate_limit_error(error, rate_limit):
+    assert is_rate_limit_error(error) is rate_limit
