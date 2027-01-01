@@ -92,10 +92,10 @@ def test_falls_back_to_fingerprint_match_span(client):
     assert _counted(high)
 
 
-def test_zero_length_matched_span_is_not_covered(client):
+def test_zero_length_text_span_falls_back_to_the_next_span(client):
     db = _db(_marker(text_start=120.0, text_end=120.0))
     _post(client, db, 'reject', 100.0, 160.0)
-    assert not db.update_ad_pattern.called
+    assert _counted(db)
 
 
 def test_marker_without_pattern_changes_nothing(client):

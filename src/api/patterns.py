@@ -2075,11 +2075,12 @@ def submit_correction(slug, episode_id):
     if correction_type == 'reject' and marker_pattern_id:
         covered = covers_most_of_match(target_marker, original_start, original_end)
         sent_id = original_ad.get('pattern_id')
+        same_pattern = not sent_id or str(sent_id) == str(marker_pattern_id)
         if covered and not sent_id:
             original_ad['pattern_id'] = marker_pattern_id
             logger.info(f"Reject in {slug}/{episode_id} adopts pattern {marker_pattern_id} from its marker")
-        count_pattern = covered or sent_id != marker_pattern_id
-        if not covered and (not sent_id or sent_id == marker_pattern_id):
+        if same_pattern and not covered:
+            count_pattern = False
             logger.info(f"Reject in {slug}/{episode_id} covers half or less of pattern "
                         f"{marker_pattern_id}'s match; not counted against it")
 

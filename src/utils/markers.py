@@ -1425,7 +1425,7 @@ def pattern_matched_span(marker: dict) -> tuple[float, float]:
                            ('fingerprint_match_start', 'fingerprint_match_end'),
                            ('start', 'end')):
         lo, hi = finite_number(marker.get(lo_key)), finite_number(marker.get(hi_key))
-        if lo is not None and hi is not None:
+        if lo is not None and hi is not None and hi > lo:
             return lo, hi
     return 0.0, 0.0
 
