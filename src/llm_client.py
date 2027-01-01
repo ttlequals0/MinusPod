@@ -38,7 +38,7 @@ from utils.rate_limit import (
 from utils.app_version import app_user_agent
 from utils.errors import TranscriptionRejectedError
 from request_headers import merge_request_headers, request_headers_for
-from utils.http import safe_url_for_log
+from utils.http import redact_exc, safe_url_for_log
 from utils.log_format import log_chunked
 from utils.safe_http import URLTrust, safe_get
 from utils.ttl_cache import TTLCache
@@ -2527,7 +2527,7 @@ def create_client_for_provider(
             client.provider_key = provider
         return client
     except Exception as e:
-        logger.error(f"Failed to create preview client for provider '{provider}': {e}")
+        logger.error(f"Failed to create preview client for provider '{provider}': {redact_exc(e)}")
         return None
 
 

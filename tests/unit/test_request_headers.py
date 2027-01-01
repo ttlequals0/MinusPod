@@ -444,6 +444,29 @@ class TestLogRedaction:
         assert redact_log_text('about to go') == 'about to go'
 
 
+    def test_preview_failure_log_has_no_header_value_or_key(self, caplog):
+        _set('openai_api_key', {'X-Gw': 'gateway-secret-value-9'})
+        rh.request_headers_for('openai_api_key')
+        boom = RuntimeError('refused X-Gw: gateway-secret-value-9')
+        with patch.object(llm_client, '_build_client', side_effect=boom), caplog.at_level('DEBUG'):
+            assert llm_client.create_client_for_provider(
+                'openai-compatible', api_key_override='sk-live-abcdef123456') is None
+        assert 'preview client' in caplog.text
+        assert 'gateway-secret-value-9' not in caplog.text
+        assert 'sk-live-abcdef123456' not in caplog.text
+
+    def test_client_init_log_has_no_header_value_or_key(self, caplog):
+        c = llm_client.OpenAICompatibleClient(
+            base_url='https://user:pw@example.com/v1', api_key='sk-live-abcdef123456',
+            request_headers={'X-Gw': 'gateway-secret-value-9'})
+        with patch('openai.OpenAI'), caplog.at_level('DEBUG'):
+            c._ensure_client()
+        assert 'initialized' in caplog.text
+        assert 'gateway-secret-value-9' not in caplog.text
+        assert 'sk-live-abcdef123456' not in caplog.text
+        assert 'user:pw' not in caplog.text
+
+
 class TestConfigTransfer:
     def test_export_and_round_trip(self):
         db = Database()

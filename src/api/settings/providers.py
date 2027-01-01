@@ -358,11 +358,8 @@ def _failover_slot_base_url(provider: str) -> str | None:
     return None
 
 
-_BLOCKED_SECRETS = {'api_key_override': '', 'request_headers_override': {}}
-
-
-def _preview_client_kwargs(db, slot: str, provider_override: str) -> dict:
-    """Block saved secrets and custom headers when previewing another provider or an unconfigured default URL."""
+def _blocks_saved_credentials(db, slot: str, provider_override: str) -> bool:
+    """True when a preview of another provider or an unconfigured default URL must not use saved keys or headers."""
     needs_url = provider_override in (PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA, PROVIDER_SYSTEMONE_COMPATIBLE)
     if slot == SLOT_SECONDARY:
         saved_provider = db.get_setting('secondary_provider') or ''
@@ -370,28 +367,36 @@ def _preview_client_kwargs(db, slot: str, provider_override: str) -> dict:
         allow_key = provider_override == saved_provider and (not needs_url or bool(configured_url))
         if not allow_key and (db.get_setting('secondary_provider_api_key')
                               or header_names(db, 'secondary_provider_api_key')):
-            return dict(_BLOCKED_SECRETS)
-        return {}
+            return True
+        return False
     if slot == SLOT_FAILOVER:
         cfg = failover.failover_llm_config()
         allow_key = provider_override == cfg['provider'] and (not needs_url or bool(cfg['base_url']))
         if not allow_key and (db.get_setting('failover_llm_api_key')
                               or header_names(db, 'failover_llm_api_key')):
-            return dict(_BLOCKED_SECRETS)
-        return {}
+            return True
+        return False
     if provider_override == PROVIDER_SYSTEMONE_COMPATIBLE:
         configured_url = db.get_customized_setting('systemone_base_url') or os.environ.get('SYSTEMONE_BASE_URL', '')
         if not configured_url and (get_effective_systemone_api_key(provider_override)
                                    or header_names(db, 'systemone_api_key')):
-            return dict(_BLOCKED_SECRETS)
+            return True
     elif provider_override in (PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA):
         configured_url = db.get_customized_setting('openai_base_url') or os.environ.get('OPENAI_BASE_URL', '')
         has_key = (get_effective_ollama_api_key() if provider_override == PROVIDER_OLLAMA
                    else get_effective_openai_api_key())
         key_setting = 'ollama_api_key' if provider_override == PROVIDER_OLLAMA else 'openai_api_key'
         if not configured_url and (has_key or header_names(db, key_setting)):
-            return dict(_BLOCKED_SECRETS)
-    return {}
+            return True
+    return False
+
+
+def _create_preview_client(provider: str, block_saved_credentials: bool, **slot_kwargs):
+    """Preview client; when blocked, an empty key and no custom headers replace the saved ones."""
+    if block_saved_credentials:
+        return create_client_for_provider(
+            provider, api_key_override='', request_headers_override={}, **slot_kwargs)
+    return create_client_for_provider(provider, **slot_kwargs)
 
 
 @api.route('/settings/models', methods=['GET'])
@@ -418,17 +423,17 @@ def get_available_models():
         if slot == SLOT_FAILOVER and provider_override in SYSTEMONE_PROVIDERS:
             return error_response('Failover LLM is chat-only', 400)
         db = get_database()
-        key_kwargs = _preview_client_kwargs(db, slot, provider_override)
+        block = _blocks_saved_credentials(db, slot, provider_override)
         if slot == SLOT_SECONDARY:
-            client = create_client_for_provider(
-                provider_override, credential_slot=SLOT_SECONDARY,
-                base_url=_secondary_slot_base_url(db, provider_override), **key_kwargs)
+            client = _create_preview_client(
+                provider_override, block, credential_slot=SLOT_SECONDARY,
+                base_url=_secondary_slot_base_url(db, provider_override))
         elif slot == SLOT_FAILOVER:
-            client = create_client_for_provider(
-                provider_override, credential_slot=SLOT_FAILOVER,
-                base_url=_failover_slot_base_url(provider_override), **key_kwargs)
+            client = _create_preview_client(
+                provider_override, block, credential_slot=SLOT_FAILOVER,
+                base_url=_failover_slot_base_url(provider_override))
         else:
-            client = create_client_for_provider(provider_override, **key_kwargs)
+            client = _create_preview_client(provider_override, block)
         models = _models_from_client(client, provider_override)
     else:
         models = _current_provider_models()
