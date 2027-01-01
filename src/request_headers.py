@@ -1,8 +1,4 @@
-"""Custom HTTP request headers that belong to one provider key set.
-
-A key set is one stored provider API key. Its header set is stored encrypted like the key and is
-sent only on requests made with that key.
-"""
+"""Custom HTTP request headers of one provider key set: stored encrypted, sent only with that key."""
 import json
 import logging
 import re

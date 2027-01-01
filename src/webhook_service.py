@@ -701,10 +701,7 @@ def imported_feed_entry(slug, podcast_name, feed_type, source_url):
 
 
 def fire_feeds_imported_event(source, feeds):
-    """Fire one Feeds Imported event for an import that created feeds. Never raises; undeduplicated.
-
-    ``feeds`` holds dicts with slug, podcast_name, feed_type and source_url. The list is capped
-    for the webhook payload; ``count`` is always the real total."""
+    """Fire one Feeds Imported event; the payload list is capped, `count` is the real total. Never raises."""
     if not feeds:
         return False
     context = {

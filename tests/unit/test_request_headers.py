@@ -51,7 +51,7 @@ def _set(key_setting, headers):
 
 
 class TestValidation:
-    @pytest.mark.parametrize('name', ['', 'bad name', 'x' * 65, 'a:b', 'café', 'a\nb'])
+    @pytest.mark.parametrize('name', ['', 'bad name', 'x' * 65, 'a:b', 'caf\u00e9', 'a\nb'])
     def test_bad_names(self, name):
         with pytest.raises(rh.HeaderValidationError):
             rh.apply_header_updates({}, {name: 'value'})
