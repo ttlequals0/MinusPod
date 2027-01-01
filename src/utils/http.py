@@ -11,8 +11,8 @@ from utils.url import classify_ssrf
 
 # Any run of 64 or more hex chars goes, so a key glued to a percent escape or more hex is still caught.
 _FEED_CREDENTIAL_RE = re.compile(r'(?<![0-9a-fA-F])(?:[0-9a-fA-F]{16}\.)?[0-9a-fA-F]{64,}')
-# MinusPod API token and any bearer credential, wherever it lands in a log line.
-_API_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9_-])mp_[A-Za-z0-9_-]{8,}')
+# MinusPod API (mp_) and device (mpd_) tokens and any bearer credential, wherever it lands in a log line.
+_API_TOKEN_RE = re.compile(r'(?<![A-Za-z0-9_-])mpd?_[A-Za-z0-9_-]{8,}')
 # The lookahead spares a whole prose word after "Bearer" ("Missing Bearer authorization header"), not a token starting with one.
 _BEARER_RE = re.compile(
     r'(?i)\bbearer\s+'

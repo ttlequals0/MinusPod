@@ -121,6 +121,22 @@ def test_revoke_with_paired_is_transitive(db, owner):
     assert [d['device_id'] for d in db.list_devices(owner)] == ['unrelated']
 
 
+def test_revoke_with_paired_reaches_through_a_revoked_intermediate(db, owner):
+    _issue(db, owner, 'a')
+    _issue(db, owner, 'b', paired_via='device', paired_by_device_id='a')
+    _issue(db, owner, 'c', paired_via='device', paired_by_device_id='b')
+    assert db.revoke_device(owner, 'b')['removed'] == 1
+    result = db.revoke_device(owner, 'a', with_paired=True)
+    assert result['removed'] == 2 and result['paired_devices'] == []
+    assert db.list_devices(owner) == []
+
+
+def test_revoke_with_paired_survives_a_pairing_cycle(db, owner):
+    _issue(db, owner, 'a', paired_via='device', paired_by_device_id='b')
+    _issue(db, owner, 'b', paired_via='device', paired_by_device_id='a')
+    assert db.revoke_device(owner, 'a', with_paired=True)['removed'] == 2
+
+
 def test_revoke_voids_the_code_that_device_created(db, owner):
     _issue(db, owner, 'root')
     made = db.create_pairing_code(owner, created_by_device_id='root')

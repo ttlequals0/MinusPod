@@ -161,12 +161,12 @@ class DeviceTokenMixin:
                 frontier = [device_id]
                 while frontier:
                     marks = ','.join('?' * len(frontier))
+                    # Revoked rows are walked too, so a device paired through a revoked one is still found.
                     children = [r['device_id'] for r in conn.execute(
                         f"""SELECT device_id FROM device_tokens
-                            WHERE profile_id = ? AND revoked_at IS NULL
-                              AND paired_by_device_id IN ({marks})""",  # noqa: S608
+                            WHERE profile_id = ? AND paired_by_device_id IN ({marks})""",  # noqa: S608
                         (profile_id, *frontier)).fetchall()]
-                    frontier = [d for d in children if d not in targets]
+                    frontier = [d for d in dict.fromkeys(children) if d not in targets]
                     targets.update(frontier)
             marks = ','.join('?' * len(targets))
             removed = conn.execute(
