@@ -75,6 +75,9 @@ def seeded(app_client, seeded_rows):
 
 
 GET_ROUTES = [
+    ('/profiles', ''),
+    ('/profiles/{profileId}/devices', ''),
+    ('/settings/client', ''),
     ('/auth/status', ''),
     ('/auth/tokens', ''),
     ('/feeds', ''),
@@ -195,7 +198,9 @@ GET_ROUTES = [
 
 
 def _fill(template):
-    return template.format(slug=SLUG, episode_id=EPISODE_ID, pattern_id=_SEEDED.get('pattern_id'))
+    from api import get_database
+    return template.format(slug=SLUG, episode_id=EPISODE_ID, pattern_id=_SEEDED.get('pattern_id'),
+                           profileId=get_database().list_profiles()[0]['id'])
 
 
 def _spec_paths_with_json_200(method, prefix=''):

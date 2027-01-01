@@ -6,6 +6,7 @@ import re
 import secrets
 from datetime import timedelta
 
+from database.client_settings import CLIENT_LIMITS
 from database.feed_subscribers import parse_subscriber_token
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now
 
@@ -14,7 +15,6 @@ logger = logging.getLogger(__name__)
 TOKEN_PREFIX = 'mpd_'
 TOKEN_PATTERN = re.compile(r'mpd_[A-Za-z0-9_-]{43}')
 LAST_SEEN_REFRESH_SECONDS = 300
-DEFAULT_MAX_DEVICES = 25
 PAIRED_VIA = ('web', 'device')
 
 
@@ -71,7 +71,7 @@ class DeviceTokenMixin:
         feed_key_id = secrets.token_hex(8)
         feed_secret = secrets.token_hex(32)
         now = _now_iso()
-        limit = self.get_setting_int('client_max_devices_per_profile', DEFAULT_MAX_DEVICES)
+        limit = self.get_setting_int(*CLIENT_LIMITS['devicesPerProfile'][:2])
         if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
             raise DeviceTokenError('profile_not_found', 'Profile not found')
         conn.execute(

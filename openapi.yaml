@@ -87,6 +87,8 @@ tags:
       failover targets, manual trigger/cancel, and on-demand health probes.
   - name: Client
     description: The client path, /api/v1/client. A device token is required on every route except ping and the pairing claim.
+  - name: Client admin
+    description: Admin API routes for profiles, devices, and the client settings.
 
 paths:
   /auth/status:
@@ -18164,6 +18166,199 @@ paths:
               schema: { $ref: '#/components/schemas/ClientCapabilities' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
 
+  /profiles:
+    get:
+      tags: [Client admin]
+      operationId: listProfiles
+      summary: List profiles
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles]
+                properties:
+                  profiles: { type: array, items: { $ref: '#/components/schemas/Profile' } }
+    post:
+      tags: [Client admin]
+      operationId: createProfile
+      summary: Create a profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: { $ref: '#/components/schemas/Username' }
+                displayName: { type: string, maxLength: 64 }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The username is taken, or the server is at its profile limit.' }
+
+  /profiles/{profileId}:
+    patch:
+      tags: [Client admin]
+      operationId: updateProfile
+      summary: Rename a profile
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { $ref: '#/components/schemas/Username' }
+                displayName: { type: string, maxLength: 64 }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The username is taken.' }
+    delete:
+      tags: [Client admin]
+      operationId: deleteProfile
+      summary: Delete a profile, its devices, and its listening data
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: 'Deleted.' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The last profile cannot be deleted.' }
+
+  /profiles/{profileId}/devices:
+    get:
+      tags: [Client admin]
+      operationId: listProfileDevices
+      summary: The devices and gPodder apps of a profile
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Client admin]
+      operationId: removeAllProfileDevices
+      summary: Remove every device and gPodder app of a profile
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties:
+                  removed: { type: integer, minimum: 0 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /profiles/{profileId}/devices/{deviceId}:
+    delete:
+      tags: [Client admin]
+      operationId: removeProfileDevice
+      summary: Remove one device of a profile
+      description: Revokes its token and its feed key, and voids a live pairing code that the device created.
+      parameters:
+        - { $ref: '#/components/parameters/profileId' }
+        - { $ref: '#/components/parameters/deviceId' }
+        - { name: withPaired, in: query, required: false, schema: { type: boolean, default: false }, description: 'Also remove the devices that this device paired.' }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed, pairedDevices]
+                properties:
+                  removed: { type: integer, minimum: 1 }
+                  pairedDevices: { type: array, description: 'Devices that this device paired and that are still active.', items: { $ref: '#/components/schemas/Device' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /profiles/{profileId}/pairing:
+    post:
+      tags: [Client admin]
+      operationId: startProfilePairing
+      summary: Create a pairing code for a profile
+      description: Session only. An API token is rejected with 403.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCode' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '403':
+          description: An API token was used. This route accepts a browser session only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /settings/client:
+    get:
+      tags: [Client admin]
+      operationId: getClientSettings
+      summary: Client API settings and limits
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientSettings' }
+    put:
+      tags: [Client admin]
+      operationId: putClientSettings
+      summary: Change client API settings and limits
+      description: A change applies without a restart. A value below current use deletes nothing. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either is rejected with 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientSettings' }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403':
+          description: An API token changed `addresses` or `pokeAllowedHosts`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ------------------------------------------------------- object storage
+
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -18285,6 +18480,7 @@ components:
         example: 550e8400-e29b-41d4-a716-446655440000
 
     deviceId: { name: deviceId, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 64 } }
+    profileId: { name: profileId, in: path, required: true, schema: { type: integer, minimum: 1 } }
 
   schemas:
     DatabaseCheckpointResult:
@@ -28198,6 +28394,49 @@ components:
           properties:
             type: { type: string, enum: [webpush, plain] }
             host: { type: string }
+
+    ClientSettings:
+      type: object
+      properties:
+        serverName: { type: string, maxLength: 64, default: MinusPod }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+        feedbackMode: { type: string, enum: [review, direct], default: review }
+        deviceCanAddProcessedShow: { type: boolean, default: true }
+        retentionProtectInUse: { type: boolean, default: true }
+        retentionProtectDays: { type: integer, minimum: 1, maximum: 365, default: 30 }
+        pokeAllowedHosts:
+          type: array
+          items:
+            type: object
+            required: [host]
+            properties:
+              host: { type: string }
+              accessToken: { type: [string, 'null'], writeOnly: true, description: 'For a private ntfy server. Never returned.' }
+        pokePendingRequests:
+          type: array
+          readOnly: true
+          items:
+            type: object
+            properties:
+              host: { type: string }
+              deviceId: { type: string }
+              deviceName: { type: string }
+              appId: { type: [string, 'null'] }
+              requestedAt: { type: integer }
+        limits:
+          type: object
+          properties:
+            profiles: { type: integer, minimum: 1, maximum: 500, default: 50 }
+            devicesPerProfile: { type: integer, minimum: 1, maximum: 100, default: 25 }
+            sessionsPerProfile: { type: integer, minimum: 10000, maximum: 5000000, default: 500000 }
+            itemsPerProfile: { type: integer, minimum: 10000, maximum: 2000000, default: 200000 }
+            itemBytesPerProfile: { type: integer, minimum: 8388608, maximum: 1073741824, default: 67108864 }
+            statisticsRowsPerProfile: { type: integer, minimum: 100000, maximum: 10000000, default: 1000000 }
+            eventRetentionDays: { type: integer, minimum: 1, maximum: 365, default: 30 }
+            latestPerRequest: { type: integer, minimum: 1, maximum: 50, default: 10 }
+            pairingCodeMinutes: { type: integer, minimum: 1, maximum: 60, default: 10 }
+            pairingPinAttempts: { type: integer, minimum: 3, maximum: 10, default: 5 }
+            requestsPerDay: { type: integer, minimum: 1, maximum: 1000, default: 50 }
 
     ClientMe:
       type: object

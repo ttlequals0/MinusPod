@@ -11,6 +11,9 @@ PUBLIC_ENDPOINTS = frozenset({
 }) | APP_PAIRING_ENDPOINTS  # launcher secret or pairing token, never a session
 
 TOKEN_ALLOWED = frozenset({
+    'api.list_profiles', 'api.create_profile', 'api.update_profile', 'api.delete_profile',
+    'api.list_profile_devices', 'api.remove_all_profile_devices', 'api.remove_profile_device',
+    'api.get_client_settings', 'api.put_client_settings',
     'api.account_affected_runs',
     'api.add_feed',
     'api.add_normalization',

@@ -98,7 +98,7 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'youtube_ytdlp_version', 'youtube_ytdlp_last_update_at',
     'youtube_ytdlp_last_check_at', 'youtube_ytdlp_last_error',
     # the addresses a client reaches this instance on belong to this instance
-    'client_addresses',
+    'client_addresses', 'client_poke_allowed_hosts',
     # proxy URL may embed credentials
     'youtube_proxy_url',
 })

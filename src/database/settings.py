@@ -12,6 +12,9 @@ from typing import Any
 from collections.abc import Callable
 
 import config
+from database.client_settings import (
+    CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE, DEFAULT_SERVER_NAME, FEEDBACK_MODES,
+)
 from database.error_text import redact_setting_value
 from utils import host
 
@@ -1207,15 +1210,14 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         validator=_int_in_range((LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX)),
         payload_key='localUploadMaxMb', payload_kind='int'),
     'client_server_id': SettingSpec(resettable=False, run_state=True),
-    'client_server_name': SettingSpec(default='MinusPod', seeded=True),
-    'client_max_profiles': SettingSpec(
-        default='50', seeded=True, validator=_int_in_range((1, 500))),
-    'client_max_devices_per_profile': SettingSpec(
-        default='25', seeded=True, validator=_int_in_range((1, 100))),
-    'client_pairing_code_minutes': SettingSpec(
-        default='10', seeded=True, validator=_int_in_range((1, 60))),
-    'client_pairing_max_attempts': SettingSpec(
-        default='5', seeded=True, validator=_int_in_range((3, 10))),
+    'client_server_name': SettingSpec(default=DEFAULT_SERVER_NAME, seeded=True),
+    **{key: SettingSpec(default=str(default), seeded=True, validator=_int_in_range((lo, hi)))
+       for key, default, lo, hi in (*CLIENT_LIMITS.values(), *CLIENT_INT_SETTINGS.values())},
+    **{key: SettingSpec(default=str(default).lower(), seeded=True, validator=_one_of('true', 'false'))
+       for key, default in CLIENT_BOOL_SETTINGS.values()},
+    'client_feedback_mode': SettingSpec(
+        default=DEFAULT_FEEDBACK_MODE, seeded=True, validator=_one_of(*FEEDBACK_MODES)),
+    'client_poke_allowed_hosts': SettingSpec(default='[]', seeded=True),
     'client_addresses': SettingSpec(default='[]', seeded=True),
     # YouTube feeds (#898)
     **{db_key: SettingSpec(default=str(yt_settings.DEFAULTS[db_key]), seeded=True, in_youtube_reset=True,

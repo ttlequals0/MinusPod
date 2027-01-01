@@ -1,82 +1,25 @@
 """Client routes: ping, pairing, the signed-in profile and its devices, and capabilities."""
-import json
 import re
 
 from flask import g, request
 
 import listening_sync
 from api import get_database, json_response, limiter
-from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
-from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION, QR_FORMAT_VERSION
-from database.device_tokens import DEFAULT_MAX_DEVICES, DeviceTokenError
-from database.settings import server_id
+from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION
+from client_api.shapes import addresses, current_device_json, device_json, pairing_code_json, profile_json, server_json
+from database.client_settings import CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE
+from database.device_tokens import DeviceTokenError
+from database.settings import registry_int, server_id
 from utils.app_version import APP_VERSION
-from utils.time import parse_iso_utc
 
 USERNAME_RE = re.compile(r'[a-z0-9._-]{5,32}')
 PIN_RE = re.compile(r'[0-9]{6}')
 QR_TOKEN_LENGTH = 43
-DEFAULT_SERVER_NAME = 'MinusPod'
-# Contract defaults for limits with no setting yet.
-DEFAULT_SESSIONS_PER_PROFILE = 500_000
-DEFAULT_EVENT_RETENTION_DAYS = 30
-DEFAULT_LATEST_PER_REQUEST = 10
-DEFAULT_REQUESTS_PER_DAY = 50
-PAIRED_BY_SOURCE = {'web': 'web_ui', 'device': 'device'}
-
-
-def _ms(iso: str | None) -> int | None:
-    parsed = parse_iso_utc(iso)
-    return None if parsed is None else int(parsed.timestamp() * 1000)
-
-
-def _profile_json(profile: dict) -> dict:
-    return {'id': profile['id'], 'username': profile['username'],
-            'displayName': profile['display_name'], 'createdAt': _ms(profile['created_at'])}
-
-
-def _device_json(device: dict, current_device_id: str | None = None, paired_by_name: str | None = None) -> dict:
-    via_device = device['paired_via'] == 'device'
-    return {
-        'deviceId': device['device_id'],
-        'type': 'device',
-        'name': device['device_name'],
-        'appId': device['app_id'],
-        'appVersion': device.get('app_version'),
-        'tokenPrefix': device['token_prefix'],
-        'createdAt': _ms(device['created_at']),
-        'lastSeenAt': _ms(device['last_seen_at']),
-        'current': device['device_id'] == current_device_id,
-        'pairedBy': {
-            'source': PAIRED_BY_SOURCE[device['paired_via']],
-            'deviceId': device['paired_by_device_id'] if via_device else None,
-            'deviceName': paired_by_name if via_device else None,
-        },
-    }
-
-
-def _current_device_json(db, device: dict) -> dict:
-    """The requesting device, with the name of the device that paired it."""
-    for row in db.list_devices(device['profile_id']):
-        if row['device_id'] == device['device_id']:
-            return _device_json(device, device['device_id'], row['paired_by_device_name'])
-    return _device_json(device, device['device_id'])
-
-
-def _server_json(db) -> dict:
-    return {'serverId': server_id(db), 'name': db.get_setting('client_server_name') or DEFAULT_SERVER_NAME}
-
-
-def _addresses(db) -> list[str]:
-    """The configured address list, else the address this server is served at."""
-    try:
-        configured = json.loads(db.get_setting('client_addresses') or '[]')
-    except ValueError:
-        configured = []
-    addresses = [a for a in configured if isinstance(a, str) and a] if isinstance(configured, list) else []
-    return addresses or [served_base_url(db, allow_loopback=False)]
+# Limits the contract lists in the capabilities answer.
+CAPABILITY_LIMITS = ('devicesPerProfile', 'sessionsPerProfile', 'itemsPerProfile', 'itemBytesPerProfile',
+                     'statisticsRowsPerProfile', 'eventRetentionDays', 'latestPerRequest', 'requestsPerDay')
 
 
 def _no_store(response):
@@ -147,14 +90,14 @@ def pair_claim():
     if status != 'ok':
         return client_error(CLAIM_FAILURES[status], 403, status)
     profile = db.get_profile(issued['profile_id'])
-    device = _current_device_json(db, issued)
+    device = current_device_json(db, issued)
     return _no_store(json_response({
         'deviceToken': issued['token'],
         'feedKey': issued['feed_key'],
-        'profile': _profile_json(profile),
+        'profile': profile_json(profile),
         'device': device,
-        'server': _server_json(db),
-        'addresses': _addresses(db),
+        'server': server_json(db),
+        'addresses': addresses(db),
     }, 201))
 
 
@@ -162,10 +105,10 @@ def pair_claim():
 def me():
     db = get_database()
     return json_response({
-        'profile': _profile_json(g.client_profile),
-        'device': _current_device_json(db, g.client_device),
-        'server': _server_json(db),
-        'addresses': _addresses(db),
+        'profile': profile_json(g.client_profile),
+        'device': current_device_json(db, g.client_device),
+        'server': server_json(db),
+        'addresses': addresses(db),
     })
 
 
@@ -174,7 +117,7 @@ def list_my_devices():
     db = get_database()
     current = g.client_device['device_id']
     return json_response({'devices': [
-        _device_json(d, current, d['paired_by_device_name']) for d in db.list_devices(g.client_profile['id'])]})
+        device_json(d, current, d['paired_by_device_name']) for d in db.list_devices(g.client_profile['id'])]})
 
 
 @client.route('/me/devices/<device_id>', methods=['DELETE'])
@@ -188,7 +131,7 @@ def remove_my_device(device_id):
         return client_error('Device not found', 404)
     return json_response({
         'removed': result['removed'],
-        'pairedDevices': [_device_json(d, g.client_device['device_id']) for d in result['paired_devices']],
+        'pairedDevices': [device_json(d, g.client_device['device_id']) for d in result['paired_devices']],
     })
 
 
@@ -200,14 +143,7 @@ def start_pairing():
         code = db.create_pairing_code(profile['id'], created_by_device_id=g.client_device['device_id'])
     except DeviceTokenError:
         return client_error('A valid device token is required', 401, 'invalid_token')
-    addresses = _addresses(db)
-    return _no_store(json_response({
-        'username': profile['username'],
-        'pin': code['pin'],
-        'qrPayload': {'v': QR_FORMAT_VERSION, 'serverId': server_id(db), 'addresses': addresses,
-                      'qrToken': code['qr_token']},
-        'expiresAt': _ms(code['expires_at']),
-    }, 201))
+    return _no_store(json_response(pairing_code_json(db, profile, code), 201))
 
 
 @client.route('/capabilities', methods=['GET'])
@@ -217,23 +153,17 @@ def capabilities():
         'serverVersion': APP_VERSION,
         'contractVersion': CONTRACT_VERSION,
         'stable': CONTRACT_STABLE,
-        'server': _server_json(db),
+        'server': server_json(db),
         # A feature is true only when the client path serves it today.
         'features': {
-            'streaming': False, 'sessions': False, 'directFeeds': False, 'feedbackMode': 'review',
+            'streaming': False, 'sessions': False, 'directFeeds': False,
+            'feedbackMode': db.get_setting('client_feedback_mode') or DEFAULT_FEEDBACK_MODE,
             'sponsorBlockVotes': False, 'poke': [], 'vapidPublicKey': None, 'gpodder': False,
             'deviceCanAddProcessedShow': False,
         },
         'limits': {
             'syncItemsPerRequest': listening_sync.MAX_ITEMS,
-            'devicesPerProfile': db.get_setting_int('client_max_devices_per_profile', DEFAULT_MAX_DEVICES),
-            'sessionsPerProfile': DEFAULT_SESSIONS_PER_PROFILE,
-            'itemsPerProfile': listening_sync.MAX_ITEM_TOTAL_ROWS,
-            'itemBytesPerProfile': listening_sync.MAX_ITEM_BYTES,
-            'statisticsRowsPerProfile': listening_sync.MAX_STATISTICS_ROWS,
-            'eventRetentionDays': DEFAULT_EVENT_RETENTION_DAYS,
-            'latestPerRequest': DEFAULT_LATEST_PER_REQUEST,
-            'requestsPerDay': DEFAULT_REQUESTS_PER_DAY,
+            **{name: registry_int(db, CLIENT_LIMITS[name][0]) for name in CAPABILITY_LIMITS},
         },
         'relayMarkers': [],
     })

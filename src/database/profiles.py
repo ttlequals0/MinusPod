@@ -3,11 +3,11 @@
 import re
 import sqlite3
 
+from database.client_settings import CLIENT_LIMITS
 from utils.time import utc_now_iso
 
 USERNAME_PATTERN = re.compile(r'[a-z0-9._-]{5,32}')
 MAX_DISPLAY_NAME_LENGTH = 64
-DEFAULT_MAX_PROFILES = 50
 
 
 class ProfileError(ValueError):
@@ -44,7 +44,7 @@ class ProfileMixin:
     def create_profile(self, username: str, display_name: str) -> dict:
         name = validate_username(username)
         display = _clean_display_name(display_name, name)
-        limit = self.get_setting_int('client_max_profiles', DEFAULT_MAX_PROFILES)
+        limit = self.get_setting_int(*CLIENT_LIMITS['profiles'][:2])
         try:
             with self.transaction(immediate=True) as conn:
                 if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] >= limit:
