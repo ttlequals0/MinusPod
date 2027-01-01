@@ -41,7 +41,9 @@ from db_backup_service import (
     KEEP_COUNT_MAX, KEEP_COUNT_MIN, validate_backup_dest,
 )
 from database.ad_scope import UnknownPlatform, validate_platform_override
+from database.client_settings import CLIENT_LIMITS
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
+from database.profiles import ProfileError, validate_username
 from database.settings import SETTINGS_REGISTRY, registry_default
 import listening_sync
 import ui_preferences
@@ -76,6 +78,7 @@ ABS_KEY_REMOVED = (
 FORMAT = 'minuspod-runtime-config'
 FORMAT_VERSION = 1
 MAX_CONFIG_REQUEST_BYTES = 10 * 1024 * 1024
+LISTENING_SECTION_KEYS = frozenset({'progress', 'upNext', 'statistics', 'items', 'libraryId', 'omitted'})
 LISTENING_OMISSIONS = ([], ['items'], ['items', 'statistics'])  # what an oversize export drops, in order
 LISTENING_ITEM_ROW_BYTES = 150  # estimated JSON overhead of one exported item around its value
 LISTENING_STATISTICS_ROW_BYTES = 200  # estimated JSON size of one exported statistics day
@@ -493,19 +496,23 @@ def export_config(db, app_version):
     }
     selected = [feed['slug'] for feed in feeds]
     with db.transaction(immediate=False) as conn:
-        profile_id = db.first_profile_id(conn)
-        step, base_listening = _first_listening_step(db, conn, document, selected, profile_id)
+        profiles = [(p['id'], p['username']) for p in db.list_profiles()]
+        step, bases = _first_listening_step(db, conn, document, selected, profiles)
         steps = LISTENING_OMISSIONS[step:]
         for omit in steps:
-            listening = db.listening_export(
-                items='items' not in omit, statistics='statistics' not in omit,
-                conn=conn, base=base_listening, profile_id=profile_id)
-            if omit:
-                listening['omitted'] = list(omit)
-                listening.pop('libraryId', None)  # the importing server keeps its own id, so apps send their data again
-            if listening['progress'] or listening.get('upNext', {}).get('items') or listening.get('statistics') \
-                    or listening.get('items') or omit:
-                document['listening'] = listening
+            sections = {}
+            for profile_id, username in profiles:
+                listening = db.listening_export(
+                    items='items' not in omit, statistics='statistics' not in omit,
+                    conn=conn, base=bases[profile_id], profile_id=profile_id)
+                if omit:
+                    listening['omitted'] = list(omit)
+                    listening.pop('libraryId', None)  # the importing server keeps its own id, so apps send their data again
+                if listening['progress'] or listening.get('upNext', {}).get('items') or listening.get('statistics') \
+                        or listening.get('items') or omit:
+                    sections[username] = listening
+            if sections:
+                document['listening'] = {'profiles': sections}
             try:
                 _validate_request_envelope(document, 'everything', selected)
                 break
@@ -515,19 +522,24 @@ def export_config(db, app_version):
     return document
 
 
-def _first_listening_step(db, conn, document, selected, profile_id):
-    """Index into LISTENING_OMISSIONS of the first attempt whose estimated size fits, plus base listening data."""
+def _first_listening_step(db, conn, document, selected, profiles):
+    """Index into LISTENING_OMISSIONS of the first attempt whose estimated size fits, plus each profile's base data."""
     base = dict(document)
-    section = db.listening_export(items=False, statistics=False, conn=conn, profile_id=profile_id)
-    if section['progress'] or section.get('upNext', {}).get('items'):
-        base['listening'] = section
-    _, item_bytes, item_rows = db.listening_item_totals(conn, profile_id=profile_id)
-    items = item_bytes + item_rows * LISTENING_ITEM_ROW_BYTES
-    statistics = db.listening_statistics_count(conn, profile_id=profile_id) * LISTENING_STATISTICS_ROW_BYTES
+    bases, sections, item_size, statistics = {}, {}, 0, 0
+    for profile_id, username in profiles:
+        section = db.listening_export(items=False, statistics=False, conn=conn, profile_id=profile_id)
+        bases[profile_id] = section
+        if section['progress'] or section.get('upNext', {}).get('items'):
+            sections[username] = section
+        _, item_bytes, item_rows = db.listening_item_totals(conn, profile_id=profile_id)
+        item_size += item_bytes + item_rows * LISTENING_ITEM_ROW_BYTES
+        statistics += db.listening_statistics_count(conn, profile_id=profile_id) * LISTENING_STATISTICS_ROW_BYTES
+    if sections:
+        base['listening'] = {'profiles': sections}
     size = _envelope_size(base, 'everything', selected)
-    if size + items + statistics <= MAX_CONFIG_REQUEST_BYTES:
-        return 0, section
-    return (1 if size + statistics <= MAX_CONFIG_REQUEST_BYTES else 2), section
+    if size + item_size + statistics <= MAX_CONFIG_REQUEST_BYTES:
+        return 0, bases
+    return (1 if size + statistics <= MAX_CONFIG_REQUEST_BYTES else 2), bases
 
 
 def _has_surrogate(text: str) -> bool:
@@ -675,14 +687,42 @@ def _validate_document(document):
 
 
 def _validate_listening(section):
-    """Keep the well-formed entries of the optional listening section; the rest is reported as skipped."""
-    empty = {'progress': [], 'upNext': None, 'statistics': [], 'items': [], 'libraryId': None, 'omitted': []}
+    """The well-formed profile sections of the optional listening section; the rest is reported as skipped.
+
+    A 3.0 file keys each profile's section by username under `profiles`. A 2.x file has one section with
+    no `profiles` key and goes to the first profile (username None).
+    """
     if section is None:
-        return empty, []
+        return [], []
     if not isinstance(section, dict):
         raise ConfigTransferError('listening must be an object')
+    if 'profiles' not in section:
+        kept, skipped = _validate_profile_listening(section, 'listening')
+        return [{'username': None, **kept}], skipped
+    if LISTENING_SECTION_KEYS & set(section):
+        raise ConfigTransferError('listening cannot hold both profiles and a single-profile section')
+    profiles = section['profiles']
+    if not isinstance(profiles, dict):
+        raise ConfigTransferError('listening.profiles must be an object')
+    sections, skipped = [], []
+    for name, entry in profiles.items():
+        try:
+            username = validate_username(name)
+        except ProfileError:
+            username = None
+        if username is None or not isinstance(entry, dict) or any(s['username'] == username for s in sections):
+            skipped.append(f'listening.profiles.{name}')
+            continue
+        kept, profile_skipped = _validate_profile_listening(entry, f'listening.profiles.{username}')
+        sections.append({'username': username, **kept})
+        skipped += profile_skipped
+    return sections, skipped
+
+
+def _validate_profile_listening(section, prefix):
+    """Validate one profile's listening section; skipped labels start with prefix."""
     skipped = []
-    kept = _validate_listening_list(section, 'progress', skipped, listening_sync.validate_progress_item)
+    kept = _validate_listening_list(section, 'progress', skipped, listening_sync.validate_progress_item, prefix)
     up_next = None
     raw_up_next = section.get('upNext')
     if raw_up_next is not None:
@@ -698,45 +738,46 @@ def _validate_listening(section):
                 up_next = {**listening_sync.validate_up_next(raw_up_next),
                            'deviceId': listening_sync.validate_device_id(raw_up_next.get('deviceId'))}
             except ValueError:
-                skipped.append('listening.upNext')
+                skipped.append(f'{prefix}.upNext')
     statistics = _validate_listening_list(
-        section, 'statistics', skipped, listening_sync.validate_stat_day, include_device_id=False)
-    items = _validate_listening_list(section, 'items', skipped, listening_sync.validate_shared_item)
+        section, 'statistics', skipped, listening_sync.validate_stat_day, prefix, include_device_id=False)
+    items = _validate_listening_list(section, 'items', skipped, listening_sync.validate_shared_item, prefix)
     library_id = section.get('libraryId')
     if library_id is not None:
         try:
             library_id = listening_sync.validate_device_id(library_id)
         except ValueError:
             library_id = None
-            skipped.append('listening.libraryId')
+            skipped.append(f'{prefix}.libraryId')
     omitted = []
     raw_omitted = section.get('omitted', [])
     if not isinstance(raw_omitted, list):
-        skipped.append('listening.omitted')
+        skipped.append(f'{prefix}.omitted')
     else:
         for index, name in enumerate(raw_omitted):
             if name in ('items', 'statistics'):
                 omitted.append(name)
             else:
-                skipped.append(f'listening.omitted[{index}]')
+                skipped.append(f'{prefix}.omitted[{index}]')
     return {'progress': kept, 'upNext': up_next, 'statistics': statistics, 'items': items,
-            'libraryId': library_id, 'omitted': list(dict.fromkeys(omitted))}, skipped
+            'libraryId': library_id, 'omitted': list(dict.fromkeys(omitted)), 'prefix': prefix}, skipped
 
 
-def _omitted_warnings(listening):
+def _omitted_warnings(sections):
     """One warning when the export left out blocks, which an import never treats as empty."""
     names = {'items': 'shared items', 'statistics': 'statistics'}
-    if not listening['omitted']:
+    omitted = [n for n in names if any(n in s['omitted'] for s in sections)]
+    if not omitted:
         return []
-    return [f"The export left out the {' and '.join(names[n] for n in listening['omitted'])} because they were too large. "
+    return [f"The export left out the {' and '.join(names[n] for n in omitted)} because they were too large. "
             'The destination keeps its own.']
 
 
-def _validate_listening_list(section, key, skipped, check, *, include_device_id=True):
+def _validate_listening_list(section, key, skipped, check, prefix, *, include_device_id=True):
     """Keep the well-formed entries of one list as (input_index, entry) tuples."""
     entries = section.get(key, [])
     if not isinstance(entries, list):
-        raise ConfigTransferError(f'listening.{key} must be an array')
+        raise ConfigTransferError(f'{prefix}.{key} must be an array')
     kept = []
     for index, entry in enumerate(entries):
         try:
@@ -745,17 +786,18 @@ def _validate_listening_list(section, key, skipped, check, *, include_device_id=
                 validated = {**validated, 'deviceId': listening_sync.validate_device_id(entry.get('deviceId'))}
             kept.append((index, validated))
         except ValueError:
-            skipped.append(f'listening.{key}[{index}]')
+            skipped.append(f'{prefix}.{key}[{index}]')
     return kept
 
 
 def _resolve_listening(db, conn, listening, profile_id):
     """Return the progress rows and Up next entries the destination has, and labels for what it lacks."""
     skipped = []
+    prefix = listening['prefix']
     progress_indexed = listening['progress']
     resolved = listening_sync.resolve_items(
         db, conn, [entry for _, entry in progress_indexed],
-        lambda i, _item, _reason: skipped.append(f'listening.progress[{progress_indexed[i][0]}]'))
+        lambda i, _item, _reason: skipped.append(f"{prefix}.progress[{progress_indexed[i][0]}]"))
     now = now_ms()
     clamp = partial(listening_sync.correct_time, offset=0, now_ms=now)  # a stamp past server time would overflow changed_at + 1
     rows = [listening_sync.progress_row(item, podcast_id, device_id=item['deviceId'], changed_at=clamp(item['changedAt']),
@@ -764,7 +806,7 @@ def _resolve_listening(db, conn, listening, profile_id):
     up_next = listening['upNext']
     entries = None if up_next is None else listening_sync.up_next_entries(
         db, conn, up_next['items'],
-        lambda index, _item, _reason: skipped.append(f'listening.upNext.items[{index}]'))
+        lambda index, _item, _reason: skipped.append(f'{prefix}.upNext.items[{index}]'))
     stats_indexed = listening['statistics']
     days, days_rejected = listening_sync.fit_statistics(
         db, conn, [entry for _, entry in stats_indexed], profile_id=profile_id)
@@ -772,24 +814,54 @@ def _resolve_listening(db, conn, listening, profile_id):
     items, items_rejected = listening_sync.fit_items(
         db, conn, [{**entry, 'changedAt': clamp(entry['changedAt'])} for _, entry in items_indexed],
         profile_id=profile_id)
-    skipped += ([f'listening.statistics[{stats_indexed[i][0]}]' for i in days_rejected]
-                + [f'listening.items[{items_indexed[i][0]}]' for i in items_rejected])
+    skipped += ([f'{prefix}.statistics[{stats_indexed[i][0]}]' for i in days_rejected]
+                + [f'{prefix}.items[{items_indexed[i][0]}]' for i in items_rejected])
     up_next_at = None if up_next is None else clamp(up_next['changedAt'])
     return rows, entries, skipped, days, items, up_next_at
 
 
-def _apply_listening(db, conn, listening):
-    profile_id = db.first_profile_id(conn)
-    rows, entries, _, days, items, up_next_at = _resolve_listening(db, conn, listening, profile_id)
-    db.listening_apply_many(conn, rows, profile_id=profile_id)
-    db.listening_apply_statistics(conn, days, profile_id=profile_id)
-    db.listening_apply_items(conn, items, planned=True, profile_id=profile_id)
-    if listening['libraryId'] and not listening['omitted']:
-        db.listening_set_library_id(conn, listening['libraryId'], profile_id=profile_id)
-    if entries is not None and (entries or not listening['upNext']['items']):
-        up_next = listening['upNext']
-        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next_at,
-                                     profile_id=profile_id)
+def _listening_targets(db, conn, sections):
+    """Pair each section with its profile id (None: created on apply); sections past the profile limit are skipped."""
+    targets, skipped = [], []
+    limit = db.get_setting_int(*CLIENT_LIMITS['profiles'][:2])
+    total = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
+    for section in sections:
+        if section['username'] is None:
+            targets.append((section, db.first_profile_id(conn)))
+            continue
+        row = conn.execute("SELECT id FROM profiles WHERE username = ?", (section['username'],)).fetchone()
+        if row is not None:
+            targets.append((section, row['id']))
+        elif total < limit:
+            total += 1
+            targets.append((section, None))
+        else:
+            skipped.append(f"listening.profiles.{section['username']}")
+    return targets, skipped
+
+
+def _listening_skips(db, conn, sections):
+    """Labels of the listening entries an import would skip, for the preview."""
+    targets, skipped = _listening_targets(db, conn, sections)
+    for section, profile_id in targets:
+        skipped += _resolve_listening(db, conn, section, -1 if profile_id is None else profile_id)[2]
+    return skipped
+
+
+def _apply_listening(db, conn, sections):
+    for listening, profile_id in _listening_targets(db, conn, sections)[0]:
+        if profile_id is None:
+            profile_id = db.insert_profile(conn, listening['username'], listening['username'])
+        rows, entries, _, days, items, up_next_at = _resolve_listening(db, conn, listening, profile_id)
+        db.listening_apply_many(conn, rows, profile_id=profile_id)
+        db.listening_apply_statistics(conn, days, profile_id=profile_id)
+        db.listening_apply_items(conn, items, planned=True, profile_id=profile_id)
+        if listening['libraryId'] and not listening['omitted']:
+            db.listening_set_library_id(conn, listening['libraryId'], profile_id=profile_id)
+        if entries is not None and (entries or not listening['upNext']['items']):
+            up_next = listening['upNext']
+            db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next_at,
+                                         profile_id=profile_id)
 
 
 def _translate_retired_settings(settings):
@@ -1486,8 +1558,7 @@ def build_preview(db, document, scope, selected_feeds=None, *, _include_listenin
     skipped = plan['unknown']
     if scope == 'everything':
         if _include_listening_skips:
-            skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'],
-                                                        db.first_profile_id())[2]
+            skipped = skipped + _listening_skips(db, db.get_connection(), plan['listening'])
         warnings.extend(_omitted_warnings(plan['listening']))
     token_input = {
         'document': document,

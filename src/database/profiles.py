@@ -42,20 +42,23 @@ def _profile_dict(row) -> dict:
 
 class ProfileMixin:
     def create_profile(self, username: str, display_name: str) -> dict:
-        name = validate_username(username)
-        display = _clean_display_name(display_name, name)
-        limit = self.get_setting_int(*CLIENT_LIMITS['profiles'][:2])
         try:
             with self.transaction(immediate=True) as conn:
-                if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] >= limit:
-                    raise ProfileError('profile_limit', f'At most {limit} profiles are allowed')
-                cursor = conn.execute(
-                    "INSERT INTO profiles (username, display_name, created_at) VALUES (?, ?, ?)",
-                    (name, display, utc_now_iso()))
-                profile_id = cursor.lastrowid
+                profile_id = self.insert_profile(conn, username, display_name)
         except sqlite3.IntegrityError:
             raise ProfileError('username_taken', 'That username is already in use') from None
         return self.get_profile(profile_id)
+
+    def insert_profile(self, conn, username: str, display_name: str) -> int:
+        """Insert a profile inside the caller's write transaction and return its id."""
+        name = validate_username(username)
+        display = _clean_display_name(display_name, name)
+        limit = self.get_setting_int(*CLIENT_LIMITS['profiles'][:2])
+        if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] >= limit:
+            raise ProfileError('profile_limit', f'At most {limit} profiles are allowed')
+        return conn.execute(
+            "INSERT INTO profiles (username, display_name, created_at) VALUES (?, ?, ?)",
+            (name, display, utc_now_iso())).lastrowid
 
     def list_profiles(self) -> list[dict]:
         rows = self.get_connection().execute(
