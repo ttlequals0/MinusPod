@@ -145,6 +145,14 @@ display prefix. It also has the creation, last-seen, and revocation times.
 - A password change does not revoke device tokens, and neither does "revoke
   all API tokens".
 - Device tokens are excluded from config export.
+- `DELETE /client/me/devices/{id}` accepts `withPaired` and returns the
+  removed count and the devices that the removed device paired, as the admin
+  route does.
+- Removing a device by either route also voids a live pairing code that the
+  device created.
+- A device ID is 1 to 64 characters of letters, digits, period, underscore,
+  and hyphen, and it starts with a letter or digit. A UUID is recommended. An
+  ID with other characters cannot be named in a route.
 
 | Route | Path | Credential |
 |---|---|---|
@@ -225,6 +233,11 @@ creates a new one. Five guesses out of one million is the exposure of one
 code. The claim route also has a rate limit of 10 per minute per IP address.
 
 Hashes are compared with `hmac.compare_digest`.
+
+- A claim whose device ID does not match the device ID format returns 400
+  before the code is examined.
+- A claim that fails on the device limit leaves the code live.
+- A code whose creating device has since been removed returns `code_void`.
 
 ## Decision: Listening data per profile
 
@@ -912,6 +925,7 @@ address, and the app then polls the change feed. A poke has one of two types.
   own address under one host.
 - An access token for a private ntfy server is a setting per allowed host. A
   device never supplies one.
+- The access token is stored encrypted like an API key and is never returned.
 - A poke URL must be on a host in an allowlist that the operator controls. The
   list is empty by default, so the poke is disabled until a host is allowed.
   Without this, a paired device could make the server send requests to any
@@ -1039,7 +1053,7 @@ An episode action names its episode by the media URL.
 The gPodder routes are a separate blueprint. They are served on the main port
 and on the client port, and never on the feed-only port or via Culvert.
 
-Two points were verified in AntennaPod's source, and not yet on a device.
+Three points follow. The first two were verified in AntennaPod's source, and not yet on a device.
 
 - The base path is `/gpodder`. AntennaPod accepts a server address with a
   scheme, a host, a port, and a path (`HostnameParser`), and it builds every
@@ -1079,6 +1093,8 @@ the settings API, and a change applies without a restart.
 - A value below current use deletes nothing. It stops new rows until use is
   below the limit.
 - `GET /client/capabilities` returns the current values.
+- A change to the address list or to the poke allowlist requires a browser
+  session, and an API token that changes either receives 403.
 
 ## Decision: Capabilities and server identity
 
@@ -1109,6 +1125,12 @@ public address.
 
 A Culvert address is never in the list because the client path is not served
 via Culvert.
+
+- The server ID is a consistency check and is not authentication.
+- An address outside the loopback and private ranges must use `https`, and the
+  server rejects one that does not.
+- With a client port, the default entry uses the client port only if the feed
+  address has an explicit port equal to the main port.
 
 ## Decision: The client port
 
