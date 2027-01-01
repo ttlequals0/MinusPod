@@ -456,3 +456,151 @@ def test_a_schema_number_and_a_prefixed_app_kind_are_stored_unchanged(client, de
 def test_an_unprefixed_kind_the_spec_does_not_define_is_stored(client, device):
     assert post(client, device, item_request('phone', 'playlist-v9', 'p1', {'schema': 1})).status_code == 200
     assert read_items(client, device)[('playlist-v9', 'p1')] == {'schema': 1}
+
+
+T = NOW - 60_000
+EPISODES = ['b1b2c3d4e5f6', 'c1b2c3d4e5f6', 'd1b2c3d4e5f6', 'e1b2c3d4e5f6']
+
+
+def ref(episode_id, slug=SLUG):
+    return {'slug': slug, 'episodeId': episode_id}
+
+
+def edit(action, episode_id=None, at=T, place=None, after=None):
+    out = {'action': action, 'changedAt': at}
+    if episode_id:
+        out['episode'] = ref(episode_id)
+    if place:
+        out['place'] = place
+    if after:
+        out['after'] = ref(after)
+    return out
+
+
+@pytest.fixture
+def episodes(db):
+    for episode_id in EPISODES:
+        db.upsert_episode(SLUG, episode_id, title=f'Episode {episode_id[0]}')
+    conn = db.get_connection()
+    conn.execute('DELETE FROM listening_up_next')
+    conn.execute('DELETE FROM listening_up_next_state')
+    conn.commit()
+    return EPISODES
+
+
+def send_edits(client, device, edits, device_id='phone'):
+    reply = post(client, device, body(deviceId=device_id, progress=[], upNext={'edits': edits}))
+    assert_response_conforms('post', '/client/listening/sync', reply)
+    return reply
+
+
+def listed(client, device):
+    return [i['episodeId'] for i in client.get(UP_NEXT, headers=device()).get_json()['items']]
+
+
+def set_list(client, device, ids, at=T):
+    post(client, device, body(progress=[], upNext={'changedAt': at, 'items': [ref(i) for i in ids]}))
+
+
+def test_up_next_items_and_edits_together_is_400(client, device):
+    reply = post(client, device, body(upNext={'changedAt': NOW, 'items': [], 'edits': []}))
+    assert reply.status_code == 400 and 'not both' in reply.get_json()['error']
+
+
+@pytest.mark.parametrize('bad', [
+    {'action': 'swap', 'changedAt': NOW},
+    {'action': 'add', 'changedAt': NOW},
+    {'action': 'add', 'changedAt': NOW, 'episode': ref(EPISODE), 'place': 'after'},
+    {'action': 'add', 'changedAt': NOW, 'episode': ref(EPISODE), 'place': 'middle'},
+    {'action': 'clear'},
+])
+def test_an_invalid_up_next_edit_is_400(client, device, bad):
+    assert post(client, device, body(upNext={'edits': [bad]})).status_code == 400
+
+
+def test_add_edits_place_next_last_and_after(client, device, episodes):
+    a, b, c, d = episodes
+    send_edits(client, device, [edit('add', a, T), edit('add', b, T + 1, 'last'), edit('add', c, T + 2, 'next'),
+                                edit('add', d, T + 3, 'after', after=c)])
+    assert listed(client, device) == [c, d, a, b]
+
+
+def test_remove_move_and_clear(client, device, episodes):
+    a, b, c, d = episodes
+    set_list(client, device, [a, b, c, d])
+    send_edits(client, device, [edit('remove', b, T + 1), edit('move', d, T + 2, 'next'),
+                                edit('move', a, T + 3, 'after', after=d)])
+    assert listed(client, device) == [d, a, c]
+    send_edits(client, device, [edit('clear', at=T + 4)])
+    assert listed(client, device) == []
+
+
+def test_edits_naming_an_absent_episode_are_skipped_without_error(client, device, episodes):
+    a, b, c, _ = episodes
+    set_list(client, device, [a, b])
+    reply = send_edits(client, device, [edit('remove', c, T + 1), edit('move', c, T + 2, 'next'),
+                                        edit('add', c, T + 3, 'after', after=EPISODES[3])])
+    assert reply.status_code == 200 and reply.get_json()['skipped'] == []
+    assert listed(client, device) == [a, b]
+
+
+def test_an_edit_for_an_episode_the_server_does_not_know_is_reported_and_skipped(client, device, episodes):
+    a = episodes[0]
+    reply = send_edits(client, device, [edit('add', a, T), edit('add', 'ffffffffffff', T + 1)])
+    assert reply.get_json()['skipped'] == [{'slug': SLUG, 'episodeId': 'ffffffffffff', 'reason': 'unknown episode'}]
+    assert listed(client, device) == [a]
+
+
+def test_adding_a_present_episode_moves_it(client, device, episodes):
+    a, b, c, _ = episodes
+    set_list(client, device, [a, b, c])
+    send_edits(client, device, [edit('add', a, T + 1, 'last')])
+    assert listed(client, device) == [b, c, a]
+
+
+def test_edits_from_two_devices_are_both_in_the_list_and_the_other_device_receives_it(client, device, episodes):
+    a, b, c, _ = episodes
+    set_list(client, device, [a, b])
+    send_edits(client, device, [edit('add', c, T + 5, 'last')], device_id='phone')
+    reply = send_edits(client, device, [edit('move', b, T + 3, 'next')], device_id='tablet')
+    assert [i['episodeId'] for i in reply.get_json()['upNext']['items']] == [b, a, c]
+    assert listed(client, device) == [b, a, c]
+    other = post(client, device, body(deviceId='watch', progress=[])).get_json()
+    assert [i['episodeId'] for i in other['upNext']['items']] == [b, a, c]
+
+
+def test_edits_apply_in_timestamp_order_and_ties_keep_the_order_sent(client, device, episodes):
+    a, b, _, _ = episodes
+    send_edits(client, device, [edit('remove', a, T + 2), edit('add', a, T + 1, 'last')])
+    assert listed(client, device) == []
+    send_edits(client, device, [edit('add', a, T + 9), edit('add', b, T + 9, 'next')])
+    assert listed(client, device) == [b, a]
+
+
+def test_an_edit_older_than_the_stored_list_still_applies_and_the_newer_list_time_is_kept(db, client, device, episodes):
+    a, b, _, _ = episodes
+    set_list(client, device, [a], at=T + 5000)
+    send_edits(client, device, [edit('add', b, T, 'last')], device_id='tablet')
+    assert listed(client, device) == [a, b]
+    state = db.listening_up_next_state(db.get_connection(), profile_id=db.first_profile_id())
+    assert state['changedAt'] >= T + 5000 and state['deviceId'] == 'phone'
+    set_list(client, device, [b], at=T + 2000)
+    assert listed(client, device) == [a, b]
+
+
+def test_a_full_replace_still_works_and_a_2x_shaped_request_is_unchanged(client, device, episodes):
+    a, b, _, _ = episodes
+    set_list(client, device, [a, b])
+    set_list(client, device, [b], at=T + 10)
+    assert listed(client, device) == [b]
+    assert post(client, device, body(upNext={'changedAt': NOW})).status_code == 400
+
+
+def test_a_newer_full_replace_wins_over_an_earlier_edit_and_an_older_replace_loses_to_it(client, device, episodes):
+    a, b, c, _ = episodes
+    send_edits(client, device, [edit('add', a, T + 100)])
+    set_list(client, device, [b], at=T + 200)
+    assert listed(client, device) == [b]
+    send_edits(client, device, [edit('add', c, T + 300)], device_id='tablet')
+    set_list(client, device, [a], at=T + 250)
+    assert listed(client, device) == [b, c]

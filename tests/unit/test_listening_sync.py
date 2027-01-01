@@ -994,3 +994,25 @@ def test_delete_episode_rows_tombstones_listening_progress_and_clears_up_next(db
     assert db.get_listening_up_next(profile_id=1)['items'] == []
     after_state = db.listening_up_next_state(db.get_connection(), profile_id=1)
     assert after_state['changedAt'] > before_state['changedAt']
+
+
+def test_up_next_edits_apply_in_order_and_skip_absent_episodes():
+    from database.listening import apply_up_next_edits
+    a, b, c = (1, 'a'), (1, 'b'), (1, 'c')
+
+    def edit(action, episode=None, place=None, after=None):
+        return {'action': action, 'episode': episode, 'place': place, 'after': after}
+
+    assert apply_up_next_edits([a], [edit('add', b, 'next'), edit('add', c, 'after', after=a)]) == [b, a, c]
+    assert apply_up_next_edits([a, b], [edit('move', c, 'next'), edit('remove', c), edit('add', b, 'after', after=c)]) == [a, b]
+    assert apply_up_next_edits([a, b], [edit('move', a, 'after', after=a)]) == [a, b]
+    assert apply_up_next_edits([a, b], [edit('clear')]) == []
+
+
+def test_validate_up_next_takes_items_or_edits_not_both():
+    assert listening_sync.validate_up_next({'changedAt': 1, 'items': []}) == {'changedAt': 1, 'items': []}
+    assert listening_sync.validate_up_next({'edits': []}) == {'edits': []}
+    with pytest.raises(ValueError):
+        listening_sync.validate_up_next({'changedAt': 1, 'items': [], 'edits': []})
+    with pytest.raises(ValueError):
+        listening_sync.validate_up_next({'changedAt': 1})

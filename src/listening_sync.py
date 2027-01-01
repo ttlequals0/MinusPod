@@ -101,10 +101,43 @@ def validate_progress_item(item) -> dict:
             'processedVersion': version}
 
 
+UP_NEXT_ACTIONS = ('add', 'remove', 'move', 'clear')
+UP_NEXT_PLACES = ('next', 'last', 'after')
+
+
+def validate_up_next_edit(edit) -> dict:
+    if not isinstance(edit, dict):
+        raise ValueError('must be an object')
+    action = edit.get('action')
+    if action not in UP_NEXT_ACTIONS:
+        raise ValueError(f"action must be one of {', '.join(UP_NEXT_ACTIONS)}")
+    out = {'action': action, 'changedAt': _time(edit.get('changedAt'), 'changedAt'),
+           'episode': None, 'place': None, 'after': None}
+    if action == 'clear':
+        return out
+    out['episode'] = _at('episode', _episode_ref, edit.get('episode'))
+    if action == 'remove':
+        return out
+    place = edit.get('place', 'after' if edit.get('after') is not None else 'last')
+    if place not in UP_NEXT_PLACES:
+        raise ValueError(f"place must be one of {', '.join(UP_NEXT_PLACES)}")
+    out['place'] = place
+    if place == 'after':
+        out['after'] = _at('after', _episode_ref, edit.get('after'))
+    return out
+
+
 def validate_up_next(value) -> dict:
+    """Return {'changedAt', 'items'} to replace the list or {'edits'} to change it; a request has one of the two."""
     if not isinstance(value, dict):
         raise ValueError('must be an object')
-    items = value.get('items')
+    items, edits = value.get('items'), value.get('edits')
+    if items is not None and edits is not None:
+        raise ValueError('send items or edits, not both')
+    if edits is not None:
+        if not isinstance(edits, list) or len(edits) > MAX_ITEMS:
+            raise ValueError(f'edits must be an array of at most {MAX_ITEMS} entries')
+        return {'edits': [_at(f'edits[{i}]', validate_up_next_edit, edit) for i, edit in enumerate(edits)]}
     if not isinstance(items, list) or len(items) > MAX_ITEMS:
         raise ValueError(f'items must be an array of at most {MAX_ITEMS} entries')
     return {'changedAt': _time(value.get('changedAt'), 'changedAt'),
@@ -224,6 +257,26 @@ def up_next_entries(db, conn, items: list[dict], on_skip) -> list[tuple[int, str
     return [(podcast_id, item['episodeId']) for item, podcast_id, _ in resolve_items(db, conn, items, on_skip)]
 
 
+def resolve_edits(db, conn, edits: list[dict], on_skip, corrected) -> list[dict]:
+    """Edits in timestamp order (ties keep the order sent) with refs resolved; an edit naming an unknown episode is dropped."""
+    refs = list(dict.fromkeys(
+        (ref['slug'], ref['episodeId']) for edit in edits for ref in (edit['episode'], edit['after']) if ref))
+    found = db.listening_resolve_many(conn, refs)
+    missing = [pair for pair in refs if pair not in found]
+    known = db.listening_known_slugs(conn, {slug for slug, _ in missing}) if missing else set()
+    for slug, episode_id in missing:
+        on_skip(None, {'slug': slug, 'episodeId': episode_id}, 'unknown episode' if slug in known else 'unknown feed')
+
+    def entry(ref):
+        return None if ref is None else (found[(ref['slug'], ref['episodeId'])][0], ref['episodeId'])
+
+    resolved = [{'action': e['action'], 'changedAt': corrected(e['changedAt']), 'place': e['place'],
+                 'episode': entry(e['episode']), 'after': entry(e['after'])}
+                for e in edits if all(ref is None or (ref['slug'], ref['episodeId']) in found
+                                      for ref in (e['episode'], e['after']))]
+    return sorted(resolved, key=lambda e: e['changedAt'])
+
+
 def progress_row(item: dict, podcast_id: int, *, device_id: str, changed_at: int, processed_version) -> dict:
     return {'podcast_id': podcast_id, 'episode_id': item['episodeId'], 'device_id': device_id,
             'changed_at': changed_at, 'deleted': item['deleted'], 'position': item['positionSeconds'],
@@ -317,11 +370,16 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
                              processed_version=current if item['processedVersion'] is None else item['processedVersion'])
                 for item, podcast_id, current in resolve_items(db, conn, req['progress'], skip)]
         db.listening_apply_many(conn, rows, profile_id=profile_id)
-        if req['upNext'] is not None:
-            entries = up_next_entries(db, conn, req['upNext']['items'], skip)
-            if entries or not req['upNext']['items']:  # nothing resolved: keep the stored list
+        up_next = req['upNext']
+        edited = up_next is not None and 'edits' in up_next
+        if edited:
+            edits = resolve_edits(db, conn, up_next['edits'], skip, corrected)
+            db.listening_edit_up_next(conn, edits, device_id=device_id, profile_id=profile_id)
+        elif up_next is not None:
+            entries = up_next_entries(db, conn, up_next['items'], skip)
+            if entries or not up_next['items']:  # nothing resolved: keep the stored list
                 db.listening_replace_up_next(conn, entries, device_id=device_id, profile_id=profile_id,
-                                             changed_at=corrected(req['upNext']['changedAt']))
+                                             changed_at=corrected(up_next['changedAt']))
         if stats is not None:
             db.listening_apply_statistics(conn, stats['days'], profile_id=profile_id)
         if shared is not None:
@@ -336,7 +394,7 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         response = {'cursor': cursor, 'serverTime': now_ms, 'hasMore': has_more, 'skipped': skipped,
                     'progress': entries}
         own_write = state['deviceId'] == device_id and state['seq'] > floor
-        if since < state['seq'] <= cursor and not own_write:
+        if edited or (since < state['seq'] <= cursor and not own_write):
             response['upNext'] = {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
                                   'items': db.listening_up_next_items(conn, profile_id=profile_id)}
         response['libraryId'] = library_id

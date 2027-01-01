@@ -59,6 +59,33 @@ def _newest_per_key(rows: list[dict], key_of, changed_at: str, device_id: str) -
     return best
 
 
+def apply_up_next_edits(entries: list[tuple[int, str]], edits: list[dict]) -> list[tuple[int, str]]:
+    """Apply edits in order; an edit naming an episode or anchor that is not in the list is skipped."""
+    entries = list(entries)
+    for edit in edits:
+        action, episode = edit['action'], edit['episode']
+        if action == 'clear':
+            entries = []
+            continue
+        if action == 'remove':
+            entries = [e for e in entries if e != episode]
+            continue
+        if action == 'move' and episode not in entries:
+            continue
+        rest = [e for e in entries if e != episode]
+        if edit['place'] == 'next':
+            at = 0
+        elif edit['place'] == 'last':
+            at = len(rest)
+        elif edit['after'] in rest:
+            at = rest.index(edit['after']) + 1
+        else:
+            continue
+        rest.insert(at, episode)
+        entries = rest
+    return entries
+
+
 class ListeningMixin:
     """Primitives take the caller's connection so one request commits or rolls back as a whole."""
 
@@ -350,6 +377,28 @@ class ListeningMixin:
             "INSERT INTO listening_up_next (profile_id, position, podcast_id, episode_id) VALUES (?, ?, ?, ?)",
             [(profile_id, position, podcast_id, episode_id) for position, (podcast_id, episode_id) in enumerate(entries)])
         self._listening_set_up_next_state(conn, changed_at, device_id, profile_id=profile_id)
+        return True
+
+    def listening_edit_up_next(self, conn, edits: list[dict], *, device_id: str, profile_id: int) -> bool:
+        """Apply resolved edits, oldest first, to the stored list; an edit is a delta, so it never loses to the state's time."""
+        if not edits:
+            return False
+        current = [(r['podcast_id'], r['episode_id']) for r in conn.execute(
+            "SELECT podcast_id, episode_id FROM listening_up_next WHERE profile_id = ? ORDER BY position",
+            (profile_id,))]
+        entries = apply_up_next_edits(current, edits)
+        if entries == current:
+            return False
+        conn.execute("DELETE FROM listening_up_next WHERE profile_id = ?", (profile_id,))
+        conn.executemany(
+            "INSERT INTO listening_up_next (profile_id, position, podcast_id, episode_id) VALUES (?, ?, ?, ?)",
+            [(profile_id, position, podcast_id, episode_id) for position, (podcast_id, episode_id) in enumerate(entries)])
+        state = self.listening_up_next_state(conn, profile_id=profile_id)
+        newest = max(edit['changedAt'] for edit in edits)
+        # An older edit keeps the state's stamp, so a full replace older than the list still loses.
+        stamp = (newest, device_id) if (newest, device_id) > (state['changedAt'], state['deviceId']) else (
+            state['changedAt'], state['deviceId'])
+        self._listening_set_up_next_state(conn, *stamp, profile_id=profile_id)
         return True
 
     @staticmethod
