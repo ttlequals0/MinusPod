@@ -120,6 +120,23 @@ test('pairing dialog fits the viewport and meets the touch floor', async ({ page
   await runDialog(page);
 });
 
+test('removal confirmation fits the viewport and meets the touch floor', async ({ page }) => {
+  const { alex, width } = await runSection(page);
+  await alex.getByRole('button', { name: 'Remove Pixel 9' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { name: 'Also remove the devices it paired' })).toBeVisible();
+  await page.waitForTimeout(250);
+  const box = (await dialog.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+  expect(await noOverflow(page)).toBe(true);
+  await expectTouchFloor(page, dialog);
+  if (await isCoarse(page)) expect((await dialog.getByRole('checkbox').locator('xpath=ancestor::label').boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await shoot(page, `remove-device-${width}`);
+});
+
 test('dark mode at 390', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone-390', 'one width is enough for dark mode');
   await page.emulateMedia({ colorScheme: 'dark' });

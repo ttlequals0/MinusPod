@@ -5,11 +5,11 @@ import Checkbox from '../../../components/Checkbox';
 import DropdownMenu from '../../../components/DropdownMenu';
 import { DemoDisabled } from '../../../components/DemoDisabled';
 import { ConfirmModal, Modal, dialogFooterBtn } from '../../../components/Modal';
-import { btnBase, btnDestructiveOutline, btnOutline, btnPrimary } from '../../../components/buttonStyles';
+import { btnBase, btnDestructive, btnDestructiveOutline, btnOutline, btnPrimary } from '../../../components/buttonStyles';
 import { focusRing, inputBase, labelBase } from '../../../components/fieldStyles';
 import { cardTitle, subHeading } from '../../../components/pageStyles';
 import { tableBody, tableCard } from '../../../components/tableStyles';
-import { getApiErrorCode, getErrorMessage } from '../../../api/client';
+import { ApiError, getApiErrorCode, getErrorMessage } from '../../../api/client';
 import {
   PROFILES_QUERY_KEY, createProfile, deleteProfile, devicesQueryKey, listDevices, listProfiles,
   removeAllDevices, removeDevice, updateProfile, type ClientDevice, type ClientProfile,
@@ -218,37 +218,92 @@ function RemoveDeviceDialog({ profile, device, devices, onClose }: {
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const paired = useMemo(() => pairedDescendants(devices, device.deviceId), [devices, device.deviceId]);
+  const known = useMemo(() => pairedDescendants(devices, device.deviceId), [devices, device.deviceId]);
   const [withPaired, setWithPaired] = useState(false);
+  const [leftover, setLeftover] = useState<ClientDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: devicesQueryKey(profile.id) });
+    queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
+  };
   const mutation = useMutation({
     mutationFn: () => removeDevice(profile.id, device.deviceId, withPaired),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: devicesQueryKey(profile.id) });
-      queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
-      onClose();
+    onSuccess: (result) => {
+      refresh();
+      if (result.pairedDevices.length > 0) setLeftover(result.pairedDevices);
+      else onClose();
     },
     onError: (e) => setError(getErrorMessage(e, 'Could not remove the device.')),
   });
+  const removeLeftover = useMutation({
+    // Removing one device with its paired devices can already take out a later entry.
+    mutationFn: async (list: ClientDevice[]) => {
+      for (const d of list) {
+        try {
+          await removeDevice(profile.id, d.deviceId, true);
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 404)) throw e;
+        }
+      }
+    },
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+    onError: (e) => {
+      refresh();
+      setError(getErrorMessage(e, 'Could not remove the devices.'));
+    },
+  });
+
+  if (leftover) {
+    return (
+      <Modal
+        onClose={onClose}
+        closeOnEscape={!removeLeftover.isPending}
+        closeDisabled={removeLeftover.isPending}
+        ariaLabel="Remove the devices it paired?"
+        panelClassName="max-w-md w-full"
+        header={<h2 className="min-w-0 break-words text-lg font-semibold text-foreground">Remove the devices it paired?</h2>}
+        footer={(
+          <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
+            <button type="button" onClick={onClose} disabled={removeLeftover.isPending} className={`${dialogFooterBtn} ${btnOutline}`}>Keep devices</button>
+            <button type="button" onClick={() => removeLeftover.mutate(leftover)} disabled={removeLeftover.isPending} className={`${dialogFooterBtn} ${btnDestructive}`}>
+              {removeLeftover.isPending ? 'Removing...' : 'Remove devices'}
+            </button>
+          </div>
+        )}
+      >
+        <div className="p-4 space-y-3 text-sm text-foreground">
+          <p>{device.name} was removed. It paired these devices, which are still signed in:</p>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {leftover.map((d) => <li key={d.deviceId} className="break-words">{d.name}</li>)}
+          </ul>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <ConfirmModal
       title="Remove device?"
-      confirmLabel={paired.length > 0 && withPaired ? 'Remove devices' : 'Remove device'}
+      confirmLabel={withPaired ? 'Remove devices' : 'Remove device'}
       busyLabel="Removing..."
       pending={mutation.isPending}
       onCancel={onClose}
       onConfirm={() => mutation.mutate()}
     >
       <p>{device.name} signs out and stops syncing. It can pair again with a new code.</p>
-      {paired.length > 0 && (
+      {known.length > 0 && (
         <>
           <p>{device.name} paired these devices:</p>
           <ul className="list-disc pl-5 space-y-0.5">
-            {paired.map((d) => <li key={d.deviceId} className="break-words">{d.name}</li>)}
+            {known.map((d) => <li key={d.deviceId} className="break-words">{d.name}</li>)}
           </ul>
-          <Checkbox checked={withPaired} onChange={setWithPaired} label="Also remove these devices" />
         </>
       )}
+      <Checkbox checked={withPaired} onChange={setWithPaired} label="Also remove the devices it paired" />
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </ConfirmModal>
   );

@@ -196,7 +196,8 @@ describe('ClientProfilesBlock', () => {
     const row = await openDevices(user);
     await user.click(await within(row).findByRole('button', { name: 'Remove Tablet' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(within(dialog).getByRole('checkbox', { name: 'Also remove the devices it paired' })).toBeTruthy();
+    expect(within(dialog).queryByRole('list')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Remove device' }));
     await waitFor(() => expect(api.removeDevice).toHaveBeenCalledWith(2, 'd2', false));
   });
@@ -209,7 +210,7 @@ describe('ClientProfilesBlock', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Pixel 9 paired these devices:')).toBeTruthy();
     expect(within(dialog).getByRole('listitem').textContent).toBe('Tablet');
-    await user.click(within(dialog).getByRole('checkbox', { name: 'Also remove these devices' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Also remove the devices it paired' }));
     await user.click(within(dialog).getByRole('button', { name: 'Remove devices' }));
     await waitFor(() => expect(api.removeDevice).toHaveBeenCalledWith(2, 'd1', true));
   });
@@ -221,6 +222,51 @@ describe('ClientProfilesBlock', () => {
     await user.click(await within(row).findByRole('button', { name: 'Remove Pixel 9' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove device' }));
     await waitFor(() => expect(api.removeDevice).toHaveBeenCalledWith(2, 'd1', false));
+  });
+
+  it('offers devices paired through an already removed device after the removal', async () => {
+    api.removeDevice
+      .mockResolvedValueOnce({ removed: 1, pairedDevices: [dev('g1', 'Watch', { source: 'device', deviceId: 'gone' })] })
+      .mockResolvedValue({ removed: 1, pairedDevices: [] });
+    const user = userEvent.setup();
+    renderBlock();
+    const row = await openDevices(user);
+    await user.click(await within(row).findByRole('button', { name: 'Remove Tablet' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove device' }));
+    const followUp = await screen.findByRole('dialog', { name: 'Remove the devices it paired?' });
+    expect(within(followUp).getByText('Tablet was removed. It paired these devices, which are still signed in:')).toBeTruthy();
+    expect(within(followUp).getByRole('listitem').textContent).toBe('Watch');
+    await user.click(within(followUp).getByRole('button', { name: 'Remove devices' }));
+    await waitFor(() => expect(api.removeDevice).toHaveBeenLastCalledWith(2, 'g1', true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps the leftover devices when asked', async () => {
+    api.removeDevice.mockResolvedValueOnce({ removed: 1, pairedDevices: [dev('g1', 'Watch', { source: 'device', deviceId: 'gone' })] });
+    const user = userEvent.setup();
+    renderBlock();
+    const row = await openDevices(user);
+    await user.click(await within(row).findByRole('button', { name: 'Remove Tablet' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove device' }));
+    const followUp = await screen.findByRole('dialog', { name: 'Remove the devices it paired?' });
+    await user.click(within(followUp).getByRole('button', { name: 'Keep devices' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.removeDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a leftover device that a previous removal already took out', async () => {
+    api.removeDevice
+      .mockResolvedValueOnce({ removed: 1, pairedDevices: [dev('g1', 'Watch', { source: 'device', deviceId: 'gone' }), dev('g2', 'Band', { source: 'device', deviceId: 'g1' })] })
+      .mockResolvedValueOnce({ removed: 2, pairedDevices: [] })
+      .mockRejectedValueOnce(new ApiError('Device not found', 404));
+    const user = userEvent.setup();
+    renderBlock();
+    const row = await openDevices(user);
+    await user.click(await within(row).findByRole('button', { name: 'Remove Tablet' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove device' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Remove the devices it paired?' })).getByRole('button', { name: 'Remove devices' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.removeDevice).toHaveBeenCalledTimes(3);
   });
 
   it('removes all devices after a confirmation', async () => {
