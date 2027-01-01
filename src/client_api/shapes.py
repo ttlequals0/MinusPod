@@ -69,14 +69,23 @@ def _client_port_address(base: str) -> str:
     return parts._replace(netloc=f'{host}:{client_port}').geturl() if '//' in base else f'{host}:{client_port}{parts.path}'
 
 
-def addresses(db) -> list[str]:
-    """The configured address list, else the address this server is served at."""
+def configured_addresses(db) -> list[str]:
+    """The address list the operator stored, empty when none is."""
     try:
         configured = json.loads(db.get_setting('client_addresses') or '[]')
     except ValueError:
-        configured = []
-    listed = [a for a in configured if isinstance(a, str) and a] if isinstance(configured, list) else []
-    return listed or [_client_port_address(served_base_url(db, allow_loopback=False))]
+        return []
+    return [a for a in configured if isinstance(a, str) and a] if isinstance(configured, list) else []
+
+
+def addresses(db) -> list[str]:
+    """The configured address list, else the address this server is served at."""
+    return configured_addresses(db) or [_client_port_address(served_base_url(db, allow_loopback=False))]
+
+
+def addresses_are_default(db) -> bool:
+    """True when no address is stored, so addresses() is the server's own fallback."""
+    return not configured_addresses(db)
 
 
 def pairing_code_json(db, profile: dict, code: dict) -> dict:

@@ -2247,6 +2247,7 @@ components:
       properties:
         serverName: { type: string, maxLength: 64, default: MinusPod }
         addresses: { $ref: '#/components/schemas/AddressList' }
+        addressesAreDefault: { type: boolean, readOnly: true, description: 'True when no address is stored and `addresses` is the feed address that the server uses by default.' }
         feedbackMode: { type: string, enum: [review, direct], default: review }
         deviceCanAddProcessedShow: { type: boolean, default: true }
         retentionProtectInUse: { type: boolean, default: true }

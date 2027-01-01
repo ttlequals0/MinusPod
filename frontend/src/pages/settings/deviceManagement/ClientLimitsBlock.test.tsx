@@ -20,8 +20,8 @@ function renderBlock() {
 }
 
 beforeEach(() => {
-  api.get.mockReset().mockResolvedValue({ serverName: 'MinusPod', addresses: [], limits });
-  api.update.mockReset().mockImplementation(async (c: { limits: object }) => ({ serverName: 'MinusPod', addresses: [], limits: c.limits }));
+  api.get.mockReset().mockResolvedValue({ serverName: 'MinusPod', addresses: [], addressesAreDefault: true, limits });
+  api.update.mockReset().mockImplementation(async (c: { limits: object }) => ({ serverName: 'MinusPod', addresses: [], addressesAreDefault: true, limits: c.limits }));
 });
 
 describe('ClientLimitsBlock', () => {

@@ -7,7 +7,7 @@ from flask import Response, request
 from api import api, coded_error_response, error_response, get_database, json_response, limiter, log_request
 from api.auth_state import current_auth
 from client_api.addresses import normalize_addresses
-from client_api.shapes import addresses, device_json, pairing_code_json, profile_json
+from client_api.shapes import addresses, addresses_are_default, configured_addresses, device_json, pairing_code_json, profile_json
 from database.client_settings import (
     CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_SERVER_NAME,
     FEEDBACK_MODES, MAX_SERVER_NAME_LENGTH,
@@ -193,6 +193,7 @@ def _settings_view(db) -> dict:
     return {
         'serverName': db.get_setting('client_server_name') or DEFAULT_SERVER_NAME,
         'addresses': addresses(db),
+        'addressesAreDefault': addresses_are_default(db),
         'feedbackMode': registry_current_value(db, 'client_feedback_mode'),
         **{name: registry_current_value(db, key) == 'true' for name, (key, _d) in CLIENT_BOOL_SETTINGS.items()},
         **{name: registry_int(db, key) for name, (key, *_r) in CLIENT_INT_SETTINGS.items()},
@@ -304,8 +305,13 @@ def put_client_settings():
     updates, new_addresses, new_poke, new_tokens, problem = _parse_settings(db, body)
     if problem:
         return error_response(problem, 400)
+    stored = configured_addresses(db)
+    # Resending the fallback while none is stored keeps the default instead of storing it.
+    if new_addresses is not None and not stored and new_addresses == addresses(db):
+        updates['client_addresses'] = '[]'
+        new_addresses = []
     if current_auth().token_id is not None:
-        addresses_changed = new_addresses is not None and new_addresses != addresses(db)
+        addresses_changed = new_addresses is not None and new_addresses != stored
         poke_changed = new_poke is not None and (
             [e['host'] for e in new_poke] != [e['host'] for e in _poke_entries(db)]
             or any('accessToken' in item for item in body['pokeAllowedHosts']))

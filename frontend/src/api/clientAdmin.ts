@@ -36,6 +36,7 @@ export interface ClientLimits {
 export interface ClientSettings {
   serverName: string;
   addresses: string[];
+  addressesAreDefault: boolean;
   limits: ClientLimits & Record<string, number>;
 }
 

@@ -22,8 +22,6 @@ function ClientServerBlock() {
   const [name, setName] = useState('');
   const [list, setList] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
-  // Set after a save that left the list empty: the server then answers with its feed address.
-  const [feedAddress, setFeedAddress] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -32,23 +30,24 @@ function ClientServerBlock() {
   if (settings && !seeded) {
     setSeeded(true);
     setName(settings.serverName);
-    setList(settings.addresses);
+    setList(settings.addressesAreDefault ? [] : settings.addresses);
   }
+  const stored = settings ? (settings.addressesAreDefault ? [] : settings.addresses) : [];
+  const feedAddress = settings?.addressesAreDefault ? (settings.addresses[0] ?? null) : null;
 
-  const dirty = seeded && settings !== undefined && (name.trim() !== settings.serverName || !sameList(list, settings.addresses) || draft.trim() !== '');
+  const dirty = seeded && settings !== undefined && (name.trim() !== settings.serverName || !sameList(list, stored) || draft.trim() !== '');
   useUnsavedChanges(dirty);
 
   const mutation = useMutation({
     mutationFn: (addresses: string[]) => updateClientSettings({ serverName: name.trim(), addresses }),
-    onSuccess: (next, sent) => {
+    onSuccess: (next) => {
       setNameError(null);
       setAddressError(null);
       setName(next.serverName);
-      setFeedAddress(sent.length === 0 ? (next.addresses[0] ?? null) : null);
-      setList(sent.length === 0 ? [] : next.addresses);
+      setList(next.addressesAreDefault ? [] : next.addresses);
       setDraft('');
       setSaved(true);
-      queryClient.setQueryData(CLIENT_SETTINGS_QUERY_KEY, sent.length === 0 ? { ...next, addresses: [] } : next);
+      queryClient.setQueryData(CLIENT_SETTINGS_QUERY_KEY, next);
     },
     onError: (e) => {
       const message = getErrorMessage(e, 'Could not save the server settings.');
@@ -58,7 +57,7 @@ function ClientServerBlock() {
     },
   });
 
-  const edit = (next: string[]) => { setList(next); setAddressError(null); setSaved(false); setFeedAddress(null); };
+  const edit = (next: string[]) => { setList(next); setAddressError(null); setSaved(false); };
   const move = (i: number, by: number) => {
     const next = [...list];
     [next[i], next[i + by]] = [next[i + by], next[i]];
@@ -110,11 +109,10 @@ function ClientServerBlock() {
               Apps try these in order and use the first that responds. An address outside the local network must use https.
             </p>
             {list.length === 0 ? (
-              <p className="text-sm text-muted-foreground mb-2">
-                {feedAddress
-                  ? <>The server uses its feed address: <span className="font-mono break-all text-foreground">{feedAddress}</span></>
-                  : 'No addresses are set. The server uses its feed address.'}
-              </p>
+              <div className="mb-2 space-y-1 text-sm text-muted-foreground">
+                <p>The server uses its feed address until an address is added.</p>
+                {feedAddress && <p className="break-all font-mono text-foreground">{feedAddress}</p>}
+              </div>
             ) : (
               <ul aria-label="Addresses in order of use" className={`${tableCard} ${tableBody} mb-2`}>
                 {list.map((address, i) => (

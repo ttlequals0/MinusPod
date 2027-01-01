@@ -314,3 +314,33 @@ def test_an_unchanged_host_list_without_access_tokens_writes_no_secret(session, 
     assert _put(session, {'pokeAllowedHosts': HOSTS, 'serverName': 'Home'}).status_code == 200
     assert app.test_client().put(URL, json={'pokeAllowedHosts': HOSTS}, headers=token_headers).status_code == 200
     assert not calls and db.get_setting('client_poke_access_tokens') == raw
+
+
+def test_addresses_are_default_follows_the_stored_list(session):
+    first = session.get(URL)
+    assert_response_conforms('get', '/settings/client', first)
+    assert first.get_json()['addressesAreDefault'] is True
+    stored = _put(session, {'addresses': ['https://minuspod.example.com']})
+    assert_response_conforms('put', '/settings/client', stored)
+    assert stored.get_json()['addressesAreDefault'] is False
+    assert session.get(URL).get_json()['addressesAreDefault'] is False
+    cleared = _put(session, {'addresses': []}).get_json()
+    assert cleared['addressesAreDefault'] is True and len(cleared['addresses']) == 1
+    assert cleared['addresses'] != ['https://minuspod.example.com']
+
+
+def test_a_sent_addresses_are_default_is_ignored(session):
+    body = _put(session, {'addressesAreDefault': False}).get_json()
+    assert body['addressesAreDefault'] is True
+    stored = _put(session, {'addresses': ['https://minuspod.example.com'], 'addressesAreDefault': True}).get_json()
+    assert stored['addressesAreDefault'] is False
+
+
+def test_an_api_token_may_resend_the_default_or_an_empty_list_but_not_change_a_stored_list(session, token_headers):
+    client = app.test_client()
+    default = session.get(URL).get_json()
+    assert client.put(URL, json={'addresses': default['addresses']}, headers=token_headers).status_code == 200
+    assert client.put(URL, json={'addresses': []}, headers=token_headers).status_code == 200
+    assert _put(session, {'addresses': ['https://minuspod.example.com']}).status_code == 200
+    assert client.put(URL, json={'addresses': []}, headers=token_headers).status_code == 403
+    assert session.get(URL).get_json()['addresses'] == ['https://minuspod.example.com']

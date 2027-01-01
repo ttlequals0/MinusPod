@@ -14,11 +14,12 @@ const DEVICES = [
 ];
 const CLIENT_SETTINGS = {
   serverName: 'MinusPod',
-  addresses: ['https://minuspod.example.com', 'http://192.168.1.50:8000'],
+  addresses: ['https://minuspod.example.com'],
+  addressesAreDefault: true,
   limits: { profiles: 50, devicesPerProfile: 25, pairingCodeMinutes: 10, pairingPinAttempts: 5 },
 };
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, clientSettings: unknown = CLIENT_SETTINGS) {
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
     const p = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, '');
@@ -33,7 +34,7 @@ async function mockApi(page: Page) {
         username: 'alex-k', pin: '482916', expiresAt: Date.now() + 9 * 60_000 + 42_000,
         qrPayload: { v: 1, serverId: '0d6f2a3e-8c1b-4f5e-9a7d-2b3c4d5e6f70', addresses: CLIENT_SETTINGS.addresses, qrToken: 'q'.repeat(43) },
       };
-    } else if (p === '/settings/client') body = CLIENT_SETTINGS;
+    } else if (p === '/settings/client') body = clientSettings;
     else if (p === '/settings/whisper-models') body = { models: [] };
     else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/settings/webhooks') body = { webhooks: [] };
@@ -76,8 +77,8 @@ async function scrollTo(page: Page, target: Locator, offset = 90) {
   await page.waitForTimeout(250);
 }
 
-async function runSection(page: Page, suffix = '') {
-  await mockApi(page);
+async function runSection(page: Page, suffix = '', clientSettings: unknown = CLIENT_SETTINGS) {
+  await mockApi(page, clientSettings);
   const section = await openSection(page);
   const width = page.viewportSize()!.width;
   const alex = section.locator('li', { hasText: 'alex-k' }).first();
@@ -118,6 +119,16 @@ test('section: no sideways scroll, touch floor, screenshots', async ({ page }) =
 
 test('pairing dialog fits the viewport and meets the touch floor', async ({ page }) => {
   await runDialog(page);
+});
+
+test('stored address list meets the touch floor', async ({ page }) => {
+  const stored = { ...CLIENT_SETTINGS, addressesAreDefault: false, addresses: ['https://minuspod.example.com', 'http://192.168.1.50:8000'] };
+  const { section, width } = await runSection(page, '-stored', stored);
+  await expect(section.getByRole('list', { name: 'Addresses in order of use' })).toBeVisible();
+  await scrollTo(page, section.getByRole('heading', { name: 'Addresses' }), 70);
+  expect(await noOverflow(page)).toBe(true);
+  await expectTouchFloor(page, section);
+  await shoot(page, `server-stored-${width}`);
 });
 
 test('removal confirmation fits the viewport and meets the touch floor', async ({ page }) => {
