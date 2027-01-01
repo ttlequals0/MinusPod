@@ -841,6 +841,46 @@ curl -H "Authorization: Bearer mp_your-token-here" \
 
 Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-key responses) include `feedUrl`, the local address, and `remoteFeedUrl`, the Culvert address, which is `null` while Culvert is not active.
 
+### Client API
+
+The client path, `/api/v1/client`, is for listening apps. Phase 1 of the client API is built: profiles, device tokens, pairing, addresses, and the client port. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including listening sync, the library, playback answers, the change feed, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
+
+There are two credential types, and each side rejects the other's.
+
+- An API token (`mp_`) authenticates the admin API. The client path rejects it with 401.
+- A device token (`mpd_`) authenticates the client path. It is a profile's device credential, and the admin API rejects it.
+- A device token is required on the client path even on an instance with no password. Only `GET /api/v1/client/ping` and `POST /api/v1/client/pair/claim` require no token.
+- A device token is sent as `Authorization: Bearer mpd_...`. No CSRF header is required, and a failed attempt counts toward an IP lockout.
+
+A device pairs with a code that the profile's owner creates. The code has a 6-digit PIN and a QR token, and it expires after 10 minutes by default. A profile has one live code, and creating a code voids the previous one.
+
+- A device sends the username and the PIN, or the QR token, with `deviceId`, `deviceName`, and `appId` in `POST /api/v1/client/pair/claim`. A claim returns 201 with the device token, the device feed key, the profile, the device, the server, and the address list. The token and the feed key are returned once.
+- A device ID is 1 to 64 characters of letters, digits, period, underscore, and hyphen, and it starts with a letter or digit. A UUID is recommended. A claim with another format returns 400 before the code is examined.
+- A claim that fails returns 403 with a `code`. `pairing_failed` means an unknown username, an incorrect PIN, or an unknown QR token, and an app tells the listener to check the username and the PIN. `code_expired` means the code has expired, and `code_void` means that too many incorrect PINs or a newer code voided it, or that the device that created it was removed. For the last two, an app tells the listener to create a new code.
+- A claim that exceeds the device limit returns 409 with `limit_reached` and leaves the code live. The claim route is limited to 10 per minute per IP address.
+- A device that claims again with the same device ID replaces its previous token.
+
+Client routes:
+
+- `GET /api/v1/client/ping` - Check that an address reaches a MinusPod server. Requires no token. Returns `serverId`, `contractVersion`, and `pairingAvailable`.
+- `POST /api/v1/client/pair/claim` - Exchange a pairing code for a device token. Requires no token.
+- `GET /api/v1/client/me` - The profile and the device of the token, with the server identity and the address list.
+- `GET /api/v1/client/me/devices` - The devices and gPodder apps of the profile.
+- `DELETE /api/v1/client/me/devices/{id}` - Remove one device of the profile, which revokes its token and its feed key and voids a live pairing code that it created. A device can remove itself. With `withPaired=true`, the devices that it paired are removed too. Returns `removed` and `pairedDevices`.
+- `POST /api/v1/client/me/pairing` - Create a pairing code for the profile of the token. The new device is recorded as paired by this device.
+- `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
+
+Admin routes for the client API. They accept a session or an API token unless stated.
+
+- `GET/POST /api/v1/profiles` - List profiles, or create one with `username` and an optional `displayName`. 409 when the username is taken or the server is at its profile limit.
+- `PATCH/DELETE /api/v1/profiles/{profileId}` - Rename a profile, or delete it with its devices and listening data. The last profile cannot be deleted.
+- `GET/DELETE /api/v1/profiles/{profileId}/devices` - List a profile's devices, or remove every device and gPodder app of the profile.
+- `DELETE /api/v1/profiles/{profileId}/devices/{deviceId}` - Remove one device, with the same `withPaired` option and response as the client route.
+- `POST /api/v1/profiles/{profileId}/pairing` - Create a pairing code for any profile. Requires a browser session, and an API token receives 403.
+- `GET/PUT /api/v1/settings/client` - The server name, the address list, the limits, the poke allowlist, and related settings. A change applies without a restart. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either receives 403. An access token for a private ntfy server is stored encrypted and is never returned.
+
+The address list is ordered, and a client uses the first address that responds. An address outside the loopback and private ranges must use `https`, and the server rejects one that does not. The server ID in the ping is a consistency check and is not authentication. With a client port, the default address uses the client port only if the feed address has an explicit port equal to the main port. See [Security and storage](security-and-storage.md#client-port) for what each port serves.
+
 ### Public feed-domain routes
 
 A handful of routes live on the feed domain itself, outside `/api/v1`, and are not part of the OpenAPI spec. They are the served RSS feed at `/{slug}`, episode audio at `/episodes/{slug}/{episodeId}.mp3`, transcripts and chapters (`.vtt`, `/chapters.json`), feed cover art at `/{slug}/cover-minuspod.jpg`, and:

@@ -93,6 +93,22 @@ Point the tunnel to `http://minuspod:8010`. The tunnel service reaches it over t
 - Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point to the feed host.
 - What remains required: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port require the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example remains optional. Keep a password set, because the main port is still reachable on your LAN.
 
+### Client port
+
+Set `MINUSPOD_CLIENT_PORT` to make MinusPod listen on a third TCP port for listening apps. It is off when unset. See [API and webhooks](api-and-webhooks.md#client-api) for the client path.
+
+| Port | Serves |
+|---|---|
+| Main (`MINUSPOD_PORT`) | Everything |
+| Feed-only (`MINUSPOD_FEED_PORT`) | GET and HEAD of the feed routes |
+| Client (`MINUSPOD_CLIENT_PORT`) | The feed routes, plus the client path (`/api/v1/client`) |
+
+- Neither extra port serves the admin API or the web UI. Everything else on them returns an empty 404.
+- The client port must differ from the main port and the feed-only port. With `GUNICORN_BIND` set, list an address on it there, as for the feed-only port.
+- The client path is not served via Culvert, and a Culvert address is never in a client's address list.
+- A device token is required on the client path, even on an instance with no password. Device tokens are stored hashed (SHA-256), and the plaintext is returned once.
+- An address in the client address list outside the loopback and private ranges must use `https`. The server rejects one that does not.
+
 ### Culvert (feed relay)
 
 Culvert (Beta) is a third way to give podcast apps a public feed address, alongside the [Cloudflare tunnel](#cloudflare-tunnel) and the [feed-only port](#feed-only-port). MinusPod connects out to a relay, so no port is opened and no tunnel or proxy is required. It starts disabled (Default: off). The full guide is [Culvert](culvert.md).
