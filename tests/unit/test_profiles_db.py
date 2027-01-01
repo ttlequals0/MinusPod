@@ -22,6 +22,19 @@ def test_fresh_database_has_exactly_one_owner_profile(db):
     assert [(p['username'], p['display_name'], p['device_count']) for p in profiles] == [('owner', 'Owner', 0)]
 
 
+def test_an_empty_profiles_table_gets_the_owner_even_with_the_gate_present(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    first = Database(data_dir=str(tmp_path))
+    conn = first.get_connection()
+    conn.execute("DELETE FROM profiles")
+    conn.commit()
+    assert conn.execute("SELECT 1 FROM schema_migrations WHERE name = 'first_profile_v1'").fetchone()
+    Database._instance = None  # type: ignore[attr-defined]
+    again = Database(data_dir=str(tmp_path))
+    assert [p['username'] for p in again.list_profiles()] == ['owner']
+    Database._instance = None  # type: ignore[attr-defined]
+
+
 def test_migration_on_an_existing_database_is_one_shot(tmp_path):
     Database._instance = None  # type: ignore[attr-defined]
     first = Database(data_dir=str(tmp_path))

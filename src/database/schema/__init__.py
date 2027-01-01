@@ -3345,10 +3345,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             logger.error(f"Setup-completed migration failed, retrying on the next start: {e}")
 
     def _run_first_profile(self, conn, gate='first_profile_v1'):
-        """One-shot: create the owner profile when there are none; never raises."""
+        """Create the owner profile whenever there are none, gate or not (a demo export carries the gate and no rows); never raises."""
         try:
-            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
-                return
             if conn.execute("SELECT 1 FROM profiles LIMIT 1").fetchone() is None:
                 conn.execute(
                     "INSERT INTO profiles (username, display_name, created_at) VALUES ('owner', 'Owner', ?)",

@@ -40,6 +40,7 @@ class PairingCodeMixin:
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (profile_id, salt, _digest(salt, pin), _digest(qr_token), created_by_device_id,
                  created_at, expires_at))
+        self.purge_finished_pairing_codes()
         return {'pin': pin, 'qr_token': qr_token, 'expires_at': expires_at}
 
     def claim_pairing_code(self, *, username: str | None = None, pin: str | None = None,

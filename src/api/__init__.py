@@ -16,7 +16,7 @@ from config import normalize_model_key, LOCAL_UPLOAD_MAX_MB_DEFAULT
 from api.auth_state import (
     APP_PAIRING_ENDPOINTS, AUTH_HOOK_EXEMPT_ENDPOINTS, BEARER_LOCKED, SESSION_ONLY_ENDPOINTS,
     SETUP_NONE, SETUP_UNAVAILABLE,
-    active_lockout, bearer_lockout_key, note_missing_auth, password_is_set, record_attempt,
+    active_lockout, bearer_lockout_key, device_token_presented, note_missing_auth, password_is_set, record_attempt,
     resolve_auth, setup_decision, setup_lockout_key,
 )
 from api.csrf import validate as csrf_validate
@@ -177,6 +177,9 @@ def check_auth():
 
     if _is_public_artwork_request(path, request.method):
         return None
+
+    if device_token_presented():
+        return error_response('Device tokens are not valid on this API', 401)
 
     state = resolve_auth()
     if state is None:
