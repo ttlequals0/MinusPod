@@ -1785,7 +1785,7 @@ components:
         qrToken: { type: string, minLength: 43, maxLength: 43 }
     AddressList:
       type: array
-      description: In order of preference. A client uses the first address that responds to ping with the same serverId.
+      description: In order of preference. A client uses the first address that responds to ping with the same serverId. The serverId is a consistency check and is not authentication, so an address outside the loopback and private ranges must use https, and the server rejects one that does not.
       items: { type: string, format: uri, example: 'https://minuspod.example.net:8020' }
     ServerIdentity:
       type: object
