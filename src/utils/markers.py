@@ -1419,6 +1419,24 @@ def displayed_span(marker: dict) -> tuple[float, float] | None:
     return (start, end) if usable_span(start, end) else None
 
 
+def pattern_matched_span(marker: dict) -> tuple[float, float]:
+    """The span the marker's pattern matched: its text span, else its fingerprint match, else the marker span."""
+    for lo_key, hi_key in (('text_start', 'text_end'),
+                           ('fingerprint_match_start', 'fingerprint_match_end'),
+                           ('start', 'end')):
+        lo, hi = finite_number(marker.get(lo_key)), finite_number(marker.get(hi_key))
+        if lo is not None and hi is not None:
+            return lo, hi
+    return 0.0, 0.0
+
+
+def covers_most_of_match(marker: dict, start: float, end: float) -> bool:
+    """Whether [start, end] covers more than half of the span the marker's pattern matched."""
+    lo, hi = pattern_matched_span(marker)
+    length = hi - lo
+    return length > 0 and max(0.0, min(end, hi) - max(start, lo)) / length > 0.5
+
+
 def is_rejected_marker(marker: dict, episode_status) -> bool:
     """Whether the episode page files the marker under rejected: REJECT or never cut, and neither held nor kept."""
     if is_pending_review(marker) or is_keep_like(marker.get('action_applied')):
