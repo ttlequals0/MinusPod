@@ -131,7 +131,6 @@ function RequestHeadersField({ names, onChange }: RequestHeadersFieldProps) {
                 value={name}
                 disabled={busy !== null}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="X-Custom-Header"
                 autoComplete="off"
                 spellCheck={false}
                 className={`${inputBase} w-full font-mono`}

@@ -57,6 +57,9 @@ import { sectionVisible, useCollapsibleOpen } from '../components/CollapsibleSec
 import { DemoDisabled } from '../components/DemoDisabled';
 
 const FAILOVER_STORAGE_KEY = 'settings-section-failover';
+// Fields saved with a failover key or its headers so the secret and its destination never split.
+const FAILOVER_LLM_DESTINATION: Array<keyof UpdateSettingsPayload> = ['failoverLlmProvider', 'failoverLlmBaseUrl'];
+const FAILOVER_WHISPER_DESTINATION: Array<keyof UpdateSettingsPayload> = ['failoverWhisperApiBaseUrl'];
 import StageTunablesSection from './settings/StageTunablesSection';
 import SystemOneTunablesSection from './settings/SystemOneTunablesSection';
 import { effectiveReviewModels, effectiveStageModel, hasAllSystemOneProfiles, isSystemOneRoute, systemOneRouteLabel } from './settings/systemoneWarnings';
@@ -484,13 +487,15 @@ function Settings() {
 
   useEffect(() => { reloadProviders(); }, []);
 
+  // Base URL to co-persist with a key or header save (#234). Skip if empty so a pre-hydration save doesn't clear it (#235).
+  const providerDestination = (provider: ProviderName): { baseUrl?: string } => {
+    const baseUrl = provider === 'openai' ? openaiBaseUrl
+      : provider === 'systemone-compatible' ? systemoneBaseUrl
+        : provider === 'whisper' ? whisperApiConfig.baseUrl : '';
+    return baseUrl ? { baseUrl } : {};
+  };
   const handleProviderKeySave = async (provider: ProviderName, apiKey: string) => {
-    // Co-persist base URL with the key (#234). Skip if empty so a pre-hydration save doesn't clear it (#235).
-    const body: { apiKey: string; baseUrl?: string } = { apiKey };
-    if (provider === 'openai' && openaiBaseUrl) body.baseUrl = openaiBaseUrl;
-    if (provider === 'systemone-compatible' && systemoneBaseUrl) body.baseUrl = systemoneBaseUrl;
-    else if (provider === 'whisper' && whisperApiConfig.baseUrl) body.baseUrl = whisperApiConfig.baseUrl;
-    await updateProvider(provider, body);
+    await updateProvider(provider, { apiKey, ...providerDestination(provider) });
     await reloadProviders();
     // A new key can lift a rate-limit hold server-side; refetch so the
     // paused banner does not sit there stale for the 30s staleTime.
@@ -503,25 +508,21 @@ function Settings() {
   };
   const handleProviderKeyTest = (provider: ProviderName) => testProvider(provider);
   const handleProviderHeadersChange = async (provider: ProviderName, headers: Record<string, string | null>) => {
-    await updateProvider(provider, { headers });
+    await updateProvider(provider, { headers, ...providerDestination(provider) });
     await reloadProviders();
   };
 
   // The secondary slot's key has no dedicated /settings/providers/secondary
   // REST surface (unlike the primary keys): it saves/clears through the
   // main settings PUT and its only test is the end-to-end connection probe.
+  // The slot's type and base URL go with a key or header save (#234) so the secret and its destination never split.
+  // The base URL is sent only once touched, so a deliberate clear ('') commits but a pre-hydration '' does not (#235).
+  const secondaryDestination = (): { secondaryProvider?: LlmProvider; secondaryProviderBaseUrl?: string } => ({
+    ...(secondaryProvider ? { secondaryProvider } : {}),
+    ...(secondaryBaseUrlDirty ? { secondaryProviderBaseUrl } : {}),
+  });
   const handleSecondaryProviderKeySave = async (apiKey: string) => {
-    // Co-persist the slot's type and base URL with the key (#234) so the connection probe tests the right
-    // destination. The base URL is sent only once touched, so a deliberate clear ('') commits but a
-    // pre-hydration '' does not (#235).
-    const body: {
-      secondaryProviderApiKey: string;
-      secondaryProvider?: LlmProvider;
-      secondaryProviderBaseUrl?: string;
-    } = { secondaryProviderApiKey: apiKey };
-    if (secondaryProvider) body.secondaryProvider = secondaryProvider;
-    if (secondaryBaseUrlDirty) body.secondaryProviderBaseUrl = secondaryProviderBaseUrl;
-    await updateSettings(body);
+    await updateSettings({ secondaryProviderApiKey: apiKey, ...secondaryDestination() });
     setSecondaryBaseUrlDirty(false);
     await reloadSettingsAfterSecondaryKeyChange();
   };
@@ -530,7 +531,9 @@ function Settings() {
     await reloadSettingsAfterSecondaryKeyChange();
   };
   const handleSecondaryProviderHeadersChange = async (headers: Record<string, string | null>) => {
-    await updateSettings({ secondaryProviderHeaders: headers });
+    await updateSettings({ secondaryProviderHeaders: headers, ...secondaryDestination() });
+    setSecondaryBaseUrlDirty(false);
+    void reloadSettingsAfterSecondaryKeyChange();
     await queryClient.invalidateQueries({ queryKey: ['settings'] });
   };
   const reloadSettingsAfterSecondaryKeyChange = () => {
@@ -1824,19 +1827,19 @@ function Settings() {
         llm={{ ...failoverLlm, apiKeyConfigured: settings?.failoverLlmApiKeyConfigured ?? false, headerNames: settings?.failoverLlmHeaderNames ?? [] }}
         onLlmChange={(patch) => setFailoverLlm((prev) => ({ ...prev, ...patch }))}
         onLlmApiKeySave={(apiKey) => saveFailoverKey(
-          { failoverLlmApiKey: apiKey }, ['failoverLlmProvider', 'failoverLlmBaseUrl'],
+          { failoverLlmApiKey: apiKey }, FAILOVER_LLM_DESTINATION,
         )}
         onLlmApiKeyClear={() => saveFailoverKey({ failoverLlmApiKey: '' })}
-        onLlmHeadersChange={(headers) => saveFailoverKey({ failoverLlmHeaders: headers })}
+        onLlmHeadersChange={(headers) => saveFailoverKey({ failoverLlmHeaders: headers }, FAILOVER_LLM_DESTINATION)}
         failoverCatalog={failoverCatalog}
         whisper={{ ...failoverWhisper, apiKeyConfigured: settings?.failoverWhisperApiKeyConfigured ?? false, headerNames: settings?.failoverWhisperHeaderNames ?? [] }}
         activeWhisperMaxAttempts={whisperMaxAttempts}
         onWhisperChange={(patch) => setFailoverWhisper((prev) => ({ ...prev, ...patch }))}
         onWhisperApiKeySave={(apiKey) => saveFailoverKey(
-          { failoverWhisperApiKey: apiKey }, ['failoverWhisperApiBaseUrl'],
+          { failoverWhisperApiKey: apiKey }, FAILOVER_WHISPER_DESTINATION,
         )}
         onWhisperApiKeyClear={() => saveFailoverKey({ failoverWhisperApiKey: '' })}
-        onWhisperHeadersChange={(headers) => saveFailoverKey({ failoverWhisperHeaders: headers })}
+        onWhisperHeadersChange={(headers) => saveFailoverKey({ failoverWhisperHeaders: headers }, FAILOVER_WHISPER_DESTINATION)}
         skipFlacCompression={skipFlacCompression}
         cryptoReady={providersState?.cryptoReady ?? false}
         availability={whisperBackendAvailability}
