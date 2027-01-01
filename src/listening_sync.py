@@ -4,6 +4,8 @@ import math
 import re
 from functools import partial
 
+from database.client_settings import CLIENT_LIMITS
+
 MAX_ITEMS = 500
 PAGE_SIZE = 500
 MAX_DEVICE_ID_CHARS = 64
@@ -13,9 +15,6 @@ MAX_VALUE_BYTES = 512 * 1024
 PAGE_VALUE_BYTES = 1024 * 1024
 MAX_VALUE_DEPTH = 64
 MAX_ITEM_ROWS = 50_000
-MAX_ITEM_TOTAL_ROWS = 200_000
-MAX_ITEM_BYTES = 64 * 1024 * 1024
-MAX_STATISTICS_ROWS = 1_000_000
 MAX_COUNTER = 2 ** 53
 MAX_SQLITE_INT = (1 << 63) - 1
 STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
@@ -51,6 +50,12 @@ def _time(value, what: str) -> int:
     if not _is_int(value) or not 0 <= value <= MAX_SQLITE_INT:
         raise ValueError(f'{what} must be a whole number of milliseconds from 0 to {MAX_SQLITE_INT}')
     return value
+
+
+def _limit(db, name: str) -> int:
+    """A per-profile storage limit from the client settings."""
+    key, default, *_ = CLIENT_LIMITS[name]
+    return db.get_setting_int(key, default)
 
 
 def validate_device_id(value) -> str:
@@ -230,31 +235,32 @@ def correct_time(changed_at: int, offset: int, now_ms: int) -> int:
     return max(0, min(changed_at + offset, now_ms))
 
 
-def fit_items(db, conn, rows: list[dict]) -> tuple[list[dict], list[int]]:
-    """Check the writes that rows would make against the item quotas.
+def fit_items(db, conn, rows: list[dict], *, profile_id: int) -> tuple[list[dict], list[int]]:
+    """Check the writes that rows would make against the profile's item quotas.
 
     Returns the rows to write and the indexes of those refused. Rows that lose to a stored or newer row write
     nothing and count for nothing. A write that adds no key and no bytes always fits.
     """
     if not rows:
         return [], []
-    held_rows, held_bytes, held_total = db.listening_item_totals(conn)
+    held_rows, held_bytes, held_total = db.listening_item_totals(conn, profile_id=profile_id)
+    max_bytes, max_total = _limit(db, 'itemBytesPerProfile'), _limit(db, 'itemsPerProfile')
     position = {id(row): index for index, row in enumerate(rows)}
     steps = []
-    for row, old in db.listening_plan_items(conn, rows):
+    for row, old in db.listening_plan_items(conn, rows, profile_id=profile_id):
         new = None if row['value'] is None else len(row['value'].encode())
         was = None if old is None else old[2]
         steps.append((row, (new is not None) - (was is not None), (new or 0) - (was or 0), old is None))
     after = (held_rows + sum(s[1] for s in steps), held_bytes + sum(s[2] for s in steps),
              held_total + sum(s[3] for s in steps))
     if not any(now > limit and now > before for now, limit, before in zip(
-            after, (MAX_ITEM_ROWS, MAX_ITEM_BYTES, MAX_ITEM_TOTAL_ROWS), (held_rows, held_bytes, held_total), strict=True)):
+            after, (MAX_ITEM_ROWS, max_bytes, max_total), (held_rows, held_bytes, held_total), strict=True)):
         return [step[0] for step in steps], []
     fit, rejected = [], []
     rows_now, bytes_now, total_now = held_rows, held_bytes, held_total
     for row, more_rows, more_bytes, new_key in sorted(steps, key=lambda s: not (s[1] < 0 or s[2] < 0)):  # entries that free space go first
-        if ((more_rows > 0 and rows_now + more_rows > MAX_ITEM_ROWS) or (more_bytes > 0 and bytes_now + more_bytes > MAX_ITEM_BYTES)
-                or (new_key and total_now + 1 > MAX_ITEM_TOTAL_ROWS)):
+        if ((more_rows > 0 and rows_now + more_rows > MAX_ITEM_ROWS) or (more_bytes > 0 and bytes_now + more_bytes > max_bytes)
+                or (new_key and total_now + 1 > max_total)):
             rejected.append(position[id(row)])
             continue
         rows_now, bytes_now, total_now = rows_now + more_rows, bytes_now + more_bytes, total_now + new_key
@@ -262,17 +268,19 @@ def fit_items(db, conn, rows: list[dict]) -> tuple[list[dict], list[int]]:
     return fit, sorted(rejected)
 
 
-def fit_statistics(db, conn, days: list[dict]) -> tuple[list[dict], list[int]]:
+def fit_statistics(db, conn, days: list[dict], *, profile_id: int) -> tuple[list[dict], list[int]]:
     """Split days into those that fit the statistics quota and the indexes of those that do not; updates always fit."""
     if not days:
         return [], []
-    rows = db.listening_statistics_count(conn)
-    known = db.listening_stored_statistics(conn, list(dict.fromkeys((d['deviceId'], d['day'], d['slug']) for d in days)))
+    rows = db.listening_statistics_count(conn, profile_id=profile_id)
+    limit = _limit(db, 'statisticsRowsPerProfile')
+    known = db.listening_stored_statistics(
+        conn, list(dict.fromkeys((d['deviceId'], d['day'], d['slug']) for d in days)), profile_id=profile_id)
     fit, rejected = [], []
     for index, day in enumerate(days):
         key = (day['deviceId'], day['day'], day['slug'])
         if key not in known:
-            if rows >= MAX_STATISTICS_ROWS:
+            if rows >= limit:
                 rejected.append(index)
                 continue
             rows += 1
@@ -281,7 +289,7 @@ def fit_statistics(db, conn, days: list[dict]) -> tuple[list[dict], list[int]]:
     return fit, rejected
 
 
-def sync(db, req: dict, now_ms: int) -> dict:
+def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
     """Apply one device's changes in a single transaction and return what it has not seen yet."""
     offset = now_ms - req['clientTime']
     device_id = req['deviceId']
@@ -293,49 +301,49 @@ def sync(db, req: dict, now_ms: int) -> dict:
         skipped.append({'slug': item['slug'], 'episodeId': item['episodeId'], 'reason': reason})
 
     with db.transaction(immediate=True) as conn:
-        library_id = db.listening_library_id(conn)
+        library_id = db.listening_library_id(conn, profile_id)
         floor = db.listening_seq(conn)
         stats, shared = req['statistics'], req['items']
-        if stats is not None and fit_statistics(db, conn, stats['days'])[1]:
+        if stats is not None and fit_statistics(db, conn, stats['days'], profile_id=profile_id)[1]:
             raise QuotaError('The statistics store is full')
         shared_fit: list[dict] = []
         if shared is not None:
             shared_rows = [{**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id}
                            for entry in shared['items']]
-            shared_fit, shared_rejected = fit_items(db, conn, shared_rows)
+            shared_fit, shared_rejected = fit_items(db, conn, shared_rows, profile_id=profile_id)
             if shared_rejected:
                 raise QuotaError('The shared item store is full')
         rows = [progress_row(item, podcast_id, device_id=device_id, changed_at=corrected(item['changedAt']),
                              processed_version=current if item['processedVersion'] is None else item['processedVersion'])
                 for item, podcast_id, current in resolve_items(db, conn, req['progress'], skip)]
-        db.listening_apply_many(conn, rows)
+        db.listening_apply_many(conn, rows, profile_id=profile_id)
         if req['upNext'] is not None:
             entries = up_next_entries(db, conn, req['upNext']['items'], skip)
             if entries or not req['upNext']['items']:  # nothing resolved: keep the stored list
-                db.listening_replace_up_next(conn, entries, device_id=device_id,
+                db.listening_replace_up_next(conn, entries, device_id=device_id, profile_id=profile_id,
                                              changed_at=corrected(req['upNext']['changedAt']))
         if stats is not None:
-            db.listening_apply_statistics(conn, stats['days'])
+            db.listening_apply_statistics(conn, stats['days'], profile_id=profile_id)
         if shared is not None:
-            db.listening_apply_items(conn, shared_fit, planned=True)
+            db.listening_apply_items(conn, shared_fit, planned=True, profile_id=profile_id)
         top = db.listening_seq(conn)
         since = req['since'] if req['since'] <= top else 0
         if not req['pull']:
             return {'cursor': since, 'serverTime': now_ms, 'skipped': skipped, 'libraryId': library_id}
-        entries, last_seq, has_more = db.listening_changes(conn, since, device_id, floor, PAGE_SIZE)
+        entries, last_seq, has_more = db.listening_changes(conn, since, device_id, floor, PAGE_SIZE, profile_id=profile_id)
         cursor = last_seq if has_more else top
-        state = db.listening_up_next_state(conn)
+        state = db.listening_up_next_state(conn, profile_id=profile_id)
         response = {'cursor': cursor, 'serverTime': now_ms, 'hasMore': has_more, 'skipped': skipped,
                     'progress': entries}
         own_write = state['deviceId'] == device_id and state['seq'] > floor
         if since < state['seq'] <= cursor and not own_write:
             response['upNext'] = {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
-                                  'items': db.listening_up_next_items(conn)}
+                                  'items': db.listening_up_next_items(conn, profile_id=profile_id)}
         response['libraryId'] = library_id
         if stats is not None:
             response['statistics'] = db.listening_statistics_page(
-                conn, stats['cursor'], device_id, floor, PAGE_SIZE)
+                conn, stats['cursor'], device_id, floor, PAGE_SIZE, profile_id=profile_id)
         if shared is not None:
             response['items'] = db.listening_items_page(
-                conn, shared['cursor'], device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES)
+                conn, shared['cursor'], device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES, profile_id=profile_id)
     return response

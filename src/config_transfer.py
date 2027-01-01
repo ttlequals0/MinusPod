@@ -493,12 +493,13 @@ def export_config(db, app_version):
     }
     selected = [feed['slug'] for feed in feeds]
     with db.transaction(immediate=False) as conn:
-        step, base_listening = _first_listening_step(db, conn, document, selected)
+        profile_id = db.first_profile_id(conn)
+        step, base_listening = _first_listening_step(db, conn, document, selected, profile_id)
         steps = LISTENING_OMISSIONS[step:]
         for omit in steps:
             listening = db.listening_export(
                 items='items' not in omit, statistics='statistics' not in omit,
-                conn=conn, base=base_listening)
+                conn=conn, base=base_listening, profile_id=profile_id)
             if omit:
                 listening['omitted'] = list(omit)
                 listening.pop('libraryId', None)  # the importing server keeps its own id, so apps send their data again
@@ -514,15 +515,15 @@ def export_config(db, app_version):
     return document
 
 
-def _first_listening_step(db, conn, document, selected):
+def _first_listening_step(db, conn, document, selected, profile_id):
     """Index into LISTENING_OMISSIONS of the first attempt whose estimated size fits, plus base listening data."""
     base = dict(document)
-    section = db.listening_export(items=False, statistics=False, conn=conn)
+    section = db.listening_export(items=False, statistics=False, conn=conn, profile_id=profile_id)
     if section['progress'] or section.get('upNext', {}).get('items'):
         base['listening'] = section
-    _, item_bytes, item_rows = db.listening_item_totals(conn)
+    _, item_bytes, item_rows = db.listening_item_totals(conn, profile_id=profile_id)
     items = item_bytes + item_rows * LISTENING_ITEM_ROW_BYTES
-    statistics = db.listening_statistics_count(conn) * LISTENING_STATISTICS_ROW_BYTES
+    statistics = db.listening_statistics_count(conn, profile_id=profile_id) * LISTENING_STATISTICS_ROW_BYTES
     size = _envelope_size(base, 'everything', selected)
     if size + items + statistics <= MAX_CONFIG_REQUEST_BYTES:
         return 0, section
@@ -748,7 +749,7 @@ def _validate_listening_list(section, key, skipped, check, *, include_device_id=
     return kept
 
 
-def _resolve_listening(db, conn, listening):
+def _resolve_listening(db, conn, listening, profile_id):
     """Return the progress rows and Up next entries the destination has, and labels for what it lacks."""
     skipped = []
     progress_indexed = listening['progress']
@@ -765,10 +766,12 @@ def _resolve_listening(db, conn, listening):
         db, conn, up_next['items'],
         lambda index, _item, _reason: skipped.append(f'listening.upNext.items[{index}]'))
     stats_indexed = listening['statistics']
-    days, days_rejected = listening_sync.fit_statistics(db, conn, [entry for _, entry in stats_indexed])
+    days, days_rejected = listening_sync.fit_statistics(
+        db, conn, [entry for _, entry in stats_indexed], profile_id=profile_id)
     items_indexed = listening['items']
     items, items_rejected = listening_sync.fit_items(
-        db, conn, [{**entry, 'changedAt': clamp(entry['changedAt'])} for _, entry in items_indexed])
+        db, conn, [{**entry, 'changedAt': clamp(entry['changedAt'])} for _, entry in items_indexed],
+        profile_id=profile_id)
     skipped += ([f'listening.statistics[{stats_indexed[i][0]}]' for i in days_rejected]
                 + [f'listening.items[{items_indexed[i][0]}]' for i in items_rejected])
     up_next_at = None if up_next is None else clamp(up_next['changedAt'])
@@ -776,15 +779,17 @@ def _resolve_listening(db, conn, listening):
 
 
 def _apply_listening(db, conn, listening):
-    rows, entries, _, days, items, up_next_at = _resolve_listening(db, conn, listening)
-    db.listening_apply_many(conn, rows)
-    db.listening_apply_statistics(conn, days)
-    db.listening_apply_items(conn, items, planned=True)
+    profile_id = db.first_profile_id(conn)
+    rows, entries, _, days, items, up_next_at = _resolve_listening(db, conn, listening, profile_id)
+    db.listening_apply_many(conn, rows, profile_id=profile_id)
+    db.listening_apply_statistics(conn, days, profile_id=profile_id)
+    db.listening_apply_items(conn, items, planned=True, profile_id=profile_id)
     if listening['libraryId'] and not listening['omitted']:
-        db.listening_set_library_id(conn, listening['libraryId'])
+        db.listening_set_library_id(conn, listening['libraryId'], profile_id=profile_id)
     if entries is not None and (entries or not listening['upNext']['items']):
         up_next = listening['upNext']
-        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next_at)
+        db.listening_replace_up_next(conn, entries, device_id=up_next['deviceId'], changed_at=up_next_at,
+                                     profile_id=profile_id)
 
 
 def _translate_retired_settings(settings):
@@ -1481,7 +1486,8 @@ def build_preview(db, document, scope, selected_feeds=None, *, _include_listenin
     skipped = plan['unknown']
     if scope == 'everything':
         if _include_listening_skips:
-            skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'])[2]
+            skipped = skipped + _resolve_listening(db, db.get_connection(), plan['listening'],
+                                                        db.first_profile_id())[2]
         warnings.extend(_omitted_warnings(plan['listening']))
     token_input = {
         'document': document,

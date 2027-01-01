@@ -16,8 +16,9 @@ def sync_listening():
         return error_response('Request body is nested too deeply', 400)
     except ValueError as exc:
         return error_response(str(exc), 400)
+    db = get_database()
     try:
-        return json_response(listening_sync.sync(get_database(), req, now_ms()))
+        return json_response(listening_sync.sync(db, req, now_ms(), profile_id=db.first_profile_id()))
     except listening_sync.QuotaError as exc:
         return error_response(str(exc), 413)
 
@@ -25,7 +26,8 @@ def sync_listening():
 @api.route('/feeds/<slug>/episodes/<episode_id>/listening', methods=['GET'])
 @log_request
 def get_episode_listening(slug, episode_id):
-    entry = get_database().get_listening_progress(slug, episode_id)
+    db = get_database()
+    entry = db.get_listening_progress(slug, episode_id, profile_id=db.first_profile_id())
     if entry is None:
         return error_response('No listening progress stored for this episode', 404)
     return json_response(entry)
@@ -34,7 +36,8 @@ def get_episode_listening(slug, episode_id):
 @api.route('/listening/up-next', methods=['GET'])
 @log_request
 def get_listening_up_next():
-    return json_response(get_database().get_listening_up_next())
+    db = get_database()
+    return json_response(db.get_listening_up_next(profile_id=db.first_profile_id()))
 
 
 @api.route('/listening', methods=['DELETE'])
@@ -48,4 +51,4 @@ def clear_listening():
             return error_response('slug must not be empty', 400)
         if not db.get_podcast_by_slug(slug):
             return error_response('Feed not found', 404)
-    return json_response({'cleared': db.listening_clear(now_ms(), slug)})
+    return json_response({'cleared': db.listening_clear(now_ms(), slug, profile_id=db.first_profile_id())})

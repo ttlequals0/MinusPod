@@ -49,7 +49,7 @@ def seeded_rows():
         listening_sync.sync(db, listening_sync.validate_request({
             'deviceId': 'conformance', 'clientTime': 1, 'progress': [{
                 'slug': SLUG, 'episodeId': EPISODE_ID, 'positionSeconds': 5.0, 'played': False, 'changedAt': 1}],
-            'upNext': {'changedAt': 1, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}), 1)
+            'upNext': {'changedAt': 1, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}), 1, profile_id=1)
         _SEEDED['pattern_id'] = db.create_ad_pattern(
             scope='podcast', podcast_id=SLUG, text_template='Acme read for the conformance test ' * 3)
         db.create_audio_fingerprint(_SEEDED['pattern_id'], b'AQAA', 6.0, source_podcast_slug=SLUG,
@@ -501,7 +501,7 @@ def test_delete_listening_matches_spec(seeded):
         listening_sync.sync(db, listening_sync.validate_request({
             'deviceId': 'conformance', 'clientTime': 1, 'progress': [{
                 'slug': 'conformance-listening', 'episodeId': EPISODE_ID, 'positionSeconds': 5.0,
-                'played': False, 'changedAt': 1}]}), 1)
+                'played': False, 'changedAt': 1}]}), 1, profile_id=1)
         assert_response_conforms('delete', '/listening', client.delete(
             '/api/v1/listening?slug=conformance-listening', headers=headers))
         assert_response_conforms('delete', '/listening', client.delete(

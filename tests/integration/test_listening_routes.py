@@ -32,12 +32,14 @@ def db():
         d.upsert_episode(SLUG, EPISODE, title='First episode')
     app.config['TESTING'] = True
     limiter.enabled = False
-    d.listening_clear(NOW)
+    d.listening_clear(NOW, profile_id=1)
     conn.execute('DELETE FROM listening_progress')
     conn.commit()
     yield d
     conn.execute('DELETE FROM listening_statistics')
     conn.execute('DELETE FROM listening_items')
+    conn.execute("DELETE FROM settings WHERE key IN ('client_items_per_profile', "
+                 "'client_item_bytes_per_profile', 'client_statistics_rows_per_profile')")
     conn.commit()
     limiter.enabled = True
     d.set_setting('app_password', '')
@@ -313,7 +315,7 @@ def test_a_full_item_store_is_413_with_nothing_applied_and_deleting_still_works(
 
 def test_a_full_statistics_store_is_413(session, db, monkeypatch):
     client, csrf = session
-    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
+    db.set_setting('client_statistics_rows_per_profile', '1')
     ok = client.post('/api/v1/listening/sync', json=body(progress=[], statistics={'days': [stat_day(listened=1)]}),
                      headers=csrf)
     assert ok.status_code == 200
@@ -324,7 +326,7 @@ def test_a_full_statistics_store_is_413(session, db, monkeypatch):
 
 def test_the_quota_413_names_the_store_and_is_not_the_body_size_error(session, db, monkeypatch):
     client, csrf = session
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_TOTAL_ROWS', 1)
+    db.set_setting('client_items_per_profile', '1')
     assert post_raw(client, csrf, item_entry('1', ident='a')).status_code == 200
     full = post_raw(client, csrf, item_entry('1', ident='b'))
     assert full.status_code == 413
