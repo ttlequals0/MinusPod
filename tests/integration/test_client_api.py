@@ -14,6 +14,7 @@ from api import limiter
 from client_api.auth import EXEMPT_ENDPOINTS
 from client_api.contract import CONTRACT_VERSION
 from database.auth_lockout import LOCKOUT_THRESHOLD
+from database.device_tokens import DeviceTokenError
 from main_app import app
 
 PW = 'correct-password-123456'
@@ -299,6 +300,54 @@ def test_a_full_profile_gets_409_limit_reached(db, owner, anon):
     resp = _claim(anon, code, deviceId='phone-2')
     assert resp.status_code == 409 and resp.get_json()['code'] == 'limit_reached'
     assert _claim(anon, db.create_pairing_code(owner['id']), deviceId='phone-1').status_code == 201
+
+
+def test_a_claim_refused_for_the_device_limit_keeps_the_code_live(db, owner, anon):
+    db.set_setting('client_max_devices_per_profile', '1', is_default=False)
+    _pair(db, anon, owner['id'], 'phone-1')
+    code = db.create_pairing_code(owner['id'])
+    assert _claim(anon, code, deviceId='phone-2').status_code == 409
+    row = db.get_connection().execute("SELECT used_at, voided_at, failed_attempts FROM pairing_codes "
+                                      "ORDER BY id DESC LIMIT 1").fetchone()
+    assert tuple(row) == (None, None, 0)
+    db.set_setting('client_max_devices_per_profile', '2', is_default=False)
+    assert _claim(anon, code, deviceId='phone-2').status_code == 201
+
+
+def test_the_app_version_is_stored_at_claim_and_returned(db, owner, anon):
+    code = db.create_pairing_code(owner['id'])
+    resp = _claim(anon, code, appVersion='1.4.2')
+    assert resp.status_code == 201 and resp.get_json()['device']['appVersion'] == '1.4.2'
+    token = resp.get_json()['deviceToken']
+    assert anon.get(f'{BASE}/me', headers=_bearer(token)).get_json()['device']['appVersion'] == '1.4.2'
+    assert db.list_devices(owner['id'])[0]['app_version'] == '1.4.2'
+    other = _claim(anon, db.create_pairing_code(owner['id']), deviceId='phone-2')
+    assert other.get_json()['device']['appVersion'] is None
+
+
+def test_a_code_whose_creating_device_was_removed_is_void(db, owner, anon):
+    token = _pair(db, anon, owner['id'], 'phone-1')
+    code = anon.post(f'{BASE}/me/pairing', headers=_bearer(token)).get_json()
+    db.revoke_all_devices(owner['id'])
+    db.get_connection().execute("UPDATE pairing_codes SET voided_at = NULL")
+    db.get_connection().commit()
+    resp = anon.post(f'{BASE}/pair/claim', json={
+        'qrToken': code['qrPayload']['qrToken'], 'deviceId': 'x1', 'deviceName': 'X', 'appId': 'app.example'})
+    assert resp.status_code == 403 and resp.get_json()['code'] == 'code_void'
+    assert db.list_devices(owner['id']) == []
+
+
+def test_a_web_created_code_does_not_depend_on_any_device(db, owner, anon):
+    code = db.create_pairing_code(owner['id'])
+    assert _claim(anon, code).status_code == 201
+
+
+def test_a_removed_device_cannot_create_a_code(db, owner, anon):
+    token = _pair(db, anon, owner['id'], 'phone-1')
+    with pytest.raises(DeviceTokenError):
+        db.create_pairing_code(owner['id'], created_by_device_id='unknown-device')
+    db.revoke_all_devices(owner['id'])
+    assert anon.post(f'{BASE}/me/pairing', headers=_bearer(token)).status_code == 401
 
 
 def test_the_address_list_is_the_setting_when_set(db, owner, anon):

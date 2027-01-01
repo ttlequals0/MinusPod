@@ -19,7 +19,7 @@ PAIRED_VIA = ('web', 'device')
 
 
 class DeviceTokenError(ValueError):
-    """Issue refused; `code` is device_limit or profile_not_found."""
+    """Issue refused; `code` is device_limit, profile_not_found or device_not_active."""
 
     def __init__(self, code: str, message: str | None = None):
         super().__init__(message or code)
@@ -37,24 +37,33 @@ def _now_iso() -> str:
 def _device_dict(row) -> dict:
     return {
         'id': row['id'], 'profile_id': row['profile_id'], 'device_id': row['device_id'],
-        'device_name': row['device_name'], 'app_id': row['app_id'],
+        'device_name': row['device_name'], 'app_id': row['app_id'], 'app_version': row['app_version'],
         'token_prefix': row['token_prefix'], 'paired_via': row['paired_via'],
         'paired_by_device_id': row['paired_by_device_id'],
         'created_at': row['created_at'], 'last_seen_at': row['last_seen_at'],
     }
 
 
-_DEVICE_COLUMNS = """id, profile_id, device_id, device_name, app_id, token_prefix, paired_via,
+_DEVICE_COLUMNS = """id, profile_id, device_id, device_name, app_id, app_version, token_prefix, paired_via,
                      paired_by_device_id, created_at, last_seen_at"""
 
 
 class DeviceTokenMixin:
     def issue_device_token(self, profile_id: int, device_id: str, device_name: str, app_id: str, *,
-                           paired_via: str, paired_by_device_id: str | None = None) -> dict:
+                           paired_via: str, paired_by_device_id: str | None = None,
+                           app_version: str | None = None) -> dict:
         """Issue a token and feed key; the plaintexts are in the result and nowhere else.
 
         An active token for the same profile and device is replaced.
         """
+        with self.transaction(immediate=True) as conn:
+            return self._issue_in(conn, profile_id, device_id, device_name, app_id,
+                                  paired_via=paired_via, paired_by_device_id=paired_by_device_id,
+                                  app_version=app_version)
+
+    def _issue_in(self, conn, profile_id: int, device_id: str, device_name: str, app_id: str, *,
+                  paired_via: str, paired_by_device_id: str | None, app_version: str | None) -> dict:
+        """issue_device_token inside the caller's open write transaction."""
         if paired_via not in PAIRED_VIA:
             raise ValueError('paired_via must be web or device')
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
@@ -63,30 +72,29 @@ class DeviceTokenMixin:
         feed_secret = secrets.token_hex(32)
         now = _now_iso()
         limit = self.get_setting_int('client_max_devices_per_profile', DEFAULT_MAX_DEVICES)
-        with self.transaction(immediate=True) as conn:
-            if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
-                raise DeviceTokenError('profile_not_found', 'Profile not found')
-            conn.execute(
-                """UPDATE device_tokens SET revoked_at = ?
-                   WHERE profile_id = ? AND device_id = ? AND revoked_at IS NULL""",
-                (now, profile_id, device_id))
-            active = conn.execute(
-                "SELECT COUNT(*) FROM device_tokens WHERE profile_id = ? AND revoked_at IS NULL",
-                (profile_id,)).fetchone()[0]
-            if active >= limit:
-                raise DeviceTokenError('device_limit', f'At most {limit} devices are allowed per profile')
-            cursor = conn.execute(
-                """INSERT INTO device_tokens
-                   (profile_id, device_id, device_name, app_id, token_hash, token_prefix,
-                    feed_key_id, feed_key_hash, paired_via, paired_by_device_id, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (profile_id, device_id, device_name, app_id, hash_device_token(token), prefix,
-                 feed_key_id, hashlib.sha256(feed_secret.encode('ascii')).hexdigest(),
-                 paired_via, paired_by_device_id, now))
-            row_id = cursor.lastrowid
-        return {'id': row_id, 'profile_id': profile_id, 'device_id': device_id,
-                'device_name': device_name, 'app_id': app_id, 'token_prefix': prefix,
-                'paired_via': paired_via, 'paired_by_device_id': paired_by_device_id,
+        if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
+            raise DeviceTokenError('profile_not_found', 'Profile not found')
+        conn.execute(
+            """UPDATE device_tokens SET revoked_at = ?
+               WHERE profile_id = ? AND device_id = ? AND revoked_at IS NULL""",
+            (now, profile_id, device_id))
+        active = conn.execute(
+            "SELECT COUNT(*) FROM device_tokens WHERE profile_id = ? AND revoked_at IS NULL",
+            (profile_id,)).fetchone()[0]
+        if active >= limit:
+            raise DeviceTokenError('device_limit', f'At most {limit} devices are allowed per profile')
+        cursor = conn.execute(
+            """INSERT INTO device_tokens
+               (profile_id, device_id, device_name, app_id, app_version, token_hash, token_prefix,
+                feed_key_id, feed_key_hash, paired_via, paired_by_device_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (profile_id, device_id, device_name, app_id, app_version, hash_device_token(token), prefix,
+             feed_key_id, hashlib.sha256(feed_secret.encode('ascii')).hexdigest(),
+             paired_via, paired_by_device_id, now))
+        return {'id': cursor.lastrowid, 'profile_id': profile_id, 'device_id': device_id,
+                'device_name': device_name, 'app_id': app_id, 'app_version': app_version,
+                'token_prefix': prefix, 'paired_via': paired_via,
+                'paired_by_device_id': paired_by_device_id,
                 'created_at': now, 'last_seen_at': None,
                 'token': token, 'feed_key': f'{feed_key_id}.{feed_secret}'}
 

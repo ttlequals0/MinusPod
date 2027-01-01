@@ -42,6 +42,7 @@ def test_code_shape_and_hashed_storage(db, owner):
 
 
 def test_claim_by_pin_succeeds_once(db, owner):
+    db.issue_device_token(owner, 'dev-9', 'Phone', 'app.example', paired_via='web')
     made = db.create_pairing_code(owner, created_by_device_id='dev-9')
     status, info = db.claim_pairing_code(username='OWNER', pin=made['pin'])
     assert status == 'ok' and info == {'profile_id': owner, 'created_by_device_id': 'dev-9'}
@@ -121,6 +122,7 @@ def test_a_new_code_does_not_void_another_profiles_code(db, owner):
 
 
 def test_void_codes_created_by_a_device(db, owner):
+    db.issue_device_token(owner, 'dev-1', 'Phone', 'app.example', paired_via='web')
     mine = db.create_pairing_code(owner, created_by_device_id='dev-1')
     assert db.void_pairing_codes_created_by(owner, 'dev-1') == 1
     assert db.void_pairing_codes_created_by(owner, 'dev-1') == 0
@@ -146,3 +148,28 @@ def test_pairing_available_tracks_profiles(db):
     db.get_connection().execute("DELETE FROM profiles")
     db.get_connection().commit()
     assert db.pairing_available() is False
+
+
+def test_pair_device_leaves_the_code_live_when_the_device_limit_blocks_it(db, owner):
+    db.set_setting('client_max_devices_per_profile', '1', is_default=False)
+    db.issue_device_token(owner, 'dev-1', 'Phone', 'app.example', paired_via='web')
+    made = db.create_pairing_code(owner)
+    with pytest.raises(device_tokens.DeviceTokenError):
+        db.pair_device(qr_token=made['qr_token'], device_id='dev-2', device_name='Tablet', app_id='app.example')
+    row = db.get_connection().execute("SELECT used_at, voided_at, failed_attempts FROM pairing_codes").fetchone()
+    assert tuple(row) == (None, None, 0)
+    db.set_setting('client_max_devices_per_profile', '2', is_default=False)
+    status, issued = db.pair_device(qr_token=made['qr_token'], device_id='dev-2', device_name='Tablet',
+                                    app_id='app.example', app_version='2.0')
+    assert status == 'ok' and issued['app_version'] == '2.0'
+
+
+def test_a_code_of_a_removed_device_is_void_and_a_removed_device_cannot_create_one(db, owner):
+    db.issue_device_token(owner, 'dev-1', 'Phone', 'app.example', paired_via='web')
+    made = db.create_pairing_code(owner, created_by_device_id='dev-1')
+    db.get_connection().execute("UPDATE device_tokens SET revoked_at = '2030-01-01T00:00:00Z'")
+    db.get_connection().commit()
+    assert db.claim_pairing_code(qr_token=made['qr_token'])[0] == 'code_void'
+    with pytest.raises(device_tokens.DeviceTokenError) as info:
+        db.create_pairing_code(owner, created_by_device_id='dev-1')
+    assert info.value.code == 'device_not_active'

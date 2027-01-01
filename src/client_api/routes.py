@@ -10,7 +10,7 @@ from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
 from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION, QR_FORMAT_VERSION
-from database.device_tokens import DeviceTokenError
+from database.device_tokens import DEFAULT_MAX_DEVICES, DeviceTokenError
 from database.settings import server_id
 from utils.app_version import APP_VERSION
 from utils.time import parse_iso_utc
@@ -24,7 +24,6 @@ DEFAULT_SESSIONS_PER_PROFILE = 500_000
 DEFAULT_EVENT_RETENTION_DAYS = 30
 DEFAULT_LATEST_PER_REQUEST = 10
 DEFAULT_REQUESTS_PER_DAY = 50
-DEFAULT_MAX_DEVICES = 25
 PAIRED_BY_SOURCE = {'web': 'web_ui', 'device': 'device'}
 
 
@@ -45,7 +44,7 @@ def _device_json(device: dict, current_device_id: str | None = None, paired_by_n
         'type': 'device',
         'name': device['device_name'],
         'appId': device['app_id'],
-        'appVersion': None,
+        'appVersion': device.get('app_version'),
         'tokenPrefix': device['token_prefix'],
         'createdAt': _ms(device['created_at']),
         'lastSeenAt': _ms(device['last_seen_at']),
@@ -105,6 +104,7 @@ def _claim_fields(body):
     app_version = body.get('appVersion')
     if app_version is not None and (not isinstance(app_version, str) or len(app_version) > 32):
         return None, 'appVersion must be a string of at most 32 characters'
+    fields['appVersion'] = app_version
     username, pin, qr_token = body.get('username'), body.get('pin'), body.get('qrToken')
     if qr_token is not None:
         if username is not None or pin is not None:
@@ -135,20 +135,18 @@ def pair_claim():
     if problem:
         return client_error(problem, 400)
     db = get_database()
-    status, code = db.claim_pairing_code(
-        username=fields.get('username'), pin=fields.get('pin'), qr_token=fields.get('qr_token'))
-    if status != 'ok':
-        return client_error(CLAIM_FAILURES[status], 403, status)
-    created_by = code['created_by_device_id']
     try:
-        issued = db.issue_device_token(
-            code['profile_id'], fields['deviceId'], fields['deviceName'], fields['appId'],
-            paired_via='device' if created_by else 'web', paired_by_device_id=created_by)
+        status, issued = db.pair_device(
+            username=fields.get('username'), pin=fields.get('pin'), qr_token=fields.get('qr_token'),
+            device_id=fields['deviceId'], device_name=fields['deviceName'], app_id=fields['appId'],
+            app_version=fields.get('appVersion'))
     except DeviceTokenError as exc:
         if exc.code == 'device_limit':
             return client_error(str(exc), 409, 'limit_reached')
         return client_error('Pairing failed. Create a new code', 403, 'pairing_failed')
-    profile = db.get_profile(code['profile_id'])
+    if status != 'ok':
+        return client_error(CLAIM_FAILURES[status], 403, status)
+    profile = db.get_profile(issued['profile_id'])
     device = _current_device_json(db, issued)
     return _no_store(json_response({
         'deviceToken': issued['token'],
@@ -198,7 +196,10 @@ def remove_my_device(device_id):
 def start_pairing():
     db = get_database()
     profile = g.client_profile
-    code = db.create_pairing_code(profile['id'], created_by_device_id=g.client_device['device_id'])
+    try:
+        code = db.create_pairing_code(profile['id'], created_by_device_id=g.client_device['device_id'])
+    except DeviceTokenError:
+        return client_error('A valid device token is required', 401, 'invalid_token')
     addresses = _addresses(db)
     return _no_store(json_response({
         'username': profile['username'],
