@@ -111,11 +111,22 @@ paths:
       tags: [Client]
       operationId: clientRemoveDevice
       summary: Remove one device of this profile
-      description: Revokes its token and its feed key. A device can remove itself, which signs it out. Synced data remains.
+      description: Revokes its token and its feed key, and voids a live pairing code that the device created. A device can remove itself, which signs it out. Synced data remains.
       security: [{ deviceToken: [] }]
-      parameters: [{ $ref: '#/components/parameters/deviceId' }]
+      parameters:
+        - { $ref: '#/components/parameters/deviceId' }
+        - { name: withPaired, in: query, required: false, schema: { type: boolean, default: false }, description: 'Also remove the devices that this device paired.' }
       responses:
-        '204': { description: 'Removed.' }
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed, pairedDevices]
+                properties:
+                  removed: { type: integer, minimum: 1 }
+                  pairedDevices: { type: array, description: 'Devices that this device paired and that are still active.', items: { $ref: '#/components/schemas/Device' } }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -1214,6 +1225,7 @@ paths:
       tags: [Client admin]
       operationId: removeProfileDevice
       summary: Remove one device of a profile
+      description: Revokes its token and its feed key, and voids a live pairing code that the device created.
       parameters:
         - { $ref: '#/components/parameters/profileId' }
         - { $ref: '#/components/parameters/deviceId' }
