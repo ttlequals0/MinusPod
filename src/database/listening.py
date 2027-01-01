@@ -5,6 +5,7 @@ from itertools import chain
 
 SEQ_KEY = 'listening_seq'
 SERVER_DEVICE = 'server'
+MS_PER_DAY = 86_400_000
 CHUNK = 400  # pairs per IN list, two variables each
 
 STAT_COLUMNS = (('listened', 'listened'), ('savedBySpeed', 'saved_by_speed'),
@@ -379,7 +380,8 @@ class ListeningMixin:
         self._listening_set_up_next_state(conn, changed_at, device_id, profile_id=profile_id)
         return True
 
-    def listening_edit_up_next(self, conn, edits: list[dict], *, device_id: str, profile_id: int) -> bool:
+    def listening_edit_up_next(self, conn, edits: list[dict], *, device_id: str, profile_id: int,
+                               max_entries: int) -> bool:
         """Apply resolved edits, oldest first, to the stored list; an edit is a delta, so it never loses to the state's time."""
         if not edits:
             return False
@@ -389,6 +391,8 @@ class ListeningMixin:
         entries = apply_up_next_edits(current, edits)
         if entries == current:
             return False
+        if len(entries) > max_entries and len(entries) > len(current):
+            raise OverflowError('Up Next list is full')
         conn.execute("DELETE FROM listening_up_next WHERE profile_id = ?", (profile_id,))
         conn.executemany(
             "INSERT INTO listening_up_next (profile_id, position, podcast_id, episode_id) VALUES (?, ?, ?, ?)",
@@ -458,6 +462,27 @@ class ListeningMixin:
                 conn.execute("DELETE FROM listening_items WHERE profile_id = ?", (profile_id,))
                 self.listening_set_library_id(conn, uuid.uuid4().hex, profile_id=profile_id)
         return len(live)
+
+    @staticmethod
+    def listening_purged_seq(conn, *, profile_id: int) -> int:
+        """The highest seq of any deletion marker removed for this profile; a cursor below it cannot be served completely."""
+        row = conn.execute("SELECT listening_purged_seq FROM profiles WHERE id = ?", (profile_id,)).fetchone()
+        return row[0] if row else 0
+
+    def listening_purge_markers(self, now_ms: int, retention_days: int) -> int:
+        """Remove progress and item deletion markers older than the retention period and record each profile's horizon."""
+        cutoff = now_ms - retention_days * MS_PER_DAY
+        removed = 0
+        with self.transaction(immediate=True) as conn:
+            for table, marker in (('listening_progress', 'deleted = 1'), ('listening_items', 'value IS NULL')):
+                for profile_id, top, count in conn.execute(
+                        f"SELECT profile_id, MAX(seq), COUNT(*) FROM {table} "  # noqa: S608
+                        f"WHERE {marker} AND changed_at < ? GROUP BY profile_id", (cutoff,)).fetchall():
+                    conn.execute("UPDATE profiles SET listening_purged_seq = MAX(listening_purged_seq, ?) WHERE id = ?",
+                                 (top, profile_id))
+                    removed += count
+                conn.execute(f"DELETE FROM {table} WHERE {marker} AND changed_at < ?", (cutoff,))  # noqa: S608
+        return removed
 
     def listening_forget_podcast(self, conn, slug: str, now_ms: int) -> None:
         """Drop a deleted feed's progress and Up next entries for every profile; a changed list moves its seq."""

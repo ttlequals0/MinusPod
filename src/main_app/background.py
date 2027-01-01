@@ -25,12 +25,13 @@ from config import (
     resolve_episode_log_retention_days, resolve_processing_mode, resolve_refresh_floor_seconds,
     resolve_skip_transcription, episode_matches_feed_filters,
 )
+from database.client_settings import CLIENT_LIMITS
 from database.queue import AUTO_PROCESS_DORMANT, PENDING_QUEUE_LIMIT
 from database.search import FULL_REBUILD_SETTING
 from db_backup_service import backup_in_progress
 from processing_schedule import is_schedule_closed
 from utils.constants import CANCELED_ERROR_MESSAGE, EpisodeStatus
-from utils.time import parse_iso_utc
+from utils.time import now_ms, parse_iso_utc
 from transcriber import local as transcriber_local
 from transcriber.settings import active_whisper_settings
 from whisper_pool import get_pool
@@ -335,6 +336,16 @@ def run_cleanup():
             refresh_logger.info(f"Cleanup: removed {removed} expired failed sign-in record(s)")
     except Exception as e:
         refresh_logger.error(f"Auth failure cleanup failed: {e}")
+
+    # Listening deletion markers past the change feed retention; read each run so a changed setting applies.
+    try:
+        days = db.get_setting_int(*CLIENT_LIMITS['eventRetentionDays'][:2])
+        removed = db.listening_purge_markers(now_ms(), days)
+        if removed:
+            refresh_logger.info(f"Cleanup: removed {removed} listening deletion marker(s)")
+    except Exception as e:
+        refresh_logger.error(f"Listening marker cleanup failed: {e}")
+        db.clear_leaked_transaction(refresh_logger, 'listening marker cleanup')
 
     # Download history: drop rows past retention (geo lookup runs on the 5-minute tick).
     if time.time() - _DOWNLOAD_STATE['last_prune'] > DOWNLOAD_PRUNE_INTERVAL_SECONDS:

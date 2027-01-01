@@ -18054,6 +18054,13 @@ paths:
         still succeed. A single request body is limited to 10 MiB.
         Every block applies to the profile of the device token. deviceId must equal the device ID of
         the token, or the response is 400 with code device_mismatch.
+        upNext takes items (replace the list) or edits (400 when both). Edits apply in order of
+        corrected changedAt, ties in the order sent, and an older edit still applies; one that names an
+        episode or anchor that is not in the list is skipped. The response then holds the resulting
+        list. An edit that would grow the list past 500 entries is refused with 413. The sessions block
+        is not read yet. Deletion markers older than the change feed retention are removed; a cursor
+        older than what the server can still serve completely gets resync true and the full state,
+        paged as usual.
       security: [{ deviceToken: [] }]
       requestBody:
         required: true

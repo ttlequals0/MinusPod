@@ -725,7 +725,8 @@ TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     display_name TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    listening_library_id TEXT
+    listening_library_id TEXT,
+    listening_purged_seq INTEGER NOT NULL DEFAULT 0
 )"""
 
 TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (

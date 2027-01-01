@@ -764,6 +764,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(
             conn, 'profiles', 'listening_library_id', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
+            conn, 'profiles', 'listening_purged_seq', 'INTEGER NOT NULL DEFAULT 0',
+            self._get_table_columns(conn, 'profiles'))
+        self._add_column_if_missing(
             conn, 'device_tokens', 'app_version', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')
         self._add_column_if_missing(

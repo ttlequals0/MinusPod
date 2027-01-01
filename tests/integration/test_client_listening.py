@@ -31,6 +31,7 @@ def db():
     conn.execute("DELETE FROM device_tokens")
     conn.execute("DELETE FROM auth_failures")
     conn.execute("DELETE FROM profiles WHERE username != 'owner'")
+    conn.execute("UPDATE profiles SET listening_purged_seq = 0")
     conn.commit()
     d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
     if not d.get_podcast_by_slug(SLUG):
@@ -604,3 +605,163 @@ def test_a_newer_full_replace_wins_over_an_earlier_edit_and_an_older_replace_los
     send_edits(client, device, [edit('add', c, T + 300)], device_id='tablet')
     set_list(client, device, [a], at=T + 250)
     assert listed(client, device) == [b, c]
+
+
+DAY_MS = 86_400_000
+
+
+def real_now():
+    return int(time.time() * 1000)
+
+
+def put_item(client, device, item_id, value, device_id='phone', profile_id=None, cursor=0):
+    reply = post(client, device, body(deviceId=device_id, progress=[], items={'cursor': cursor, 'items': [
+        {'kind': 'star', 'id': item_id, 'value': value, 'changedAt': real_now() - 1000}]}), profile_id)
+    assert reply.status_code == 200
+    return reply.get_json()
+
+
+def age_tombstones(db, item_id, days, profile_id=None):
+    conn = db.get_connection()
+    conn.execute("UPDATE listening_items SET changed_at = ? WHERE profile_id = ? AND id = ?",
+                 (real_now() - days * DAY_MS, profile_id or db.first_profile_id(), item_id))
+    conn.commit()
+
+
+def purge(db, days=30):
+    return db.listening_purge_markers(real_now(), days)
+
+
+def test_a_marker_older_than_the_retention_is_purged_and_a_newer_one_is_kept(db, client, device):
+    put_item(client, device, 'keep', {'schema': 1})
+    for item_id in ('old', 'recent'):
+        put_item(client, device, item_id, {'schema': 1})
+        put_item(client, device, item_id, None)
+    progress = body(progress=[{'slug': SLUG, 'episodeId': EPISODE, 'changedAt': real_now() - 1000, 'deleted': True}])
+    assert post(client, device, progress).status_code == 200
+    age_tombstones(db, 'old', 40)
+    conn = db.get_connection()
+    conn.execute("UPDATE listening_progress SET changed_at = ?", (real_now() - 40 * DAY_MS,))
+    conn.commit()
+    assert purge(db) == 2
+    assert {r[0] for r in conn.execute("SELECT id FROM listening_items")} == {'keep', 'recent'}
+    assert count(db, 'listening_progress') == 0
+    assert purge(db) == 0
+
+
+def test_totals_stay_correct_after_a_purge(db, client, device):
+    put_item(client, device, 'live', {'schema': 1, 'n': 'x' * 10})
+    put_item(client, device, 'gone', {'schema': 1})
+    put_item(client, device, 'gone', None)
+    age_tombstones(db, 'gone', 40)
+    conn = db.get_connection()
+    before = db.listening_item_totals(conn, profile_id=db.first_profile_id())
+    purge(db)
+    live, size, total = db.listening_item_totals(conn, profile_id=db.first_profile_id())
+    assert (live, total) == (1, before[2] - 1) == (1, 1)
+    assert size == conn.execute("SELECT SUM(length(CAST(value AS BLOB))) FROM listening_items WHERE profile_id = ?",
+                                (db.first_profile_id(),)).fetchone()[0]
+
+
+def test_an_old_cursor_gets_resync_with_the_full_state_and_a_recent_one_does_not(db, client, device):
+    put_item(client, device, 'live', {'schema': 1})
+    put_item(client, device, 'gone', {'schema': 1})
+    stale = put_item(client, device, 'x', {'schema': 1}, device_id='tablet')['items']['cursor']
+    put_item(client, device, 'gone', None)
+    age_tombstones(db, 'gone', 40)
+    purge(db)
+    fresh = post(client, device, body(deviceId='watch', progress=[], items={'cursor': 0, 'items': []})).get_json()
+    assert 'resync' not in fresh
+    old = post(client, device, body(deviceId='tablet', since=stale, progress=[],
+                                    items={'cursor': stale, 'items': []}))
+    assert_response_conforms('post', '/client/listening/sync', old)
+    reply = old.get_json()
+    assert reply['resync'] is True
+    assert {i['id'] for i in reply['items']['items']} == {'live', 'x'}
+    current = post(client, device, body(deviceId='watch', since=fresh['cursor'], progress=[],
+                                        items={'cursor': fresh['items']['cursor'], 'items': []})).get_json()
+    assert 'resync' not in current
+
+
+def test_a_resync_pages_through_the_full_state_without_starting_over(db, client, device, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'PAGE_SIZE', 2)
+    for n in range(5):
+        put_item(client, device, f'live{n}', {'schema': 1})
+    stale = put_item(client, device, 'x', {'schema': 1}, device_id='tablet')['items']['cursor']
+    put_item(client, device, 'gone', None)
+    age_tombstones(db, 'gone', 40)
+    purge(db)
+    seen, cursor, flags = set(), stale, []
+    for _ in range(10):
+        reply = post(client, device, body(deviceId='tablet', since=cursor, progress=[],
+                                          items={'cursor': cursor, 'items': []})).get_json()
+        flags.append(reply.get('resync', False))
+        seen |= {i['id'] for i in reply['items']['items']}
+        cursor = reply['items']['cursor']
+        if not reply['items']['hasMore']:
+            break
+    assert flags[0] is True and not any(flags[1:]) and len(flags) > 1
+    assert seen == {f'live{n}' for n in range(5)} | {'x'}
+
+
+def test_a_new_device_with_cursor_zero_gets_everything_and_no_resync(db, client, device):
+    put_item(client, device, 'gone', {'schema': 1})
+    put_item(client, device, 'gone', None)
+    age_tombstones(db, 'gone', 40)
+    purge(db)
+    reply = post(client, device, body(deviceId='newcomer', progress=[], items={'cursor': 0, 'items': []})).get_json()
+    assert 'resync' not in reply
+
+
+def test_the_retention_setting_applies_to_the_next_cleanup_without_a_restart(db, client, device, monkeypatch):
+    import main_app.background as background
+    monkeypatch.setattr(background.db, 'cleanup_old_episodes', lambda storage=None: (0, 0.0))
+    monkeypatch.setattr(background.db, 'get_all_podcast_rows', lambda: [])
+    put_item(client, device, 'gone', {'schema': 1})
+    put_item(client, device, 'gone', None)
+    age_tombstones(db, 'gone', 10)
+    conn = db.get_connection()
+    db.set_setting('client_event_retention_days', '30')
+    background.run_cleanup()
+    assert conn.execute("SELECT COUNT(*) FROM listening_items WHERE id = 'gone'").fetchone()[0] == 1
+    db.set_setting('client_event_retention_days', '5')
+    background.run_cleanup()
+    assert conn.execute("SELECT COUNT(*) FROM listening_items WHERE id = 'gone'").fetchone()[0] == 0
+    conn.execute("DELETE FROM settings WHERE key = 'client_event_retention_days'")
+    conn.commit()
+
+
+def test_two_profiles_markers_and_horizons_are_independent(db, client, device):
+    second = db.create_profile('second-user', 'Second')['id']
+    first = db.first_profile_id()
+    stale = {}
+    for profile_id in (first, second):
+        stale[profile_id] = put_item(client, device, 'x', {'schema': 1}, device_id='tablet',
+                                     profile_id=profile_id)['items']['cursor']
+        put_item(client, device, 'gone', {'schema': 1}, profile_id=profile_id)
+        put_item(client, device, 'gone', None, profile_id=profile_id)
+    age_tombstones(db, 'gone', 40, profile_id=first)
+    assert purge(db) == 1
+    conn = db.get_connection()
+    assert db.listening_purged_seq(conn, profile_id=first) > 0
+    assert db.listening_purged_seq(conn, profile_id=second) == 0
+    assert count(db, 'listening_items', second) == 2
+    for profile_id, expected in ((first, True), (second, False)):
+        reply = post(client, device, body(deviceId='tablet', since=stale[profile_id], progress=[],
+                                          items={'cursor': stale[profile_id], 'items': []}), profile_id).get_json()
+        assert reply.get('resync', False) is expected
+
+
+def test_edits_cannot_grow_the_list_past_the_cap_but_can_shrink_and_move_at_it(db, client, device, episodes, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_UP_NEXT', 3)
+    a, b, c, d = episodes
+    set_list(client, device, [a, b, c])
+    full = post(client, device, body(progress=[], upNext={'edits': [edit('add', d, T + 1)]}))
+    assert full.status_code == 413 and full.get_json()['code'] == 'limit_reached'
+    assert listed(client, device) == [a, b, c]
+    assert send_edits(client, device, [edit('add', a, T + 2, 'last'), edit('move', c, T + 3, 'next')]).status_code == 200
+    assert listed(client, device) == [c, b, a]
+    assert send_edits(client, device, [edit('remove', b, T + 4), edit('add', d, T + 5)]).status_code == 200
+    assert listed(client, device) == [c, a, d]
+    assert send_edits(client, device, [edit('clear', at=T + 6)]).status_code == 200
+    assert listed(client, device) == []
