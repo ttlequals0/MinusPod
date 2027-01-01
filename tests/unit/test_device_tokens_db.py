@@ -1,0 +1,163 @@
+"""Device tokens and device feed keys."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import database.device_tokens as device_tokens
+from database import Database
+from database.device_tokens import DeviceTokenError, hash_device_token
+
+
+@pytest.fixture
+def db(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    yield Database(data_dir=str(tmp_path))
+    Database._instance = None  # type: ignore[attr-defined]
+
+
+@pytest.fixture
+def owner(db):
+    return db.list_profiles()[0]['id']
+
+
+def _issue(db, profile_id, device_id='dev-1', **kwargs):
+    kwargs.setdefault('paired_via', 'web')
+    return db.issue_device_token(profile_id, device_id, f'Name {device_id}', 'app.example', **kwargs)
+
+
+def test_token_format_and_only_the_hash_is_stored(db, owner):
+    issued = _issue(db, owner)
+    token = issued['token']
+    assert token.startswith('mpd_') and len(token) == 4 + 43
+    assert issued['token_prefix'] == token[4:12]
+    key_id, secret = issued['feed_key'].split('.')
+    assert len(key_id) == 16 and len(secret) == 64
+    row = db.get_connection().execute("SELECT * FROM device_tokens").fetchone()
+    assert row['token_hash'] == hash_device_token(token)
+    stored = ' '.join(str(v) for v in tuple(row))
+    assert token not in stored and secret not in stored
+
+
+def test_verify_returns_the_device_and_rejects_bad_tokens(db, owner):
+    issued = _issue(db, owner)
+    found = db.verify_device_token(issued['token'])
+    assert found['profile_id'] == owner and found['device_id'] == 'dev-1' and found['id'] == issued['id']
+    assert db.verify_device_token('mpd_' + 'x' * 43) is None
+    assert db.verify_device_token('mp_' + issued['token'][4:]) is None
+    assert db.verify_device_token('') is None
+
+
+def test_reissue_replaces_the_active_token_for_the_same_device(db, owner):
+    first = _issue(db, owner)
+    second = _issue(db, owner)
+    assert len(db.list_devices(owner)) == 1
+    assert db.verify_device_token(first['token']) is None
+    assert db.verify_device_token(second['token']) is not None
+    assert db.verify_device_feed_key(first['feed_key']) is None
+
+
+def test_reissue_does_not_touch_the_same_device_id_on_another_profile(db, owner):
+    other = db.create_profile('second', 'Second')['id']
+    on_other = _issue(db, other)
+    _issue(db, owner)
+    _issue(db, owner)
+    assert db.verify_device_token(on_other['token']) is not None
+    assert len(db.list_devices(other)) == 1
+
+
+def test_device_limit(db, owner):
+    db.set_setting('client_max_devices_per_profile', '2', is_default=False)
+    _issue(db, owner, 'dev-1')
+    _issue(db, owner, 'dev-2')
+    with pytest.raises(DeviceTokenError) as exc:
+        _issue(db, owner, 'dev-3')
+    assert exc.value.code == 'device_limit'
+    _issue(db, owner, 'dev-2')  # a replacement does not count against the limit
+    assert len(db.list_devices(owner)) == 2
+
+
+def test_unknown_profile_is_refused(db):
+    with pytest.raises(DeviceTokenError) as exc:
+        _issue(db, 9999)
+    assert exc.value.code == 'profile_not_found'
+
+
+def test_feed_key_verifies_and_rejects_a_wrong_secret(db, owner):
+    issued = _issue(db, owner)
+    assert db.verify_device_feed_key(issued['feed_key'])['device_id'] == 'dev-1'
+    key_id = issued['feed_key'].split('.')[0]
+    assert db.verify_device_feed_key(f'{key_id}.{"0" * 64}') is None
+    assert db.verify_device_feed_key('nonsense') is None
+
+
+def test_revoke_rejects_the_token_and_feed_key(db, owner):
+    issued = _issue(db, owner)
+    assert db.revoke_device(owner, 'dev-1') == {'removed': 1, 'paired_devices': []}
+    assert db.verify_device_token(issued['token']) is None
+    assert db.verify_device_feed_key(issued['feed_key']) is None
+    assert db.revoke_device(owner, 'dev-1') is None
+    assert db.revoke_device(owner, 'missing') is None
+
+
+def _paired_tree(db, owner):
+    _issue(db, owner, 'root')
+    _issue(db, owner, 'child', paired_via='device', paired_by_device_id='root')
+    _issue(db, owner, 'grandchild', paired_via='device', paired_by_device_id='child')
+    _issue(db, owner, 'unrelated')
+
+
+def test_revoke_without_with_paired_keeps_the_paired_devices_and_lists_them(db, owner):
+    _paired_tree(db, owner)
+    result = db.revoke_device(owner, 'root')
+    assert result['removed'] == 1
+    assert [d['device_id'] for d in result['paired_devices']] == ['child']
+    assert {d['device_id'] for d in db.list_devices(owner)} == {'child', 'grandchild', 'unrelated'}
+
+
+def test_revoke_with_paired_is_transitive(db, owner):
+    _paired_tree(db, owner)
+    result = db.revoke_device(owner, 'root', with_paired=True)
+    assert result['removed'] == 3 and result['paired_devices'] == []
+    assert [d['device_id'] for d in db.list_devices(owner)] == ['unrelated']
+
+
+def test_revoke_voids_the_code_that_device_created(db, owner):
+    _issue(db, owner, 'root')
+    made = db.create_pairing_code(owner, created_by_device_id='root')
+    db.revoke_device(owner, 'root')
+    status, _ = db.claim_pairing_code(qr_token=made['qr_token'])
+    assert status == 'code_void'
+
+
+def test_revoke_all_devices(db, owner):
+    _issue(db, owner, 'a')
+    _issue(db, owner, 'b')
+    made = db.create_pairing_code(owner)
+    assert db.revoke_all_devices(owner) == 2
+    assert db.list_devices(owner) == []
+    assert db.claim_pairing_code(qr_token=made['qr_token'])[0] == 'code_void'
+
+
+def test_list_devices_names_the_pairing_device(db, owner):
+    _issue(db, owner, 'root')
+    _issue(db, owner, 'child', paired_via='device', paired_by_device_id='root')
+    child = [d for d in db.list_devices(owner) if d['device_id'] == 'child'][0]
+    assert child['paired_by_device_name'] == 'Name root' and child['paired_via'] == 'device'
+
+
+def test_last_seen_is_stamped_at_most_every_300_seconds(db, owner, monkeypatch):
+    issued = _issue(db, owner)
+    clock = {'now': datetime(2030, 1, 1, tzinfo=timezone.utc)}
+    monkeypatch.setattr(device_tokens, 'utc_now', lambda: clock['now'])
+
+    def last_seen():
+        return db.get_connection().execute("SELECT last_seen_at FROM device_tokens").fetchone()[0]
+
+    db.verify_device_token(issued['token'])
+    assert last_seen() == '2030-01-01T00:00:00Z'
+    clock['now'] += timedelta(seconds=299)
+    db.verify_device_token(issued['token'])
+    assert last_seen() == '2030-01-01T00:00:00Z'
+    clock['now'] += timedelta(seconds=1)
+    db.verify_device_token(issued['token'])
+    assert last_seen() == '2030-01-01T00:05:00Z'

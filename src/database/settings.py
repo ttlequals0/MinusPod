@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import uuid
 import logging
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
@@ -120,6 +121,11 @@ def _int_in_range(bounds: tuple[int, int]) -> Callable[[str], bool]:
         except (TypeError, ValueError):
             return False
     return check
+
+
+def server_id(db) -> str:
+    """The server's identity, created on first use and never changed."""
+    return db.get_or_create_setting('client_server_id', str(uuid.uuid4()))
 
 
 def _gpodder_device_id_valid(value: str) -> bool:
@@ -1200,6 +1206,17 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default=str(LOCAL_UPLOAD_MAX_MB_DEFAULT), seeded=True,
         validator=_int_in_range((LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX)),
         payload_key='localUploadMaxMb', payload_kind='int'),
+    'client_server_id': SettingSpec(resettable=False, run_state=True),
+    'client_server_name': SettingSpec(default='MinusPod', seeded=True),
+    'client_max_profiles': SettingSpec(
+        default='50', seeded=True, validator=_int_in_range((1, 500))),
+    'client_max_devices_per_profile': SettingSpec(
+        default='25', seeded=True, validator=_int_in_range((1, 100))),
+    'client_pairing_code_minutes': SettingSpec(
+        default='10', seeded=True, validator=_int_in_range((1, 60))),
+    'client_pairing_max_attempts': SettingSpec(
+        default='5', seeded=True, validator=_int_in_range((3, 10))),
+    'client_addresses': SettingSpec(default='[]', seeded=True),
     # YouTube feeds (#898)
     **{db_key: SettingSpec(default=str(yt_settings.DEFAULTS[db_key]), seeded=True, in_youtube_reset=True,
                            validator=_int_in_range(yt_settings.BOUNDS[camel]))

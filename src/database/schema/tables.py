@@ -703,6 +703,51 @@ TABLE_DDL['api_tokens'] = """CREATE TABLE IF NOT EXISTS api_tokens (
     revoked_at TEXT
 )"""
 
+TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)"""
+
+TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    app_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL,
+    feed_key_id TEXT NOT NULL UNIQUE,
+    feed_key_hash TEXT NOT NULL,
+    paired_via TEXT NOT NULL CHECK(paired_via IN ('web', 'device')),
+    paired_by_device_id TEXT,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT,
+    revoked_at TEXT
+)"""
+
+TABLE_DDL['pairing_codes'] = """CREATE TABLE IF NOT EXISTS pairing_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    pin_salt TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
+    qr_token_hash TEXT NOT NULL UNIQUE,
+    created_by_device_id TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    used_at TEXT,
+    voided_at TEXT
+)"""
+
+CLIENT_IDENTITY_INDEX_SQL = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_device_tokens_active_device "
+    "ON device_tokens(profile_id, device_id) WHERE revoked_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_device_tokens_profile ON device_tokens(profile_id, revoked_at)",
+    "CREATE INDEX IF NOT EXISTS idx_pairing_codes_profile ON pairing_codes(profile_id, used_at, voided_at)",
+)
+
 TABLE_DDL['episode_downloads'] = """CREATE TABLE IF NOT EXISTS episode_downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
@@ -1458,6 +1503,14 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
     ON feed_subscriber_keys(podcast_id, revoked_at);
 
 """ + TABLE_DDL['api_tokens'] + """;
+
+""" + TABLE_DDL['profiles'] + """;
+""" + TABLE_DDL['device_tokens'] + """;
+""" + TABLE_DDL['pairing_codes'] + """;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_device_tokens_active_device
+    ON device_tokens(profile_id, device_id) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_device_tokens_profile ON device_tokens(profile_id, revoked_at);
+CREATE INDEX IF NOT EXISTS idx_pairing_codes_profile ON pairing_codes(profile_id, used_at, voided_at);
 
 """ + TABLE_DDL['episode_downloads'] + """;
 CREATE INDEX IF NOT EXISTS idx_episode_downloads_seen

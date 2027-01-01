@@ -30,6 +30,7 @@ _EMPTIED = (
     'processing_runs', 'upload_reservations', 'auto_process_queue',
     'provider_spend_reservations', 'cue_candidate_scans', 'cue_threshold_scans',
     'cue_cross_episode_scans', 'cue_window_optimize_scans', 'auth_failures', 'api_tokens',
+    'profiles', 'device_tokens', 'pairing_codes',
     'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
@@ -311,6 +312,9 @@ DEMO_SETTINGS_ALLOW: frozenset[str] = frozenset(
 DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     # Browser UI preferences belong to the operator's browsers; the demo UI keeps its own in localStorage
     'ui_preferences',
+    # Client identity and limits: the demo has no paired devices
+    'client_server_name', 'client_max_profiles', 'client_max_devices_per_profile',
+    'client_pairing_code_minutes', 'client_pairing_max_attempts', 'client_addresses',
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',

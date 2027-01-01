@@ -60,7 +60,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, LISTENING_INDEX_SQL, LISTENING_TOTALS_TRIGGERS, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    CLIENT_IDENTITY_INDEX_SQL, COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, LISTENING_INDEX_SQL, LISTENING_TOTALS_TRIGGERS, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -285,6 +285,9 @@ class SchemaMixin(DeferredUpgradeMixin):
         'upload_reservations',
         'feed_subscriber_keys',
         'api_tokens',
+        'profiles',
+        'device_tokens',
+        'pairing_codes',
         'episode_downloads',
         'ip_geo_cache',
         'provider_spend_reservations',
@@ -329,7 +332,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
-        for statement in LISTENING_INDEX_SQL + PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
+        for statement in CLIENT_IDENTITY_INDEX_SQL + LISTENING_INDEX_SQL + PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
             conn.execute(statement)
 
         # Create indexes for processing_history
@@ -3049,6 +3052,8 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_setup_completed_for_existing_installs(conn)
 
+        self._run_first_profile(conn)
+
         self._run_ad_patterns_platform_scope(conn)
 
         self._run_ad_patterns_sponsorblock_source(conn)
@@ -3338,6 +3343,21 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Setup-completed migration failed, retrying on the next start: {e}")
+
+    def _run_first_profile(self, conn, gate='first_profile_v1'):
+        """One-shot: create the owner profile when there are none; never raises."""
+        try:
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+                return
+            if conn.execute("SELECT 1 FROM profiles LIMIT 1").fetchone() is None:
+                conn.execute(
+                    "INSERT INTO profiles (username, display_name, created_at) VALUES ('owner', 'Owner', ?)",
+                    (utc_now_iso(),))
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"First profile migration failed, retrying on the next start: {e}")
 
     def _run_trim_podcast_network_id_overrides(self, conn, gate='trim_podcast_network_id_overrides'):
         """One-shot: trim padded podcasts.network_id_override values and null blank ones; never raises."""

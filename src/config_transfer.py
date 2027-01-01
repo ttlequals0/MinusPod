@@ -97,6 +97,8 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     # yt-dlp runtime status is instance state, not configuration
     'youtube_ytdlp_version', 'youtube_ytdlp_last_update_at',
     'youtube_ytdlp_last_check_at', 'youtube_ytdlp_last_error',
+    # the addresses a client reaches this instance on belong to this instance
+    'client_addresses',
     # proxy URL may embed credentials
     'youtube_proxy_url',
 })
