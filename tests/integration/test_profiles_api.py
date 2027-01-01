@@ -167,6 +167,14 @@ def test_remove_one_device_with_and_without_its_paired_devices(session, db, owne
     both = session.delete(f'{base}/phone-2?withPaired=true', headers=session.csrf)
     assert both.get_json() == {'removed': 2, 'pairedDevices': []}
     assert app.test_client().get(f'{API}/client/me', headers={'Authorization': f'Bearer {child}'}).status_code == 401
+    token = _pair(db, owner['id'], 'phone-3')
+    for child in ('relay-1', 'leaf-1'):
+        code = app.test_client().post(f'{API}/client/me/pairing', headers={'Authorization': f'Bearer {token}'}).get_json()
+        token = app.test_client().post(f'{API}/client/pair/claim', json={
+            'qrToken': code['qrPayload']['qrToken'], 'deviceId': child, 'deviceName': child,
+            'appId': 'app.example'}).get_json()['deviceToken']
+    chain = session.delete(f'{base}/phone-3', headers=session.csrf)
+    assert [d['deviceId'] for d in chain.get_json()['pairedDevices']] == ['relay-1', 'leaf-1']
     assert session.delete(f'{base}/watch-1?withPaired=maybe', headers=session.csrf).status_code == 400
 
 

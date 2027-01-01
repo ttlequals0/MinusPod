@@ -18,6 +18,22 @@ LAST_SEEN_REFRESH_SECONDS = 300
 PAIRED_VIA = ('web', 'device')
 
 
+
+def _paired_descendants(conn, profile_id: int, device_id: str) -> set[str]:
+    """Device IDs paired by a device, directly or through others; revoked rows are walked too, and cycles end."""
+    seen = {device_id}
+    frontier = [device_id]
+    while frontier:
+        marks = ','.join('?' * len(frontier))
+        children = [r['device_id'] for r in conn.execute(
+            f"""SELECT device_id FROM device_tokens
+                WHERE profile_id = ? AND paired_by_device_id IN ({marks})""",  # noqa: S608
+            (profile_id, *frontier)).fetchall()]
+        frontier = [d for d in dict.fromkeys(children) if d not in seen]
+        seen.update(frontier)
+    return seen - {device_id}
+
+
 class DeviceTokenError(ValueError):
     """Issue refused; `code` is device_limit, profile_not_found or device_not_active."""
 
@@ -156,7 +172,7 @@ class DeviceTokenMixin:
         """Revoke a device, void the pairing code it made, and optionally the devices it paired.
 
         removed counts every device revoked, the target included. paired_devices lists
-        the devices it paired that are still active afterwards. None when no active device matches.
+        every still-active device it paired, directly or through another device. None when no active device matches.
         """
         now = _now_iso()
         with self.transaction(immediate=True) as conn:
@@ -164,18 +180,8 @@ class DeviceTokenMixin:
                     "SELECT 1 FROM device_tokens WHERE profile_id = ? AND device_id = ? AND revoked_at IS NULL",
                     (profile_id, device_id)).fetchone() is None:
                 return None
-            targets = {device_id}
-            if with_paired:
-                frontier = [device_id]
-                while frontier:
-                    marks = ','.join('?' * len(frontier))
-                    # Revoked rows are walked too, so a device paired through a revoked one is still found.
-                    children = [r['device_id'] for r in conn.execute(
-                        f"""SELECT device_id FROM device_tokens
-                            WHERE profile_id = ? AND paired_by_device_id IN ({marks})""",  # noqa: S608
-                        (profile_id, *frontier)).fetchall()]
-                    frontier = [d for d in dict.fromkeys(children) if d not in targets]
-                    targets.update(frontier)
+            descendants = _paired_descendants(conn, profile_id, device_id)
+            targets = {device_id, *descendants} if with_paired else {device_id}
             marks = ','.join('?' * len(targets))
             removed = conn.execute(
                 f"""UPDATE device_tokens SET revoked_at = ?
@@ -186,10 +192,11 @@ class DeviceTokenMixin:
                     WHERE profile_id = ? AND used_at IS NULL AND voided_at IS NULL
                       AND created_by_device_id IN ({marks})""",  # noqa: S608
                 (now, profile_id, *targets))
+            marks = ','.join('?' * len(descendants))
             remaining = conn.execute(
                 f"""SELECT {_DEVICE_COLUMNS} FROM device_tokens
-                    WHERE profile_id = ? AND revoked_at IS NULL AND paired_by_device_id = ?
-                    ORDER BY created_at, id""", (profile_id, device_id)).fetchall()  # noqa: S608
+                    WHERE profile_id = ? AND revoked_at IS NULL AND device_id IN ({marks})
+                    ORDER BY created_at, id""", (profile_id, *descendants)).fetchall() if descendants else []  # noqa: S608
         return {'removed': removed, 'paired_devices': [_device_dict(r) for r in remaining]}
 
     def revoke_all_devices(self, profile_id: int) -> int:

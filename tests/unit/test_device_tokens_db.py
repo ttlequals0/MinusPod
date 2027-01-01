@@ -110,7 +110,7 @@ def test_revoke_without_with_paired_keeps_the_paired_devices_and_lists_them(db, 
     _paired_tree(db, owner)
     result = db.revoke_device(owner, 'root')
     assert result['removed'] == 1
-    assert [d['device_id'] for d in result['paired_devices']] == ['child']
+    assert [d['device_id'] for d in result['paired_devices']] == ['child', 'grandchild']
     assert {d['device_id'] for d in db.list_devices(owner)} == {'child', 'grandchild', 'unrelated'}
 
 
@@ -177,3 +177,29 @@ def test_last_seen_is_stamped_at_most_every_300_seconds(db, owner, monkeypatch):
     clock['now'] += timedelta(seconds=1)
     db.verify_device_token(issued['token'])
     assert last_seen() == '2030-01-01T00:05:00Z'
+
+
+def test_revoke_lists_a_device_paired_through_an_already_removed_device(db, owner):
+    _issue(db, owner, 't')
+    _issue(db, owner, 'r', paired_via='device', paired_by_device_id='t')
+    _issue(db, owner, 'g', paired_via='device', paired_by_device_id='r')
+    assert db.revoke_device(owner, 'r')['removed'] == 1
+    result = db.revoke_device(owner, 't')
+    assert result['removed'] == 1
+    assert [d['device_id'] for d in result['paired_devices']] == ['g']
+
+
+def test_revoke_lists_children_and_grandchildren(db, owner):
+    _paired_tree(db, owner)
+    result = db.revoke_device(owner, 'root')
+    assert [d['device_id'] for d in result['paired_devices']] == ['child', 'grandchild']
+
+
+def test_revoke_with_paired_leaves_nothing_listed_and_revokes_all(db, owner):
+    _issue(db, owner, 't')
+    _issue(db, owner, 'r', paired_via='device', paired_by_device_id='t')
+    _issue(db, owner, 'g', paired_via='device', paired_by_device_id='r')
+    db.revoke_device(owner, 'r')
+    result = db.revoke_device(owner, 't', with_paired=True)
+    assert result['removed'] == 2 and result['paired_devices'] == []
+    assert db.list_devices(owner) == []

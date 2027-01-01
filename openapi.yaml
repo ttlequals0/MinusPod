@@ -18133,7 +18133,7 @@ paths:
                 required: [removed, pairedDevices]
                 properties:
                   removed: { type: integer, minimum: 1 }
-                  pairedDevices: { type: array, description: 'Devices that this device paired and that are still active.', items: { $ref: '#/components/schemas/Device' } }
+                  pairedDevices: { type: array, description: 'Devices that this device paired, directly or through another device, and that are still active.', items: { $ref: '#/components/schemas/Device' } }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -18297,7 +18297,7 @@ paths:
                 required: [removed, pairedDevices]
                 properties:
                   removed: { type: integer, minimum: 1 }
-                  pairedDevices: { type: array, description: 'Devices that this device paired and that are still active.', items: { $ref: '#/components/schemas/Device' } }
+                  pairedDevices: { type: array, description: 'Devices that this device paired, directly or through another device, and that are still active.', items: { $ref: '#/components/schemas/Device' } }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /profiles/{profileId}/pairing:

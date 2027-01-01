@@ -463,6 +463,15 @@ def test_pairing_from_a_device_records_who_paired_and_with_paired_removes_the_ch
     without = anon.delete(f'{BASE}/me/devices/phone-1', headers=_bearer(b))
     assert without.status_code == 200 and without.get_json()['removed'] == 1
     assert [d['deviceId'] for d in without.get_json()['pairedDevices']] == ['watch-1']
+    code = anon.post(f'{BASE}/me/pairing', headers=_bearer(b)).get_json()
+    relay = anon.post(f'{BASE}/pair/claim', json={
+        'qrToken': code['qrPayload']['qrToken'], 'deviceId': 'relay-1', 'deviceName': 'Relay', 'appId': 'app.example'}).get_json()['deviceToken']
+    code = anon.post(f'{BASE}/me/pairing', headers=_bearer(relay)).get_json()
+    anon.post(f'{BASE}/pair/claim', json={
+        'qrToken': code['qrPayload']['qrToken'], 'deviceId': 'leaf-1', 'deviceName': 'Leaf', 'appId': 'app.example'})
+    via_relay = anon.delete(f'{BASE}/me/devices/tablet-1', headers=_bearer(relay))
+    assert [d['deviceId'] for d in via_relay.get_json()['pairedDevices']] == ['relay-1', 'leaf-1']
+    b = relay
     assert anon.get(f'{BASE}/me', headers=_bearer(watch)).status_code == 200
     assert anon.get(f'{BASE}/me', headers=_bearer(a)).status_code == 401
 
