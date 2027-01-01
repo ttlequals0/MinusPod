@@ -575,6 +575,7 @@ TABLE_DDL['upload_reservations'] = """CREATE TABLE IF NOT EXISTS upload_reservat
 )"""
 
 TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progress (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
     episode_id TEXT NOT NULL,
     position_seconds REAL NOT NULL DEFAULT 0,
@@ -585,23 +586,26 @@ TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progre
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
     deleted INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (podcast_id, episode_id)
+    PRIMARY KEY (profile_id, podcast_id, episode_id)
 )"""
 
 TABLE_DDL['listening_up_next'] = """CREATE TABLE IF NOT EXISTS listening_up_next (
-    position INTEGER PRIMARY KEY,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
-    episode_id TEXT NOT NULL
+    episode_id TEXT NOT NULL,
+    PRIMARY KEY (profile_id, position)
 )"""
 
 TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_up_next_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    profile_id INTEGER NOT NULL PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
     changed_at INTEGER NOT NULL,
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL
 )"""
 
 TABLE_DDL['listening_statistics'] = """CREATE TABLE IF NOT EXISTS listening_statistics (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     device_id TEXT NOT NULL,
     day TEXT NOT NULL,
     slug TEXT NOT NULL,
@@ -611,76 +615,89 @@ TABLE_DDL['listening_statistics'] = """CREATE TABLE IF NOT EXISTS listening_stat
     skipped INTEGER NOT NULL DEFAULT 0,
     saved_by_ad_cuts INTEGER NOT NULL DEFAULT 0,
     seq INTEGER NOT NULL,
-    PRIMARY KEY (device_id, day, slug)
+    PRIMARY KEY (profile_id, device_id, day, slug)
 )"""
 
 TABLE_DDL['listening_items'] = """CREATE TABLE IF NOT EXISTS listening_items (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     kind TEXT NOT NULL,
     id TEXT NOT NULL,
     value TEXT,
     changed_at INTEGER NOT NULL,
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
-    PRIMARY KEY (kind, id)
+    PRIMARY KEY (profile_id, kind, id)
 )"""
 
 TABLE_DDL['listening_totals'] = """CREATE TABLE IF NOT EXISTS listening_totals (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    profile_id INTEGER NOT NULL PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
     live_items INTEGER NOT NULL DEFAULT 0,
     live_bytes INTEGER NOT NULL DEFAULT 0,
     total_items INTEGER NOT NULL DEFAULT 0,
     stats_rows INTEGER NOT NULL DEFAULT 0
 )"""
 
+# Each trigger makes sure the profile's totals row exists, then moves its counters. No OR IGNORE:
+# an outer UPSERT overrides the conflict clause of a trigger statement.
 LISTENING_TOTALS_TRIGGERS = {
     'listening_totals_items_insert': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_insert "
         "AFTER INSERT ON listening_items BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
         "UPDATE listening_totals SET "
         "live_items = live_items + (NEW.value IS NOT NULL), "
         "live_bytes = live_bytes + COALESCE(length(CAST(NEW.value AS BLOB)), 0), "
         "total_items = total_items + 1 "
-        "WHERE id = 1; "
+        "WHERE profile_id = NEW.profile_id; "
         "END"
     ),
     'listening_totals_items_update': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_update "
         "AFTER UPDATE OF value ON listening_items BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
         "UPDATE listening_totals SET "
         "live_items = live_items + (NEW.value IS NOT NULL) - (OLD.value IS NOT NULL), "
         "live_bytes = live_bytes + COALESCE(length(CAST(NEW.value AS BLOB)), 0) "
         "- COALESCE(length(CAST(OLD.value AS BLOB)), 0) "
-        "WHERE id = 1; "
+        "WHERE profile_id = NEW.profile_id; "
         "END"
     ),
     'listening_totals_items_delete': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_delete "
         "AFTER DELETE ON listening_items BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT OLD.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = OLD.profile_id); "
         "UPDATE listening_totals SET "
         "live_items = live_items - (OLD.value IS NOT NULL), "
         "live_bytes = live_bytes - COALESCE(length(CAST(OLD.value AS BLOB)), 0), "
         "total_items = total_items - 1 "
-        "WHERE id = 1; "
+        "WHERE profile_id = OLD.profile_id; "
         "END"
     ),
     'listening_totals_stats_insert': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_stats_insert "
         "AFTER INSERT ON listening_statistics BEGIN "
-        "UPDATE listening_totals SET stats_rows = stats_rows + 1 WHERE id = 1; "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
+        "UPDATE listening_totals SET stats_rows = stats_rows + 1 WHERE profile_id = NEW.profile_id; "
         "END"
     ),
     'listening_totals_stats_delete': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_stats_delete "
         "AFTER DELETE ON listening_statistics BEGIN "
-        "UPDATE listening_totals SET stats_rows = stats_rows - 1 WHERE id = 1; "
+        "INSERT INTO listening_totals (profile_id) SELECT OLD.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = OLD.profile_id); "
+        "UPDATE listening_totals SET stats_rows = stats_rows - 1 WHERE profile_id = OLD.profile_id; "
         "END"
     ),
 }
 
 LISTENING_INDEX_SQL = (
-    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
-    "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(seq)",
-    "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(profile_id, seq)",
 )
 
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
@@ -707,7 +724,8 @@ TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     display_name TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    listening_library_id TEXT
 )"""
 
 TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (

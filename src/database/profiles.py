@@ -11,7 +11,7 @@ MAX_DISPLAY_NAME_LENGTH = 64
 
 
 class ProfileError(ValueError):
-    """Profile change refused; `code` is one of invalid_username, username_taken, profile_limit, last_profile."""
+    """Profile change refused; `code` is one of invalid_username, username_taken, profile_limit, last_profile, no_profile."""
 
     def __init__(self, code: str, message: str | None = None):
         super().__init__(message or code)
@@ -98,17 +98,28 @@ class ProfileMixin:
         return self.get_profile(profile_id)
 
     def delete_profile(self, profile_id: int) -> bool:
-        """Delete a profile with its devices and pairing codes; the last profile cannot be deleted."""
+        """Delete a profile with its devices, pairing codes and listening data; the last profile cannot be deleted."""
         with self.transaction(immediate=True) as conn:
             if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
                 return False
             if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] <= 1:
                 raise ProfileError('last_profile', 'The last profile cannot be deleted')
             # Explicit so the cascade never depends on the connection's foreign_keys pragma
+            # Items and statistics first so their totals triggers run while the profile still exists.
+            for table in ('listening_items', 'listening_statistics', 'listening_totals', 'listening_progress',
+                          'listening_up_next', 'listening_up_next_state'):
+                conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # noqa: S608
             conn.execute("DELETE FROM pairing_codes WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM device_tokens WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
         return True
+
+    def first_profile_id(self, conn=None) -> int:
+        """The lowest profile id, the owner of data that predates profiles."""
+        row = (conn or self.get_connection()).execute("SELECT MIN(id) FROM profiles").fetchone()
+        if row[0] is None:
+            raise ProfileError('no_profile', 'There is no profile')
+        return row[0]
 
     def profile_count(self) -> int:
         return self.get_connection().execute("SELECT COUNT(*) FROM profiles").fetchone()[0]

@@ -2359,19 +2359,24 @@ class EpisodeMixin:
             params
         )
         live = conn.execute(
-            "SELECT podcast_id, episode_id, changed_at FROM listening_progress "  # noqa: S608
+            "SELECT profile_id, podcast_id, episode_id, changed_at FROM listening_progress "  # noqa: S608
             f"WHERE deleted = 0 AND podcast_id = ? AND episode_id IN ({placeholders})", params).fetchall()
         now = now_ms()
-        self.listening_apply_many(conn, [
-            {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
-             'changed_at': max(now, r['changed_at'] + 1), 'deleted': True} for r in live])
-        removed_up_next = conn.execute(
+        for profile_id in sorted({r['profile_id'] for r in live}):
+            self.listening_apply_many(conn, [
+                {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
+                 'changed_at': max(now, r['changed_at'] + 1), 'deleted': True}
+                for r in live if r['profile_id'] == profile_id], profile_id=profile_id)
+        touched = [r[0] for r in conn.execute(
+            "SELECT DISTINCT profile_id FROM listening_up_next "  # noqa: S608
+            f"WHERE podcast_id = ? AND episode_id IN ({placeholders})", params)]
+        conn.execute(
             f"DELETE FROM listening_up_next WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params
-        ).rowcount
-        if removed_up_next > 0:
-            at = max(now_ms(), self.listening_up_next_state(conn)['changedAt'] + 1)
-            self._listening_set_up_next_state(conn, at, SERVER_DEVICE)
+        )
+        for profile_id in touched:
+            at = max(now_ms(), self.listening_up_next_state(conn, profile_id=profile_id)['changedAt'] + 1)
+            self._listening_set_up_next_state(conn, at, SERVER_DEVICE, profile_id=profile_id)
         delete_matches_for_episodes(conn, slug, episode_ids)
         self.detach_pattern_cuts(conn, slug, episode_ids)
         cursor = conn.execute(
