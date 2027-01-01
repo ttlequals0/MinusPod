@@ -1442,7 +1442,7 @@ paths:
       tags: [Client admin]
       operationId: putClientSettings
       summary: Change client API settings and limits
-      description: A change applies without a restart. A value below current use deletes nothing.
+      description: A change applies without a restart. A value below current use deletes nothing. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either is rejected with 403.
       requestBody:
         required: true
         content:
@@ -1455,6 +1455,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ClientSettings' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '403':
+          description: An API token changed `addresses` or `pokeAllowedHosts`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   # ------------------------------------------------------- object storage
   /settings/storage:
