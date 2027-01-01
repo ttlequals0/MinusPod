@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 from utils.markers import (
     carve_fragment,
+    false_positive_barriers,
     clip_dai_core_spans,
     clip_merge_spans,
     dai_core_spans,
@@ -1717,7 +1718,7 @@ def merge_ads_across_short_content_gaps(
     Returns:
         Sorted list of ads with filler-gap pairs collapsed.
     """
-    fp_ranges = [(c['start'], c['end']) for c in (false_positive_corrections or [])]
+    fp_ranges = [(c['start'], c['end']) for c in false_positive_barriers(false_positive_corrections)]
 
     def _overlaps_fp(start, end):
         return any(ranges_overlap(start, end, fs, fe) for fs, fe in fp_ranges)

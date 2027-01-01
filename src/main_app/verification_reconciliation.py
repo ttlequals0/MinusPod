@@ -25,7 +25,7 @@ from config import (
 from database.settings import registry_get_default
 from utils.markers import (
     COVERAGE_GAP_TOLERANCE, EDGE_TOLERANCE, carve_fragment, dai_core_spans, measured_member_spans, merge_runs,
-    TimedWords, is_roll_guess, subtract_spans,
+    TimedWords, false_positive_dismisses, is_roll_guess, subtract_spans,
 )
 from utils.time import (
     adjust_timestamp, merge_cut_spans, overlap_ratio, overlap_seconds,
@@ -314,9 +314,7 @@ def _matches_false_positive_correction(orig_ad, false_positive_corrections):
     if duration < 0.001:
         return False
     return any(
-        overlap_ratio(corr['start'], corr['end'],
-                      orig_ad['start'], orig_ad['end'])
-        >= CORRECTION_MATCH_MIN_COVERAGE
+        false_positive_dismisses(corr, orig_ad['start'], orig_ad['end'], CORRECTION_MATCH_MIN_COVERAGE)
         for corr in false_positive_corrections or [])
 
 

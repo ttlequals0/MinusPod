@@ -17,7 +17,6 @@ from utils.markers import (EDGE_TOLERANCE, auto_confirm_releases, covering_confi
 
 from utils.time import (
     merge_cut_spans, overlap_seconds,
-    ranges_overlap,
 )
 
 from verification_pass import _build_timestamp_map, _map_correction_to_processed, _map_to_original
@@ -368,7 +367,14 @@ def _validate_verification_ads(slug, episode_id, verification_ads_processed,
         for c in false_positive_corrections:
             proc = _map_correction_to_processed(c['start'], c['end'], ts_map, beep)
             if proc is not None:
-                fp_corrections_processed.append({'start': proc[0], 'end': proc[1]})
+                mapped = {'start': proc[0], 'end': proc[1]}
+                if 'id' in c:
+                    mapped['id'] = c['id']
+                released = [_map_correction_to_processed(lo, hi, ts_map, beep)
+                            for lo, hi in c.get('released') or []]
+                if any(released):
+                    mapped['released'] = [list(r) for r in released if r]
+                fp_corrections_processed.append(mapped)
         if fp_corrections_processed:
             audio_logger.info(
                 f"[{slug}:{episode_id}] Pass 2 honoring "
@@ -535,11 +541,11 @@ def _file_corroborated_hold_approvals(slug, episode_id, markers, corrections):
                     if reviewer_reject_stands(r, confirmed_corrections)]
         barriers += [(t['start'], t['end']) for t in user_trimmed_keep_ranges(confirmed_corrections or [])]
         kept = [k for k in markers if is_keep_like(k.get('action_applied'))]
-        barriers += [(fp['start'], fp['end']) for fp in fp_corrections]
+        fp_barriers = false_positive_barriers(fp_corrections)
+        barriers += [(fp['start'], fp['end']) for fp in fp_barriers]
         approvable = []
         for m in holds:
-            if any(ranges_overlap(m['start'], m['end'], fp['start'], fp['end'])
-                   for fp in fp_corrections):
+            if overlaps_any_span(fp_barriers, m['start'], m['end']):
                 audio_logger.info(
                     f"[{slug}:{episode_id}] Not auto-approving hold "
                     f"{m['start']:.1f}s-{m['end']:.1f}s: a user "

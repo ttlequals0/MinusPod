@@ -1762,8 +1762,10 @@ def add_feed():
         except Exception as e:
             logger.warning(f"Initial refresh failed for {slug}: {e}")
 
+        added = db.get_podcast_by_slug(slug)
         webhook_service.fire_feed_library_event(
-            webhook_service.EVENT_FEED_ADDED, slug, slug, 'subscribed', source_url)
+            webhook_service.EVENT_FEED_ADDED, slug, podcast_title(added) if added else slug,
+            'subscribed', source_url)
         feed_auth_key = get_feed_auth_key(db)
         return json_response({
             'slug': slug,

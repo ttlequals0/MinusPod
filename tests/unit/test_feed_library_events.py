@@ -161,6 +161,21 @@ class TestFeedAdded:
         finally:
             get_database().delete_podcast('lib-added')
 
+    def test_subscribed_feed_names_the_stored_title(self, app_client, fired):
+        _authed(app_client)
+
+        def refresh(slug, url):
+            get_database().update_podcast(slug, title='Example Show')
+        with patch('api.feeds.validate_feed_source_url'), patch('main_app.feeds.refresh_rss_feed', side_effect=refresh):
+            resp = app_client.post('/api/v1/feeds', json={'sourceUrl': PRIVATE_URL, 'slug': 'lib-titled'},
+                                   headers=_csrf(app_client))
+        try:
+            assert resp.status_code == 201, resp.get_json()
+            (call,) = _calls(fired, EVENT_FEED_ADDED)
+            assert call.args[1]['podcast_name'] == 'Example Show'
+        finally:
+            get_database().delete_podcast('lib-titled')
+
     def test_local_feed(self, app_client, fired):
         _authed(app_client)
         resp = app_client.post('/api/v1/feeds', json={'feedType': 'local', 'title': 'Lib Local'},

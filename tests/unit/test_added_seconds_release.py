@@ -157,3 +157,25 @@ def test_load_user_corrections_releases_before_any_consumer(monkeypatch):
     monkeypatch.setattr(detect, '_usable_confirmed', lambda s, e, d, confirmed, fps, episode=None: confirmed)
     fps, _confirmed = detect._load_user_corrections('example-podcast', 'a1b2c3d4e5f6', db)
     assert fps[0]['released'] == [[56.6, 60.6]]
+
+
+def test_reconciliation_match_ignores_released_only_spans():
+    from main_app.verification_reconciliation import _matches_false_positive_correction
+    fp = dict(_fp(2, 56.6, 66.4), released=[[56.6, 60.6]])
+    assert _matches_false_positive_correction({'start': 56.6, 'end': 66.4}, [fp])
+    assert not _matches_false_positive_correction({'start': 56.6, 'end': 60.6}, [fp])
+
+
+def test_hold_inside_released_seconds_can_be_auto_approved(monkeypatch):
+    from tests.unit.pass2_test_utils import _approval_db, _hold
+    from main_app.pipeline import verify
+    hold = dict(_hold(56.6, 60.6), pass2_corroborated=True, pass2_reviewed_release=True)
+    fp = dict(_fp(2, 56.6, 66.4), released=[[56.6, 60.6]])
+    db = _approval_db(monkeypatch)
+    monkeypatch.setattr(verify, 'pass2_may_autoapprove', lambda m: True)
+    verify._file_corroborated_hold_approvals('s', 'e', [hold], corrections=([fp], []))
+    assert db.create_pattern_correction.called
+    db.create_pattern_correction.reset_mock()
+    verify._file_corroborated_hold_approvals(
+        's', 'e', [hold], corrections=([_fp(2, 56.6, 66.4)], []))
+    assert not db.create_pattern_correction.called

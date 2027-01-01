@@ -534,6 +534,9 @@ def safe_request(
     if not owned and deadline is not None:
         # An abandoned worker would keep using a session the caller goes on to reuse.
         raise ValueError("deadline cannot be combined with a caller-supplied session")
+    if custom_headers and not owned and not isinstance(session, _RevalidatingSession):
+        # Only the revalidating session drops custom headers on a cross-origin redirect.
+        raise ValueError("custom_headers need a session from new_revalidating_session")
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
     headers = merge_headers(headers, custom_headers)
