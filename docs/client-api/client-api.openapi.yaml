@@ -1675,7 +1675,7 @@ components:
 
   parameters:
     showKey: { name: showKey, in: path, required: true, schema: { type: string, format: uuid } }
-    deviceId: { name: deviceId, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 64 } }
+    deviceId: { name: deviceId, in: path, required: true, description: 'Letters, digits, period, underscore, and hyphen, starting with a letter or digit. A UUID is recommended.', schema: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' } }
     profileId: { name: profileId, in: path, required: true, schema: { type: integer, minimum: 1 } }
     reportId: { name: reportId, in: path, required: true, schema: { type: integer, minimum: 1 } }
     importId: { name: importId, in: path, required: true, schema: { type: string } }
@@ -1757,7 +1757,7 @@ components:
         username: { $ref: '#/components/schemas/Username' }
         pin: { type: string, pattern: '^[0-9]{6}$' }
         qrToken: { type: string, minLength: 43, maxLength: 43 }
-        deviceId: { type: string, minLength: 1, maxLength: 64, description: 'The stable ID that the device sends as deviceId in listening sync.' }
+        deviceId: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$', description: 'The stable ID that the device sends as deviceId in listening sync. Letters, digits, period, underscore, and hyphen, starting with a letter or digit. A UUID is recommended.' }
         deviceName: { type: string, minLength: 1, maxLength: 64, example: Pixel 9 }
         appId: { type: string, minLength: 1, maxLength: 128, example: app.example.player }
         appVersion: { type: string, maxLength: 32 }

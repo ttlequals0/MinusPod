@@ -7,7 +7,7 @@ import listening_sync
 from api import get_database, json_response, limiter
 from client_api import client
 from client_api.auth import client_error
-from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION
+from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION, valid_device_id
 from client_api.shapes import addresses, current_device_json, device_json, pairing_code_json, profile_json, server_json
 from database.client_settings import CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE
 from database.device_tokens import DeviceTokenError
@@ -44,6 +44,8 @@ def _claim_fields(body):
         if not isinstance(value, str) or not 1 <= len(value) <= limit:
             return None, f'{key} must be a string of 1 to {limit} characters'
         fields[key] = value
+    if not valid_device_id(fields['deviceId']):
+        return None, 'deviceId must be 1 to 64 letters, digits, periods, underscores or hyphens, starting with a letter or digit'
     app_version = body.get('appVersion')
     if app_version is not None and (not isinstance(app_version, str) or len(app_version) > 32):
         return None, 'appVersion must be a string of at most 32 characters'

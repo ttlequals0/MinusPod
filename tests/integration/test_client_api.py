@@ -285,6 +285,34 @@ def test_a_malformed_claim_is_400(db, owner, anon, change):
     assert anon.post(f'{BASE}/pair/claim', data='nope').status_code == 400
 
 
+@pytest.mark.parametrize('device_id', ['550e8400-e29b-41d4-a716-446655440000', 'pixel-9.main_2', 'a' * 64])
+def test_a_url_safe_device_id_is_accepted(db, owner, anon, device_id):
+    assert _claim(anon, db.create_pairing_code(owner['id']), deviceId=device_id).status_code == 201
+
+
+@pytest.mark.parametrize('device_id', ['', 'a' * 65, 'a/b', 'a b', 'a?b', 'a#b', 'a%2Fb', '.hidden', '-x', '\u00e9clair'])
+def test_an_unsafe_device_id_is_400_and_leaves_the_code_claimable(db, owner, anon, device_id):
+    code = db.create_pairing_code(owner['id'])
+    assert _claim(anon, code, deviceId=device_id).status_code == 400
+    assert db.get_connection().execute("SELECT COUNT(*) FROM auth_failures").fetchone()[0] == 0
+    assert _claim(anon, code).status_code == 201
+
+
+def test_a_device_id_with_a_period_and_hyphen_is_removable_by_the_device_and_the_admin(db, owner, anon):
+    token = _pair(db, anon, owner['id'], 'pixel-9.main')
+    other = _pair(db, anon, owner['id'], 'tab-2.b')
+    assert anon.delete(f'{BASE}/me/devices/pixel-9.main', headers=_bearer(other)).status_code == 200
+    assert anon.get(f'{BASE}/me', headers=_bearer(token)).status_code == 401
+    admin = app.test_client()
+    if db.get_setting('app_password'):
+        assert admin.post('/api/v1/auth/login', json={'password': PW}).status_code == 200
+        admin.csrf = {'X-CSRF-Token': admin.get_cookie('minuspod_csrf').value}
+    else:
+        admin.csrf = {}
+    assert admin.delete(f'/api/v1/profiles/{owner["id"]}/devices/tab-2.b', headers=admin.csrf).status_code in (200, 204)
+    assert anon.get(f'{BASE}/me', headers=_bearer(other)).status_code == 401
+
+
 def test_a_device_that_claims_again_has_one_active_token(db, owner, anon):
     first = _pair(db, anon, owner['id'], 'phone-1')
     second = _pair(db, anon, owner['id'], 'phone-1')
