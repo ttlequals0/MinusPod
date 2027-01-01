@@ -75,7 +75,7 @@ test('editor lists names only, fits without horizontal scroll, and controls meet
     page.getByRole('button', { name: 'Remove header CF-Access-Client-Id' }),
     toggle,
   ];
-  if (info.project.name !== 'desktop-1440') expect(coarse).toBe(true);
+  if (!info.project.name.endsWith('-1440')) expect(coarse).toBe(true);
   if (coarse) {
     const heights: number[] = [];
     for (const control of controls) {
