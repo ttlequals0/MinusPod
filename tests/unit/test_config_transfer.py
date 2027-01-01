@@ -16,6 +16,7 @@ import ui_preferences  # noqa: E402
 from main_app import feeds as main_feeds  # noqa: E402
 from utils.feed_guid import compute_feed_guid  # noqa: E402
 from config_transfer import ConfigTransferError  # noqa: E402
+from tests.client_helpers import issue_device, profile_by_username  # noqa: E402
 from tests.conftest import _new_isolated_database  # noqa: E402
 from fx_rates import FxRate, FxRateError  # noqa: E402
 from rate_limit_hold import active_held_pairs, record_hold_until  # noqa: E402
@@ -2057,7 +2058,7 @@ def _import_document(db, document, monkeypatch):
 
 def test_export_and_import_carry_every_profile_under_its_username(temp_db, fresh_db, monkeypatch):
     second = _two_profile_source(temp_db)
-    temp_db.issue_device_token(second, 'tablet', 'Tablet', 'app.example.player', paired_via='web')
+    issue_device(temp_db, second, 'tablet', name='Tablet', app_id='app.example.player')
     document = config_transfer.export_config(temp_db, '3.0.0')
     assert set(document['listening']['profiles']) == {'owner', 'second-listener'}
     assert document['listening']['profiles']['owner']['progress'][0]['positionSeconds'] == 33.0
@@ -2066,7 +2067,7 @@ def test_export_and_import_carry_every_profile_under_its_username(temp_db, fresh
     preview = _import_document(fresh_db, document, monkeypatch)
 
     assert preview['skippedUnknownSettings'] == []
-    owner, created = fresh_db.first_profile_id(), fresh_db.get_profile_by_username('second-listener')['id']
+    owner, created = fresh_db.first_profile_id(), profile_by_username(fresh_db, 'second-listener')['id']
     assert created != owner
     assert fresh_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6', profile_id=owner)['positionSeconds'] == 33.0
     assert fresh_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6', profile_id=created)['positionSeconds'] == 77.0
@@ -2081,7 +2082,7 @@ def test_export_and_import_carry_every_profile_under_its_username(temp_db, fresh
 
 def test_an_export_holds_no_device_token_material(temp_db):
     second = _two_profile_source(temp_db)
-    issued = temp_db.issue_device_token(second, 'tablet', 'Tablet', 'app.example.player', paired_via='web')
+    issued = issue_device(temp_db, second, 'tablet', name='Tablet', app_id='app.example.player')
     code = temp_db.create_pairing_code(second)
     text = json.dumps(config_transfer.export_config(temp_db, '3.0.0'))
     for secret in (issued['token'], issued['feed_key'], issued['feed_key'].split('.')[0], code['pin'], 'token_hash',
@@ -2123,7 +2124,7 @@ def test_a_profile_past_the_profile_limit_is_skipped_and_reported(temp_db, fresh
     fresh_db.set_setting('client_max_profiles', '1')
     preview = _import_document(fresh_db, document, monkeypatch)
     assert preview['skippedUnknownSettings'] == ['listening.profiles.second-listener']
-    assert fresh_db.get_profile_by_username('second-listener') is None
+    assert profile_by_username(fresh_db, 'second-listener') is None
     assert fresh_db.get_listening_progress(
         'example-podcast', 'a1b2c3d4e5f6', profile_id=fresh_db.first_profile_id())['positionSeconds'] == 33.0
 

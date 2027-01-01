@@ -5,6 +5,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from tests.app_bootstrap import bootstrap
+from tests.client_helpers import issue_device, profile_by_username
 from tests.integration.openapi_conformance import assert_response_conforms
 
 bootstrap('client_settings_api_test_', secret_key='client-settings-api-test-secret')
@@ -217,8 +218,8 @@ def test_an_access_token_without_a_passphrase_is_400_and_changes_nothing(session
 
 
 def test_a_lowered_device_limit_deletes_nothing_and_blocks_a_new_claim(session, db):
-    owner = db.get_profile_by_username('owner')
-    tokens = [db.issue_device_token(owner['id'], device, device, 'app.example', paired_via='web')['token']
+    owner = profile_by_username(db, 'owner')
+    tokens = [issue_device(db, owner['id'], device, app_id='app.example')['token']
               for device in ('phone-1', 'phone-2', 'phone-3')]
     assert _put(session, {'limits': {'devicesPerProfile': 1}}).status_code == 200
     assert len(db.list_devices(owner['id'])) == 3
@@ -231,7 +232,7 @@ def test_a_lowered_device_limit_deletes_nothing_and_blocks_a_new_claim(session, 
 
 
 def test_a_changed_pairing_lifetime_applies_to_the_next_code(session, db):
-    owner = db.get_profile_by_username('owner')
+    owner = profile_by_username(db, 'owner')
     first = db.create_pairing_code(owner['id'])
     assert _put(session, {'limits': {'pairingCodeMinutes': 1}}).status_code == 200
     second = db.create_pairing_code(owner['id'])
@@ -241,7 +242,7 @@ def test_a_changed_pairing_lifetime_applies_to_the_next_code(session, db):
 
 
 def test_capabilities_and_pairing_read_the_settings(session, db):
-    owner = db.get_profile_by_username('owner')
+    owner = profile_by_username(db, 'owner')
     assert _put(session, {'serverName': 'Home', 'addresses': ['https://minuspod.example.com'],
                           'feedbackMode': 'direct', 'limits': {'latestPerRequest': 12}}).status_code == 200
     code = db.create_pairing_code(owner['id'])

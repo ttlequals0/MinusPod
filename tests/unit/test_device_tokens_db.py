@@ -6,6 +6,7 @@ import pytest
 import database.device_tokens as device_tokens
 from database import Database
 from database.device_tokens import DeviceTokenError, hash_device_token
+from tests.client_helpers import issue_device
 
 
 @pytest.fixture
@@ -20,9 +21,8 @@ def owner(db):
     return db.list_profiles()[0]['id']
 
 
-def _issue(db, profile_id, device_id='dev-1', **kwargs):
-    kwargs.setdefault('paired_via', 'web')
-    return db.issue_device_token(profile_id, device_id, f'Name {device_id}', 'app.example', **kwargs)
+def _issue(db, profile_id, device_id='dev-1', paired_by=None):
+    return issue_device(db, profile_id, device_id, name=f'Name {device_id}', paired_by=paired_by)
 
 
 def test_token_format_and_only_the_hash_is_stored(db, owner):
@@ -42,6 +42,7 @@ def test_verify_returns_the_device_and_rejects_bad_tokens(db, owner):
     issued = _issue(db, owner)
     found = db.verify_device_token(issued['token'])
     assert found['profile_id'] == owner and found['device_id'] == 'dev-1' and found['id'] == issued['id']
+    assert found['profile']['username'] == 'owner' and found['paired_by_device_name'] is None
     assert db.verify_device_token('mpd_' + 'x' * 43) is None
     assert db.verify_device_token('mp_' + issued['token'][4:]) is None
     assert db.verify_device_token('') is None
@@ -77,8 +78,9 @@ def test_device_limit(db, owner):
 
 
 def test_unknown_profile_is_refused(db):
-    with pytest.raises(DeviceTokenError) as exc:
-        _issue(db, 9999)
+    with pytest.raises(DeviceTokenError) as exc, db.transaction(immediate=True) as conn:
+        db._issue_in(conn, 9999, 'dev-1', 'Name', 'app.example', paired_via='web', paired_by_device_id=None,
+                     app_version=None)
     assert exc.value.code == 'profile_not_found'
 
 
@@ -99,10 +101,14 @@ def test_revoke_rejects_the_token_and_feed_key(db, owner):
     assert db.revoke_device(owner, 'missing') is None
 
 
+def _claim(db, **kwargs):
+    return db.pair_device(device_id='claimant', device_name='Claimant', app_id='app.example', **kwargs)
+
+
 def _paired_tree(db, owner):
     _issue(db, owner, 'root')
-    _issue(db, owner, 'child', paired_via='device', paired_by_device_id='root')
-    _issue(db, owner, 'grandchild', paired_via='device', paired_by_device_id='child')
+    _issue(db, owner, 'child', paired_by='root')
+    _issue(db, owner, 'grandchild', paired_by='child')
     _issue(db, owner, 'unrelated')
 
 
@@ -123,8 +129,8 @@ def test_revoke_with_paired_is_transitive(db, owner):
 
 def test_revoke_with_paired_reaches_through_a_revoked_intermediate(db, owner):
     _issue(db, owner, 'a')
-    _issue(db, owner, 'b', paired_via='device', paired_by_device_id='a')
-    _issue(db, owner, 'c', paired_via='device', paired_by_device_id='b')
+    _issue(db, owner, 'b', paired_by='a')
+    _issue(db, owner, 'c', paired_by='b')
     assert db.revoke_device(owner, 'b')['removed'] == 1
     result = db.revoke_device(owner, 'a', with_paired=True)
     assert result['removed'] == 2 and result['paired_devices'] == []
@@ -132,8 +138,9 @@ def test_revoke_with_paired_reaches_through_a_revoked_intermediate(db, owner):
 
 
 def test_revoke_with_paired_survives_a_pairing_cycle(db, owner):
-    _issue(db, owner, 'a', paired_via='device', paired_by_device_id='b')
-    _issue(db, owner, 'b', paired_via='device', paired_by_device_id='a')
+    _issue(db, owner, 'b')
+    _issue(db, owner, 'a', paired_by='b')
+    _issue(db, owner, 'b', paired_by='a')
     assert db.revoke_device(owner, 'a', with_paired=True)['removed'] == 2
 
 
@@ -141,7 +148,7 @@ def test_revoke_voids_the_code_that_device_created(db, owner):
     _issue(db, owner, 'root')
     made = db.create_pairing_code(owner, created_by_device_id='root')
     db.revoke_device(owner, 'root')
-    status, _ = db.claim_pairing_code(qr_token=made['qr_token'])
+    status, _ = _claim(db, qr_token=made['qr_token'])
     assert status == 'code_void'
 
 
@@ -151,12 +158,12 @@ def test_revoke_all_devices(db, owner):
     made = db.create_pairing_code(owner)
     assert db.revoke_all_devices(owner) == 2
     assert db.list_devices(owner) == []
-    assert db.claim_pairing_code(qr_token=made['qr_token'])[0] == 'code_void'
+    assert _claim(db, qr_token=made['qr_token'])[0] == 'code_void'
 
 
 def test_list_devices_names_the_pairing_device(db, owner):
     _issue(db, owner, 'root')
-    _issue(db, owner, 'child', paired_via='device', paired_by_device_id='root')
+    _issue(db, owner, 'child', paired_by='root')
     child = [d for d in db.list_devices(owner) if d['device_id'] == 'child'][0]
     assert child['paired_by_device_name'] == 'Name root' and child['paired_via'] == 'device'
 
@@ -181,8 +188,8 @@ def test_last_seen_is_stamped_at_most_every_300_seconds(db, owner, monkeypatch):
 
 def test_revoke_lists_a_device_paired_through_an_already_removed_device(db, owner):
     _issue(db, owner, 't')
-    _issue(db, owner, 'r', paired_via='device', paired_by_device_id='t')
-    _issue(db, owner, 'g', paired_via='device', paired_by_device_id='r')
+    _issue(db, owner, 'r', paired_by='t')
+    _issue(db, owner, 'g', paired_by='r')
     assert db.revoke_device(owner, 'r')['removed'] == 1
     result = db.revoke_device(owner, 't')
     assert result['removed'] == 1
@@ -197,8 +204,8 @@ def test_revoke_lists_children_and_grandchildren(db, owner):
 
 def test_revoke_with_paired_leaves_nothing_listed_and_revokes_all(db, owner):
     _issue(db, owner, 't')
-    _issue(db, owner, 'r', paired_via='device', paired_by_device_id='t')
-    _issue(db, owner, 'g', paired_via='device', paired_by_device_id='r')
+    _issue(db, owner, 'r', paired_by='t')
+    _issue(db, owner, 'g', paired_by='r')
     db.revoke_device(owner, 'r')
     result = db.revoke_device(owner, 't', with_paired=True)
     assert result['removed'] == 2 and result['paired_devices'] == []

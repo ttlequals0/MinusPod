@@ -4,6 +4,7 @@ import pytest
 from database import Database
 from database.profiles import ProfileError, validate_username
 from database.settings import SETTINGS_REGISTRY, server_id
+from tests.client_helpers import issue_device, profile_by_username
 
 
 @pytest.fixture
@@ -69,7 +70,7 @@ def test_username_is_stored_lowercase_and_unique_without_regard_to_case(db):
     with pytest.raises(ProfileError) as exc:
         db.create_profile('ALICE_1', 'Other')
     assert _code(exc) == 'username_taken'
-    assert db.get_profile_by_username('ALICE_1')['id'] == created['id']
+    assert profile_by_username(db, 'alice_1')['id'] == created['id']
 
 
 def test_update_profile(db):
@@ -89,7 +90,7 @@ def test_profile_limit(db):
     with pytest.raises(ProfileError) as exc:
         db.create_profile('third1', 'Third')
     assert _code(exc) == 'profile_limit'
-    assert db.profile_count() == 2
+    assert len(db.list_profiles()) == 2
 
 
 def test_last_profile_cannot_be_deleted(db):
@@ -102,7 +103,7 @@ def test_last_profile_cannot_be_deleted(db):
 
 def test_deleting_a_profile_removes_its_devices_and_codes(db):
     other = db.create_profile('second', 'Second')
-    db.issue_device_token(other['id'], 'dev-1', 'Phone', 'app.example', paired_via='web')
+    issue_device(db, other['id'], 'dev-1', name='Phone')
     db.create_pairing_code(other['id'])
     assert db.delete_profile(other['id']) is True
     conn = db.get_connection()

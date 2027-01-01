@@ -6,6 +6,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from tests.app_bootstrap import bootstrap
+from tests.client_helpers import issue_device
 from tests.integration.openapi_conformance import assert_response_conforms
 
 bootstrap('listening_routes_', secret_key='listening-routes-secret', passphrase='listening-routes-passphrase')
@@ -73,8 +74,8 @@ def device(db):
     def headers(device_id='phone', profile_id=None):
         profile_id = profile_id or db.first_profile_id()
         if (device_id, profile_id) not in issued:
-            token = db.issue_device_token(profile_id, device_id, f'Device {device_id}', 'app.example.player',
-                                          paired_via='web')['token']
+            token = issue_device(db, profile_id, device_id, name=f'Device {device_id}',
+                                 app_id='app.example.player')['token']
             issued[(device_id, profile_id)] = {'Authorization': f'Bearer {token}'}
         return issued[(device_id, profile_id)]
 

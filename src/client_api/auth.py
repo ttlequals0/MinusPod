@@ -42,7 +42,7 @@ def require_device_token():
     token = bearer_value()
     # A value of another shape is refused before any token lookup.
     device = db.verify_device_token(token) if token is not None and token.startswith(TOKEN_PREFIX) else None
-    profile = db.get_profile(device['profile_id']) if device else None
+    profile = device.pop('profile') if device else None
     if profile is None:
         if token is not None:
             record_attempt(db, ip, False, key)

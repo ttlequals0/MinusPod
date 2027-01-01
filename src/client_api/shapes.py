@@ -43,12 +43,9 @@ def device_json(device: dict, current_device_id: str | None = None, paired_by_na
     }
 
 
-def current_device_json(db, device: dict) -> dict:
+def current_device_json(device: dict) -> dict:
     """The requesting device, with the name of the device that paired it."""
-    for row in db.list_devices(device['profile_id']):
-        if row['device_id'] == device['device_id']:
-            return device_json(device, device['device_id'], row['paired_by_device_name'])
-    return device_json(device, device['device_id'])
+    return device_json(device, device['device_id'], device['paired_by_device_name'])
 
 
 def server_json(db) -> dict:

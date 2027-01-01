@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from database.client_settings import client_limit
 from database.feed_subscribers import parse_subscriber_token
-from utils.time import ISO_FORMAT, parse_iso_utc, utc_now
+from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +46,6 @@ def hash_device_token(token: str) -> str:
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
 
 
-def _now_iso() -> str:
-    return utc_now().strftime(ISO_FORMAT)
-
-
 def _device_dict(row) -> dict:
     return {
         'id': row['id'], 'profile_id': row['profile_id'], 'device_id': row['device_id'],
@@ -57,36 +53,29 @@ def _device_dict(row) -> dict:
         'token_prefix': row['token_prefix'], 'paired_via': row['paired_via'],
         'paired_by_device_id': row['paired_by_device_id'],
         'created_at': row['created_at'], 'last_seen_at': row['last_seen_at'],
+        'paired_by_device_name': row['paired_by_device_name'],
     }
 
 
-_DEVICE_COLUMNS = """id, profile_id, device_id, device_name, app_id, app_version, token_prefix, paired_via,
-                     paired_by_device_id, created_at, last_seen_at"""
+# Columns of every device read (table aliased d); the last is the name of the device that paired it.
+_DEVICE_COLUMNS = """d.id, d.profile_id, d.device_id, d.device_name, d.app_id, d.app_version, d.token_prefix,
+                     d.paired_via, d.paired_by_device_id, d.created_at, d.last_seen_at,
+                     (SELECT pb.device_name FROM device_tokens pb
+                      WHERE pb.profile_id = d.profile_id AND pb.device_id = d.paired_by_device_id
+                      ORDER BY pb.id DESC LIMIT 1) AS paired_by_device_name"""
 
 
 class DeviceTokenMixin:
-    def issue_device_token(self, profile_id: int, device_id: str, device_name: str, app_id: str, *,
-                           paired_via: str, paired_by_device_id: str | None = None,
-                           app_version: str | None = None) -> dict:
-        """Issue a token and feed key; the plaintexts are in the result and nowhere else.
-
-        An active token for the same profile and device is replaced.
-        """
-        with self.transaction(immediate=True) as conn:
-            return self._issue_in(conn, profile_id, device_id, device_name, app_id,
-                                  paired_via=paired_via, paired_by_device_id=paired_by_device_id,
-                                  app_version=app_version)
-
     def _issue_in(self, conn, profile_id: int, device_id: str, device_name: str, app_id: str, *,
                   paired_via: str, paired_by_device_id: str | None, app_version: str | None) -> dict:
-        """issue_device_token inside the caller's open write transaction."""
+        """Issue a token and feed key in the caller's write transaction, replacing an active token of the device."""
         if paired_via not in PAIRED_VIA:
             raise ValueError('paired_via must be web or device')
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
         prefix = token[len(TOKEN_PREFIX):len(TOKEN_PREFIX) + 8]
         feed_key_id = secrets.token_hex(8)
         feed_secret = secrets.token_hex(32)
-        now = _now_iso()
+        now = utc_now_iso()
         limit = client_limit(self, 'devicesPerProfile')
         if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
             raise DeviceTokenError('profile_not_found', 'Profile not found')
@@ -107,24 +96,26 @@ class DeviceTokenMixin:
             (profile_id, device_id, device_name, app_id, app_version, hash_device_token(token), prefix,
              feed_key_id, hashlib.sha256(feed_secret.encode('ascii')).hexdigest(),
              paired_via, paired_by_device_id, now))
-        return {'id': cursor.lastrowid, 'profile_id': profile_id, 'device_id': device_id,
-                'device_name': device_name, 'app_id': app_id, 'app_version': app_version,
-                'token_prefix': prefix, 'paired_via': paired_via,
-                'paired_by_device_id': paired_by_device_id,
-                'created_at': now, 'last_seen_at': None,
-                'token': token, 'feed_key': f'{feed_key_id}.{feed_secret}'}
+        row = conn.execute(f"SELECT {_DEVICE_COLUMNS} FROM device_tokens d WHERE d.id = ?",  # noqa: S608
+                           (cursor.lastrowid,)).fetchone()
+        return {**_device_dict(row), 'token': token, 'feed_key': f'{feed_key_id}.{feed_secret}'}
 
     def verify_device_token(self, token: str) -> dict | None:
-        """The active device the token belongs to, else None. Stamps last seen at most every 5 minutes."""
+        """The active device the token belongs to, with its profile under 'profile', else None. Stamps last seen at most every 5 minutes."""
         if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
             return None
         row = self.get_connection().execute(
-            f"SELECT {_DEVICE_COLUMNS} FROM device_tokens WHERE token_hash = ? AND revoked_at IS NULL",  # noqa: S608
+            f"""SELECT {_DEVICE_COLUMNS}, p.username AS profile_username,
+                       p.display_name AS profile_display_name, p.created_at AS profile_created_at
+                FROM device_tokens d JOIN profiles p ON p.id = d.profile_id
+                WHERE d.token_hash = ? AND d.revoked_at IS NULL""",  # noqa: S608
             (hash_device_token(token),)).fetchone()
         if row is None:
             return None
         self._stamp_device_seen(row['id'], row['last_seen_at'])
-        return _device_dict(row)
+        profile = {'id': row['profile_id'], 'username': row['profile_username'],
+                   'display_name': row['profile_display_name'], 'created_at': row['profile_created_at']}
+        return {**_device_dict(row), 'profile': profile}
 
     def verify_device_feed_key(self, key: str) -> dict | None:
         """The active device a feed key belongs to, else None."""
@@ -133,8 +124,8 @@ class DeviceTokenMixin:
             return None
         key_id, secret = parsed
         row = self.get_connection().execute(
-            f"SELECT {_DEVICE_COLUMNS}, feed_key_hash FROM device_tokens "  # noqa: S608
-            "WHERE feed_key_id = ? AND revoked_at IS NULL", (key_id,)).fetchone()
+            f"SELECT {_DEVICE_COLUMNS}, d.feed_key_hash FROM device_tokens d "  # noqa: S608
+            "WHERE d.feed_key_id = ? AND d.revoked_at IS NULL", (key_id,)).fetchone()
         supplied = hashlib.sha256(secret.encode('ascii')).hexdigest()
         if row is None or not secrets.compare_digest(supplied, row['feed_key_hash']):
             return None
@@ -159,22 +150,19 @@ class DeviceTokenMixin:
     def list_devices(self, profile_id: int) -> list[dict]:
         """Active devices of a profile, oldest first, each with the name of the device that paired it."""
         rows = self.get_connection().execute(
-            f"""SELECT {_DEVICE_COLUMNS},
-                       (SELECT p.device_name FROM device_tokens p
-                        WHERE p.profile_id = device_tokens.profile_id
-                          AND p.device_id = device_tokens.paired_by_device_id
-                        ORDER BY p.id DESC LIMIT 1) AS paired_by_device_name
-                FROM device_tokens WHERE profile_id = ? AND revoked_at IS NULL
-                ORDER BY created_at, id""", (profile_id,)).fetchall()  # noqa: S608
-        return [{**_device_dict(r), 'paired_by_device_name': r['paired_by_device_name']} for r in rows]
+            f"""SELECT {_DEVICE_COLUMNS} FROM device_tokens d
+                WHERE d.profile_id = ? AND d.revoked_at IS NULL
+                ORDER BY d.created_at, d.id""", (profile_id,)).fetchall()  # noqa: S608
+        return [_device_dict(r) for r in rows]
+
+    def active_device_count(self, profile_id: int) -> int:
+        return self.get_connection().execute(
+            "SELECT COUNT(*) FROM device_tokens WHERE profile_id = ? AND revoked_at IS NULL",
+            (profile_id,)).fetchone()[0]
 
     def revoke_device(self, profile_id: int, device_id: str, *, with_paired: bool = False) -> dict | None:
-        """Revoke a device, void the pairing code it made, and optionally the devices it paired.
-
-        removed counts every device revoked, the target included. paired_devices lists
-        every still-active device it paired, directly or through another device. None when no active device matches.
-        """
-        now = _now_iso()
+        """Revoke a device, void its pairing codes, and optionally the devices it paired; None when no active device matches."""
+        now = utc_now_iso()
         with self.transaction(immediate=True) as conn:
             if conn.execute(
                     "SELECT 1 FROM device_tokens WHERE profile_id = ? AND device_id = ? AND revoked_at IS NULL",
@@ -187,21 +175,17 @@ class DeviceTokenMixin:
                 f"""UPDATE device_tokens SET revoked_at = ?
                     WHERE profile_id = ? AND revoked_at IS NULL AND device_id IN ({marks})""",  # noqa: S608
                 (now, profile_id, *targets)).rowcount
-            conn.execute(
-                f"""UPDATE pairing_codes SET voided_at = ?
-                    WHERE profile_id = ? AND used_at IS NULL AND voided_at IS NULL
-                      AND created_by_device_id IN ({marks})""",  # noqa: S608
-                (now, profile_id, *targets))
+            self._void_created_by(conn, profile_id, targets, now)
             marks = ','.join('?' * len(descendants))
             remaining = conn.execute(
-                f"""SELECT {_DEVICE_COLUMNS} FROM device_tokens
-                    WHERE profile_id = ? AND revoked_at IS NULL AND device_id IN ({marks})
-                    ORDER BY created_at, id""", (profile_id, *descendants)).fetchall() if descendants else []  # noqa: S608
+                f"""SELECT {_DEVICE_COLUMNS} FROM device_tokens d
+                    WHERE d.profile_id = ? AND d.revoked_at IS NULL AND d.device_id IN ({marks})
+                    ORDER BY d.created_at, d.id""", (profile_id, *descendants)).fetchall() if descendants else []  # noqa: S608
         return {'removed': removed, 'paired_devices': [_device_dict(r) for r in remaining]}
 
     def revoke_all_devices(self, profile_id: int) -> int:
         """Revoke every active device of a profile and void its live pairing codes; returns the device count."""
-        now = _now_iso()
+        now = utc_now_iso()
         with self.transaction(immediate=True) as conn:
             conn.execute(
                 "UPDATE pairing_codes SET voided_at = ? WHERE profile_id = ? AND used_at IS NULL AND voided_at IS NULL",

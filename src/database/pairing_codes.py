@@ -7,13 +7,9 @@ from datetime import timedelta
 
 from database.client_settings import client_limit
 from database.device_tokens import DeviceTokenError
-from utils.time import ISO_FORMAT, utc_now
+from utils.time import ISO_FORMAT, utc_now, utc_now_iso
 
 FINISHED_RETENTION_HOURS = 24
-
-
-def _now() -> str:
-    return utc_now().strftime(ISO_FORMAT)
 
 
 def _digest(*parts: str) -> str:
@@ -22,10 +18,7 @@ def _digest(*parts: str) -> str:
 
 class PairingCodeMixin:
     def create_pairing_code(self, profile_id: int, *, created_by_device_id: str | None = None) -> dict:
-        """Create a code for a profile and void its previous live one; the PIN and QR token are returned once.
-
-        A creating device must still be active, else DeviceTokenError('device_not_active').
-        """
+        """Create a code and void the profile's previous live one; a creating device must be active."""
         pin = f'{secrets.randbelow(10 ** 6):06d}'
         salt = secrets.token_hex(16)
         qr_token = secrets.token_urlsafe(32)
@@ -54,25 +47,9 @@ class PairingCodeMixin:
             "SELECT 1 FROM device_tokens WHERE profile_id = ? AND device_id = ? AND revoked_at IS NULL",
             (profile_id, device_id)).fetchone() is not None
 
-    def claim_pairing_code(self, *, username: str | None = None, pin: str | None = None,
-                           qr_token: str | None = None) -> tuple[str, dict | None]:
-        """Redeem a code by username and PIN, or by QR token.
-
-        Returns ('ok', {profile_id, created_by_device_id}) and marks the code used, else
-        ('pairing_failed' | 'code_expired' | 'code_void', None). A wrong PIN counts against the
-        code, and the attempt that reaches the limit voids it. A code whose creating device
-        has been removed is void.
-        """
-        with self.transaction(immediate=True) as conn:
-            return self._claim_in(conn, username, pin, qr_token)
-
     def pair_device(self, *, username: str | None = None, pin: str | None = None, qr_token: str | None = None,
                     device_id: str, device_name: str, app_id: str, app_version: str | None = None):
-        """Claim a code and issue the device token in one transaction.
-
-        Returns (status, issued). The code is used only when the token is issued, so a
-        DeviceTokenError (for example device_limit) leaves it live and its attempt count unchanged.
-        """
+        """Claim a code and issue the token together: (status, issued); a DeviceTokenError leaves the code live."""
         with self.transaction(immediate=True) as conn:
             status, code = self._claim_in(conn, username, pin, qr_token)
             if status != 'ok':
@@ -85,8 +62,9 @@ class PairingCodeMixin:
             return 'ok', issued
 
     def _claim_in(self, conn, username, pin, qr_token) -> tuple[str, dict | None]:
+        """Redeem a code by username and PIN or by QR token: ('ok', {profile_id, created_by_device_id}) or a failure status."""
         max_attempts = client_limit(self, 'pairingPinAttempts')
-        now = _now()
+        now = utc_now_iso()
         if qr_token:
             row = conn.execute(
                 "SELECT * FROM pairing_codes WHERE qr_token_hash = ? AND used_at IS NULL",
@@ -118,12 +96,18 @@ class PairingCodeMixin:
         conn.execute("UPDATE pairing_codes SET used_at = ? WHERE id = ?", (now, row['id']))
         return 'ok', {'profile_id': row['profile_id'], 'created_by_device_id': creator}
 
+    @staticmethod
+    def _void_created_by(conn, profile_id: int, device_ids, now: str) -> int:
+        marks = ','.join('?' * len(device_ids))
+        return conn.execute(
+            f"""UPDATE pairing_codes SET voided_at = ?
+                WHERE profile_id = ? AND used_at IS NULL AND voided_at IS NULL
+                  AND created_by_device_id IN ({marks})""",  # noqa: S608
+            (now, profile_id, *device_ids)).rowcount
+
     def void_pairing_codes_created_by(self, profile_id: int, device_id: str) -> int:
         with self.transaction(immediate=True) as conn:
-            return conn.execute(
-                """UPDATE pairing_codes SET voided_at = ?
-                   WHERE profile_id = ? AND created_by_device_id = ? AND used_at IS NULL AND voided_at IS NULL""",
-                (_now(), profile_id, device_id)).rowcount
+            return self._void_created_by(conn, profile_id, [device_id], utc_now_iso())
 
     def purge_finished_pairing_codes(self, older_than_hours: int = FINISHED_RETENTION_HOURS) -> int:
         """Delete codes that were used, voided or expired more than older_than_hours ago."""

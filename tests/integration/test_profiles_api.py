@@ -3,6 +3,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from tests.app_bootstrap import bootstrap
+from tests.client_helpers import profile_by_username
 from tests.integration.openapi_conformance import assert_response_conforms
 
 bootstrap('profiles_api_test_', secret_key='profiles-api-test-secret')
@@ -51,7 +52,7 @@ def api_token(session):
 
 @pytest.fixture
 def owner(db):
-    return db.get_profile_by_username('owner')
+    return profile_by_username(db, 'owner')
 
 
 def _claim(client, code, username='owner', device_id='phone-1', **over):

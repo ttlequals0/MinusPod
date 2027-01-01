@@ -92,7 +92,7 @@ def pair_claim():
     if status != 'ok':
         return client_error(CLAIM_FAILURES[status], 403, status)
     profile = db.get_profile(issued['profile_id'])
-    device = current_device_json(db, issued)
+    device = current_device_json(issued)
     return _no_store(json_response({
         'deviceToken': issued['token'],
         'feedKey': issued['feed_key'],
@@ -108,7 +108,7 @@ def me():
     db = get_database()
     return json_response({
         'profile': profile_json(g.client_profile),
-        'device': current_device_json(db, g.client_device),
+        'device': current_device_json(g.client_device),
         'server': server_json(db),
         'addresses': addresses(db),
     })

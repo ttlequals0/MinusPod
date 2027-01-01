@@ -1527,10 +1527,7 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
 """ + TABLE_DDL['profiles'] + """;
 """ + TABLE_DDL['device_tokens'] + """;
 """ + TABLE_DDL['pairing_codes'] + """;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_device_tokens_active_device
-    ON device_tokens(profile_id, device_id) WHERE revoked_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_device_tokens_profile ON device_tokens(profile_id, revoked_at);
-CREATE INDEX IF NOT EXISTS idx_pairing_codes_profile ON pairing_codes(profile_id, used_at, voided_at);
+""" + ";\n".join(CLIENT_IDENTITY_INDEX_SQL) + """;
 
 """ + TABLE_DDL['episode_downloads'] + """;
 CREATE INDEX IF NOT EXISTS idx_episode_downloads_seen

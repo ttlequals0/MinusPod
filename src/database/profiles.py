@@ -32,12 +32,12 @@ def _clean_display_name(display_name, fallback: str) -> str:
     return cleaned[:MAX_DISPLAY_NAME_LENGTH] or fallback
 
 
+_PROFILE_COLUMNS = "id, username, display_name, created_at"
+
+
 def _profile_dict(row) -> dict:
-    result = {'id': row['id'], 'username': row['username'],
-              'display_name': row['display_name'], 'created_at': row['created_at']}
-    if 'device_count' in row.keys():
-        result['device_count'] = row['device_count']
-    return result
+    return {'id': row['id'], 'username': row['username'],
+            'display_name': row['display_name'], 'created_at': row['created_at']}
 
 
 class ProfileMixin:
@@ -62,22 +62,16 @@ class ProfileMixin:
 
     def list_profiles(self) -> list[dict]:
         rows = self.get_connection().execute(
-            """SELECT p.id, p.username, p.display_name, p.created_at,
-                      (SELECT COUNT(*) FROM device_tokens d
-                       WHERE d.profile_id = p.id AND d.revoked_at IS NULL) AS device_count
-               FROM profiles p ORDER BY p.id""").fetchall()
-        return [_profile_dict(r) for r in rows]
+            f"""SELECT {_PROFILE_COLUMNS},
+                       (SELECT COUNT(*) FROM device_tokens d
+                        WHERE d.profile_id = profiles.id AND d.revoked_at IS NULL) AS device_count
+                FROM profiles ORDER BY id""").fetchall()  # noqa: S608
+        return [{**_profile_dict(r), 'device_count': r['device_count']} for r in rows]
 
     def get_profile(self, profile_id: int) -> dict | None:
         row = self.get_connection().execute(
-            "SELECT id, username, display_name, created_at FROM profiles WHERE id = ?",
+            f"SELECT {_PROFILE_COLUMNS} FROM profiles WHERE id = ?",  # noqa: S608
             (profile_id,)).fetchone()
-        return _profile_dict(row) if row else None
-
-    def get_profile_by_username(self, username: str) -> dict | None:
-        row = self.get_connection().execute(
-            "SELECT id, username, display_name, created_at FROM profiles WHERE username = ?",
-            (username,)).fetchone()
         return _profile_dict(row) if row else None
 
     def update_profile(self, profile_id: int, *, username: str | None = None,
@@ -123,6 +117,3 @@ class ProfileMixin:
         if row[0] is None:
             raise ProfileError('no_profile', 'There is no profile')
         return row[0]
-
-    def profile_count(self) -> int:
-        return self.get_connection().execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
