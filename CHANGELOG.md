@@ -8,11 +8,13 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
-## [Unreleased]
+## [2.107.7] - 2027-01-01
 
 ### Fixed
 
-- The status bar now appears after signing in. Before, its status checks stopped for good on the sign-in page, so the bar and the count next to Queue stayed hidden in that tab until the page was reloaded (#1334).
+- The status bar now appears after signing in. Before, its status checks stopped for good on the sign-in page, so the bar and the count next to Queue stayed hidden in that tab until the page was reloaded (#1334). Contributed by AzazelSensei and Punkamonk (#1335). Reported by Punkamonk (#1334).
+- In Patterns > Ad Review, trimming an ad no longer removes lines that are still inside the ad from its pattern's text. Only lines more than half inside the trimmed-off part are removed. An intro or outro variant taken from the trimmed-off text is replaced with one derived from the text that remains. Before, a short variant was kept, and a variant of the same length became empty. Contributed by gavinz0228 (#1340). Reported by Punkamonk (#1338).
+- **Not ad** on the episode page now counts against the pattern that made the detection, so Pattern Cleanup can suggest disabling a pattern that keeps matching content. The AdSieve downvote is offered there as it is in Ad Review. A **Not ad** counts only if it covers more than half of what the pattern matched. This also applies in Ad Review, where a **Not ad** that covers half or less of the pattern's match is recorded but no longer counted. Reported by Punkamonk (#1337).
 
 ## [2.107.6] - 2026-12-31
 
