@@ -97,7 +97,7 @@ The first start downloads the image, about 3 GB. Wait for the command to finish,
 
 Watch setup start to finish, including the AdSieve choice. The portrait cut and the file are listed in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/aceba3b4-9e3b-417d-80f5-acc9c1001b5b
+https://github.com/user-attachments/assets/bdb0133e-22d5-42e4-a01c-780dd54597bb
 
 1. Open [http://localhost:8000/ui/](http://localhost:8000/ui/) in a browser on the same computer and choose an application password. MinusPod rejects protected access until you do.
 2. In the **Feed access** step, choose **Local network only** and confirm the feed address (for this computer, `http://localhost:8000`). Then save the encryption key shown. It is required to restore an encrypted database backup.

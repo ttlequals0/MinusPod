@@ -11,7 +11,7 @@
 
 One episode across every pipeline stage, the learning loop, and what happens when a stage fails. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/834f0a42-93ae-4e44-82ba-b0dc920e7039
+https://github.com/user-attachments/assets/099a33f4-b6f9-46a7-bf7c-188f7c0bceef
 
 ## How It Works
 

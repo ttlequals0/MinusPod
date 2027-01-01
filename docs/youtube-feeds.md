@@ -29,7 +29,7 @@
 
 Video walkthrough: adding a show by name, SponsorBlock marks on an episode, the rating, submitting reviewed segments, voting on SponsorBlock segments, the status bar during a SponsorBlock outage, and the settings. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/d79e83fb-12cd-4f21-a394-5330c0222920
+https://github.com/user-attachments/assets/943177a5-ed27-4e0b-8e12-c0ba15a9e776
 
 ## What a YouTube feed is
 

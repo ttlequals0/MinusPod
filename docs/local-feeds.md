@@ -24,7 +24,7 @@ Without an upstream, MinusPod is the publisher, not a proxy. That changes how ep
 
 The video shows creating a feed from your own files, uploading an episode, running it through the pipeline, and finding it alongside your subscriptions. The portrait cut and the file are listed in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/707a8eea-4a33-44c7-80e2-102a49a04546
+https://github.com/user-attachments/assets/798a7749-1d1e-4718-bd47-df2a19214229
 
 ## Creating a local feed
 

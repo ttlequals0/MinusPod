@@ -6,7 +6,7 @@
 
 This video shows adding a podcast on a phone and playing it in a podcast app without its ads, from start to finish. The portrait cut and the file are listed in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/ee8f862a-2a66-4e62-bc5c-bee98fa96c97
+https://github.com/user-attachments/assets/02b5bed9-ffe5-4672-80f5-f769e30e290e
 
 ## Finding Podcast RSS Feeds
 

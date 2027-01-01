@@ -35,7 +35,7 @@ for what a local feed emits.
 
 Chapters and transcript for the cut audio, the served feed's namespace tags, and the chapter settings. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/5cf2b084-942b-4d74-b4e6-59156696d416
+https://github.com/user-attachments/assets/d305214d-733e-4291-b07a-b08079badfd9
 
 ## The rule
 
