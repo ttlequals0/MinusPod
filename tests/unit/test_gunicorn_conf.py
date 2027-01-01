@@ -178,8 +178,9 @@ def test_post_fork_routes_uncaught_exceptions_through_logging(monkeypatch):
     assert sys.excepthook is log_format._log_uncaught
 
 
-def _bind_conf(monkeypatch, port=None, feed=None, bind=None):
-    for name, value in (("MINUSPOD_PORT", port), ("MINUSPOD_FEED_PORT", feed), ("GUNICORN_BIND", bind)):
+def _bind_conf(monkeypatch, port=None, feed=None, bind=None, client=None):
+    for name, value in (("MINUSPOD_PORT", port), ("MINUSPOD_FEED_PORT", feed), ("GUNICORN_BIND", bind),
+                        ("MINUSPOD_CLIENT_PORT", client)):
         if value is None:
             monkeypatch.delenv(name, raising=False)
         else:
@@ -222,6 +223,48 @@ def test_explicit_bind_only_on_feed_port_fails(monkeypatch):
 def test_explicit_bind_ignores_main_port_value(monkeypatch):
     binds = _bind_conf(monkeypatch, port="8010", feed="8010", bind="0.0.0.0:8000,0.0.0.0:8010").bind
     assert binds == ["0.0.0.0:8000", "0.0.0.0:8010"]
+
+
+def test_bind_adds_client_port_after_the_feed_port(monkeypatch):
+    assert _bind_conf(monkeypatch, client="9020").bind == ["0.0.0.0:8000", "0.0.0.0:9020"]
+    assert _bind_conf(monkeypatch, port="9000", feed="9010", client="9020").bind == [
+        "0.0.0.0:9000", "0.0.0.0:9010", "0.0.0.0:9020"]
+    assert _bind_conf(monkeypatch, client="").bind == ["0.0.0.0:8000"]
+
+
+@pytest.mark.parametrize("client", ["abc", "0", "65536"])
+def test_bind_rejects_invalid_client_port(monkeypatch, client):
+    with pytest.raises(ValueError, match="MINUSPOD_CLIENT_PORT"):
+        _bind_conf(monkeypatch, client=client)
+
+
+@pytest.mark.parametrize("port,feed,client,match", [
+    ("9000", None, "9000", "differ from MINUSPOD_PORT"),
+    (None, "9010", "9010", "differ from MINUSPOD_FEED_PORT"),
+    (None, None, "8000", "differ from MINUSPOD_PORT"),
+])
+def test_bind_rejects_a_client_port_equal_to_another_port(monkeypatch, port, feed, client, match):
+    with pytest.raises(ValueError, match=match):
+        _bind_conf(monkeypatch, port=port, feed=feed, client=client)
+
+
+@pytest.mark.parametrize("bind,warns", [
+    ("127.0.0.1:8000", True),
+    ("0.0.0.0:8000,0.0.0.0:8020", False),
+])
+def test_explicit_bind_warns_only_without_a_client_address(monkeypatch, bind, warns):
+    mod = _bind_conf(monkeypatch, client="8020", bind=bind)
+    assert mod.bind == bind.split(",")
+    server = MagicMock()
+    mod.when_ready(server)
+    assert server.log.warning.called is warns
+    if warns:
+        assert "MINUSPOD_CLIENT_PORT" in server.log.warning.call_args.args[0]
+
+
+def test_explicit_bind_only_on_client_port_fails(monkeypatch):
+    with pytest.raises(ValueError, match="MINUSPOD_CLIENT_PORT"):
+        _bind_conf(monkeypatch, client="8020", bind="0.0.0.0:8020,[::]:8020")
 
 
 @pytest.mark.parametrize("platform,expected", [("darwin", False), ("linux", None)])
