@@ -1,0 +1,31 @@
+{
+  "format": "minuspod-import",
+  "version": 1,
+  "source": {
+    "app": "pocketcasts"
+  },
+  "shows": [
+    {
+      "sourceId": "s1",
+      "title": "Show",
+      "feedUrl": "https://example.com/feed.xml"
+    }
+  ],
+  "episodes": [
+    {
+      "sourceId": "e1",
+      "showSourceId": "s1",
+      "itemGuid": "g",
+      "positionSeconds": 12.5,
+      "played": false
+    }
+  ],
+  "rollups": [
+    {
+      "sourceId": "r1",
+      "showSourceId": null,
+      "month": "2024-03",
+      "listenedSeconds": 3600
+    }
+  ]
+}
