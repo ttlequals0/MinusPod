@@ -1,4 +1,5 @@
 """Tests for PatternService.rewrite_pattern_from_bounds + import_community_pattern."""
+import json
 import os
 import sys
 
@@ -8,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
 from database import Database  # noqa: E402
 from pattern_service import PatternService  # noqa: E402
+from pattern_variants import derive_intro_outro  # noqa: E402
 
 
 @pytest.fixture
@@ -85,6 +87,67 @@ def test_rewrite_trims_head_and_tail_from_existing_template(db):
     # Middle survives, unchanged from the original template content.
     assert 'Squarespace' in p['text_template']
     assert 'Use code SHOW' in p['text_template']
+
+
+AD_LINES = [
+    'This episode is brought to you by Squarespace.',
+    'Visit Squarespace dot com slash show for a free trial.',
+    'Use code SHOW for ten percent off your first website.',
+    'Now back to our regular programming.',
+]
+# The same ad with no pauses, and with talk right before and after it.
+CONTINUOUS_TRANSCRIPT = (
+    '[00:00:00.000 --> 00:00:30.000] So that is how the story ended.\n'
+    f'[00:00:30.000 --> 00:00:40.000] {AD_LINES[0]}\n'
+    f'[00:00:40.000 --> 00:00:50.000] {AD_LINES[1]}\n'
+    f'[00:00:50.000 --> 00:01:05.000] {AD_LINES[2]}\n'
+    f'[00:01:05.000 --> 00:02:00.000] {AD_LINES[3]}\n'
+    '[00:02:00.000 --> 00:02:30.000] Our guest today needs no introduction.\n'
+)
+
+
+@pytest.mark.parametrize('transcript, new_start, new_end, kept', [
+    (TRANSCRIPT, 30.0, 66.0, slice(0, 3)),
+    (TRANSCRIPT, 30.0, 64.0, slice(0, 3)),  # 1 s before the third line ends
+    (TRANSCRIPT, 52.0, 120.0, slice(2, 4)),
+    (CONTINUOUS_TRANSCRIPT, 30.0, 65.0, slice(0, 3)),
+    (CONTINUOUS_TRANSCRIPT, 50.0, 120.0, slice(2, 4)),
+], ids=['end-in-pause', 'end-inside-line', 'start-in-pause', 'end-no-pauses', 'start-no-pauses'])
+def test_rewrite_removes_only_the_trimmed_lines(db, transcript, new_start, new_end, kept):
+    """A line at the edge that did not move, next to the trim point, or outside the ad is not part of the trim."""
+    pid, _ = _seed_pattern(
+        db, text_template=' '.join(AD_LINES),
+        intro_variants=[AD_LINES[0]], outro_variants=[AD_LINES[3]],
+    )
+    assert PatternService(db).rewrite_pattern_from_bounds(
+        pid, transcript, original_start=30.0, original_end=120.0, new_start=new_start, new_end=new_end,
+    ) is True
+
+    p = db.get_ad_pattern_by_id(pid)
+    text = ' '.join(AD_LINES[kept])
+    intro, outro = derive_intro_outro(text)
+    assert p['text_template'] == text
+    # The variant on the side that moved comes from the text that stays; the other is untouched.
+    assert json.loads(p['intro_variants']) == (intro if new_start > 30.0 else [AD_LINES[0]])
+    assert json.loads(p['outro_variants']) == (outro if new_end < 120.0 else [AD_LINES[3]])
+
+
+def test_rewrite_replaces_variants_shorter_or_longer_than_the_trim(db):
+    """Variants cut from the trimmed text go, whatever their length; a variant from another read stays."""
+    pid, _ = _seed_pattern(
+        db, text_template=' '.join(AD_LINES),
+        intro_variants=['This episode is brought', f'{AD_LINES[0]} Visit', 'Support comes from Squarespace'],
+        outro_variants=['regular programming.', f'website. {AD_LINES[3]}', 'That is Squarespace dot com'],
+    )
+    assert PatternService(db).rewrite_pattern_from_bounds(
+        pid, TRANSCRIPT, original_start=30.0, original_end=120.0, new_start=40.0, new_end=65.0,
+    ) is True
+
+    p = db.get_ad_pattern_by_id(pid)
+    intro, outro = derive_intro_outro(' '.join(AD_LINES[1:3]))
+    assert intro and outro
+    assert json.loads(p['intro_variants']) == ['Support comes from Squarespace', *intro]
+    assert json.loads(p['outro_variants']) == ['That is Squarespace dot com', *outro]
 
 
 def test_rewrite_returns_false_when_trim_doesnt_match_template(db):
